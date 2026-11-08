@@ -1,8 +1,8 @@
 # Moteurs de mémoire : garanties de cycle de vie pour Hyperdesk
 
-Recherche documentaire du **4 novembre 2026**. Ticket : [Évaluer les moteurs de mémoire et leurs garanties de cycle de vie](https://github.com/hypersimple-ch/hyperdesk/issues/19). Carte : [Hyperdesk — carte du produit et de sa préparation au développement](https://github.com/hypersimple-ch/hyperdesk/issues/1).
+Recherche initiale du **4 novembre 2026**, enrichie d’un [complément Honcho](honcho-memory-lifecycle.md) à la demande du porteur ; les révisions et dates des sources de ce complément sont précisées dans son dossier, sans les antidater à la recherche initiale. Ticket : [Évaluer les moteurs de mémoire et leurs garanties de cycle de vie](https://github.com/hypersimple-ch/hyperdesk/issues/19). Carte : [Hyperdesk — carte du produit et de sa préparation au développement](https://github.com/hypersimple-ch/hyperdesk/issues/1).
 
-**Livrable de recherche, pas choix d’architecture ni attestation de conformité.** Comparaison de Hindsight, Mem0 et Graphiti/Zep ; distinction systématique entre composants auto-hébergeables et services hébergés. Aucun moteur installé, benchmark exécuté, donnée client utilisée, déploiement ou PR réalisé. Les lectures de code ci-dessous sont des observations statiques, pas des preuves runtime. Les scénarios sont proposés pour qualification ultérieure.
+**Livrable de recherche, pas choix d’architecture ni attestation de conformité.** Comparaison de Hindsight, Mem0, Graphiti/Zep et Honcho ; distinction systématique entre composants auto-hébergeables et services hébergés. Aucun moteur installé, benchmark exécuté, donnée client utilisée, déploiement ou PR réalisé. Les lectures de code ci-dessous sont des observations statiques, pas des preuves runtime. Les scénarios sont proposés pour qualification ultérieure.
 
 ## Contrat de référence et périmètre
 
@@ -17,8 +17,9 @@ Les résolutions font autorité ; ce rapport ne les modifie pas :
 - **Hindsight** : candidat explicitement demandé, mémoire structurée avec rappel et réflexion.
 - **Mem0** : alternative d’extraction et recherche de souvenirs, bibliothèque OSS et plateforme propriétaire à distinguer, notamment entre versions.
 - **Graphiti / Zep** : alternative temporelle par graphe ; Graphiti est le composant OSS, pas le nom d’une installation complète du service Zep.
+- **Honcho** : candidat ajouté à la demande du porteur ; mémoire centrée sur les peers et leurs perspectives, avec raisonnement de fond et interrogation dialectique. [Dossier dédié](honcho-memory-lifecycle.md), distinct de toute validation de l’offre hébergée.
 
-Ce trio couvre des conceptions différentes sans multiplier les variantes de bases vectorielles qui ne constituent pas, seules, des moteurs de cycle de vie. Il n’est pas un classement exhaustif du marché. Aucun moteur n’est sélectionné à la place du porteur.
+Cette sélection couvre des conceptions différentes sans multiplier les variantes de bases vectorielles qui ne constituent pas, seules, des moteurs de cycle de vie. Elle n’est pas un classement exhaustif du marché. Aucun moteur n’est sélectionné à la place du porteur.
 
 **Légende de la matrice** : **N** = mécanisme natif documenté ou observé dans le code cité, non testé ici ; **H** = responsabilité ou complément nécessaire dans Hyperdesk ; **?** = garantie non démontrée dans les sources examinées ; **Écart** = différence explicite avec le contrat. « Non démontré » ne signifie pas impossible. Une correction API n’est pas une règle de priorité ; une suppression API n’est pas une interdiction de recréation ; une date d’expiration n’est pas un effacement des copies ; un namespace n’est pas une autorisation.
 
@@ -32,10 +33,11 @@ Les dates propres aux sources et SHA sont indiqués dans chaque dossier ; les pa
 - [Dossier Hindsight](#dossier-hindsight)
 - [Dossier Mem0](#dossier-mem0)
 - [Dossier Graphiti / Zep](#dossier-graphiti-zep)
+- [Dossier et qualification Honcho](honcho-memory-lifecycle.md)
 
 ## Conclusion documentaire
 
-**Aucun candidat n’est démontré prêt à satisfaire tout le contrat Hyperdesk sans compléments.** Ce constat ne sélectionne ni n’exclut définitivement un moteur auto-hébergé. Les trois bases OSS permettent une exploitation sous contrôle Hyperdesk ; elles n’apportent pas toutes les règles de correction, suppression anti-rejeu, oubli, accès et crédits attendues. Les offres hébergées demandent des preuves contractuelles supplémentaires ; certaines conditions publiques présentent déjà des écarts explicites.
+**Aucun candidat n’est démontré prêt à satisfaire tout le contrat Hyperdesk sans compléments.** Ce constat ne sélectionne ni n’exclut définitivement un moteur auto-hébergé. Les quatre bases OSS permettent une exploitation sous contrôle Hyperdesk, avec une différence de licence importante pour le serveur Honcho (AGPL-3.0) ; elles n’apportent pas toutes les règles de correction, suppression anti-rejeu, oubli, accès et crédits attendues. Les offres hébergées demandent des preuves contractuelles supplémentaires ; certaines conditions publiques présentent déjà des écarts explicites.
 
 Quatre constats prioritaires :
 
@@ -43,6 +45,8 @@ Quatre constats prioritaires :
 2. **Les primitives d’oubli ne sont pas interchangeables.** Hindsight Enterprise propose âge/inactivité ; Mem0 decay reclasse, expiration masque et Dream conserve ; Graphiti invalide temporellement ; Zep propose des durées fixes. Aucune ne prouve seule l’oubli adaptatif avec pin et histoire utile du contrat.
 3. **Cloud ≠ garanties suisses.** Zep Cloud documente `us-west-2`, backups jusqu’à 365 jours et des droits d’entraînement dans ses conditions standard ; Mem0 Free autorise explicitement l’entraînement. Les pièces publiques Hindsight/Vectorize sont anciennes/génériques et ne prouvent pas le périmètre suisse demandé. BYOK/BYOM ne déplace pas automatiquement le stockage, les embeddings ni les routes secondaires. Ne pas promettre conformité sur un badge ou sur le contrôle du seul modèle de réponse.
 4. **Crédits : contrôler chaque sous-appel, pas convertir une facture mémoire en crédits IA.** Les hooks Hindsight sont détaillés ; Mem0/Graphiti sont instrumentables ; aucun n’offre le ledger et les règles Hyperdesk prêts à l’emploi. Les services managés peuvent cacher tâches, retries, synthèse et modèles. Une suppression doit retirer immédiatement la mémoire utilisable même si le budget IA est épuisé : ne pas attendre une reconstruction de résumé payante pour la rendre effective.
+
+**Complément Honcho.** Conclusions explicites/inférées et perspectives entre peers offrent des primitives pertinentes ; leur qualité relative reste à mesurer. Suppression d’une conclusion non transitive, cards/résumés et réingestion imposent des contrôles supplémentaires. Le Cloud standard décrit une infrastructure américaine et autorise le fine-tuning non public sur données désidentifiées : pas de conformité Suisse/no-training acquise. Serveur AGPL-3.0, SDK Apache-2.0 ; cela demande examen de l’intégration, pas rejet automatique. [Preuves, matrice complète et sept scénarios Honcho](honcho-memory-lifecycle.md).
 
 ## Matrice sourcée
 
@@ -69,6 +73,34 @@ Les références de chaque cellule conduisent aux preuves détaillées et source
 | CH stockage/backups ; IA CH/UE ; pas entraînement | **Possible OSS, non vérifié** ; **? Cloud/private** pièces spécifiques et routes à qualifier. [H](#dossier-hindsight) | **Possible OSS, non vérifié** ; **Écart Free** entraînement autorisé ; **? Paid/Enterprise** régions/conditions complètes. [Terms](https://mem0.ai/terms) | **Possible Graphiti, non vérifié** ; **Écart Cloud standard** US, entraînement autorisé ; **? BYOC/BYOM** contrats à obtenir. [Région](https://help.getzep.com/v4/bring-your-own-key), [Terms](https://www.getzep.com/legal/terms/) |
 | Mesure/coûts/arrêt par sous-appel | **N** hooks détaillés/annulation coopérative ; **H** ledger et veto sur toutes routes/retries ; facture cloud mixte ≠ crédits. [H](#dossier-hindsight) | **N OSS** callback réponse LLM, embeddings usage à compléter ; **? Cloud** contrôle étapes cachées, BYOK extraction seule. [BYOK](https://docs.mem0.ai/platform/features/byok) | **N Graphiti** tracker partiel/adaptateurs ; **? Zep** usage individuel/veto/cancel ; crédits par octets ≠ crédits Hyperdesk. [GZ](#dossier-graphiti-zep) |
 | Licence/opérations | **OSS MIT**, API/worker/PostgreSQL et dépendances à opérer ; Enterprise distinct. [H](#dossier-hindsight) | **OSS Apache-2.0**, vector store/index entités + SQLite ; Platform propriétaire. [M](#dossier-mem0) | **Graphiti Apache-2.0**, base graphe + clients IA ; Zep propriétaire, BYOC négocié. [GZ](#dossier-graphiti-zep) |
+
+### Honcho — extension de la même matrice
+
+Les cellules ci-dessous complètent la comparaison initiale, sans attribuer au Cloud les garanties du core OSS. [Matrice détaillée et preuves primaires](honcho-memory-lifecycle.md#matrice-honcho-sur-les-mêmes-critères).
+
+| Exigence | Honcho |
+|---|---|
+| Apprentissage conversations/contenus consultés | **N** messages/uploads → raisonnement asynchrone ; **H** sélection et attribution des sources réellement consultées. |
+| Fait explicite vs déduction | **N** niveaux explicit/deductive/inductive ; **H** vérité, citation et autorité humaine non garanties par l’étiquette. |
+| Provenance et dates | **N** liens conclusions/messages et timestamps ; **H** chaîne exhaustive, versions, date d’effet. |
+| Rappel contextualisé et temporalité | **N** recherche, représentations, contexte et agent dialectique ; **?** garanties historiques complètes. |
+| Consolidation/actualisation | **N** Dreamer expérimental, contradictions et cards ; **H** maîtrise des réécritures. |
+| Oubli adaptatif | **N partiel** obsolescence/récence/fréquence de dérivation ; **H** politique pertinence/âge/réutilisation, sans seuil validé. |
+| Pin modifiable/supprimable | **H/?** aucun pin opposable au Dreamer démontré. |
+| Consultation/édition | **N** création/lecture/suppression conclusion et édition card ; pas d’update public de contenu conclusion identifié. **H** correction durable. |
+| Priorité durable de correction humaine | **H/?** créer une correction puis supprimer l’ancien fait ne verrouille pas Deriver/Dreamer ni le replay. |
+| Suppression et dérivés | **N** tombstone/purge et cascades ; **H** descendants, cards, résumés et perspectives à couvrir ; barrière immédiate à qualifier. |
+| Anti-recréation par ancien contenu | **H/?** pas de registre métier anti-rejeu/restauration démontré. |
+| Privé/entreprise et isolation | **N core** JWT et named-scope contraint serveur ; **H** droits métier, perspectives et admin ; **? Cloud** support distinct. |
+| Publication entreprise administrée | **H** workflow explicite, aucune promotion de privé automatique. |
+| Mode privé off + obligations entreprise | **H** couper lecture/écriture et jobs ; les drapeaux reasoning/observation seuls ne suffisent pas. |
+| Souvenirs effectivement transmis | **N** evidence des lectures ; **H** payload final Hyperdesk après sélection/troncature. |
+| Actif ≤30j, backups ≤90j, restore sûr | **?** politiques annoncées et cascades asynchrones ne prouvent pas couverture/restore ; logs API 90j à qualifier selon contenu. |
+| CH stockage/backups ; IA CH/UE ; pas entraînement | **Possible OSS, non vérifié** ; **Écart Cloud décrit** infrastructure US et fine-tuning non public permis. |
+| Mesure/coûts/arrêt par sous-appel | **N** instrumentation best effort, tokens parfois estimés ; **H** ledger/attribution/arrêt ; prix Cloud par ingestion/requête ≠ crédits. |
+| Licence/opérations | **Serveur AGPL-3.0**, SDK Apache-2.0, CLI MIT ; API/worker/PostgreSQL/vector store, Redis selon configuration. |
+
+Sources de chaque ligne : [cycle de vie, contrôle et instrumentation](honcho-memory-lifecycle.md#cycle-de-vie), [exploitation, contrats et évaluations](honcho-memory-lifecycle.md#exploitation). Sept scénarios Honcho complètent les onze scénarios communs ; aucun n’a été exécuté.
 
 ## Inconnues et arbitrages transmis aux tickets existants
 
