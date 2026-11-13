@@ -1,6 +1,6 @@
 # Prototype jetable — Navigation et chat
 
-**Décision : B retenu**, sections et conversations à gauche, pour les repères familiers de ChatGPT, Claude et Gemini. B est le défaut ; A reste capturé pour comparaison. Les autres parcours sont encore en validation. Ce fichier n’est pas le PILOT de production.
+**Décision : B retenu**, sections et conversations à gauche, pour les repères familiers de ChatGPT, Claude et Gemini. B est le défaut ; A reste capturé pour comparaison. Le porteur a validé l’organisation et les grands parcours, sans blocage structurel restant. Les détails visuels et contrôles ne sont pas figés ; l’exemple du slider n’était pas une préférence. Ce fichier n’est pas le pilote de production. [Résolution et limites de validation](https://github.com/hypersimple-ch/hyperdesk/issues/15#issuecomment-6859545856).
 
 ## Ouvrir
 
