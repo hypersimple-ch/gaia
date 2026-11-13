@@ -1,0 +1,9 @@
+{"source": "memories/pg/consolidation.py", "sha256": "7bd71f0bb0d3a048557694ab081a7bb516ad9b665887bb787ace5a76ea1492a2", "functions": ["lock_live_memory_ids", "memories_changed_since"]}
+{"source": "memories/pg/engine_curation.py", "sha256": "dedc7e0985f20608b85cfd069ce51063c8dd7f8b540022db005b9133e724b033", "functions": ["delete_memory"]}
+{"source": "db/ops_postgresql.py", "sha256": "86bdd87fc5c68b9b5de0955d9c213e9f3c9dcb3f955328651ce377cff31fe956", "functions": ["delete_unit_links"]}
+{"source": "consolidation/consolidator.py", "sha256": "22c881769a864ce0c13887139ed34d725e4cceef170609571fcae4e6326591fc", "functions": ["_filter_live_source_memories"]}
+{"case": "suspended_read_then_correction", "changed_ids": ["00000000-0000-0000-0000-000000000001"], "text": "Preference: formal (manual correction)"}
+{"case": "native_share_lock", "postgres_wait_event_type": "Lock", "mutation_after_commit": "UPDATE 1"}
+{"case": "native_targeted_raw_delete", "deleted_id": "00000000-0000-0000-0000-000000000001", "remaining": [{"id": "00000000-0000-0000-0000-000000000002", "text": "Keep: project Boreal deadline December."}], "links": 0}
+{"case": "late_source_filter", "all_deleted": [], "mixed_surviving_ids": ["00000000-0000-0000-0000-000000000002"], "limit": "filter preserves survivor; semantic observation text and full apply path NOT exercised"}
+{"result": "PASS", "boundary": "native SQL mechanisms on reduced schema; no API, AI, derived writes, replay, OFF or backup qualification"}
