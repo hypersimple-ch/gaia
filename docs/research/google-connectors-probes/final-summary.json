@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-14",
+  "scope": "Two approved developer-owned identities; identity + drive.file only",
+  "docsCAS": {"revisionFromActualMCPRead": true, "staleRejected": true, "currentAccepted": true, "staleMarkerAbsent": true, "currentMarkerPresent": true},
+  "sheetsFunctional": {"formula": "=SUM(B2:B4)", "before": 12, "after": 16, "pivotAlphaBefore": 8, "pivotAlphaAfter": 12, "pivotGrandTotalBefore": 12, "pivotGrandTotalAfter": 16, "formulaChartPivotFormatDefinitionsPreserved": true},
+  "sheetsCAS": {"qualified": false, "normalReadAndBatchRevisionAbsent": true, "revisionIdOnlyField": {"http": 200, "MCPError": false, "structuredContent": {"content": {}}}, "correctArrayIncludingWriteControlError": "Invalid field: writeControl", "emptyBatchError": "Must specify at least one request."},
+  "lostResult": {"deliberateLocalSuccessfulResultDiscard": true, "realGoogleTimeout": false, "mutationAttempts": 1, "canonicalReadbackMarkerOccurrences": 1, "retryOrCompensation": false},
+  "twoAccount": {"BOwnDocsReadWriteReadback": true, "BOwnSheetsReadWriteAcknowledged": true, "BOwnSheetsContentReadback": "Not observed: get_spreadsheet omitted grid data; fresh get_values encountered DNS EAI_AGAIN sheetsmcp.googleapis.com. No mutation replay. Fixture already cleaned before parent authorized an additional read.", "AReadBOwnFilesDeniedBoth": true, "BReadAPrivateSheetDenied": true, "shareCreatedThenRemoved": true, "BReadASharedSheet": "Document not found", "BReadAfterRemovalDenied": true, "DocsShareNotAttemptedAfterSheetFailure": true},
+  "workspace": {"pin": "e59d1bf20d4289747ab6536a14a7df77f0907049", "actualFastMCPDispatch": true, "DocsReadWriteScopeGate": "drive.file does not satisfy connector-required Docs/Drive read scopes", "callbackSafetyInterlock": "PROBE_BLOCKED_UNAPPROVED_OAUTH_FLOW", "successfulGoogleOperationClaimed": false},
+  "cleanup": {"selfCreatedFiles": 6, "HTTP204Deletes": 6, "allManifestFilesDeleted": true, "fixtureOnlySharesCreated": 1, "fixtureOnlySharesRemoved": 1, "tokensClientsSharedResourcesDeleted": false},
+  "notExercised": ["OAuth revoke", "global tenant search", "Gmail", "real server timeout after commit", "Sheets stale/current CAS without a real revision token", "workspace Google Docs success under broader scopes", "active-operation ACL removal race", "external-client pilot eligibility", "global multi-file transaction/rollback", "production account binding/logout lifecycle"]
+}

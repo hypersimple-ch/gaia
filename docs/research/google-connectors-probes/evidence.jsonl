@@ -1,0 +1,64 @@
+{"time":"2026-11-14T18:33:22.746Z","step":"identity-check","slots":["A"],"distinct":null,"scopes":"identity + drive.file only"}
+{"time":"2026-11-14T18:33:23.327Z","step":"sheets-authenticated-schema","http":200,"sha256":"3d306d4ec6e5037725c922931af06634b4a1f53e1d0a59f37040d937b28f3942","tools":["get_values","get_spreadsheet","update_spreadsheet","update_values","update_formulas","insert_dimension"]}
+{"time":"2026-11-14T18:33:23.789Z","step":"docs-authenticated-schema","http":200,"sha256":"3fa021c0510dbc77296d8677959ccc4d26d8314a841a13cc51e95a1fd674d304","tools":["read_doc","update_doc"]}
+{"time":"2026-11-14T18:33:25.059Z","step":"fixture-create-dedicated folder","transport":"Drive REST fixture infrastructure","http":200,"success":true}
+{"time":"2026-11-14T18:33:27.081Z","step":"fixture-create-sheet","transport":"Drive REST fixture infrastructure","http":200,"success":true}
+{"time":"2026-11-14T18:33:28.846Z","step":"fixture-create-document","transport":"Drive REST fixture infrastructure","http":200,"success":true}
+{"time":"2026-11-14T18:33:29.776Z","step":"sheets-initial-read","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:30.509Z","step":"docs-initial-read","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:30.510Z","step":"initial-probes-complete","sheetsUsable":true,"docsUsable":true,"fixturesRetainedForContinuation":true}
+{"time":"2026-11-14T18:33:46.603Z","step":"docs-cas-initial-read","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:46.614Z","step":"docs-initial-revision-provenance","present":true,"path":"$.result.content.0.text.content.revisionId","source":"actual official read_doc result; not Drive metadata"}
+{"time":"2026-11-14T18:33:47.293Z","step":"docs-concurrent-edit","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:47.655Z","step":"docs-stale-rejection","transport":"official-docs-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"The required revision ID '[revision]' does not match the latest revision.","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:33:48.021Z","step":"docs-current-revision-read","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:48.455Z","step":"docs-current-token-acceptance","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:49.019Z","step":"docs-guarded-edit-verify","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:49.020Z","step":"docs-cas-content-observation","currentMarkerPresent":true,"staleMarkerAbsent":true,"revisionChanged":true}
+{"time":"2026-11-14T18:33:49.411Z","step":"docs-deliberate-response-loss","outcome":"client deliberately discarded actual successful result; no retry","realGoogleTimeout":false}
+{"time":"2026-11-14T18:33:49.856Z","step":"docs-lost-response-reconcile-read","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:33:49.857Z","step":"docs-lost-response-reconciliation","readSuccess":true,"markerPresent":true,"mutationAttempts":1,"reconciliation":"read known fixture only; no resend, no compensation"}
+{"time":"2026-11-14T18:34:34.401Z","step":"sheets-functional-initial-read","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:34:34.410Z","step":"sheets-initial-revision-provenance","present":false,"source":"actual official get_spreadsheet result; no Drive version substitution"}
+{"time":"2026-11-14T18:34:34.900Z","step":"sheets-formula-chart-pivot-format-setup","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:34:35.617Z","step":"sheets-preservation-baseline","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:34:36.024Z","step":"sheets-values-before-recalc","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:34:36.648Z","step":"sheets-edit-trigger-recalc","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:34:37.256Z","step":"sheets-preservation-after-edit","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:34:37.786Z","step":"sheets-values-after-recalc","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:34:37.804Z","step":"sheets-functional-observations","formulaPreserved":true,"chartDefinitionPreserved":true,"pivotDefinitionPreserved":true,"headerFormatPreserved":true,"beforeValues":{"id":"[redacted]","jsonrpc":2,"result":{"content":[{"text":{"range":"Sheet1!A1:F5","values":[["Category","Amount","Total","","Category","SUM of Amount"],["alpha",3,12,"","alpha",8],["beta",4,"","","beta",4],["alpha",5,"","","Grand Total",12]]},"type":"text"}],"structuredContent":{"range":"Sheet1!A1:F5","values":[["Category","Amount","Total","","Category","SUM of Amount"],["alpha",3,12,"","alpha",8],["beta",4,"","","beta",4],["alpha",5,"","","Grand Total",12]]}}},"afterValues":{"id":"[redacted]","jsonrpc":2,"result":{"content":[{"text":{"range":"Sheet1!A1:F5","values":[["Category","Amount","Total","","Category","SUM of Amount"],["alpha",7,16,"","alpha",12],["beta",4,"","","beta",4],["alpha",5,"","","Grand Total",16]]},"type":"text"}],"structuredContent":{"range":"Sheet1!A1:F5","values":[["Category","Amount","Total","","Category","SUM of Amount"],["alpha",7,16,"","alpha",12],["beta",4,"","","beta",4],["alpha",5,"","","Grand Total",16]]}}},"expectedFormulaBefore":12,"expectedFormulaAfter":16,"note":"MCP result values retained sanitized for independent inspection; no REST Sheets proof"}
+{"time":"2026-11-14T18:36:12.424Z","step":"two-account-identity-check","distinct":true,"scope":"identity + drive.file","note":"Two developer-owned test identities; no external client eligibility inferred"}
+{"time":"2026-11-14T18:36:13.210Z","step":"sheets-B-before-share","transport":"official-sheets-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Permission denied for document: [redacted]","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:36:13.391Z","step":"sheets-explicit-version-fields","transport":"official-sheets-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Invalid field: spreadsheetId,revisionId,writeControl","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:36:13.394Z","step":"sheets-explicit-version-fields-observation","versionPaths":[],"success":false}
+{"time":"2026-11-14T18:36:13.949Z","step":"sheets-empty-batch-version-discovery","transport":"official-sheets-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Must specify at least one request.","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:36:13.949Z","step":"sheets-empty-batch-version-observation","versionPaths":[],"success":false,"note":"Empty batch no content mutation; no synthetic or Drive-derived revision used"}
+{"time":"2026-11-14T18:36:15.091Z","step":"sheets-share-fixture-only","transport":"Drive REST ACL fixture infrastructure","http":200,"notifications":false,"success":true}
+{"time":"2026-11-14T18:36:16.114Z","step":"sheets-B-after-share","transport":"official-sheets-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Document not found: [redacted]","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:36:17.704Z","step":"sheets-remove-planned-fixture-share","transport":"Drive REST ACL fixture infrastructure","http":204,"success":true}
+{"time":"2026-11-14T18:36:18.279Z","step":"sheets-B-after-share-removal","transport":"official-sheets-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Permission denied for document: [redacted]","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:36:18.280Z","step":"sheets-ACL-transition-observation","beforeDenied":true,"afterShareAllowed":false,"afterRemovalDenied":true}
+{"time":"2026-11-14T18:36:56.055Z","step":"sheets-explicit-version-fields-array","transport":"official-sheets-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Invalid field: writeControl","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:36:56.059Z","step":"sheets-explicit-version-fields-observation","versionPaths":[],"success":false}
+{"time":"2026-11-14T18:37:33.019Z","step":"fixture-create-B dedicated folder","transport":"Drive REST fixture infrastructure","http":200,"success":true}
+{"time":"2026-11-14T18:37:34.680Z","step":"fixture-create-B sheet","transport":"Drive REST fixture infrastructure","http":200,"success":true}
+{"time":"2026-11-14T18:37:36.247Z","step":"fixture-create-B document","transport":"Drive REST fixture infrastructure","http":200,"success":true}
+{"time":"2026-11-14T18:37:37.039Z","step":"sheets-B-own-fixture-read","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:37:37.578Z","step":"sheets-A-foreign-B-fixture-read","transport":"official-sheets-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Permission denied for document: [redacted]","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:37:38.332Z","step":"sheets-B-own-fixture-write","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:37:38.824Z","step":"sheets-B-own-fixture-verify","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:37:38.826Z","step":"sheets-B-owned-isolation-observation","BReadAllowed":true,"AForeignReadDenied":true,"BWriteAllowed":true,"markerObserved":false}
+{"time":"2026-11-14T18:37:39.641Z","step":"docs-B-own-fixture-read","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:37:40.231Z","step":"docs-A-foreign-B-fixture-read","transport":"official-docs-MCP","http":200,"success":false,"response":{"id":"[redacted]","jsonrpc":"2.0","result":{"content":[{"text":"Permission denied for document: [redacted]","type":"text"}],"isError":true}}}
+{"time":"2026-11-14T18:37:40.708Z","step":"docs-B-own-fixture-write","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:37:41.212Z","step":"docs-B-own-fixture-verify","transport":"official-docs-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:37:41.214Z","step":"docs-B-owned-isolation-observation","BReadAllowed":true,"AForeignReadDenied":true,"BWriteAllowed":true,"markerObserved":true}
+{"time":"2026-11-14T18:40:15.914Z","step":"sheets-explicit-revision-only-field","transport":"official-sheets-MCP","http":200,"success":true,"resultKeys":["content","structuredContent"]}
+{"time":"2026-11-14T18:40:15.917Z","step":"sheets-explicit-version-fields-observation","versionPaths":[],"success":true}
+{"time":"2026-11-14T18:40:16.104Z","step":"identity-check","slots":["A","B"],"distinct":true,"scopes":"identity + drive.file only"}
+{"time":"2026-11-14T18:40:16.830Z","step":"cleanup-B document","transport":"Drive REST fixture infrastructure","http":204,"success":true}
+{"time":"2026-11-14T18:40:17.445Z","step":"cleanup-B sheet","transport":"Drive REST fixture infrastructure","http":204,"success":true}
+{"time":"2026-11-14T18:40:18.148Z","step":"cleanup-B dedicated folder","transport":"Drive REST fixture infrastructure","http":204,"success":true}
+{"time":"2026-11-14T18:40:18.904Z","step":"cleanup-document","transport":"Drive REST fixture infrastructure","http":204,"success":true}
+{"time":"2026-11-14T18:40:19.596Z","step":"cleanup-sheet","transport":"Drive REST fixture infrastructure","http":204,"success":true}
+{"time":"2026-11-14T18:40:20.512Z","step":"cleanup-dedicated folder","transport":"Drive REST fixture infrastructure","http":204,"success":true}

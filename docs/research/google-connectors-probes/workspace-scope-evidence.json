@@ -1,0 +1,24 @@
+[
+  {
+    "step": "workspace-get_doc_content",
+    "transport": "pinned W1 actual FastMCP Client(server)",
+    "result": "PROBE_BLOCKED_UNAPPROVED_OAUTH_FLOW",
+    "scopeGate": {
+      "docsReadonly": false,
+      "docsWrite": false,
+      "driveReadonly": false
+    },
+    "safety": "Callback listener/auth flow blocked locally; no connector vendor edits, no broadened scope, no Google success claimed"
+  },
+  {
+    "step": "workspace-batch_update_doc",
+    "transport": "pinned W1 actual FastMCP Client(server)",
+    "result": "PROBE_BLOCKED_UNAPPROVED_OAUTH_FLOW",
+    "scopeGate": {
+      "docsReadonly": false,
+      "docsWrite": false,
+      "driveReadonly": false
+    },
+    "safety": "Callback listener/auth flow blocked locally; no connector vendor edits, no broadened scope, no Google success claimed"
+  }
+]
