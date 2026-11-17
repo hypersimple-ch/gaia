@@ -7,6 +7,14 @@ Assistant IA d’entreprise destiné aux PME suisses. Une entreprise dispose d�
 **Espace d’entreprise** : Environnement propre à une entreprise, regroupant ses utilisateurs, ses ressources et sa configuration.
 _Avoid_ : Compte entreprise lorsque le terme peut être confondu avec un compte utilisateur.
 
+**Identité utilisateur** : Identité personnelle permettant d’accéder à Hyperdesk. Une même personne peut avoir accès à plusieurs espaces d’entreprise ; ces accès ne mettent pas leurs données en commun. Elle est distincte du compte Google connecté.
+
+**Invitation** : Proposition nominative de rejoindre un espace d’entreprise, adressée par email par un administrateur d’entreprise ou le fournisseur. Elle ne constitue pas encore un accès actif.
+
+**Départ définitif** : Retrait de l’accès d’un utilisateur à l’entreprise, entraînant la suppression de ses données personnelles sans transfert au responsable. Il est distinct d’une suspension réversible, non proposée au pilote.
+
+**Apparence de l’espace** : Identité visuelle de l’interface Hyperdesk propre à une entreprise : nom affiché, logo, couleur et rayon d’arrondi. Elle est distincte de la charte documentaire appliquée aux documents produits.
+
 **Rôle** : Ensemble de droits d’un utilisateur dans un périmètre donné. Il est distinct du niveau d’usage et du mode de déploiement.
 _Avoid_ : Niveau de compte.
 
@@ -47,6 +55,13 @@ _Avoid_ : Simple plafond sur une réserve commune non répartie.
 
 **Source de connaissances** : Document ou ressource que l’assistant peut consulter pour fonder une réponse et dont il peut tirer des informations à mémoriser. La source originale et les informations mémorisées restent distinctes.
 
+**Assistant généraliste** : Interlocuteur du chat capable de traiter des demandes variées sans spécialisation métier ni sélection d’un assistant dédié.
+
+**Assistant spécialisé** : Employé IA dédié à un périmètre particulier, avec lequel l’utilisateur peut converser et qui peut prendre des actions en autonomie dans son périmètre autorisé. Il ne se réduit pas à une configuration de prompt du chat.
+_Avoid_ : Assistant préconfiguré lorsque le terme désigne seulement un mode du chat.
+
+**Automatisation** : Exécution d’un travail sans demande conversationnelle immédiate de l’utilisateur. Elle est distincte de la spécialisation d’un assistant et de l’interface d’un module métier.
+
 **Module métier** : Fonctionnalité intégrée disposant de son interface et de ses actions, également utilisable depuis la conversation. Un module n’est pas simplement un agent muni d’un prompt.
 
 **Charte documentaire** : Identité visuelle commune appliquée aux documents d’une entreprise : logo, couleurs, typographies et règles de mise en page. Elle est distincte des modèles de documents qui la respectent.
@@ -55,8 +70,4 @@ _Avoid_ : Simple plafond sur une réserve commune non répartie.
 
 **Modèle de document** : Structure de document adaptée à un usage, publiée par un administrateur ou un titulaire de l’autorisation designer et sélectionnable par les utilisateurs. Le contenu est personnalisable, dans le respect de la charte documentaire.
 
-**Section Gestion d’e-mail** : Vue de supervision d’Hypermail dans Hyperdesk, présentant les emails reçus et les actions autonomes effectuées ou proposées, leurs validations et leurs corrections. Elle est distincte du client email autonome et de la messagerie d’origine où l’utilisateur rédige, modifie ses brouillons et envoie ses emails.
-
-**Messagerie d’origine** : Service de courrier connecté à Hyperdesk, dans lequel restent les emails et les brouillons. Elle est distincte de la section Gestion d’e-mail de supervision.
-
-**Consigne email personnelle** : Instruction durable explicitement validée par un utilisateur pour orienter le traitement de ses futurs emails. Consultable, modifiable et supprimable, elle est distincte d’une décision ponctuelle et ne s’applique pas aux collègues.
+**Messagerie d’origine** : Service de courrier connecté à Hyperdesk, dans lequel restent les emails et les brouillons, et où l’utilisateur les édite manuellement et effectue les envois. Elle est distincte du chat Hyperdesk, qui permet de consulter et de demander des actions autorisées sur ces emails.
