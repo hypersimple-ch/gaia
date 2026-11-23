@@ -29,6 +29,8 @@ _Avoid_ : Niveau de compte.
 **Niveau d’usage** : Offre déterminant la quantité de crédits IA disponible, sans modifier les fonctions accessibles ni le catalogue de modèles.
 _Avoid_ : Rôle, niveau de permission.
 
+**Nom de modèle affiché** : Nom choisi par le fournisseur Hyperdesk pour présenter un modèle sélectionnable dans le chat, à la place de son nom officiel. Il désigne un moteur du même assistant généraliste, pas un assistant spécialisé ni un ensemble de droits différent.
+
 **Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
 _Avoid_ : Token comme unité affichée à l’utilisateur ; crédit comme compteur de tous les frais techniques.
 
