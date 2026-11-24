@@ -45,8 +45,12 @@ export function InvitationForm() {
     setError("");
     setFieldError(undefined);
     let issue: typeof fieldError;
-    if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
-      issue = { field: "password", message: passwordLength };
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      issue = { field: "password", message: `Mot de passe trop court : saisissez au moins ${PASSWORD_MIN_LENGTH} caractères.` };
+    } else if (password.length > PASSWORD_MAX_LENGTH) {
+      issue = { field: "password", message: `Mot de passe trop long : utilisez au maximum ${PASSWORD_MAX_LENGTH} caractères.` };
+    } else if (!confirmation) {
+      issue = { field: "confirmation", message: "Confirmez votre mot de passe." };
     } else if (password !== confirmation) {
       issue = { field: "confirmation", message: "Les deux mots de passe ne correspondent pas." };
     }
@@ -73,7 +77,7 @@ export function InvitationForm() {
   }
 
   return (
-    <form className="tenant-form" action={invitationPath} method="post" onSubmit={submit}>
+    <form className="tenant-form" action={invitationPath} method="post" noValidate onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
       <PasswordField
         name="password"

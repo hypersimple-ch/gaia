@@ -50,7 +50,7 @@ async page => {
       const logo = document.querySelector('header img');
       return logo?.complete && logo.naturalWidth > 0;
     });
-    await page.getByLabel('Mot de passe', {exact:true}).fill(password);
+    const passwordField = page.getByLabel('Mot de passe', {exact:true});
     const confirmation = page.locator('input[name=confirmation]');
     const activate = page.getByRole('button', {name:'Activer mon accès'});
     const style = await activate.evaluate(button => {
@@ -59,6 +59,16 @@ async page => {
     });
     const expectedColor = slug === 'recette-alpe' ? 'rgb(152, 58, 39)' : 'rgb(23, 91, 83)';
     if (style[0] !== expectedColor || style[1] !== `${radius}px`) throw Error(`Apparence incorrecte : ${name} (${style})`);
+    if (needsCorrection) {
+      await passwordField.fill('tropBref');
+      await confirmation.fill('tropBref');
+      await activate.click();
+      await page.locator('form').getByRole('alert').waitFor();
+      if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
+        throw Error('Mot de passe court non signalé');
+      }
+    }
+    await passwordField.fill(password);
     await confirmation.fill('Confirmation incorrecte');
     await activate.click();
     await page.locator('form').getByRole('alert').waitFor();
