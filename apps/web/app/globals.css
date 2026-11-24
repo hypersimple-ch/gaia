@@ -1,0 +1,179 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@font-face {
+  font-family: Geist;
+  src: url("/geist-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Outfit;
+  src: url("/outfit-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --font-sans: Geist, system-ui, sans-serif;
+  --foreground: #0f1115;
+  --muted: #5b6270;
+  --surface: #fff;
+  --border: #e2e7ed;
+  --field-background: #fff;
+  --field-foreground: var(--foreground);
+  --field-placeholder: var(--muted);
+  --field-border: #757d89;
+  --field-border-width: 1px;
+  --field-shadow: none;
+  --danger: #bd493f;
+}
+
+body {
+  color: var(--foreground);
+  background: #f1f4f8;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.tenant {
+  --accent: var(--tenant-accent, #315c49);
+  --accent-foreground: var(--tenant-accent-text, #fff);
+  --focus: color-mix(in srgb, var(--accent), black 48%);
+  --radius: var(--tenant-radius, 12px);
+  --field-radius: var(--radius);
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: clamp(1rem, 5vw, 2.5rem);
+  background: linear-gradient(#dde4ec, #f1f4f8 65%);
+}
+
+@supports (color: contrast-color(white)) {
+  .tenant { --accent-foreground: contrast-color(var(--accent)); }
+}
+
+.tenant-shell {
+  display: grid;
+  gap: 1.25rem;
+  width: min(100%, 28rem);
+}
+
+.tenant-brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 0.875rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font: 600 1.5rem/1.2 Outfit, var(--font-sans);
+}
+
+.tenant-brand img {
+  display: block;
+  width: auto;
+  height: 2.75rem;
+  max-width: min(10rem, 100%);
+  object-fit: contain;
+}
+
+.tenant-panel {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 0.75rem 2rem #182b4412;
+  overflow-wrap: anywhere;
+}
+
+.panel-heading {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.tenant-panel h1 { font: 600 1.5rem/1.2 Outfit, var(--font-sans); }
+.tenant-panel strong, .tenant-form .label { font-weight: 600; }
+.tenant-panel .secondary, .tenant-form .description { color: var(--muted); }
+.tenant-panel .secondary { font-size: 0.875rem; }
+
+.tenant-form, .tenant-form .text-field {
+  display: grid;
+  align-items: start;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.tenant-form .text-field, .member-details { gap: 0.375rem; }
+.member-details { display: grid; }
+.member-details dt { color: var(--muted); font-size: 0.875rem; }
+
+.tenant-form .input,
+.tenant .button {
+  min-height: 3rem;
+  border-radius: var(--radius);
+  font-size: 1rem;
+}
+
+.tenant-form .input {
+  width: 100%;
+  border: 1px solid var(--field-border);
+  box-shadow: none;
+}
+
+.tenant-form .input[aria-invalid="true"] { border-color: var(--danger); }
+.tenant-form .field-error { color: var(--foreground); }
+.tenant-form .password-entry { position: relative; }
+.tenant-form .password-entry .input { padding-inline-end: 6.75rem; }
+
+.tenant .password-toggle {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.tenant .primary-action {
+  width: 100%;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border: 1px solid var(--field-border);
+  font-weight: 600;
+}
+
+.tenant .primary-action[data-hovered] { background: color-mix(in srgb, var(--accent), var(--accent-foreground) 5%); }
+
+.tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.tenant a { text-decoration: underline; text-underline-offset: 0.15em; }
+
+.notice {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+}
+
+.notice[data-error] { border-color: var(--danger); background: #fdf5f4; }
+.notice[data-error] .notice-icon { color: var(--danger); }
+
+@media (forced-colors: active) {
+  .tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tenant .spinner * { animation: none; }
+}
