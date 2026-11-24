@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { provisionInput, type ProvisionInput } from '@gaia/provisioning';
+import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
@@ -12,13 +12,17 @@ const maxOutput = 16 * 1024;
 
 type Status = 'deploying' | 'deployment_uncertain' | 'issuing' | 'invitation_pending' | 'invitation_blocked'
   | 'ready' | 'complete' | 'expired' | 'reissuing' | 'reissue_uncertain' | 'invitation_closed';
-export type Workspace = { slug: string; name: string; origin: string | null; status: Status };
-type Pending = { branding: ProvisionInput; secret?: string };
+export type Workspace = { slug: string; name: string; origin: string | null; status: Status; brandingUnconfirmed: number };
+type Pending = { input: ProvisionInput; secret?: string };
 type Handoff = { email: string; invitationUrl: string };
+type InvitationRequest = { input: ProvisionInput } | { email?: string };
 type Deployment = { origin: string; provisionSecret: string };
 type CommandOutput = { origin?: unknown; provisionSecret?: unknown } | null;
 
 export const reissueStatuses: readonly Status[] = ['ready', 'complete', 'expired', 'invitation_blocked', 'reissue_uncertain'];
+export function canEditBranding({ origin, status }: Workspace) {
+  return !!origin && (reissueStatuses.includes(status) || status === 'reissuing' || status === 'invitation_closed');
+}
 
 export class InputError extends Error {}
 
@@ -32,18 +36,21 @@ function field(form: URLSearchParams, name: string) {
   return form.get(name)?.trim() ?? '';
 }
 
-function validate(form: URLSearchParams) {
-  const slug = field(form, 'slug');
-  if (slug.length > 30 || !slugRE.test(slug)) throw new InputError('Identifiant invalide : utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.');
-  const input = provisionInput.safeParse({
+function brandingFields(form: URLSearchParams) {
+  return {
     name: form.get('name') ?? '',
     logoUrl: form.get('logoUrl') ?? '',
     color: form.get('color') ?? '',
     radius: Number(form.get('radius')?.trim() || undefined),
-    email: form.get('email') ?? '',
-  });
+  };
+}
+
+function validate(form: URLSearchParams) {
+  const slug = field(form, 'slug');
+  if (slug.length > 30 || !slugRE.test(slug)) throw new InputError('Identifiant invalide : utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.');
+  const input = provisionInput.safeParse({ ...brandingFields(form), email: form.get('email') ?? '' });
   if (!input.success) throw new InputError(input.error.issues[0].message);
-  return { slug, branding: input.data };
+  return { slug, input: input.data };
 }
 
 function deploymentCommand() {
@@ -119,21 +126,9 @@ function tenantOriginPolicy() {
   };
 }
 
-async function requestInvitation(target: Deployment, branding?: ProvisionInput) {
-  const { origin, provisionSecret } = target;
-  const path = branding ? '/api/provision' : '/api/invitations/first/reissue';
-  const response = await fetch(`${origin}${path}`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${provisionSecret}`, ...(branding && { 'content-type': 'application/json' }) },
-    body: branding ? JSON.stringify(branding) : undefined,
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    if (response.status === 409) return null;
-    throw new Error('Invitation non confirmée.');
-  }
+async function readTenantJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
-  if (!reader) throw new Error('Réponse de provisionnement vide.');
+  if (!reader) throw new Error('Réponse de l’instance vide.');
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -141,25 +136,65 @@ async function requestInvitation(target: Deployment, branding?: ProvisionInput) 
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > maxOutput) throw new Error('Réponse de provisionnement trop grande.');
+      if (size > maxOutput) throw new Error('Réponse de l’instance trop grande.');
       chunks.push(value);
     }
   } finally {
     await reader.cancel();
   }
-  const data = JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as { invitationUrl?: unknown; expiresAt?: unknown; email?: unknown } | null;
+  return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+}
+
+async function requestInvitation({ origin, provisionSecret }: Deployment, request: InvitationRequest) {
+  const input = 'input' in request ? request.input : undefined;
+  const email = 'input' in request ? request.input.email : request.email;
+  const body = input ?? (email === undefined ? undefined : { email });
+  const path = input ? '/api/provision' : '/api/invitations/first/reissue';
+  const response = await fetch(`${origin}${path}`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 409) return null;
+    throw new Error('Invitation non confirmée.');
+  }
+  const data = await readTenantJson(response) as { invitationUrl?: unknown; expiresAt?: unknown; email?: unknown } | null;
   const url = typeof data?.invitationUrl === 'string' ? URL.parse(data.invitationUrl) : null;
   if (!url || url.origin !== origin || url.username || url.password || url.pathname !== '/invitation' || url.search ||
       !/^#token=[A-Za-z0-9._~%+-]{1,1024}$/.test(url.hash)) {
     throw new Error('Lien d’invitation inattendu.');
   }
   const expiresAt = typeof data?.expiresAt === 'string' ? Date.parse(data.expiresAt) : NaN;
-  const email = branding?.email ?? data?.email;
-  if (!Number.isFinite(expiresAt) || typeof email !== 'string' || !email || email.length > 254) {
+  const recipient = emailInput.safeParse(input && data?.email === undefined ? email : data?.email);
+  if (!Number.isFinite(expiresAt) || !recipient.success || (email !== undefined && recipient.data !== email)) {
     throw new Error('Expiration ou destinataire de l’invitation inattendu.');
   }
-  return { handoff: { email, invitationUrl: url.href }, expiresAt };
+  return { handoff: { email: recipient.data, invitationUrl: url.href }, expiresAt };
 }
+
+async function requestBranding(origin: string, change?: { branding: Branding; provisionSecret: string }) {
+  const response = await fetch(`${origin}/api/branding`, {
+    method: change ? 'PATCH' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: change ? { authorization: `Bearer ${change.provisionSecret}`, 'content-type': 'application/json' } : undefined,
+    body: change ? JSON.stringify(change.branding) : undefined,
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('Apparence non confirmée.');
+  }
+  return brandingInput.parse(await readTenantJson(response));
+}
+
+function sameBranding(actual: Branding, expected: Branding) {
+  return actual.name === expected.name && actual.logoUrl === expected.logoUrl &&
+    actual.color === expected.color && actual.radius === expected.radius;
+}
+
+const workspaceSelection = `
+  SELECT workspace.slug, name, origin, status, (branding_intent.slug IS NOT NULL) AS brandingUnconfirmed
+  FROM workspace LEFT JOIN branding_intent USING (slug)`;
 
 export function openWorkspaces() {
   const provisionCommand = deploymentCommand();
@@ -187,6 +222,9 @@ export function openWorkspaces() {
     CREATE UNIQUE INDEX IF NOT EXISTS workspace_origin ON workspace(origin);
     CREATE TABLE IF NOT EXISTS operational_state (
       slug TEXT PRIMARY KEY REFERENCES workspace(slug), payload BLOB NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS branding_intent (
+      slug TEXT PRIMARY KEY REFERENCES workspace(slug), requested TEXT NOT NULL
     ) STRICT;
     UPDATE workspace SET status = 'deployment_uncertain' WHERE status = 'deploying';
     UPDATE workspace SET status = 'invitation_pending' WHERE status = 'issuing';
@@ -230,6 +268,18 @@ export function openWorkspaces() {
     database.prepare('DELETE FROM operational_state WHERE slug = ?').run(slug);
   }
 
+  if (database.prepare('PRAGMA user_version').get()?.user_version === 0) {
+    // Convert only recoverable encrypted payloads; handoffs and statuses stay intact.
+    transaction(() => {
+      const rows = database.prepare("SELECT slug FROM workspace WHERE status IN ('deployment_uncertain', 'invitation_pending')").all();
+      for (const { slug } of rows as { slug: string }[]) {
+        const pending = load<{ branding: ProvisionInput; secret?: string }>(slug, 'pending');
+        store(slug, 'pending', { input: pending.branding, secret: pending.secret });
+      }
+      database.exec('PRAGMA user_version = 1');
+    });
+  }
+
   function expire() {
     const now = Date.now();
     transaction(() => {
@@ -241,16 +291,17 @@ export function openWorkspaces() {
   }
 
   function workspace(slug: string) {
-    return database.prepare('SELECT slug, name, origin, status FROM workspace WHERE slug = ?').get(slug) as Workspace | undefined;
+    return database.prepare(`${workspaceSelection} WHERE workspace.slug = ?`).get(slug) as Workspace | undefined;
   }
 
-  async function issue(slug: string, target: Deployment, branding?: ProvisionInput) {
+  async function issue(slug: string, target: Deployment, request: InvitationRequest) {
+    const provisioning = 'input' in request;
     try {
-      const invitation = await requestInvitation(target, branding);
+      const invitation = await requestInvitation(target, request);
       transaction(() => {
         if (!invitation) {
           clear(slug);
-          change(slug, branding ? 'invitation_blocked' : 'invitation_closed');
+          change(slug, provisioning ? 'invitation_blocked' : 'invitation_closed');
           return;
         }
         store(slug, 'handoff', invitation.handoff);
@@ -258,32 +309,57 @@ export function openWorkspaces() {
           .run(invitation.expiresAt, slug);
       });
     } catch {
-      change(slug, branding ? 'invitation_pending' : 'reissue_uncertain');
+      change(slug, provisioning ? 'invitation_pending' : 'reissue_uncertain');
     }
   }
 
-  function claimInvitation(slug: string, target: Deployment, branding: ProvisionInput) {
+  function claimInvitation(slug: string, target: Deployment, input: ProvisionInput) {
     transaction(() => {
-      store(slug, 'pending', { branding, secret: target.provisionSecret });
+      store(slug, 'pending', { input, secret: target.provisionSecret });
       database.prepare("UPDATE workspace SET origin = ?, status = 'issuing' WHERE slug = ?").run(target.origin, slug);
     });
   }
 
-  async function runDeployment(slug: string, branding: ProvisionInput) {
+  async function runDeployment(slug: string, input: ProvisionInput) {
     let target: Deployment;
     try {
       const result = await provisionCommand(slug, 'provision');
       target = deployment(slug, result?.origin, result?.provisionSecret);
-      claimInvitation(slug, target, branding);
+      claimInvitation(slug, target, input);
     } catch {
       change(slug, 'deployment_uncertain');
       return;
     }
-    await issue(slug, target, branding);
+    await issue(slug, target, { input });
   }
 
   function run(job: Promise<void>) {
     void job.catch(() => console.error('Impossible d’enregistrer le suivi du provisionnement.')); // Never log command/API output or credentials.
+  }
+
+  async function inspect(slug: string, origin: string) {
+    const result = await provisionCommand(slug, 'inspect');
+    const target = deployment(slug, result?.origin, result?.provisionSecret);
+    if (target.origin !== origin) throw new Error('L’origine a changé.');
+    return target;
+  }
+
+  function brandingWorkspace(slug: string) {
+    const current = workspace(slug);
+    if (!current?.origin || !canEditBranding(current) || inspecting.has(slug)) {
+      throw new InputError('L’apparence de cet espace ne peut pas être modifiée dans son état actuel.');
+    }
+    return current.origin;
+  }
+
+  function recordBranding(slug: string, branding: Branding) {
+    const intent = database.prepare('SELECT requested FROM branding_intent WHERE slug = ?').get(slug);
+    const confirmed = !intent || sameBranding(branding, JSON.parse(intent.requested as string) as Branding);
+    transaction(() => {
+      database.prepare('UPDATE workspace SET name = ? WHERE slug = ?').run(branding.name, slug);
+      if (intent && confirmed) database.prepare('DELETE FROM branding_intent WHERE slug = ?').run(slug);
+    });
+    return confirmed;
   }
 
   expire();
@@ -294,16 +370,16 @@ export function openWorkspaces() {
   return {
     list() {
       expire();
-      return database.prepare('SELECT slug, name, origin, status FROM workspace ORDER BY slug').all() as Workspace[];
+      return database.prepare(`${workspaceSelection} ORDER BY workspace.slug`).all() as Workspace[];
     },
     create(form: URLSearchParams) {
-      const { slug, branding } = validate(form);
+      const { slug, input } = validate(form);
       if (workspace(slug)) throw new InputError('Cet identifiant existe déjà. Consultez son suivi dans l’inventaire.');
       transaction(() => {
-        database.prepare("INSERT INTO workspace (slug, name, status) VALUES (?, ?, 'deploying')").run(slug, branding.name);
-        store(slug, 'pending', { branding });
+        database.prepare("INSERT INTO workspace (slug, name, status) VALUES (?, ?, 'deploying')").run(slug, input.name);
+        store(slug, 'pending', { input });
       });
-      run(runDeployment(slug, branding));
+      run(runDeployment(slug, input));
       return slug;
     },
     resume(slug: string, form?: URLSearchParams) {
@@ -315,10 +391,16 @@ export function openWorkspaces() {
       const target = form
         ? deployment(slug, current.origin ?? field(form, 'origin'), field(form, 'provisionSecret'))
         : deployment(slug, current.origin, pending.secret);
-      claimInvitation(slug, target, pending.branding);
-      run(issue(slug, target, pending.branding));
+      claimInvitation(slug, target, pending.input);
+      run(issue(slug, target, { input: pending.input }));
     },
-    async reissue(slug: string) {
+    async reissue(slug: string, form?: URLSearchParams) {
+      let email: string | undefined;
+      if (form) {
+        const parsed = emailInput.safeParse(form.get('email') ?? '');
+        if (!parsed.success) throw new InputError(parsed.error.issues[0].message);
+        email = parsed.data;
+      }
       const current = workspace(slug);
       if (!current?.origin || !reissueStatuses.includes(current.status) || inspecting.has(slug)) {
         throw new InputError('Cette invitation ne peut pas être renouvelée dans son état actuel.');
@@ -327,9 +409,7 @@ export function openWorkspaces() {
       try {
         let target: Deployment;
         try {
-          const result = await provisionCommand(slug, 'inspect');
-          target = deployment(slug, result?.origin, result?.provisionSecret);
-          if (target.origin !== current.origin) throw new Error('L’origine a changé.');
+          target = await inspect(slug, current.origin);
         } catch {
           throw new InputError('Impossible de vérifier le déploiement enregistré. Aucun lien n’a été renouvelé.');
         }
@@ -338,7 +418,52 @@ export function openWorkspaces() {
           clear(slug);
           database.prepare("UPDATE workspace SET status = 'reissuing', handoff_until = NULL WHERE slug = ?").run(slug);
         });
-        run(issue(slug, target));
+        run(issue(slug, target, { email }));
+      } finally {
+        inspecting.delete(slug);
+      }
+    },
+    async readBranding(slug: string) {
+      const origin = brandingWorkspace(slug);
+      inspecting.add(slug);
+      try {
+        const branding = await requestBranding(origin);
+        return { branding, confirmed: recordBranding(slug, branding) };
+      } catch {
+        throw new InputError('Impossible de charger l’apparence de l’espace. Réessayez dans quelques instants.');
+      } finally {
+        inspecting.delete(slug);
+      }
+    },
+    async updateBranding(slug: string, form: URLSearchParams) {
+      const parsed = brandingInput.safeParse(brandingFields(form));
+      if (!parsed.success) throw new InputError(parsed.error.issues[0].message);
+      const branding = parsed.data;
+      const origin = brandingWorkspace(slug);
+      inspecting.add(slug);
+      try {
+        let target: Deployment;
+        try {
+          target = await inspect(slug, origin);
+        } catch {
+          throw new InputError('Impossible de vérifier le déploiement enregistré. L’apparence n’a pas été modifiée.');
+        }
+        // Record the intent before sending: the tenant may commit even if the response is lost.
+        database.prepare('INSERT OR REPLACE INTO branding_intent (slug, requested) VALUES (?, ?)').run(slug, JSON.stringify(branding));
+        let actual: Branding;
+        try {
+          actual = await requestBranding(origin, { branding, provisionSecret: target.provisionSecret });
+          if (!sameBranding(actual, branding)) throw new Error('Apparence inattendue.');
+        } catch {
+          try {
+            actual = await requestBranding(origin);
+          } catch {
+            throw new InputError('La modification n’est pas confirmée. Consultez l’apparence de l’espace avant de réessayer.');
+          }
+        }
+        if (!recordBranding(slug, actual)) {
+          throw new InputError('La modification n’est pas confirmée. Consultez l’apparence de l’espace avant de réessayer.');
+        }
       } finally {
         inspecting.delete(slug);
       }

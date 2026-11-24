@@ -73,6 +73,8 @@ const provision = (tenant, branding, address = email, authorization = `Bearer ${
   tenant.request('/api/provision', { body: { ...branding, email: address }, authorization });
 const reissue = (tenant, authorization = `Bearer ${provisionSecret}`, body) =>
   tenant.request('/api/invitations/first/reissue', { method: 'POST', authorization, body });
+const updateBranding = (tenant, branding, authorization = `Bearer ${provisionSecret}`, cookie) =>
+  tenant.request('/api/branding', { method: 'PATCH', body: branding, authorization, cookie });
 const accept = (tenant, token, password) =>
   tenant.request('/api/invitations/accept', { body: { token, password } });
 const signIn = (tenant, password, address = email) =>
@@ -105,11 +107,11 @@ async function assertAdmin(tenant, cookie) {
   assert.deepEqual(await response.json(), { email, role: 'admin' });
 }
 
-test('supplier admits one nominated admin once; same-address accounts and sessions stay in their own company', { timeout: 45_000 }, async (t) => {
+function tenantFixture(t) {
   assert.ok(databaseUrl, 'Set TEST_DATABASE_URL to a disposable PostgreSQL server/role with CREATEDB');
   const admin = new Pool({ connectionString: databaseUrl });
   const tenantCleanup = [];
-  // Close the administrative pool after both tenants have stopped and their databases were removed.
+  // Close the administrative pool after all tenants have stopped and their databases were removed.
   t.after(async () => {
     try {
       const results = await Promise.allSettled(tenantCleanup.map((cleanup) => cleanup()));
@@ -119,8 +121,13 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
       await admin.end();
     }
   });
-  const alpine = await launchTenant(tenantCleanup, admin, 'alpine.test');
-  const leman = await launchTenant(tenantCleanup, admin, 'leman.test');
+  return (host) => launchTenant(tenantCleanup, admin, host);
+}
+
+test('supplier admits one nominated admin once; same-address accounts and sessions stay in their own company', { timeout: 45_000 }, async (t) => {
+  const launch = tenantFixture(t);
+  const alpine = await launch('alpine.test');
+  const leman = await launch('leman.test');
   const alpineBrand = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', radius: 8 };
   const lemanBrand = { name: 'Léman', logoUrl: 'https://assets.example.test/leman.svg', color: '#226699', radius: 20 };
 
@@ -147,7 +154,7 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   assert.equal((await accept(leman, alpineToken, alpinePassword)).status, 404);
 
   assert.equal((await reissue(alpine, 'Bearer incorrect')).status, 401);
-  assert.equal((await reissue(alpine, `Bearer ${provisionSecret}`, { email: 'other@example.test' })).status, 400);
+  assert.equal((await reissue(alpine, `Bearer ${provisionSecret}`, { email: 'not-an-email' })).status, 400);
   const replacement = await reissue(alpine);
   const rotatedAlpine = await invitation(alpine, replacement.clone());
   const { email: nominatedEmail } = await replacement.json();
@@ -182,4 +189,60 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   assert.equal(signOut.status, 200);
   assert.equal((await alpine.request('/api/me', { cookie: alpineCookie })).status, 401);
   await assertAdmin(leman, lemanCookie);
+});
+
+test('supplier can correct the nominated address only before the first admin accepts', { timeout: 45_000 }, async (t) => {
+  const tenant = await tenantFixture(t)('corrected.test');
+  const typo = 'daa@example.test';
+  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49', radius: 8 };
+  const initial = await invitation(tenant, await provision(tenant, brand, typo));
+
+  assert.equal((await reissue(tenant, 'Bearer incorrect', { email })).status, 401);
+  assert.equal((await reissue(tenant, undefined, { email, ...brand })).status, 400);
+  assert.deepEqual(await invitation(tenant, await provision(tenant, brand, typo)), initial);
+
+  const response = await reissue(tenant, undefined, { email: '  ADA@EXAMPLE.TEST  ' });
+  const replacement = await invitation(tenant, response.clone());
+  assert.equal((await response.json()).email, email);
+  assert.notEqual(replacement.token, initial.token);
+  assert.equal((await provision(tenant, brand, typo)).status, 409);
+  assert.deepEqual(await invitation(tenant, await provision(tenant, brand, email)), replacement);
+  assert.equal((await accept(tenant, initial.token, alpinePassword)).status, 404);
+
+  assert.equal((await accept(tenant, replacement.token, alpinePassword)).status, 204);
+  assert.equal((await reissue(tenant, undefined, { email: typo })).status, 409);
+  assert.equal((await signIn(tenant, alpinePassword, typo)).status, 401);
+  await assertAdmin(tenant, await sessionCookie(await signIn(tenant, alpinePassword)));
+});
+
+test('supplier can edit an existing workspace’s branding without replacing its invitation or session', { timeout: 45_000 }, async (t) => {
+  const tenant = await tenantFixture(t)('branding.test');
+  const original = { name: 'Alpine', logoUrl: '', color: '#315c49', radius: 8 };
+  const pendingBrand = { name: 'Alpine Group', logoUrl: '/alpine.svg', color: '#226699', radius: 0 };
+  const activeBrand = { name: 'Alpine SA', logoUrl: 'https://assets.example.test/alpine.svg', color: '#226688', radius: 48 };
+  assert.equal((await updateBranding(tenant, original)).status, 409);
+  const existing = await invitation(tenant, await provision(tenant, original));
+
+  assert.equal((await updateBranding(tenant, pendingBrand, 'Bearer incorrect')).status, 401);
+  assert.equal((await updateBranding(tenant, { ...pendingBrand, email: 'other@example.test' })).status, 400);
+  assert.equal((await updateBranding(tenant, { ...pendingBrand, logoUrl: '//assets.example.test/unsafe.svg' })).status, 400);
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), original);
+
+  const pendingEdit = await updateBranding(tenant, { ...pendingBrand, name: '  Alpine Group  ' });
+  assert.equal(pendingEdit.status, 200);
+  assert.deepEqual(await pendingEdit.json(), pendingBrand);
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), pendingBrand);
+  assert.deepEqual(await invitation(tenant, await provision(tenant, pendingBrand)), existing);
+  assert.equal((await accept(tenant, existing.token, alpinePassword)).status, 204);
+
+  const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
+  assert.equal((await updateBranding(tenant, activeBrand, null, cookie)).status, 401);
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), pendingBrand);
+
+  const activeEdit = await updateBranding(tenant, activeBrand);
+  assert.equal(activeEdit.status, 200);
+  assert.deepEqual(await activeEdit.json(), activeBrand);
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), activeBrand);
+  await assertAdmin(tenant, cookie);
+  assert.equal((await accept(tenant, existing.token, alpinePassword)).status, 404);
 });

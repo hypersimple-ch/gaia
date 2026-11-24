@@ -1,10 +1,11 @@
 "use client";
 
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/password";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
 
 const invitationPath = "/api/invitations/accept";
-const passwordLength = "Utilisez entre 12 et 128 caractères.";
+const passwordLength = `Utilisez entre ${PASSWORD_MIN_LENGTH} et ${PASSWORD_MAX_LENGTH} caractères.`;
 
 function subscribeToFragment(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -44,7 +45,7 @@ export function InvitationForm() {
     setError("");
     setFieldError(undefined);
     let issue: typeof fieldError;
-    if (password.length < 12 || password.length > 128) {
+    if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
       issue = { field: "password", message: passwordLength };
     } else if (password !== confirmation) {
       issue = { field: "confirmation", message: "Les deux mots de passe ne correspondent pas." };

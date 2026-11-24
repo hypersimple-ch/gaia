@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
+import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from '@gaia/provisioning/password';
 import { betterAuth } from 'better-auth';
 import type { Kysely, Transaction } from 'kysely';
-import { passwordLength } from './input.js';
 import type { TenantDatabase } from './store.js';
 
 export function authOptions(database: Kysely<TenantDatabase>, origin: string, secret: string, admission = false) {
@@ -15,8 +15,8 @@ export function authOptions(database: Kysely<TenantDatabase>, origin: string, se
       enabled: true,
       disableSignUp: !admission,
       autoSignIn: false,
-      minPasswordLength: passwordLength.min,
-      maxPasswordLength: passwordLength.max,
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
     },
     advanced: {
       // Cookies are host-only; a separate prefix also isolates local tenants on different ports.

@@ -28,7 +28,9 @@ Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`
 
 Après création, actualiser le suivi, afficher le lien et le transmettre **uniquement à l’adresse invitée** par le canal convenu. Aucun e-mail n’est envoyé automatiquement. En cas de déploiement incertain, contrôler l’état chez l’hébergeur avant de reprendre ; ne pas créer une deuxième instance.
 
-Si le lien a expiré ou doit être remplacé avant acceptation, renouveler la première invitation depuis l’inventaire. Le nouveau lien garde l’adresse nominative et invalide le précédent. Une fois le compte activé, cette action ne peut pas le recréer.
+Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
+
+**Modifier l’apparence** change le nom affiché, le logo, la couleur et le rayon d’un espace existant. Son identifiant, son origine, son invitation et ses sessions restent inchangés.
 
 ### Recette locale, données fictives
 
@@ -42,7 +44,7 @@ docker build -f infra/Dockerfile -t gaia-tenant:local .
 pnpm replay
 ```
 
-`replay` ouvre une console fournisseur éphémère sur loopback, crée **Atelier des Alpes** et **Bureau du Jura** par l’interface, accepte les invitations avec la même adresse et des mots de passe différents, puis ferme la session Jura et vérifie que celle des Alpes reste ouverte. Le scénario Playwright CLI est dans [`scripts/recette.js`](scripts/recette.js). Il détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
+`replay` ouvre une console fournisseur éphémère sur loopback et crée deux entreprises fictives. Le parcours corrige une première invitation, connecte la même adresse aux deux espaces avec des mots de passe différents, puis modifie l’apparence des Alpes sans fermer sa session. Il vérifie qu’une déconnexion du Jura n’affecte pas les Alpes. Le [scénario Playwright CLI](scripts/recette.js) détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
 
 Pour développer l’interface avec rechargement à chaud, lancer `pnpm dev` depuis la racine. Cette commande démarre uniquement Next.js ; configurer `BACKEND_URL` pour joindre le backend de l’espace.
 

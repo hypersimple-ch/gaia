@@ -22,6 +22,11 @@ export type TenantDatabase = {
 };
 
 const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#315C49', radius: 12 };
+const brandingColumns = ['name', 'logo_url as logoUrl', 'color', 'radius'] as const;
+
+function brandingValues(input: Branding) {
+  return { name: input.name, logo_url: input.logoUrl, color: input.color, radius: input.radius };
+}
 
 export function tenantStore(database: Kysely<TenantDatabase>, origin: string, authSecret: string) {
   function tokenFor(nonce: string) {
@@ -41,15 +46,17 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
   return {
     async branding(): Promise<Branding> {
       const row = await database.selectFrom('gaia_workspace')
-        .select(['name', 'logo_url as logoUrl', 'color', 'radius']).executeTakeFirst();
+        .select(brandingColumns).executeTakeFirst();
       return row ?? defaultBranding;
     },
 
+    async updateBranding(input: Branding): Promise<Branding | undefined> {
+      return database.updateTable('gaia_workspace')
+        .set(brandingValues(input)).returning(brandingColumns).executeTakeFirst();
+    },
+
     async provision(input: ProvisionInput): Promise<ProvisionedInvitation | null> {
-      const values = {
-        name: input.name, logo_url: input.logoUrl, color: input.color, radius: input.radius,
-        admin_email: input.email,
-      };
+      const values = { ...brandingValues(input), admin_email: input.email };
       const inserted = await database.insertInto('gaia_workspace')
         .values({ ...values, invitation_nonce: randomBytes(32).toString('base64url') })
         .onConflict((conflict) => conflict.column('singleton').doNothing())
@@ -69,9 +76,10 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       };
     },
 
-    async reissueFirstInvitation(): Promise<(ProvisionedInvitation & { email: string }) | null> {
+    async reissueFirstInvitation(email?: string): Promise<(ProvisionedInvitation & { email: string }) | null> {
       const invitation = await database.updateTable('gaia_workspace')
         .set({
+          ...(email === undefined ? {} : { admin_email: email }),
           invitation_nonce: randomBytes(32).toString('base64url'),
           invitation_expires_at: sql<Date>`default`,
         })

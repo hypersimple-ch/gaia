@@ -1,4 +1,5 @@
-import { reissueStatuses, slugPattern } from './workspaces.ts';
+import type { Branding } from '@gaia/provisioning';
+import { canEditBranding, reissueStatuses, slugPattern } from './workspaces.ts';
 import type { Workspace } from './workspaces.ts';
 
 const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -89,7 +90,7 @@ const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
   complete: { label: 'Transmission confirmée', detail: 'Le lien n’est plus conservé dans la console.', tone: 'complete' },
   expired: { label: 'Invitation expirée', detail: 'Vous pouvez renouveler la première invitation.', tone: 'warning' },
   reissuing: { label: 'Renouvellement en cours', detail: 'Un nouveau lien est en préparation.' },
-  reissue_uncertain: { label: 'Renouvellement non confirmé', detail: 'Le lien précédent n’est plus affiché. Vous pouvez demander explicitement un autre lien.', tone: 'danger' },
+  reissue_uncertain: { label: 'Renouvellement non confirmé', detail: 'Le lien précédent n’est plus affiché. Vous pouvez renouveler le lien ou soumettre à nouveau l’adresse corrigée.', tone: 'danger' },
   invitation_closed: { label: 'Renouvellement refusé', detail: 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.', tone: 'danger' },
 };
 
@@ -132,9 +133,26 @@ function workspaceRow(workspace: Workspace, csrf: string) {
   </form>
 </details>`
     : '';
+  const correctEmail = reissueStatuses.includes(status)
+    ? `<details class="disclosure">
+  <summary class="control secondary">${icon('chevron')}Corriger l’adresse e-mail</summary>
+  <form action="${action}/correct-email" method="post" class="form-stack disclosure-body" aria-label="Corriger l’adresse e-mail : ${escapedName}">
+    ${csrf}
+    <p class="notice" id="first-email-help-${id}">${icon('alert')}Le lien précédent sera invalidé. Un nouveau lien sera créé pour cette adresse si l’invitation n’a pas encore été utilisée.</p>
+    <div class="field">
+      <label for="first-email-${id}">Nouvelle adresse du premier administrateur</label>
+      <input id="first-email-${id}" name="email" type="email" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="254" aria-describedby="first-email-help-${id}" required>
+    </div>
+    <button type="submit" class="control primary">Corriger l’adresse et créer un nouveau lien</button>
+  </form>
+</details>`
+    : '';
+  const branding = canEditBranding(workspace)
+    ? `<a class="control secondary" href="${action}/branding">Modifier l’apparence</a>`
+    : '';
   const { label, detail, tone } = workspaceStatuses[status];
   const statusIcon = tone === 'complete' ? icon('check') : tone ? icon('alert') : '';
-  const mutations = handoff + resume + recovery + reissue;
+  const mutations = handoff + resume + recovery + reissue + correctEmail + branding;
   return `<tr id="espace-${id}" tabindex="-1" role="row">
   <th scope="row" role="rowheader">
     <span class="workspace-name">${escapedName}</span>
@@ -145,6 +163,7 @@ function workspaceRow(workspace: Workspace, csrf: string) {
     <span class="mobile-table-label" aria-hidden="true">Suivi</span>
     <span class="status${tone === 'danger' || tone === 'warning' ? ` ${tone}` : ''}">${statusIcon}${label}</span>
     <p class="status-detail">${detail}</p>
+    ${workspace.brandingUnconfirmed ? '<p class="status-detail">Dernière modification de l’apparence non confirmée.</p>' : ''}
   </td>
   <td class="actions-cell" role="cell">${mutations ? `<div class="mutations">${mutations}</div>` : ''}</td>
 </tr>`;
@@ -170,6 +189,31 @@ function adminPage(title: string, csrf: string, body: string, sections = '') {
   ${sections}
   <div class="admin-content">${body}</div>
 </main>`);
+}
+
+function appearanceFields(prefix: string, branding?: Branding) {
+  return `<fieldset><legend>Apparence</legend>
+      <div class="appearance-fields">
+        <div class="field wide">
+          <label for="${prefix}-name">Nom de l’entreprise</label>
+          <input id="${prefix}-name" name="name"${branding ? ` value="${escape(branding.name)}"` : ''} maxlength="100" required>
+        </div>
+        <div class="field wide">
+          <label for="${prefix}-logo">Logo (facultatif)</label>
+          <small id="${prefix}-logo-help">Une URL HTTPS ou un chemin de l’espace, par exemple /gaia.svg.</small>
+          <input id="${prefix}-logo" name="logoUrl"${branding ? ` value="${escape(branding.logoUrl)}"` : ''} aria-describedby="${prefix}-logo-help" maxlength="2048" spellcheck="false" autocapitalize="none">
+        </div>
+        <div class="field">
+          <label for="${prefix}-color">Couleur principale</label>
+          <small id="${prefix}-color-help">Format #RRGGBB.</small>
+          <input id="${prefix}-color" name="color" aria-describedby="${prefix}-color-help" value="${escape(branding?.color ?? '#263E6C')}" pattern="#[0-9A-Fa-f]{6}" maxlength="7" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="${prefix}-radius">Rayon des angles (px)</label>
+          <input id="${prefix}-radius" name="radius" type="number" min="0" max="48" step="1" value="${branding?.radius ?? 16}" required>
+        </div>
+      </div>
+    </fieldset>`;
 }
 
 export function dashboard(workspaces: Workspace[], token: string, notice?: string) {
@@ -209,28 +253,7 @@ ${alert(notice)}
       <small id="workspace-slug-help">1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre.</small>
       <input id="workspace-slug" name="slug" aria-describedby="workspace-slug-help" pattern="${slugPattern}" maxlength="30" autocapitalize="none" spellcheck="false" required>
     </div>
-    <fieldset><legend>Apparence</legend>
-      <div class="appearance-fields">
-        <div class="field wide">
-          <label for="workspace-name">Nom de l’entreprise</label>
-          <input id="workspace-name" name="name" maxlength="100" required>
-        </div>
-        <div class="field wide">
-          <label for="workspace-logo">Logo (facultatif)</label>
-          <small id="workspace-logo-help">Une URL HTTPS ou un chemin de l’espace, par exemple /gaia.svg.</small>
-          <input id="workspace-logo" name="logoUrl" aria-describedby="workspace-logo-help" maxlength="2048" spellcheck="false" autocapitalize="none">
-        </div>
-        <div class="field">
-          <label for="workspace-color">Couleur principale</label>
-          <small id="workspace-color-help">Format #RRGGBB.</small>
-          <input id="workspace-color" name="color" aria-describedby="workspace-color-help" value="#263E6C" pattern="#[0-9A-Fa-f]{6}" maxlength="7" spellcheck="false" required>
-        </div>
-        <div class="field">
-          <label for="workspace-radius">Rayon des angles (px)</label>
-          <input id="workspace-radius" name="radius" type="number" min="0" max="48" step="1" value="16" required>
-        </div>
-      </div>
-    </fieldset>
+    ${appearanceFields('workspace')}
     <div class="field">
       <label for="workspace-email">Adresse e-mail du premier administrateur</label>
       <input id="workspace-email" name="email" type="email" autocomplete="off" maxlength="254" spellcheck="false" required>
@@ -242,6 +265,25 @@ ${alert(notice)}
   <a class="inventory-link" href="#inventory-title">Inventaire</a>
   <a class="creation-link" href="#create-title">${icon('plus')}Nouvel espace</a>
 </nav>`);
+}
+
+export function brandingPage(slug: string, token: string, branding: Branding, confirmed: boolean) {
+  const csrf = csrfInput(token);
+  const pathSlug = encodeURIComponent(slug);
+  return adminPage('Modifier l’apparence', csrf, `
+<a class="control quiet back-link" href="/#espace-${pathSlug}">${icon('back')}Retour à l’inventaire</a>
+${alert(confirmed ? undefined : 'La dernière modification n’est pas confirmée. Le formulaire affiche les valeurs actuellement renvoyées par l’espace.')}
+<section class="creation">
+  <header class="section-heading"><div>
+    <h2 id="branding-title">${escape(branding.name)}</h2>
+    <p>Tous les champs sont obligatoires sauf le logo.</p>
+  </div></header>
+  <form action="/workspaces/${pathSlug}/branding" method="post" class="form-stack creation-form" aria-labelledby="branding-title">
+    ${csrf}
+    ${appearanceFields('branding', branding)}
+    <button type="submit" class="control primary">Enregistrer l’apparence</button>
+  </form>
+</section>`);
 }
 
 export function handoffPage(slug: string, token: string, handoff: { email: string; invitationUrl: string }) {

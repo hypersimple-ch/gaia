@@ -14,6 +14,9 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
 const dnsName = new RegExp(`^(?:${label}\\.)+${label}$`);
 const tenantImage = /^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/;
+const resourceName = /^gaia-[a-f0-9]{24}$/;
+const recordTtl = 60;
+const maxTimerSeconds = Math.floor(2_147_483_647 / 1000);
 
 function settings() {
   const region = process.env.GAIA_CH_REGION || 'dc3-a';
@@ -23,9 +26,17 @@ function settings() {
   return { region, project };
 }
 
-function creationSettings() {
-  const zoneId = process.env.GAIA_CH_ZONE_ID;
+function provisionZone() {
   const zone = process.env.GAIA_CH_ZONE;
+  if (!dnsName.test(zone || '') || zone.length > 189) throw new Error('GAIA_CH_ZONE doit être un nom DNS public (sans point final).');
+  if (zone !== process.env.GAIA_TENANT_ORIGIN_SUFFIX) {
+    throw new Error('GAIA_CH_ZONE et GAIA_TENANT_ORIGIN_SUFFIX doivent désigner la même zone DNS.');
+  }
+  return zone;
+}
+
+function creationSettings(zone) {
+  const zoneId = process.env.GAIA_CH_ZONE_ID;
   const network = process.env.GAIA_CH_NETWORK_ID;
   const securityGroup = process.env.GAIA_CH_SECURITY_GROUP_ID;
   const bootImage = process.env.GAIA_CH_UBUNTU_IMAGE_ID;
@@ -35,14 +46,15 @@ function creationSettings() {
     throw new Error('Configurer GAIA_CH_NETWORK_ID, GAIA_CH_SECURITY_GROUP_ID, GAIA_CH_UBUNTU_IMAGE_ID et GAIA_CH_ZONE_ID (UUID).');
   }
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(flavor || '')) throw new Error('GAIA_CH_FLAVOR_ID requis.');
-  if (!dnsName.test(zone || '') || zone.length > 189) throw new Error('GAIA_CH_ZONE doit être un nom DNS public (sans point final).');
   if (!tenantImage.test(image || '')) throw new Error('GAIA_CH_TENANT_IMAGE doit être une référence d’image OCI par digest sha256.');
   return { zone, zoneId, network, securityGroup, bootImage, flavor, image };
 }
 
 function openstack({ region, project }) {
+  const env = { ...process.env };
+  delete env.ALL_PROJECTS;
   const runCli = (...args) => command('openstack', ['--os-auth-url', identity, '--os-region-name', region,
-    '--os-project-id', project, ...args], { privateOutput: true, timeout: 45_000 }).catch((error) => {
+    '--os-project-id', project, ...args], { env, privateOutput: true, timeout: 45_000 }).catch((error) => {
     throw new Error(`OpenStack ${args.slice(0, args[0] === 'floating' ? 3 : 2).join(' ')} : ${error.message}`);
   });
   return { runCli, json: async (...args) => JSON.parse(await runCli(...args, '-f', 'json')) };
@@ -53,28 +65,93 @@ function single(items, kind) {
   return items[0];
 }
 
-async function serverId(os, s) {
-  const list = await os.json('server', 'list', '--name', `^${s.resource}$`, '-c', 'ID', '-c', 'Name');
-  return single(list.filter((server) => server.Name === s.resource), 'instance')?.ID;
+function checkList(rows, valid, kind) {
+  if (!Array.isArray(rows) || rows.some((row) => !row || !valid(row))) {
+    throw new Error(`Inventaire OpenStack invalide (${kind}) ; intervention manuelle requise.`);
+  }
+  return rows;
 }
 
-async function floatingIp(os, s) {
-  const list = await os.json('floating', 'ip', 'list', '--network', floatingNetwork, '--long', '-c', 'ID', '-c', 'Description');
-  const id = single(list.filter((item) => item.Description === s.resource), 'IP flottante')?.ID;
-  if (!id) return null;
-  return os.json('floating', 'ip', 'show', id);
+async function servers(os, ...filters) {
+  return checkList(await os.json('server', 'list', '--no-name-lookup', ...filters, '-c', 'ID', '-c', 'Name'),
+    (row) => uuid.test(row.ID) && typeof row.Name === 'string', 'instances');
 }
 
-function records(os, state) {
-  return os.json('recordset', 'list', state.zoneId, '--long', '--name', `${new URL(state.origin).hostname}.`);
+async function recoverServerId(os, state, slug) {
+  if (!resourceName.test(state.resource)) throw new Error('Nom de l’instance absent ou invalide dans l’état.');
+  const row = single((await servers(os, '--name', `^${state.resource}$`))
+    .filter((server) => server.Name === state.resource), 'instance');
+  if (!row) return undefined;
+  const { properties } = await os.json('server', 'show', row.ID, '-c', 'properties');
+  if (properties?.gaia_slug !== slug) throw new Error('L’instance retrouvée ne porte pas le slug de cet espace.');
+  return row.ID;
 }
 
-function checkExistingRecord(rows, state) {
+async function floatingIpRows(os) {
+  return checkList(await os.json('floating', 'ip', 'list', '--network', floatingNetwork, '--long', '-c', 'ID', '-c', 'Description'),
+    (row) => uuid.test(row.ID), 'IP flottantes');
+}
+
+async function floatingIpId(os, state) {
+  if (!state.fip && !resourceName.test(state.resource)) throw new Error('Nom de l’IP flottante absent ou invalide dans l’état.');
+  return single((await floatingIpRows(os)).filter((row) => state.fip
+    ? row.ID.toLowerCase() === state.fip.toLowerCase()
+    : row.Description === state.resource), 'IP flottante')?.ID;
+}
+
+function savedId(id, kind) {
+  if (id !== undefined && !uuid.test(id)) throw new Error(`Identifiant ${kind} invalide dans l’état.`);
+  return id;
+}
+
+async function ownedRecord(os, state) {
+  const host = `${new URL(state.origin).hostname}.`;
+  const rows = checkList(await os.json('recordset', 'list', state.zoneId, '--long', '--name', host),
+    (row) => uuid.test(row.id) && row.name === host && typeof row.action === 'string' && typeof row.status === 'string', 'DNS');
   const row = single(rows, 'DNS');
   if (row && (row.description !== state.resource || row.type !== 'A')) {
     throw new Error('Enregistrement DNS existant hors de cet état ; aucune modification effectuée sur ce nom.');
   }
   return row;
+}
+
+function checkTtl(ttl) {
+  if (!Number.isInteger(ttl) || ttl < 0 || ttl > maxTimerSeconds) {
+    throw new Error('TTL DNS absent, invalide ou trop long ; intervention manuelle requise.');
+  }
+  return ttl;
+}
+
+async function dnsZone(os, state) {
+  const zone = await os.json('zone', 'show', state.zoneId);
+  if (zone.name !== `${state.zone}.` || zone.project_id !== state.project ||
+    !['ACTIVE', 'PENDING'].includes(zone.status) || !['NONE', 'UPDATE'].includes(zone.action)) {
+    throw new Error('État de la zone DNS inattendu ; vérifier la propagation dans Designate.');
+  }
+  return zone;
+}
+
+async function removeDns(os, file, state) {
+  const row = await ownedRecord(os, state);
+  // Retain the greatest observed TTL across retries, including an interrupted DELETE.
+  state.dnsTtl = Math.max(checkTtl(state.dnsTtl ?? recordTtl), row
+    ? checkTtl(row.ttl === null ? (await dnsZone(os, state)).ttl : row.ttl)
+    : recordTtl);
+  saveState(file, state);
+  if (row && row.action !== 'DELETE') await os.runCli('recordset', 'delete', state.zoneId, row.id);
+  const deadline = Date.now() + 120_000;
+  do {
+    const remaining = await ownedRecord(os, state);
+    // Designate can hide the row before its zone update has propagated.
+    if (!remaining) {
+      const zone = await dnsZone(os, state);
+      if (zone.status === 'ACTIVE' && zone.action === 'NONE') return;
+    } else if (remaining.id !== row?.id || remaining.status === 'ERROR') {
+      throw new Error('Suppression DNS non confirmée ; vérifier l’enregistrement dans Designate.');
+    }
+    await sleep(3000);
+  } while (Date.now() < deadline);
+  throw new Error('Attente de la suppression DNS dépassée ; relancer reset après vérification.');
 }
 
 const cloudPorts = `services:
@@ -139,11 +216,12 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
   async provision(root, slug) {
     requireSpend();
     const config = settings();
+    const zoneName = provisionZone();
     const os = openstack(config);
     const file = stateFile(root, slug);
     let state = readState(file);
     if (!state) {
-      const creation = creationSettings();
+      const creation = creationSettings(zoneName);
       const zone = await os.json('zone', 'show', creation.zoneId);
       const network = await os.json('network', 'show', creation.network);
       const group = await os.json('security', 'group', 'show', creation.securityGroup);
@@ -153,15 +231,15 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
       }
       state = { ...creation, ...config, origin: `https://${slug}.${creation.zone}`,
         resource: `gaia-${secret(12)}`, ...credentials() };
-      checkExistingRecord(await records(os, state), state);
+      await ownedRecord(os, state);
       saveState(file, state);
     }
     verifyScope(state, config);
     if (state.deleting) throw new Error('Suppression déjà entamée : relancer reset avant de reprovisionner.');
-    const record = checkExistingRecord(await records(os, state), state);
-    let server = await serverId(os, state);
+    if (state.origin !== `https://${slug}.${zoneName}`) throw new Error('L’origine enregistrée ne correspond pas à GAIA_CH_ZONE.');
+    const record = await ownedRecord(os, state);
+    let server = savedId(state.server, 'de l’instance') ?? await recoverServerId(os, state, slug);
     if (!server) {
-      if (state.server) throw new Error(`Instance ${state.server} introuvable ; ne pas recréer un espace en perdant ses données.`);
       const userData = userDataFile(root, slug);
       writePrivate(userData, cloudConfig(state));
       try {
@@ -187,11 +265,11 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
       if (!port) await sleep(3000);
     } while (!port && Date.now() < deadline);
     if (!port) throw new Error(`Instance ${server} non active ou sans port Neutron.`);
-    let fip = await floatingIp(os, state);
-    if (!fip) {
-      if (state.fip) throw new Error(`IP flottante ${state.fip} introuvable ; intervention manuelle requise.`);
-      fip = await os.json('floating', 'ip', 'create', '--description', state.resource, '--port', port, floatingNetwork);
-    }
+    savedId(state.fip, 'de l’IP flottante');
+    const ipId = await floatingIpId(os, state);
+    if (state.fip && !ipId) throw new Error(`IP flottante ${state.fip} introuvable ; intervention manuelle requise.`);
+    const fip = ipId ? await os.json('floating', 'ip', 'show', ipId)
+      : await os.json('floating', 'ip', 'create', '--description', state.resource, '--port', port, floatingNetwork);
     if (!uuid.test(fip.id || '') || fip.port_id !== port || !isIPv4(fip.floating_ip_address)) {
       throw new Error('IP flottante Neutron invalide ou rattachée à un autre port.');
     }
@@ -201,7 +279,7 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
     const ip = fip.floating_ip_address;
     if (record && record.records !== ip) throw new Error('Le DNS enregistré ne correspond pas à l’IP flottante allouée.');
     if (!record) {
-      await os.json('recordset', 'create', '--type', 'A', '--record', ip, '--ttl', '60',
+      await os.json('recordset', 'create', '--type', 'A', '--record', ip, '--ttl', String(recordTtl),
         '--description', state.resource, state.zoneId, `${host}.`);
     }
     await waitForDns(host, ip);
@@ -222,15 +300,33 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
     const config = settings();
     verifyScope(state, config);
     const os = openstack(config);
-    const row = single((await records(os, state))
-      .filter((item) => item.description === state.resource && item.type === 'A'), 'DNS');
+    const savedServer = savedId(state.server, 'de l’instance');
+    savedId(state.fip, 'de l’IP flottante');
     state.deleting = true;
     saveState(file, state);
-    if (row && row.action !== 'DELETE') await os.runCli('recordset', 'delete', state.zoneId, row.id);
-    const server = await serverId(os, state);
-    if (server) await os.runCli('server', 'delete', '--wait', server);
-    const fip = await floatingIp(os, state);
-    if (fip) await os.runCli('floating', 'ip', 'delete', fip.id);
+    await removeDns(os, file, state);
+    const server = savedServer ?? await recoverServerId(os, state, slug);
+    if (server) {
+      state.server = server;
+      saveState(file, state);
+      const exists = async () => (await servers(os)).some((row) => row.ID.toLowerCase() === server.toLowerCase());
+      if (await exists()) {
+        await os.runCli('server', 'delete', '--wait', server);
+        if (await exists()) throw new Error(`Suppression de l’instance ${server} non confirmée.`);
+      }
+    }
+    const fip = await floatingIpId(os, state);
+    if (fip) {
+      state.fip = fip;
+      saveState(file, state);
+      // Recursive resolvers may still hold the old A answer after propagation.
+      await sleep(state.dnsTtl * 1000);
+      if (await ownedRecord(os, state)) throw new Error('Enregistrement DNS réapparu ; IP flottante conservée.');
+      const zone = await dnsZone(os, state);
+      if (zone.status !== 'ACTIVE' || zone.action !== 'NONE') throw new Error('Zone DNS non synchronisée ; IP flottante conservée.');
+      await os.runCli('floating', 'ip', 'delete', fip);
+      if (await floatingIpId(os, state)) throw new Error(`Suppression de l’IP flottante ${fip} non confirmée.`);
+    }
     rmSync(userDataFile(root, slug), { force: true });
     rmSync(file);
   },

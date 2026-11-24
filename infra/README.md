@@ -46,7 +46,7 @@ Configurer le processus fournisseur avec :
 | Variable | Valeur |
 | --- | --- |
 | `GAIA_PROVISION_COMMAND` | Chemin absolu vers `infra/provision-ch.mjs`. |
-| `GAIA_TENANT_ORIGIN_SUFFIX`, `GAIA_CH_ZONE` | Même zone publique dédiée, sans point final. |
+| `GAIA_TENANT_ORIGIN_SUFFIX`, `GAIA_CH_ZONE` | Même zone publique dédiée, sans point final ni port. Le provisionneur vérifie leur égalité avant tout appel OpenStack, y compris à la reprise. |
 | `GAIA_CH_STATE_DIR` | Répertoire persistant privé du contrôleur (défaut `~/.local/state/gaia-ch`). |
 | `GAIA_CH_REGION` | `dc3-a` (défaut) ou `dc4-a`. |
 | `GAIA_CH_PROJECT_ID` | ID Keystone du projet (32 caractères hexadécimaux, pas le nom `PCP-…`). |
@@ -60,6 +60,12 @@ La commande attend DNS, le certificat ACME et les deux services HTTPS. Si l’at
 ### Suppression d’une recette suisse
 
 Dans le même projet, la même région et le même répertoire d’état : `infra/provision-ch.mjs reset societe-a`. **Destructif** : cette commande retire l’enregistrement DNS marqué, supprime la VM et avec elle le PostgreSQL, puis libère l’IP flottante. Elle ne touche pas à la zone, au réseau, au groupe de sécurité ou au routeur préexistants. Contrôler leur facturation séparément. Ne jamais l’utiliser pour modifier la version d’un espace client.
+
+`reset` attend la disparition de l’enregistrement A et la fin de la mise à jour de la zone dans Designate (`ACTIVE`, sans action en cours), même si la suppression était déjà en cours. La VM est supprimée et sa disparition vérifiée d’après son UUID, même si son nom a changé. Si cet UUID n’avait pas été enregistré, le nom exact et la propriété `gaia_slug` doivent désigner une seule VM. Une erreur du client OpenStack ou un inventaire ambigu interrompt le nettoyage et conserve l’état. Après vérification du projet, relancer `reset` avec le même slug ; ne pas supprimer l’état à la main.
+
+L’IP reste réservée au moins pendant le TTL de l’ancien enregistrement après la confirmation de propagation par Designate (60 secondes pour un enregistrement créé par Gaia, ou davantage si un TTL supérieur a été observé). Le provisionneur vérifie de nouveau le DNS avant de rendre l’IP. Ne pas modifier le TTL, recréer l’enregistrement ni publier d’autres noms pointant vers cette IP pendant la suppression. Si des serveurs DNS restent désynchronisés ou servent des réponses périmées, vérifier leur état séparément.
+
+La régression du CLI se joue hors ligne depuis la racine : `node --test infra/test/*.test.mjs`. Elle utilise un exécutable OpenStack factice, un état isolé et une horloge simulée. Elle ne nécessite ni identifiants cloud ni autorisation de dépense.
 
 ### Preuve avant ouverture
 

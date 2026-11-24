@@ -9,7 +9,7 @@
     "console": "node scripts/console.mjs",
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
-    "test": "pnpm -r run test",
+    "test": "pnpm -r run test && node --test infra/test/*.test.mjs",
     "replay": "bash scripts/replay.sh"
   },
   "devDependencies": { "@playwright/cli": "0.1.25" }

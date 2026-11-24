@@ -1,5 +1,6 @@
 "use client";
 
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/password";
 import { Button, Description, FieldError, Input, Label, Spinner, TextField } from "@heroui/react";
 import { useState, type ReactNode } from "react";
 
@@ -24,6 +25,7 @@ export function PasswordField({
   onChange?: () => void;
 }) {
   const [visible, setVisible] = useState(false);
+  const isNewPassword = autoComplete === "new-password";
   return (
     <TextField
       name={name}
@@ -35,7 +37,14 @@ export function PasswordField({
     >
       <Label>{label}</Label>
       <div className="password-entry">
-        <Input id={name} autoComplete={autoComplete} spellCheck={false} autoCapitalize="none" />
+        <Input
+          id={name}
+          autoComplete={autoComplete}
+          spellCheck={false}
+          autoCapitalize="none"
+          minLength={isNewPassword ? PASSWORD_MIN_LENGTH : undefined}
+          maxLength={isNewPassword ? PASSWORD_MAX_LENGTH : undefined}
+        />
         <Button
           type="button"
           variant="ghost"

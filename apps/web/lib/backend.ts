@@ -1,9 +1,4 @@
-export type Branding = {
-  name: string;
-  logoUrl: string;
-  color: string;
-  radius: number;
-};
+import type { Branding } from "@gaia/provisioning";
 
 type Member = { email: string; role: string };
 

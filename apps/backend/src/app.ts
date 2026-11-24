@@ -1,19 +1,19 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { provisionInput } from '@gaia/provisioning';
+import { brandingInput, provisionInput } from '@gaia/provisioning';
 import { betterAuth } from 'better-auth';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
-import { acceptanceInput } from './input.js';
+import { acceptanceInput, reissueInput } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
-async function jsonBody(context: Context): Promise<unknown> {
+async function jsonBody(context: Context, text?: string): Promise<unknown> {
   const mediaType = context.req.header('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
   if (mediaType !== 'application/json') return undefined;
   try {
-    return await context.req.json();
+    return text === undefined ? await context.req.json() : JSON.parse(text);
   } catch {
     return undefined;
   }
@@ -41,6 +41,14 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     await next();
   });
 
+  app.patch('/api/branding', requireProvisionBearer, limit, async (context) => {
+    const input = brandingInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const branding = await store.updateBranding(input.data);
+    if (!branding) return context.json({ error: 'branding_conflict' }, 409);
+    return context.json(branding);
+  });
+
   app.post('/api/provision', requireProvisionBearer, limit, async (context) => {
     const input = provisionInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
@@ -50,8 +58,10 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   });
 
   app.post('/api/invitations/first/reissue', requireProvisionBearer, limit, async (context) => {
-    if (await context.req.text()) return context.json({ error: 'invalid_request' }, 400);
-    const invitation = await store.reissueFirstInvitation();
+    const text = await context.req.text();
+    const input = text ? reissueInput.safeParse(await jsonBody(context, text)) : undefined;
+    if (input && !input.success) return context.json({ error: 'invalid_request' }, 400);
+    const invitation = await store.reissueFirstInvitation(input?.data.email);
     if (!invitation) return context.json({ error: 'invitation_reissue_conflict' }, 409);
     return context.json(invitation);
   });

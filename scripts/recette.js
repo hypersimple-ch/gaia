@@ -12,7 +12,8 @@ async page => {
   ]) {
     await page.goto(supplier);
     const form = page.locator('form[action="/workspaces"]');
-    for (const [key, value] of Object.entries({slug,name,color,radius,email,logoUrl:'/gaia.svg'})) {
+    const needsCorrection = slug === 'recette-alpe';
+    for (const [key, value] of Object.entries({slug,name,color,radius,email: needsCorrection ? 'direction-erronee@example.invalid' : email,logoUrl:'/gaia.svg'})) {
       await form.locator(`[name=${key}]`).fill(value);
     }
     await form.getByRole('button').click();
@@ -28,10 +29,13 @@ async page => {
       return page.getByLabel('Lien d’invitation').inputValue();
     }
     let invitation = await readInvitation();
-    if (slug === 'recette-alpe') {
+    if (needsCorrection) {
       await page.getByRole('button', {name:'Confirmer la transmission'}).click();
-      await page.getByText('Renouveler la première invitation', {exact:true}).click();
-      await page.getByRole('button', {name:'Renouveler le lien'}).click();
+      const row = page.locator(`#espace-${slug}`);
+      await row.getByText('Corriger l’adresse e-mail', {exact:true}).click();
+      const correction = row.locator('form[action$="/correct-email"]');
+      await correction.locator('input[name=email]').fill(email);
+      await correction.getByRole('button').click();
       const replacement = await readInvitation();
       if (replacement === invitation) throw Error('Lien non renouvelé');
       invitation = replacement;
@@ -67,11 +71,21 @@ async page => {
     await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
+    if (needsCorrection) {
+      await page.goto(supplier);
+      const row = page.locator(`#espace-${slug}`);
+      await row.getByText('Modifier l’apparence', {exact:true}).click();
+      const branding = page.locator('form[action$="/branding"]');
+      await branding.locator('[name=name]').fill('Atelier du Léman');
+      await branding.locator('[name=color]').fill('#152b46');
+      await branding.getByRole('button').click();
+      await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
+    }
   }
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await page.goto(origins[0]);
   await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
-  await page.getByText('Atelier des Alpes', {exact:true}).first().waitFor();
+  await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
   return 'GAIA_RECETTE_OK';
 }

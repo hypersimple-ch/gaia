@@ -1,8 +1,10 @@
+import { emailInput } from '@gaia/provisioning';
+import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from '@gaia/provisioning/password';
 import { z } from 'zod';
-
-export const passwordLength = { min: 12, max: 128 };
 
 export const acceptanceInput = z.object({
   token: z.string().min(1).max(128),
-  password: z.string().min(passwordLength.min).max(passwordLength.max),
+  password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
 }).strict();
+
+export const reissueInput = z.object({ email: emailInput }).strict();

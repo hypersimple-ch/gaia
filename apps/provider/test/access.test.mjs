@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const email = 'provider@example.test';
 const password = 'provider-regression-synthetic-password';
 
-test('only authenticated, same-origin requests with a session CSRF token can create a workspace', { timeout: 15_000 }, async (t) => {
+test('provider mutations require an authenticated, same-origin request with a session CSRF token', { timeout: 15_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'gaia-provider-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const marker = join(dir, 'invoked');
@@ -77,6 +77,24 @@ test('only authenticated, same-origin requests with a session CSRF token can cre
   const crossOrigin = await post('/workspaces', { ...form, csrf }, { Origin: 'https://foreign.example.test', Cookie: cookie });
   assert.equal(crossOrigin.status, 403);
   await crossOrigin.body.cancel();
+  for (const [action, fields] of [
+    ['correct-email', { email: 'corrige@example.test' }],
+    ['branding', { name: 'Nouvelle marque', logoUrl: '', color: '#24624d', radius: '12' }],
+  ]) {
+    const path = `/workspaces/${form.slug}/${action}`;
+    const unsigned = await post(path, { ...fields, csrf }, { Origin: origin });
+    assert.equal(unsigned.status, 401);
+    await unsigned.body.cancel();
+    const missing = await post(path, fields, { Origin: origin, Cookie: cookie });
+    assert.equal(missing.status, 403);
+    await missing.body.cancel();
+    const foreign = await post(path, { ...fields, csrf }, { Origin: 'https://foreign.example.test', Cookie: cookie });
+    assert.equal(foreign.status, 403);
+    await foreign.body.cancel();
+  }
+  const unsignedBranding = await fetch(`${origin}/workspaces/${form.slug}/branding`);
+  assert.equal(unsignedBranding.status, 401);
+  await unsignedBranding.body.cancel();
   const invalidBrand = await post('/workspaces', { ...form, csrf, logoUrl: '/team logo.svg' }, { Origin: origin, Cookie: cookie });
   assert.equal(invalidBrand.status, 400);
   await invalidBrand.body.cancel();

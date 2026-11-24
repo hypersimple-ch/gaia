@@ -14,10 +14,17 @@ const logoError = 'Saisissez une URL HTTPS sans identifiants ou un chemin local 
 const emailError = 'Saisissez une adresse e-mail valide.';
 const radiusError = 'Saisissez un rayon entier de 0 à 48 pixels.';
 
-export const provisionInput = z.object({
+export const brandingInput = z.object({
   name: z.string().trim().min(1, nameError).max(100, nameError).refine((name) => !/\p{Cc}/u.test(name), nameError),
   logoUrl: z.string().max(2048, logoError).refine(isLogoUrl, logoError),
   color: z.string().regex(/^#[a-f\d]{6}$/i, 'Saisissez la couleur au format #RRGGBB.').toLowerCase(),
   radius: z.int(radiusError).min(0, radiusError).max(48, radiusError),
-  email: z.string().trim().toLowerCase().max(254, emailError).pipe(z.email(emailError)),
 }).strict();
+
+export const emailInput = z.string().trim().toLowerCase().max(254, emailError).pipe(z.email(emailError));
+
+export const provisionInput = brandingInput.extend({
+  email: emailInput,
+}).strict();
+
+export { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from './password.js';
