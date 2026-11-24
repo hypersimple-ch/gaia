@@ -9,6 +9,10 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@gaia/provisioning": "0.0.0"
+    "@gaia/provisioning": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
   }
 }

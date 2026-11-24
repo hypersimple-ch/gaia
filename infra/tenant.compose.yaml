@@ -19,7 +19,8 @@ services:
   backend:
     image: ${GAIA_TENANT_IMAGE:?}
     restart: unless-stopped
-    command: [npm, run, start, --workspace, '@gaia/backend']
+    working_dir: /app/apps/backend
+    command: [node, dist/server.js]
     environment:
       PORT: '4000'
       DATABASE_URL: postgresql://gaia:${POSTGRES_PASSWORD:?}@postgres:5432/gaia
@@ -36,7 +37,8 @@ services:
   web:
     image: ${GAIA_TENANT_IMAGE:?}
     restart: unless-stopped
-    command: [npm, run, start, --workspace, '@gaia/web', --, --hostname, 0.0.0.0]
+    working_dir: /app/apps/web
+    command: [./node_modules/.bin/next, start, --hostname, 0.0.0.0]
     environment:
       PORT: '3000'
       BACKEND_URL: http://backend:4000

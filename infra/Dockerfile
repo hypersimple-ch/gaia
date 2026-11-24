@@ -1,25 +1,26 @@
-FROM node:22-alpine AS build
+FROM node:22-alpine AS workspace
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json apps/backend/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/provider/package.json apps/provider/package.json
 COPY packages/provisioning/ packages/provisioning/
-RUN npm ci --workspace @gaia/backend --workspace @gaia/web
+RUN corepack enable && corepack install
+
+FROM workspace AS build
+RUN pnpm --filter '@gaia/backend...' --filter '@gaia/web...' install --frozen-lockfile
 COPY apps/backend/ apps/backend/
 COPY apps/web/ apps/web/
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build --workspace @gaia/backend && npm run build --workspace @gaia/web
+RUN pnpm --filter @gaia/backend build && pnpm --filter @gaia/web build
+
+FROM workspace AS production-deps
+RUN pnpm --filter '@gaia/backend...' --filter '@gaia/web...' install --prod --frozen-lockfile
 
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-COPY --from=build /app/package.json /app/package-lock.json ./
-COPY --from=build /app/apps/backend/package.json apps/backend/package.json
-COPY --from=build /app/apps/web/package.json apps/web/package.json
-COPY --from=build /app/apps/provider/package.json apps/provider/package.json
-COPY --from=build /app/packages/provisioning/ packages/provisioning/
-RUN npm ci --omit=dev --workspace @gaia/backend --workspace @gaia/web && npm cache clean --force
+COPY --from=production-deps /app/ ./
 COPY --chown=node:node --from=build /app/apps/backend/dist apps/backend/dist
 COPY --chown=node:node --from=build /app/apps/web/.next apps/web/.next
 COPY --chown=node:node --from=build /app/apps/web/public apps/web/public

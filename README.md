@@ -8,7 +8,7 @@ Le navigateur utilise une origine par entreprise. Next.js sert le web ; `/api/*`
 
 ### Exploiter la console fournisseur
 
-Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md), puis lancer `npm run start -w @gaia/provider` avec :
+Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md), puis lancer `pnpm --filter @gaia/provider start` avec :
 
 | Variable | Valeur |
 | --- | --- |
@@ -24,23 +24,25 @@ Si le lien a expiré ou doit être remplacé avant acceptation, renouveler la pr
 
 ### Recette locale, données fictives
 
-Prérequis : Node.js 22.18+ ou 24, npm, Docker avec Compose v2, Chrome, OpenSSL et `flock`. Depuis la racine :
+Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Chrome, OpenSSL et `flock`. Depuis la racine :
 
 ```sh
-npm ci
-npm run typecheck
-npm run build
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm build
 docker build -f infra/Dockerfile -t gaia-tenant:local .
-npm run replay
+pnpm replay
 ```
 
 `replay` ouvre une console fournisseur éphémère sur loopback, crée **Atelier des Alpes** et **Bureau du Jura** par l’interface, accepte les invitations avec la même adresse et des mots de passe différents, puis ferme la session Jura et vérifie que celle des Alpes reste ouverte. Le scénario Playwright CLI est dans [`scripts/recette.js`](scripts/recette.js). Il détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
 
+Pour développer l’interface avec rechargement à chaud, lancer `pnpm dev` depuis la racine. Cette commande démarre uniquement Next.js ; configurer `BACKEND_URL` pour joindre le backend de l’espace.
+
 Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué par `TEST_DATABASE_URL` doit pouvoir créer des bases ; la suite crée puis supprime ses propres bases de test.
 
 ```sh
-npm run build -w @gaia/backend
-TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres npm test
+pnpm --filter @gaia/backend build
+TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
 ### Hébergement suisse

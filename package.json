@@ -1,12 +1,13 @@
 {
   "name": "gaia",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "packageManager": "pnpm@12.9.1",
   "engines": { "node": ">=22.18.0" },
   "scripts": {
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "dev": "pnpm --filter @gaia/web dev",
+    "typecheck": "pnpm -r run typecheck",
+    "build": "pnpm -r run build",
+    "test": "pnpm -r run test",
     "replay": "bash scripts/replay.sh"
   },
   "devDependencies": { "@playwright/cli": "0.1.25" }
