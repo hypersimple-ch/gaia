@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { type Kysely, type Selectable, type Generated, sql } from 'kysely';
 import { createInvitedUser } from './auth.js';
-import type { Branding, ProvisionInput } from './input.js';
+import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
 
 type Workspace = {
   singleton: Generated<boolean>;
@@ -29,6 +29,10 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
     return createHmac('sha256', authSecret).update(`gaia-invitation\0${origin}\0${nonce}`).digest('base64url');
   }
 
+  function invitationUrl(nonce: string) {
+    return `${origin}/invitation#token=${tokenFor(nonce)}`;
+  }
+
   function pending(executor: Kysely<TenantDatabase>) {
     return executor.selectFrom('gaia_workspace').where('invitation_consumed_at', 'is', null)
       .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`);
@@ -41,7 +45,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       return row ?? defaultBranding;
     },
 
-    async provision(input: ProvisionInput): Promise<string | null> {
+    async provision(input: ProvisionInput): Promise<ProvisionedInvitation | null> {
       const values = {
         name: input.name, logo_url: input.logoUrl, color: input.color, radius: input.radius,
         admin_email: input.email,
@@ -49,17 +53,36 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       const inserted = await database.insertInto('gaia_workspace')
         .values({ ...values, invitation_nonce: randomBytes(32).toString('base64url') })
         .onConflict((conflict) => conflict.column('singleton').doNothing())
-        .returning('invitation_nonce').executeTakeFirst();
-      let nonce = inserted?.invitation_nonce;
-      if (!nonce) {
+        .returning(['invitation_nonce', 'invitation_expires_at']).executeTakeFirst();
+      let invitation = inserted;
+      if (!invitation) {
         const current: Selectable<Workspace> | undefined = await pending(database).selectAll().executeTakeFirst();
         if (!current || current.admin_email !== values.admin_email || current.name !== values.name ||
           current.logo_url !== values.logo_url || current.color !== values.color || current.radius !== values.radius) {
           return null;
         }
-        nonce = current.invitation_nonce;
+        invitation = current;
       }
-      return `${origin}/invitation#token=${tokenFor(nonce)}`;
+      return {
+        invitationUrl: invitationUrl(invitation.invitation_nonce),
+        expiresAt: invitation.invitation_expires_at.toISOString(),
+      };
+    },
+
+    async reissueFirstInvitation(): Promise<(ProvisionedInvitation & { email: string }) | null> {
+      const invitation = await database.updateTable('gaia_workspace')
+        .set({
+          invitation_nonce: randomBytes(32).toString('base64url'),
+          invitation_expires_at: sql<Date>`default`,
+        })
+        .where('invitation_consumed_at', 'is', null)
+        .returning(['admin_email', 'invitation_nonce', 'invitation_expires_at']).executeTakeFirst();
+      if (!invitation) return null;
+      return {
+        email: invitation.admin_email,
+        invitationUrl: invitationUrl(invitation.invitation_nonce),
+        expiresAt: invitation.invitation_expires_at.toISOString(),
+      };
     },
 
     async accept(token: string, password: string): Promise<boolean> {

@@ -20,6 +20,8 @@ Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`
 
 Après création, actualiser le suivi, afficher le lien et le transmettre **uniquement à l’adresse invitée** par le canal convenu. Aucun e-mail n’est envoyé automatiquement. En cas de déploiement incertain, contrôler l’état chez l’hébergeur avant de reprendre ; ne pas créer une deuxième instance.
 
+Si le lien a expiré ou doit être remplacé avant acceptation, renouveler la première invitation depuis l’inventaire. Le nouveau lien garde l’adresse nominative et invalide le précédent. Une fois le compte activé, cette action ne peut pas le recréer.
+
 ### Recette locale, données fictives
 
 Prérequis : Node.js 22.18+ ou 24, npm, Docker avec Compose v2, Chrome, OpenSSL et `flock`. Depuis la racine :

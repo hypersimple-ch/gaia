@@ -8,6 +8,9 @@
 !apps/web/**
 !apps/provider/
 !apps/provider/package.json
+!packages/
+!packages/provisioning/
+!packages/provisioning/**
 **/node_modules
 **/dist
 **/.next

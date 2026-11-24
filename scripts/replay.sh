@@ -33,10 +33,11 @@ export NODE_EXTRA_CA_CERTS
 echo '{"browser":{"launchOptions":{"args":["--allow-insecure-localhost"]}}}' >browser.json
 node --experimental-strip-types "$root/apps/provider/src/server.ts" >provider.log 2>&1 & provider=$!
 for ((n=0;n<100;n++)); do
-  kill -0 "$provider" || { echo 'La console de recette ne démarre pas.' >&2; exit 1; }
-  if curl -fsS "$GAIA_PROVIDER_ORIGIN/" -o /dev/null; then break; fi
+  kill -0 "$provider" 2>/dev/null || { cat provider.log >&2; exit 1; }
+  if grep -Fq 'Console fournisseur Gaia disponible.' provider.log; then break; fi
   sleep .2
 done
+grep -Fq 'Console fournisseur Gaia disponible.' provider.log || { echo 'Délai de démarrage dépassé.' >&2; exit 1; }
 "$cli" -s="$session" open "$GAIA_PROVIDER_ORIGIN" --browser=chrome --config="$work/browser.json" >/dev/null
 result=$("$cli" -s="$session" --raw run-code --filename="$root/scripts/recette.js") || { printf '%s\n' "$result" >&2; exit 1; }
 if [[ "$result" != 'GAIA_RECETTE_OK' && "$result" != '"GAIA_RECETTE_OK"' ]]; then printf '%s\n' "$result" >&2; exit 1; fi

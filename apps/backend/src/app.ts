@@ -1,10 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { provisionInput } from '@gaia/provisioning';
 import { betterAuth } from 'better-auth';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
-import { acceptanceInput, provisionInput } from './input.js';
+import { acceptanceInput } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
 async function jsonBody(context: Context): Promise<unknown> {
@@ -31,18 +33,27 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
 
   app.get('/api/branding', async (context) => context.json(await store.branding()));
 
-  app.post('/api/provision', async (context, next) => {
+  const requireProvisionBearer = createMiddleware(async (context, next) => {
     const authorization = context.req.header('Authorization');
     if (!authorization || !timingSafeEqual(createHash('sha256').update(authorization).digest(), expectedAuthorization)) {
       return context.json({ error: 'unauthorized' }, 401);
     }
     await next();
-  }, limit, async (context) => {
+  });
+
+  app.post('/api/provision', requireProvisionBearer, limit, async (context) => {
     const input = provisionInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
-    const invitationUrl = await store.provision(input.data);
-    if (!invitationUrl) return context.json({ error: 'provisioning_conflict' }, 409);
-    return context.json({ invitationUrl });
+    const invitation = await store.provision(input.data);
+    if (!invitation) return context.json({ error: 'provisioning_conflict' }, 409);
+    return context.json(invitation);
+  });
+
+  app.post('/api/invitations/first/reissue', requireProvisionBearer, limit, async (context) => {
+    if (await context.req.text()) return context.json({ error: 'invalid_request' }, 400);
+    const invitation = await store.reissueFirstInvitation();
+    if (!invitation) return context.json({ error: 'invitation_reissue_conflict' }, 409);
+    return context.json(invitation);
   });
 
   app.post('/api/invitations/accept', limit, async (context) => {

@@ -1,4 +1,4 @@
-import { slugPattern } from './workspaces.ts';
+import { reissueStatuses, slugPattern } from './workspaces.ts';
 import type { Workspace } from './workspaces.ts';
 
 const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -56,7 +56,10 @@ const statusLabel: Record<Workspace['status'], string> = {
   invitation_blocked: 'L’instance refuse la reprise : invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.',
   ready: 'Invitation prête à transmettre.',
   complete: 'Transmission confirmée. Le lien n’est plus conservé dans la console.',
-  expired: 'Le délai de conservation du lien est écoulé.',
+  expired: 'Le lien d’invitation a expiré.',
+  reissuing: 'Renouvellement de l’invitation en cours.',
+  reissue_uncertain: 'Renouvellement non confirmé. Le lien précédent n’est plus affiché. Vous pouvez demander explicitement un autre lien.',
+  invitation_closed: 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.',
 };
 
 function workspaceCard(workspace: Workspace, csrf: string) {
@@ -74,6 +77,12 @@ function workspaceCard(workspace: Workspace, csrf: string) {
 ${status === 'ready' ? `<form action="${action}/handoff" method="post" aria-label="Transmission : ${escape(name)}">${csrf}<button type="submit">Afficher le lien d’invitation</button></form>` : ''}
 ${status === 'invitation_pending' ? `<form action="${action}/resume" method="post" aria-label="Reprendre l’invitation : ${escape(name)}">${csrf}<button type="submit">Reprendre l’invitation</button></form>${recovery}` : ''}
 ${status === 'deployment_uncertain' ? recovery : ''}
+${reissueStatuses.includes(status) ? `<details><summary>Renouveler la première invitation</summary>
+<p>Le lien précédent sera invalidé. L’adresse du premier administrateur ne change pas.</p>
+<form action="${action}/reissue" method="post" aria-label="Renouveler la première invitation : ${escape(name)}">
+  ${csrf}
+  <button type="submit">Renouveler le lien</button>
+</form></details>` : ''}
 </div></article>`;
 }
 

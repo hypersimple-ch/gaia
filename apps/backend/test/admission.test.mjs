@@ -53,9 +53,9 @@ async function launchTenant(cleanup, admin, host) {
 
   return {
     origin,
-    request(path, { body, cookie, authorization } = {}) {
+    request(path, { body, cookie, authorization, method = body === undefined ? 'GET' : 'POST' } = {}) {
       return fetch(`http://127.0.0.1:${port}${path}`, {
-        method: body === undefined ? 'GET' : 'POST',
+        method,
         signal: AbortSignal.timeout(10_000),
         headers: {
           origin,
@@ -71,6 +71,8 @@ async function launchTenant(cleanup, admin, host) {
 
 const provision = (tenant, branding, address = email, authorization = `Bearer ${provisionSecret}`) =>
   tenant.request('/api/provision', { body: { ...branding, email: address }, authorization });
+const reissue = (tenant, authorization = `Bearer ${provisionSecret}`, body) =>
+  tenant.request('/api/invitations/first/reissue', { method: 'POST', authorization, body });
 const accept = (tenant, token, password) =>
   tenant.request('/api/invitations/accept', { body: { token, password } });
 const signIn = (tenant, password, address = email) =>
@@ -78,14 +80,15 @@ const signIn = (tenant, password, address = email) =>
 
 async function invitation(tenant, response) {
   assert.ok(response.ok, `Provisioning returned ${response.status}`);
-  const { invitationUrl } = await response.json();
+  const { invitationUrl, expiresAt } = await response.json();
   const url = new URL(invitationUrl);
   assert.equal(url.origin, tenant.origin);
   assert.equal(url.pathname, '/invitation');
   assert.equal(url.search, '');
   const token = new URLSearchParams(url.hash.slice(1)).get('token');
   assert.ok(token, 'Invitation must carry the token in its fragment');
-  return token;
+  assert.equal(new Date(expiresAt).toISOString(), expiresAt);
+  return { token, expiresAt };
 }
 
 async function sessionCookie(response) {
@@ -123,15 +126,17 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
 
   assert.equal((await alpine.request('/api/me')).status, 401);
   assert.equal((await provision(alpine, alpineBrand, email, 'Bearer incorrect')).status, 401);
+  assert.equal((await provision(alpine, { ...alpineBrand, logoUrl: '/team logo.svg' })).status, 400);
   const signUp = await alpine.request('/api/auth/sign-up/email', {
     body: { name: 'Uninvited', email, password: alpinePassword, role: 'admin' },
   });
   assert.ok([403, 404].includes(signUp.status), 'Public sign-up is disabled');
 
-  const alpineToken = await invitation(alpine, await provision(alpine, alpineBrand, '  ADA@EXAMPLE.TEST  '));
-  assert.equal(await invitation(alpine, await provision(alpine, alpineBrand)), alpineToken);
+  const initialAlpine = await invitation(alpine, await provision(alpine, alpineBrand, '  ADA@EXAMPLE.TEST  '));
+  const alpineToken = initialAlpine.token;
+  assert.deepEqual(await invitation(alpine, await provision(alpine, alpineBrand)), initialAlpine);
   assert.equal((await provision(alpine, lemanBrand)).status, 409);
-  const lemanToken = await invitation(leman, await provision(leman, lemanBrand));
+  const { token: lemanToken } = await invitation(leman, await provision(leman, lemanBrand));
   assert.deepEqual(await (await alpine.request('/api/branding')).json(), alpineBrand);
   assert.deepEqual(await (await leman.request('/api/branding')).json(), lemanBrand);
   assert.equal((await signIn(alpine, alpinePassword)).status, 401);
@@ -141,16 +146,28 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   assert.equal(attemptedIdentityOverride.status, 400);
   assert.equal((await accept(leman, alpineToken, alpinePassword)).status, 404);
 
-  assert.equal((await accept(alpine, alpineToken, 'short')).status, 400);
+  assert.equal((await reissue(alpine, 'Bearer incorrect')).status, 401);
+  assert.equal((await reissue(alpine, `Bearer ${provisionSecret}`, { email: 'other@example.test' })).status, 400);
+  const replacement = await reissue(alpine);
+  const rotatedAlpine = await invitation(alpine, replacement.clone());
+  const { email: nominatedEmail } = await replacement.json();
+  assert.equal(nominatedEmail, email);
+  const activeAlpineToken = rotatedAlpine.token;
+  assert.notEqual(activeAlpineToken, alpineToken);
+  assert.deepEqual(await invitation(alpine, await provision(alpine, alpineBrand)), rotatedAlpine);
+  assert.equal((await accept(alpine, alpineToken, alpinePassword)).status, 404);
+
+  assert.equal((await accept(alpine, activeAlpineToken, 'short')).status, 400);
   const attempts = await Promise.all([alpinePassword, racingPassword].map((password) =>
-    accept(alpine, alpineToken, password)));
+    accept(alpine, activeAlpineToken, password)));
   assert.deepEqual(attempts.map((response) => response.status).sort(), [204, 404]);
   const winner = attempts[0].status === 204 ? alpinePassword : racingPassword;
   const loser = winner === alpinePassword ? racingPassword : alpinePassword;
   assert.equal(attempts.find((response) => response.status === 204).headers.get('set-cookie'), null);
   assert.equal((await signIn(alpine, loser)).status, 401);
-  assert.equal((await accept(alpine, alpineToken, lemanPassword)).status, 404);
+  assert.equal((await accept(alpine, activeAlpineToken, lemanPassword)).status, 404);
   assert.equal((await provision(alpine, alpineBrand)).status, 409);
+  assert.equal((await reissue(alpine)).status, 409);
   assert.equal((await accept(leman, lemanToken, lemanPassword)).status, 204);
   assert.equal((await signIn(alpine, lemanPassword)).status, 401);
   assert.equal((await signIn(leman, winner)).status, 401);

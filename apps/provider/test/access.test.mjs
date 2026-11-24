@@ -77,6 +77,9 @@ test('only authenticated, same-origin requests with a session CSRF token can cre
   const crossOrigin = await post('/workspaces', { ...form, csrf }, { Origin: 'https://foreign.example.test', Cookie: cookie });
   assert.equal(crossOrigin.status, 403);
   await crossOrigin.body.cancel();
+  const invalidBrand = await post('/workspaces', { ...form, csrf, logoUrl: '/team logo.svg' }, { Origin: origin, Cookie: cookie });
+  assert.equal(invalidBrand.status, 400);
+  await invalidBrand.body.cancel();
 
   const after = await fetch(origin, { headers: { Cookie: cookie } });
   assert.doesNotMatch(await after.text(), /espace-refuse/);

@@ -77,7 +77,7 @@ async function readForm(request: IncomingMessage) {
   return new URLSearchParams(Buffer.concat(chunks, size).toString('utf8'));
 }
 
-const actionPath = /^\/workspaces\/([a-z][a-z0-9-]{0,29})\/(recover|resume|handoff|acknowledge)$/;
+const actionPath = /^\/workspaces\/([a-z][a-z0-9-]{0,29})\/(recover|resume|handoff|acknowledge|reissue)$/;
 
 const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
@@ -165,6 +165,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (operation === 'acknowledge') workspaces.acknowledge(slug);
+    else if (operation === 'reissue') await workspaces.reissue(slug);
     else workspaces.resume(slug, operation === 'recover' ? form : undefined);
     redirect(response, `/#espace-${encodeURIComponent(slug)}`);
   } catch (error) {

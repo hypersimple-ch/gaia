@@ -7,5 +7,8 @@
     "start": "node --experimental-strip-types src/server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@gaia/provisioning": "0.0.0"
   }
 }

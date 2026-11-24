@@ -9,6 +9,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@gaia/provisioning": "0.0.0",
     "@hono/node-server": "^2.1.11",
     "better-auth": "^1.7.28",
     "hono": "^4.13.21",

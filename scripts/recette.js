@@ -17,14 +17,25 @@ async page => {
     }
     await form.getByRole('button').click();
     const handoff = page.locator(`form[action="/workspaces/${slug}/handoff"] button`);
-    const deadline = Date.now() + 120000;
-    while (!(await handoff.isVisible())) {
-      if (Date.now() > deadline) throw Error(`Provisionnement incomplet : ${slug}`);
-      await page.waitForTimeout(800);
-      await page.goto(supplier);
+    async function readInvitation() {
+      const deadline = Date.now() + 120000;
+      while (!(await handoff.isVisible())) {
+        if (Date.now() > deadline) throw Error(`Invitation indisponible : ${slug}`);
+        await page.waitForTimeout(800);
+        await page.goto(supplier);
+      }
+      await handoff.click();
+      return page.getByLabel('Lien d’invitation').inputValue();
     }
-    await handoff.click();
-    const invitation = await page.locator('[readonly]').inputValue();
+    let invitation = await readInvitation();
+    if (slug === 'recette-alpe') {
+      await page.getByRole('button', {name:'Confirmer la transmission'}).click();
+      await page.getByText('Renouveler la première invitation', {exact:true}).click();
+      await page.getByRole('button', {name:'Renouveler le lien'}).click();
+      const replacement = await readInvitation();
+      if (replacement === invitation) throw Error('Lien non renouvelé');
+      invitation = replacement;
+    }
     const origin = new URL(invitation).origin;
     if (new URL(origin).hostname !== `${slug}.localhost`) throw Error('Origine inattendue');
     await page.goto(origin);
@@ -36,8 +47,20 @@ async page => {
       return logo?.complete && logo.naturalWidth > 0;
     });
     await page.getByLabel('Mot de passe', {exact:true}).fill(password);
-    await page.getByLabel('Confirmer le mot de passe').fill(password);
-    await page.getByRole('button', {name:'Activer mon accès'}).click();
+    const confirmation = page.locator('input[name=confirmation]');
+    const activate = page.getByRole('button', {name:'Activer mon accès'});
+    const style = await activate.evaluate(button => {
+      const css = getComputedStyle(button);
+      return [css.backgroundColor, css.borderTopLeftRadius];
+    });
+    const expectedColor = slug === 'recette-alpe' ? 'rgb(152, 58, 39)' : 'rgb(23, 91, 83)';
+    if (style[0] !== expectedColor || style[1] !== `${radius}px`) throw Error(`Apparence incorrecte : ${name} (${style})`);
+    await confirmation.fill('Confirmation incorrecte');
+    await activate.click();
+    await page.locator('form').getByRole('alert').waitFor();
+    if (!await confirmation.evaluate(input => input === document.activeElement)) throw Error('Focus absent du champ invalide');
+    await confirmation.fill(password);
+    await activate.click();
     await page.getByLabel('Adresse e-mail').fill(email);
     await page.getByLabel('Mot de passe', {exact:true}).fill(password);
     await page.getByRole('button', {name:'Se connecter'}).click();
