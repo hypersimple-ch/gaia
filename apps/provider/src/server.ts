@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dashboard, handoffPage, login, page } from './views.ts';
@@ -79,16 +80,33 @@ async function readForm(request: IncomingMessage) {
 
 const actionPath = /^\/workspaces\/([a-z][a-z0-9-]{0,29})\/(recover|resume|handoff|acknowledge|reissue)$/;
 
+// Explicit public assets only; request paths never become filesystem paths.
+const assets = new Map<string, { type: string; body: Buffer }>();
+for (const [name, type, file] of [
+  ['console.css', 'text/css; charset=utf-8', './console.css'],
+  ['gaia.svg', 'image/svg+xml', '../../web/public/gaia.svg'],
+  ['geist-variable.woff2', 'font/woff2', '../../web/public/geist-variable.woff2'],
+  ['outfit-variable.woff2', 'font/woff2', '../../web/public/outfit-variable.woff2'],
+]) {
+  assets.set(`/assets/${name}`, { type, body: readFileSync(new URL(file, import.meta.url)) });
+}
+
 const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   // Same-origin form navigation must preserve its Origin header.
   response.setHeader('Referrer-Policy', 'same-origin');
   response.setHeader('X-Content-Type-Options', 'nosniff');
-  response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
   const path = request.url?.split('?')[0];
   const auth = sessionFor(request);
   try {
+    const asset = path && assets.get(path);
+    if (asset && (request.method === 'GET' || request.method === 'HEAD')) {
+      response.writeHead(200, { 'Content-Type': asset.type, 'Content-Length': asset.body.length, 'Cache-Control': 'no-cache' });
+      response.end(request.method === 'HEAD' ? undefined : asset.body);
+      return;
+    }
     if (request.method === 'GET' && path === '/') {
       respond(response, 200, auth ? dashboard(workspaces.list(), auth.session.csrf) : login());
       return;

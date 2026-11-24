@@ -12,6 +12,8 @@ Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cett
 
 À chaque session, **`pnpm console`** suffit. Ouvrir `http://127.0.0.1:3100` et utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du `.env`. Modifier ce fichier puis redémarrer la console pour changer un réglage. Ne pas régénérer `GAIA_PROVIDER_STATE_KEY` pour un inventaire existant. L’inventaire et l’autorité de certification locale persistent dans `.gaia-local/`, également ignoré. Le frontend `pnpm dev` ne charge pas ces secrets fournisseur.
 
+La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. La connexion et l’inventaire reprennent les [références de connexion et d’administration du tour 9](docs/design/gaia-2026-11-24/README.md) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
+
 ### Exploiter la console fournisseur
 
 Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md), puis lancer `pnpm --filter @gaia/provider start` avec :

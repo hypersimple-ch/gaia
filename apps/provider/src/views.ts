@@ -6,32 +6,47 @@ function escape(text: string) {
   return text.replace(/[&<>"']/g, (match) => escapes[match]);
 }
 
-export function page(title: string, body: string, notice?: string) {
+const iconPaths = {
+  alert: 'M12 4l9 16H3zM12 10v4.5M12 17.5h.01',
+  back: 'M15 6l-6 6 6 6',
+  building: 'M4 20h16M6 20V7l6-3 6 3v13M10 20v-4h4v4M10 10h.01M14 10h.01',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  chevron: 'M6 9l6 6 6-6',
+  lock: 'M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3',
+  logout: 'M10 5H5v14h5M9 12h11m-4-4 4 4-4 4',
+  plus: 'M12 5v14M5 12h14',
+  refresh: 'M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7',
+};
+
+function icon(name: keyof typeof iconPaths) {
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${iconPaths[name]}"/></svg>`;
+}
+
+const logo = '<img class="logo" src="/assets/gaia.svg" width="600" height="256" alt="Gaia">';
+
+function document(title: string, layout: 'auth' | 'admin', body: string) {
   return `<!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)} · Gaia</title>
-<style>
-  :root { color-scheme: light; font: 100%/1.5 system-ui, sans-serif; color: #1c2523; background: #f4f7f5; }
-  body { margin: 0; }
-  main { box-sizing: border-box; max-width: 54rem; margin-inline: auto; padding: clamp(1rem, 4vw, 2.5rem); }
-  h1, h2, h3, p { margin-block: 0 .65rem; }
-  h1 { line-height: 1.15; }
-  section, article { background: white; padding: 1.25rem; margin-block: 1rem; border: 1px solid #c8d4cf; border-radius: .85rem; }
-  article { overflow-wrap: anywhere; }
-  a { color: #174b39; }
-  form { max-width: 32rem; }
-  fieldset { min-inline-size: 0; margin: 1rem 0; padding: 0; border: 0; }
-  legend { font-weight: 700; margin-block-end: .5rem; }
-  label { display: grid; gap: .25rem; margin-block-end: .9rem; }
-  input, button { box-sizing: border-box; min-block-size: 3rem; font: inherit; padding: .5rem .75rem; border-radius: .5rem; }
-  input { inline-size: 100%; border: 1px solid #66746d; }
-  button { background: #244c3d; border: 1px solid #244c3d; color: white; font-weight: 600; cursor: pointer; }
-  :focus-visible { outline: 3px solid #0d6448; outline-offset: 3px; }
-  .kicker { color: #3e6556; letter-spacing: .06em; font-weight: 700; text-transform: uppercase; }
-  .notice { border-inline-start: 4px solid #a42929; background: #fff0ee; padding: .75rem; }
-  .mutations form, .mutations details { margin-block-start: .75rem; }
-</style></head>
-<body><main><header><p class="kicker">Gaia · Exploitation</p><h1>${escape(title)}</h1></header>
-${notice ? `<p class="notice" role="alert" tabindex="-1" autofocus>${escape(notice)}</p>` : ''}${body}</main></body></html>`;
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escape(title)} · Gaia</title>
+  <link rel="stylesheet" href="/assets/console.css">
+</head>
+<body class="${layout}">${body}</body>
+</html>`;
+}
+
+function alert(notice?: string) {
+  return notice ? `<p class="notice" role="alert" tabindex="-1" autofocus>${icon('alert')}${escape(notice)}</p>` : '';
+}
+
+function centeredPage(title: string, card: string) {
+  return document(title, 'auth', `<main class="auth-stack">${logo}<div class="auth-card">${card}</div></main>`);
+}
+
+export function page(title: string, body: string, notice?: string) {
+  return centeredPage(title, `<div class="error-content"><h1>${escape(title)}</h1>${alert(notice)}${body}</div>`);
 }
 
 function csrfInput(token: string) {
@@ -39,83 +54,213 @@ function csrfInput(token: string) {
 }
 
 export function login(notice?: string) {
-  return page('Console fournisseur', `
-<section aria-labelledby="login-title"><h2 id="login-title">Connexion fournisseur</h2>
-<form action="/login" method="post" aria-labelledby="login-title">
-  <label for="login-email">Adresse e-mail<input id="login-email" name="email" type="email" autocomplete="username" spellcheck="false" maxlength="254" required></label>
-  <label for="login-password">Mot de passe<input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="512" enterkeyhint="done" required></label>
-  <button type="submit">Se connecter</button>
-</form></section>`, notice);
+  const title = 'Connexion fournisseur';
+  return centeredPage(title, `
+<h1 id="login-title">${title}</h1>
+<p class="auth-subtitle">Console de gestion des espaces Gaia</p>
+${alert(notice)}
+<form action="/login" method="post" class="form-stack" aria-labelledby="login-title">
+  <div class="field">
+    <label for="login-email">Adresse e-mail</label>
+    <input id="login-email" name="email" type="email" autocomplete="username" enterkeyhint="next" spellcheck="false" maxlength="254" required>
+  </div>
+  <div class="field">
+    <label for="login-password">Mot de passe</label>
+    <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="512" enterkeyhint="done" required>
+  </div>
+  <button type="submit" class="control primary">Se connecter</button>
+</form>
+<p class="auth-footer">${icon('lock')}Accès réservé à l’équipe d’exploitation.</p>`);
 }
 
-const statusLabel: Record<Workspace['status'], string> = {
-  deploying: 'Déploiement en cours. Cette étape peut prendre plusieurs minutes.',
-  deployment_uncertain: 'Déploiement non confirmé. Vérifiez son état dans l’outil d’exploitation avant de reprendre.',
-  issuing: 'Préparation de l’invitation en cours.',
-  invitation_pending: 'Invitation non confirmée. Reprenez cette étape sans redéployer l’espace.',
-  invitation_blocked: 'L’instance refuse la reprise : invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.',
-  ready: 'Invitation prête à transmettre.',
-  complete: 'Transmission confirmée. Le lien n’est plus conservé dans la console.',
-  expired: 'Le lien d’invitation a expiré.',
-  reissuing: 'Renouvellement de l’invitation en cours.',
-  reissue_uncertain: 'Renouvellement non confirmé. Le lien précédent n’est plus affiché. Vous pouvez demander explicitement un autre lien.',
-  invitation_closed: 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.',
+type WorkspaceStatus = {
+  label: string;
+  detail: string;
+  tone?: 'warning' | 'danger' | 'complete';
 };
 
-function workspaceCard(workspace: Workspace, csrf: string) {
+const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
+  deploying: { label: 'Déploiement en cours', detail: 'Cette étape peut prendre plusieurs minutes.' },
+  deployment_uncertain: { label: 'Déploiement non confirmé', detail: 'Vérifiez son état dans l’outil d’exploitation avant de reprendre.', tone: 'danger' },
+  issuing: { label: 'Préparation de l’invitation', detail: 'Cette étape est en cours.' },
+  invitation_pending: { label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.', tone: 'danger' },
+  invitation_blocked: { label: 'Reprise refusée', detail: 'L’instance refuse la reprise : invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.', tone: 'danger' },
+  ready: { label: 'Invitation prête', detail: 'Transmettez le lien en privé au premier administrateur.' },
+  complete: { label: 'Transmission confirmée', detail: 'Le lien n’est plus conservé dans la console.', tone: 'complete' },
+  expired: { label: 'Invitation expirée', detail: 'Vous pouvez renouveler la première invitation.', tone: 'warning' },
+  reissuing: { label: 'Renouvellement en cours', detail: 'Un nouveau lien est en préparation.' },
+  reissue_uncertain: { label: 'Renouvellement non confirmé', detail: 'Le lien précédent n’est plus affiché. Vous pouvez demander explicitement un autre lien.', tone: 'danger' },
+  invitation_closed: { label: 'Renouvellement refusé', detail: 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.', tone: 'danger' },
+};
+
+function workspaceRow(workspace: Workspace, csrf: string) {
   const { name, origin, slug, status } = workspace;
+  const id = escape(slug);
+  const escapedName = escape(name);
   const action = `/workspaces/${encodeURIComponent(slug)}`;
-  const recovery = `<details><summary>${status === 'deployment_uncertain' ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement'}</summary>
-<form action="${action}/recover" method="post" aria-label="Renseigner le déploiement vérifié : ${escape(name)}">
-  ${csrf}${origin ? '' : `<label for="origin-${slug}">Origine HTTPS confirmée (sans barre oblique finale)<input id="origin-${slug}" name="origin" type="url" maxlength="512" required></label>`}
-  <label for="secret-${slug}">Secret de provisionnement<input id="secret-${slug}" name="provisionSecret" type="password" autocomplete="off" maxlength="512" required></label>
-  <button type="submit">Reprendre sur l’instance vérifiée</button>
-</form></details>`;
-  return `<article id="espace-${escape(slug)}"><h3>${escape(name)}</h3>
-<p>${escape(slug)}${origin ? ` · ${escape(origin)}` : ''}</p><p>${statusLabel[status]}</p>
-<div class="mutations">
-${status === 'ready' ? `<form action="${action}/handoff" method="post" aria-label="Transmission : ${escape(name)}">${csrf}<button type="submit">Afficher le lien d’invitation</button></form>` : ''}
-${status === 'invitation_pending' ? `<form action="${action}/resume" method="post" aria-label="Reprendre l’invitation : ${escape(name)}">${csrf}<button type="submit">Reprendre l’invitation</button></form>${recovery}` : ''}
-${status === 'deployment_uncertain' ? recovery : ''}
-${reissueStatuses.includes(status) ? `<details><summary>Renouveler la première invitation</summary>
-<p>Le lien précédent sera invalidé. L’adresse du premier administrateur ne change pas.</p>
-<form action="${action}/reissue" method="post" aria-label="Renouveler la première invitation : ${escape(name)}">
-  ${csrf}
-  <button type="submit">Renouveler le lien</button>
-</form></details>` : ''}
-</div></article>`;
+  const recoveryLabel = status === 'deployment_uncertain' ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement';
+  const recovery = status === 'invitation_pending' || status === 'deployment_uncertain'
+    ? `<details class="disclosure">
+  <summary class="control secondary">${icon('chevron')}${recoveryLabel}</summary>
+  <form action="${action}/recover" method="post" class="form-stack disclosure-body" aria-label="${recoveryLabel} : ${escapedName}">
+    ${csrf}
+    ${origin ? '' : `<div class="field">
+      <label for="origin-${id}">Origine HTTPS confirmée (sans barre oblique finale)</label>
+      <input id="origin-${id}" name="origin" type="url" maxlength="512" required>
+    </div>`}
+    <div class="field">
+      <label for="secret-${id}">Secret de provisionnement</label>
+      <input id="secret-${id}" name="provisionSecret" type="password" autocomplete="off" maxlength="512" required>
+    </div>
+    <button type="submit" class="control primary">Reprendre sur l’instance vérifiée</button>
+  </form>
+</details>`
+    : '';
+  const handoff = status === 'ready'
+    ? `<form action="${action}/handoff" method="post" aria-label="Transmission : ${escapedName}">${csrf}<button type="submit" class="control primary">Afficher le lien d’invitation</button></form>`
+    : '';
+  const resume = status === 'invitation_pending'
+    ? `<form action="${action}/resume" method="post" aria-label="Reprendre l’invitation : ${escapedName}">${csrf}<button type="submit" class="control primary">Reprendre l’invitation</button></form>`
+    : '';
+  const reissue = reissueStatuses.includes(status)
+    ? `<details class="disclosure">
+  <summary class="control secondary">${icon('chevron')}Renouveler la première invitation</summary>
+  <form action="${action}/reissue" method="post" class="form-stack disclosure-body" aria-label="Renouveler la première invitation : ${escapedName}">
+    ${csrf}
+    <p class="notice">${icon('alert')}Le lien précédent sera invalidé. L’adresse du premier administrateur ne change pas.</p>
+    <button type="submit" class="control primary">Renouveler le lien</button>
+  </form>
+</details>`
+    : '';
+  const { label, detail, tone } = workspaceStatuses[status];
+  const statusIcon = tone === 'complete' ? icon('check') : tone ? icon('alert') : '';
+  const mutations = handoff + resume + recovery + reissue;
+  return `<tr id="espace-${id}" tabindex="-1" role="row">
+  <th scope="row" role="rowheader">
+    <span class="workspace-name">${escapedName}</span>
+    <span class="workspace-id">${id}</span>
+    ${origin ? `<span class="workspace-origin">${escape(origin)}</span>` : ''}
+  </th>
+  <td role="cell">
+    <span class="mobile-table-label" aria-hidden="true">Suivi</span>
+    <span class="status${tone === 'danger' || tone === 'warning' ? ` ${tone}` : ''}">${statusIcon}${label}</span>
+    <p class="status-detail">${detail}</p>
+  </td>
+  <td class="actions-cell" role="cell">${mutations ? `<div class="mutations">${mutations}</div>` : ''}</td>
+</tr>`;
+}
+
+function adminPage(title: string, csrf: string, body: string, sections = '') {
+  return document(title, 'admin', `
+<a class="skip-link" href="#main-title">Aller au contenu</a>
+<aside class="sidebar">
+  <div class="sidebar-brand">${logo}</div>
+  <nav class="sidebar-nav" aria-label="Console fournisseur">
+    <a class="control sidebar-current" href="/"${sections ? ' aria-current="page"' : ''}>${icon('building')}Administration</a>
+  </nav>
+  <footer class="sidebar-footer">
+    <p>Exploitation</p>
+    <form action="/logout" method="post" aria-label="Déconnexion">
+      ${csrf}<button type="submit" class="control quiet">${icon('logout')}Se déconnecter</button>
+    </form>
+  </footer>
+</aside>
+<main class="admin-main">
+  <header class="topbar"><h1 id="main-title" tabindex="-1">${escape(title)}</h1></header>
+  ${sections}
+  <div class="admin-content">${body}</div>
+</main>`);
 }
 
 export function dashboard(workspaces: Workspace[], token: string, notice?: string) {
   const csrf = csrfInput(token);
-  return page('Console fournisseur', `
-<form action="/logout" method="post" aria-label="Déconnexion">${csrf}<button type="submit">Se déconnecter</button></form>
-<section aria-labelledby="create-title"><h2 id="create-title">Nouvel espace</h2>
-<p>Tous les champs sont obligatoires sauf le logo.</p>
-<form action="/workspaces" method="post" aria-labelledby="create-title">
-  ${csrf}
-  <label for="workspace-slug">Identifiant de l’espace <small>1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre.</small><input id="workspace-slug" name="slug" pattern="${slugPattern}" maxlength="30" autocapitalize="none" spellcheck="false" required></label>
-  <fieldset><legend>Apparence</legend>
-    <label for="workspace-name">Nom de l’entreprise<input id="workspace-name" name="name" maxlength="100" required></label>
-    <label for="workspace-logo">Logo (facultatif) <small>Une URL HTTPS ou un chemin de l’espace, par exemple /gaia.svg.</small><input id="workspace-logo" name="logoUrl" maxlength="2048" spellcheck="false" autocapitalize="none"></label>
-    <label for="workspace-color">Couleur principale <small>Format #RRGGBB.</small><input id="workspace-color" name="color" value="#24624D" pattern="#[0-9A-Fa-f]{6}" maxlength="7" spellcheck="false" required></label>
-    <label for="workspace-radius">Rayon des angles (px)<input id="workspace-radius" name="radius" type="number" min="0" max="48" step="1" value="12" required></label>
-  </fieldset>
-  <label for="workspace-email">Adresse e-mail du premier administrateur<input id="workspace-email" name="email" type="email" autocomplete="off" maxlength="254" spellcheck="false" required></label>
-  <button type="submit">Créer l’espace</button>
-</form></section>
-<section aria-labelledby="inventory-title"><h2 id="inventory-title">Inventaire</h2>
-<p><a href="/?suivi=${Date.now()}#inventory-title">Actualiser le suivi</a></p>
-${workspaces.length ? workspaces.map((workspace) => workspaceCard(workspace, csrf)).join('') : '<p>Aucun espace provisionné.</p>'}</section>`, notice);
+  return adminPage('Console fournisseur', csrf, `
+${alert(notice)}
+<section class="inventory">
+  <header class="section-heading">
+    <div>
+      <h2 id="inventory-title" tabindex="-1">Inventaire</h2>
+      <p>Suivez le déploiement des espaces et les invitations des premiers administrateurs.</p>
+    </div>
+    <a class="control secondary" href="/?suivi=${Date.now()}#inventory-title">${icon('refresh')}Actualiser le suivi</a>
+  </header>
+  <div class="table-area">
+    <table class="workspace-table" role="table" aria-labelledby="inventory-title">
+      <thead role="rowgroup"><tr role="row">
+        <th scope="col" role="columnheader">Espace</th>
+        <th scope="col" role="columnheader">Suivi</th>
+        <th scope="col" role="columnheader">Actions</th>
+      </tr></thead>
+      <tbody role="rowgroup">${workspaces.length ? workspaces.map((workspace) => workspaceRow(workspace, csrf)).join('') : '<tr class="empty-row" role="row"><td colspan="3" role="cell">Aucun espace provisionné.</td></tr>'}</tbody>
+    </table>
+  </div>
+</section>
+<section class="creation">
+  <header class="section-heading">
+    <div>
+      <h2 id="create-title" tabindex="-1">Nouvel espace</h2>
+      <p>Tous les champs sont obligatoires sauf le logo.</p>
+    </div>
+  </header>
+  <form action="/workspaces" method="post" class="form-stack creation-form" aria-labelledby="create-title">
+    ${csrf}
+    <div class="field">
+      <label for="workspace-slug">Identifiant de l’espace</label>
+      <small id="workspace-slug-help">1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre.</small>
+      <input id="workspace-slug" name="slug" aria-describedby="workspace-slug-help" pattern="${slugPattern}" maxlength="30" autocapitalize="none" spellcheck="false" required>
+    </div>
+    <fieldset><legend>Apparence</legend>
+      <div class="appearance-fields">
+        <div class="field wide">
+          <label for="workspace-name">Nom de l’entreprise</label>
+          <input id="workspace-name" name="name" maxlength="100" required>
+        </div>
+        <div class="field wide">
+          <label for="workspace-logo">Logo (facultatif)</label>
+          <small id="workspace-logo-help">Une URL HTTPS ou un chemin de l’espace, par exemple /gaia.svg.</small>
+          <input id="workspace-logo" name="logoUrl" aria-describedby="workspace-logo-help" maxlength="2048" spellcheck="false" autocapitalize="none">
+        </div>
+        <div class="field">
+          <label for="workspace-color">Couleur principale</label>
+          <small id="workspace-color-help">Format #RRGGBB.</small>
+          <input id="workspace-color" name="color" aria-describedby="workspace-color-help" value="#263E6C" pattern="#[0-9A-Fa-f]{6}" maxlength="7" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="workspace-radius">Rayon des angles (px)</label>
+          <input id="workspace-radius" name="radius" type="number" min="0" max="48" step="1" value="16" required>
+        </div>
+      </div>
+    </fieldset>
+    <div class="field">
+      <label for="workspace-email">Adresse e-mail du premier administrateur</label>
+      <input id="workspace-email" name="email" type="email" autocomplete="off" maxlength="254" spellcheck="false" required>
+    </div>
+    <button type="submit" class="control primary">${icon('plus')}Créer l’espace</button>
+  </form>
+</section>`, `
+<nav class="section-nav" aria-label="Sections de la console">
+  <a class="inventory-link" href="#inventory-title">Inventaire</a>
+  <a class="creation-link" href="#create-title">${icon('plus')}Nouvel espace</a>
+</nav>`);
 }
 
 export function handoffPage(slug: string, token: string, handoff: { email: string; invitationUrl: string }) {
-  return page('Transmission de l’invitation', `
-<section aria-labelledby="handoff-title"><h2 id="handoff-title">Invitation nominative</h2>
-<p>Transmettez ce lien en privé à <strong>${escape(handoff.email)}</strong>. Il est à usage unique. Confirmez la transmission une fois le lien envoyé : la console cessera de le conserver, sans révoquer l’invitation.</p>
-<label for="handoff-link">Lien d’invitation<input id="handoff-link" name="invitationUrl" value="${escape(handoff.invitationUrl)}" readonly></label>
-<form action="/workspaces/${encodeURIComponent(slug)}/acknowledge" method="post" aria-labelledby="handoff-title">
-  ${csrfInput(token)}<button type="submit">Confirmer la transmission</button>
-</form></section>
-<p><a href="/#espace-${encodeURIComponent(slug)}">Retour à l’inventaire</a></p>`);
+  const csrf = csrfInput(token);
+  return adminPage('Transmission de l’invitation', csrf, `
+<a class="control quiet back-link" href="/#espace-${encodeURIComponent(slug)}">${icon('back')}Retour à l’inventaire</a>
+<section class="handoff-panel">
+  <h2 id="handoff-title">Invitation nominative</h2>
+  <div class="handoff-information">
+    <p>Transmettez ce lien en privé à <strong>${escape(handoff.email)}</strong>. Il est à usage unique.</p>
+  </div>
+  <div class="field">
+    <label for="handoff-link">Lien d’invitation</label>
+    <input id="handoff-link" name="invitationUrl" value="${escape(handoff.invitationUrl)}" readonly>
+  </div>
+  <form action="/workspaces/${encodeURIComponent(slug)}/acknowledge" method="post" class="form-stack" aria-labelledby="handoff-title">
+    ${csrf}
+    <p class="muted">Confirmez la transmission une fois le lien envoyé : la console cessera de le conserver, sans révoquer l’invitation.</p>
+    <button type="submit" class="control primary">Confirmer la transmission</button>
+  </form>
+</section>`);
 }
