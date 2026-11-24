@@ -1,4 +1,4 @@
-# Hyperdesk
+# Gaia
 
 Assistant IA d’entreprise destiné aux PME suisses. Une entreprise dispose d’un espace commun, sans mise en commun automatique des conversations personnelles.
 
@@ -7,29 +7,29 @@ Assistant IA d’entreprise destiné aux PME suisses. Une entreprise dispose d�
 **Espace d’entreprise** : Environnement propre à une entreprise, regroupant ses utilisateurs, ses ressources et sa configuration.
 _Avoid_ : Compte entreprise lorsque le terme peut être confondu avec un compte utilisateur.
 
-**Identité utilisateur** : Identité personnelle permettant d’accéder à Hyperdesk. Une même personne peut avoir accès à plusieurs espaces d’entreprise ; ces accès ne mettent pas leurs données en commun. Elle est distincte du compte Google connecté.
+**Identité utilisateur** : Identité personnelle permettant d’accéder à Gaia. Une même personne peut avoir accès à plusieurs espaces d’entreprise ; ces accès ne mettent pas leurs données en commun. Elle est distincte du compte Google connecté.
 
 **Invitation** : Proposition nominative de rejoindre un espace d’entreprise, adressée par email par un administrateur d’entreprise ou le fournisseur. Elle ne constitue pas encore un accès actif.
 
 **Départ définitif** : Retrait de l’accès d’un utilisateur à l’entreprise, entraînant la suppression de ses données personnelles sans transfert au responsable. Il est distinct d’une suspension réversible, non proposée au pilote.
 
-**Apparence de l’espace** : Identité visuelle de l’interface Hyperdesk propre à une entreprise : nom affiché, logo, couleur et rayon d’arrondi. Elle est distincte de la charte documentaire appliquée aux documents produits.
+**Apparence de l’espace** : Identité visuelle de l’interface Gaia propre à une entreprise : nom affiché, logo, couleur et rayon d’arrondi. Elle est distincte de la charte documentaire appliquée aux documents produits.
 
 **Rôle** : Ensemble de droits d’un utilisateur dans un périmètre donné. Il est distinct du niveau d’usage et du mode de déploiement.
 _Avoid_ : Niveau de compte.
 
-**Administrateur d’entreprise** : Utilisateur chargé de la gestion fonctionnelle de l’entreprise dans Hyperdesk, notamment des accès et des crédits, sans contrôle de la configuration technique ni ajout de connecteurs. Ce rôle ne donne pas accès aux conversations, mémoires personnelles ou emails des autres utilisateurs ; l’administration par département est ultérieure au pilote.
+**Administrateur d’entreprise** : Utilisateur chargé de la gestion fonctionnelle de l’entreprise dans Gaia, notamment des accès et des crédits, sans contrôle de la configuration technique ni ajout de connecteurs. Ce rôle ne donne pas accès aux conversations, mémoires personnelles ou emails des autres utilisateurs ; l’administration par département est ultérieure au pilote.
 
-**Fournisseur Hyperdesk** : Entité qui fournit et administre le service Hyperdesk pour les entreprises clientes. Distincte d’Hypersimple, prestataire externe partenaire.
+**Fournisseur Gaia** : Entité qui fournit et administre le service Gaia pour les entreprises clientes. Distincte d’Hypersimple, prestataire externe partenaire.
 
-**Super administrateur** : Représentant du fournisseur Hyperdesk chargé d’administrer le service pour les entreprises, seul habilité à ajouter des connecteurs MCP et à configurer les modèles disponibles. Il peut prendre l’identité de tout utilisateur sans accord préalable, y compris pour agir via ses connexions externes.
+**Super administrateur** : Représentant du fournisseur Gaia chargé d’administrer le service pour les entreprises, seul habilité à ajouter des connecteurs MCP et à configurer les modèles disponibles. Il peut prendre l’identité de tout utilisateur sans accord préalable, y compris pour agir via ses connexions externes.
 
 **Impersonation** : Prise de l’identité d’un utilisateur par le super administrateur pour déboguer dans le même contexte et environnement, avec ses droits, connexions, limites et confirmations, sans contourner une suspension ou une révocation. Les opérations sont journalisées en distinguant le super administrateur réel de l’utilisateur représenté.
 
 **Niveau d’usage** : Offre déterminant la quantité de crédits IA disponible, sans modifier les fonctions accessibles ni le catalogue de modèles.
 _Avoid_ : Rôle, niveau de permission.
 
-**Nom de modèle affiché** : Nom choisi par le fournisseur Hyperdesk pour présenter un modèle sélectionnable dans le chat, à la place de son nom officiel. Il désigne un moteur du même assistant généraliste, pas un assistant spécialisé ni un ensemble de droits différent.
+**Nom de modèle affiché** : Nom choisi par le fournisseur Gaia pour présenter un modèle sélectionnable dans le chat, à la place de son nom officiel. Il désigne un moteur du même assistant généraliste, pas un assistant spécialisé ni un ensemble de droits différent.
 
 **Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
 _Avoid_ : Token comme unité affichée à l’utilisateur ; crédit comme compteur de tous les frais techniques.
@@ -41,7 +41,7 @@ _Avoid_ : Simple plafond sur une réserve commune non répartie.
 
 **Mode de déploiement** : Fonctionnement local chez le client avec modèles locaux, ou hébergé avec modèles accessibles par API.
 
-**Conversation** : Échange privé entre un utilisateur et le chat Hyperdesk, avec son historique et ses pièces jointes. Elle est distincte des mémoires persistantes et n’est pas partagée entre utilisateurs.
+**Conversation** : Échange privé entre un utilisateur et le chat Gaia, avec son historique et ses pièces jointes. Elle est distincte des mémoires persistantes et n’est pas partagée entre utilisateurs.
 
 **Variante de conversation** : Chemin alternatif issu de la modification d’un message ou de la régénération d’une réponse, conservé à côté du chemin précédent. La conversation se poursuit sur le chemin sélectionné, sans mélange des variantes.
 
@@ -72,4 +72,4 @@ _Avoid_ : Assistant préconfiguré lorsque le terme désigne seulement un mode d
 
 **Modèle de document** : Structure de document adaptée à un usage, publiée par un administrateur ou un titulaire de l’autorisation designer et sélectionnable par les utilisateurs. Le contenu est personnalisable, dans le respect de la charte documentaire.
 
-**Messagerie d’origine** : Service de courrier connecté à Hyperdesk, dans lequel restent les emails et les brouillons, et où l’utilisateur les édite manuellement et effectue les envois. Elle est distincte du chat Hyperdesk, qui permet de consulter et de demander des actions autorisées sur ces emails.
+**Messagerie d’origine** : Service de courrier connecté à Gaia, dans lequel restent les emails et les brouillons, et où l’utilisateur les édite manuellement et effectue les envois. Elle est distincte du chat Gaia, qui permet de consulter et de demander des actions autorisées sur ces emails.

@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs live in `hypersimple-ch/hyperdesk`. Use `gh` from this repo.
+Issues and specs live in `hypersimple-ch/gaia`. Use `gh` from this repo.
 
 ## Conventions
 
@@ -13,7 +13,7 @@ Issues and specs live in `hypersimple-ch/hyperdesk`. Use `gh` from this repo.
 - Close: comment with the explanation, then `gh issue close <number>`.
   On already-closed issues, post comments separately.
 - Before the session's first issue creation, verify
-  `gh repo view --json nameWithOwner` targets `hypersimple-ch/hyperdesk`.
+  `gh repo view --json nameWithOwner` targets `hypersimple-ch/gaia`.
 
 ## Parent issues and blockers
 
