@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!apps/
+!apps/backend/
+!apps/backend/**
+!apps/web/
+!apps/web/**
+!apps/provider/
+!apps/provider/package.json
+**/node_modules
+**/dist
+**/.next
+**/.env*
+**/*.tsbuildinfo

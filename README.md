@@ -1,1 +1,46 @@
 # Gaia
+
+## Provisionner un espace d’entreprise
+
+La console fournisseur lance le déploiement d’une instance et de son PostgreSQL, puis remet au fournisseur un lien à transmettre à l’adresse invitée. L’accès ne devient actif qu’après acceptation et choix du mot de passe. Une même adresse peut appartenir à deux entreprises sans partager ni mot de passe ni session.
+
+Le navigateur utilise une origine par entreprise. Next.js sert le web ; `/api/*` appartient au backend Hono, qui gère Better Auth, le rôle et l’invitation. La console ne lit pas les bases des entreprises.
+
+### Exploiter la console fournisseur
+
+Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md), puis lancer `npm run start -w @gaia/provider` avec :
+
+| Variable | Valeur |
+| --- | --- |
+| `GAIA_PROVIDER_ORIGIN` | Origine publique exacte de la console derrière un reverse proxy HTTPS. HTTP réservé au loopback local. |
+| `GAIA_PROVIDER_HOST`, `PORT` | Adresse et port d’écoute (par défaut `127.0.0.1:3100`). |
+| `GAIA_PROVIDER_EMAIL`, `GAIA_PROVIDER_PASSWORD` | Identifiants du super administrateur ; secret d’au moins 24 caractères, injecté hors du dépôt. |
+| `GAIA_PROVIDER_STATE_DIR` | Chemin absolu d’un répertoire `0700` persistant, utilisé par un seul processus. |
+| `GAIA_PROVIDER_STATE_KEY` | Clé de 32 octets en hexadécimal (`openssl rand -hex 32`). La générer une seule fois et la conserver hors de l’inventaire. |
+
+Après création, actualiser le suivi, afficher le lien et le transmettre **uniquement à l’adresse invitée** par le canal convenu. Aucun e-mail n’est envoyé automatiquement. En cas de déploiement incertain, contrôler l’état chez l’hébergeur avant de reprendre ; ne pas créer une deuxième instance.
+
+### Recette locale, données fictives
+
+Prérequis : Node.js 22.18+ ou 24, npm, Docker avec Compose v2, Chrome, OpenSSL et `flock`. Depuis la racine :
+
+```sh
+npm ci
+npm run typecheck
+npm run build
+docker build -f infra/Dockerfile -t gaia-tenant:local .
+npm run replay
+```
+
+`replay` ouvre une console fournisseur éphémère sur loopback, crée **Atelier des Alpes** et **Bureau du Jura** par l’interface, accepte les invitations avec la même adresse et des mots de passe différents, puis ferme la session Jura et vérifie que celle des Alpes reste ouverte. Le scénario Playwright CLI est dans [`scripts/recette.js`](scripts/recette.js). Il détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
+
+Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué par `TEST_DATABASE_URL` doit pouvoir créer des bases ; la suite crée puis supprime ses propres bases de test.
+
+```sh
+npm run build -w @gaia/backend
+TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres npm test
+```
+
+### Hébergement suisse
+
+Voir [`infra/`](infra/) pour préparer le déploiement Infomaniak Public Cloud. La recette Docker locale vérifie le parcours et l’isolation, **pas** la résidence suisse. La recette hébergée nécessite un projet suisse autorisé et une décision de dépense ; n’utiliser aucune donnée client pour la qualification.

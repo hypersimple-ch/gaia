@@ -1,0 +1,93 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { type Kysely, type Selectable, type Generated, sql } from 'kysely';
+import { createInvitedUser } from './auth.js';
+import type { Branding, ProvisionInput } from './input.js';
+
+type Workspace = {
+  singleton: Generated<boolean>;
+  name: string;
+  logo_url: string;
+  color: string;
+  radius: number;
+  admin_email: string;
+  invitation_nonce: string;
+  invitation_expires_at: Generated<Date>;
+  invitation_consumed_at: Date | null;
+};
+
+export type TenantDatabase = {
+  gaia_workspace: Workspace;
+  gaia_member: { user_id: string; role: 'admin' };
+  gaia_schema_migration: { version: number };
+};
+
+const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#315C49', radius: 12 };
+
+export function tenantStore(database: Kysely<TenantDatabase>, origin: string, authSecret: string) {
+  function tokenFor(nonce: string) {
+    // Reconstruct the same invitation after a lost provisioning response without storing its bearer token.
+    return createHmac('sha256', authSecret).update(`gaia-invitation\0${origin}\0${nonce}`).digest('base64url');
+  }
+
+  function pending(executor: Kysely<TenantDatabase>) {
+    return executor.selectFrom('gaia_workspace').where('invitation_consumed_at', 'is', null)
+      .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`);
+  }
+
+  return {
+    async branding(): Promise<Branding> {
+      const row = await database.selectFrom('gaia_workspace')
+        .select(['name', 'logo_url as logoUrl', 'color', 'radius']).executeTakeFirst();
+      return row ?? defaultBranding;
+    },
+
+    async provision(input: ProvisionInput): Promise<string | null> {
+      const values = {
+        name: input.name, logo_url: input.logoUrl, color: input.color, radius: input.radius,
+        admin_email: input.email,
+      };
+      const inserted = await database.insertInto('gaia_workspace')
+        .values({ ...values, invitation_nonce: randomBytes(32).toString('base64url') })
+        .onConflict((conflict) => conflict.column('singleton').doNothing())
+        .returning('invitation_nonce').executeTakeFirst();
+      let nonce = inserted?.invitation_nonce;
+      if (!nonce) {
+        const current: Selectable<Workspace> | undefined = await pending(database).selectAll().executeTakeFirst();
+        if (!current || current.admin_email !== values.admin_email || current.name !== values.name ||
+          current.logo_url !== values.logo_url || current.color !== values.color || current.radius !== values.radius) {
+          return null;
+        }
+        nonce = current.invitation_nonce;
+      }
+      return `${origin}/invitation#token=${tokenFor(nonce)}`;
+    },
+
+    async accept(token: string, password: string): Promise<boolean> {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+      const current = await pending(database).select('invitation_nonce').executeTakeFirst();
+      if (!current || !timingSafeEqual(Buffer.from(token), Buffer.from(tokenFor(current.invitation_nonce)))) return false;
+
+      return database.transaction().execute(async (transaction) => {
+        // Claim before creating the credential. A losing concurrent request sees no row;
+        // a failure during registration rolls the claim back with all identity writes.
+        const invitation = await transaction.updateTable('gaia_workspace')
+          .set({ invitation_consumed_at: sql<Date>`clock_timestamp()` })
+          .where('invitation_nonce', '=', current.invitation_nonce)
+          .where('invitation_consumed_at', 'is', null)
+          .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`)
+          .returning('admin_email').executeTakeFirst();
+        if (!invitation) return false;
+
+        const userId = await createInvitedUser(transaction, origin, authSecret, invitation.admin_email, password);
+        await transaction.insertInto('gaia_member').values({ user_id: userId, role: 'admin' }).execute();
+        return true;
+      });
+    },
+
+    async roleFor(userId: string) {
+      const member = await database.selectFrom('gaia_member').select('role')
+        .where('user_id', '=', userId).executeTakeFirst();
+      return member?.role;
+    },
+  };
+}

@@ -1,0 +1,39 @@
+import { createHash } from 'node:crypto';
+import { betterAuth } from 'better-auth';
+import type { Kysely, Transaction } from 'kysely';
+import { passwordLength } from './input.js';
+import type { TenantDatabase } from './store.js';
+
+export function authOptions(database: Kysely<TenantDatabase>, origin: string, secret: string, admission = false) {
+  return {
+    database: { db: database, type: 'postgres' as const, transaction: !admission },
+    baseURL: origin,
+    basePath: '/api/auth',
+    secret,
+    trustedOrigins: [origin],
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: !admission,
+      autoSignIn: false,
+      minPasswordLength: passwordLength.min,
+      maxPasswordLength: passwordLength.max,
+    },
+    advanced: {
+      // Cookies are host-only; a separate prefix also isolates local tenants on different ports.
+      cookiePrefix: `gaia-${createHash('sha256').update(origin).digest('hex').slice(0, 16)}`,
+      useSecureCookies: origin.startsWith('https:'),
+      // Startup already migrated the schema; introspection cannot borrow another connection from this transaction.
+      database: { validateSchema: !admission },
+    },
+    telemetry: { enabled: false },
+  };
+}
+
+export async function createInvitedUser(
+  transaction: Transaction<TenantDatabase>, origin: string, secret: string, email: string, password: string,
+) {
+  // This instance is never served over HTTP. It uses the existing transaction instead of nesting one.
+  const admission = betterAuth(authOptions(transaction, origin, secret, true));
+  const { user } = await admission.api.signUpEmail({ body: { name: email, email, password } });
+  return user.id;
+}

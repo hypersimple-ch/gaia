@@ -1,0 +1,14 @@
+{
+	admin off
+}
+
+{$TENANT_HOST} {
+	import /etc/caddy/gaia-tls/site.caddy
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy backend:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

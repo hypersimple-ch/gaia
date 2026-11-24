@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gaia
+      POSTGRES_USER: gaia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: [CMD, pg_isready, -U, gaia, -d, gaia]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    image: ${GAIA_TENANT_IMAGE:?}
+    restart: unless-stopped
+    command: [npm, run, start, --workspace, '@gaia/backend']
+    environment:
+      PORT: '4000'
+      DATABASE_URL: postgresql://gaia:${POSTGRES_PASSWORD:?}@postgres:5432/gaia
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?}
+      PROVISION_SECRET: ${PROVISION_SECRET:?}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - application
+      - database
+
+  web:
+    image: ${GAIA_TENANT_IMAGE:?}
+    restart: unless-stopped
+    command: [npm, run, start, --workspace, '@gaia/web', --, --hostname, 0.0.0.0]
+    environment:
+      PORT: '3000'
+      BACKEND_URL: http://backend:4000
+    networks:
+      - application
+
+  gateway:
+    image: caddy:2.11.4-alpine
+    restart: unless-stopped
+    environment:
+      TENANT_HOST: ${TENANT_HOST:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tls:/etc/caddy/gaia-tls:ro
+      - caddy_data:/data
+    networks:
+      - application
+
+networks:
+  application:
+  database:
+    internal: true
+
+volumes:
+  database:
+  caddy_data:

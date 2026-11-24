@@ -1,0 +1,66 @@
+# Déploiement des espaces d’entreprise (#29)
+
+Les deux commandes de provisionnement lisent `{"slug":"societe-a"}` sur stdin et, lorsque le web et `/api/branding` répondent via HTTPS, renvoient une seule ligne JSON `{"origin":"https://…","provisionSecret":"…"}` sur stdout. Les diagnostics vont sur stderr. Configurer `GAIA_PROVISION_COMMAND` avec le **chemin absolu de l’exécutable**, sans arguments. La console fournisseur appelle ensuite l’API de l’espace sur cette origine pour régler son apparence et créer son invitation.
+
+Un même slug, avec le même répertoire d’état, conserve son origine, sa clé de provisionnement, son secret de session et son mot de passe PostgreSQL. Les répertoires d’état doivent rester sur le contrôleur, avec permissions `0700` et sans partage entre utilisateurs ; ils contiennent des secrets et ne doivent être ni commités ni placés dans des journaux. Utiliser un seul contrôleur et un seul répertoire d’état par environnement. En cas de réponse perdue, `inspect <slug>` renvoie le dernier couple origine/secret marqué prêt (ce n’est pas un contrôle de disponibilité). Si l’espace n’a pas été marqué prêt, relancer la commande avec le même JSON et le même état pour reprendre l’opération. Ne pas supprimer les fichiers d’état à la main avant d’avoir fait le nettoyage.
+
+## Recette locale jetable (Linux)
+
+Prérequis : Node.js 22+, Docker Engine 28+ local avec Compose v2, `openssl`, `flock` (util-linux) et loopbacks IPv4 et IPv6. Le résolveur du processus fournisseur doit résoudre `*.localhost` vers les loopbacks ; sur un système qui ne le fait pas, ajouter les deux noms fictifs à la configuration locale (`/etc/hosts`), pas à un DNS public.
+
+Depuis la racine du dépôt :
+
+```sh
+docker build -f infra/Dockerfile -t gaia-tenant:local .
+export GAIA_LOCAL_STATE_DIR="$(mktemp -d)"
+export NODE_EXTRA_CA_CERTS="$(infra/provision-local.mjs ca)"
+export GAIA_PROVISION_COMMAND="$PWD/infra/provision-local.mjs"
+export GAIA_TENANT_ORIGIN_SUFFIX=localhost
+```
+
+Démarrer ensuite la console fournisseur dans cet environnement (Node lit `NODE_EXTRA_CA_CERTS` **au démarrage**). Pour utiliser un navigateur sans exception HTTPS, importer le certificat désigné par `NODE_EXTRA_CA_CERTS` comme autorité locale de confiance dans un profil de recette dédié. Ne jamais diffuser `ca.key`. Ce certificat et cette clé servent uniquement aux espaces fictifs locaux. Les origines `https://<slug>.localhost:<port>` ont des noms d’hôte distincts, pas seulement des ports distincts ; les cookies de session restent propres à leur espace. Seul Caddy publie un port, sur les loopbacks du poste. Chaque projet Compose possède son backend, son web, son réseau applicatif, son réseau de base de données et son volume PostgreSQL. Ces conteneurs partagent toutefois le même hôte physique : cette recette ne démontre pas l’isolation par VM ni l’hébergement suisse.
+
+Pour vérifier ou réinitialiser un espace fictif, avec **le même** `GAIA_LOCAL_STATE_DIR` :
+
+```sh
+infra/provision-local.mjs inspect societe-a  # sortie sensible : ne pas la journaliser
+infra/provision-local.mjs reset societe-a    # supprime aussi les volumes de cet espace
+infra/provision-local.mjs reset societe-b
+```
+
+Effacer aussi les entrées correspondantes de l’inventaire fournisseur de recette (ou disposer de son état jetable), fermer les sessions du navigateur, retirer la CA du profil, puis supprimer `GAIA_LOCAL_STATE_DIR` si aucun espace ne l’utilise. Ce provisionneur n’est pas un mécanisme de mise à jour ni de renouvellement des certificats de recette ; réinitialiser avant leur expiration ou pour changer de version.
+
+## Infomaniak Public Cloud — à exécuter uniquement après autorisation de dépense
+
+**Aucun déploiement Infomaniak n’a été lancé par ce changement.** Le déploiement local ne constitue pas une preuve de recette en Suisse. Nova/Neutron et Designate sont utilisés dans une région suisse Infomaniak (`dc3-a` ou `dc4-a`) ; un espace correspond à une VM et à sa propre IP flottante, avec Caddy, web, backend et PostgreSQL dédiés. L’origine publique est `https://<slug>.<zone>`. Le web et le backend restent sur cette même origine ; seule la passerelle écoute publiquement, sur 80 (ACME/redirection) et 443. Le stockage de PostgreSQL réside sur le disque de la VM, pas dans la console fournisseur.
+
+### Prérequis opérateur
+
+1. Préparer dans le projet Infomaniak autorisé des [identifiants OpenStack](https://docs.infomaniak.cloud/getting_started/first_project/connect_project/) (`OS_CLOUD` et `clouds.yaml` privé, ou OpenRC). Le contrôleur doit avoir Node.js 22+, `flock`, le client `python-openstackclient` et son plugin `python-designateclient`. Garder le profil OpenStack côté contrôleur ; il n’est pas transmis à la VM. Le programme force le point d’accès Keystone Infomaniak et la région choisie.
+2. Préparer un [réseau privé IPv4 et son sous-réseau](https://docs.infomaniak.cloud/network/create_networks_and_subnets/), DHCP/DNS activés, avec un [routeur vers `ext-floating1`](https://docs.infomaniak.cloud/network/create_and_assign_a_floating_ip/) pour le SNAT Internet et les IP flottantes. Conserver l’isolation entre ports privés et ne pas autoriser d’entrée PostgreSQL. Préparer un groupe de sécurité avec egress fonctionnel (dépôts Ubuntu, registre OCI, DNS, ACME) et ingress IPv4 TCP 80/443 depuis Internet uniquement ; aucun accès SSH public n’est requis. Une IP supplémentaire peut déjà être facturée pour la passerelle du routeur et chaque IP flottante d’espace est facturable même lorsque sa VM est arrêtée. Voir [les tarifs Infomaniak](https://www.infomaniak.com/en/hosting/public-cloud/prices).
+3. Préparer une zone publique dédiée de [Designate Infomaniak](https://docs.infomaniak.cloud/dns_service/reverse_dns/) sous un domaine contrôlé (par exemple `espaces.example.ch`), puis déléguer depuis le parent aux NS affichés par `openstack recordset list <zone-id>`. Attendre `ACTIVE` et vérifier la délégation depuis Internet. Réserver les noms de cette zone aux espaces ; ne pas ajouter de wildcard vers un service tiers et, si des CAA existent, autoriser l’autorité ACME utilisée par Caddy. Le provisionneur ajoute et supprime uniquement son propre enregistrement A. Designate est annoncé en bêta par Infomaniak ; vérifier sa disponibilité et sa tarification pour la région avant activation.
+4. Sélectionner une image Ubuntu 24.04 LTS amd64 avec cloud-init et les dépôts `noble`/`universe` actifs ; choisir un flavor amd64 qui dispose des ressources nécessaires (au moins 2 vCPU, 4 Gio RAM et 20 Gio de disque pour la recette). Construire l’image Gaia avec `infra/Dockerfile`, puis la publier dans un registre approuvé et renseigner sa référence **par digest**. L’image Gaia doit être accessible en lecture anonyme depuis la VM ou avoir été préchargée avec le même digest dans l’image de démarrage ; ce provisionneur ne transporte pas de jeton de registre. PostgreSQL et Caddy utilisent les images standard indiquées dans `tenant.compose.yaml`. La VM doit atteindre leurs registres et ceux des mises à jour Ubuntu.
+
+Configurer le processus fournisseur avec :
+
+| Variable | Valeur |
+| --- | --- |
+| `GAIA_PROVISION_COMMAND` | Chemin absolu vers `infra/provision-ch.mjs`. |
+| `GAIA_TENANT_ORIGIN_SUFFIX`, `GAIA_CH_ZONE` | Même zone publique dédiée, sans point final. |
+| `GAIA_CH_STATE_DIR` | Répertoire persistant privé du contrôleur (défaut `~/.local/state/gaia-ch`). |
+| `GAIA_CH_REGION` | `dc3-a` (défaut) ou `dc4-a`. |
+| `GAIA_CH_PROJECT_ID` | ID Keystone du projet (32 caractères hexadécimaux, pas le nom `PCP-…`). |
+| `GAIA_CH_NETWORK_ID`, `GAIA_CH_SECURITY_GROUP_ID`, `GAIA_CH_ZONE_ID` | UUID du réseau et du groupe Neutron, et de la zone Designate dans le projet. |
+| `GAIA_CH_UBUNTU_IMAGE_ID`, `GAIA_CH_FLAVOR_ID` | UUID de l’image de démarrage et ID du flavor. |
+| `GAIA_CH_TENANT_IMAGE` | Référence OCI immuable `registre/organisation/gaia@sha256:…`. |
+| `GAIA_CH_ALLOW_SPEND` | `yes` seulement après autorisation ; sans ce choix le provisionnement refuse toute allocation. |
+
+La commande attend DNS, le certificat ACME et les deux services HTTPS. Si l’attente échoue, elle ne détruit pas automatiquement les ressources allouées : relancer avec le même slug pour reprendre, ou inspecter le projet/la console Nova (`openstack console log show <instance-id>`) avant de réinitialiser. Le nom Nova est enregistré dans le fichier d’état, et la propriété `gaia_slug` associe l’instance au slug. Le user-data de cloud-init, récupérable par les administrateurs de cette infrastructure, et le `.env` root sur la VM contiennent les secrets de cet espace ; ils ne contiennent ni secret OpenStack ni secret d’un autre espace.
+
+### Suppression d’une recette suisse
+
+Dans le même projet, la même région et le même répertoire d’état : `infra/provision-ch.mjs reset societe-a`. **Destructif** : cette commande retire l’enregistrement DNS marqué, supprime la VM et avec elle le PostgreSQL, puis libère l’IP flottante. Elle ne touche pas à la zone, au réseau, au groupe de sécurité ou au routeur préexistants. Contrôler leur facturation séparément. Ne jamais l’utiliser pour modifier la version d’un espace client.
+
+### Preuve avant ouverture
+
+Avec autorisation, provisionner deux espaces fictifs depuis la console fournisseur. Conserver, sans secrets, la région, les deux ID Nova, les deux ports/IP et noms DNS, le certificat valide de chaque origine et le résultat du parcours rejouable (même adresse invitée, mots de passe/sessions indépendants). Puis supprimer les deux espaces fictifs et vérifier dans le projet que les deux VM et les deux IP flottantes ont disparu. Cette recette CH, la localisation effective des sauvegardes, la restauration suisse, les mises à jour et la reprise sans perte restent à démontrer ; cette infrastructure ne met pas en place de sauvegarde ni de haute disponibilité.

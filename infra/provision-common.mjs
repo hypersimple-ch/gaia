@@ -1,0 +1,152 @@
+import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync, mkdirSync, statSync, renameSync } from 'node:fs';
+import { get } from 'node:https';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { once } from 'node:events';
+
+const execute = promisify(execFile);
+export const infra = fileURLToPath(new URL('.', import.meta.url));
+export const secret = (bytes = 32) => randomBytes(bytes).toString('hex');
+
+export async function command(binary, args, options = {}) {
+  try {
+    return (await execute(binary, args, { timeout: 120_000, ...options })).stdout.trim();
+  } catch (error) {
+    const detail = options.privateOutput ? '' : (error.stderr || '').trim().slice(-2000);
+    throw new Error(`${binary} failed (${error.code ?? error.signal ?? 'unknown'})${detail ? `: ${detail}` : ''}`);
+  }
+}
+
+export function readState(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export function writePrivate(file, content) {
+  const temporary = `${file}.${secret(8)}.tmp`;
+  writeFileSync(temporary, content, { mode: 0o600, flag: 'wx' });
+  renameSync(temporary, file);
+}
+
+export function saveState(file, state) {
+  writePrivate(file, JSON.stringify(state) + '\n');
+}
+
+export function tenantEnv(state) {
+  const env = {
+    GAIA_TENANT_IMAGE: state.image,
+    TENANT_HOST: new URL(state.origin).hostname,
+    PUBLIC_ORIGIN: state.origin,
+    POSTGRES_PASSWORD: state.databasePassword,
+    BETTER_AUTH_SECRET: state.authSecret,
+    PROVISION_SECRET: state.provisionSecret,
+  };
+  return Object.entries(env).map(([k, v]) => `${k}=${v}\n`).join('');
+}
+
+export function credentials() {
+  return { databasePassword: secret(), authSecret: secret(), provisionSecret: secret() };
+}
+
+export function printConnection(state) {
+  if (!state?.ready) throw new Error('Aucun espace prêt pour ce slug.');
+  console.log(JSON.stringify({ origin: state.origin, provisionSecret: state.provisionSecret }));
+}
+
+function checkSlug(slug) {
+  if (typeof slug !== 'string' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) {
+    throw new Error('Slug DNS invalide (1 à 63 lettres minuscules ASCII, chiffres ou tirets intérieurs).');
+  }
+  return slug;
+}
+
+async function inputSlug() {
+  let initial = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) {
+    initial += chunk;
+    if (initial.length > 1024) throw new Error('JSON d’entrée trop long.');
+  }
+  return checkSlug(JSON.parse(initial)?.slug);
+}
+
+// flock holds the lock for the actual provisioner process and releases it on exit.
+// Use a per-state-root lock locally (CA/ports) and per-slug locks on the cloud.
+export async function run(script, stateDirectory, handlers, { perSlug = false } = {}) {
+  try {
+    process.umask(0o077);
+    const root = resolve(stateDirectory);
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    const directory = statSync(root);
+    if (directory.uid !== process.getuid() || (directory.mode & 0o077)) {
+      throw new Error('L’état doit appartenir à ce compte et être accessible à lui seul (chmod 700).');
+    }
+    const args = process.argv.slice(2);
+    if (args[0] === '--locked') {
+      const operation = args[1];
+      const slug = operation === 'ca' ? undefined : checkSlug(args[2]);
+      await handlers[operation](root, slug);
+      return;
+    }
+    const operation = args[0] || 'provision';
+    const usage = handlers.ca ? 'ca | inspect <slug> | reset <slug>' : 'inspect <slug> | reset <slug>';
+    if ((args.length && !['ca', 'inspect', 'reset'].includes(operation)) || !Object.hasOwn(handlers, operation)
+      || (args.length && args.length !== (operation === 'ca' ? 1 : 2))) {
+      throw new Error(`Utilisation : JSON {"slug":"..."} sur stdin, ou ${usage}.`);
+    }
+    const slug = args.length ? (operation === 'ca' ? undefined : checkSlug(args[1])) : await inputSlug();
+    const lock = join(root, perSlug ? `.${slug}.lock` : '.lock');
+    const child = spawn('flock', ['-F', '-w', '30', '-E', '75', lock, process.execPath, fileURLToPath(script),
+      '--locked', operation, ...(slug ? [slug] : [])], { stdio: 'inherit', detached: true });
+    const stop = (signal) => {
+      if (!child.pid) return;
+      try { process.kill(-child.pid, signal); }
+      catch (error) { if (error.code !== 'ESRCH') throw error; }
+    };
+    process.on('SIGTERM', stop);
+    process.on('SIGINT', stop);
+    try {
+      const [status] = await once(child, 'exit');
+      if (status === 75) throw new Error('Un provisionnement est déjà en cours pour cet état.');
+      process.exitCode = status ?? 1;
+    } finally {
+      process.off('SIGTERM', stop);
+      process.off('SIGINT', stop);
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
+function probe(url, ca) {
+  return new Promise((resolve) => {
+    const request = get(url, { ca, signal: AbortSignal.timeout(5_000) }, (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    request.on('error', () => resolve(0));
+  });
+}
+
+export async function waitForTenant(origin, timeout, ca) {
+  const deadline = Date.now() + timeout;
+  do {
+    const [api, web] = await Promise.all([probe(`${origin}/api/branding`, ca), probe(`${origin}/`, ca)]);
+    if (api === 200 && web >= 200 && web < 400) return;
+    await sleep(2000);
+  } while (Date.now() < deadline);
+  throw new Error(`L’espace ne répond pas sur ${origin} (HTTPS, web et /api/branding attendus).`);
+}
+
+export function template(name) {
+  return readFileSync(join(infra, name), 'utf8');
+}

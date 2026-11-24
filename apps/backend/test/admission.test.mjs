@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+const { Pool } = pg;
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const provisionSecret = 'regression-only-provisioning-secret';
+const authSecret = 'regression-only-auth-secret-shared-deliberately';
+const email = 'ada@example.test';
+const alpinePassword = 'Alpine-passphrase-one';
+const racingPassword = 'Racing-passphrase-two';
+const lemanPassword = 'Leman-passphrase-three';
+
+async function launchTenant(cleanup, admin, host) {
+  const databaseName = `gaia_test_${randomUUID().replaceAll('-', '')}`;
+  await admin.query(`CREATE DATABASE ${databaseName}`);
+  const connection = new URL(databaseUrl);
+  connection.pathname = `/${databaseName}`;
+  const origin = `https://${host}`;
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      PORT: '0',
+      PUBLIC_ORIGIN: origin,
+      DATABASE_URL: connection.href,
+      BETTER_AUTH_SECRET: authSecret,
+      PROVISION_SECRET: provisionSecret,
+    },
+  });
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  cleanup.push(async () => {
+    child.kill('SIGTERM');
+    await closed;
+    await admin.query(`DROP DATABASE ${databaseName} WITH (FORCE)`);
+  });
+
+  const port = await new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    child.once('error', reject);
+    child.once('close', (code) => reject(new Error(`Backend exited before listening (${code}): ${stderr || stdout}`)));
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+      const match = /^Gaia backend listening on port (\d+)$/m.exec(stdout);
+      if (match) resolve(Number(match[1]));
+    });
+  });
+
+  return {
+    origin,
+    request(path, { body, cookie, authorization } = {}) {
+      return fetch(`http://127.0.0.1:${port}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          origin,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(cookie ? { cookie } : {}),
+          ...(authorization ? { authorization } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    },
+  };
+}
+
+const provision = (tenant, branding, address = email, authorization = `Bearer ${provisionSecret}`) =>
+  tenant.request('/api/provision', { body: { ...branding, email: address }, authorization });
+const accept = (tenant, token, password) =>
+  tenant.request('/api/invitations/accept', { body: { token, password } });
+const signIn = (tenant, password, address = email) =>
+  tenant.request('/api/auth/sign-in/email', { body: { email: address, password } });
+
+async function invitation(tenant, response) {
+  assert.ok(response.ok, `Provisioning returned ${response.status}`);
+  const { invitationUrl } = await response.json();
+  const url = new URL(invitationUrl);
+  assert.equal(url.origin, tenant.origin);
+  assert.equal(url.pathname, '/invitation');
+  assert.equal(url.search, '');
+  const token = new URLSearchParams(url.hash.slice(1)).get('token');
+  assert.ok(token, 'Invitation must carry the token in its fragment');
+  return token;
+}
+
+async function sessionCookie(response) {
+  assert.equal(response.status, 200, await response.clone().text());
+  const cookies = response.headers.getSetCookie();
+  assert.ok(cookies.some((cookie) => /HttpOnly/i.test(cookie)), 'Sign-in issues an HTTP-only session cookie');
+  assert.ok(cookies.every((cookie) => !/;\s*Domain=/i.test(cookie)), 'Cookies are host-only');
+  return cookies.map((cookie) => cookie.split(';', 1)[0]).join('; ');
+}
+
+async function assertAdmin(tenant, cookie) {
+  const response = await tenant.request('/api/me', { cookie });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { email, role: 'admin' });
+}
+
+test('supplier admits one nominated admin once; same-address accounts and sessions stay in their own company', { timeout: 45_000 }, async (t) => {
+  assert.ok(databaseUrl, 'Set TEST_DATABASE_URL to a disposable PostgreSQL server/role with CREATEDB');
+  const admin = new Pool({ connectionString: databaseUrl });
+  const tenantCleanup = [];
+  // Close the administrative pool after both tenants have stopped and their databases were removed.
+  t.after(async () => {
+    try {
+      const results = await Promise.allSettled(tenantCleanup.map((cleanup) => cleanup()));
+      const failures = results.filter((result) => result.status === 'rejected');
+      if (failures.length) throw new AggregateError(failures.map((result) => result.reason));
+    } finally {
+      await admin.end();
+    }
+  });
+  const alpine = await launchTenant(tenantCleanup, admin, 'alpine.test');
+  const leman = await launchTenant(tenantCleanup, admin, 'leman.test');
+  const alpineBrand = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', radius: 8 };
+  const lemanBrand = { name: 'Léman', logoUrl: 'https://assets.example.test/leman.svg', color: '#226699', radius: 20 };
+
+  assert.equal((await alpine.request('/api/me')).status, 401);
+  assert.equal((await provision(alpine, alpineBrand, email, 'Bearer incorrect')).status, 401);
+  const signUp = await alpine.request('/api/auth/sign-up/email', {
+    body: { name: 'Uninvited', email, password: alpinePassword, role: 'admin' },
+  });
+  assert.ok([403, 404].includes(signUp.status), 'Public sign-up is disabled');
+
+  const alpineToken = await invitation(alpine, await provision(alpine, alpineBrand, '  ADA@EXAMPLE.TEST  '));
+  assert.equal(await invitation(alpine, await provision(alpine, alpineBrand)), alpineToken);
+  assert.equal((await provision(alpine, lemanBrand)).status, 409);
+  const lemanToken = await invitation(leman, await provision(leman, lemanBrand));
+  assert.deepEqual(await (await alpine.request('/api/branding')).json(), alpineBrand);
+  assert.deepEqual(await (await leman.request('/api/branding')).json(), lemanBrand);
+  assert.equal((await signIn(alpine, alpinePassword)).status, 401);
+  const attemptedIdentityOverride = await alpine.request('/api/invitations/accept', {
+    body: { token: alpineToken, password: alpinePassword, email: 'someone-else@example.test' },
+  });
+  assert.equal(attemptedIdentityOverride.status, 400);
+  assert.equal((await accept(leman, alpineToken, alpinePassword)).status, 404);
+
+  assert.equal((await accept(alpine, alpineToken, 'short')).status, 400);
+  const attempts = await Promise.all([alpinePassword, racingPassword].map((password) =>
+    accept(alpine, alpineToken, password)));
+  assert.deepEqual(attempts.map((response) => response.status).sort(), [204, 404]);
+  const winner = attempts[0].status === 204 ? alpinePassword : racingPassword;
+  const loser = winner === alpinePassword ? racingPassword : alpinePassword;
+  assert.equal(attempts.find((response) => response.status === 204).headers.get('set-cookie'), null);
+  assert.equal((await signIn(alpine, loser)).status, 401);
+  assert.equal((await accept(alpine, alpineToken, lemanPassword)).status, 404);
+  assert.equal((await provision(alpine, alpineBrand)).status, 409);
+  assert.equal((await accept(leman, lemanToken, lemanPassword)).status, 204);
+  assert.equal((await signIn(alpine, lemanPassword)).status, 401);
+  assert.equal((await signIn(leman, winner)).status, 401);
+
+  const alpineCookie = await sessionCookie(await signIn(alpine, winner, 'ADA@EXAMPLE.TEST'));
+  const lemanCookie = await sessionCookie(await signIn(leman, lemanPassword));
+  await assertAdmin(alpine, alpineCookie);
+  await assertAdmin(leman, lemanCookie);
+  assert.equal((await alpine.request('/api/me', { cookie: lemanCookie })).status, 401);
+  assert.equal((await leman.request('/api/me', { cookie: alpineCookie })).status, 401);
+  const signOut = await alpine.request('/api/auth/sign-out', { body: {}, cookie: alpineCookie });
+  assert.equal(signOut.status, 200);
+  assert.equal((await alpine.request('/api/me', { cookie: alpineCookie })).status, 401);
+  await assertAdmin(leman, lemanCookie);
+});
