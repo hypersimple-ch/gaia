@@ -79,8 +79,8 @@ async function inputSlug() {
 }
 
 // flock holds the lock for the actual provisioner process and releases it on exit.
-// Use a per-state-root lock locally (CA/ports) and per-slug locks on the cloud.
-export async function run(script, stateDirectory, handlers, { perSlug = false } = {}) {
+// Local provisioners also share a root lock when creating the CA, allocating ports or rebuilding a tag.
+export async function run(script, stateDirectory, handlers, { perSlug = false, rootLockedOperations = [] } = {}) {
   try {
     process.umask(0o077);
     const root = resolve(stateDirectory);
@@ -97,15 +97,20 @@ export async function run(script, stateDirectory, handlers, { perSlug = false } 
       return;
     }
     const operation = args[0] || 'provision';
-    const usage = handlers.ca ? 'ca | inspect <slug> | reset <slug>' : 'inspect <slug> | reset <slug>';
-    if ((args.length && !['ca', 'inspect', 'reset'].includes(operation)) || !Object.hasOwn(handlers, operation)
+    const operations = Object.keys(handlers).filter((name) => name !== 'provision');
+    if ((args.length && !operations.includes(operation)) || !Object.hasOwn(handlers, operation)
       || (args.length && args.length !== (operation === 'ca' ? 1 : 2))) {
+      const usage = operations.map((name) => name === 'ca' ? name : `${name} <slug>`).join(' | ');
       throw new Error(`Utilisation : JSON {"slug":"..."} sur stdin, ou ${usage}.`);
     }
     const slug = args.length ? (operation === 'ca' ? undefined : checkSlug(args[1])) : await inputSlug();
-    const lock = join(root, perSlug ? `.${slug}.lock` : '.lock');
-    const child = spawn('flock', ['-F', '-w', '30', '-E', '75', lock, process.execPath, fileURLToPath(script),
-      '--locked', operation, ...(slug ? [slug] : [])], { stdio: 'inherit', detached: true });
+    const rootLock = join(root, '.lock');
+    const locks = perSlug && slug ? [join(root, `.${slug}.lock`)] : [];
+    if (!locks.length || rootLockedOperations.includes(operation)) locks.push(rootLock);
+    const child = spawn('flock', [
+      ...locks.flatMap((lock, i) => [...(i ? ['flock'] : []), '-F', '-w', '30', '-E', '75', lock]),
+      process.execPath, fileURLToPath(script), '--locked', operation, ...(slug ? [slug] : []),
+    ], { stdio: 'inherit', detached: true });
     const stop = (signal) => {
       if (!child.pid) return;
       try { process.kill(-child.pid, signal); }
@@ -129,7 +134,7 @@ export async function run(script, stateDirectory, handlers, { perSlug = false } 
 
 function probe(url, ca) {
   return new Promise((resolve) => {
-    const request = get(url, { ca, signal: AbortSignal.timeout(5_000) }, (response) => {
+    const request = get(url, { ca, rejectUnauthorized: true, signal: AbortSignal.timeout(5_000) }, (response) => {
       response.resume();
       resolve(response.statusCode);
     });
@@ -145,6 +150,15 @@ export async function waitForTenant(origin, timeout, ca) {
     await sleep(2000);
   } while (Date.now() < deadline);
   throw new Error(`L’espace ne répond pas sur ${origin} (HTTPS, web et /api/branding attendus).`);
+}
+
+export async function waitForWeb(origin, timeout, ca) {
+  const deadline = Date.now() + timeout;
+  do {
+    if (await probe(`${origin}/connexion`, ca) === 200) return;
+    await sleep(2000);
+  } while (Date.now() < deadline);
+  throw new Error(`La page web ${origin}/connexion ne répond pas en HTTPS.`);
 }
 
 export function template(name) {

@@ -1,0 +1,54 @@
+name: Vérification
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Types, build et tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci_only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+
+  replay:
+    name: Recette navigateur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - name: Résoudre les deux espaces de recette sur loopback
+        run: echo '127.0.0.1 recette-alpe.localhost recette-jura.localhost' | sudo tee -a /etc/hosts
+      - run: docker build -f infra/Dockerfile -t gaia-tenant:local .
+      - run: pnpm replay

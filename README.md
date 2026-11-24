@@ -12,6 +12,8 @@ Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cett
 
 À chaque session, **`pnpm console`** suffit. Ouvrir `http://127.0.0.1:3100` et utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du `.env`. Modifier ce fichier puis redémarrer la console pour changer un réglage. Ne pas régénérer `GAIA_PROVIDER_STATE_KEY` pour un inventaire existant. L’inventaire et l’autorité de certification locale persistent dans `.gaia-local/`, également ignoré. Le frontend `pnpm dev` ne charge pas ces secrets fournisseur.
 
+Après un changement du frontend, exécuter `pnpm local:update-web <slug>` pour reconstruire et remplacer uniquement le web de cet espace local. Recharger ensuite sa page. Le backend, PostgreSQL, la passerelle et les invitations restent en place.
+
 La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. La connexion et l’inventaire reprennent les [références de connexion et d’administration du tour 9](docs/design/gaia-2026-11-24/README.md) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
 ### Exploiter la console fournisseur
@@ -56,6 +58,8 @@ Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué
 pnpm --filter @gaia/backend build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
+
+Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : vérification des types, build et tests avec PostgreSQL jetable ; puis, dans l’autre job, construction de l’image du code testé et recette navigateur. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 

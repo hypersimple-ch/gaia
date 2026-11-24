@@ -4,8 +4,9 @@ import { randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { command, credentials, printConnection, readState, run, saveState, secret, template,
-  tenantEnv, waitForTenant, writePrivate } from './provision-common.mjs';
+  tenantEnv, waitForTenant, waitForWeb, writePrivate } from './provision-common.mjs';
 
 const localPorts = `services:
   gateway:
@@ -60,16 +61,43 @@ async function choosePort() {
   throw new Error('Aucun port HTTPS disponible sur les loopbacks IPv4 et IPv6.');
 }
 
-function compose(path, project, ...args) {
+function compose(path, project, args, { privateOutput = false } = {}) {
   const env = { ...process.env };
   for (const key of ['GAIA_TENANT_IMAGE', 'TENANT_HOST', 'PUBLIC_ORIGIN', 'POSTGRES_PASSWORD',
-    'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES']) delete env[key];
+    'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES',
+    'COMPOSE_REMOVE_ORPHANS']) delete env[key];
   return command('docker', ['compose', '--project-name', project, '--project-directory', path,
     '--env-file', join(path, '.env'), '-f', join(path, 'compose.yaml'), '-f', join(path, 'local.yaml'), ...args],
-  { env, timeout: 240_000 });
+  { env, timeout: 240_000, privateOutput });
 }
 
 const stateFile = (root, slug) => join(root, slug, 'state.json');
+const checkout = fileURLToPath(new URL('../', import.meta.url));
+const localEnv = (state) => tenantEnv(state) + `GAIA_HTTPS_PORT=${state.port}\n`;
+
+function readyWorkspace(root, slug) {
+  let state;
+  try {
+    state = readState(stateFile(root, slug));
+  } catch {
+    throw new Error('Impossible de lire l’état de cet espace local.');
+  }
+  if (state?.ready !== true) throw new Error('Aucun espace local prêt pour ce slug.');
+  if (!Number.isInteger(state.port) || state.port < 1 || state.port > 65535
+    || state.origin !== `https://${slug}.localhost:${state.port}`
+    || typeof state.project !== 'string' || !new RegExp(`^gaia-local-[a-f0-9]{16}-${slug}$`).test(state.project)) {
+    throw new Error('État de l’espace local incohérent.');
+  }
+  // Only rebuild an explicitly tagged local repository, never a registry reference, digest or ID.
+  if (typeof state.image !== 'string' || !/^(?!sha256:)[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*:[\w][\w.-]{0,127}$/.test(state.image)) {
+    throw new Error('Image non prise en charge : utiliser une image locale sous la forme dépôt:tag.');
+  }
+  const path = join(root, slug);
+  if (!existsSync(join(path, '.env')) || readFileSync(join(path, '.env'), 'utf8') !== localEnv(state)) {
+    throw new Error('Le fichier .env de l’espace est absent ou ne correspond pas à son état.');
+  }
+  return state;
+}
 
 await run(import.meta.url, process.env.GAIA_LOCAL_STATE_DIR || join(homedir(), '.local', 'state', 'gaia-local'), {
   async ca(root) {
@@ -96,12 +124,38 @@ await run(import.meta.url, process.env.GAIA_LOCAL_STATE_DIR || join(homedir(), '
     writePrivate(join(path, 'compose.yaml'), template('tenant.compose.yaml'));
     writePrivate(join(path, 'Caddyfile'), template('Caddyfile'));
     writePrivate(join(path, 'local.yaml'), localPorts);
-    writePrivate(join(path, '.env'), tenantEnv(state) + `GAIA_HTTPS_PORT=${state.port}\n`);
-    await compose(path, state.project, 'up', '-d');
+    writePrivate(join(path, '.env'), localEnv(state));
+    await compose(path, state.project, ['up', '-d']);
     await waitForTenant(state.origin, 90_000, ca);
     state.ready = true;
     saveState(record, state);
     printConnection(state);
+  },
+  async 'update-web'(root, slug) {
+    const state = readyWorkspace(root, slug);
+    const path = join(root, slug);
+    const ca = readFileSync(join(root, 'ca.crt'));
+    const webCompose = (...args) => compose(path, state.project, args, { privateOutput: true });
+    try {
+      if (!(await webCompose('ps', '--all', '--quiet', 'web'))) {
+        throw new Error('Aucun conteneur web existant pour cet espace local.');
+      }
+    } catch (error) {
+      throw new Error(`Impossible de retrouver le web de cet espace local : ${error.message}`);
+    }
+    try {
+      await command('docker', ['build', '--quiet', '--pull=false', '-f', join(checkout, 'infra', 'Dockerfile'),
+        '-t', state.image, checkout], { timeout: 600_000, privateOutput: true });
+    } catch (error) {
+      throw new Error(`Échec de la construction de l’image locale ${state.image} : ${error.message}`);
+    }
+    try {
+      await webCompose('up', '-d', '--no-deps', '--pull', 'never', '--no-build', '--force-recreate', 'web');
+    } catch (error) {
+      throw new Error(`Impossible de recréer le web de cet espace local : ${error.message}`);
+    }
+    await waitForWeb(state.origin, 90_000, ca);
+    console.log(`Web mis à jour : ${state.origin}/connexion`);
   },
   inspect(root, slug) {
     printConnection(readState(stateFile(root, slug)));
@@ -110,8 +164,8 @@ await run(import.meta.url, process.env.GAIA_LOCAL_STATE_DIR || join(homedir(), '
     const path = join(root, slug);
     const state = readState(stateFile(root, slug));
     if (state && existsSync(join(path, '.env'))) {
-      await compose(path, state.project, 'down', '--volumes', '--remove-orphans');
+      await compose(path, state.project, ['down', '--volumes', '--remove-orphans']);
     }
     rmSync(path, { recursive: true, force: true });
   },
-});
+}, { perSlug: true, rootLockedOperations: ['provision', 'update-web'] });

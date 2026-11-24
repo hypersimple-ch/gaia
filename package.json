@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "pnpm --filter @gaia/web dev",
     "local:init": "node scripts/init-local.mjs",
+    "local:update-web": "node --env-file-if-exists=.env infra/provision-local.mjs update-web",
     "console": "node scripts/console.mjs",
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
