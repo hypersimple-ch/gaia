@@ -1,0 +1,345 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-25T15:08:42Z",
+  "title": "Design System: Gaia — application",
+  "extensions": {
+    "colorMeta": {
+      "nuit": {
+        "role": "primary",
+        "displayName": "Nuit",
+        "canonical": "#263E6C"
+      },
+      "nuit-doux": {
+        "role": "primary",
+        "displayName": "Nuit doux",
+        "canonical": "#E5E8ED"
+      },
+      "rouge": {
+        "role": "secondary",
+        "displayName": "Rouge des signalements",
+        "canonical": "#D4574E"
+      },
+      "rouge-fond": {
+        "role": "secondary",
+        "displayName": "Rouge fond",
+        "canonical": "#FDF5F4"
+      },
+      "obsidienne": {
+        "role": "neutral",
+        "displayName": "Obsidienne",
+        "canonical": "#0F1115"
+      },
+      "blanc": {
+        "role": "neutral",
+        "displayName": "Blanc",
+        "canonical": "#FFFFFF"
+      },
+      "gris-texte": {
+        "role": "neutral",
+        "displayName": "Gris texte",
+        "canonical": "#5B6270"
+      },
+      "gris-champ": {
+        "role": "neutral",
+        "displayName": "Gris champ",
+        "canonical": "#8A92A0"
+      },
+      "gris-clair": {
+        "role": "neutral",
+        "displayName": "Gris clair",
+        "canonical": "#A9B0BC"
+      },
+      "gris-contour": {
+        "role": "neutral",
+        "displayName": "Gris contour",
+        "canonical": "#C3CCD7"
+      },
+      "gris-filet": {
+        "role": "neutral",
+        "displayName": "Gris filet",
+        "canonical": "#E2E7ED"
+      },
+      "fond-neutre": {
+        "role": "neutral",
+        "displayName": "Fond neutre",
+        "canonical": "#F1F4F8"
+      },
+      "bulle-utilisateur": {
+        "role": "neutral",
+        "displayName": "Bulle de l'utilisateur",
+        "canonical": "#DDE4EC"
+      },
+      "barre-haut": {
+        "role": "neutral",
+        "displayName": "Barre de gauche, haut",
+        "canonical": "#EEF2F6"
+      },
+      "barre-bas": {
+        "role": "neutral",
+        "displayName": "Barre de gauche, bas",
+        "canonical": "#F7F9FB"
+      },
+      "barre-filet": {
+        "role": "neutral",
+        "displayName": "Filet de la barre de gauche",
+        "canonical": "#EBEEF2"
+      },
+      "connexion-haut": {
+        "role": "neutral",
+        "displayName": "Fond de connexion, haut",
+        "canonical": "#E6EBF1"
+      },
+      "connexion-milieu": {
+        "role": "neutral",
+        "displayName": "Fond de connexion, milieu",
+        "canonical": "#F3F5F8"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "La phrase d'accueil de la conversation vide."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Titre d'une section d'administration et de la carte de connexion."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Titre de l'écran dans l'en-tête, titre d'un dialogue."
+      },
+      "subtitle": {
+        "displayName": "Subtitle",
+        "purpose": "Sous-titre à l'intérieur d'une page."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "Grands nombres de la bande des crédits."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "La conversation et tout le texte courant."
+      },
+      "body-small": {
+        "displayName": "Body small",
+        "purpose": "Informations secondaires, sources, ligne sous une réponse."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Étiquette d'un champ, texte d'un bouton, onglet."
+      },
+      "table-header": {
+        "displayName": "Table header",
+        "purpose": "En-têtes de tableau et de groupe dans la barre de gauche."
+      }
+    },
+    "shadows": [
+      {
+        "name": "flottant",
+        "value": "0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05)",
+        "purpose": "La saisie du chat, les menus et la confirmation d'une action réussie."
+      },
+      {
+        "name": "premier-plan",
+        "value": "0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)",
+        "purpose": "Les dialogues."
+      },
+      {
+        "name": "carte-de-connexion",
+        "value": "0 18px 44px rgba(15,17,21,.08), 0 2px 6px rgba(15,17,21,.04)",
+        "purpose": "La carte de connexion."
+      },
+      {
+        "name": "ligne-choisie",
+        "value": "0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)",
+        "purpose": "La conversation ouverte dans la barre de gauche."
+      }
+    ],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "largeur-minimale",
+        "value": "900px"
+      },
+      {
+        "name": "administration-serree",
+        "value": "1100px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Bouton principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "L'action principale d'une vue ; un seul par vue.",
+      "html": "<button class=\"ds-btn-primary\">Créer le brouillon</button>",
+      "css": ".ds-btn-primary { font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14.5px; height: 36px; padding: 0 16px; border: 0; border-radius: 10px; background: #263E6C; color: #FFFFFF; cursor: pointer; } .ds-btn-primary:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-btn-primary { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Bouton secondaire",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Toute autre action : « Annuler », « Nouvelle conversation ».",
+      "html": "<button class=\"ds-btn-secondary\">Annuler</button>",
+      "css": ".ds-btn-secondary { font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14.5px; height: 36px; padding: 0 16px; border: 1px solid #5B6270; border-radius: 10px; background: #FFFFFF; color: #0F1115; cursor: pointer; } .ds-btn-secondary:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-btn-secondary { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Bouton d'action destructrice",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "« Retirer définitivement », « Supprimer ». Noir, jamais rouge.",
+      "html": "<button class=\"ds-btn-destructive\">Retirer définitivement</button>",
+      "css": ".ds-btn-destructive { font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14.5px; height: 36px; padding: 0 16px; border: 0; border-radius: 10px; background: #0F1115; color: #FFFFFF; cursor: pointer; } .ds-btn-destructive:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-btn-destructive { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Champ",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Champ d'une ligne, en pastille ; en erreur, bordure rouge et indication en noir dessous.",
+      "html": "<label class=\"ds-field\">Adresse e-mail<input class=\"ds-field-input\" type=\"email\" placeholder=\"prenom.nom@entreprise.ch\"></label>",
+      "css": ".ds-field { display: grid; gap: 6px; font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; color: #0F1115; } .ds-field-input { font-family: Geist, system-ui, sans-serif; font-weight: 400; font-size: 15px; height: 44px; padding: 0 16px; border: 1px solid #8A92A0; border-radius: 12px; background: #FFFFFF; color: #0F1115; } .ds-field-input::placeholder { color: #5B6270; } .ds-field-input:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; } .ds-field-input[aria-invalid=\"true\"] { border: 1.5px solid #D4574E; padding: 0 15.5px; }\n@supports (corner-shape: squircle) { .ds-field-input { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Saisie du chat",
+      "kind": "custom",
+      "refersTo": "chat-input",
+      "description": "La boîte flottante où l'on écrit : le texte, puis joindre, le modèle, la mémoire et l'envoi.",
+      "html": "<div class=\"ds-chat-input\"><p class=\"ds-chat-input-text\">Écrivez votre demande</p><div class=\"ds-chat-input-row\"><button class=\"ds-chat-input-opt\" aria-label=\"Joindre un fichier\">+</button><button class=\"ds-chat-input-opt\">Modèle : ???</button><button class=\"ds-chat-input-send\" aria-label=\"Envoyer\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg></button></div></div>",
+      "css": ".ds-chat-input { font-family: Geist, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; gap: 6px; padding: 14px 10px 8px 12px; border: 1px solid #8A92A0; border-radius: 22px; background: #FFFFFF; box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05); } .ds-chat-input-text { margin: 0; padding: 0 6px; min-height: 26px; color: #5B6270; } .ds-chat-input-row { display: flex; align-items: center; gap: 2px; } .ds-chat-input-opt { font-family: Geist, system-ui, sans-serif; font-size: 13.5px; height: 32px; padding: 0 9px; border: 0; border-radius: 10px; background: none; color: #5B6270; cursor: pointer; } .ds-chat-input-send { margin-left: auto; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: #263E6C; color: #FFFFFF; cursor: pointer; } .ds-chat-input-opt:focus-visible, .ds-chat-input-send:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-chat-input { border-radius: 34px; corner-shape: squircle; } .ds-chat-input-opt { border-radius: 999px; corner-shape: squircle; } .ds-chat-input-send { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Source",
+      "kind": "chip",
+      "refersTo": "source-chip",
+      "description": "Un document lu par Gaia, avec son numéro ; le nom se coupe par « … ».",
+      "html": "<span class=\"ds-source\"><sup class=\"ds-source-num\">1</sup><span class=\"ds-source-name\">Devis Menuiserie Exemple SA.pdf</span></span>",
+      "css": ".ds-source { font-family: Geist, system-ui, sans-serif; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; max-width: 300px; padding: 5px 12px 5px 9px; border: 1px solid #E2E7ED; border-radius: 7px; background: #FFFFFF; color: #0F1115; white-space: nowrap; } .ds-source-num { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #E5E8ED; color: #263E6C; font-weight: 500; font-size: 11px; line-height: 1; } .ds-source-name { overflow: hidden; text-overflow: ellipsis; }\n@supports (corner-shape: squircle) { .ds-source { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Ligne de la barre de gauche",
+      "kind": "nav",
+      "refersTo": "sidebar-item",
+      "description": "Une conversation dans la barre de gauche ; la ligne ouverte est blanche.",
+      "html": "<nav class=\"ds-side\"><a class=\"ds-side-item\" aria-current=\"page\" href=\"#\">Relance du devis</a><a class=\"ds-side-item\" href=\"#\">Résumé du contrat</a></nav>",
+      "css": ".ds-side { font-family: Geist, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; gap: 4px; width: 256px; padding: 12px; background: linear-gradient(180deg, #EEF2F6, #F7F9FB 60%); } .ds-side-item { display: block; line-height: 34px; padding: 0 14px; border-radius: 10px; color: #0F1115; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-side-item[aria-current=\"page\"] { background: #FFFFFF; font-weight: 500; box-shadow: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04); } .ds-side-item:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-side-item { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Signalement",
+      "kind": "custom",
+      "refersTo": "alert",
+      "description": "On peut continuer : cadre rouge de 1 px, fond blanc. Le texte reste noir.",
+      "html": "<div class=\"ds-alert\" role=\"status\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 8v5M12 16.5v.01\"/></svg><div><b>Titre du signalement</b>Une phrase qui dit ce qui se passe et ce qu'on peut faire.</div></div>",
+      "css": ".ds-alert { font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5; display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border: 1px solid #D4574E; border-radius: 12px; background: #FFFFFF; color: #0F1115; } .ds-alert svg { flex: none; margin-top: 2px; color: #D4574E; } .ds-alert b { display: block; font-weight: 500; }\n@supports (corner-shape: squircle) { .ds-alert { border-radius: 19px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Signalement grave",
+      "kind": "custom",
+      "refersTo": "alert-grave",
+      "description": "Grave, bloquant ou irréversible : cadre de 2 px, fond rouge pâle, titre plus gras.",
+      "html": "<div class=\"ds-alert-grave\" role=\"alert\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 8v5M12 16.5v.01\"/></svg><div><b>Limites atteintes</b>Une phrase qui dit ce qui est bloqué et ce qu'on peut faire.</div></div>",
+      "css": ".ds-alert-grave { font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5; display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border: 2px solid #D4574E; border-radius: 12px; background: #FDF5F4; color: #0F1115; } .ds-alert-grave svg { flex: none; margin-top: 2px; color: #D4574E; } .ds-alert-grave b { display: block; font-weight: 600; }\n@supports (corner-shape: squircle) { .ds-alert-grave { border-radius: 19px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Menu",
+      "kind": "custom",
+      "refersTo": "menu",
+      "description": "Actions d'une ligne ; l'action destructrice après un filet.",
+      "html": "<div class=\"ds-menu\" role=\"menu\"><button class=\"ds-menu-item\" role=\"menuitem\">Renommer</button><hr class=\"ds-menu-sep\"><button class=\"ds-menu-item\" role=\"menuitem\">Supprimer…</button></div>",
+      "css": ".ds-menu { font-family: Geist, system-ui, sans-serif; font-size: 14.5px; width: 220px; padding: 6px; border: 1px solid #E2E7ED; border-radius: 16px; background: #FFFFFF; box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05); } .ds-menu-item { font-family: Geist, system-ui, sans-serif; font-size: 14.5px; display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: #0F1115; cursor: pointer; } .ds-menu-item:hover { background: #F1F4F8; } .ds-menu-item:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; } .ds-menu-sep { border: 0; border-top: 1px solid #E2E7ED; margin: 6px 0; }\n@supports (corner-shape: squircle) { .ds-menu { border-radius: 26px; corner-shape: squircle; } .ds-menu-item { border-radius: 16px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Ligne de réglage",
+      "kind": "custom",
+      "refersTo": "settings-row",
+      "description": "Un réglage personnel : titre, explication, une action à droite.",
+      "html": "<div class=\"ds-setting\"><div><b>Supprimer toutes mes conversations</b><small>Vos conversations, leurs variantes et leurs pièces jointes. Votre mémoire et vos documents ne sont pas touchés.</small></div><button class=\"ds-setting-btn\">Tout supprimer…</button></div>",
+      "css": ".ds-setting { font-family: Geist, system-ui, sans-serif; font-size: 15px; display: flex; align-items: center; gap: 16px; padding: 16px 0; border-bottom: 1px solid #E2E7ED; color: #0F1115; max-width: 760px; } .ds-setting > div { flex: 1; min-width: 0; } .ds-setting b { display: block; font-weight: 500; } .ds-setting small { display: block; font-size: 13.5px; line-height: 1.5; color: #5B6270; } .ds-setting-btn { font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; height: 32px; padding: 0 14px; border: 1px solid #5B6270; border-radius: 10px; background: #FFFFFF; color: #0F1115; cursor: pointer; white-space: nowrap; } .ds-setting-btn:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-setting-btn { border-radius: 999px; corner-shape: squircle; } }"
+    },
+    {
+      "name": "Confirmation d'une action réussie",
+      "kind": "feedback",
+      "refersTo": "action-confirmation",
+      "description": "Hors du chat, après une action réussie : en bas de la zone de travail, quelques secondes. Coche grise, jamais de vert.",
+      "html": "<div class=\"ds-done\" role=\"status\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg><div><b>Souvenir corrigé.</b>Gaia utilise votre version dès la prochaine réponse.</div></div>",
+      "css": ".ds-done { font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5; display: inline-flex; align-items: flex-start; gap: 10px; padding: 10px 16px 10px 14px; border: 1px solid #E2E7ED; border-radius: 12px; background: #FFFFFF; color: #0F1115; box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05); } .ds-done svg { flex: none; margin-top: 2px; color: #5B6270; } .ds-done b { display: block; font-weight: 500; }\n@supports (corner-shape: squircle) { .ds-done { border-radius: 19px; corner-shape: squircle; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La page de travail",
+    "overview": "**Creative North Star: \"La page de travail\"**\n\nL'écran se lit comme une page de document posée sur un bureau rangé : du texte noir sur du blanc, des filets fins, presque pas de boîtes. La réponse de Gaia vient d'abord, sans bulle ni avatar ; ce que Gaia a fait pour l'obtenir et ses sources viennent dessous. Les outils (modèle, mémoire, crédits) restent à portée, jamais devant la conversation.\n\nUne seule couleur, « nuit », et elle ne sert qu'à agir. Le rouge ne sert qu'à signaler. Tout le reste est noir, blanc et quatre gris. Le public mêle des habitués des assistants et des débutants : l'écran doit rester évident pour un débutant sans freiner un habitué. Il ne doit être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.\n\n**L'interface prend l'apparence de l'entreprise cliente.** Chaque espace porte le nom, le logo et la couleur de l'entreprise qui l'utilise. Ce sont des paramètres, réglés par l'équipe Gaia pour chaque client : aucun n'est écrit en dur dans un composant. Ce fichier donne leurs valeurs pour la marque Gaia, qui sert de thème par défaut. Ce qui ne change pas d'un client à l'autre : l'assistant s'appelle Gaia, la typographie, les gris, le rouge des signalements, les arrondis et la mise en page.\n\nL'application ne reprend pas les effets du site web de Gaia : pas de titres brouillés, de boutons aimantés ni de flous.",
+    "keyCharacteristics": [
+      "La conversation occupe une colonne de lecture étroite, au milieu d'une zone blanche.",
+      "Noir sur blanc ; la couleur est réservée aux actions, le rouge aux signalements.",
+      "Des angles continus partout : des rectangles aux coins doux pour ce qu'on touche, de grands rayons pour les surfaces ; seul ce qui est un cercle reste un cercle.",
+      "Des filets de 1 px plutôt que des cartes ; les ombres sont réservées à ce qui flotte.",
+      "Le nom, le logo et la couleur sont ceux du client : trois paramètres par espace."
+    ],
+    "rules": [
+      {
+        "name": "La règle « une seule couleur »",
+        "body": "La couleur (nuit, ou celle du client) ne sert qu'à ce qu'on peut actionner. Pas de titre, de fond, de pictogramme décoratif ni d'illustration dans cette couleur. Si on la retire d'un écran, il ne doit manquer que le repère des actions. C'est aussi ce qui permet de la remplacer par celle de n'importe quel client sans redessiner l'écran."
+      },
+      {
+        "name": "La règle « le rouge n'écrit pas »",
+        "body": "Le rouge colore un cadre ou un pictogramme, jamais un texte. Le texte d'un signalement reste en obsidienne. Jamais la couleur seule : un signalement a toujours un pictogramme et une phrase."
+      },
+      {
+        "name": "La règle « pas de vert, pas d'orange »",
+        "body": "Ni couleur de succès ni couleur d'avertissement. Un fait accompli est une coche grise."
+      },
+      {
+        "name": "La règle « tout en rem »",
+        "body": "Les tailles sont données en `rem` : elles doivent suivre le réglage « taille du texte » de l'utilisateur. Les pixels ci-dessus valent pour 1 rem = 16 px."
+      },
+      {
+        "name": "La règle « un titre, une police »",
+        "body": "Outfit pour les titres et les grands nombres, jamais pour un bouton, un champ ou un texte courant."
+      },
+      {
+        "name": "La règle « ça se coupe, ça ne déborde pas »",
+        "body": "Un texte long tient sur une ligne et se coupe par « … » (titre de conversation, nom de personne, de source, de modèle), avec la valeur entière au survol. Un texte sans espace peut se couper n'importe où. Le bouton d'envoi et les actions d'une ligne de tableau ne sortent jamais de l'écran."
+      },
+      {
+        "name": "La règle « l'ombre veut dire que ça flotte »",
+        "body": "Pas d'ombre sur une carte posée dans la page, un tableau, un encadré ou un bouton. Une saisie figée (limites atteintes) perd son ombre."
+      },
+      {
+        "name": "La règle « mêmes arrondis pour tous »",
+        "body": "Les arrondis ne se règlent pas par client : les valeurs ci-dessus valent dans tous les espaces (Gilbert et Mateo, 25.11.2026 ; cela remplace le rayon réglable par espace, encore présent dans le code du 25.11, à retirer). Dans le code, deux variables suffisent : `--radius` pour les surfaces et `--field-radius` pour les boutons et les champs."
+      },
+      {
+        "name": "La règle « ce qui est rond reste rond »",
+        "body": "L'angle continu ne s'applique pas à ce qui est un cercle sans être un bouton : des initiales, un interrupteur, un bouton radio, un numéro de source, le pictogramme d'une connexion gardent leur arc de cercle. Un bouton suit la règle des contrôles, même s'il n'a qu'un pictogramme."
+      }
+    ],
+    "dos": [
+      "réserver nuit aux actions : bouton principal, lien, onglet choisi, interrupteur, numéro de source, anneau de focus.",
+      "mettre la réponse d'abord, puis ce que Gaia a fait et les sources.",
+      "passer le nom, le logo et la couleur des actions par les paramètres de l'espace, les rayons par les variables du thème, et les tailles de texte par des `rem`.",
+      "donner un angle continu à tout ce qui a des coins, et prévoir le rayon de repli.",
+      "écrire la portée d'un réglage quand il existe à deux endroits (« pour cette conversation », « pour toutes vos conversations »).",
+      "confirmer toute action réussie hors du chat par la ligne grise à coche.",
+      "vérifier chaque nouvel écran avec une autre couleur que celle de Gaia.",
+      "donner à tout signalement un pictogramme et une phrase, en plus du cadre rouge.",
+      "garder le texte en obsidienne sur blanc, et le texte secondaire en gris texte.",
+      "couper un texte long par « … » sur une ligne et donner la valeur entière au survol.",
+      "donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d'écran et l'anneau de focus.",
+      "écrire « ??? » à l'écran pour une valeur encore inconnue, jamais une valeur inventée."
+    ],
+    "donts": [
+      "écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.",
+      "ajouter une couleur de succès ou d'avertissement.",
+      "mettre le logo ou un avatar devant les réponses de Gaia.",
+      "poser une ombre sur ce qui ne flotte pas.",
+      "reprendre les effets du site web : titres brouillés, boutons aimantés, flous.",
+      "montrer un mode sombre : il n'est pas dessiné, et la marque n'en a pas encore.",
+      "utiliser de code suisse (croix, rouge « suisse », Alpes).",
+      "écrire en dur le nom « Gaia » de l'espace, le logo ou la couleur des actions dans un composant.",
+      "proposer un réglage d'arrondi par client.",
+      "appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales, interrupteur, numéro de source).",
+      "cacher l'action principale d'une ligne derrière trois points.",
+      "laisser la couleur d'un client sortir des actions : ni fond de page, ni titre."
+    ]
+  }
+}
