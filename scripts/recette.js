@@ -2,15 +2,97 @@ async page => {
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
+  const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
+  function equal(actual, expected, subject) {
+    if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
+  }
+  const rendered = (locator, property) => locator.evaluate((element, property) =>
+    getComputedStyle(element).getPropertyValue(property), property);
+  async function renderedContrast(control, foregroundProperty, background, backgroundProperty) {
+    const [foregroundColor, backgroundColor] = await Promise.all([
+      rendered(control, foregroundProperty), rendered(background, backgroundProperty),
+    ]);
+    return control.evaluate((_, colors) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      const [a, b] = colors.map(color => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+        if (alpha !== 255) throw Error(`Couleur non opaque : ${color}`);
+        const linear = [r, g, b].map(channel => {
+          const value = channel / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+      });
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }, [foregroundColor, backgroundColor]);
+  }
+  async function assertContrast(subject, threshold, control, property, surface, surfaceProperty = 'background-color') {
+    const contrast = await renderedContrast(control, property, surface, surfaceProperty);
+    if (contrast < threshold) throw Error(`${subject} : contraste de ${contrast.toFixed(2)}:1, seuil de ${threshold}:1`);
+  }
+  async function savePrimary(slug, color) {
+    await page.goto(supplier);
+    await page.locator(`#espace-${slug}`).getByText('Modifier l’apparence', {exact:true}).click();
+    await page.getByLabel('Couleur principale').fill(color);
+    await page.getByRole('button', {name:'Enregistrer l’apparence'}).click();
+    await page.getByRole('heading', {name:'Console fournisseur', exact:true}).waitFor();
+  }
+  async function assertProviderSidebar() {
+    const sidebar = page.getByRole('complementary');
+    equal(await rendered(sidebar, 'background-image'),
+      `linear-gradient(${rgb(238, 242, 246)}, ${rgb(247, 249, 251)} 60%)`, 'Dégradé de la console');
+    equal(await rendered(sidebar, 'border-right-color'), rgb(235, 238, 242), 'Filet de la console');
+  }
+  async function assertProviderHover(button) {
+    await button.hover();
+    equal(await rendered(button, 'background-color'), rgb(28, 48, 87), 'Survol de l’action fournisseur');
+    equal(await rendered(button, 'border-top-color'), rgb(28, 48, 87), 'Bordure au survol de l’action fournisseur');
+  }
+  async function workspaceColors(heading) {
+    const gradient = await rendered(page.getByRole('main'), 'background-image');
+    const panel = page.getByRole('region', {name: await heading.textContent()});
+    const shadow = await rendered(panel, 'box-shadow');
+    equal(await rendered(panel, 'background-color'), rgb(255, 255, 255), 'Panneau blanc');
+    equal(gradient.slice(gradient.lastIndexOf('), ') + 3), `${rgb(241, 244, 248)} 65%)`, 'Fin neutre du dégradé');
+    const top = gradient.match(/^linear-gradient\((rgb\(\d+, \d+, \d+\))/)?.[1];
+    const depth = shadow.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\) 0px 12px 32px 0px$/);
+    if (!top || !depth) throw Error(`Dégradé ou géométrie de l’ombre inattendus : ${gradient} / ${shadow}`);
+    if (Math.abs(Number(depth[4]) - 18 / 255) > 0.001) throw Error(`Opacité de l’ombre incorrecte : ${shadow}`);
+    return [top, rgb(...depth.slice(1, 4))];
+  }
+  async function assertBrandedWorkspace(heading, warm) {
+    for (const [index, tint] of (await workspaceColors(heading)).entries()) {
+      const [red, green, blue] = tint.match(/\d+/g).map(Number);
+      if (warm ? red <= Math.max(green, blue) : red >= Math.min(green, blue)) {
+        throw Error(`${index ? 'Ombre' : 'Dégradé'} sans la teinte de l’espace : ${tint}`);
+      }
+    }
+  }
+
+  equal(await rendered(page.locator('body'), 'background-image'),
+    `linear-gradient(${rgb(230, 235, 241)} 0%, ${rgb(243, 245, 248)} 38%, ${rgb(255, 255, 255)} 78%)`,
+    'Dégradé de connexion fournisseur');
+  const providerSignIn = page.getByRole('button', {name:'Se connecter'});
+  await assertProviderHover(providerSignIn);
+
   async function assertRejectedInvitation(invitation, state) {
     await page.goto(invitation);
-    await page.getByText(/Ce lien d’invitation est incomplet ou n’est plus valable/).waitFor();
+    const error = page.getByRole('alert').filter({hasText:'Ce lien d’invitation est incomplet ou n’est plus valable'});
+    await error.waitFor();
+    equal(await rendered(error, 'border-top-color'), rgb(189, 73, 63), 'Bordure de l’erreur d’invitation');
+    equal(await rendered(error, 'background-color'), rgb(253, 245, 244), 'Fond de l’erreur d’invitation');
+    equal(await rendered(error, 'color'), rgb(15, 17, 21), 'Texte de l’erreur d’invitation');
     if (await page.getByLabel('Adresse e-mail').count()) throw Error(`Adresse affichée pour un lien ${state}`);
   }
 
   await page.locator('[name=email]').fill('fournisseur@example.invalid');
   await page.locator('[name=password]').fill('Fictif-Recette-Gaia-29-Local');
-  await page.getByRole('button', {name:'Se connecter'}).click();
+  await providerSignIn.click();
   const origins = [];
   let firstRadius;
   for (const [slug, name, color] of [
@@ -66,6 +148,7 @@ async page => {
     await lockedAddress.waitFor();
     if (await lockedAddress.inputValue() !== email || await lockedAddress.isEditable()) throw Error('Adresse invitée absente ou modifiable');
     if (await page.getByRole('button', {name:'Modifier', exact:true}).count()) throw Error('Action Modifier sur l’invitation');
+    await assertBrandedWorkspace(page.getByRole('heading', {name:'Bienvenue'}), needsCorrection);
     const style = await activate.evaluate(button => {
       const css = getComputedStyle(button);
       return [css.backgroundColor, css.borderTopLeftRadius];
@@ -173,8 +256,11 @@ async page => {
       await row.getByText('Modifier l’apparence', {exact:true}).click();
       const branding = page.locator('form[action$="/branding"]');
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
+      equal(await branding.locator('[name=color]').inputValue(), color, 'Couleur enregistrée dans la console');
+      await assertProviderSidebar();
+      await assertProviderHover(branding.getByRole('button'));
       await branding.locator('[name=name]').fill('Atelier du Léman');
-      await branding.locator('[name=color]').fill('#152b46');
+      await branding.locator('[name=color]').fill('#263e6c');
       await branding.getByRole('button').click();
       await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
     }
@@ -184,5 +270,50 @@ async page => {
   await page.goto(origins[0]);
   await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
   await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
+  const [navyTop, navyShadow] = await workspaceColors(page.getByRole('heading', {name:'Espace de travail'}));
+  equal(navyTop, rgb(221, 228, 236), 'Dégradé de référence');
+  equal(navyShadow, rgb(24, 43, 68), 'Ombre de référence');
+  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  await page.getByRole('heading', {name:'Connexion'}).waitFor();
+
+  await savePrimary('recette-alpe', '#fff9f5');
+  await page.goto(`${origins[0]}/connexion`);
+  const signInPanel = page.getByRole('region', {name:'Connexion'});
+  const addressField = page.getByLabel('Adresse e-mail');
+  const submit = page.getByRole('button', {name:'Continuer', exact:true});
+  await submit.waitFor();
+  equal(await rendered(submit, 'background-color'), rgb(255, 249, 245), 'Fond presque blanc conservé');
+  await assertContrast('Libellé du bouton clair', 4.5, submit, 'color', submit);
+  await assertContrast('Bordure du bouton clair', 3, submit, 'border-top-color', signInPanel);
+  await assertContrast('Bordure du champ e-mail', 3, addressField, 'border-top-color', signInPanel);
+  await addressField.fill(email);
+  await page.keyboard.press('Tab');
+  if (!await submit.evaluate(element => element.matches(':focus-visible'))) throw Error('Focus clavier absent du bouton clair');
+  equal(await rendered(submit, 'outline-style'), 'solid', 'Anneau de focus visible');
+  await assertContrast('Focus du bouton clair', 3, submit, 'outline-color', signInPanel);
+  await submit.click();
+  const modifyAddress = page.getByRole('button', {name:'Modifier', exact:true});
+  await modifyAddress.waitFor();
+  await assertContrast('Action soulignée Modifier', 4.5, modifyAddress, 'color',
+    modifyAddress.locator('..'));
+  await page.goto(`${origins[0]}/invitation`);
+  const returnLink = page.getByRole('link', {name:'Retour à la connexion'});
+  const rejectedPanel = page.getByRole('region', {name:'Bienvenue'});
+  await returnLink.waitFor();
+  await assertContrast('Lien de retour à la connexion', 4.5, returnLink, 'color', rejectedPanel);
+  await page.keyboard.press('Tab');
+  if (!await returnLink.evaluate(element => element.matches(':focus-visible'))) throw Error('Focus clavier absent du lien');
+  await assertContrast('Focus du lien de retour', 3, returnLink, 'outline-color', rejectedPanel);
+
+  await savePrimary('recette-alpe', '#757575');
+  await page.goto(`${origins[0]}/connexion`);
+  await submit.waitFor();
+  await assertContrast('Libellé du bouton gris', 4.5, submit, 'color', submit);
+  const restingFill = await rendered(submit, 'background-color');
+  await submit.hover();
+  await page.waitForFunction(({button, restingFill}) => getComputedStyle(button).backgroundColor !== restingFill,
+    {button: await submit.elementHandle(), restingFill});
+  await submit.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
+  await assertContrast('Libellé du bouton gris au survol', 4.5, submit, 'color', submit);
   return 'GAIA_RECETTE_OK';
 }

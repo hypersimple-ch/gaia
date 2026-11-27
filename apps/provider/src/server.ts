@@ -1,3 +1,4 @@
+import { brandShades, gaiaNavy } from '@gaia/provisioning/appearance';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -80,6 +81,19 @@ async function readForm(request: IncomingMessage) {
 
 const actionPath = /^\/workspaces\/([a-z][a-z0-9-]{0,29})\/(recover|resume|handoff|acknowledge|reissue|correct-email|branding)$/;
 
+// The console theme is independent of the workspace being administered.
+const shade = brandShades(gaiaNavy);
+const consoleTheme = `:root {
+  --accent: ${gaiaNavy};
+  --accent-hover: ${shade('#1c3057')};
+  --auth-gradient-top: ${shade('#e6ebf1')};
+  --auth-gradient-middle: ${shade('#f3f5f8')};
+  --sidebar-gradient-top: ${shade('#eef2f6')};
+  --sidebar-gradient-bottom: ${shade('#f7f9fb')};
+  --sidebar-divider: ${shade('#ebeef2')};
+}
+`;
+
 // Explicit public assets only; request paths never become filesystem paths.
 const assets = new Map<string, { type: string; body: Buffer }>();
 for (const [name, type, file] of [
@@ -88,7 +102,9 @@ for (const [name, type, file] of [
   ['geist-variable.woff2', 'font/woff2', '../../web/public/geist-variable.woff2'],
   ['outfit-variable.woff2', 'font/woff2', '../../web/public/outfit-variable.woff2'],
 ]) {
-  assets.set(`/assets/${name}`, { type, body: readFileSync(new URL(file, import.meta.url)) });
+  const source = readFileSync(new URL(file, import.meta.url));
+  const body = name === 'console.css' ? Buffer.concat([Buffer.from(consoleTheme), source]) : source;
+  assets.set(`/assets/${name}`, { type, body });
 }
 
 const server = createServer(async (request, response) => {

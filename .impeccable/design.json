@@ -267,10 +267,10 @@
   ],
   "narrative": {
     "northStar": "La page de travail",
-    "overview": "**Creative North Star: \"La page de travail\"**\n\nL'écran se lit comme une page de document posée sur un bureau rangé : du texte noir sur du blanc, des filets fins, presque pas de boîtes. La réponse de Gaia vient d'abord, sans bulle ni avatar ; ce que Gaia a fait pour l'obtenir et ses sources viennent dessous. Les outils (modèle, mémoire, crédits) restent à portée, jamais devant la conversation.\n\nUne seule couleur, « nuit », et elle ne sert qu'à agir. Le rouge ne sert qu'à signaler. Tout le reste est noir, blanc et quatre gris. Le public mêle des habitués des assistants et des débutants : l'écran doit rester évident pour un débutant sans freiner un habitué. Il ne doit être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.\n\n**L'interface prend l'apparence de l'entreprise cliente.** Chaque espace porte le nom, le logo et la couleur de l'entreprise qui l'utilise. Ce sont des paramètres, réglés par l'équipe Gaia pour chaque client : aucun n'est écrit en dur dans un composant. Ce fichier donne leurs valeurs pour la marque Gaia, qui sert de thème par défaut. Ce qui ne change pas d'un client à l'autre : l'assistant s'appelle Gaia, la typographie, les gris, le rouge des signalements, les arrondis et la mise en page.\n\nL'application ne reprend pas les effets du site web de Gaia : pas de titres brouillés, de boutons aimantés ni de flous.",
+    "overview": "**Creative North Star: \"La page de travail\"**\n\nL'écran se lit comme une page de document posée sur un bureau rangé : du texte noir sur du blanc, des filets fins, presque pas de boîtes. La réponse de Gaia vient d'abord, sans bulle ni avatar ; ce que Gaia a fait pour l'obtenir et ses sources viennent dessous. Les outils (modèle, mémoire, crédits) restent à portée, jamais devant la conversation.\n\nUne seule couleur principale accompagne les actions et teinte le haut du fond et l’ombre des panneaux de l’espace. Le rouge signale les erreurs. Le public mêle des habitués des assistants et des débutants : l'écran doit rester évident pour un débutant sans freiner un habitué. Il ne doit être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.\n\n**L'interface prend l'apparence de l'entreprise cliente.** Chaque espace porte le nom, le logo et la couleur de l'entreprise qui l'utilise. Ce sont des paramètres, réglés par l'équipe Gaia pour chaque client : aucun n'est écrit en dur dans un composant. Ce fichier donne leurs valeurs pour la marque Gaia, qui sert de thème par défaut. Ce qui ne change pas d'un client à l'autre : l'assistant s'appelle Gaia, la typographie, les gris, le rouge des signalements, les arrondis et la mise en page.\n\nL'application ne reprend pas les effets du site web de Gaia : pas de titres brouillés, de boutons aimantés ni de flous.",
     "keyCharacteristics": [
       "La conversation occupe une colonne de lecture étroite, au milieu d'une zone blanche.",
-      "Noir sur blanc ; la couleur est réservée aux actions, le rouge aux signalements.",
+      "Noir sur blanc ; la couleur principale guide les actions et teinte le dégradé de l’espace et l’ombre de ses panneaux. Le rouge reste réservé aux signalements.",
       "Des angles continus partout : des rectangles aux coins doux pour ce qu'on touche, de grands rayons pour les surfaces ; seul ce qui est un cercle reste un cercle.",
       "Des filets de 1 px plutôt que des cartes ; les ombres sont réservées à ce qui flotte.",
       "Le nom, le logo et la couleur sont ceux du client : trois paramètres par espace."
@@ -278,7 +278,7 @@
     "rules": [
       {
         "name": "La règle « une seule couleur »",
-        "body": "La couleur (nuit, ou celle du client) ne sert qu'à ce qu'on peut actionner. Pas de titre, de fond, de pictogramme décoratif ni d'illustration dans cette couleur. Si on la retire d'un écran, il ne doit manquer que le repère des actions. C'est aussi ce qui permet de la remplacer par celle de n'importe quel client sans redessiner l'écran."
+        "body": "La couleur principale sert aux actions. Dans l’espace, seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoivent aussi une nuance de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la fin neutre du fond hors de la teinte."
       },
       {
         "name": "La règle « le rouge n'écrit pas »",
@@ -338,7 +338,7 @@
       "proposer un réglage d'arrondi par client.",
       "appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales, interrupteur, numéro de source).",
       "cacher l'action principale d'une ligne derrière trois points.",
-      "laisser la couleur d'un client sortir des actions : ni fond de page, ni titre."
+      "étendre la couleur principale à d’autres surfaces que le haut du dégradé et l’ombre des panneaux de l’espace. Les titres restent neutres."
     ]
   }
 }

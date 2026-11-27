@@ -21,7 +21,6 @@
   --line: #e2e7ed;
   --surface: #fff;
   --neutral: #f1f4f8;
-  --accent: #263e6c;
   --field-border: #8a92a0;
   --danger: #d4574e;
   --danger-surface: #fdf5f4;
@@ -84,7 +83,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 }
 
 .control.primary { border-color: var(--accent); background: var(--accent); color: var(--surface); }
-.control.primary:hover { border-color: #1c3057; background: #1c3057; }
+.control.primary:hover { border-color: var(--accent-hover); background: var(--accent-hover); }
 .control.secondary { border-color: var(--muted); background: var(--surface); }
 .control.secondary:hover, .control.quiet:hover { background: var(--neutral); }
 .control.quiet { color: var(--muted); }
@@ -137,7 +136,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
   place-items: center;
   min-block-size: 100vh;
   padding: 1rem;
-  background: linear-gradient(180deg, #e6ebf1 0%, #f3f5f8 38%, #fff 78%);
+  background: linear-gradient(180deg, var(--auth-gradient-top) 0%, var(--auth-gradient-middle) 38%, #fff 78%);
 }
 
 .auth-stack {
@@ -209,8 +208,8 @@ a { color: var(--accent); text-underline-offset: 3px; }
   block-size: 100vh;
   overflow: auto;
   padding: 1rem .75rem .875rem;
-  border-inline-end: 1px solid #ebeef2;
-  background: linear-gradient(180deg, #eef2f6, #f7f9fb 60%);
+  border-inline-end: 1px solid var(--sidebar-divider);
+  background: linear-gradient(180deg, var(--sidebar-gradient-top), var(--sidebar-gradient-bottom) 60%);
 }
 
 .sidebar-brand { padding-block-end: .5rem; }

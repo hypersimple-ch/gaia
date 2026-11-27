@@ -13,7 +13,7 @@ _Avoid_ : Compte entreprise lorsque le terme peut être confondu avec un compte 
 
 **Départ définitif** : Retrait de l’accès d’un utilisateur à l’entreprise, entraînant la suppression de ses données personnelles sans transfert au responsable. Il est distinct d’une suspension réversible, non proposée au pilote.
 
-**Apparence de l’espace** : Identité visuelle de l’interface Gaia propre à une entreprise : nom affiché, logo et couleur d’action. Les arrondis relèvent du thème Gaia. L’apparence de l’espace est distincte de la charte documentaire appliquée aux documents produits.
+**Apparence de l’espace** : Identité visuelle de l’interface d’une entreprise : nom affiché, logo et couleur principale, dont sont issues les nuances de marque. Les couleurs de statut et les arrondis relèvent du thème Gaia ; la charte documentaire est distincte.
 
 **Rôle** : Ensemble de droits d’un utilisateur dans un périmètre donné. Il est distinct du niveau d’usage et du mode de déploiement.
 _Avoid_ : Niveau de compte.

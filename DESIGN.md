@@ -316,10 +316,10 @@ blanc, des filets fins, presque pas de boîtes. La réponse de Gaia vient d'abor
 avatar ; ce que Gaia a fait pour l'obtenir et ses sources viennent dessous. Les outils (modèle,
 mémoire, crédits) restent à portée, jamais devant la conversation.
 
-Une seule couleur, « nuit », et elle ne sert qu'à agir. Le rouge ne sert qu'à signaler. Tout le
-reste est noir, blanc et quatre gris. Le public mêle des habitués des assistants et des
-débutants : l'écran doit rester évident pour un débutant sans freiner un habitué. Il ne doit
-être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.
+Une seule couleur principale accompagne les actions et teinte le haut du fond et l’ombre des
+panneaux de l’espace. Le rouge signale les erreurs. Le public mêle des habitués des assistants
+et des débutants : l'écran doit rester évident pour un débutant sans freiner un habitué.
+Il ne doit être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.
 
 **L'interface prend l'apparence de l'entreprise cliente.** Chaque espace porte le nom, le
 logo et la couleur de l'entreprise qui l'utilise. Ce sont des paramètres, réglés par l'équipe
@@ -333,7 +333,8 @@ boutons aimantés ni de flous.
 
 **Key Characteristics:**
 - La conversation occupe une colonne de lecture étroite, au milieu d'une zone blanche.
-- Noir sur blanc ; la couleur est réservée aux actions, le rouge aux signalements.
+- Noir sur blanc ; la couleur principale guide les actions et teinte le dégradé de l’espace
+  et l’ombre de ses panneaux. Le rouge reste réservé aux signalements.
 - Des angles continus partout : des rectangles aux coins doux pour ce qu'on touche, de grands
   rayons pour les surfaces ; seul ce qui est un cercle reste un cercle.
 - Des filets de 1 px plutôt que des cartes ; les ombres sont réservées à ce qui flotte.
@@ -341,13 +342,12 @@ boutons aimantés ni de flous.
 
 ## Colors
 
-Noir et blanc, une couleur d'action et un rouge de signalement. Aucune couleur n'est décorative.
+Noir et blanc, une couleur principale propre à l’espace et un rouge de signalement.
 
 ### Primary
-- **Nuit** (`nuit`) : la couleur des actions, et d'elles seules. Bouton principal, liens, onglet
-  choisi, interrupteur allumé, numéro d'une source, bouton d'envoi, anneau du champ actif. Blanc
-  sur nuit : 10,56:1 (calculé). **C'est la valeur par défaut du paramètre « couleur » : dans
-  l'espace d'un client, sa couleur la remplace partout.**
+- **Nuit** (`nuit`, `#263E6C`) : couleur principale de la console fournisseur et référence
+  du thème Gaia. Dans l’espace, la couleur principale enregistrée sert aux actions et à leurs
+  états (bouton principal, lien, focus) ainsi qu’aux nuances du fond et de l’ombre de panneau.
 - **Nuit doux** (`nuit-doux`) : le fond des petites marques liées à une action : numéro de
   source, étiquette « À confirmer ». Avec la couleur d'un client, cette teinte doit en être
   dérivée ; la règle n'est pas encore fixée.
@@ -392,8 +392,9 @@ et les variables `--field-*` ; les autres restent à vérifier dans la version i
 | `--default` | `fond-neutre` |
 | `--muted`, `--field-placeholder` | `gris-texte` |
 | `--border`, `--separator` | `gris-filet` |
-| `--accent`, `--focus`, `--link` | `nuit` par défaut ; la couleur du client |
-| `--accent-foreground` | `blanc` |
+| `--accent` | Couleur principale de l’espace |
+| `--focus`, `--link` | Teinte de la couleur principale avec contraste adapté à la surface, ou texte neutre pour un lien non teinté |
+| `--accent-foreground` | Noir ou blanc selon le contraste du fond |
 | `--danger` | `rouge` |
 | `--field-border` (1 px) | `gris-champ` |
 | `--radius` | `rounded.surface` (16 px sans angles continus) |
@@ -404,14 +405,15 @@ Dans l’espace client, un contrôle normalement sans bordure et rempli de la co
 avec la surface qui l’entoure. Mesurer ce contraste quand le contrôle est disponible, hors survol.
 Sous 3:1, ajouter une bordure de 1 px dans une teinte plus sombre de la couleur du client
 qui atteint au moins 3:1 sur cette même surface. La bordure ne change pas au survol.
-Les bordures prévues par le composant, l’anneau de focus et les états désactivés restent inchangés.
-Vérifier séparément le contraste du texte et des pictogrammes.
+Les champs conservent leurs contours neutres. Le libellé et les liens atteignent 4,5:1, y
+compris au survol ; le contour du bouton et l’anneau de focus atteignent 3:1 sur la surface
+adjacente. Ajuster chaque usage sans modifier la couleur principale enregistrée.
 
 ### Named Rules
-**La règle « une seule couleur ».** La couleur (nuit, ou celle du client) ne sert qu'à ce qu'on
-peut actionner. Pas de titre, de fond, de pictogramme décoratif ni d'illustration dans cette
-couleur. Si on la retire d'un écran, il ne doit manquer que le repère des actions. C'est aussi
-ce qui permet de la remplacer par celle de n'importe quel client sans redessiner l'écran.
+**La règle « une seule couleur ».** La couleur principale sert aux actions. Dans l’espace,
+seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoivent aussi une nuance
+de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la
+fin neutre du fond hors de la teinte.
 
 **La règle « le rouge n'écrit pas ».** Le rouge colore un cadre ou un pictogramme, jamais un
 texte. Le texte d'un signalement reste en obsidienne. Jamais la couleur seule : un signalement a
@@ -847,7 +849,8 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
 - **Don't** appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales,
   interrupteur, numéro de source).
 - **Don't** cacher l'action principale d'une ligne derrière trois points.
-- **Don't** laisser la couleur d'un client sortir des actions : ni fond de page, ni titre.
+- **Don't** étendre la couleur principale à d’autres surfaces que le haut du dégradé et
+  l’ombre des panneaux de l’espace. Les titres restent neutres.
 
 ## Écrans et maquettes
 
@@ -1035,21 +1038,19 @@ l'entreprise ne les modifie pas.
 |---|---|---|
 | **Nom** | Gaia | Écran de connexion ; sous le nom de l'utilisateur, en bas de la barre de gauche |
 | **Logo** | Logo horizontal de Gaia | En haut de la barre de gauche ; au-dessus de la carte de connexion |
-| **Couleur** | `nuit` | Tout ce qui est en couleur d'action : bouton principal, liens, onglet choisi, interrupteur, case cochée, segment choisi, numéro de source, bouton d'envoi, anneau de focus |
+| **Couleur principale** | `nuit` dans la console ; repli historique `#315C49` dans un espace sans couleur enregistrée | Actions, haut du dégradé de l’espace et ombre de ses panneaux |
 
 **Ce qui reste Gaia dans tous les espaces** (« Gaia en signature », Gilbert, 23.11.2026) :
 l'assistant s'appelle Gaia ; Outfit et Geist ; l'obsidienne, le blanc et les gris ; le rouge des
-signalements ; les arrondis ; la mise en page, les pictogrammes, les ombres.
+signalements ; les arrondis ; la mise en page, les pictogrammes et la géométrie des ombres.
 
-**Ce que la couleur du client entraîne.** Le texte posé sur la couleur passe en noir ou en
-blanc selon le contraste (le code du 25.11 le calcule). La teinte douce (`nuit-doux`) et
-l'anneau de focus doivent être tirés de la couleur du client. Une couleur trop claire pour un
-lien ou un numéro de source sur fond blanc doit être corrigée : la règle n'est pas fixée.
+**Nuances de l’espace.** Le dégradé part de la teinte de l’entreprise et atteint le fond neutre
+`#F1F4F8` à 65 %. L’ombre du panneau garde son décalage de `0.75rem`, son flou de `2rem` et
+son alpha `0x12`. Pour `nuit`, les références sont `#DDE4EC` et `#182B4412`.
 
-Le nom, l’URL du logo et la couleur au format `#RRGGBB` s’appliquent à la connexion et à
-l’invitation. Ces écrans utilisent les rayons fixes du thème.
-Les maquettes n’ont pas été essayées avec les valeurs d’un client. La règle de contraste
-et la signature Gaia quand l’espace porte un autre logo restent à définir.
+Le nom, l’URL du logo et la couleur au format `#RRGGBB` s’appliquent notamment à la connexion
+et à l’invitation. Ces écrans utilisent les rayons fixes du thème. La charte documentaire
+ne dépend pas de l’apparence de l’espace.
 
 **À essayer avant de dire qu'un écran tient :** une couleur claire et une couleur vive ;
 un nom d'entreprise très long ; un logo très large, un logo
@@ -1071,7 +1072,9 @@ La section « Documents » n’a pas de maquette (voir « Écrans et maquettes �
 La console (`apps/provider`) sert à provisionner les espaces et à remettre les premières
 invitations. Elle garde son nom, son logo Gaia et son accent `#263E6C` même lorsqu’un opérateur
 modifie l’apparence d’un client. Une couleur ou un logo client est une valeur du formulaire ;
-elle ne change pas le thème de la console.
+elle ne change pas le thème de la console. Les nuances de la connexion, du survol de l’action
+principale, de la barre latérale et de son filet suivent les mêmes règles de dérivation que
+dans l’espace, avec `#263E6C` comme seule couleur principale.
 
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Fond clair, texte `#0F1115`, texte secondaire `#5B6270`, filets `#E2E7ED`. La console
@@ -1090,7 +1093,7 @@ elle ne change pas le thème de la console.
   de l’invitation. Si le déploiement n’est pas confirmé, inviter l’opérateur à vérifier
   l’instance avant de reprendre. Le lien d’invitation reste sur son écran de remise,
   pas dans l’inventaire. Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
-- **Apparence de l’espace.** Le formulaire règle le nom, le logo et la couleur d’action.
+- **Apparence de l’espace.** Le formulaire règle le nom, le logo et la couleur principale.
   Le thème fixe les arrondis.
 
 Références : [console locale dans le README](README.md#console-locale-interactive),
