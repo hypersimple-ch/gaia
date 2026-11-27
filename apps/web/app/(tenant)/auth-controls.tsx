@@ -11,7 +11,7 @@ function Pictogram({ name, className, children }: {
 }) {
   return (
     <svg className={`auth-pictogram${className ? ` ${className}` : ""}`} width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <use href={`/pictogrammes.svg#${name}`} />
+      <use href={`/icons.svg#${name}`} />
       {children}
     </svg>
   );
