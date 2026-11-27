@@ -49,11 +49,7 @@ body {
   place-items: center;
   min-height: 100svh;
   padding: clamp(1rem, 5vw, 2.5rem);
-  background: linear-gradient(#dde4ec, #f1f4f8 65%);
-}
-
-@supports (color: contrast-color(white)) {
-  .tenant { --accent-foreground: contrast-color(var(--accent)); }
+  background: linear-gradient(var(--tenant-gradient-top), #f1f4f8 65%);
 }
 
 .tenant-shell {
@@ -89,7 +85,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 0.75rem 2rem #182b4412;
+  box-shadow: 0 0.75rem 2rem var(--tenant-panel-shadow);
   overflow-wrap: anywhere;
 }
 
@@ -260,7 +256,7 @@ body {
 
 .auth-panel .button { font-weight: 500; }
 
-.tenant .primary-action[data-hovered] { background: color-mix(in srgb, var(--accent), var(--accent-foreground) 5%); }
+.tenant .primary-action[data-hovered] { background: var(--tenant-primary-hover); }
 
 .tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);
