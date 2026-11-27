@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, statSync, renameSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { get } from 'node:https';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -78,9 +78,33 @@ async function inputSlug() {
   return checkSlug(JSON.parse(initial)?.slug);
 }
 
+const tenantLock = (root, slug) => join(root, `.${slug}.lock`);
+const lockTimeout = ['-w', '30', '-E', '75'];
+const busyLock = 'Un provisionnement est déjà en cours pour cet état.';
+
+export async function withTenantLock(root, slug, action, { session = false } = {}) {
+  const lock = session ? join(root, `.${slug}.dev-web.lock`) : tenantLock(root, slug);
+  const descriptor = openSync(lock, 'a', 0o600);
+  try {
+    // flock locks the shared open file description; closing this fd releases it.
+    const child = spawn('flock', [...(session ? ['-n', '-E', '75'] : lockTimeout), '3'],
+      { stdio: ['ignore', 'ignore', 'inherit', descriptor] });
+    const [status] = await once(child, 'exit');
+    if (status === 75 && session) return false;
+    if (status === 75) throw new Error(busyLock);
+    if (status !== 0) throw new Error('Impossible de verrouiller cet espace local.');
+    await action();
+    return true;
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 // flock holds the lock for the actual provisioner process and releases it on exit.
 // Local provisioners also share a root lock when creating the CA, allocating ports or rebuilding a tag.
-export async function run(script, stateDirectory, handlers, { perSlug = false, rootLockedOperations = [] } = {}) {
+export async function run(script, stateDirectory, handlers, {
+  perSlug = false, rootLockedOperations = [], selfLockedOperations = [],
+} = {}) {
   try {
     process.umask(0o077);
     const root = resolve(stateDirectory);
@@ -104,11 +128,15 @@ export async function run(script, stateDirectory, handlers, { perSlug = false, r
       throw new Error(`Utilisation : JSON {"slug":"..."} sur stdin, ou ${usage}.`);
     }
     const slug = args.length ? (operation === 'ca' ? undefined : checkSlug(args[1])) : await inputSlug();
+    if (selfLockedOperations.includes(operation)) {
+      await handlers[operation](root, slug);
+      return;
+    }
     const rootLock = join(root, '.lock');
-    const locks = perSlug && slug ? [join(root, `.${slug}.lock`)] : [];
+    const locks = perSlug && slug ? [tenantLock(root, slug)] : [];
     if (!locks.length || rootLockedOperations.includes(operation)) locks.push(rootLock);
     const child = spawn('flock', [
-      ...locks.flatMap((lock, i) => [...(i ? ['flock'] : []), '-F', '-w', '30', '-E', '75', lock]),
+      ...locks.flatMap((lock, i) => [...(i ? ['flock'] : []), '-F', ...lockTimeout, lock]),
       process.execPath, fileURLToPath(script), '--locked', operation, ...(slug ? [slug] : []),
     ], { stdio: 'inherit', detached: true });
     const stop = (signal) => {
@@ -120,7 +148,7 @@ export async function run(script, stateDirectory, handlers, { perSlug = false, r
     process.on('SIGINT', stop);
     try {
       const [status] = await once(child, 'exit');
-      if (status === 75) throw new Error('Un provisionnement est déjà en cours pour cet état.');
+      if (status === 75) throw new Error(busyLock);
       process.exitCode = status ?? 1;
     } finally {
       process.off('SIGTERM', stop);

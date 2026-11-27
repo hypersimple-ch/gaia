@@ -211,7 +211,7 @@ body {
   width: 100%;
   background: var(--accent);
   color: var(--accent-foreground);
-  border: 1px solid var(--field-border);
+  border: 1px solid var(--tenant-primary-border);
   font-weight: 600;
 }
 

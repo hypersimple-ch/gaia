@@ -5,12 +5,12 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./index.d.ts",
-      "default": "./index.js"
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
     },
     "./password": {
-      "types": "./password.d.ts",
-      "default": "./password.js"
+      "types": "./src/password.d.ts",
+      "default": "./src/password.js"
     }
   },
   "dependencies": {

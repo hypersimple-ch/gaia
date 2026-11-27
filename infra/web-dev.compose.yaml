@@ -1,0 +1,23 @@
+services:
+  web:
+    image: ${GAIA_DEV_WEB_IMAGE:?}
+    restart: "no"
+    command: [./node_modules/.bin/next, dev, --hostname, 0.0.0.0]
+    volumes:
+      - type: bind
+        source: ${GAIA_DEV_WEB_SOURCE:?}/apps/web/app
+        target: /app/apps/web/app
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_WEB_SOURCE:?}/apps/web/lib
+        target: /app/apps/web/lib
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_WEB_SOURCE:?}/apps/web/public
+        target: /app/apps/web/public
+        read_only: true
+      # Mount source without hiding pnpm's image-installed node_modules.
+      - type: bind
+        source: ${GAIA_DEV_WEB_SOURCE:?}/packages/provisioning/src
+        target: /app/packages/provisioning/src
+        read_only: true

@@ -14,7 +14,9 @@ Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cett
 
 Pour une installation existante, modifier uniquement `GAIA_PROVIDER_ORIGIN` dans `.env` pour lui donner la valeur `http://localhost:3100`, puis relancer `pnpm console`.
 
-Après un changement du frontend, exécuter `pnpm local:update-web <slug>` pour reconstruire et remplacer uniquement le web de cet espace local. Recharger ensuite sa page. Le backend, PostgreSQL, la passerelle et les invitations restent en place.
+Pour travailler sur le frontend, lancer **`pnpm dev`** puis ouvrir l’URL HTTPS habituelle de chaque espace. Les espaces locaux en cours d’exécution passent au rechargement à chaud dès qu’ils sont prêts, y compris ceux provisionnés après le lancement. Un espace arrêté n’est pas redémarré par la commande. Les changements dans `apps/web` et le code partagé de `@gaia/provisioning` sont pris en compte sans relancer la commande ; après un changement de dépendances, relancer `pnpm dev`. Chaque espace conserve son backend, sa session et sa base. La console peut continuer à consulter l’espace, à modifier son apparence et à gérer son invitation pendant la session.
+
+Sans espace actif, `pnpm dev` lance aussi Next.js en mode autonome et continue à surveiller les nouveaux espaces. `Ctrl-C` remet chaque espace encore actif sur l’image web exacte qu’il utilisait avant la session, même si son tag a changé. Pour y conserver les changements après la session, exécuter `pnpm local:update-web <slug>`.
 
 La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. La connexion et l’inventaire reprennent les [références de connexion et d’administration du tour 9](docs/design/gaia-2026-11-24/README.md) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
@@ -58,7 +60,7 @@ pnpm replay
 
 `replay` ouvre une console fournisseur éphémère sur loopback et crée deux entreprises fictives. Le parcours vérifie le destinataire verrouillé, les liens remplacés et utilisés, la visibilité des mots de passe et la connexion en deux étapes. Il connecte la même adresse aux deux espaces avec des mots de passe différents, modifie l’apparence des Alpes sans fermer sa session et vérifie qu’une déconnexion du Jura n’affecte pas les Alpes. Le [scénario Playwright CLI](scripts/recette.js) détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
 
-Pour développer l’interface avec rechargement à chaud, lancer `pnpm dev` depuis la racine. Cette commande démarre uniquement Next.js ; configurer `BACKEND_URL` pour joindre le backend de l’espace.
+Pour lancer uniquement Next.js, sans surveiller ni modifier les espaces locaux, utiliser `pnpm --filter @gaia/web dev` depuis la racine. Configurer `BACKEND_URL` pour joindre le backend voulu.
 
 Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué par `TEST_DATABASE_URL` doit pouvoir créer des bases ; la suite crée puis supprime ses propres bases de test.
 

@@ -17,11 +17,10 @@ function luminance([red, green, blue]: number[]) {
 
 // The neutral hover fill is darker than the white card. Meeting AA on it covers both states.
 const modifierLuminanceLimit = (luminance(linearRgb(authNeutralSurface)) + 0.05) / 4.5 - 0.05;
+// Primary actions sit on the white tenant panel. Keep the darker contour at 3:1 or better.
+const primaryBorderLuminanceLimit = (1 + 0.05) / 3 - 0.05;
 
-function modifierText(hex: string, rgb: number[], light: number) {
-  if (light <= modifierLuminanceLimit) return hex;
-  const scale = modifierLuminanceLimit / light;
-
+function darkerShade(rgb: number[], scale: number) {
   // Scale in linear light so the shade retains its hue, then round down to stay within the limit.
   return `#${rgb.map((channel) => {
     const linear = channel * scale;
@@ -38,8 +37,11 @@ export default async function TenantLayout({ children }: { children: ReactNode }
   const theme = {
     "--tenant-accent": color,
     "--tenant-accent-text": light >= 0.17913 ? "#000" : "#fff",
+    "--tenant-primary-border": darkerShade(rgb, Math.min(0.85, primaryBorderLuminanceLimit / light)),
     "--auth-neutral-surface": authNeutralSurface,
-    "--auth-modifier-text": modifierText(color, rgb, light),
+    "--auth-modifier-text": light <= modifierLuminanceLimit
+      ? color
+      : darkerShade(rgb, modifierLuminanceLimit / light),
   } as CSSProperties;
 
   return (
