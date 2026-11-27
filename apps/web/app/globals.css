@@ -104,6 +104,9 @@ body {
 .tenant-panel .secondary { font-size: 0.875rem; }
 
 .auth-panel {
+  --auth-control-height: 2.75rem;
+  --auth-icon-radius: 10px;
+  --auth-notice-radius: 12px;
   --field-radius: 12px;
 }
 
@@ -113,7 +116,7 @@ body {
   letter-spacing: -0.02em;
 }
 
-.auth-panel .panel-heading .secondary { font-size: 0.9375rem; }
+.auth-panel .panel-heading .secondary { font-size: 0.84375rem; }
 
 .tenant-form, .tenant-form .text-field {
   display: grid;
@@ -133,6 +136,12 @@ body {
   font-size: 1rem;
 }
 
+.auth-panel .tenant-form .input,
+.auth-panel .button {
+  min-height: var(--auth-control-height);
+  font-size: 0.9375rem;
+}
+
 .tenant-form .input {
   width: 100%;
   border: 1px solid var(--field-border);
@@ -144,26 +153,31 @@ body {
 .tenant-form .password-entry { position: relative; }
 .tenant-form .password-entry .input { padding-inline-end: 3rem; }
 
-.tenant .password-toggle {
+.auth-panel .password-toggle {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  width: 3rem;
+  width: var(--auth-control-height);
+  border-radius: var(--auth-icon-radius);
   padding: 0;
   color: var(--muted);
 }
 
-.password-toggle svg, .locked-email svg { width: 1.25rem; height: 1.25rem; }
+.auth-panel svg.auth-pictogram {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
 
 .locked-email { position: relative; }
 .tenant-form .locked-email .input {
   padding-inline-end: 3rem;
-  background: #e5e8ed;
+  background: var(--auth-neutral-surface);
   color: var(--muted);
   border-color: #c3ccd7;
 }
 
-.locked-email svg {
+.auth-panel .locked-email .auth-pictogram {
   position: absolute;
   inset-block-start: 50%;
   inset-inline-end: 0.875rem;
@@ -179,16 +193,18 @@ body {
   gap: 0.5rem;
 }
 
-.tenant .modify-email {
-  color: var(--accent);
+.auth-panel .modify-email {
+  --button-bg-hover: var(--auth-neutral-surface);
+  --button-bg-pressed: var(--auth-neutral-surface);
+  color: var(--auth-modifier-text);
   font-size: 0.875rem;
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-underline-offset: 0.1875rem;
 }
 
 @media (max-width: 25rem) {
   .sign-in-email { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .tenant .modify-email { justify-self: end; }
+  .auth-panel .modify-email { justify-self: end; }
 }
 
 .tenant .primary-action {
@@ -198,6 +214,8 @@ body {
   border: 1px solid var(--field-border);
   font-weight: 600;
 }
+
+.auth-panel .button { font-weight: 500; }
 
 .tenant .primary-action[data-hovered] { background: color-mix(in srgb, var(--accent), var(--accent-foreground) 5%); }
 
@@ -220,6 +238,29 @@ body {
 
 .notice[data-error] { border-color: var(--danger); background: #fdf5f4; }
 .notice[data-error] .notice-icon { color: var(--danger); }
+
+.auth-panel .notice {
+  align-items: flex-start;
+  border-radius: var(--auth-notice-radius);
+}
+
+.auth-panel .notice-icon {
+  margin-block-start: calc((1lh - 1.125rem) / 2);
+  color: var(--muted);
+}
+
+/* DESIGN.md: rounded fallbacks (16/12/10/12px), continuous card/controls/notices where supported. */
+@supports (corner-shape: squircle) {
+  .auth-panel {
+    --radius: 26px;
+    --field-radius: 999px;
+    --auth-icon-radius: var(--field-radius);
+    --auth-notice-radius: 19px;
+  }
+
+  .auth-panel,
+  .auth-panel :is(.input, .button, .notice) { corner-shape: squircle; }
+}
 
 @media (forced-colors: active) {
   .tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }

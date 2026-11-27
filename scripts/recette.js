@@ -2,6 +2,12 @@ async page => {
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
+  async function assertRejectedInvitation(invitation, state) {
+    await page.goto(invitation);
+    await page.getByText(/Ce lien d’invitation est incomplet ou n’est plus valable/).waitFor();
+    if (await page.getByLabel('Adresse e-mail').count()) throw Error(`Adresse affichée pour un lien ${state}`);
+  }
+
   await page.locator('[name=email]').fill('fournisseur@example.invalid');
   await page.locator('[name=password]').fill('Fictif-Recette-Gaia-29-Local');
   await page.getByRole('button', {name:'Se connecter'}).click();
@@ -40,9 +46,7 @@ async page => {
       await correction.getByRole('button').click();
       const replacement = await readInvitation();
       if (replacement === invitation) throw Error('Lien non renouvelé');
-      await page.goto(invitation);
-      await page.getByText(/Ce lien d’invitation est incomplet ou n’est plus valable/).waitFor();
-      if (await page.getByLabel('Adresse e-mail').count()) throw Error('Adresse affichée pour un lien remplacé');
+      await assertRejectedInvitation(invitation, 'remplacé');
       invitation = replacement;
     }
     const origin = new URL(invitation).origin;
@@ -99,20 +103,40 @@ async page => {
     await confirmation.fill(password);
     await activate.click();
     await page.waitForURL('**/connexion?invitation=acceptee');
-    await page.goto(invitation);
-    await page.getByText(/Ce lien d’invitation est incomplet ou n’est plus valable/).waitFor();
-    if (await page.getByLabel('Adresse e-mail').count()) throw Error('Adresse affichée pour un lien utilisé');
+    await assertRejectedInvitation(invitation, 'utilisé');
     await page.goto(`${origin}/connexion`);
     const address = page.getByLabel('Adresse e-mail');
     const signInPassword = page.getByLabel('Mot de passe', {exact:true});
     const continueButton = page.getByRole('button', {name:'Continuer', exact:true});
     const modify = page.getByRole('button', {name:'Modifier', exact:true});
     if (needsCorrection) {
-      await address.fill('adresse-invalide');
-      await continueButton.click();
-      if (await signInPassword.count()) throw Error('Adresse mal formée acceptée');
+      const emailError = page.locator('form').getByRole('alert');
+      const apiRequests = [];
+      const recordApiRequest = request => {
+        const url = new URL(request.url());
+        if (url.origin === origin && url.pathname.startsWith('/api/')) apiRequests.push(url.pathname);
+      };
       const unknown = 'compte-inconnu@example.invalid';
-      await address.fill(unknown);
+      page.on('request', recordApiRequest);
+      try {
+        for (const invalid of ['adresse-invalide', 'camille@menuiserie']) {
+          await address.fill(invalid);
+          await continueButton.click();
+          await emailError.waitFor();
+          if (await signInPassword.count()) throw Error(`Adresse mal formée acceptée : ${invalid}`);
+          const describedBy = (await address.getAttribute('aria-describedby'))?.split(/\s+/) ?? [];
+          const errorId = await emailError.evaluate(element => element.closest('[id]')?.id);
+          if (!errorId || !describedBy.includes(errorId) || !await address.evaluate(input =>
+            input === document.activeElement && input.getAttribute('aria-invalid') === 'true'
+          )) throw Error(`Erreur d’adresse non associée au champ ciblé : ${invalid}`);
+          await address.fill(unknown);
+          await emailError.waitFor({state:'hidden'});
+          if (await address.getAttribute('aria-invalid') === 'true') throw Error('Adresse corrigée encore signalée');
+        }
+        if (apiRequests.length) throw Error(`Appel API pendant la saisie de l’adresse : ${apiRequests.join(', ')}`);
+      } finally {
+        page.off('request', recordApiRequest);
+      }
       await continueButton.click();
       await signInPassword.fill(password);
       await page.getByRole('button', {name:'Se connecter'}).click();

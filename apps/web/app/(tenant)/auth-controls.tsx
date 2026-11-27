@@ -4,10 +4,23 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/pas
 import { Button, Description, FieldError, Input, Label, Spinner, TextField } from "@heroui/react";
 import { useState, type ReactNode } from "react";
 
+function Pictogram({ name, className, children }: {
+  name: "oeil" | "cadenas" | "alerte" | "coche";
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <svg className={`auth-pictogram${className ? ` ${className}` : ""}`} width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <use href={`/pictogrammes.svg#${name}`} />
+      {children}
+    </svg>
+  );
+}
+
 export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
   return (
     <p className="notice" data-error={error || undefined} role={error ? "alert" : "status"}>
-      <span className="notice-icon" aria-hidden="true">{error ? "⚠" : "✓"}</span>
+      <Pictogram name={error ? "alerte" : "coche"} className="notice-icon" />
       <span>{children}</span>
     </p>
   );
@@ -19,10 +32,7 @@ export function LockedEmail({ email }: { email: string }) {
       <Label>Adresse e-mail</Label>
       <div className="locked-email">
         <Input id="email" value={email} autoComplete="username" />
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-          <rect x="5" y="11" width="14" height="9" rx="2" />
-          <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-        </svg>
+        <Pictogram name="cadenas" />
       </div>
     </TextField>
   );
@@ -73,16 +83,9 @@ export function PasswordField({
           aria-pressed={visible}
           onPress={() => setVisible((value) => !value)}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-            {visible ? (
-              <path d="M3 3l18 18M10.5 10.5a2 2 0 0 0 3 3M6.1 6.1A13 13 0 0 0 2 12s3.6 6 10 6a10 10 0 0 0 4-.8M10 6.2a10 10 0 0 1 2-.2c6.4 0 10 6 10 6a15 15 0 0 1-2.1 2.7" />
-            ) : (
-              <>
-                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z" />
-                <circle cx="12" cy="12" r="2.5" />
-              </>
-            )}
-          </svg>
+          <Pictogram name="oeil">
+            {visible && <path d="m3 3 18 18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
+          </Pictogram>
         </Button>
       </div>
       {description && <Description>{description}</Description>}

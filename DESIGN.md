@@ -556,6 +556,9 @@ avant le pilote). L'ombre et l'anneau de focus suivent la forme du coin.
 Un mot surligné et une case à cocher ont 4 px. Une jauge fait 6 px de haut, avec 3 px de rayon.
 Les filets font 1 px. Les pictogrammes sont au trait de 1,5 px sur une grille de 24 px,
 affichés à 16 ou 18 px, bouts et angles arrondis.
+Le web charge le [sprite de pictogrammes du tour 10](apps/web/public/pictogrammes.svg)
+depuis la même origine (`/pictogrammes.svg#oeil`, par exemple). La connexion et l’invitation
+utilisent `oeil`, `cadenas`, `alerte` et `coche` à 18 px ; le trait suit la couleur du texte.
 
 ### Named Rules
 **La règle « mêmes arrondis pour tous ».** Le thème Gaia fixe les arrondis. Le fournisseur

@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, Input, Label, TextField } from "@heroui/react";
+import { emailInput } from "@gaia/provisioning";
+import { Button, FieldError, Input, Label, TextField } from "@heroui/react";
 import { useState, type FormEvent } from "react";
 import { LockedEmail, Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
 
@@ -8,14 +9,23 @@ const signInPath = "/api/auth/sign-in/email";
 
 export function SignInForm() {
   const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState("");
   const [passwordStep, setPasswordStep] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
   function continueToPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    setEmail(String(values.get("email")).trim());
+    const form = event.currentTarget;
+    const address = String(new FormData(form).get("email") ?? "").trim();
+    const parsed = emailInput.safeParse(address);
+    if (!parsed.success) {
+      setEmailError(parsed.error.issues[0].message);
+      (form.elements.namedItem("email") as HTMLInputElement).focus();
+      return;
+    }
+    setEmailError("");
+    setEmail(address);
     setPasswordStep(true);
   }
 
@@ -46,10 +56,22 @@ export function SignInForm() {
   }
   if (!passwordStep) {
     return (
-      <form key="email" className="tenant-form" method="post" onSubmit={continueToPassword}>
-        <TextField name="email" type="email" isRequired defaultValue={email} autoFocus={Boolean(email)}>
+      <form key="email" className="tenant-form" method="post" noValidate onSubmit={continueToPassword}>
+        <TextField
+          name="email"
+          type="email"
+          isRequired
+          defaultValue={email}
+          autoFocus={Boolean(email)}
+          validationBehavior="aria"
+          isInvalid={Boolean(emailError)}
+          onChange={(value) => {
+            if (emailError && emailInput.safeParse(value).success) setEmailError("");
+          }}
+        >
           <Label>Adresse e-mail</Label>
           <Input id="email" autoComplete="username" spellCheck={false} enterKeyHint="next" placeholder="nom@entreprise.ch" />
+          {emailError && <FieldError><span role="alert">{emailError}</span></FieldError>}
         </TextField>
         <Button type="submit" className="primary-action">Continuer</Button>
       </form>

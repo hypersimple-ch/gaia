@@ -34,7 +34,7 @@ Pour activer l’accès, ouvrir le lien : l’écran « Bienvenue » vérifie l�
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
 
-Pour se connecter, saisir l’adresse e-mail puis le mot de passe. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
+Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le premier écran vérifie le format localement : `camille@menuiserie` doit être corrigé avant de continuer. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 
 **Modifier l’apparence** change le nom affiché, le logo et la couleur d’un espace existant. Le thème Gaia fixe les arrondis. L’identifiant, l’origine, l’invitation et les sessions restent inchangés.
 
