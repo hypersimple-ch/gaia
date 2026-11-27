@@ -366,8 +366,8 @@ Noir et blanc, une couleur d'action et un rouge de signalement. Aucune couleur n
 - **Gris champ** (`gris-champ`) : bordure des champs et de la saisie (3,13:1 sur blanc, calculé).
 - **Gris clair** (`gris-clair`) : interrupteur éteint, bouton d'envoi d'une saisie figée,
   bordure des étiquettes de droit.
-- **Gris contour** (`gris-contour`) : bordure d'un champ non modifiable, des suggestions de
-  l'écran vide, des initiales ; curseur de défilement.
+- **Gris contour** (`gris-contour`) : bordure du groupe adresse e-mail et « Modifier », des
+  suggestions de l’écran vide et des initiales ; curseur de défilement.
 - **Gris filet** (`gris-filet`) : filets de séparation, bordure des encadrés et des sources,
   piste des jauges.
 - **Fond neutre** (`fond-neutre`) : en-tête de la carte de confirmation, champ non modifiable,
@@ -594,18 +594,17 @@ le reste.
 - **À pictogramme seul** (trois points, « + », effacer) : un carré aux coins doux de 32 px au
   moins, gris texte, sans fond ni bordure, avec un libellé pour les lecteurs d'écran. Sa forme
   se voit au focus et quand le menu qu'il ouvre est ouvert (fond neutre).
-  Au survol à la souris, même si le tactile est le mode de saisie principal, seul le
-  pictogramme passe à 110 %. Le fond et la zone cliquable ne changent pas. Le pictogramme
-  retrouve sa taille en sortie de survol : 150 ms dans les deux sens, avec
-  `cubic-bezier(0.2, 0, 0.38, 0.9)`. Seul l’appui tactile réduit le bouton entier à 97 %
-  jusqu’au relâchement, selon l’effet HeroUI. Aucun changement d’échelle si les animations
-  sont réduites. Dans l’application web, utiliser `IconOnlyButton` avec un SVG en enfant direct.
+  Le survol ne change ni la taille du pictogramme, ni le fond, ni la zone cliquable. Seul
+  l’appui tactile réduit le bouton entier à 97 % jusqu’au relâchement, selon l’effet HeroUI.
+  Aucun changement d’échelle si l’utilisateur a demandé moins de mouvement. Dans l’application
+  web, utiliser `IconOnlyButton` avec un SVG en enfant direct.
 - **Destructive :** fond obsidienne, texte blanc (« Retirer définitivement », « Supprimer »).
   Jamais rouge.
 - **Envoyer :** un carré nuit aux coins doux, de 36 px ; à 45 % d'opacité tant qu'il n'y a rien à
   envoyer. Pendant une réponse, il devient « Arrêter » : le même bouton, avec un carré blanc.
 - **En attente :** le bouton reste en place, à 60 % d'opacité, et ne peut pas être pressé deux fois.
-- **Focus :** anneau nuit de 2 px, décalé de 2 px, sur tout ce qui se clique.
+- **Focus :** anneau nuit de 2 px, décalé de 2 px. Pour « Modifier » dans l’adresse e-mail
+  rappelée, l’anneau suit le contour du groupe sans décalage.
 
 ### Chips
 - **Source :** étiquette à bordure gris filet, le numéro de la source dans une petite marque nuit
@@ -637,12 +636,16 @@ le reste.
 - **Focus :** anneau nuit de 2 px, décalé de 2 px.
 - **Erreur :** bordure rouge de 1,5 px ; dessous, une indication courte en obsidienne, précédée
   d'un pictogramme rouge.
-- **Non modifiable :** fond neutre, sans bordure, texte gris texte. La valeur reste
-  sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation.
-- **Adresse e-mail rappelée :** afficher l’adresse en lecture seule et placer « Modifier »
-  à droite, sans cadenas. Le bouton reste souligné, sans fond au survol, et garde son
-  anneau de focus habituel au clavier. Lui réserver sa place même si l’adresse est longue.
-  Une adresse imposée, comme celle d’une invitation, garde son cadenas.
+- **Bouton intégré à un champ :** texte ou pictogramme, le bouton reste transparent au repos,
+  au survol, au focus et à l’appui, même si le pointeur quitte le bouton avant le relâchement.
+- **Adresse e-mail en lecture seule (rappelée ou imposée) :** fond neutre, texte gris texte.
+  L’adresse reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre
+  de tabulation. Au survol, afficher l’adresse entière. Une adresse imposée, comme celle
+  d’une invitation, garde son cadenas et n’a pas de bordure.
+- **Adresse e-mail rappelée :** réunir l’adresse en lecture seule et « Modifier » dans une
+  bordure gris contour. Le bouton reste souligné et garde sa place même si l’adresse est longue.
+  Quand « Modifier » reçoit le focus au clavier, le contour nuit de 2 px entoure l’ensemble.
+  Sélectionner l’adresse pour la copier ne change pas le contour.
 - **Case et bouton radio :** 18 px, bordure gris texte ; cochés, ils passent en nuit.
 - **Interrupteur :** 28 × 16 px, nuit allumé, gris clair éteint.
 - **Contrôle à segments :** un cadre au rayon de contrôle, le segment choisi en nuit plein.
@@ -848,6 +851,8 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
   interrupteur, numéro de source).
 - **Don't** cacher l'action principale d'une ligne derrière trois points.
 - **Don't** laisser la couleur d'un client sortir des actions : ni fond de page, ni titre.
+- **Don't** remplir le fond d’un bouton intégré à un champ, quel que soit son état.
+- **Don't** agrandir un pictogramme de bouton au survol.
 
 ## Écrans et maquettes
 
@@ -931,9 +936,9 @@ Ce que les maquettes supposent du code. Les seuils marqués « proposition » pe
   qui ouvre Gaia avec un compte tiers ; une phrase dit où il se change.
 - **Fenêtre de 900 à 1100 px :** les tableaux replient ou effacent leurs colonnes secondaires
   (voir « Layout »).
-- **Mouvement :** aucune animation décorative. Seuls bougent l'indicateur de travail et le
-  curseur d'une réponse en cours ; ils s'arrêtent si l'utilisateur a demandé moins de mouvement.
-  Durées et courbes des transitions : pas encore fixées.
+- **Mouvement :** aucune animation décorative. L’indicateur de travail, le curseur d’une
+  réponse en cours et le retour d’appui tactile des boutons à pictogramme respectent le
+  réglage « moins de mouvement ».
 
 ## Composants HeroUI
 
@@ -1060,8 +1065,8 @@ texte et le mode clair ou sombre.
 
 ## Ce qui n'est pas encore conçu
 
-Mode sombre ; tailles de texte au choix de l'utilisateur ; petits écrans ; survol et appui des
-boutons avec texte ; durées et courbes des autres transitions ; rendu des écrans avec le nom,
+Mode sombre ; tailles de texte au choix de l'utilisateur ; petits écrans ; autres états de
+survol et d’appui ; durées et courbes des transitions ; rendu des écrans avec le nom,
 le logo et la couleur d'un client ; préférences de l'utilisateur ; squelettes de chargement ;
 recherche et filtre dans le journal ; raccourcis clavier ; lien d'aide ; actions groupées.
 La section « Documents » n’a pas de maquette (voir « Écrans et maquettes »).

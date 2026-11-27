@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-25T15:08:42Z",
+  "generatedAt": "2026-11-27T16:16:16Z",
   "title": "Design System: Gaia — application",
   "extensions": {
     "colorMeta": {
@@ -155,7 +155,13 @@
         "purpose": "La conversation ouverte dans la barre de gauche."
       }
     ],
-    "motion": [],
+    "motion": [
+      {
+        "name": "appui-tactile-bouton-pictogramme",
+        "value": "scale(0.97)",
+        "purpose": "Réduire le bouton entier pendant un appui tactile uniquement, sauf si l’utilisateur a demandé moins de mouvement. Aucun agrandissement au survol."
+      }
+    ],
     "breakpoints": [
       {
         "name": "largeur-minimale",
@@ -196,7 +202,7 @@
       "name": "Champ",
       "kind": "input",
       "refersTo": "field",
-      "description": "Champ d'une ligne, en pastille ; en erreur, bordure rouge et indication en noir dessous.",
+      "description": "Champ d'une ligne, en pastille ; en erreur, bordure rouge et indication en noir dessous. Un bouton intégré reste transparent dans tous ses états. Une adresse e-mail en lecture seule reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation ; le survol affiche l’adresse entière. Une adresse imposée (invitation) garde son cadenas, sans bordure. Pour une adresse rappelée, une bordure gris contour réunit l’adresse et « Modifier » ; seul le focus clavier de « Modifier » dessine un contour de 2 px autour de l’ensemble.",
       "html": "<label class=\"ds-field\">Adresse e-mail<input class=\"ds-field-input\" type=\"email\" placeholder=\"prenom.nom@entreprise.ch\"></label>",
       "css": ".ds-field { display: grid; gap: 6px; font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; color: #0F1115; } .ds-field-input { font-family: Geist, system-ui, sans-serif; font-weight: 400; font-size: 15px; height: 44px; padding: 0 16px; border: 1px solid #8A92A0; border-radius: 12px; background: #FFFFFF; color: #0F1115; } .ds-field-input::placeholder { color: #5B6270; } .ds-field-input:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; } .ds-field-input[aria-invalid=\"true\"] { border: 1.5px solid #D4574E; padding: 0 15.5px; }\n@supports (corner-shape: squircle) { .ds-field-input { border-radius: 999px; corner-shape: squircle; } }"
     },
@@ -338,7 +344,9 @@
       "proposer un réglage d'arrondi par client.",
       "appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales, interrupteur, numéro de source).",
       "cacher l'action principale d'une ligne derrière trois points.",
-      "laisser la couleur d'un client sortir des actions : ni fond de page, ni titre."
+      "laisser la couleur d'un client sortir des actions : ni fond de page, ni titre.",
+      "remplir le fond d’un bouton intégré à un champ, quel que soit son état.",
+      "agrandir un pictogramme de bouton au survol."
     ]
   }
 }

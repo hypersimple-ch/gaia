@@ -35,7 +35,7 @@ export function ReadOnlyEmail({ email, onModify, pending }: {
     <TextField name="email" type="email" isReadOnly>
       <Label>Adresse e-mail</Label>
       <div className={onModify ? "email-with-modifier" : "locked-email"}>
-        <Input id="email" value={email} autoComplete="username" tabIndex={-1} title={onModify ? email : undefined} />
+        <Input id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
         {onModify ? (
           <Button type="button" variant="ghost" className="modify-email" isDisabled={pending} onPress={onModify}>
             Modifier
@@ -46,15 +46,21 @@ export function ReadOnlyEmail({ email, onModify, pending }: {
   );
 }
 
-function IconOnlyButton({ className, ...props }: Omit<ButtonProps, "onPressStart" | "onPressEnd">) {
+export function IconOnlyButton({ className, onPressStart, onPressEnd, ...props }: ButtonProps) {
   return (
     <Button
       {...props}
-      className={`icon-only-button${className ? ` ${className}` : ""}`}
+      className={typeof className === "function"
+        ? (state) => `icon-only-button ${className(state) ?? ""}`
+        : `icon-only-button${className ? ` ${className}` : ""}`}
       onPressStart={(event) => {
         if (event.pointerType === "touch") event.target.setAttribute("data-touch-press", "");
+        onPressStart?.(event);
       }}
-      onPressEnd={(event) => event.target.removeAttribute("data-touch-press")}
+      onPressEnd={(event) => {
+        event.target.removeAttribute("data-touch-press");
+        onPressEnd?.(event);
+      }}
     />
   );
 }
