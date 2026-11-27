@@ -30,7 +30,7 @@ Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`
 
 Après création, actualiser le suivi, afficher le lien et le transmettre **uniquement à l’adresse invitée** par le canal convenu. Aucun e-mail n’est envoyé automatiquement. En cas de déploiement incertain, contrôler l’état chez l’hébergeur avant de reprendre ; ne pas créer une deuxième instance.
 
-Pour activer l’accès, saisir deux fois le même mot de passe (12 à 128 caractères). En cas d’erreur de saisie, le formulaire indique le champ à corriger sans consommer l’invitation.
+Pour activer l’accès, saisir deux fois le même mot de passe (8 à 128 caractères). En cas d’erreur de saisie, le formulaire indique le champ à corriger sans consommer l’invitation.
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
 

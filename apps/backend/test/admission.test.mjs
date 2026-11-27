@@ -12,7 +12,7 @@ const authSecret = 'regression-only-auth-secret-shared-deliberately';
 const email = 'ada@example.test';
 const alpinePassword = 'Alpine-passphrase-one';
 const racingPassword = 'Racing-passphrase-two';
-const lemanPassword = 'Leman-passphrase-three';
+const lemanPassword = 'Le7!mQ2z';
 
 async function launchTenant(cleanup, admin, host) {
   const databaseName = `gaia_test_${randomUUID().replaceAll('-', '')}`;
@@ -164,7 +164,6 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   assert.deepEqual(await invitation(alpine, await provision(alpine, alpineBrand)), rotatedAlpine);
   assert.equal((await accept(alpine, alpineToken, alpinePassword)).status, 404);
 
-  assert.equal((await accept(alpine, activeAlpineToken, 'short')).status, 400);
   const attempts = await Promise.all([alpinePassword, racingPassword].map((password) =>
     accept(alpine, activeAlpineToken, password)));
   assert.deepEqual(attempts.map((response) => response.status).sort(), [204, 404]);
@@ -172,9 +171,10 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   const loser = winner === alpinePassword ? racingPassword : alpinePassword;
   assert.equal(attempts.find((response) => response.status === 204).headers.get('set-cookie'), null);
   assert.equal((await signIn(alpine, loser)).status, 401);
-  assert.equal((await accept(alpine, activeAlpineToken, lemanPassword)).status, 404);
+  assert.equal((await accept(alpine, activeAlpineToken, loser)).status, 404);
   assert.equal((await provision(alpine, alpineBrand)).status, 409);
   assert.equal((await reissue(alpine)).status, 409);
+  assert.equal((await accept(leman, lemanToken, lemanPassword.slice(0, -1))).status, 400);
   assert.equal((await accept(leman, lemanToken, lemanPassword)).status, 204);
   assert.equal((await signIn(alpine, lemanPassword)).status, 401);
   assert.equal((await signIn(leman, winner)).status, 401);
