@@ -18,7 +18,7 @@ Pour travailler sur le frontend, lancer **`pnpm dev`** puis ouvrir l’URL HTTPS
 
 Sans espace actif, `pnpm dev` lance aussi Next.js en mode autonome et continue à surveiller les nouveaux espaces. `Ctrl-C` remet chaque espace encore actif sur l’image web exacte qu’il utilisait avant la session, même si son tag a changé. Pour y conserver les changements après la session, exécuter `pnpm local:update-web <slug>`.
 
-La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. La connexion et l’inventaire reprennent les [références de connexion et d’administration du tour 9](docs/design/gaia-2026-11-24/README.md) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
+La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur de `DESIGN.md`](DESIGN.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
 ### Exploiter la console fournisseur
 

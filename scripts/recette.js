@@ -7,6 +7,14 @@ async page => {
     await page.getByText(/Ce lien d’invitation est incomplet ou n’est plus valable/).waitFor();
     if (await page.getByLabel('Adresse e-mail').count()) throw Error(`Adresse affichée pour un lien ${state}`);
   }
+  // Une action de ligne est en clair ou derrière les trois points de la ligne.
+  async function rowAction(slug, name) {
+    const row = page.locator(`#espace-${slug}`);
+    const action = row.getByText(name, {exact:true});
+    if (!(await action.isVisible())) await row.getByRole('button', {name:/^Autres actions/}).click();
+    await action.click();
+    return row;
+  }
 
   await page.locator('[name=email]').fill('fournisseur@example.invalid');
   await page.locator('[name=password]').fill('Fictif-Recette-Gaia-29-Local');
@@ -17,7 +25,7 @@ async page => {
     ['recette-alpe', 'Atelier des Alpes', '#983a27'],
     ['recette-jura', 'Bureau du Jura', '#175b53'],
   ]) {
-    await page.goto(supplier);
+    await page.goto(`${supplier}/workspaces/new`);
     const form = page.locator('form[action="/workspaces"]');
     const needsCorrection = slug === 'recette-alpe';
     if (await form.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable à la création');
@@ -39,11 +47,10 @@ async page => {
     let invitation = await readInvitation();
     if (needsCorrection) {
       await page.getByRole('button', {name:'Confirmer la transmission'}).click();
-      const row = page.locator(`#espace-${slug}`);
-      await row.getByText('Corriger l’adresse e-mail', {exact:true}).click();
+      const row = await rowAction(slug, 'Corriger l’adresse e-mail…');
       const correction = row.locator('form[action$="/correct-email"]');
       await correction.locator('input[name=email]').fill(email);
-      await correction.getByRole('button').click();
+      await correction.getByRole('button', {name:'Corriger et créer un nouveau lien'}).click();
       const replacement = await readInvitation();
       if (replacement === invitation) throw Error('Lien non renouvelé');
       await assertRejectedInvitation(invitation, 'remplacé');
@@ -169,8 +176,7 @@ async page => {
     origins.push(origin);
     if (needsCorrection) {
       await page.goto(supplier);
-      const row = page.locator(`#espace-${slug}`);
-      await row.getByText('Modifier l’apparence', {exact:true}).click();
+      await rowAction(slug, 'Modifier l’apparence');
       const branding = page.locator('form[action$="/branding"]');
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       await branding.locator('[name=name]').fill('Atelier du Léman');
