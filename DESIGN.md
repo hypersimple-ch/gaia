@@ -1089,7 +1089,7 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
   le suivi ». Les espaces qui attendent l’opérateur (un problème à débloquer ou un lien à
   transmettre) passent en tête. Chaque ligne distingue espace, suivi et actions. À `60rem` et
-  en dessous, la barre passe en haut ; sous `38rem` de largeur disponible, les lignes se
+  en dessous, la barre passe en haut ; sous `46rem` de largeur disponible, les lignes se
   replient sans masquer l’origine, le suivi ni l’action. Ne pas reprendre le plancher de
   `900px` des maquettes de l’espace d’entreprise.
 - **Suivi.** Le libellé de l’état, précédé d’un pictogramme : alerte rouge pour un problème,

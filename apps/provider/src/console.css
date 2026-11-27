@@ -172,7 +172,7 @@ button { font: inherit; color: inherit; }
   font: inherit;
 }
 
-.field input:user-invalid { border: 1.5px solid var(--danger); }
+.field input:user-invalid { border-color: var(--danger); box-shadow: inset 0 0 0 .5px var(--danger); }
 
 /* Non modifiable : fond neutre, sans bordure, sélectionnable sans arrêt de tabulation. */
 .field input[readonly] { border-color: transparent; background: var(--neutral); color: var(--muted); }
@@ -583,7 +583,7 @@ button { font: inherit; color: inherit; }
 
 /* ----- Largeurs réduites ----- */
 
-@container (width < 38rem) {
+@container (width < 46rem) {
   /* Garder la sémantique du tableau ; l'origine, le suivi et l'action restent visibles. */
   .workspace-table, .workspace-table tbody { display: block; }
 

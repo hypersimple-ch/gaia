@@ -150,7 +150,7 @@ function workspaceActions(workspace: Workspace) {
 }
 
 const dialogActions: readonly Action[] = ['recover', 'secret', 'reissue', 'email'];
-const dialogId = (action: Action, slug: string) => `dialog-${action}-${slug}`;
+const dialogId = (action: Action, slug: string) => `dialog-${action}-${escape(slug)}`;
 
 function actionControl(action: Action, workspace: Workspace, csrf: string, inMenu: boolean) {
   const path = `/workspaces/${encodeURIComponent(workspace.slug)}`;
@@ -218,17 +218,18 @@ function workspaceRow(workspace: Workspace, csrf: string) {
   const { name, origin, slug, status } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
   const [main, ...others] = workspaceActions(workspace);
-  const menuId = `menu-${slug}`;
+  const id = escape(slug);
+  const menuId = `menu-${id}`;
   const menu = others.length
     ? `<button type="button" class="control icon-only" popovertarget="${menuId}" aria-label="Autres actions : ${escape(name)}">${icon('dots')}</button>
       <div class="menu" id="${menuId}" popover>${others.map((action) => actionControl(action, workspace, csrf, true)).join('')}</div>`
     : '';
   const dialogs = [main, ...others].filter((action) => dialogActions.includes(action))
     .map((action) => actionDialog(action, workspace, csrf)).join('');
-  return `<tr id="espace-${slug}" tabindex="-1">
+  return `<tr id="espace-${id}" tabindex="-1">
   <th scope="row">
     <span class="workspace-name" title="${escape(name)}">${escape(name)}</span>
-    <span class="workspace-id">${slug}</span>
+    <span class="workspace-id">${id}</span>
     ${origin ? `<span class="workspace-origin">${escape(origin)}</span>` : ''}
   </th>
   <td>
