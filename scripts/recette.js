@@ -40,6 +40,9 @@ async page => {
       await correction.getByRole('button').click();
       const replacement = await readInvitation();
       if (replacement === invitation) throw Error('Lien non renouvelé');
+      await page.goto(invitation);
+      await page.getByText(/Ce lien d’invitation est incomplet ou n’est plus valable/).waitFor();
+      if (await page.getByLabel('Adresse e-mail').count()) throw Error('Adresse affichée pour un lien remplacé');
       invitation = replacement;
     }
     const origin = new URL(invitation).origin;
@@ -52,9 +55,13 @@ async page => {
       const logo = document.querySelector('header img');
       return logo?.complete && logo.naturalWidth > 0;
     });
-    const passwordField = page.getByLabel('Mot de passe', {exact:true});
+    const lockedAddress = page.getByLabel('Adresse e-mail');
+    const passwordField = page.getByLabel('Choisissez un mot de passe', {exact:true});
     const confirmation = page.locator('input[name=confirmation]');
-    const activate = page.getByRole('button', {name:'Activer mon accès'});
+    const activate = page.getByRole('button', {name:'Créer mon accès'});
+    await lockedAddress.waitFor();
+    if (await lockedAddress.inputValue() !== email || await lockedAddress.isEditable()) throw Error('Adresse invitée absente ou modifiable');
+    if (await page.getByRole('button', {name:'Modifier', exact:true}).count()) throw Error('Action Modifier sur l’invitation');
     const style = await activate.evaluate(button => {
       const css = getComputedStyle(button);
       return [css.backgroundColor, css.borderTopLeftRadius];
@@ -64,8 +71,8 @@ async page => {
     firstRadius ??= style[1];
     if (style[1] !== firstRadius) throw Error(`Rayon différent entre les espaces : ${style[1]} au lieu de ${firstRadius}`);
     if (needsCorrection) {
-      await passwordField.fill('tropBref');
-      await confirmation.fill('tropBref');
+      await passwordField.fill('court');
+      await confirmation.fill('court');
       await activate.click();
       await page.locator('form').getByRole('alert').waitFor();
       if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
@@ -74,13 +81,64 @@ async page => {
     }
     await passwordField.fill(password);
     await confirmation.fill('Confirmation incorrecte');
+    const revealPassword = page.getByRole('button', {name:'Afficher : choisissez un mot de passe'});
+    const revealConfirmation = page.getByRole('button', {name:'Afficher : répétez-le'});
+    await revealPassword.click();
+    if (await passwordField.getAttribute('type') !== 'text' || await confirmation.getAttribute('type') !== 'password') {
+      throw Error('Visibilité du premier mot de passe non indépendante');
+    }
+    await revealConfirmation.click();
+    await revealPassword.click();
+    if (await passwordField.getAttribute('type') !== 'password' || await confirmation.getAttribute('type') !== 'text') {
+      throw Error('Visibilité de la confirmation non indépendante');
+    }
+    await revealConfirmation.click();
     await activate.click();
     await page.locator('form').getByRole('alert').waitFor();
     if (!await confirmation.evaluate(input => input === document.activeElement)) throw Error('Focus absent du champ invalide');
     await confirmation.fill(password);
     await activate.click();
-    await page.getByLabel('Adresse e-mail').fill(email);
-    await page.getByLabel('Mot de passe', {exact:true}).fill(password);
+    await page.waitForURL('**/connexion?invitation=acceptee');
+    await page.goto(invitation);
+    await page.getByText(/Ce lien d’invitation est incomplet ou n’est plus valable/).waitFor();
+    if (await page.getByLabel('Adresse e-mail').count()) throw Error('Adresse affichée pour un lien utilisé');
+    await page.goto(`${origin}/connexion`);
+    const address = page.getByLabel('Adresse e-mail');
+    const signInPassword = page.getByLabel('Mot de passe', {exact:true});
+    const continueButton = page.getByRole('button', {name:'Continuer', exact:true});
+    const modify = page.getByRole('button', {name:'Modifier', exact:true});
+    if (needsCorrection) {
+      await address.fill('adresse-invalide');
+      await continueButton.click();
+      if (await signInPassword.count()) throw Error('Adresse mal formée acceptée');
+      const unknown = 'compte-inconnu@example.invalid';
+      await address.fill(unknown);
+      await continueButton.click();
+      await signInPassword.fill(password);
+      await page.getByRole('button', {name:'Se connecter'}).click();
+      await page.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+      if (await address.inputValue() !== unknown || await address.isEditable()) throw Error('Adresse perdue ou déverrouillée après échec');
+      await modify.click();
+      if (await address.inputValue() !== unknown || !await address.evaluate(input => document.activeElement === input)) {
+        throw Error('Adresse non rétablie ou non ciblée');
+      }
+      await continueButton.click();
+      if (await signInPassword.inputValue() || await signInPassword.getAttribute('type') !== 'password') {
+        throw Error('Mot de passe conservé après Modifier');
+      }
+      await page.reload();
+      await continueButton.waitFor();
+      if (await address.inputValue() || page.url() !== `${origin}/connexion`) throw Error('Adresse conservée après rechargement');
+    }
+    await address.fill(email);
+    await continueButton.click();
+    await signInPassword.fill(password);
+    const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
+    await reveal.click();
+    if (await signInPassword.getAttribute('type') !== 'text' || await signInPassword.inputValue() !== password) {
+      throw Error('Mot de passe non affiché ou effacé');
+    }
+    await reveal.click();
     await page.getByRole('button', {name:'Se connecter'}).click();
     await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
     await page.getByText(name, {exact:true}).first().waitFor();

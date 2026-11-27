@@ -75,6 +75,8 @@ const reissue = (tenant, authorization = `Bearer ${provisionSecret}`, body) =>
   tenant.request('/api/invitations/first/reissue', { method: 'POST', authorization, body });
 const updateBranding = (tenant, branding, authorization = `Bearer ${provisionSecret}`, cookie) =>
   tenant.request('/api/branding', { method: 'PATCH', body: branding, authorization, cookie });
+const preview = (tenant, token) =>
+  tenant.request('/api/invitations/preview', { body: { token } });
 const accept = (tenant, token, password) =>
   tenant.request('/api/invitations/accept', { body: { token, password } });
 const signIn = (tenant, password, address = email) =>
@@ -163,6 +165,14 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   assert.notEqual(activeAlpineToken, alpineToken);
   assert.deepEqual(await invitation(alpine, await provision(alpine, alpineBrand)), rotatedAlpine);
   assert.equal((await accept(alpine, alpineToken, alpinePassword)).status, 404);
+  const stalePreview = await preview(alpine, alpineToken);
+  assert.equal(stalePreview.status, 404);
+  assert.deepEqual(await stalePreview.json(), { error: 'invalid_invitation' });
+
+  const pendingPreview = await preview(alpine, activeAlpineToken);
+  assert.equal(pendingPreview.status, 200);
+  assert.equal(pendingPreview.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await pendingPreview.json(), { email });
 
   const attempts = await Promise.all([alpinePassword, racingPassword].map((password) =>
     accept(alpine, activeAlpineToken, password)));
@@ -172,6 +182,9 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   assert.equal(attempts.find((response) => response.status === 204).headers.get('set-cookie'), null);
   assert.equal((await signIn(alpine, loser)).status, 401);
   assert.equal((await accept(alpine, activeAlpineToken, loser)).status, 404);
+  const consumedPreview = await preview(alpine, activeAlpineToken);
+  assert.equal(consumedPreview.status, 404);
+  assert.deepEqual(await consumedPreview.json(), { error: 'invalid_invitation' });
   assert.equal((await provision(alpine, alpineBrand)).status, 409);
   assert.equal((await reissue(alpine)).status, 409);
   assert.equal((await accept(leman, lemanToken, lemanPassword.slice(0, -1))).status, 400);

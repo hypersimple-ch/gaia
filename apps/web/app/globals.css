@@ -103,6 +103,18 @@ body {
 .tenant-panel .secondary, .tenant-form .description { color: var(--muted); }
 .tenant-panel .secondary { font-size: 0.875rem; }
 
+.auth-panel {
+  --field-radius: 12px;
+}
+
+.auth-panel h1 {
+  font-size: 1.625rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.auth-panel .panel-heading .secondary { font-size: 0.9375rem; }
+
 .tenant-form, .tenant-form .text-field {
   display: grid;
   align-items: start;
@@ -130,14 +142,53 @@ body {
 .tenant-form .input[aria-invalid="true"] { border-color: var(--danger); }
 .tenant-form .field-error { color: var(--foreground); }
 .tenant-form .password-entry { position: relative; }
-.tenant-form .password-entry .input { padding-inline-end: 6.75rem; }
+.tenant-form .password-entry .input { padding-inline-end: 3rem; }
 
 .tenant .password-toggle {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  color: var(--foreground);
+  width: 3rem;
+  padding: 0;
+  color: var(--muted);
+}
+
+.password-toggle svg, .locked-email svg { width: 1.25rem; height: 1.25rem; }
+
+.locked-email { position: relative; }
+.tenant-form .locked-email .input {
+  padding-inline-end: 3rem;
+  background: #e5e8ed;
+  color: var(--muted);
+  border-color: #c3ccd7;
+}
+
+.locked-email svg {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0.875rem;
+  translate: 0 -50%;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.sign-in-email {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.tenant .modify-email {
+  color: var(--accent);
   font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+@media (max-width: 25rem) {
+  .sign-in-email { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .tenant .modify-email { justify-self: end; }
 }
 
 .tenant .primary-action {

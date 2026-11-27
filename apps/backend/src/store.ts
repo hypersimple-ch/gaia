@@ -42,6 +42,13 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`);
   }
 
+  async function pendingInvitation(token: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
+    const current = await pending(database).select(['invitation_nonce', 'admin_email']).executeTakeFirst();
+    if (!current || !timingSafeEqual(Buffer.from(token), Buffer.from(tokenFor(current.invitation_nonce)))) return undefined;
+    return current;
+  }
+
   return {
     async branding(): Promise<Branding> {
       const row = await database.selectFrom('gaia_workspace')
@@ -92,10 +99,13 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       };
     },
 
+    async previewInvitation(token: string): Promise<string | undefined> {
+      return (await pendingInvitation(token))?.admin_email;
+    },
+
     async accept(token: string, password: string): Promise<boolean> {
-      if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
-      const current = await pending(database).select('invitation_nonce').executeTakeFirst();
-      if (!current || !timingSafeEqual(Buffer.from(token), Buffer.from(tokenFor(current.invitation_nonce)))) return false;
+      const current = await pendingInvitation(token);
+      if (!current) return false;
 
       return database.transaction().execute(async (transaction) => {
         // Claim before creating the credential. A losing concurrent request sees no row;

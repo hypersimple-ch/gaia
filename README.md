@@ -30,13 +30,17 @@ Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`
 
 Après création, actualiser le suivi, afficher le lien et le transmettre **uniquement à l’adresse invitée** par le canal convenu. Aucun e-mail n’est envoyé automatiquement. En cas de déploiement incertain, contrôler l’état chez l’hébergeur avant de reprendre ; ne pas créer une deuxième instance.
 
-Pour activer l’accès, saisir deux fois le même mot de passe (8 à 128 caractères). En cas d’erreur de saisie, le formulaire indique le champ à corriger sans consommer l’invitation.
+Pour activer l’accès, ouvrir le lien : l’écran « Bienvenue » vérifie l’invitation et affiche son adresse en lecture seule. Saisir deux fois le même mot de passe (8 à 128 caractères) ; chaque champ peut être affiché ou masqué séparément. Une erreur de saisie ne consomme pas l’invitation. Un lien invalide, remplacé, expiré ou déjà utilisé n’affiche pas d’adresse.
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
+
+Pour se connecter, saisir l’adresse e-mail puis le mot de passe. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 
 **Modifier l’apparence** change le nom affiché, le logo et la couleur d’un espace existant. Le thème Gaia fixe les arrondis. L’identifiant, l’origine, l’invitation et les sessions restent inchangés.
 
 Pour mettre à jour un espace déjà provisionné depuis une version qui exposait le rayon, mettre à jour le backend et le web avec la console fournisseur pendant la même intervention. Le backend retire l’ancienne colonne au démarrage ; la console conserve les opérations en attente, sans le rayon. `pnpm local:update-web` seul ne suffit pas à cette mise à jour.
+
+La nouvelle interface d’invitation nécessite le backend qui fournit `POST /api/invitations/preview`. Mettre à jour le backend avant le web ou déployer les deux ensemble ; aucune migration n’est nécessaire pour cette route.
 
 ### Recette locale, données fictives
 
@@ -50,7 +54,7 @@ docker build -f infra/Dockerfile -t gaia-tenant:local .
 pnpm replay
 ```
 
-`replay` ouvre une console fournisseur éphémère sur loopback et crée deux entreprises fictives. Le parcours corrige une première invitation, connecte la même adresse aux deux espaces avec des mots de passe différents, puis modifie l’apparence des Alpes sans fermer sa session. Il vérifie qu’une déconnexion du Jura n’affecte pas les Alpes. Le [scénario Playwright CLI](scripts/recette.js) détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
+`replay` ouvre une console fournisseur éphémère sur loopback et crée deux entreprises fictives. Le parcours vérifie le destinataire verrouillé, les liens remplacés et utilisés, la visibilité des mots de passe et la connexion en deux étapes. Il connecte la même adresse aux deux espaces avec des mots de passe différents, modifie l’apparence des Alpes sans fermer sa session et vérifie qu’une déconnexion du Jura n’affecte pas les Alpes. Le [scénario Playwright CLI](scripts/recette.js) détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
 
 Pour développer l’interface avec rechargement à chaud, lancer `pnpm dev` depuis la racine. Cette commande démarre uniquement Next.js ; configurer `BACKEND_URL` pour joindre le backend de l’espace.
 

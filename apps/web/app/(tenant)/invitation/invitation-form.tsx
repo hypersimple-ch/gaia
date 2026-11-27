@@ -1,10 +1,12 @@
 "use client";
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/password";
-import { useState, useSyncExternalStore, type FormEvent } from "react";
-import { Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { LockedEmail, Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
 
 const invitationPath = "/api/invitations/accept";
+const previewPath = "/api/invitations/preview";
+const unavailableMessage = "L’activation est momentanément indisponible. Réessayez dans un instant.";
 const passwordLength = `Utilisez entre ${PASSWORD_MIN_LENGTH} et ${PASSWORD_MAX_LENGTH} caractères.`;
 
 function subscribeToFragment(callback: () => void) {
@@ -16,28 +18,57 @@ function invitationToken() {
   return new URLSearchParams(window.location.hash.slice(1)).get("token");
 }
 
+function InvalidInvitation() {
+  return (
+    <>
+      <Notice error>Ce lien d’invitation est incomplet ou n’est plus valable. Demandez un nouveau lien à la personne qui vous a invité.</Notice>
+      <a href="/connexion">Retour à la connexion</a>
+    </>
+  );
+}
+
 export function InvitationForm() {
   const token = useSyncExternalStore(subscribeToFragment, invitationToken, () => undefined);
+  if (token === undefined) return <p className="secondary" role="status">Lecture du lien d’invitation…</p>;
+  if (!token) return <InvalidInvitation />;
+  return <InvitationAttempt key={token} token={token} />;
+}
+
+type Preview = { status: "ready"; email: string } | { status: "invalid" | "unavailable" };
+
+function InvitationAttempt({ token }: { token: string }) {
+  const [preview, setPreview] = useState<Preview>();
   const [pending, setPending] = useState(false);
-  const [rejectedToken, setRejectedToken] = useState<string>();
+  const [rejected, setRejected] = useState(false);
   const [error, setError] = useState("");
   const [fieldError, setFieldError] = useState<{ field: string; message: string }>();
 
-  if (token === undefined) {
-    return <p className="secondary" role="status">Lecture du lien d’invitation…</p>;
-  }
-  if (!token || token === rejectedToken) {
-    return (
-      <>
-        <Notice error>Ce lien d’invitation est incomplet ou n’est plus valable. Demandez un nouveau lien à la personne qui vous a invité.</Notice>
-        <a href="/connexion">Retour à la connexion</a>
-      </>
-    );
-  }
+  useEffect(() => {
+    const controller = new AbortController();
+    async function verify() {
+      try {
+        const response = await postAuth(previewPath, { token }, controller.signal);
+        if (response.ok) {
+          const { email } = await response.json() as { email: string };
+          setPreview({ status: "ready", email });
+        } else {
+          setPreview({ status: response.status === 404 ? "invalid" : "unavailable" });
+        }
+      } catch {
+        if (!controller.signal.aborted) setPreview({ status: "unavailable" });
+      }
+    }
+    void verify();
+    return () => controller.abort();
+  }, [token]);
+
+  if (!preview) return <p className="secondary" role="status">Vérification du lien d’invitation…</p>;
+  if (rejected || preview.status === "invalid") return <InvalidInvitation />;
+  if (preview.status !== "ready") return <Notice error>{unavailableMessage}</Notice>;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !token) return;
+    if (pending) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const password = String(data.get("password"));
@@ -67,11 +98,11 @@ export function InvitationForm() {
         window.location.replace("/connexion?invitation=acceptee");
         return;
       }
-      if (response.status === 404) setRejectedToken(token);
+      if (response.status === 404) setRejected(true);
       else if (response.status === 400) setError("La demande a été refusée. Vérifiez votre lien et votre mot de passe.");
-      else setError("L’activation est momentanément indisponible. Réessayez dans un instant.");
+      else setError(unavailableMessage);
     } catch {
-      setError("L’activation est momentanément indisponible. Réessayez dans un instant.");
+      setError(unavailableMessage);
     }
     setPending(false);
   }
@@ -79,9 +110,10 @@ export function InvitationForm() {
   return (
     <form className="tenant-form" action={invitationPath} method="post" noValidate onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
+      <LockedEmail email={preview.email} />
       <PasswordField
         name="password"
-        label="Mot de passe"
+        label="Choisissez un mot de passe"
         autoComplete="new-password"
         description={passwordLength}
         error={fieldError?.field === "password" ? fieldError.message : undefined}
@@ -90,13 +122,13 @@ export function InvitationForm() {
       />
       <PasswordField
         name="confirmation"
-        label="Confirmer le mot de passe"
+        label="Répétez-le"
         autoComplete="new-password"
         error={fieldError?.field === "confirmation" ? fieldError.message : undefined}
         pending={pending}
         onChange={() => { setFieldError(undefined); setError(""); }}
       />
-      <SubmitButton pending={pending} label="Activer mon accès" pendingLabel="Activation…" />
+      <SubmitButton pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
     </form>
   );
 }

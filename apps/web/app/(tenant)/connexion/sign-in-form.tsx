@@ -1,14 +1,23 @@
 "use client";
 
-import { Input, Label, TextField } from "@heroui/react";
+import { Button, Input, Label, TextField } from "@heroui/react";
 import { useState, type FormEvent } from "react";
-import { Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
+import { LockedEmail, Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
 
 const signInPath = "/api/auth/sign-in/email";
 
 export function SignInForm() {
+  const [email, setEmail] = useState("");
+  const [passwordStep, setPasswordStep] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+
+  function continueToPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setEmail(String(values.get("email")).trim());
+    setPasswordStep(true);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -18,7 +27,7 @@ export function SignInForm() {
     setError("");
     try {
       const response = await postAuth(signInPath, {
-        email: String(values.get("email")).trim().toLowerCase(),
+        email: email.toLowerCase(),
         password: String(values.get("password")),
       });
       if (response.ok) {
@@ -35,18 +44,33 @@ export function SignInForm() {
     }
     setPending(false);
   }
+  if (!passwordStep) {
+    return (
+      <form key="email" className="tenant-form" method="post" onSubmit={continueToPassword}>
+        <TextField name="email" type="email" isRequired defaultValue={email} autoFocus={Boolean(email)}>
+          <Label>Adresse e-mail</Label>
+          <Input id="email" autoComplete="username" spellCheck={false} enterKeyHint="next" placeholder="nom@entreprise.ch" />
+        </TextField>
+        <Button type="submit" className="primary-action">Continuer</Button>
+      </form>
+    );
+  }
 
   return (
-    <form className="tenant-form" action={signInPath} method="post" onSubmit={submit}>
+    <form key="password" className="tenant-form" action={signInPath} method="post" onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
-      <TextField name="email" type="email" isRequired isReadOnly={pending} onChange={() => setError("")}>
-        <Label>Adresse e-mail</Label>
-        <Input id="email" autoComplete="username" spellCheck={false} autoCapitalize="none" enterKeyHint="next" />
-      </TextField>
+      <div className="sign-in-email">
+        <LockedEmail email={email} />
+        <Button type="button" variant="ghost" className="modify-email" isDisabled={pending} onPress={() => {
+          setError("");
+          setPasswordStep(false);
+        }}>Modifier</Button>
+      </div>
       <PasswordField
         name="password"
         label="Mot de passe"
         autoComplete="current-password"
+        autoFocus
         pending={pending}
         onChange={() => setError("")}
       />

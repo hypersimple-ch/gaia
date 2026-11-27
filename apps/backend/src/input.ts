@@ -7,4 +7,6 @@ export const acceptanceInput = z.object({
   password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
 }).strict();
 
+export const invitationPreviewInput = z.object({ token: z.string() }).strict();
+
 export const reissueInput = z.object({ email: emailInput }).strict();
