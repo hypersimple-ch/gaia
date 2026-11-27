@@ -52,10 +52,6 @@ body {
   background: linear-gradient(var(--tenant-gradient-top), #f1f4f8 65%);
 }
 
-@supports (color: contrast-color(white)) {
-  .tenant { --accent-foreground: contrast-color(var(--accent)); }
-}
-
 .tenant-shell {
   display: grid;
   gap: 1.25rem;
@@ -257,7 +253,7 @@ body {
 
 .auth-panel .button { font-weight: 500; }
 
-.tenant .primary-action[data-hovered] { background: color-mix(in srgb, var(--accent), var(--tenant-primary-hover-mix)); }
+.tenant .primary-action[data-hovered] { background: var(--tenant-primary-hover); }
 
 .tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);

@@ -33,7 +33,16 @@ async page => {
   }
   async function assertContrast(subject, threshold, control, property, surface, surfaceProperty = 'background-color') {
     const contrast = await renderedContrast(control, property, surface, surfaceProperty);
-    if (contrast < threshold) throw Error(`${subject} : contraste de ${contrast.toFixed(2)}:1, seuil de ${threshold}:1`);
+    if (contrast < threshold) throw Error(`${subject} : contraste de ${contrast.toFixed(3)}:1, seuil de ${threshold}:1`);
+  }
+  async function assertPaintedContrast(subject, control, edge, surface) {
+    const paints = await control.evaluate((element, edge) => {
+      const css = getComputedStyle(element);
+      return Number.parseFloat(css.getPropertyValue(`${edge}-width`)) > 0
+        && !['none', 'hidden'].includes(css.getPropertyValue(`${edge}-style`));
+    }, edge);
+    if (!paints) throw Error(`${subject} : contour non visible`);
+    await assertContrast(subject, 3, control, `${edge}-color`, surface);
   }
   async function savePrimary(slug, color) {
     await page.goto(supplier);
@@ -60,16 +69,22 @@ async page => {
     equal(await rendered(panel, 'background-color'), rgb(255, 255, 255), 'Panneau blanc');
     equal(gradient.slice(gradient.lastIndexOf('), ') + 3), `${rgb(241, 244, 248)} 65%)`, 'Fin neutre du dégradé');
     const top = gradient.match(/^linear-gradient\((rgb\(\d+, \d+, \d+\))/)?.[1];
-    const depth = shadow.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\) 0px 12px 32px 0px$/);
-    if (!top || !depth) throw Error(`Dégradé ou géométrie de l’ombre inattendus : ${gradient} / ${shadow}`);
+    const depth = shadow.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\) 0px ([\d.]+)px ([\d.]+)px 0px$/);
+    const rootSize = Number.parseFloat(await rendered(page.locator('html'), 'font-size'));
+    if (!top || !depth || !(rootSize > 0)
+      || Math.abs(Number(depth[5]) - 0.75 * rootSize) > 0.001
+      || Math.abs(Number(depth[6]) - 2 * rootSize) > 0.001) {
+      throw Error(`Dégradé ou géométrie de l’ombre inattendus : ${gradient} / ${shadow} (1rem = ${rootSize}px)`);
+    }
     if (Math.abs(Number(depth[4]) - 18 / 255) > 0.001) throw Error(`Opacité de l’ombre incorrecte : ${shadow}`);
     return [top, rgb(...depth.slice(1, 4))];
   }
-  async function assertBrandedWorkspace(heading, warm) {
+  async function assertBrandedWorkspace(heading, hue) {
     for (const [index, tint] of (await workspaceColors(heading)).entries()) {
       const [red, green, blue] = tint.match(/\d+/g).map(Number);
-      if (warm ? red <= Math.max(green, blue) : red >= Math.min(green, blue)) {
-        throw Error(`${index ? 'Ombre' : 'Dégradé'} sans la teinte de l’espace : ${tint}`);
+      const matches = hue === 'warm' ? red > green && green > blue : green > blue && blue > red;
+      if (!matches) {
+        throw Error(`${index ? 'Ombre' : 'Dégradé'} sans la teinte de l’espace : ${tint} (${hue})`);
       }
     }
   }
@@ -95,9 +110,9 @@ async page => {
   await providerSignIn.click();
   const origins = [];
   let firstRadius;
-  for (const [slug, name, color] of [
-    ['recette-alpe', 'Atelier des Alpes', '#983a27'],
-    ['recette-jura', 'Bureau du Jura', '#175b53'],
+  for (const {slug, name, color, hue} of [
+    {slug:'recette-alpe', name:'Atelier des Alpes', color:'#983a27', hue:'warm'},
+    {slug:'recette-jura', name:'Bureau du Jura', color:'#175b53', hue:'teal'},
   ]) {
     await page.goto(supplier);
     const form = page.locator('form[action="/workspaces"]');
@@ -148,7 +163,7 @@ async page => {
     await lockedAddress.waitFor();
     if (await lockedAddress.inputValue() !== email || await lockedAddress.isEditable()) throw Error('Adresse invitée absente ou modifiable');
     if (await page.getByRole('button', {name:'Modifier', exact:true}).count()) throw Error('Action Modifier sur l’invitation');
-    await assertBrandedWorkspace(page.getByRole('heading', {name:'Bienvenue'}), needsCorrection);
+    await assertBrandedWorkspace(page.getByRole('heading', {name:'Bienvenue'}), hue);
     const style = await activate.evaluate(button => {
       const css = getComputedStyle(button);
       return [css.backgroundColor, css.borderTopLeftRadius];
@@ -284,13 +299,12 @@ async page => {
   await submit.waitFor();
   equal(await rendered(submit, 'background-color'), rgb(255, 249, 245), 'Fond presque blanc conservé');
   await assertContrast('Libellé du bouton clair', 4.5, submit, 'color', submit);
-  await assertContrast('Bordure du bouton clair', 3, submit, 'border-top-color', signInPanel);
-  await assertContrast('Bordure du champ e-mail', 3, addressField, 'border-top-color', signInPanel);
+  await assertPaintedContrast('Bordure du bouton clair', submit, 'border-top', signInPanel);
+  await assertPaintedContrast('Bordure du champ e-mail', addressField, 'border-top', signInPanel);
   await addressField.fill(email);
   await page.keyboard.press('Tab');
   if (!await submit.evaluate(element => element.matches(':focus-visible'))) throw Error('Focus clavier absent du bouton clair');
-  equal(await rendered(submit, 'outline-style'), 'solid', 'Anneau de focus visible');
-  await assertContrast('Focus du bouton clair', 3, submit, 'outline-color', signInPanel);
+  await assertPaintedContrast('Focus du bouton clair', submit, 'outline', signInPanel);
   await submit.click();
   const modifyAddress = page.getByRole('button', {name:'Modifier', exact:true});
   await modifyAddress.waitFor();
@@ -303,17 +317,19 @@ async page => {
   await assertContrast('Lien de retour à la connexion', 4.5, returnLink, 'color', rejectedPanel);
   await page.keyboard.press('Tab');
   if (!await returnLink.evaluate(element => element.matches(':focus-visible'))) throw Error('Focus clavier absent du lien');
-  await assertContrast('Focus du lien de retour', 3, returnLink, 'outline-color', rejectedPanel);
+  await assertPaintedContrast('Focus du lien de retour', returnLink, 'outline', rejectedPanel);
 
-  await savePrimary('recette-alpe', '#757575');
-  await page.goto(`${origins[0]}/connexion`);
-  await submit.waitFor();
-  await assertContrast('Libellé du bouton gris', 4.5, submit, 'color', submit);
-  const restingFill = await rendered(submit, 'background-color');
-  await submit.hover();
-  await page.waitForFunction(({button, restingFill}) => getComputedStyle(button).backgroundColor !== restingFill,
-    {button: await submit.elementHandle(), restingFill});
-  await submit.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
-  await assertContrast('Libellé du bouton gris au survol', 4.5, submit, 'color', submit);
+  for (const color of ['#757575', '#857779']) {
+    await savePrimary('recette-alpe', color);
+    await page.goto(`${origins[0]}/connexion`);
+    await submit.waitFor();
+    await assertContrast(`Libellé du bouton ${color}`, 4.5, submit, 'color', submit);
+    const restingFill = await rendered(submit, 'background-color');
+    await submit.hover();
+    await page.waitForFunction(({button, restingFill}) => getComputedStyle(button).backgroundColor !== restingFill,
+      {button: await submit.elementHandle(), restingFill});
+    await submit.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
+    await assertContrast(`Libellé du bouton ${color} au survol`, 4.5, submit, 'color', submit);
+  }
   return 'GAIA_RECETTE_OK';
 }

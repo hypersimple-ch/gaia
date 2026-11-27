@@ -375,8 +375,7 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 - **Bulle de l'utilisateur** (`bulle-utilisateur`) : le fond de la demande de l'utilisateur.
 - **Barre de gauche** : un dégradé vertical de `barre-haut` à `barre-bas` (atteint à 60 % de la
   hauteur), séparé de la zone blanche par un filet `barre-filet`.
-- **Écran de connexion** : un dégradé vertical, `connexion-haut` en haut, `connexion-milieu` à
-  38 %, blanc à partir de 78 %.
+- **Connexion de l’espace** : voir le dégradé à deux arrêts dans « Personnalisation par client ».
 
 ### Correspondance avec les variables de HeroUI
 
@@ -1081,7 +1080,8 @@ dans l’espace, avec `#263E6C` comme seule couleur principale.
   actuelle utilise des contrôles en pastille, des panneaux de `1rem` et des encadrés de
   `.75rem` ; ne pas y importer les angles continus du tour 10.
 - **Connexion.** Adresse e-mail et mot de passe sur un seul écran, dans une carte blanche
-  de `26.25rem` maximum, sous le logo. Fond dégradé clair, libellés au-dessus des champs et
+  de `26.25rem` maximum, sous le logo. Le dégradé vertical part de `connexion-haut`, passe
+  par `connexion-milieu` à 38 % et atteint le blanc à 78 %. Libellés au-dessus des champs,
   action principale sur toute la largeur. L’accès est réservé à l’équipe d’exploitation.
 - **Inventaire.** Sur grand écran, barre latérale fixe au défilement, titre et navigation
   de section. Chaque ligne distingue espace, suivi et actions. À `60rem` et en dessous,

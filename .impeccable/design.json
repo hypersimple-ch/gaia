@@ -86,12 +86,12 @@
       },
       "connexion-haut": {
         "role": "neutral",
-        "displayName": "Fond de connexion, haut",
+        "displayName": "Fond de connexion fournisseur, haut",
         "canonical": "#E6EBF1"
       },
       "connexion-milieu": {
         "role": "neutral",
-        "displayName": "Fond de connexion, milieu",
+        "displayName": "Fond de connexion fournisseur, milieu",
         "canonical": "#F3F5F8"
       }
     },
