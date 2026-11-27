@@ -1,6 +1,6 @@
 # Gaia — proposition de style pour le pilote
 
-Ce dossier répond à « à quoi pourrait ressembler Gaia ? ». Il propose un thème Gaia par défaut, pas une identité imposée à toutes les entreprises ni une nouvelle spécification. Dès [#29](https://github.com/hypersimple-ch/gaia/issues/29), le fournisseur règle **le nom, le logo, la couleur et le rayon d’arrondi** de chaque espace. Appliquer ces réglages aux écrans réels ; la mention « personnalisation plus tard » de la note d’origine ne fait pas foi. L’apparence de l’application est distincte de la charte des documents produits.
+Ce dossier conserve la proposition de style du 24.11. Pour l’espace d’entreprise, voir le [tour 10](../gaia-2026-11-25/README.md). Dans le pilote, le fournisseur règle **le nom, le logo et la couleur** de chaque espace ; les arrondis relèvent du thème ([#29](https://github.com/hypersimple-ch/gaia/issues/29)). L’apparence de l’application est distincte de la charte des documents produits.
 
 ## Par où commencer
 
