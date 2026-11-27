@@ -1,3 +1,8 @@
+## Engineering rules
+
+- **Maintainability.** Keep module boundaries clear. Reuse components for shared behavior; keep one-off implementations simple.
+- **Development data.** Current development data is disposable. For breaking data changes, prefer reset and reseed over legacy-data handlers. Keep fresh installs working. Decide and document a data-preservation policy before admitting any client data.
+
 ## Agent skills
 
 ### Issue tracker
