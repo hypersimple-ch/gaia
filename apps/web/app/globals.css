@@ -148,6 +148,33 @@ body {
   box-shadow: none;
 }
 
+.icon-only-button {
+  --button-bg-hover: var(--button-bg);
+}
+
+.icon-only-button > svg {
+  pointer-events: none;
+}
+
+.icon-only-button:is(:active, [data-pressed="true"]) {
+  &:not([data-touch-press]) { transform: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon-only-button > svg {
+    scale: 1;
+    transition: scale 150ms cubic-bezier(0.2, 0, 0.38, 0.9);
+  }
+
+  .icon-only-button:not(:disabled, [aria-disabled="true"])[data-hovered="true"] > svg {
+    scale: 1.1;
+  }
+}
+
 .tenant-form .input[aria-invalid="true"] { border-color: var(--danger); }
 .tenant-form .field-error { color: var(--foreground); }
 .tenant-form .password-entry { position: relative; }
@@ -174,7 +201,7 @@ body {
   padding-inline-end: 3rem;
   background: var(--auth-neutral-surface);
   color: var(--muted);
-  border-color: #c3ccd7;
+  border: 0;
 }
 
 .auth-panel .locked-email .auth-pictogram {
@@ -186,25 +213,38 @@ body {
   pointer-events: none;
 }
 
-.sign-in-email {
+.email-with-modifier {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 0.5rem;
+  min-height: var(--auth-control-height);
+  border-radius: var(--field-radius);
+  background: var(--auth-neutral-surface);
+}
+
+.auth-panel .email-with-modifier .input {
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+:is(.email-with-modifier, .locked-email) .input:not(:focus) { text-overflow: ellipsis; }
+
+.tenant-form :is(.email-with-modifier, .locked-email) .input:focus {
+  outline: none;
+  box-shadow: none;
 }
 
 .auth-panel .modify-email {
-  --button-bg-hover: var(--auth-neutral-surface);
-  --button-bg-pressed: var(--auth-neutral-surface);
+  --button-bg-hover: transparent;
+  --button-bg-pressed: transparent;
+  height: auto;
+  min-height: 0;
   color: var(--auth-modifier-text);
   font-size: 0.875rem;
   text-decoration: underline;
   text-underline-offset: 0.1875rem;
-}
-
-@media (max-width: 25rem) {
-  .sign-in-email { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .auth-panel .modify-email { justify-self: end; }
 }
 
 .tenant .primary-action {
@@ -259,7 +299,7 @@ body {
   }
 
   .auth-panel,
-  .auth-panel :is(.input, .button, .notice) { corner-shape: squircle; }
+  .auth-panel :is(.input, .button, .notice, .email-with-modifier) { corner-shape: squircle; }
 }
 
 @media (forced-colors: active) {

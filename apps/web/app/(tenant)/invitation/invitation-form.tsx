@@ -2,7 +2,7 @@
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/password";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
-import { LockedEmail, Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
+import { Notice, PasswordField, postAuth, ReadOnlyEmail, SubmitButton } from "../auth-controls";
 
 const invitationPath = "/api/invitations/accept";
 const previewPath = "/api/invitations/preview";
@@ -110,7 +110,7 @@ function InvitationAttempt({ token }: { token: string }) {
   return (
     <form className="tenant-form" action={invitationPath} method="post" noValidate onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
-      <LockedEmail email={preview.email} />
+      <ReadOnlyEmail email={preview.email} />
       <PasswordField
         name="password"
         label="Choisissez un mot de passe"

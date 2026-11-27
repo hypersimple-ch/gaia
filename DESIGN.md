@@ -594,13 +594,18 @@ le reste.
 - **À pictogramme seul** (trois points, « + », effacer) : un carré aux coins doux de 32 px au
   moins, gris texte, sans fond ni bordure, avec un libellé pour les lecteurs d'écran. Sa forme
   se voit au focus et quand le menu qu'il ouvre est ouvert (fond neutre).
+  Au survol à la souris, même si le tactile est le mode de saisie principal, seul le
+  pictogramme passe à 110 %. Le fond et la zone cliquable ne changent pas. Le pictogramme
+  retrouve sa taille en sortie de survol : 150 ms dans les deux sens, avec
+  `cubic-bezier(0.2, 0, 0.38, 0.9)`. Seul l’appui tactile réduit le bouton entier à 97 %
+  jusqu’au relâchement, selon l’effet HeroUI. Aucun changement d’échelle si les animations
+  sont réduites. Dans l’application web, utiliser `IconOnlyButton` avec un SVG en enfant direct.
 - **Destructive :** fond obsidienne, texte blanc (« Retirer définitivement », « Supprimer »).
   Jamais rouge.
 - **Envoyer :** un carré nuit aux coins doux, de 36 px ; à 45 % d'opacité tant qu'il n'y a rien à
   envoyer. Pendant une réponse, il devient « Arrêter » : le même bouton, avec un carré blanc.
 - **En attente :** le bouton reste en place, à 60 % d'opacité, et ne peut pas être pressé deux fois.
-- **Focus :** anneau nuit de 2 px, décalé de 2 px, sur tout ce qui se clique. Survol et appui :
-  pas dessinés.
+- **Focus :** anneau nuit de 2 px, décalé de 2 px, sur tout ce qui se clique.
 
 ### Chips
 - **Source :** étiquette à bordure gris filet, le numéro de la source dans une petite marque nuit
@@ -632,7 +637,12 @@ le reste.
 - **Focus :** anneau nuit de 2 px, décalé de 2 px.
 - **Erreur :** bordure rouge de 1,5 px ; dessous, une indication courte en obsidienne, précédée
   d'un pictogramme rouge.
-- **Non modifiable :** fond neutre, bordure gris contour, texte gris texte.
+- **Non modifiable :** fond neutre, sans bordure, texte gris texte. La valeur reste
+  sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation.
+- **Adresse e-mail rappelée :** afficher l’adresse en lecture seule et placer « Modifier »
+  à droite, sans cadenas. Le bouton reste souligné, sans fond au survol, et garde son
+  anneau de focus habituel au clavier. Lui réserver sa place même si l’adresse est longue.
+  Une adresse imposée, comme celle d’une invitation, garde son cadenas.
 - **Case et bouton radio :** 18 px, bordure gris texte ; cochés, ils passent en nuit.
 - **Interrupteur :** 28 × 16 px, nuit allumé, gris clair éteint.
 - **Contrôle à segments :** un cadre au rayon de contrôle, le segment choisi en nuit plein.
@@ -1051,10 +1061,10 @@ texte et le mode clair ou sombre.
 ## Ce qui n'est pas encore conçu
 
 Mode sombre ; tailles de texte au choix de l'utilisateur ; petits écrans ; survol et appui des
-boutons ; durées et courbes des transitions ; rendu des écrans avec le nom, le logo et la couleur
-d'un client ; préférences de l'utilisateur ; squelettes de chargement ; recherche et filtre dans
-le journal ; raccourcis clavier ; lien d'aide ; actions groupées. La section « Documents »
-n’a pas de maquette (voir « Écrans et maquettes »).
+boutons avec texte ; durées et courbes des autres transitions ; rendu des écrans avec le nom,
+le logo et la couleur d'un client ; préférences de l'utilisateur ; squelettes de chargement ;
+recherche et filtre dans le journal ; raccourcis clavier ; lien d'aide ; actions groupées.
+La section « Documents » n’a pas de maquette (voir « Écrans et maquettes »).
 
 ## Console fournisseur
 

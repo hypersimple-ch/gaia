@@ -3,7 +3,7 @@
 import { emailInput } from "@gaia/provisioning";
 import { Button, FieldError, Input, Label, TextField } from "@heroui/react";
 import { useState, type FormEvent } from "react";
-import { LockedEmail, Notice, PasswordField, postAuth, SubmitButton } from "../auth-controls";
+import { Notice, PasswordField, postAuth, ReadOnlyEmail, SubmitButton } from "../auth-controls";
 
 const signInPath = "/api/auth/sign-in/email";
 
@@ -81,13 +81,10 @@ export function SignInForm() {
   return (
     <form key="password" className="tenant-form" action={signInPath} method="post" onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
-      <div className="sign-in-email">
-        <LockedEmail email={email} />
-        <Button type="button" variant="ghost" className="modify-email" isDisabled={pending} onPress={() => {
-          setError("");
-          setPasswordStep(false);
-        }}>Modifier</Button>
-      </div>
+      <ReadOnlyEmail email={email} pending={pending} onModify={() => {
+        setError("");
+        setPasswordStep(false);
+      }} />
       <PasswordField
         name="password"
         label="Mot de passe"
