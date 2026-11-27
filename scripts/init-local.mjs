@@ -9,7 +9,7 @@ const tenants = join(root, '.gaia-local', 'tenants');
 const provider = join(root, '.gaia-local', 'provider');
 const command = join(root, 'infra', 'provision-local.mjs');
 const settings = {
-  GAIA_PROVIDER_HOST: '127.0.0.1', PORT: '3100', GAIA_PROVIDER_ORIGIN: 'http://127.0.0.1:3100',
+  GAIA_PROVIDER_HOST: '127.0.0.1', PORT: '3100', GAIA_PROVIDER_ORIGIN: 'http://localhost:3100',
   GAIA_PROVIDER_EMAIL: 'admin@example.invalid', GAIA_PROVIDER_PASSWORD: '', GAIA_PROVIDER_STATE_KEY: '',
   GAIA_PROVIDER_STATE_DIR: provider, GAIA_LOCAL_STATE_DIR: tenants,
   GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost', NODE_EXTRA_CA_CERTS: join(tenants, 'ca.crt'),

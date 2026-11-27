@@ -10,7 +10,9 @@ Le navigateur utilise une origine par entreprise. Next.js sert le web ; `/api/*`
 
 Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cette commande crée à la racine deux fichiers ignorés par Git : `.env` (valeurs locales, mot de passe et clé générés) et `.env.example` (mêmes variables, sans secrets). Elle ne remplace pas les fichiers existants. Pour provisionner des espaces, construire une fois l’image avec `docker build -f infra/Dockerfile -t gaia-tenant:local .`.
 
-À chaque session, **`pnpm console`** suffit. Ouvrir `http://127.0.0.1:3100` et utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du `.env`. Modifier ce fichier puis redémarrer la console pour changer un réglage. Ne pas régénérer `GAIA_PROVIDER_STATE_KEY` pour un inventaire existant. L’inventaire et l’autorité de certification locale persistent dans `.gaia-local/`, également ignoré. Le frontend `pnpm dev` ne charge pas ces secrets fournisseur.
+À chaque session, **`pnpm console`** suffit. Ouvrir `http://localhost:3100` et utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du `.env`. Modifier ce fichier puis redémarrer la console pour changer un réglage. Ne pas régénérer `GAIA_PROVIDER_STATE_KEY` pour un inventaire existant. L’inventaire et l’autorité de certification locale persistent dans `.gaia-local/`, également ignoré. Le frontend `pnpm dev` ne charge pas ces secrets fournisseur.
+
+Pour une installation existante, modifier uniquement `GAIA_PROVIDER_ORIGIN` dans `.env` pour lui donner la valeur `http://localhost:3100`, puis relancer `pnpm console`.
 
 Après un changement du frontend, exécuter `pnpm local:update-web <slug>` pour reconstruire et remplacer uniquement le web de cet espace local. Recharger ensuite sa page. Le backend, PostgreSQL, la passerelle et les invitations restent en place.
 
