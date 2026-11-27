@@ -399,9 +399,13 @@ et les variables `--field-*` ; les autres restent à vérifier dans la version i
 | `--radius` | `rounded.surface` (16 px sans angles continus) |
 | `--field-radius` | `rounded.controle` (10 px sans angles continus) |
 
-Dans l’espace client, le contour du bouton principal est une teinte plus sombre de la couleur
-du client, avec un contraste d’au moins 3:1 sur la carte blanche. Il ne change pas au survol.
-Le contour des champs et l’indicateur de focus restent indépendants.
+Dans l’espace client, un contrôle normalement sans bordure et rempli de la couleur du client
+(bouton principal, bouton d’envoi…) reste sans bordure si son fond contraste d’au moins 3:1
+avec la surface qui l’entoure. Mesurer ce contraste quand le contrôle est disponible, hors survol.
+Sous 3:1, ajouter une bordure de 1 px dans une teinte plus sombre de la couleur du client
+qui atteint au moins 3:1 sur cette même surface. La bordure ne change pas au survol.
+Les bordures prévues par le composant, l’anneau de focus et les états désactivés restent inchangés.
+Vérifier séparément le contraste du texte et des pictogrammes.
 
 ### Named Rules
 **La règle « une seule couleur ».** La couleur (nuit, ou celle du client) ne sert qu'à ce qu'on
