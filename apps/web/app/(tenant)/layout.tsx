@@ -13,11 +13,10 @@ function contrastingText(hex: string) {
 
 export default async function TenantLayout({ children }: { children: ReactNode }) {
   await connection();
-  const { name, logoUrl, color, radius } = await getBranding();
+  const { name, logoUrl, color } = await getBranding();
   const theme = {
     "--tenant-accent": color,
     "--tenant-accent-text": contrastingText(color),
-    "--tenant-radius": `${radius}px`,
   } as CSSProperties;
 
   return (

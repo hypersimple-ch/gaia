@@ -128,8 +128,8 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   const launch = tenantFixture(t);
   const alpine = await launch('alpine.test');
   const leman = await launch('leman.test');
-  const alpineBrand = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', radius: 8 };
-  const lemanBrand = { name: 'Léman', logoUrl: 'https://assets.example.test/leman.svg', color: '#226699', radius: 20 };
+  const alpineBrand = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49' };
+  const lemanBrand = { name: 'Léman', logoUrl: 'https://assets.example.test/leman.svg', color: '#226699' };
 
   assert.equal((await alpine.request('/api/me')).status, 401);
   assert.equal((await provision(alpine, alpineBrand, email, 'Bearer incorrect')).status, 401);
@@ -194,7 +194,7 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
 test('supplier can correct the nominated address only before the first admin accepts', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('corrected.test');
   const typo = 'daa@example.test';
-  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49', radius: 8 };
+  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
   const initial = await invitation(tenant, await provision(tenant, brand, typo));
 
   assert.equal((await reissue(tenant, 'Bearer incorrect', { email })).status, 401);
@@ -217,15 +217,16 @@ test('supplier can correct the nominated address only before the first admin acc
 
 test('supplier can edit an existing workspace’s branding without replacing its invitation or session', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('branding.test');
-  const original = { name: 'Alpine', logoUrl: '', color: '#315c49', radius: 8 };
-  const pendingBrand = { name: 'Alpine Group', logoUrl: '/alpine.svg', color: '#226699', radius: 0 };
-  const activeBrand = { name: 'Alpine SA', logoUrl: 'https://assets.example.test/alpine.svg', color: '#226688', radius: 48 };
+  const original = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const pendingBrand = { name: 'Alpine Group', logoUrl: '/alpine.svg', color: '#226699' };
+  const activeBrand = { name: 'Alpine SA', logoUrl: 'https://assets.example.test/alpine.svg', color: '#226688' };
   assert.equal((await updateBranding(tenant, original)).status, 409);
   const existing = await invitation(tenant, await provision(tenant, original));
 
   assert.equal((await updateBranding(tenant, pendingBrand, 'Bearer incorrect')).status, 401);
   assert.equal((await updateBranding(tenant, { ...pendingBrand, email: 'other@example.test' })).status, 400);
   assert.equal((await updateBranding(tenant, { ...pendingBrand, logoUrl: '//assets.example.test/unsafe.svg' })).status, 400);
+  assert.equal((await updateBranding(tenant, { ...pendingBrand, radius: 48 })).status, 400);
   assert.deepEqual(await (await tenant.request('/api/branding')).json(), original);
 
   const pendingEdit = await updateBranding(tenant, { ...pendingBrand, name: '  Alpine Group  ' });

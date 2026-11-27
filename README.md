@@ -34,7 +34,9 @@ Pour activer l’accès, saisir deux fois le même mot de passe (12 à 128 carac
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
 
-**Modifier l’apparence** change le nom affiché, le logo, la couleur et le rayon d’un espace existant. Son identifiant, son origine, son invitation et ses sessions restent inchangés.
+**Modifier l’apparence** change le nom affiché, le logo et la couleur d’un espace existant. Le thème Gaia fixe les arrondis. L’identifiant, l’origine, l’invitation et les sessions restent inchangés.
+
+Pour mettre à jour un espace déjà provisionné depuis une version qui exposait le rayon, mettre à jour le backend et le web avec la console fournisseur pendant la même intervention. Le backend retire l’ancienne colonne au démarrage ; la console conserve les opérations en attente, sans le rayon. `pnpm local:update-web` seul ne suffit pas à cette mise à jour.
 
 ### Recette locale, données fictives
 

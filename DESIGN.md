@@ -1025,9 +1025,8 @@ blanc selon le contraste (le code du 25.11 le calcule). La teinte douce (`nuit-d
 l'anneau de focus doivent être tirés de la couleur du client. Une couleur trop claire pour un
 lien ou un numéro de source sur fond blanc doit être corrigée : la règle n'est pas fixée.
 
-**État du code au 25.11.2026.** Le nom, l’URL du logo et la couleur au format `#RRGGBB`
-s’appliquent à la connexion et à l’invitation. Le code expose encore le réglage d’arrondi
-hérité ; son retrait relève de [#29](https://github.com/hypersimple-ch/gaia/issues/29).
+Le nom, l’URL du logo et la couleur au format `#RRGGBB` s’appliquent à la connexion et à
+l’invitation. Ces écrans utilisent les rayons fixes du thème.
 Les maquettes n’ont pas été essayées avec les valeurs d’un client. La règle de contraste
 et la signature Gaia quand l’espace porte un autre logo restent à définir.
 
@@ -1070,8 +1069,8 @@ elle ne change pas le thème de la console.
   de l’invitation. Si le déploiement n’est pas confirmé, inviter l’opérateur à vérifier
   l’instance avant de reprendre. Le lien d’invitation reste sur son écran de remise,
   pas dans l’inventaire. Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
-- **Apparence de l’espace.** Le formulaire cible règle le nom, le logo et la couleur
-  d’action. Le thème fixe les arrondis ; ne pas reconduire le champ hérité.
+- **Apparence de l’espace.** Le formulaire règle le nom, le logo et la couleur d’action.
+  Le thème fixe les arrondis.
 
 Références : [console locale dans le README](README.md#console-locale-interactive),
 [styles de la console](apps/provider/src/console.css) et

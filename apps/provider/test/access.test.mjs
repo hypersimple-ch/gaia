@@ -54,7 +54,7 @@ test('provider mutations require an authenticated, same-origin request with a se
     exit.then(() => assert.fail(`Provider exited before listening: ${stderr}`)),
   ]);
 
-  const form = { slug: 'espace-refuse', name: 'Espace refusé', logoUrl: '/gaia.svg', color: '#24624d', radius: '12', email: 'admin@example.test' };
+  const form = { slug: 'espace-refuse', name: 'Espace refusé', logoUrl: '/gaia.svg', color: '#24624d', email: 'admin@example.test' };
   const post = (path, fields, headers) => fetch(`${origin}${path}`, {
     method: 'POST', redirect: 'manual', headers, body: new URLSearchParams(fields),
   });
@@ -79,7 +79,7 @@ test('provider mutations require an authenticated, same-origin request with a se
   await crossOrigin.body.cancel();
   for (const [action, fields] of [
     ['correct-email', { email: 'corrige@example.test' }],
-    ['branding', { name: 'Nouvelle marque', logoUrl: '', color: '#24624d', radius: '12' }],
+    ['branding', { name: 'Nouvelle marque', logoUrl: '', color: '#24624d' }],
   ]) {
     const path = `/workspaces/${form.slug}/${action}`;
     const unsigned = await post(path, { ...fields, csrf }, { Origin: origin });

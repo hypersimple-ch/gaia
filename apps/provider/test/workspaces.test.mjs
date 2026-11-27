@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
+import { provisionInput } from '@gaia/provisioning';
 import { openWorkspaces } from '../src/workspaces.ts';
 
 const slug = 'societe';
 const origin = `https://${slug}.localhost`;
 const secret = 'test-provider-bearer';
 const key = Buffer.alloc(32, 1);
-const provision = { name: 'Maison', logoUrl: '/gaia.svg', color: '#24624d', radius: 12, email: 'ancienne@example.test' };
+const provision = { name: 'Maison', logoUrl: '/gaia.svg', color: '#24624d', email: 'ancienne@example.test' };
 const correctedEmail = 'corrige@example.test';
 
 async function awaitStatus(provider, expected) {
@@ -34,7 +35,7 @@ function legacyInventory(directory) {
     .run(slug, provision.name, origin, 'issuing');
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(Buffer.from(`${slug}:pending`));
-  const blob = Buffer.concat([cipher.update(JSON.stringify({ branding: provision, secret }), 'utf8'), cipher.final()]);
+  const blob = Buffer.concat([cipher.update(JSON.stringify({ branding: { ...provision, radius: 12 }, secret }), 'utf8'), cipher.final()]);
   db.prepare('INSERT INTO operational_state (slug, payload) VALUES (?, ?)')
     .run(slug, Buffer.concat([nonce, cipher.getAuthTag(), blob]));
   db.close();
@@ -60,7 +61,7 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   legacyInventory(directory);
 
   const { email: initialEmail, ...initialBranding } = provision;
-  const editedBranding = { name: 'Maison rénovée', logoUrl: '', color: '#112233', radius: 7 };
+  const editedBranding = { name: 'Maison rénovée', logoUrl: '', color: '#112233' };
   const delayedBranding = { ...editedBranding, name: 'Nouvelle maison' };
   const link = (token) => `${origin}/invitation#token=${token}`;
   const invitation = (token) => ({ invitationUrl: link(token), expiresAt: new Date(Date.now() + 60_000).toISOString() });
@@ -70,7 +71,9 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   t.mock.method(globalThis, 'fetch', async (url, { method, body, headers }) => {
     if (method !== 'GET' && headers.authorization !== `Bearer ${secret}`) return new Response(null, { status: 401 });
     if (url === `${origin}/api/provision`) {
-      return JSON.parse(body).email === initialEmail ? Response.json(invitation('initial')) : new Response(null, { status: 409 });
+      const input = provisionInput.safeParse(JSON.parse(body));
+      if (!input.success) return new Response(null, { status: 400 });
+      return input.data.email === initialEmail ? Response.json(invitation('initial')) : new Response(null, { status: 409 });
     }
     if (url === `${origin}/api/invitations/first/reissue`) {
       if (body) {

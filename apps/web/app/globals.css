@@ -43,8 +43,8 @@ body {
   --accent: var(--tenant-accent, #315c49);
   --accent-foreground: var(--tenant-accent-text, #fff);
   --focus: color-mix(in srgb, var(--accent), black 48%);
-  --radius: var(--tenant-radius, 12px);
-  --field-radius: var(--radius);
+  --radius: 16px;
+  --field-radius: 10px;
   display: grid;
   place-items: center;
   min-height: 100svh;
@@ -117,7 +117,7 @@ body {
 .tenant-form .input,
 .tenant .button {
   min-height: 3rem;
-  border-radius: var(--radius);
+  border-radius: var(--field-radius);
   font-size: 1rem;
 }
 
@@ -162,7 +162,7 @@ body {
   align-items: baseline;
   gap: 0.5rem;
   border: 1px solid var(--field-border);
-  border-radius: var(--radius);
+  border-radius: 12px;
   padding: 0.625rem 0.875rem;
   font-size: 0.875rem;
 }

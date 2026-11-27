@@ -6,14 +6,16 @@ async page => {
   await page.locator('[name=password]').fill('Fictif-Recette-Gaia-29-Local');
   await page.getByRole('button', {name:'Se connecter'}).click();
   const origins = [];
-  for (const [slug, name, color, radius] of [
-    ['recette-alpe', 'Atelier des Alpes', '#983a27', '8'],
-    ['recette-jura', 'Bureau du Jura', '#175b53', '16'],
+  let firstRadius;
+  for (const [slug, name, color] of [
+    ['recette-alpe', 'Atelier des Alpes', '#983a27'],
+    ['recette-jura', 'Bureau du Jura', '#175b53'],
   ]) {
     await page.goto(supplier);
     const form = page.locator('form[action="/workspaces"]');
     const needsCorrection = slug === 'recette-alpe';
-    for (const [key, value] of Object.entries({slug,name,color,radius,email: needsCorrection ? 'direction-erronee@example.invalid' : email,logoUrl:'/gaia.svg'})) {
+    if (await form.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable à la création');
+    for (const [key, value] of Object.entries({slug,name,color,email: needsCorrection ? 'direction-erronee@example.invalid' : email,logoUrl:'/gaia.svg'})) {
       await form.locator(`[name=${key}]`).fill(value);
     }
     await form.getByRole('button').click();
@@ -58,7 +60,9 @@ async page => {
       return [css.backgroundColor, css.borderTopLeftRadius];
     });
     const expectedColor = slug === 'recette-alpe' ? 'rgb(152, 58, 39)' : 'rgb(23, 91, 83)';
-    if (style[0] !== expectedColor || style[1] !== `${radius}px`) throw Error(`Apparence incorrecte : ${name} (${style})`);
+    if (style[0] !== expectedColor) throw Error(`Couleur incorrecte : ${name} (${style[0]})`);
+    firstRadius ??= style[1];
+    if (style[1] !== firstRadius) throw Error(`Rayon différent entre les espaces : ${style[1]} au lieu de ${firstRadius}`);
     if (needsCorrection) {
       await passwordField.fill('tropBref');
       await confirmation.fill('tropBref');
@@ -86,6 +90,7 @@ async page => {
       const row = page.locator(`#espace-${slug}`);
       await row.getByText('Modifier l’apparence', {exact:true}).click();
       const branding = page.locator('form[action$="/branding"]');
+      if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       await branding.locator('[name=name]').fill('Atelier du Léman');
       await branding.locator('[name=color]').fill('#152b46');
       await branding.getByRole('button').click();

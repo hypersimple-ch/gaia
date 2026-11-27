@@ -41,7 +41,6 @@ function brandingFields(form: URLSearchParams) {
     name: form.get('name') ?? '',
     logoUrl: form.get('logoUrl') ?? '',
     color: form.get('color') ?? '',
-    radius: Number(form.get('radius')?.trim() || undefined),
   };
 }
 
@@ -188,8 +187,7 @@ async function requestBranding(origin: string, change?: { branding: Branding; pr
 }
 
 function sameBranding(actual: Branding, expected: Branding) {
-  return actual.name === expected.name && actual.logoUrl === expected.logoUrl &&
-    actual.color === expected.color && actual.radius === expected.radius;
+  return actual.name === expected.name && actual.logoUrl === expected.logoUrl && actual.color === expected.color;
 }
 
 const workspaceSelection = `
@@ -268,7 +266,8 @@ export function openWorkspaces() {
     database.prepare('DELETE FROM operational_state WHERE slug = ?').run(slug);
   }
 
-  if (database.prepare('PRAGMA user_version').get()?.user_version === 0) {
+  const schemaVersion = Number(database.prepare('PRAGMA user_version').get()?.user_version);
+  if (schemaVersion === 0) {
     // Convert only recoverable encrypted payloads; handoffs and statuses stay intact.
     transaction(() => {
       const rows = database.prepare("SELECT slug FROM workspace WHERE status IN ('deployment_uncertain', 'invitation_pending')").all();
@@ -277,6 +276,20 @@ export function openWorkspaces() {
         store(slug, 'pending', { input: pending.branding, secret: pending.secret });
       }
       database.exec('PRAGMA user_version = 1');
+    });
+  }
+
+  if (schemaVersion < 2) {
+    transaction(() => {
+      const rows = database.prepare("SELECT slug FROM workspace WHERE status IN ('deployment_uncertain', 'invitation_pending')").all();
+      for (const { slug } of rows as { slug: string }[]) {
+        const { input: { name, logoUrl, color, email }, secret } = load<Pending>(slug, 'pending');
+        store(slug, 'pending', { input: { name, logoUrl, color, email }, secret });
+      }
+      database.exec(`
+        UPDATE branding_intent SET requested = json_remove(requested, '$.radius');
+        PRAGMA user_version = 2;
+      `);
     });
   }
 

@@ -8,7 +8,6 @@ type Workspace = {
   name: string;
   logo_url: string;
   color: string;
-  radius: number;
   admin_email: string;
   invitation_nonce: string;
   invitation_expires_at: Generated<Date>;
@@ -21,11 +20,11 @@ export type TenantDatabase = {
   gaia_schema_migration: { version: number };
 };
 
-const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#315C49', radius: 12 };
-const brandingColumns = ['name', 'logo_url as logoUrl', 'color', 'radius'] as const;
+const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#315C49' };
+const brandingColumns = ['name', 'logo_url as logoUrl', 'color'] as const;
 
 function brandingValues(input: Branding) {
-  return { name: input.name, logo_url: input.logoUrl, color: input.color, radius: input.radius };
+  return { name: input.name, logo_url: input.logoUrl, color: input.color };
 }
 
 export function tenantStore(database: Kysely<TenantDatabase>, origin: string, authSecret: string) {
@@ -65,7 +64,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       if (!invitation) {
         const current: Selectable<Workspace> | undefined = await pending(database).selectAll().executeTakeFirst();
         if (!current || current.admin_email !== values.admin_email || current.name !== values.name ||
-          current.logo_url !== values.logo_url || current.color !== values.color || current.radius !== values.radius) {
+          current.logo_url !== values.logo_url || current.color !== values.color) {
           return null;
         }
         invitation = current;

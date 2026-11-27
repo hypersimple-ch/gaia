@@ -194,11 +194,11 @@ function adminPage(title: string, csrf: string, body: string, sections = '') {
 function appearanceFields(prefix: string, branding?: Branding) {
   return `<fieldset><legend>Apparence</legend>
       <div class="appearance-fields">
-        <div class="field wide">
+        <div class="field">
           <label for="${prefix}-name">Nom de l’entreprise</label>
           <input id="${prefix}-name" name="name"${branding ? ` value="${escape(branding.name)}"` : ''} maxlength="100" required>
         </div>
-        <div class="field wide">
+        <div class="field">
           <label for="${prefix}-logo">Logo (facultatif)</label>
           <small id="${prefix}-logo-help">Une URL HTTPS ou un chemin de l’espace, par exemple /gaia.svg.</small>
           <input id="${prefix}-logo" name="logoUrl"${branding ? ` value="${escape(branding.logoUrl)}"` : ''} aria-describedby="${prefix}-logo-help" maxlength="2048" spellcheck="false" autocapitalize="none">
@@ -207,10 +207,6 @@ function appearanceFields(prefix: string, branding?: Branding) {
           <label for="${prefix}-color">Couleur principale</label>
           <small id="${prefix}-color-help">Format #RRGGBB.</small>
           <input id="${prefix}-color" name="color" aria-describedby="${prefix}-color-help" value="${escape(branding?.color ?? '#263E6C')}" pattern="#[0-9A-Fa-f]{6}" maxlength="7" spellcheck="false" required>
-        </div>
-        <div class="field">
-          <label for="${prefix}-radius">Rayon des angles (px)</label>
-          <input id="${prefix}-radius" name="radius" type="number" min="0" max="48" step="1" value="${branding?.radius ?? 16}" required>
         </div>
       </div>
     </fieldset>`;

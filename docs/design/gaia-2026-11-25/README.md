@@ -84,7 +84,7 @@ Relevé du 25.11 dans `apps/web/app/globals.css`, branche principale. Lesquels s
 ## 5. Règles du pilote
 
 - [#29](https://github.com/hypersimple-ch/gaia/issues/29) : nom, logo et couleur par espace ;
-  les arrondis relèvent du thème. Le champ existe encore dans la console.
+  les arrondis relèvent du thème.
 - [#31](https://github.com/hypersimple-ch/gaia/issues/31) : ventilation de la consommation
   par modèle seulement ; le suivi des budgets individuels reste en place.
 - [#43](https://github.com/hypersimple-ch/gaia/issues/43) et
