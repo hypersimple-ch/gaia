@@ -118,9 +118,10 @@ famille de formes.
   un lien d'aide (relevés par la critique, pas demandés).
 - La section « Documents » (charte et modèles) : le ticket n° 50 y reprend l'interface du
   produit documentaire, elle ne se dessine pas ici.
-- La console de l'équipe Gaia : composants HeroUI tels quels.
-- Le nom du service de documents et de messagerie, les modèles, les règles du mot de passe :
-  « ??? », ils dépendent de Mateo et d'Alain.
+- La console de l’équipe Gaia est décrite dans la
+  [section Console fournisseur](../../../../../DESIGN.md#console-fournisseur), en dehors de
+  ces maquettes.
+- Les « ??? » sont réservés aux maquettes. Les tickets prévoient Google pour les outils.
 
 ## Vérifications faites
 

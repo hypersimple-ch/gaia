@@ -267,7 +267,7 @@ components:
     padding: "6px 8px 6px 6px"
 ---
 
-# Design System: Gaia — application
+# Design System: Gaia
 
 *Ébauche. Écrit par Claude le 25.11.2026 pour Mateo, à la demande de Gilbert. Trois niveaux de
 validation, à ne pas confondre :*
@@ -292,10 +292,10 @@ les lit tels quels.*
 et pour quoi Gaia est faite ; celui-ci dit à quoi elle ressemble et comment elle s'affiche. Il
 est accompagné de `.impeccable/design.json`, que l'outil lit avec lui.*
 
-*Ce fichier décrit **le thème Gaia par défaut** : ce que montre un espace quand il porte la
-marque Gaia. Chaque client a son nom, son logo et sa couleur ; les arrondis sont ceux de Gaia
-pour tout le monde (voir « Personnalisation par client »). Les valeurs de l'en-tête font foi pour ce thème. L'image
-directrice et les noms des règles sont confirmés par Gilbert (25.11.2026).*
+*Les valeurs de l’en-tête, le tour 10 et la fiche Impeccable décrivent le thème par défaut de
+l’espace d’entreprise (`apps/web`). La [section Console fournisseur](#console-fournisseur)
+fait foi pour `apps/provider` : elle décrit la console actuelle, sans lui appliquer les
+maquettes ni les règles propres à l’espace d’entreprise.*
 
 *Pour coder un écran : (1) l'ouvrir dans « Écrans et maquettes », (2) prendre les valeurs dans
 l'en-tête et dans « Components », (3) appliquer « Règles d'affichage », (4) vérifier avec une
@@ -558,11 +558,8 @@ Les filets font 1 px. Les pictogrammes sont au trait de 1,5 px sur une grille de
 affichés à 16 ou 18 px, bouts et angles arrondis.
 
 ### Named Rules
-**La règle « mêmes arrondis pour tous ».** Les arrondis ne se règlent pas par client : les
-valeurs ci-dessus valent dans tous les espaces (Gilbert et Mateo, 25.11.2026 ; cela remplace
-le rayon réglable par espace, encore présent dans le code du 25.11, à retirer). Dans le code,
-deux variables suffisent : `--radius` pour les surfaces et `--field-radius` pour les boutons
-et les champs.
+**La règle « mêmes arrondis pour tous ».** Le thème Gaia fixe les arrondis. Le fournisseur
+n’en règle aucun par espace ([#29](https://github.com/hypersimple-ch/gaia/issues/29)).
 
 **La règle « ce qui est rond reste rond ».** L'angle continu ne s'applique pas à ce qui est
 un cercle sans être un bouton : des initiales, un interrupteur, un bouton radio, un numéro de
@@ -814,7 +811,6 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
 - **Do** couper un texte long par « … » sur une ligne et donner la valeur entière au survol.
 - **Do** donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un
   lecteur d'écran et l'anneau de focus.
-- **Do** écrire « ??? » à l'écran pour une valeur encore inconnue, jamais une valeur inventée.
 
 ### Don't:
 - **Don't** écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.
@@ -871,8 +867,8 @@ Correction du tour 10 sur les crédits : la répartition de la consommation se f
 seulement ; la colonne « Par type d'usage » du tour 9 est retirée (réponse de Mateo, 25.11.2026).
 
 Sans maquette : la section « Documents » (charte et modèles), qui reprend l'interface du
-produit documentaire ; la console du fournisseur, en composants HeroUI tels quels ; les
-préférences de l'utilisateur (taille du texte, clair ou sombre).
+produit documentaire, et les préférences de l'utilisateur (taille du texte, clair ou sombre).
+Pour la console du fournisseur, voir la [section dédiée](#console-fournisseur).
 
 ## Règles d'affichage
 
@@ -881,8 +877,13 @@ Ce que les maquettes supposent du code. Les seuils marqués « proposition » pe
 - **Texte long :** une ligne coupée par « … » pour un titre de conversation, un nom de personne,
   de source, de modèle ; la valeur entière au survol. Un texte sans espace (adresse web) se
   coupe n'importe où dans une bulle, une carte ou un tableau.
-- **Sources :** quatre visibles, puis « N autres » (proposition).
-- **Carte de confirmation :** texte limité à huit lignes, « Tout afficher » pour le déplier.
+- **Sources :** afficher le titre, sans date ni version consultée. Garder les renvois
+  vérifiables (page, extrait ou cellules) et signaler si l’actualité ne peut pas être vérifiée.
+  Quatre sources visibles, puis « N autres » (proposition).
+- **Carte de confirmation d’une écriture externe :** montrer le compte connecté, les cibles
+  et les changements avant le bouton de confirmation. Pour Gmail, distinguer le compte où le
+  brouillon sera créé de ses destinataires. Texte limité à huit lignes, « Tout afficher »
+  pour le déplier.
 - **Conversation sans titre :** « Sans titre ».
 - **Conversations groupées par date :** « Aujourd'hui », « Cette semaine », « Plus ancien ».
   La liste défile seule ; au-delà de quelques centaines, la charger par tranches.
@@ -995,9 +996,9 @@ relevée le 25.11.2026 ; les mots de l'interface sont des propositions.
 | « Budget du cycle », « Enveloppe du cycle » | Budget individuel, Enveloppe mensuelle |
 | « Crédits » | Crédits IA |
 | « Designer » (étiquette de droit) | Autorisation designer |
-| « Modèle : ??? » | Nom de modèle affiché |
+| « Modèle » | Nom de modèle affiché |
 | « Retirer de l'entreprise » | Départ définitif |
-| « Compte ??? pour vos documents et votre messagerie » | le compte connecté pour les outils ; les tickets n° 39 à 54 nomment Google, les maquettes laissent « ??? » |
+| « Compte Google pour vos documents et votre messagerie » | Compte Google connecté pour les outils |
 
 Le glossaire a encore « Souvenir épinglé » ; le ticket n° 47 écarte l'épinglage et aucun écran
 ne le montre.
@@ -1024,19 +1025,11 @@ blanc selon le contraste (le code du 25.11 le calcule). La teinte douce (`nuit-d
 l'anneau de focus doivent être tirés de la couleur du client. Une couleur trop claire pour un
 lien ou un numéro de source sur fond blanc doit être corrigée : la règle n'est pas fixée.
 
-**État au 25.11.2026.**
-- Dans le code, les paramètres existent : nom, adresse du logo, couleur au format `#RRGGBB`
-  (la console propose `#263E6C`). Ils sont appliqués à la connexion et à l'invitation. Le code
-  a aussi un rayon par espace (0 à 48 px), à retirer : les arrondis ne se règlent plus par
-  client (Gilbert et Mateo, 25.11.2026).
-- Dans les maquettes, tous les écrans sont dessinés avec le thème Gaia. Aucun n'a encore été
-  dessiné ni essayé avec les valeurs d'un client.
-- Encore écrit avec un rayon par espace, à mettre à jour : le ticket n° 29 (« nom, logo, couleur
-  et rayon »), `GLOSSARY.md` (« Apparence de l'espace ») et
-  `docs/design/gaia-2026-11-24/README.md`.
-- Pas décidé : la règle de
-  contraste pour la couleur ; la façon de montrer « Gaia en signature » quand le logo est celui
-  du client.
+**État du code au 25.11.2026.** Le nom, l’URL du logo et la couleur au format `#RRGGBB`
+s’appliquent à la connexion et à l’invitation. Le code expose encore le réglage d’arrondi
+hérité ; son retrait relève de [#29](https://github.com/hypersimple-ch/gaia/issues/29).
+Les maquettes n’ont pas été essayées avec les valeurs d’un client. La règle de contraste
+et la signature Gaia quand l’espace porte un autre logo restent à définir.
 
 **À essayer avant de dire qu'un écran tient :** une couleur claire et une couleur vive ;
 un nom d'entreprise très long ; un logo très large, un logo
@@ -1050,5 +1043,36 @@ texte et le mode clair ou sombre.
 Mode sombre ; tailles de texte au choix de l'utilisateur ; petits écrans ; survol et appui des
 boutons ; durées et courbes des transitions ; rendu des écrans avec le nom, le logo et la couleur
 d'un client ; préférences de l'utilisateur ; squelettes de chargement ; recherche et filtre dans
-le journal ; raccourcis clavier ; lien d'aide ; actions groupées. La section « Documents » et la console du fournisseur n'ont pas
-de maquette (voir « Écrans et maquettes »).
+le journal ; raccourcis clavier ; lien d'aide ; actions groupées. La section « Documents »
+n’a pas de maquette (voir « Écrans et maquettes »).
+
+## Console fournisseur
+
+La console (`apps/provider`) sert à provisionner les espaces et à remettre les premières
+invitations. Elle garde son nom, son logo Gaia et son accent `#263E6C` même lorsqu’un opérateur
+modifie l’apparence d’un client. Une couleur ou un logo client est une valeur du formulaire ;
+elle ne change pas le thème de la console.
+
+- **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
+  console. Fond clair, texte `#0F1115`, texte secondaire `#5B6270`, filets `#E2E7ED`. La console
+  actuelle utilise des contrôles en pastille, des panneaux de `1rem` et des encadrés de
+  `.75rem` ; ne pas y importer les angles continus du tour 10.
+- **Connexion.** Adresse e-mail et mot de passe sur un seul écran, dans une carte blanche
+  de `26.25rem` maximum, sous le logo. Fond dégradé clair, libellés au-dessus des champs et
+  action principale sur toute la largeur. L’accès est réservé à l’équipe d’exploitation.
+- **Inventaire.** Sur grand écran, barre latérale fixe au défilement, titre et navigation
+  de section. Chaque ligne distingue espace, suivi et actions. À `60rem` et en dessous,
+  la barre passe en haut ; sous `38rem` de largeur disponible, les lignes se replient
+  sans masquer l’origine, le suivi ni les actions. Ne pas reprendre le plancher de `900px`
+  des maquettes de l’espace d’entreprise.
+- **États et actions.** Afficher le résultat et la prochaine action en toutes lettres ;
+  l’icône et le cadre rouge ne remplacent pas le texte. Distinguer le déploiement de la remise
+  de l’invitation. Si le déploiement n’est pas confirmé, inviter l’opérateur à vérifier
+  l’instance avant de reprendre. Le lien d’invitation reste sur son écran de remise,
+  pas dans l’inventaire. Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
+- **Apparence de l’espace.** Le formulaire cible règle le nom, le logo et la couleur
+  d’action. Le thème fixe les arrondis ; ne pas reconduire le champ hérité.
+
+Références : [console locale dans le README](README.md#console-locale-interactive),
+[styles de la console](apps/provider/src/console.css) et
+[vues de connexion, d’inventaire et de remise](apps/provider/src/views.ts).

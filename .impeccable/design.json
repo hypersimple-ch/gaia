@@ -205,7 +205,7 @@
       "kind": "custom",
       "refersTo": "chat-input",
       "description": "La boîte flottante où l'on écrit : le texte, puis joindre, le modèle, la mémoire et l'envoi.",
-      "html": "<div class=\"ds-chat-input\"><p class=\"ds-chat-input-text\">Écrivez votre demande</p><div class=\"ds-chat-input-row\"><button class=\"ds-chat-input-opt\" aria-label=\"Joindre un fichier\">+</button><button class=\"ds-chat-input-opt\">Modèle : ???</button><button class=\"ds-chat-input-send\" aria-label=\"Envoyer\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg></button></div></div>",
+      "html": "<div class=\"ds-chat-input\"><p class=\"ds-chat-input-text\">Écrivez votre demande</p><div class=\"ds-chat-input-row\"><button class=\"ds-chat-input-opt\" aria-label=\"Joindre un fichier\">+</button><button class=\"ds-chat-input-opt\">Modèle</button><button type=\"button\" class=\"ds-chat-input-opt\" role=\"switch\" aria-checked=\"true\">Mémoire pour cette conversation <span aria-hidden=\"true\">· Activée</span></button><button class=\"ds-chat-input-send\" aria-label=\"Envoyer\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg></button></div></div>",
       "css": ".ds-chat-input { font-family: Geist, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; gap: 6px; padding: 14px 10px 8px 12px; border: 1px solid #8A92A0; border-radius: 22px; background: #FFFFFF; box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05); } .ds-chat-input-text { margin: 0; padding: 0 6px; min-height: 26px; color: #5B6270; } .ds-chat-input-row { display: flex; align-items: center; gap: 2px; } .ds-chat-input-opt { font-family: Geist, system-ui, sans-serif; font-size: 13.5px; height: 32px; padding: 0 9px; border: 0; border-radius: 10px; background: none; color: #5B6270; cursor: pointer; } .ds-chat-input-send { margin-left: auto; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: #263E6C; color: #FFFFFF; cursor: pointer; } .ds-chat-input-opt:focus-visible, .ds-chat-input-send:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-chat-input { border-radius: 34px; corner-shape: squircle; } .ds-chat-input-opt { border-radius: 999px; corner-shape: squircle; } .ds-chat-input-send { border-radius: 999px; corner-shape: squircle; } }"
     },
     {
@@ -306,7 +306,7 @@
       },
       {
         "name": "La règle « mêmes arrondis pour tous »",
-        "body": "Les arrondis ne se règlent pas par client : les valeurs ci-dessus valent dans tous les espaces (Gilbert et Mateo, 25.11.2026 ; cela remplace le rayon réglable par espace, encore présent dans le code du 25.11, à retirer). Dans le code, deux variables suffisent : `--radius` pour les surfaces et `--field-radius` pour les boutons et les champs."
+        "body": "Le thème Gaia fixe les arrondis. Le fournisseur n’en règle aucun par espace (#29)."
       },
       {
         "name": "La règle « ce qui est rond reste rond »",
@@ -324,8 +324,7 @@
       "donner à tout signalement un pictogramme et une phrase, en plus du cadre rouge.",
       "garder le texte en obsidienne sur blanc, et le texte secondaire en gris texte.",
       "couper un texte long par « … » sur une ligne et donner la valeur entière au survol.",
-      "donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d'écran et l'anneau de focus.",
-      "écrire « ??? » à l'écran pour une valeur encore inconnue, jamais une valeur inventée."
+      "donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d'écran et l'anneau de focus."
     ],
     "donts": [
       "écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.",

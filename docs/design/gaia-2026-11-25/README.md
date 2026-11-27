@@ -9,7 +9,7 @@ porte que sur l'aspect et l'affichage. Alain et Julien n'ont rien vu.*
 
 | Fichier | À quoi il sert |
 |---|---|
-| `DESIGN.md`, à la racine | La référence de l'aspect : couleurs, typographie, formes, composants, règles d'affichage, liste des écrans. Au format de l'outil Impeccable, à côté de ton `PRODUCT.md`. C'est le fichier à lire. |
+| [`DESIGN.md`](../../../DESIGN.md) | Référence de l’espace d’entreprise et section distincte pour la console fournisseur actuelle. |
 | `.impeccable/design.json` | Le fichier que l'outil lit avec `DESIGN.md` : les mêmes règles, plus douze composants en HTML et CSS. Il ne se lit pas à la main. |
 | `docs/design/gaia-2026-11-25/interface/tour-10-2026-11-25/` | Les 18 écrans en HTML, à ouvrir par double-clic après téléchargement, et leur `LISEZ-MOI.md` (ce qui a changé, ce qui a été vérifié). |
 | `docs/design/gaia-2026-11-25/README.md` | Cette note. |
@@ -23,9 +23,8 @@ remplace `docs/design/gaia-2026-11-24/interface/tour-9-2026-11-24/`. La note du 
 utile pour l'historique ; là où elle et `DESIGN.md` diffèrent, `DESIGN.md` fait foi. Le logo et
 les polices restent dans `docs/design/gaia-2026-11-24/brand/`.
 
-**Renvois qui ne mènent nulle part dans ce dépôt.** Le `LISEZ-MOI.md` du tour 10 cite
-`../DESIGN.md` (ici : la racine du dépôt), un essai d'angles continus, une critique archivée et
-un export des tickets : ces trois derniers sont dans le dossier de travail de Gilbert.
+L’essai d’angles continus, la critique archivée et l’export des tickets cités dans le
+`LISEZ-MOI.md` ne font pas partie du dépôt.
 
 ## 2. Ce qui a changé depuis la note du 24.11
 
@@ -82,10 +81,17 @@ Relevé du 25.11 dans `apps/web/app/globals.css`, branche principale. Lesquels s
 | Carte de 448 px (`28rem`) | 420 px |
 | Pictogrammes en caractères (« ⚠ », « ✓ ») | Dessins au trait |
 
-## 5. Ce qui parle encore d'un rayon par espace, chez toi
+## 5. Règles du pilote
 
-Le ticket n° 29 (« nom, logo, couleur et rayon »), `GLOSSARY.md` (« Apparence de l'espace ») et
-`docs/design/gaia-2026-11-24/README.md`. Cette livraison ne les modifie pas.
+- [#29](https://github.com/hypersimple-ch/gaia/issues/29) : nom, logo et couleur par espace ;
+  les arrondis relèvent du thème. Le champ existe encore dans la console.
+- [#31](https://github.com/hypersimple-ch/gaia/issues/31) : ventilation de la consommation
+  par modèle seulement ; le suivi des budgets individuels reste en place.
+- [#43](https://github.com/hypersimple-ch/gaia/issues/43) et
+  [#45](https://github.com/hypersimple-ch/gaia/issues/45) : titre des sources sans date
+  ni version affichée. Signaler si leur actualité ne peut pas être vérifiée.
+- [#48](https://github.com/hypersimple-ch/gaia/issues/48) : la confirmation du brouillon
+  montre le compte Gmail utilisé, distinct du destinataire.
 
 ## 6. Mots de l'interface et glossaire
 
@@ -93,15 +99,15 @@ Les maquettes disent « Mémoire personnelle » et « Mémoire de l'entreprise �
 « Mémoire utilisateur » et « Mémoire entreprise ». La table complète est dans `DESIGN.md`,
 « Textes de l'interface ». Les mots de l'interface sont des propositions.
 
-Les maquettes écrivent « ??? » pour le service de documents et de messagerie. Tes tickets n° 39
-à 54 nomment Google ; ta réponse du 25.11 disait « à fixer, on attend la réponse d'Alain ».
+Les « ??? » des maquettes ne sont pas des libellés à livrer. Les tickets de réalisation
+nomment Google pour les outils de documents et de messagerie.
 
 ## 7. Ce qui n'est pas dessiné
 
 La personnalisation par client (aucun écran n'a été essayé avec le nom, le logo et la couleur
 d'un client) ; le mode sombre ; les tailles de texte ; les petits écrans (moins de 900 px) ; le
-survol et l'appui des boutons ; les transitions ; la section « Documents » ; la console du
-fournisseur. Liste complète : `DESIGN.md`, « Ce qui n'est pas encore conçu ».
+survol et l’appui des boutons ; les transitions ; la section « Documents ». La console du
+fournisseur n’a pas de maquette dans ce tour ; sa section dans `DESIGN.md` décrit le code actuel.
 
 ## 8. Vérifications faites le 25.11
 
