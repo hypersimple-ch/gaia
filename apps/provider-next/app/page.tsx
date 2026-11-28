@@ -25,6 +25,9 @@ export default async function ConsolePage({ searchParams }: {
     <ProviderConsole title="Espaces" csrf={auth.session.csrf} home>
       <header className="inventory-heading">
         <p id="inventory-summary">{summary}</p>
+        <a className="provider-control inventory-create" href="/workspaces/new">
+          <Pictogram name="plus" /> Nouvel espace
+        </a>
       </header>
       <div className="inventory-tools">
         <nav className="inventory-filter" aria-label="Espaces affichés">

@@ -76,6 +76,8 @@ pnpm --filter @gaia/provider-next start
 
 Ouvrir `http://127.0.0.1:3101`. Après connexion, « Tous » affiche l’inventaire SQLite et « À traiter » donne la priorité aux espaces qui demandent une intervention. « Actualiser le suivi » relit l’inventaire et conserve le filtre choisi.
 
+« Nouvel espace » ouvre le formulaire de création (identifiant, apparence et adresse e-mail du premier administrateur). Après validation, la console lance le provisionneur configuré et ouvre la ligne correspondante dans l’inventaire. Dans l’exemple ci-dessus, `/bin/false` sert uniquement à essayer le suivi sans déployer. Pour une recette de création réelle, utiliser le [provisionneur local](infra/README.md#recette-locale-jetable-linux) et sa CA avec un état jetable.
+
 Ne pas charger le `.env` ni réutiliser l’inventaire de la console existante. Si une autre console tourne déjà, utiliser un nom d’hôte distinct : les cookies ne sont pas isolés par port. Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Les pages et réponses fournisseur ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse. Les formulaires d’opération exigent la même origine, une session valide et son jeton CSRF ; leur corps est limité à 16 Kio (32 Kio pour la création).
 
 ### Recette locale, données fictives
