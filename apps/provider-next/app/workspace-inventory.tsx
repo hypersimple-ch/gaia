@@ -1,6 +1,8 @@
 import { Pictogram } from '@gaia/ui';
-import { workspaceStatuses, type WorkspaceStatusTone } from '../../provider/src/inventory';
+import { workspaceActions, workspaceStatuses, type WorkspaceStatusTone } from '../../provider/src/inventory';
 import type { Workspace } from '../../provider/src/workspaces';
+import { isRecoveryAction } from '../lib/recovery';
+import { RecoveryAction } from './recovery-actions';
 import './workspace-inventory.css';
 
 const statusIcons = {
@@ -10,9 +12,11 @@ const statusIcons = {
   info: 'info',
 } as const satisfies Record<Exclude<WorkspaceStatusTone, 'progress'>, string>;
 
-function WorkspaceRow({ workspace }: { workspace: Workspace }) {
+function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
+  const [primary, ...secondary] = workspaceActions(workspace).filter(isRecoveryAction);
+  const menuId = `actions-${slug}`;
   return (
     <tr role="row" id={`espace-${slug}`} tabIndex={-1}>
       <th role="rowheader" scope="row">
@@ -31,11 +35,34 @@ function WorkspaceRow({ workspace }: { workspace: Workspace }) {
         <p className="inventory-secondary">{detail}</p>
         {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
       </td>
+      <td role="cell">
+        {primary && (
+          <div className="inventory-row-actions">
+            <RecoveryAction action={primary} workspace={workspace} csrf={csrf} />
+            {secondary.length > 0 && (
+              <>
+                <button
+                  className="provider-control inventory-more"
+                  type="button"
+                  popoverTarget={menuId}
+                  aria-label={`Autres actions : ${name}`}
+                >
+                  <Pictogram name="plus3" />
+                </button>
+                {/* Keep modal invokers visible in the top layer when their dialogs close. */}
+                <div id={menuId} className="inventory-action-menu" popover="auto">
+                  {secondary.map((action) => <RecoveryAction key={action} action={action} workspace={workspace} csrf={csrf} />)}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </td>
     </tr>
   );
 }
 
-export function WorkspaceInventory({ shown, total }: { shown: Workspace[]; total: number }) {
+export function WorkspaceInventory({ shown, total, csrf }: { shown: Workspace[]; total: number; csrf: string }) {
   if (!total) return (
     <div className="inventory-empty">
       <strong>Aucun espace pour l’instant.</strong>
@@ -52,8 +79,14 @@ export function WorkspaceInventory({ shown, total }: { shown: Workspace[]; total
   return (
     <div className="inventory-table-area">
       <table className="inventory-table" role="table" aria-labelledby="inventory-summary">
-        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Espace</th><th role="columnheader" scope="col">Suivi</th></tr></thead>
-        <tbody role="rowgroup">{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} />)}</tbody>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Espace</th>
+            <th role="columnheader" scope="col">Suivi</th>
+            <th role="columnheader" scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={csrf} />)}</tbody>
       </table>
     </div>
   );
