@@ -1090,9 +1090,9 @@ modifie l’apparence d’un client. Le formulaire client ne change pas le thèm
 La connexion reprend le dégradé et les états des actions de l’espace d’entreprise, avec
 `#263E6C` comme seule couleur principale.
 
-Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête de 56 px, tableau
-sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli
-(voir « Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
+Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête, tableau sans
+cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli (voir
+« Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
 
 - **Menus et dialogues.** Les menus utilisent `popover` et `popovertarget`, avec un
   positionnement sous les trois points si le navigateur le permet, au centre sinon. La reprise
@@ -1101,6 +1101,10 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   à l’action à la fermeture. Pour un renouvellement, le focus initial va sur « Annuler ».
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
+- **Cadre commun.** « Espaces », « Nouvel espace » et « Modifier l’apparence » partagent la
+  barre latérale de 280 px, le logo de 132 px et l’en-tête d’au moins 56 px avec un titre
+  Outfit de 20 px. Les dimensions en `rem` correspondent à la taille de texte par défaut.
+  La barre reste en place au défilement sur grand écran et passe en haut à `60rem` et en dessous.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
   panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
   Aux deux étapes, le logo horizontal Gaia (150 px) apparaît seul au-dessus du panneau
@@ -1111,16 +1115,19 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
   le suivi ». Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
   lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
-  Sur grand écran, la barre latérale reste fixe au défilement. Chaque ligne distingue
-  espace, suivi et actions. À `60rem` et en dessous, la barre passe en haut ; sous `46rem` de
-  largeur disponible, les lignes se replient sans masquer l’origine, le suivi ni l’action.
-  Ne pas reprendre le plancher de `900px` des maquettes de l’espace d’entreprise.
+  Le tableau et ses commandes s’alignent sur une largeur maximale de 1040 px. L’en-tête
+  du tableau mesure environ 33 px et une ligne simple environ 52 px à la taille par défaut :
+  ce sont des repères de densité, pas des hauteurs fixes. L’origine et le suivi peuvent passer
+  sur plusieurs lignes. Sous `46rem` de largeur disponible, les cellules s’empilent sans
+  masquer ces détails ni les actions. Ne pas reprendre le plancher de `900px` des maquettes
+  de l’espace d’entreprise.
 - **Suivi.** Le libellé de l’état, précédé d’un pictogramme : alerte rouge pour un problème,
   lien pour une invitation à transmettre, anneau qui tourne pour une étape en cours, coche ou
   « i » gris pour un état final. L’explication suit en gris. Le pictogramme et le rouge ne
   remplacent pas le texte. Distinguer le déploiement de la remise de l’invitation.
 - **Actions d’une ligne.** La prochaine action est en clair (bouton de texte) ; les autres
-  sont derrière les trois points. L’inventaire indique quand vérifier l’instance dans l’outil
+  sont derrière le bouton de trois points (32 px), aligné à droite à 12 px du bord du tableau
+  sur grand écran. L’inventaire indique quand vérifier l’instance dans l’outil
   d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
   l’espace concerné. Le renouvellement indique que l’adresse ne change pas et que l’ancien lien
   sera invalidé. Si une correction d’adresse est refusée mais reste possible, le dialogue garde

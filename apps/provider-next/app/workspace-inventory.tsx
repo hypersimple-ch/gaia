@@ -29,8 +29,10 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
     <tr role="row" id={`espace-${slug}`} tabIndex={-1}>
       <th role="rowheader" scope="row">
         <strong>{name}</strong>
-        <span className="inventory-secondary">{slug}</span>
-        {origin && <span className="inventory-secondary">{origin}</span>}
+        <span className="inventory-workspace-identifiers inventory-secondary">
+          <span>{slug}</span>
+          {origin && <span>{origin}</span>}
+        </span>
       </th>
       <td role="cell">
         <span className="inventory-mobile-label" aria-hidden="true">Suivi</span>
