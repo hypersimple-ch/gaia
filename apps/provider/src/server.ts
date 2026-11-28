@@ -1,57 +1,17 @@
 import { brandShades, gaiaNavy } from '@gaia/provisioning/appearance';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { openProviderAccess } from './access.ts';
 import { brandingPage, correctEmailPage, dashboard, handoffPage, login, newWorkspacePage, page } from './views.ts';
 import type { InventoryView } from './views.ts';
 import { InputError, openWorkspaces } from './workspaces.ts';
 
-const configuredOrigin = process.env.GAIA_PROVIDER_ORIGIN ?? '';
-const publicUrl = URL.parse(configuredOrigin);
-if (!publicUrl || publicUrl.origin !== configuredOrigin ||
-    (publicUrl.protocol !== 'https:' && !(publicUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(publicUrl.hostname)))) {
-  throw new Error('GAIA_PROVIDER_ORIGIN doit être l’origine HTTPS exacte de la console (HTTP autorisé uniquement en boucle locale).');
-}
-const configuredEmail = process.env.GAIA_PROVIDER_EMAIL?.trim().toLowerCase() ?? '';
-const configuredPassword = process.env.GAIA_PROVIDER_PASSWORD ?? '';
-if (configuredEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredEmail) ||
-    configuredPassword.length < 24 || configuredPassword.length > 512) {
-  throw new Error('Configurez GAIA_PROVIDER_EMAIL et un GAIA_PROVIDER_PASSWORD de 24 à 512 caractères aléatoires.');
-}
+const access = openProviderAccess();
 const port = Number(process.env.PORT ?? '3100');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT doit être un port TCP valide.');
 const host = process.env.GAIA_PROVIDER_HOST ?? '127.0.0.1';
 const workspaces = openWorkspaces();
-
-function digest(value: string) {
-  return createHash('sha256').update(value, 'utf8').digest();
-}
-const emailDigest = digest(configuredEmail);
-const passwordDigest = digest(configuredPassword);
-const secure = publicUrl.protocol === 'https:';
-const cookieName = secure ? '__Host-gaia_provider' : 'gaia_provider';
-const sessionLifetime = 8 * 60 * 60;
-const sessionCookie = (id: string, seconds: number) =>
-  `${cookieName}=${id}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
-type Session = { csrf: string; until: number };
-const sessions = new Map<string, Session>();
-const loginWindow = 5 * 60_000;
-const loginFailures: number[] = [];
-
-function sessionFor(request: IncomingMessage) {
-  const values = (request.headers.cookie ?? '').split(';').map((part) => part.trim());
-  const value = values.find((part) => part.startsWith(`${cookieName}=`));
-  const id = value?.slice(cookieName.length + 1) ?? '';
-  if (!/^[0-9a-f]{64}$/.test(id)) return;
-  const session = sessions.get(id);
-  if (!session) return;
-  if (session.until <= Date.now()) {
-    sessions.delete(id);
-    return;
-  }
-  return { id, session };
-}
 
 function respond(response: ServerResponse, status: number, html: string) {
   response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -116,10 +76,11 @@ const server = createServer(async (request, response) => {
   response.setHeader('Referrer-Policy', 'same-origin');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-  if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  if (access.secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
   const [path, query = ''] = request.url?.split('?') ?? [];
   const action = path?.match(actionPath);
-  const auth = sessionFor(request);
+  const cookie = request.headers.cookie;
+  const auth = access.sessionFor(cookie);
   const view: InventoryView = new URLSearchParams(query).get('vue') === 'a-traiter' ? 'a-traiter' : 'tous';
   let form: URLSearchParams | undefined;
   try {
@@ -150,7 +111,7 @@ const server = createServer(async (request, response) => {
       respond(response, 404, page('Page introuvable', '<p><a href="/">Retour à la console</a></p>'));
       return;
     }
-    if (request.headers.origin !== configuredOrigin) {
+    if (request.headers.origin !== access.origin) {
       respond(response, 403, page('Requête refusée', '<p>Revenez à la console et réessayez.</p>'));
       return;
     }
@@ -159,30 +120,17 @@ const server = createServer(async (request, response) => {
         redirect(response);
         return;
       }
-      const credentials = await readForm(request);
-      const now = Date.now();
-      while (loginFailures.length && loginFailures[0] <= now - loginWindow) loginFailures.shift();
-      if (loginFailures.length >= 12) {
-        response.setHeader('Retry-After', Math.ceil((loginFailures[0] + loginWindow - now) / 1000));
+      const result = access.signIn(await readForm(request));
+      if (result.status === 429) {
+        response.setHeader('Retry-After', result.retryAfter);
         respond(response, 429, login('Trop de tentatives. Réessayez dans quelques minutes.'));
         return;
       }
-      const validEmail = timingSafeEqual(emailDigest, digest((credentials.get('email') ?? '').trim().toLowerCase()));
-      const validPassword = timingSafeEqual(passwordDigest, digest(credentials.get('password') ?? ''));
-      if (!validEmail || !validPassword) {
-        loginFailures.push(now);
+      if (result.status === 401) {
         respond(response, 401, login('Adresse e-mail ou mot de passe incorrect.'));
         return;
       }
-      loginFailures.length = 0;
-      for (const [id, session] of sessions) if (session.until <= now) sessions.delete(id);
-      if (sessions.size >= 32) {
-        const oldest = sessions.keys().next().value;
-        if (oldest) sessions.delete(oldest);
-      }
-      const id = randomBytes(32).toString('hex');
-      sessions.set(id, { csrf: randomBytes(32).toString('hex'), until: now + sessionLifetime * 1000 });
-      response.setHeader('Set-Cookie', sessionCookie(id, sessionLifetime));
+      response.setHeader('Set-Cookie', result.cookie);
       redirect(response);
       return;
     }
@@ -191,14 +139,12 @@ const server = createServer(async (request, response) => {
       return;
     }
     form = await readForm(request, path === '/workspaces' ? 32_768 : undefined);
-    if (sessionFor(request)?.session !== auth.session ||
-        !timingSafeEqual(digest(form.get('csrf') ?? ''), digest(auth.session.csrf))) {
+    if (!access.validForm(cookie, auth.session, form)) {
       respond(response, 403, page('Requête refusée', '<p>Revenez à la console et réessayez.</p>'));
       return;
     }
     if (path === '/logout') {
-      sessions.delete(auth.id);
-      response.setHeader('Set-Cookie', sessionCookie('', 0));
+      response.setHeader('Set-Cookie', access.signOut(auth.id));
       redirect(response);
       return;
     }

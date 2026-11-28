@@ -54,6 +54,26 @@ Pour mettre à jour un espace déjà provisionné depuis une version qui exposai
 
 La nouvelle interface d’invitation nécessite le backend qui fournit `POST /api/invitations/preview`. Mettre à jour le backend avant le web ou déployer les deux ensemble ; aucune migration n’est nécessaire pour cette route.
 
+### Essayer la console fournisseur Next.js
+
+`pnpm console` garde la console existante par défaut jusqu’à la bascule (#69). La console Next.js partage le formulaire de connexion en deux étapes avec les espaces clients, mais utilise ses propres routes et sessions. Le build `pnpm --filter @gaia/provider-next build` ne lit pas les secrets fournisseur.
+
+Pour essayer la connexion seule, lancer le serveur sur la boucle locale avec des identifiants fictifs et un inventaire jetable :
+
+```sh
+state_dir=$(mktemp -d)
+GAIA_PROVIDER_ORIGIN=http://127.0.0.1:3101 \
+GAIA_PROVIDER_HOST=127.0.0.1 PORT=3101 \
+GAIA_PROVIDER_EMAIL=provider@example.test \
+GAIA_PROVIDER_PASSWORD=mot-de-passe-fictif-pour-essai \
+GAIA_PROVIDER_STATE_DIR="$state_dir" \
+GAIA_PROVIDER_STATE_KEY="$(openssl rand -hex 32)" \
+GAIA_TENANT_ORIGIN_SUFFIX=localhost GAIA_PROVISION_COMMAND=/bin/false \
+pnpm --filter @gaia/provider-next start
+```
+
+Ouvrir `http://127.0.0.1:3101`. Ne pas charger le `.env` ni réutiliser l’inventaire de la console existante. Si une autre console tourne déjà, utiliser un nom d’hôte distinct : les cookies ne sont pas isolés par port. Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Les pages et réponses d’authentification ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse.
+
 ### Recette locale, données fictives
 
 Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Chrome 135+, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :

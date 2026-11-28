@@ -1,0 +1,36 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import next from 'next';
+import { initializeProvider } from './lib/runtime.ts';
+
+const host = process.env.GAIA_PROVIDER_HOST ?? '127.0.0.1';
+const port = Number(process.env.PORT ?? '3101');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT doit être un port TCP valide.');
+
+// Validate runtime-only secrets and acquire the SQLite lock before binding the port.
+// `next start` in the installed release announces readiness before loading configuration.
+const { access } = initializeProvider();
+const app = next({ dev: false, dir: fileURLToPath(new URL('.', import.meta.url)), hostname: host, port });
+const handle = app.getRequestHandler();
+await app.prepare();
+
+const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (request, response) => {
+  response.setHeader('Referrer-Policy', 'same-origin');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  if (access.secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
+
+  const nonce = randomBytes(16).toString('base64');
+  const csp = `default-src 'none'; script-src 'nonce-${nonce}' 'strict-dynamic'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+  // Next tags the rendered scripts from the request's CSP; browsers enforce the response's CSP.
+  request.headers['content-security-policy'] = csp;
+  response.setHeader('Content-Security-Policy', csp);
+  response.setHeader('Cache-Control', 'no-store');
+
+  void handle(request, response).catch(() => {
+    console.error('Erreur interne dans la console fournisseur.');
+    if (response.headersSent) response.destroy();
+    else response.writeHead(500, { 'Cache-Control': 'no-store' }).end();
+  });
+});
+server.listen(port, host, () => console.info('Console fournisseur Gaia (Next.js) disponible.'));
