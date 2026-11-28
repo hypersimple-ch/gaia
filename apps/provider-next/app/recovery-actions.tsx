@@ -5,7 +5,9 @@ import { isRecoveryAction } from '../lib/recovery';
 import { RecoveryDialog } from './recovery-dialog';
 import './recovery-actions.css';
 
-export function RecoveryAction({ action, workspace, csrf }: { action: WorkspaceAction; workspace: Workspace; csrf: string }) {
+export function RecoveryAction({ action, workspace, csrf, dialogId }: {
+  action: WorkspaceAction; workspace: Workspace; csrf: string; dialogId?: string;
+}) {
   if (!isRecoveryAction(action)) return null;
   const label = workspaceActionLabel(action, workspace);
   const endpoint = `/api/workspaces/${encodeURIComponent(workspace.slug)}/recovery`;
@@ -18,12 +20,12 @@ export function RecoveryAction({ action, workspace, csrf }: { action: WorkspaceA
     </form>
   );
 
-  const id = `${action}-${workspace.slug}`;
+  const id = dialogId ?? `${action}-${workspace.slug}`;
   const recover = action === 'recover';
   const askOrigin = recover && !workspace.origin;
   return (
     <>
-      <button className="provider-control" type="button" {...{ command: 'show-modal', commandfor: id }}>{label}</button>
+      {!dialogId && <button className="provider-control" type="button" {...{ command: 'show-modal', commandfor: id }}>{label}</button>}
       <RecoveryDialog id={id}>
         <h1 id={`${id}-title`}>{recover ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement'}</h1>
         <p id={`${id}-subject`} className="inventory-secondary">« {workspace.name} »</p>

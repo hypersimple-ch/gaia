@@ -245,8 +245,11 @@ async function replay(page) {
   async function rowAction(slug, name) {
     const row = workspace(slug);
     const action = row.getByRole('button', {name, exact:true}).or(row.getByRole('link', {name, exact:true}));
-    if (!await action.isVisible()) await moreActions(row).click();
-    await action.click();
+    if (await action.isVisible()) await action.click();
+    else {
+      await moreActions(row).click();
+      await page.getByRole('menu').getByRole('menuitem', {name, exact:true}).click();
+    }
     return row;
   }
 
@@ -254,15 +257,39 @@ async function replay(page) {
   async function renewByKeyboard(slug) {
     await page.goto(supplier);
     const row = workspace(slug);
-    await moreActions(row).press('Enter');
-    const trigger = row.getByRole('button', {name:'Renouveler le lien…', exact:true});
+    const trigger = moreActions(row);
+    const menu = page.getByRole('menu');
+    const renew = menu.getByRole('menuitem', {name:'Renouveler le lien…', exact:true});
+    const correct = menu.getByRole('menuitem', {name:'Corriger l’adresse e-mail…', exact:true});
     const dialog = row.getByRole('dialog', {name:'Renouveler la première invitation ?'});
     const cancel = dialog.getByRole('button', {name:'Annuler'});
     const confirm = dialog.getByRole('button', {name:'Renouveler le lien'});
-    for (let tab = 0; tab < 5 && !await focused(trigger); tab++) await page.keyboard.press('Tab');
-    if (!await focused(trigger)) throw Error('Action de renouvellement inaccessible au clavier');
-    await page.keyboard.press('Enter');
-    if (!await focused(cancel)) throw Error('Le renouvellement ne place pas le focus sur Annuler');
+    const operations = [];
+    const recordOperation = request => {
+      if (request.method() === 'POST' && request.url().startsWith(`${supplier}/api/workspaces/${slug}/`)) {
+        operations.push(request);
+      }
+    };
+    page.on('request', recordOperation);
+    await trigger.press('Enter');
+    await renew.waitFor();
+    if (!await focused(renew)) throw Error('Le menu ouvert au clavier ne place pas le focus sur sa première action');
+    await page.keyboard.press('ArrowDown');
+    if (!await focused(correct)) throw Error('La flèche bas n’atteint pas l’action suivante');
+    await page.keyboard.press('ArrowUp');
+    if (!await focused(renew)) throw Error('La flèche haut ne revient pas à l’action précédente');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state:'hidden'});
+    if (!await focused(trigger)) throw Error('Échap ne rend pas le focus aux trois points');
+    async function openRenewal() {
+      await page.keyboard.press('ArrowDown');
+      await renew.waitFor();
+      await page.keyboard.press('Enter');
+      await dialog.waitFor();
+      if (await page.locator('[role=menu]').count()) throw Error('Menu encore monté après ouverture du dialogue');
+      if (!await focused(cancel)) throw Error('Le renouvellement ne place pas le focus sur Annuler');
+    }
+    await openRenewal();
     for (const [key, expected] of [['Tab', confirm], ['Tab', cancel], ['Shift+Tab', confirm], ['Shift+Tab', cancel]]) {
       await page.keyboard.press(key);
       if (!await focused(expected) || !await page.evaluate(() => document.hasFocus())) {
@@ -271,10 +298,12 @@ async function replay(page) {
     }
     await page.keyboard.press('Escape');
     if (await dialog.isVisible() || !await focused(trigger)) throw Error('Échap ne rend pas le focus à l’action de ligne');
-    await page.keyboard.press('Enter');
+    await openRenewal();
     await cancel.press('Enter');
     if (await dialog.isVisible() || !await focused(trigger)) throw Error('Annuler ne rend pas le focus à l’action de ligne');
-    await page.keyboard.press('Enter');
+    await openRenewal();
+    page.off('request', recordOperation);
+    if (operations.length) throw Error('L’ouverture du menu ou du dialogue a déclenché une opération');
     const [posted] = await Promise.all([
       page.waitForResponse(response => response.url() === `${supplier}/api/workspaces/${slug}/invitation/reissue` && response.request().method() === 'POST'),
       confirm.press('Enter'),
@@ -372,9 +401,10 @@ async function replay(page) {
       const inventory = await page.request.get(supplier);
       const refused = await page.request.get(`${invitationEndpoint}/handoff`);
       if (refused.ok() || (await inventory.text()).includes('#token=')) throw Error('Invitation divulguée en lecture');
+      const trigger = row.getByRole('button', {name:'Afficher le lien'});
       const [disclosed] = await Promise.all([
         page.waitForResponse(response => response.url() === `${invitationEndpoint}/handoff` && response.request().method() === 'POST'),
-        row.getByRole('button', {name:'Afficher le lien'}).click(),
+        trigger.click(),
       ]);
       equal(disclosed.status(), 200, 'Affichage volontaire de l’invitation');
       equal(disclosed.headers()['cache-control'], 'no-store', 'Invitation exclue du cache');
@@ -396,6 +426,7 @@ async function replay(page) {
       if (reopen) {
         await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});
+        if (!await focused(trigger)) throw Error('Échap ne rend pas le focus au bouton d’affichage du lien');
         // Native close hides the dialog before React unmounts its disclosed field.
         await page.waitForFunction(value => !document.documentElement.innerHTML.includes(value), invitation);
         if (await readInvitation(recipient) !== invitation) throw Error('La réouverture a changé le lien sans renouvellement.');
@@ -589,8 +620,9 @@ async function replay(page) {
   await awaitStatus('recette-jura', 'Renouvellement refusé');
   const overflow = moreActions(jura);
   if (await overflow.isVisible()) await overflow.click();
-  if (await jura.getByRole('button', {name:'Renouveler le lien…', exact:true}).count() ||
-      await jura.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true}).count()) {
+  const forbidden = ['Renouveler le lien…', 'Corriger l’adresse e-mail…'];
+  if (await jura.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count() ||
+      (await page.getByRole('menu').getByRole('menuitem').allTextContents()).some(label => forbidden.includes(label.trim()))) {
     throw Error('Action de remplacement encore disponible après refus');
   }
   await page.getByRole('link', {name:'À traiter 0', exact:true}).click();

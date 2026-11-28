@@ -29,8 +29,8 @@ const details = {
   },
 } satisfies Record<InvitationActionId, { title: string; instructions: string; submit: string; operation: string }>;
 
-export function InvitationDialog({ action, slug, name, label, csrf }: {
-  action: InvitationActionId; slug: string; name: string; label: string; csrf: string;
+export function InvitationDialog({ action, slug, name, label, csrf, dialogId }: {
+  action: InvitationActionId; slug: string; name: string; label: string; csrf: string; dialogId?: string;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -145,10 +145,12 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
   const changing = busy && (action !== 'handoff' || handoff !== null);
   return (
     <>
-      <button className="provider-control provider-control-outline" type="button" aria-haspopup="dialog" onClick={open}>
-        {label}
-      </button>
-      <dialog ref={dialog} className="provider-dialog invitation-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
+      {!dialogId && (
+        <button className="provider-control provider-control-outline" type="button" aria-haspopup="dialog" onClick={open}>
+          {label}
+        </button>
+      )}
+      <dialog id={dialogId} ref={dialog} className="provider-dialog invitation-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
         onKeyDown={(event) => {
           if (action !== 'reissue' || event.key !== 'Tab') return;
           const from = (event.shiftKey ? cancelButton : submitButton).current;
@@ -170,7 +172,7 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
           {action === 'email' && (
             <label className="text-field">
               <span className="label">Nouvelle adresse e-mail</span>
-              <input className="input" type="email" name="email" autoComplete="off" maxLength={254} required data-invitation-initial />
+              <input className="input" type="email" name="email" autoComplete="off" maxLength={254} required autoFocus data-invitation-initial />
             </label>
           )}
           {handoff && (
@@ -189,7 +191,7 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
           {error && <Notice error>{error}</Notice>}
           {busy && <p className="inventory-secondary" role="status">{changing ? 'Opération en cours…' : 'Chargement de l’invitation…'}</p>}
           <div className="provider-form-actions">
-            <button ref={cancelButton} className="provider-control" type="button" data-invitation-initial={action !== 'email' || undefined}
+            <button ref={cancelButton} className="provider-control" type="button" autoFocus={action !== 'email'} data-invitation-initial={action !== 'email' || undefined}
               aria-disabled={changing} onClick={() => { if (!changing) dialog.current?.close(); }}>Annuler</button>
             {(action !== 'handoff' || handoff) && <button ref={submitButton} className="provider-control primary-action" type="submit" aria-disabled={changing}>{submit}</button>}
           </div>

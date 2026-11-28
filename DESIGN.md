@@ -1094,11 +1094,13 @@ Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête
 sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli
 (voir « Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
 
-- **Menus et dialogues.** Les menus utilisent `popover` et `popovertarget`, avec un
-  positionnement sous les trois points si le navigateur le permet, au centre sinon. La reprise
-  du déploiement utilise les commandes natives de `<dialog>` ; les opérations sur les invitations
-  ouvrent un dialogue interactif. Le menu reste derrière le voile pour que le focus revienne
-  à l’action à la fermeture. Pour un renouvellement, le focus initial va sur « Annuler ».
+- **Menus et dialogues.** Le `GaiaDropdown` partagé remplace le popover natif des actions de
+  ligne. HeroUI ancre le menu aux trois points et le repositionne au bord de la fenêtre.
+  L’action principale reste en clair ; le menu présente ses liens et commandes en lignes
+  plates, non soulignées et sans bordure individuelle, avec un focus clavier visible.
+  Le menu se ferme avant l’ouverture d’un dialogue. À la fermeture, le focus revient
+  aux trois points de la même ligne, ou au bouton qui a ouvert le dialogue directement.
+  Pour un renouvellement, le focus initial va sur « Annuler ».
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
