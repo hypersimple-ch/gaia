@@ -6,7 +6,7 @@ export function RecoveryDialog({ id, children }: { id: string; children: ReactNo
   return (
     <dialog
       id={id}
-      className="recovery-dialog"
+      className="provider-dialog recovery-dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-subject`}
       onClose={(event) => event.currentTarget.querySelector('form')?.reset()}

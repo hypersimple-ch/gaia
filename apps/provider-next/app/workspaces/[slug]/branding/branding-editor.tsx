@@ -128,29 +128,29 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
       {error && <p ref={errorSummary} className="branding-feedback" role="alert" tabIndex={-1}>{error}</p>}
       {saved && (
         <div className="branding-editor">
-          <form action={action} method="post" onSubmit={save} aria-labelledby="branding-edit-title" key={revision}>
+          <form className="gaia-form" action={action} method="post" onSubmit={save} aria-labelledby="branding-edit-title" key={revision}>
             <h2 id="branding-edit-title">Réglages de l’espace</h2>
             <p className="branding-note">Ces réglages s’appliquent uniquement à l’espace « {slug} ». L’aperçu ne change pas tant que les modifications ne sont pas enregistrées.</p>
             <input type="hidden" name="csrf" value={csrf} />
             <fieldset disabled={Boolean(pending)}>
               <legend className="sr-only">Nom, logo et couleur</legend>
-              <div className="branding-field">
-                <label htmlFor="branding-name">Nom affiché</label>
-                <input id="branding-name" name="name" defaultValue={saved.branding.name} required maxLength={100} />
+              <div className="text-field">
+                <label className="label" htmlFor="branding-name">Nom affiché</label>
+                <input className="input" id="branding-name" name="name" defaultValue={saved.branding.name} required maxLength={100} />
               </div>
-              <div className="branding-field">
-                <label htmlFor="branding-logo">Adresse du logo <span className="branding-note">(facultatif)</span></label>
-                <input id="branding-logo" name="logoUrl" defaultValue={saved.branding.logoUrl} maxLength={2048}
+              <div className="text-field">
+                <label className="label" htmlFor="branding-logo">Adresse du logo <span className="branding-note">(facultatif)</span></label>
+                <input className="input" id="branding-logo" name="logoUrl" defaultValue={saved.branding.logoUrl} maxLength={2048}
                   inputMode="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-describedby="branding-logo-help" />
-                <p id="branding-logo-help" className="branding-note">Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg.</p>
+                <p id="branding-logo-help" className="description">Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg.</p>
               </div>
-              <div className="branding-field">
-                <label htmlFor="branding-color">Couleur des actions</label>
-                <input id="branding-color" name="color" defaultValue={saved.branding.color} required maxLength={7}
+              <div className="text-field">
+                <label className="label" htmlFor="branding-color">Couleur des actions</label>
+                <input className="input" id="branding-color" name="color" defaultValue={saved.branding.color} required maxLength={7}
                   pattern="#[a-fA-F0-9]{6}" spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-describedby="branding-color-help" />
-                <p id="branding-color-help" className="branding-note">Au format #RRGGBB, par exemple #263E6C.</p>
+                <p id="branding-color-help" className="description">Au format #RRGGBB, par exemple #263E6C.</p>
               </div>
-              <div className="branding-controls">
+              <div className="provider-form-actions">
                 <SubmitButton pending={pending === 'save'} label="Enregistrer l’apparence" pendingLabel="Enregistrement…" />
               </div>
             </fieldset>
@@ -159,7 +159,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
         </div>
       )}
       <div className="branding-verify">
-        <button type="button" className="provider-control" aria-disabled={Boolean(pending)} onClick={verify}>
+        <button type="button" className="provider-control provider-control-outline" aria-disabled={Boolean(pending)} onClick={verify}>
           {saved ? 'Vérifier l’apparence' : 'Recharger l’apparence'}
         </button>
         {saved && <p className="branding-note">La vérification recharge les valeurs enregistrées sans les modifier.</p>}

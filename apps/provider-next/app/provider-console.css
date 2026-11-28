@@ -43,6 +43,47 @@
   font-weight: 600;
 }
 
+.provider-control-outline { border: 1px solid var(--field-border); }
+.provider-control[aria-disabled='true'] { opacity: 0.65; }
+
+.provider-console .gaia-form .input { padding-inline: var(--provider-field-padding, 0.875rem); }
+
+.provider-console .gaia-form .description {
+  font-size: 0.875rem;
+  line-height: inherit;
+}
+
+.provider-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.provider-console .provider-form-actions .primary-action { inline-size: auto; }
+.provider-form-actions .button.primary-action { padding-inline: 1rem; }
+
+.provider-console .provider-control.primary-action { border: 0; }
+.provider-console .provider-control.primary-action:hover { background: var(--gaia-primary-hover); }
+
+.provider-dialog {
+  inline-size: min(var(--provider-dialog-width), calc(100% - 2rem));
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.provider-dialog:modal { overscroll-behavior: contain; }
+.provider-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(15 17 21 / 32%);
+}
+
+.provider-dialog .provider-form-actions { justify-content: end; }
+
 .provider-console .provider-logout .primary-action {
   width: auto;
   padding-inline: 0.875rem;

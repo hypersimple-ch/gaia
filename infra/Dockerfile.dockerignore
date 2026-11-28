@@ -7,8 +7,6 @@
 !apps/backend/**
 !apps/web/
 !apps/web/**
-!apps/provider/
-!apps/provider/package.json
 !packages/
 !packages/provisioning/
 !packages/provisioning/**

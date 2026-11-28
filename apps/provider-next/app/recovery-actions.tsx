@@ -27,23 +27,23 @@ export function RecoveryAction({ action, workspace, csrf }: { action: WorkspaceA
       <RecoveryDialog id={id}>
         <h1 id={`${id}-title`}>{recover ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement'}</h1>
         <p id={`${id}-subject`} className="inventory-secondary">« {workspace.name} »</p>
-        <form action={endpoint} method="post" autoComplete="off">
+        <form className="gaia-form" action={endpoint} method="post" autoComplete="off">
           {fields}
           {recover && <p className="recovery-check"><Pictogram name="alerte" /> Vérifiez l’état de l’instance dans l’outil d’exploitation avant de reprendre.</p>}
           {askOrigin && (
-            <div className="recovery-field">
-              <label htmlFor={`${id}-origin`}>Origine HTTPS confirmée</label>
-              <input id={`${id}-origin`} name="origin" type="url" required maxLength={512} autoFocus aria-describedby={`${id}-origin-help`} />
-              <p id={`${id}-origin-help`} className="inventory-secondary">Sans barre oblique finale.</p>
+            <div className="text-field">
+              <label className="label" htmlFor={`${id}-origin`}>Origine HTTPS confirmée</label>
+              <input className="input" id={`${id}-origin`} name="origin" type="url" required maxLength={512} autoFocus aria-describedby={`${id}-origin-help`} />
+              <p id={`${id}-origin-help`} className="description">Sans barre oblique finale.</p>
             </div>
           )}
-          <div className="recovery-field">
-            <label htmlFor={`${id}-secret`}>Secret de provisionnement</label>
-            <input id={`${id}-secret`} name="provisionSecret" type="password" required maxLength={512} autoFocus={!askOrigin} />
+          <div className="text-field">
+            <label className="label" htmlFor={`${id}-secret`}>Secret de provisionnement</label>
+            <input className="input" id={`${id}-secret`} name="provisionSecret" type="password" required maxLength={512} autoFocus={!askOrigin} />
           </div>
-          <div className="recovery-dialog-actions">
+          <div className="provider-form-actions">
             <button type="button" className="provider-control" {...{ command: 'close', commandfor: id }}>Annuler</button>
-            <button type="submit" className="provider-control recovery-confirm">Reprendre sur l’instance vérifiée</button>
+            <button type="submit" className="provider-control primary-action">Reprendre sur l’instance vérifiée</button>
           </div>
         </form>
       </RecoveryDialog>

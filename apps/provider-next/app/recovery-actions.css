@@ -1,20 +1,9 @@
 .recovery-dialog {
-  margin: auto;
-  inline-size: min(32.5rem, calc(100% - 2rem));
+  --provider-dialog-width: 32.5rem;
+  --provider-field-padding: 0.75rem;
   max-block-size: calc(100% - 2rem);
   padding: clamp(1rem, 4vw, 1.5rem);
-  border: 1px solid var(--border);
-  border-radius: 26px;
-  background: var(--surface);
-  color: var(--foreground);
   box-shadow: 0 18px 44px rgb(15 17 21 / 10%), 0 2px 6px rgb(15 17 21 / 4%);
-}
-
-.recovery-dialog:modal { overscroll-behavior: contain; }
-.recovery-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background: rgb(15 17 21 / 32%);
 }
 
 .recovery-dialog h1 {
@@ -22,8 +11,7 @@
   font: 600 1.25rem/1.25 Outfit, var(--font-sans);
 }
 
-.recovery-dialog form {
-  display: grid;
+.recovery-dialog .gaia-form {
   gap: 0.875rem;
   margin-block-start: 1.125rem;
 }
@@ -39,19 +27,5 @@
 }
 
 .recovery-check svg { flex: none; color: var(--danger); }
-.recovery-field { display: grid; gap: 0.25rem; }
-.recovery-field label { font-weight: 600; }
-.recovery-field input {
-  min-inline-size: 0;
-  min-block-size: var(--provider-control-height);
-  padding-inline: 0.75rem;
-  border: 1px solid var(--field-border);
-  border-radius: var(--field-radius);
-  background: var(--field-background);
-  color: var(--field-foreground);
-}
-
-.recovery-field input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.recovery-dialog-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 0.5rem; }
-.provider-control.recovery-confirm { background: var(--accent); color: var(--accent-foreground); }
-.provider-control.recovery-confirm:hover { background: var(--auth-accent-hover); }
+.recovery-dialog .gaia-form .text-field { gap: 0.25rem; }
+.recovery-dialog .gaia-form .input { padding-block: 0; font-size: inherit; }

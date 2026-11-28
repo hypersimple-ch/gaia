@@ -19,13 +19,3 @@
 }
 
 .workspace-create-form input[size] { max-inline-size: 9rem; }
-.workspace-create-help { color: var(--muted); font-size: 0.875rem; }
-
-.workspace-create-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.workspace-create-form .workspace-create-actions .primary-action { inline-size: auto; padding-inline: 1rem; }

@@ -5,7 +5,7 @@ import next from 'next';
 import { initializeProvider } from './lib/runtime.ts';
 
 const host = process.env.GAIA_PROVIDER_HOST ?? '127.0.0.1';
-const port = Number(process.env.PORT ?? '3101');
+const port = Number(process.env.PORT ?? '3100');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT doit être un port TCP valide.');
 
 // Validate runtime-only secrets and acquire the SQLite lock before binding the port.
@@ -24,6 +24,7 @@ const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, 
   const csp = `default-src 'none'; script-src 'nonce-${nonce}' 'strict-dynamic'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
   // Next tags the rendered scripts from the request's CSP; browsers enforce the response's CSP.
   request.headers['content-security-policy'] = csp;
+  request.headers['x-gaia-csp-nonce'] = nonce;
   response.setHeader('Content-Security-Policy', csp);
   response.setHeader('Cache-Control', 'no-store');
 

@@ -143,10 +143,10 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
   const changing = busy && (action !== 'handoff' || handoff !== null);
   return (
     <>
-      <button className="provider-control invitation-row-control" type="button" aria-haspopup="dialog" onClick={open}>
+      <button className="provider-control provider-control-outline" type="button" aria-haspopup="dialog" onClick={open}>
         {label}
       </button>
-      <dialog ref={dialog} className="invitation-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
+      <dialog ref={dialog} className="provider-dialog invitation-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
         onClose={() => { if (!dialog.current?.open) clearDialog(); }} onCancel={(event) => { if (changing) event.preventDefault(); }}>
         <header>
           <h1 id={`${id}-title`}>{title}</h1>
@@ -157,7 +157,7 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
           <input type="hidden" name="csrf" value={csrf} />
           {action === 'email' && (
             <label className="text-field">
-              Nouvelle adresse e-mail
+              <span className="label">Nouvelle adresse e-mail</span>
               <input className="input" type="email" name="email" autoComplete="off" maxLength={254} required data-invitation-initial />
             </label>
           )}
@@ -165,10 +165,10 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
             <>
               <p>Destinataire : <strong>{handoff.email}</strong></p>
               <label className="text-field">
-                Lien d’invitation
+                <span className="label">Lien d’invitation</span>
                 <input className="input" type="text" ref={invitationInput} value={handoff.invitationUrl} readOnly autoComplete="off" />
               </label>
-              <button className="provider-control invitation-row-control" type="button" onClick={copy} aria-disabled={changing}>
+              <button className="provider-control provider-control-outline" type="button" onClick={copy} aria-disabled={changing}>
                 <Pictogram name="copier" /> Copier le lien
               </button>
               <p className="inventory-secondary" role="status" hidden={!copyStatus}>{copyStatus}</p>
@@ -176,10 +176,10 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
           )}
           {error && <Notice error>{error}</Notice>}
           {busy && <p className="inventory-secondary" role="status">{changing ? 'Opération en cours…' : 'Chargement de l’invitation…'}</p>}
-          <div className="invitation-dialog-actions">
+          <div className="provider-form-actions">
             <button className="provider-control" type="button" data-invitation-initial={action !== 'email' || undefined}
               aria-disabled={changing} onClick={() => { if (!changing) dialog.current?.close(); }}>Annuler</button>
-            {(action !== 'handoff' || handoff) && <button className="provider-control invitation-submit" type="submit" aria-disabled={changing}>{submit}</button>}
+            {(action !== 'handoff' || handoff) && <button className="provider-control primary-action" type="submit" aria-disabled={changing}>{submit}</button>}
           </div>
         </form>
       </dialog>

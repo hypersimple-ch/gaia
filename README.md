@@ -10,9 +10,9 @@ Le navigateur utilise une origine par entreprise. Next.js sert le web ; `/api/*`
 
 Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cette commande crée à la racine deux fichiers ignorés par Git : `.env` (valeurs locales, mot de passe et clé générés) et `.env.example` (mêmes variables, sans secrets). Elle ne remplace pas les fichiers existants. Pour provisionner des espaces, construire une fois l’image avec `docker build -f infra/Dockerfile -t gaia-tenant:local .`.
 
-À chaque session, **`pnpm console`** suffit. Ouvrir `http://localhost:3100` et utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du `.env`. Modifier ce fichier puis redémarrer la console pour changer un réglage. Ne pas régénérer `GAIA_PROVIDER_STATE_KEY` pour un inventaire existant. L’inventaire et l’autorité de certification locale persistent dans `.gaia-local/`, également ignoré. Le frontend `pnpm dev` ne charge pas ces secrets fournisseur.
+Construire la console avec `pnpm --filter @gaia/provider-next build` après l’installation, puis après toute mise à jour de son code ou de ses dépendances. Lancer `pnpm console` : le lanceur charge le `.env` avant de démarrer le serveur Next.js, y compris `NODE_EXTRA_CA_CERTS`. Ouvrir `http://localhost:3100` et utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du `.env`. Modifier ce fichier puis redémarrer la console pour changer un réglage. Le frontend `pnpm dev` ne charge pas ces secrets fournisseur.
 
-Pour une installation existante, modifier uniquement `GAIA_PROVIDER_ORIGIN` dans `.env` pour lui donner la valeur `http://localhost:3100`, puis relancer `pnpm console`.
+Pour passer à cette version depuis une installation existante, garder le `.env`, l’origine, l’adresse d’écoute, l’inventaire SQLite et sa clé `GAIA_PROVIDER_STATE_KEY`, ainsi que l’état du provisionneur et la CA locale. Par défaut, l’inventaire et la CA résident dans `.gaia-local/`, ignoré par Git. Ne pas générer une nouvelle clé pour un inventaire existant.
 
 Pour travailler sur le frontend, lancer **`pnpm dev`** puis ouvrir l’URL HTTPS habituelle de chaque espace. Les espaces locaux en cours d’exécution passent au rechargement à chaud dès qu’ils sont prêts, y compris ceux provisionnés après le lancement. Un espace arrêté n’est pas redémarré par la commande. Les changements dans `apps/web` et les sources de `@gaia/ui` et `@gaia/provisioning` sont pris en compte sans relancer la commande ; après un changement de dépendances, relancer `pnpm dev`. Chaque espace conserve son backend, sa session et sa base. La console peut continuer à consulter l’espace, à modifier son apparence et à gérer son invitation pendant la session.
 
@@ -24,7 +24,7 @@ La console reste au thème Gaia, indépendamment de l’apparence des espaces cl
 
 Utiliser un navigateur qui prend en charge les commandes déclaratives de `<dialog>` (`command` et `commandfor`), par exemple Chrome 135 ou plus récent.
 
-Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md), puis lancer `pnpm --filter @gaia/provider start` avec :
+Sur le contrôleur, installer les dépendances (`pnpm install --frozen-lockfile`) et construire la console avec `pnpm --filter @gaia/provider-next build`. Le build ne nécessite aucun secret fournisseur. Configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md) et injecter les variables ci-dessous dans l’environnement du service, puis lancer `pnpm --filter @gaia/provider-next start`. L’image des espaces clients ne contient pas la console fournisseur.
 
 | Variable | Valeur |
 | --- | --- |
@@ -33,14 +33,18 @@ Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`
 | `GAIA_PROVIDER_EMAIL`, `GAIA_PROVIDER_PASSWORD` | Identifiants du super administrateur ; secret d’au moins 24 caractères, injecté hors du dépôt. |
 | `GAIA_PROVIDER_STATE_DIR` | Chemin absolu d’un répertoire `0700` persistant, utilisé par un seul processus. |
 | `GAIA_PROVIDER_STATE_KEY` | Clé de 32 octets en hexadécimal (`openssl rand -hex 32`). La générer une seule fois et la conserver hors de l’inventaire. |
+| `NODE_EXTRA_CA_CERTS` | Si le provisionneur utilise une CA privée, chemin du certificat de cette CA, défini avant le démarrage de Node. |
 
-Après création, actualiser le suivi, afficher le lien et le transmettre **uniquement à l’adresse invitée** par le canal convenu. Aucun e-mail n’est envoyé automatiquement. En cas de déploiement incertain, contrôler l’état chez l’hébergeur avant de reprendre ; ne pas créer une deuxième instance.
-Le lien reste copiable au clavier. Après l’envoi, choisir **Confirmer la transmission** ; l’affichage et la copie ne changent pas le suivi.
+Se connecter en deux étapes, comme dans les espaces clients, avec les identifiants et la session propres au fournisseur. « Tous » affiche l’inventaire SQLite ; « À traiter » place en tête les espaces qui demandent une intervention. « Actualiser le suivi » relit l’inventaire sans changer le filtre. « Nouvel espace » demande l’identifiant, l’apparence et l’adresse e-mail du premier administrateur, puis lance le provisionneur configuré.
+
+Si le déploiement n’est pas confirmé, vérifier d’abord dans l’outil d’exploitation que l’instance du bon espace existe et répond. Récupérer l’origine HTTPS et le secret de provisionnement de **cette instance**. Dans l’inventaire, choisir « Renseigner le déploiement vérifié… » et saisir le secret, ainsi que l’origine si la console la demande. Ne pas recréer l’espace. Si l’instance est déjà connue et que l’invitation reste en préparation, choisir « Reprendre l’invitation », ou « Corriger le secret de provisionnement… » dans le menu de la ligne si le secret enregistré est incorrect. Ne pas journaliser les secrets.
+
+Quand le lien est prêt, « Afficher le lien » récupère le lien et son destinataire à la demande. Le lien reste copiable au clavier. Le transmettre **uniquement à l’adresse indiquée**, par le canal convenu ; Gaia n’envoie pas d’e-mail automatiquement. Après l’envoi, choisir « Confirmer la transmission ». L’affichage et la copie ne changent pas le suivi.
 
 Pour activer l’accès, ouvrir le lien : l’écran « Bienvenue » vérifie l’invitation et affiche son adresse en lecture seule. Saisir deux fois le même mot de passe (8 à 128 caractères) ; chaque champ peut être affiché ou masqué séparément. Une erreur de saisie ne consomme pas l’invitation. Un lien invalide, remplacé, expiré ou déjà utilisé n’affiche pas d’adresse.
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
-Si la correction échoue mais reste possible, la console conserve l’adresse sur une page dédiée. Un renouvellement refusé par l’espace ne propose pas de nouvel essai.
+Si la correction échoue mais reste possible, l’adresse saisie reste dans le dialogue pour permettre un nouvel essai. Un renouvellement refusé par l’espace ne propose pas de nouvel essai.
 
 Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le premier écran vérifie le format localement : `camille@menuiserie` doit être corrigé avant de continuer. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 
@@ -56,55 +60,34 @@ Pour mettre à jour un espace déjà provisionné depuis une version qui exposai
 
 La nouvelle interface d’invitation nécessite le backend qui fournit `POST /api/invitations/preview`. Mettre à jour le backend avant le web ou déployer les deux ensemble ; aucune migration n’est nécessaire pour cette route.
 
-### Essayer la console fournisseur Next.js
-
-`pnpm console` garde la console existante par défaut jusqu’à la bascule (#69). La console Next.js partage le formulaire de connexion en deux étapes avec les espaces clients, mais utilise ses propres routes et sessions. Le build `pnpm --filter @gaia/provider-next build` ne lit pas les secrets fournisseur.
-
-Pour essayer la connexion et le suivi des espaces, lancer le serveur sur la boucle locale avec des identifiants fictifs et un inventaire jetable :
-
-```sh
-state_dir=$(mktemp -d)
-GAIA_PROVIDER_ORIGIN=http://127.0.0.1:3101 \
-GAIA_PROVIDER_HOST=127.0.0.1 PORT=3101 \
-GAIA_PROVIDER_EMAIL=provider@example.test \
-GAIA_PROVIDER_PASSWORD=mot-de-passe-fictif-pour-essai \
-GAIA_PROVIDER_STATE_DIR="$state_dir" \
-GAIA_PROVIDER_STATE_KEY="$(openssl rand -hex 32)" \
-GAIA_TENANT_ORIGIN_SUFFIX=localhost GAIA_PROVISION_COMMAND=/bin/false \
-pnpm --filter @gaia/provider-next start
-```
-
-Ouvrir `http://127.0.0.1:3101`. Après connexion, « Tous » affiche l’inventaire SQLite et « À traiter » donne la priorité aux espaces qui demandent une intervention. « Actualiser le suivi » relit l’inventaire et conserve le filtre choisi.
-
-Dans la console Next.js, « Afficher le lien » récupère le lien et son destinataire à la demande. « Copier le lien » ne modifie pas le suivi ; après l’envoi, choisir « Confirmer la transmission ». Pour changer d’adresse, utiliser « Corriger l’adresse e-mail… ». Si la demande est refusée avant le renouvellement, l’adresse saisie reste dans le formulaire pour permettre un nouvel essai.
-« Nouvel espace » ouvre le formulaire de création (identifiant, apparence et adresse e-mail du premier administrateur). Après validation, la console lance le provisionneur configuré et ouvre la ligne correspondante dans l’inventaire. Dans l’exemple ci-dessus, `/bin/false` sert uniquement à essayer le suivi sans déployer. Pour une recette de création réelle, utiliser le [provisionneur local](infra/README.md#recette-locale-jetable-linux) et sa CA avec un état jetable.
-
-Ne pas charger le `.env` ni réutiliser l’inventaire de la console existante. Si une autre console tourne déjà, utiliser un nom d’hôte distinct : les cookies ne sont pas isolés par port. Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Les pages et réponses fournisseur ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse. Les formulaires d’opération exigent la même origine, une session valide et son jeton CSRF ; leur corps est limité à 16 Kio (32 Kio pour la création).
+Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Si deux consoles doivent tourner en parallèle, leur donner des noms d’hôte distincts : les cookies ne sont pas isolés par port. Les pages et réponses fournisseur ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse. Les formulaires d’opération exigent la même origine, une session valide et son jeton CSRF ; leur corps est limité à 16 Kio (32 Kio pour la création).
 
 ### Recette locale, données fictives
 
-Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Chrome 135+, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :
+Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Google Chrome 135+ installé, `curl`, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm build
-docker build -f infra/Dockerfile -t gaia-tenant:local .
+docker build -f infra/Dockerfile -t "${GAIA_LOCAL_IMAGE:-gaia-tenant:local}" .
 pnpm replay
 ```
 
-`replay` ouvre une console fournisseur éphémère sur loopback et crée deux entreprises fictives. Il vérifie la copie du lien et les confirmations au clavier, la reprise d’une correction refusée, les liens remplacés et utilisés, le contraste des actions et la stabilité du formulaire de connexion lorsque les polices tardent à charger. Il connecte la même adresse aux deux espaces avec des mots de passe différents, modifie l’apparence des Alpes sans fermer sa session et vérifie qu’une déconnexion du Jura n’affecte pas les Alpes. Le [scénario Playwright CLI](scripts/recette.js) détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
+`pnpm replay` construit la console fournisseur et la démarre sur loopback avec un inventaire jetable. Pour utiliser une image client dédiée, exporter `GAIA_LOCAL_IMAGE` avant de construire l’image et de lancer la recette. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
+
+Le scénario crée deux espaces fictifs. Pour simuler une réponse de déploiement perdue, il récupère avec `inspect` l’origine et le secret de l’instance déjà créée, puis reprend depuis l’inventaire sans redéployer. Il vérifie l’affichage et la copie du lien, le renouvellement, la reprise d’une correction refusée, l’invalidation des liens remplacés et la confirmation de la transmission.
+
+Le scénario compare la connexion en deux étapes de la console et des espaces clients. Il active les deux accès à la même adresse avec des mots de passe distincts, change l’apparence des Alpes et vérifie l’isolation des trois sessions en déconnectant le fournisseur et chacun des deux espaces. La recette couvre aussi l’accès sur écran large et étroit, les commandes au clavier et le chargement des ressources sous CSP. Sur la console et dans les espaces, une police reçue tardivement ne remplace pas celle déjà affichée. Le [scénario navigateur](scripts/recette.mjs) tourne dans une session Chrome sans interface ; le lanceur supprime ses propres instances locales et son inventaire à la sortie.
 
 Pour lancer uniquement Next.js, sans surveiller ni modifier les espaces locaux, utiliser `pnpm --filter @gaia/web dev` depuis la racine. Configurer `BACKEND_URL` pour joindre le backend voulu.
 
 Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué par `TEST_DATABASE_URL` doit pouvoir créer des bases ; la suite crée puis supprime ses propres bases de test.
 
 ```sh
-pnpm --filter @gaia/backend build
+pnpm build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
-Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : vérification des types, build et tests avec PostgreSQL jetable ; puis, dans l’autre job, construction de l’image du code testé et recette navigateur. Aucun accès à Infomaniak n’est nécessaire.
+Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : vérification des types, build et tests avec PostgreSQL jetable ; puis construction d’une image client dédiée et recette navigateur. Le lanceur construit la console dans ce second job. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 

@@ -17,7 +17,7 @@ function Field({ name, label, help, ...input }: ComponentProps<'input'> & {
     <div className="text-field">
       <label className="label" htmlFor={id}>{label}</label>
       <input {...input} className="input" id={id} name={name} aria-describedby={help ? `${id}-help` : undefined} />
-      {help && <p className="workspace-create-help" id={`${id}-help`}>{help}</p>}
+      {help && <p className="description" id={`${id}-help`}>{help}</p>}
     </div>
   );
 }
@@ -106,11 +106,11 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
         <Field name="email" label="Adresse e-mail" help="Vous lui transmettrez le lien d’invitation après le déploiement."
           type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
       </fieldset>
-      <div className="workspace-create-actions">
+      <div className="provider-form-actions">
         <SubmitButton label="Créer l’espace" pendingLabel="Création en cours…" pending={pending} />
         <a href="/" className="provider-control">Annuler</a>
       </div>
-      <p className="workspace-create-help">Le déploiement peut prendre plusieurs minutes.</p>
+      <p className="description">Le déploiement peut prendre plusieurs minutes.</p>
     </form>
   );
 }

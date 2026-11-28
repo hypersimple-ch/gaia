@@ -3,7 +3,6 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/backend/package.json apps/backend/package.json
 COPY apps/web/package.json apps/web/package.json
-COPY apps/provider/package.json apps/provider/package.json
 COPY packages/provisioning/ packages/provisioning/
 COPY packages/ui/package.json packages/ui/package.json
 RUN corepack enable && corepack install
