@@ -357,6 +357,11 @@ export function openWorkspaces() {
     return target;
   }
 
+  function reissuableWorkspace(slug: string) {
+    const current = workspace(slug);
+    if (current?.origin && reissueStatuses.includes(current.status) && !inspecting.has(slug)) return current;
+  }
+
   function brandingWorkspace(slug: string) {
     const current = workspace(slug);
     if (!current?.origin || !canEditBranding(current) || inspecting.has(slug)) {
@@ -407,6 +412,7 @@ export function openWorkspaces() {
       claimInvitation(slug, target, pending.input);
       run(issue(slug, target, { input: pending.input }));
     },
+    reissuableWorkspace,
     async reissue(slug: string, form?: URLSearchParams) {
       let email: string | undefined;
       if (form) {
@@ -414,8 +420,8 @@ export function openWorkspaces() {
         if (!parsed.success) throw new InputError(parsed.error.issues[0].message);
         email = parsed.data;
       }
-      const current = workspace(slug);
-      if (!current?.origin || !reissueStatuses.includes(current.status) || inspecting.has(slug)) {
+      const current = reissuableWorkspace(slug);
+      if (!current?.origin) {
         throw new InputError('Cette invitation ne peut pas être renouvelée dans son état actuel.');
       }
       inspecting.add(slug);

@@ -3,7 +3,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { brandingPage, dashboard, handoffPage, login, page } from './views.ts';
+import { brandingPage, correctEmailPage, dashboard, handoffPage, login, newWorkspacePage, page } from './views.ts';
+import type { InventoryView } from './views.ts';
 import { InputError, openWorkspaces } from './workspaces.ts';
 
 const configuredOrigin = process.env.GAIA_PROVIDER_ORIGIN ?? '';
@@ -62,7 +63,7 @@ function redirect(response: ServerResponse, target = '/') {
   response.end();
 }
 
-async function readForm(request: IncomingMessage) {
+async function readForm(request: IncomingMessage, byteLimit = 16_384) {
   if ((request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
     throw new InputError('Format de formulaire invalide.');
   }
@@ -70,7 +71,7 @@ async function readForm(request: IncomingMessage) {
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 16_384) {
+    if (size > byteLimit) {
       request.resume();
       throw new InputError('Formulaire trop volumineux.');
     }
@@ -114,9 +115,11 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
-  const path = request.url?.split('?')[0];
+  const [path, query = ''] = request.url?.split('?') ?? [];
   const action = path?.match(actionPath);
   const auth = sessionFor(request);
+  const view: InventoryView = new URLSearchParams(query).get('vue') === 'a-traiter' ? 'a-traiter' : 'tous';
+  let form: URLSearchParams | undefined;
   try {
     const asset = path && assets.get(path);
     if (asset && (request.method === 'GET' || request.method === 'HEAD')) {
@@ -125,7 +128,11 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (request.method === 'GET' && path === '/') {
-      respond(response, 200, auth ? dashboard(workspaces.list(), auth.session.csrf) : login());
+      respond(response, 200, auth ? dashboard(workspaces.list(), auth.session.csrf, undefined, view) : login());
+      return;
+    }
+    if (request.method === 'GET' && path === '/workspaces/new') {
+      respond(response, auth ? 200 : 401, auth ? newWorkspacePage(auth.session.csrf) : login('Connectez-vous pour accéder à cette action.'));
       return;
     }
     if (request.method === 'GET' && action?.[2] === 'branding') {
@@ -150,7 +157,7 @@ const server = createServer(async (request, response) => {
         redirect(response);
         return;
       }
-      const form = await readForm(request);
+      const credentials = await readForm(request);
       const now = Date.now();
       while (loginFailures.length && loginFailures[0] <= now - loginWindow) loginFailures.shift();
       if (loginFailures.length >= 12) {
@@ -158,8 +165,8 @@ const server = createServer(async (request, response) => {
         respond(response, 429, login('Trop de tentatives. Réessayez dans quelques minutes.'));
         return;
       }
-      const validEmail = timingSafeEqual(emailDigest, digest((form.get('email') ?? '').trim().toLowerCase()));
-      const validPassword = timingSafeEqual(passwordDigest, digest(form.get('password') ?? ''));
+      const validEmail = timingSafeEqual(emailDigest, digest((credentials.get('email') ?? '').trim().toLowerCase()));
+      const validPassword = timingSafeEqual(passwordDigest, digest(credentials.get('password') ?? ''));
       if (!validEmail || !validPassword) {
         loginFailures.push(now);
         respond(response, 401, login('Adresse e-mail ou mot de passe incorrect.'));
@@ -181,7 +188,7 @@ const server = createServer(async (request, response) => {
       respond(response, 401, login('Connectez-vous pour accéder à cette action.'));
       return;
     }
-    const form = await readForm(request);
+    form = await readForm(request, path === '/workspaces' ? 32_768 : undefined);
     if (sessionFor(request)?.session !== auth.session ||
         !timingSafeEqual(digest(form.get('csrf') ?? ''), digest(auth.session.csrf))) {
       respond(response, 403, page('Requête refusée', '<p>Revenez à la console et réessayez.</p>'));
@@ -209,12 +216,26 @@ const server = createServer(async (request, response) => {
     }
     if (operation === 'acknowledge') workspaces.acknowledge(slug);
     else if (operation === 'reissue' || operation === 'correct-email') {
-      await workspaces.reissue(slug, operation === 'correct-email' ? form : undefined);
+      try {
+        await workspaces.reissue(slug, operation === 'correct-email' ? form : undefined);
+      } catch (error) {
+        if (!(error instanceof InputError) || operation !== 'correct-email') throw error;
+        const workspace = workspaces.reissuableWorkspace(slug);
+        if (!workspace) throw error;
+        respond(response, 400, correctEmailPage(workspace, auth.session.csrf, form.get('email') ?? '', error.message));
+        return;
+      }
     } else if (operation === 'branding') await workspaces.updateBranding(slug, form);
     else workspaces.resume(slug, operation === 'recover' ? form : undefined);
     redirect(response, `/#espace-${encodeURIComponent(slug)}`);
   } catch (error) {
     if (error instanceof InputError) {
+      if (auth && path === '/workspaces' && form) {
+        // Keep what the operator typed, except the CSRF token, so a refused creation can be corrected.
+        const values = Object.fromEntries(['slug', 'name', 'logoUrl', 'color', 'email'].map((key) => [key, form?.get(key) ?? '']));
+        respond(response, 400, newWorkspacePage(auth.session.csrf, error.message, values));
+        return;
+      }
       respond(response, 400, auth ? dashboard(workspaces.list(), auth.session.csrf, error.message) : login(error.message));
       return;
     }

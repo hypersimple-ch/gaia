@@ -102,4 +102,33 @@ test('provider mutations require an authenticated, same-origin request with a se
   const after = await fetch(origin, { headers: { Cookie: cookie } });
   assert.doesNotMatch(await after.text(), /espace-refuse/);
   await assert.rejects(stat(marker), { code: 'ENOENT' });
+
+  await t.test('creation preserves a long encoded form on domain errors without raising other route limits', async () => {
+    const headers = { Origin: origin, Cookie: cookie };
+    const created = await post('/workspaces', { ...form, csrf }, headers);
+    assert.equal(created.status, 303);
+    await created.body.cancel();
+
+    const logoUrl = `/${'界'.repeat(1900)}`;
+    const duplicate = { ...form, csrf, logoUrl, name: 'L’Atelier & "Fils"', color: '#32506c', email: 'second@example.test' };
+    const bytes = Buffer.byteLength(new URLSearchParams(duplicate).toString());
+    assert.ok(bytes > 16_384 && bytes < 32_768, `Fixture encodes to ${bytes} bytes`);
+    const refused = await post('/workspaces', duplicate, headers);
+    assert.equal(refused.status, 400);
+    const retry = await refused.text();
+    assert.match(retry, /Cet identifiant existe déjà/);
+    assert.match(retry, /<form action="\/workspaces" method="post"/);
+    for (const value of [duplicate.slug, 'L’Atelier &amp; &quot;Fils&quot;', logoUrl, duplicate.color, duplicate.email]) {
+      assert.ok(retry.includes(`value="${value}"`), 'Submitted creation field not retained');
+    }
+    const overLimit = await post('/workspaces', { ...duplicate, logoUrl: logoUrl.repeat(2), name: 'unparsed-marker' }, headers);
+    assert.equal(overLimit.status, 400);
+    const discarded = await overLimit.text();
+    assert.match(discarded, /Formulaire trop volumineux/);
+    assert.doesNotMatch(discarded, /unparsed-marker/);
+
+    const correction = await post(`/workspaces/${form.slug}/correct-email`, { csrf, email: duplicate.email, padding: logoUrl }, headers);
+    assert.equal(correction.status, 400);
+    assert.match(await correction.text(), /Formulaire trop volumineux/);
+  });
 });

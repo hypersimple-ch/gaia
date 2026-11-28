@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { provisionInput } from '@gaia/provisioning';
 import { openWorkspaces } from '../src/workspaces.ts';
+import { dashboard } from '../src/views.ts';
 
 const slug = 'societe';
 const origin = `https://${slug}.localhost`;
@@ -109,16 +110,28 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   assert.equal(provider.list()[0].name, editedBranding.name);
   assert.ok(!provider.list()[0].brandingUnconfirmed);
   assert.deepEqual(provider.handoff(slug), renewed);
+  provider.acknowledge(slug);
+  await awaitStatus(provider, 'complete');
+  const queue = () => dashboard(provider.list(), 'test-csrf', undefined, 'a-traiter');
 
   tenantUnavailable = true;
   await assert.rejects(provider.updateBranding(slug, new URLSearchParams(delayedBranding)), /n’est pas confirmée/);
   assert.equal(provider.list()[0].name, editedBranding.name);
   assert.ok(provider.list()[0].brandingUnconfirmed);
+  const pending = queue();
+  assert.match(pending, /À traiter <span class="count">1<\/span>/);
+  assert.match(pending, /id="espace-societe"/);
+  assert.match(pending, /href="\/workspaces\/societe\/branding">Vérifier l’apparence<\/a>/);
+  await assert.rejects(provider.readBranding(slug), /Impossible de charger l’apparence/);
+  assert.match(queue(), /id="espace-societe"/);
   tenantUnavailable = false;
   assert.deepEqual(await provider.readBranding(slug), { branding: editedBranding, confirmed: false });
+  assert.match(queue(), /id="espace-societe"/);
   appliedBranding = delayedBranding;
   assert.deepEqual(await provider.readBranding(slug), { branding: delayedBranding, confirmed: true });
   assert.equal(provider.list()[0].name, delayedBranding.name);
   assert.ok(!provider.list()[0].brandingUnconfirmed);
-  assert.deepEqual(provider.handoff(slug), renewed);
+  const reconciled = queue();
+  assert.match(reconciled, /À traiter <span class="count">0<\/span>/);
+  assert.doesNotMatch(reconciled, /id="espace-societe"/);
 });
