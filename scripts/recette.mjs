@@ -406,21 +406,81 @@ async function replay(page) {
     return row;
   }
 
-  async function recoverExisting(slug) {
+  async function recoverExisting(slug, name, fromMenu) {
     const { origin, provisionSecret } = JSON.parse(execFileSync(
       process.env.GAIA_REPLAY_PROVISION, ['inspect', slug], { encoding:'utf8', stdio:['ignore', 'pipe', 'ignore'] },
     ));
     sensitive.add(provisionSecret);
     if (new URL(origin).hostname !== `${slug}.localhost`) throw Error('Origine du déploiement vérifié inattendue');
     if (!(await page.request.get(origin)).ok()) throw Error('Instance existante indisponible avant la reprise');
-    const row = await rowAction(slug, 'Renseigner le déploiement vérifié…');
-    const dialog = row.getByRole('dialog', {name:'Renseigner le déploiement vérifié'});
+    const row = workspace(slug);
+    const title = fromMenu ? 'Corriger le secret de provisionnement' : 'Renseigner le déploiement vérifié';
+    const trigger = fromMenu ? moreActions(row) : row.getByRole('button', {name:`${title}…`, exact:true});
+    const dialog = page.getByRole('dialog', {name:title, exact:true});
     const originField = dialog.getByLabel('Origine HTTPS confirmée');
-    if (!await focused(originField)) throw Error('Focus initial absent du dialogue de reprise');
-    await originField.fill(origin);
-    await dialog.getByLabel('Secret de provisionnement').fill(provisionSecret);
-    await dialog.getByRole('button', {name:'Reprendre sur l’instance vérifiée'}).click();
+    const secret = dialog.getByLabel('Secret de provisionnement');
+    const endpoint = `${supplier}/api/workspaces/${slug}/recovery`;
+    let requests = 0;
+    const record = request => { if (request.url() === endpoint && request.method() === 'POST') requests++; };
+    page.on('request', record);
+    async function open() {
+      await trigger.press('Enter');
+      if (fromMenu) {
+        const item = page.getByRole('menuitem', {name:`${title}…`, exact:true});
+        await item.waitFor();
+        await item.press('Enter');
+      }
+      await dialog.waitFor();
+      await waitForFocus(fromMenu ? secret : originField);
+    }
+    try {
+      await open();
+      await dialog.getByText(name, {exact:false}).waitFor();
+      if (fromMenu && await originField.count()) throw Error('Origine redemandée pour une instance connue');
+      if (await secret.getAttribute('type') !== 'password' || await secret.inputValue()) {
+        throw Error('Secret de provisionnement visible ou prérempli');
+      }
+      if (!await dialog.evaluate(element => {
+        const {top, right, bottom, left} = element.getBoundingClientRect();
+        return left > 0 && right < innerWidth && top >= 0 && bottom <= innerHeight
+          && element.scrollWidth <= element.clientWidth;
+      })) throw Error('Dialogue de reprise hors de la fenêtre');
+      if (!fromMenu) await originField.fill(origin);
+      await secret.fill(provisionSecret);
+      await dialog.getByRole('button', {name:'Annuler', exact:true}).press('Enter');
+      await dialog.waitFor({state:'hidden'});
+      await waitForFocus(trigger);
+      await open();
+      if (await secret.inputValue() || (!fromMenu && await originField.inputValue()) || requests) {
+        throw Error('L’annulation de la reprise a conservé une saisie ou envoyé une demande');
+      }
+      if (!fromMenu) await originField.fill(origin);
+      await secret.fill(provisionSecret);
+      await page.evaluate(() => {
+        window.addEventListener('pagehide', () => {
+          const inputs = document.querySelectorAll('input[type="password"]');
+          const cleared = Array.from(inputs).every(input => input.value === '');
+          sessionStorage.setItem('replay:recovery-cleared', String(cleared));
+        }, {once:true});
+      });
+      const [posted] = await Promise.all([
+        page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
+        dialog.getByRole('button', {name:'Reprendre sur l’instance vérifiée'}).click(),
+      ]);
+      equal(posted.status(), 303, 'Retour à l’inventaire après la reprise');
+      equal(posted.headers().location, `/#espace-${slug}`, 'Destination après la reprise');
+      await page.waitForURL(`${supplier}/#espace-${slug}`);
+      await dialog.waitFor({state:'hidden'});
+      equal(requests, 1, 'Demandes de reprise après confirmation');
+      if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans l’inventaire');
+      if (!await page.evaluate(() => sessionStorage.getItem('replay:recovery-cleared') === 'true')) {
+        throw Error('Secret conservé dans la page lors du retour à l’inventaire');
+      }
+    } finally {
+      page.off('request', record);
+    }
     await awaitStatus(slug, 'Invitation prête');
+    console.log(`OK : reprise ${fromMenu ? 'depuis le menu' : 'depuis l’action directe'} (${slug}), invitation prête.`);
     return origin;
   }
 
@@ -460,12 +520,10 @@ async function replay(page) {
     await form.getByLabel('Logo (facultatif)').fill('/gaia.svg');
     await form.getByRole('button', {name:'Créer l’espace'}).click();
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
-    let recoveredOrigin;
-    if (needsCorrection) {
-      await awaitStatus(slug, 'Déploiement non confirmé');
-      recoveredOrigin = await recoverExisting(slug);
-    } else {
-      const row = await awaitStatus(slug, 'Invitation prête');
+    await awaitStatus(slug, needsCorrection ? 'Déploiement non confirmé' : 'Invitation non confirmée');
+    const recoveredOrigin = await recoverExisting(slug, name, !needsCorrection);
+    if (!needsCorrection) {
+      const row = workspace(slug);
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         throw Error('Défilement horizontal de l’inventaire sur mobile');
       }

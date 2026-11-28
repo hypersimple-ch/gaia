@@ -1,30 +1,28 @@
 'use client';
 
 import { GaiaDropdown, Pictogram, type GaiaDropdownItem } from '@gaia/ui';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { WorkspaceAction } from '../../provider/src/inventory';
-import { isRecoveryAction, recoveryDialogId } from '../lib/recovery';
-import { InvitationDialog, type InvitationActionId } from './invitation-dialog';
+import { InvitationDialog } from './invitation-dialog';
+import { RecoveryDialog } from './recovery-dialog';
 
-export function WorkspaceActionMenu({ name, slug, csrf, items }: {
-  name: string; slug: string; csrf: string; items: GaiaDropdownItem<WorkspaceAction>[];
+export function WorkspaceActionMenu({ name, slug, originKnown, csrf, items }: {
+  name: string; slug: string; originKnown: boolean; csrf: string; items: GaiaDropdownItem<WorkspaceAction>[];
 }) {
-  const [invitation, setInvitation] = useState<InvitationActionId | null>(null);
+  const [action, setAction] = useState<Exclude<WorkspaceAction, 'branding' | 'resume'> | null>(null);
+  const close = useCallback(() => setAction(null), []);
 
-  function openAction(action: WorkspaceAction) {
-    if (isRecoveryAction(action)) {
-      const dialog = document.getElementById(recoveryDialogId(slug, action));
-      if (dialog instanceof HTMLDialogElement) dialog.showModal();
-    } else if (action !== 'branding') {
-      setInvitation(action);
-    }
+  function openAction(selected: WorkspaceAction) {
+    if (selected !== 'branding' && selected !== 'resume') setAction(selected);
   }
 
   return (
     <>
       <GaiaDropdown label={`Autres actions : ${name}`} trigger={<Pictogram name="plus3" />}
         triggerClassName="provider-control inventory-more" items={items} onCommand={openAction} />
-      {invitation && <InvitationDialog action={invitation} name={name} slug={slug} csrf={csrf} onClose={() => setInvitation(null)} />}
+      {(action === 'recover' || action === 'secret')
+        ? <RecoveryDialog action={action} name={name} slug={slug} originKnown={originKnown} csrf={csrf} onClose={close} />
+        : action && <InvitationDialog action={action} name={name} slug={slug} csrf={csrf} onClose={close} />}
     </>
   );
 }

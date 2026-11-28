@@ -31,14 +31,21 @@ NODE_EXTRA_CA_CERTS=$("$GAIA_REPLAY_PROVISION" ca)
 cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-# Lose the result after real provisioning. Recovery must use this same deployment.
+# Provision real instances, then lose the Alps result and corrupt the Jura credential.
 if [[ $# == 0 ]]; then
   request=$(cat)
   slug=$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(0, "utf8")).slug)' <<<"$request")
+  printf '%s\n' provision >>"${0%/*}/${slug#recette-}-provisions"
   if [[ $slug == recette-alpe ]]; then
-    printf '%s\n' provision >>"${0%/*}/alpe-provisions"
     "$GAIA_REPLAY_PROVISION" <<<"$request" >/dev/null
     exit 1
+  fi
+  if [[ $slug == recette-jura ]]; then
+    "$GAIA_REPLAY_PROVISION" <<<"$request" | node -e '
+      const { origin } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+      process.stdout.write(JSON.stringify({ origin, provisionSecret: "invalid-replay-provision-secret" }));
+    '
+    exit
   fi
   exec "$GAIA_REPLAY_PROVISION" <<<"$request"
 fi
@@ -59,8 +66,10 @@ for ((n=0;n<150;n++)); do
 done
 curl -fsS "$GAIA_PROVIDER_ORIGIN/connexion" >/dev/null || { cat provider.log >&2; exit 1; }
 node "$root/scripts/recette.mjs"
-if [[ $(<alpe-provisions) != provision ]]; then
-  echo 'Le déploiement des Alpes a été demandé plusieurs fois.' >&2
-  exit 1
-fi
+for workspace in alpe jura; do
+  if [[ $(<"$workspace-provisions") != provision ]]; then
+    echo "Nombre de déploiements inattendu : recette-$workspace" >&2
+    exit 1
+  fi
+done
 echo 'OK : reprise sans redéploiement, invitations et sessions isolées, apparences et accès clavier.'

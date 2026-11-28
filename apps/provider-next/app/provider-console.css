@@ -66,27 +66,6 @@
 .provider-console .provider-form-actions .primary-action { inline-size: auto; }
 .provider-form-actions .button.primary-action { padding-inline: 1rem; }
 
-.provider-console .provider-control.primary-action { border: 0; }
-.provider-console .provider-control.primary-action:hover { background: var(--gaia-primary-hover); }
-
-.provider-dialog {
-  inline-size: min(var(--provider-dialog-width), calc(100% - 2rem));
-  margin: auto;
-  border: 1px solid var(--border);
-  border-radius: 26px;
-  background: var(--surface);
-  color: var(--foreground);
-}
-
-.provider-dialog:modal { overscroll-behavior: contain; }
-.provider-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background: rgb(15 17 21 / 32%);
-}
-
-.provider-dialog .provider-form-actions { justify-content: end; }
-
 .provider-console .provider-logout .primary-action {
   width: auto;
   padding-inline: 0.875rem;

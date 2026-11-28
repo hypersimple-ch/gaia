@@ -1,7 +1,7 @@
 import { Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../../provider/src/inventory';
 import type { Workspace } from '../../provider/src/workspaces';
-import { isRecoveryAction, recoveryDialogId } from '../lib/recovery';
+import { isRecoveryAction } from '../lib/recovery';
 import { BrandingAction, workspaceBrandingHref } from './branding-actions';
 import { InvitationAction } from './invitation-dialog';
 import { RecoveryAction } from './recovery-actions';
@@ -52,21 +52,15 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
           <div className="inventory-row-actions">
             <RowAction action={primary} workspace={workspace} csrf={csrf} />
             {secondary.length > 0 && (
-              <>
-                <WorkspaceActionMenu
-                  name={name} slug={slug} csrf={csrf}
-                  items={secondary.map((action) => {
-                    const label = workspaceActionLabel(action, workspace);
-                    return action === 'branding'
-                      ? { label, href: workspaceBrandingHref(slug) }
-                      : { label, command: action };
-                  })}
-                />
-                {secondary.filter(isRecoveryAction).map((action) => (
-                  <RecoveryAction key={action} action={action} workspace={workspace} csrf={csrf}
-                    dialogId={recoveryDialogId(slug, action)} />
-                ))}
-              </>
+              <WorkspaceActionMenu
+                name={name} slug={slug} originKnown={Boolean(origin)} csrf={csrf}
+                items={secondary.map((action) => {
+                  const label = workspaceActionLabel(action, workspace);
+                  return action === 'branding'
+                    ? { label, href: workspaceBrandingHref(slug) }
+                    : { label, command: action };
+                })}
+              />
             )}
           </div>
         )}

@@ -1115,9 +1115,9 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   sont continus à 26 px avec un repli à 16 px. « Annuler » reste bordé même hors focus.
   HeroUI confine et restitue le focus. Le déclencheur garde le focus jusqu’à l’ouverture ;
   le dialogue est monté seulement pendant son affichage. La page fournit le contenu et les
-  actions et garde la main sur les données, les requêtes et les résultats. Pendant une
-  écriture, elle empêche un nouvel envoi et signale l’attente ; le dialogue bloque Échap
-  et « Annuler ». Un clic hors du panneau ne le ferme pas.
+  actions et garde la main sur les données, les requêtes et les résultats. Si une écriture
+  laisse la page ouverte, la page signale l’attente et empêche un nouvel envoi ; le
+  dialogue bloque Échap et « Annuler ». Un clic hors du panneau ne le ferme pas.
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
 - **Cadre commun.** « Espaces », « Nouvel espace » et « Modifier l’apparence » partagent la
@@ -1151,6 +1151,12 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   l’espace concerné. Le renouvellement indique que l’adresse ne change pas et que l’ancien lien
   sera invalidé. Si une correction d’adresse est refusée mais reste possible, le dialogue garde
   l’adresse saisie et explique le refus.
+- **Reprise d’un déploiement vérifié.** Après vérification de l’instance dans l’outil
+  d’exploitation, « Renseigner le déploiement vérifié… » ouvre le dialogue partagé depuis
+  l’action principale. « Corriger le secret de provisionnement… » l’ouvre depuis le menu.
+  Le focus initial va sur l’origine HTTPS si elle est demandée, sinon sur le secret,
+  toujours masqué et jamais prérempli. Annuler efface la saisie sans modifier l’espace.
+  La soumission reprend l’invitation sur l’instance existante sans redéployer.
 - **Nouvel espace.** Une page à part, en trois parties (espace, apparence, premier
   administrateur). Une erreur de validation garde les valeurs saisies et affiche le motif.
   Un envoi au-delà de la limite de taille ne conserve pas les valeurs.
