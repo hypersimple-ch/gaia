@@ -2,6 +2,8 @@ import { Pictogram } from '@gaia/ui';
 import { workspaceActions, workspaceStatuses, type WorkspaceStatusTone } from '../../provider/src/inventory';
 import type { Workspace } from '../../provider/src/workspaces';
 import { InvitationAction } from './invitation-actions';
+import { isRecoveryAction } from '../lib/recovery';
+import { RecoveryAction } from './recovery-actions';
 import './workspace-inventory.css';
 
 const statusIcons = {
@@ -14,7 +16,13 @@ const statusIcons = {
 function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
-  const actions = workspaceActions(workspace).filter((action) => action === 'handoff' || action === 'email' || action === 'reissue');
+  const actions = workspaceActions(workspace).filter((action) => action !== 'branding');
+  const [primary, ...secondary] = actions;
+  function renderAction(action: (typeof actions)[number]) {
+    const Control = isRecoveryAction(action) ? RecoveryAction : InvitationAction;
+    return <Control key={action} action={action} workspace={workspace} csrf={csrf} />;
+  }
+  const menuId = `actions-${slug}`;
   return (
     <tr role="row" id={`espace-${slug}`} tabIndex={-1}>
       <th role="rowheader" scope="row">
@@ -34,9 +42,27 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
         {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
       </td>
       <td role="cell">
-        {actions.length > 0 && <div className="invitation-row-actions">
-          {actions.map((action) => <InvitationAction key={action} action={action} workspace={workspace} csrf={csrf} />)}
-        </div>}
+        {primary && (
+          <div className="inventory-row-actions">
+            {renderAction(primary)}
+            {secondary.length > 0 && (
+              <>
+                <button
+                  className="provider-control inventory-more"
+                  type="button"
+                  popoverTarget={menuId}
+                  aria-label={`Autres actions : ${name}`}
+                >
+                  <Pictogram name="plus3" />
+                </button>
+                {/* Keep modal invokers visible in the top layer when their dialogs close. */}
+                <div id={menuId} className="inventory-action-menu" popover="auto">
+                  {secondary.map(renderAction)}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </td>
     </tr>
   );
@@ -59,7 +85,13 @@ export function WorkspaceInventory({ shown, total, csrf }: { shown: Workspace[];
   return (
     <div className="inventory-table-area">
       <table className="inventory-table" role="table" aria-labelledby="inventory-summary">
-        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Espace</th><th role="columnheader" scope="col">Suivi</th><th role="columnheader" scope="col">Actions</th></tr></thead>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Espace</th>
+            <th role="columnheader" scope="col">Suivi</th>
+            <th role="columnheader" scope="col">Actions</th>
+          </tr>
+        </thead>
         <tbody role="rowgroup">{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={csrf} />)}</tbody>
       </table>
     </div>
