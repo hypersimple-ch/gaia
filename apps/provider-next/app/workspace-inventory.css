@@ -7,6 +7,14 @@
 }
 
 .inventory-heading { justify-content: space-between; }
+
+.provider-console a.inventory-create {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  text-decoration: none;
+}
+.provider-console a.inventory-create:hover { background: var(--gaia-primary-hover); }
+
 .inventory-tools .inventory-refresh { margin-inline-start: auto; }
 
 .inventory-filter {
