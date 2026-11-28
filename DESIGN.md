@@ -443,13 +443,19 @@ Si ces polices arrivent après le premier affichage, l’écran garde les police
   passe en graisse 500, pas en gras. Texte d'explication : 66 caractères par ligne au plus.
 - **Body small** (Geist 400, 13,5 px) : informations secondaires, sources, ligne sous une réponse.
 - **Label** (Geist 500, 14 px) : étiquette d'un champ, texte d'un bouton (14 à 15 px), onglet.
-- **Lien** : en couleur d'action, souligné, le trait décalé de 3 px.
+- **Lien de texte** : en couleur d'action et souligné, seul ou dans une phrase.
 - **Table header** (Geist 500, 13 px, gris texte) : en-têtes de tableau et de groupe dans la
   barre de gauche. Sans capitales ni interlettrage.
 
 ### Named Rules
 **La règle « tout en rem ».** Les tailles sont données en `rem` : elles doivent suivre le
 réglage « taille du texte » de l'utilisateur. Les pixels ci-dessus valent pour 1 rem = 16 px.
+
+**Soulignement des liens et des contrôles.** Le soulignement signale un lien de texte,
+quelle que soit sa balise. Les boutons, les entrées de navigation et de menu, les segments
+et leurs compteurs n’ont pas de texte souligné. Un contrôle qui mène à une URL reste un
+lien `<a href>` ; sa variante visuelle retire le soulignement du texte. La sélection et
+le focus clavier restent visibles.
 
 **La règle « un titre, une police ».** Outfit pour les titres et les grands nombres, jamais pour
 un bouton, un champ ou un texte courant.
@@ -655,7 +661,8 @@ le reste.
   de tabulation. Au survol, afficher l’adresse entière. Une adresse imposée, comme celle
   d’une invitation, garde son cadenas et n’a pas de bordure.
 - **Adresse e-mail rappelée :** réunir l’adresse en lecture seule et « Modifier » dans une
-  bordure gris contour. Le bouton reste souligné et garde sa place même si l’adresse est longue.
+  bordure gris contour. Présenté comme un lien de texte, « Modifier » reste souligné et garde
+  sa place même si l’adresse est longue. Il agit sur le formulaire et reste un bouton HTML.
   Quand « Modifier » reçoit le focus au clavier, le contour nuit de 2 px entoure l’ensemble.
   Sélectionner l’adresse pour la copier ne change pas le contour.
 - **Case et bouton radio :** 18 px, bordure gris texte ; cochés, ils passent en nuit.
@@ -674,7 +681,7 @@ le reste.
   de l'entreprise en 12,5 px gris texte, deux chevrons à droite. C'est un bouton de 48 px ; il
   ouvre le menu du compte au-dessus de lui.
 - **Onglets** (administration) : texte en Geist 500 14,5 px, gris texte ; l'onglet choisi est en
-  obsidienne, souligné de 2 px en nuit.
+  obsidienne, avec un filet nuit de 2 px sous l’onglet. Le libellé n’est pas souligné.
 
 ### Saisie du chat
 La pièce maîtresse : une boîte blanche flottante, bordure gris champ, rayon `saisie`, ombre
@@ -1090,9 +1097,9 @@ modifie l’apparence d’un client. Le formulaire client ne change pas le thèm
 La connexion reprend le dégradé et les états des actions de l’espace d’entreprise, avec
 `#263E6C` comme seule couleur principale.
 
-Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête de 56 px, tableau
-sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli
-(voir « Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
+Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête, tableau sans
+cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli (voir
+« Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
 
 - **Menus et dialogues.** Le `GaiaDropdown` partagé remplace le popover natif des actions de
   ligne. HeroUI ancre le menu aux trois points et le repositionne au bord de la fenêtre.
@@ -1103,24 +1110,33 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   Pour un renouvellement, le focus initial va sur « Annuler ».
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
+- **Cadre commun.** « Espaces », « Nouvel espace » et « Modifier l’apparence » partagent la
+  barre latérale de 280 px, le logo de 132 px et l’en-tête d’au moins 56 px avec un titre
+  Outfit de 20 px. Les dimensions en `rem` correspondent à la taille de texte par défaut.
+  La barre reste en place au défilement sur grand écran et passe en haut à `60rem` et en dessous.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
   panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
-  Le logo reste au-dessus du panneau ; chaque champ garde son libellé. L’accès à la console
-  reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
+  Aux deux étapes, le logo horizontal Gaia (150 px) apparaît seul au-dessus du panneau
+  de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
+  le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la
+  console reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
 - **Espaces.** Une phrase de compte et « Nouvel espace » (bouton principal) ; dessous, le filtre
   « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
   le suivi ». Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
   lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
-  Sur grand écran, la barre latérale reste fixe au défilement. Chaque ligne distingue
-  espace, suivi et actions. À `60rem` et en dessous, la barre passe en haut ; sous `46rem` de
-  largeur disponible, les lignes se replient sans masquer l’origine, le suivi ni l’action.
-  Ne pas reprendre le plancher de `900px` des maquettes de l’espace d’entreprise.
+  Le tableau et ses commandes s’alignent sur une largeur maximale de 1040 px. L’en-tête
+  du tableau mesure environ 33 px et une ligne simple environ 52 px à la taille par défaut :
+  ce sont des repères de densité, pas des hauteurs fixes. L’origine et le suivi peuvent passer
+  sur plusieurs lignes. Sous `46rem` de largeur disponible, les cellules s’empilent sans
+  masquer ces détails ni les actions. Ne pas reprendre le plancher de `900px` des maquettes
+  de l’espace d’entreprise.
 - **Suivi.** Le libellé de l’état, précédé d’un pictogramme : alerte rouge pour un problème,
   lien pour une invitation à transmettre, anneau qui tourne pour une étape en cours, coche ou
   « i » gris pour un état final. L’explication suit en gris. Le pictogramme et le rouge ne
   remplacent pas le texte. Distinguer le déploiement de la remise de l’invitation.
 - **Actions d’une ligne.** La prochaine action est en clair (bouton de texte) ; les autres
-  sont derrière les trois points. L’inventaire indique quand vérifier l’instance dans l’outil
+  sont derrière le bouton de trois points (32 px), aligné à droite à 12 px du bord du tableau
+  sur grand écran. L’inventaire indique quand vérifier l’instance dans l’outil
   d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
   l’espace concerné. Le renouvellement indique que l’adresse ne change pas et que l’ancien lien
   sera invalidé. Si une correction d’adresse est refusée mais reste possible, le dialogue garde

@@ -46,6 +46,10 @@ body {
   width: min(100%, 28rem);
 }
 
+.gaia-shell-provider {
+  width: min(100%, 26.25rem);
+}
+
 .gaia-brand {
   display: flex;
   flex-wrap: wrap;
@@ -64,6 +68,12 @@ body {
   height: 2.75rem;
   max-width: min(10rem, 100%);
   object-fit: contain;
+}
+
+.gaia-shell-provider .gaia-brand img {
+  width: 9.375rem;
+  max-width: 100%;
+  height: auto;
 }
 
 .gaia-panel {
@@ -257,7 +267,8 @@ body {
   outline-offset: 2px;
 }
 
-.gaia-screen a { text-decoration: underline; text-underline-offset: 0.15em; }
+/* Keep text links underlined by default; control variants override the decoration. */
+:where(.gaia-screen) a { text-decoration: underline; text-underline-offset: 0.15em; }
 
 .gaia-dropdown {
   inline-size: 17.5rem;
