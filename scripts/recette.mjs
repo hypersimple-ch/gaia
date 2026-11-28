@@ -180,6 +180,45 @@ async function replay(page) {
   await assertProviderAssets(await page.goto(`${supplier}/connexion`));
   await assertSlowFontReload(supplier);
 
+  async function assertProviderSignInBrand({ desktop }) {
+    const header = page.locator('main header');
+    const logo = header.getByRole('img', {name:'Gaia', exact:true});
+    const panel = page.getByRole('region', {name:'Connexion'});
+    equal(await header.locator('img').count(), 1, 'Un seul logo à la connexion fournisseur');
+    equal((await header.innerText()).trim(), '', 'Marque fournisseur non répétée en texte');
+    const image = await logo.boundingBox();
+    const card = await panel.boundingBox();
+    if (!image || !card || image.width <= image.height || image.y + image.height > card.y) {
+      throw Error('Logo horizontal fournisseur absent au-dessus du panneau');
+    }
+    if (desktop) {
+      equal(image.width, 150, 'Largeur du logo fournisseur');
+      equal(card.width, 420, 'Largeur du panneau fournisseur');
+    } else if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
+      throw Error('Défilement horizontal de la connexion fournisseur sur mobile');
+    }
+  }
+
+  async function assertEnterpriseSignInBrand(name, logoUrl) {
+    const header = page.locator('main header');
+    await header.getByText(name, {exact:true}).waitFor();
+    await page.getByText(`Espace de ${name}`, {exact:true}).waitFor();
+    const logo = header.locator('img');
+    equal(await logo.count(), logoUrl ? 1 : 0, `Logo de l’espace ${name}`);
+    if (logoUrl) {
+      equal(await logo.getAttribute('src'), logoUrl, `Source du logo de l’espace ${name}`);
+      await page.waitForFunction(() => {
+        const image = document.querySelector('main header img');
+        return image?.complete && image.naturalWidth > 0;
+      });
+    }
+  }
+
+  await assertProviderSignInBrand({desktop:true});
+  await page.setViewportSize({width:320, height:700});
+  await assertProviderSignInBrand({desktop:false});
+  await page.setViewportSize(resolution);
+
   async function providerSignIn() {
     const address = page.getByLabel('Adresse e-mail');
     const next = page.getByRole('button', {name:'Continuer', exact:true});
@@ -199,6 +238,10 @@ async function replay(page) {
     await page.keyboard.press('Enter');
     await password.waitFor();
     if (requests.length || await address.isEditable() || !await focused(password)) throw Error('Étape e-mail fournisseur non locale ou focus incorrect');
+    await assertProviderSignInBrand({desktop:true});
+    await page.setViewportSize({width:320, height:700});
+    await assertProviderSignInBrand({desktop:false});
+    await page.setViewportSize(resolution);
     page.off('request', record);
 
     const submit = page.getByRole('button', {name:'Se connecter'});
@@ -445,6 +488,7 @@ async function replay(page) {
     }
     await page.goto(origin);
     await page.getByRole('heading', {name:'Connexion'}).waitFor();
+    await assertEnterpriseSignInBrand(name, '/gaia.svg');
     if (!needsCorrection && await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
       throw Error('Défilement horizontal de la connexion de l’espace sur mobile');
     }
@@ -553,6 +597,8 @@ async function replay(page) {
     }
     await address.fill(email);
     await continueButton.click();
+    await signInPassword.waitFor();
+    await assertEnterpriseSignInBrand(name, '/gaia.svg');
     await signInPassword.fill(password);
     const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
     await reveal.click();
@@ -572,6 +618,7 @@ async function replay(page) {
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       equal(await branding.getByLabel('Couleur des actions').inputValue(), color, 'Couleur enregistrée dans la console');
       await branding.getByLabel('Nom affiché').fill('Atelier du Léman');
+      await branding.getByLabel('Adresse du logo').clear();
       await branding.getByLabel('Couleur des actions').fill('#263e6c');
       await branding.getByRole('button', {name:'Enregistrer l’apparence'}).click();
       await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
@@ -616,6 +663,7 @@ async function replay(page) {
   const addressField = page.getByLabel('Adresse e-mail');
   const submit = page.getByRole('button', {name:'Continuer', exact:true});
   await submit.waitFor();
+  await assertEnterpriseSignInBrand('Atelier du Léman', '');
   equal(await rendered(submit, 'background-color'), rgb(255, 249, 245), 'Fond presque blanc conservé');
   await assertContrast('Libellé du bouton clair', 4.5, submit, 'color', submit);
   await assertPaintedContrast('Bordure du bouton clair', submit, 'border-top', signInPanel);
@@ -627,6 +675,7 @@ async function replay(page) {
   await submit.click();
   const modifyAddress = page.getByRole('button', {name:'Modifier', exact:true});
   await modifyAddress.waitFor();
+  await assertEnterpriseSignInBrand('Atelier du Léman', '');
   await assertContrast('Action soulignée Modifier', 4.5, modifyAddress, 'color',
     modifyAddress.locator('..'));
   await page.goto(`${origins[0]}/invitation`);

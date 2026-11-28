@@ -1103,8 +1103,10 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
   panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
-  Le logo reste au-dessus du panneau ; chaque champ garde son libellé. L’accès à la console
-  reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
+  Aux deux étapes, le logo horizontal Gaia (150 px) apparaît seul au-dessus du panneau
+  de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
+  le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la
+  console reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
 - **Espaces.** Une phrase de compte et « Nouvel espace » (bouton principal) ; dessous, le filtre
   « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
   le suivi ». Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
