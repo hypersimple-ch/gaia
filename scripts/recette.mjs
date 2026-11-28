@@ -433,7 +433,40 @@ async function replay(page) {
       await dialog.waitFor();
       await waitForFocus(fromMenu ? secret : originField);
     }
+    async function assertShortDialog() {
+      const viewport = page.viewportSize();
+      await page.setViewportSize({width:320, height:180});
+      try {
+        await open();
+        const cancel = dialog.getByRole('button', {name:'Annuler', exact:true});
+        const confirm = dialog.getByRole('button', {name:'Reprendre sur l’instance vérifiée'});
+        for (const control of [originField, secret, cancel, confirm]) {
+          await waitForFocus(control);
+          const reachable = await control.evaluate(element => {
+            const {x, y, width, height} = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          });
+          if (!reachable) throw Error('Contrôle de reprise masqué malgré le focus sur une fenêtre basse');
+          await page.keyboard.press('Tab');
+        }
+        await waitForFocus(originField);
+        await page.mouse.move(160, 90);
+        await page.mouse.wheel(0, -2000);
+        await page.waitForFunction(() => {
+          const title = document.querySelector('[role="dialog"] h1');
+          const rect = title?.getBoundingClientRect();
+          return rect && title.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        });
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        await waitForFocus(trigger);
+      } finally {
+        await page.setViewportSize(viewport);
+      }
+      console.log('OK : titre et commandes de reprise accessibles en 320 × 180 avec un nom de 100 caractères.');
+    }
     try {
+      if (!fromMenu) await assertShortDialog();
       await open();
       await dialog.getByText(name, {exact:false}).waitFor();
       if (fromMenu && await originField.count()) throw Error('Origine redemandée pour une instance connue');
@@ -494,7 +527,7 @@ async function replay(page) {
   const origins = [];
   let firstRadius;
   for (const {slug, name, color, hue} of [
-    {slug:'recette-alpe', name:'Atelier des Alpes', color:'#983a27', hue:'warm'},
+    {slug:'recette-alpe', name:`Atelier des Alpes ${'W'.repeat(82)}`, color:'#983a27', hue:'warm'},
     {slug:'recette-jura', name:'Bureau du Jura', color:'#175b53', hue:'teal'},
   ]) {
     const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;
@@ -564,6 +597,46 @@ async function replay(page) {
       return invitation;
     }
 
+    async function closeBeforeDisclosure(disclosure) {
+      const endpoint = `${invitationEndpoint}/handoff`;
+      const fetched = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const delivered = Promise.withResolvers();
+      const hold = async route => {
+        try {
+          const response = await route.fetch({timeout:12_000});
+          fetched.resolve(response.status());
+          await release.promise;
+          await route.fulfill({response});
+          delivered.resolve(null);
+        } catch (error) {
+          fetched.resolve(error);
+          delivered.resolve(error);
+        }
+      };
+      await page.route(endpoint, hold, {times:1});
+      try {
+        await showLink.press('Enter');
+        await handoff.getByRole('status').filter({hasText:'Chargement de l’invitation…'}).waitFor();
+        const status = await fetched.promise;
+        if (status instanceof Error) throw status;
+        equal(status, 200, 'Réponse de transmission différée');
+        await page.keyboard.press('Escape');
+        await handoff.waitFor({state:'hidden'});
+        await waitForFocus(showLink);
+        release.resolve();
+        const deliveryError = await delivered.promise;
+        if (deliveryError) throw deliveryError;
+        if (await handoff.isVisible() || !await page.evaluate(handoffIsCleared, disclosure)) {
+          throw Error('Une réponse tardive a réaffiché l’invitation');
+        }
+      } finally {
+        release.resolve();
+        await page.unroute(endpoint, hold);
+      }
+      console.log('OK : réponse de transmission différée jusqu’après la fermeture, sans divulgation.');
+    }
+
     async function assertHandoffPresentation() {
       if (needsCorrection) equal(await rendered(handoff, 'width'), '520px', 'Largeur du dialogue sur grand écran');
       else if (!await handoff.evaluate(element => {
@@ -594,6 +667,32 @@ async function replay(page) {
       window.addEventListener('pageshow', ({persisted}) => {
         if (persisted) sessionStorage.setItem(`${recordOnPageHide}-restored`, 'true');
       }, {once:true});
+    }
+
+    async function assertHistoryCleanup(disclosure) {
+      // Observe pagehide after the application and distinguish restoration from a reload.
+      const observed = 'recette-transmission-pagehide';
+      const requestCount = handoffRequests.length;
+      await page.evaluate(handoffIsCleared, {...disclosure, recordOnPageHide:observed});
+      await page.goBack({waitUntil:'commit'});
+      await form.waitFor();
+      equal(handoffRequests.length, requestCount, 'Aucune requête au départ par l’historique');
+      // A bfcache restore commits a navigation without firing another load event.
+      const response = await page.goForward({waitUntil:'commit'});
+      await showLink.waitFor();
+      if (!response) await page.waitForFunction(key => sessionStorage.getItem(`${key}-restored`) === 'true', observed);
+      const {cleared, restored} = await page.evaluate(key => {
+        const result = {cleared:sessionStorage.getItem(key), restored:sessionStorage.getItem(`${key}-restored`)};
+        sessionStorage.removeItem(key);
+        sessionStorage.removeItem(`${key}-restored`);
+        return result;
+      }, observed);
+      equal(cleared, 'true', 'Lien et destinataire effacés au départ de l’inventaire');
+      if (await handoff.isVisible() || !await page.evaluate(handoffIsCleared, disclosure)) {
+        throw Error('Invitation restaurée par l’historique');
+      }
+      equal(handoffRequests.length, requestCount, 'Aucune requête au retour par l’historique');
+      return restored === 'true';
     }
 
     async function assertCopyAndOpen(invitation, recipient) {
@@ -647,6 +746,7 @@ async function replay(page) {
       await page.goto(supplier);
     }
     const inventory = await page.request.get(supplier);
+    equal(inventory.headers()['cache-control'], 'no-store', 'Inventaire exclu du cache HTTP');
     const refused = await page.request.get(`${invitationEndpoint}/handoff`);
     const inventoryHtml = await inventory.text();
     if (refused.ok() || inventoryHtml.includes('#token=') || inventoryHtml.includes(firstAddress)) {
@@ -666,29 +766,28 @@ async function replay(page) {
       equal(handoffRequests.join(','), 'handoff', 'Aucune requête après fermeture du dialogue');
       if (await readInvitation(firstAddress) !== invitation) throw Error('Lien changé après fermeture');
 
-      // Observe pagehide after the application, even if Chrome reloads the page on history traversal.
-      const observed = 'recette-transmission-pagehide';
-      await page.evaluate(handoffIsCleared, {...disclosure, recordOnPageHide:observed});
-      await page.goBack({waitUntil:'commit'});
-      await form.waitFor();
-      equal(handoffRequests.join(','), 'handoff,handoff', 'Aucune requête au départ par l’historique');
-      // A bfcache restore commits a navigation without firing another load event.
-      await page.goForward({waitUntil:'commit'});
-      await showLink.waitFor();
-      const {cleared, restored} = await page.evaluate(key => {
-        const result = {cleared:sessionStorage.getItem(key), restored:sessionStorage.getItem(`${key}-restored`)};
-        sessionStorage.removeItem(key);
-        sessionStorage.removeItem(`${key}-restored`);
-        return result;
-      }, observed);
-      equal(cleared, 'true', 'Lien et destinataire effacés au départ de l’inventaire');
-      if (await handoff.isVisible() || !await page.evaluate(handoffIsCleared, disclosure)) {
-        throw Error('Invitation restaurée par l’historique');
+      if (await assertHistoryCleanup(disclosure)) {
+        console.log('OK : transmission effacée lors d’une restauration effective depuis le bfcache.');
+      } else {
+        console.log('OK : transmission effacée au retour par l’historique avec les en-têtes de production.');
+        await page.goto(`${supplier}/workspaces/new`);
+        // Chromium excludes no-store documents that fetch a no-store response. Change only this
+        // disposable navigation's document header; the application, CSP and handoff stay real.
+        await page.route(new URL(supplier).href, async route => {
+          const response = await route.fetch({headers:{...route.request().headers(), 'accept-encoding':'identity'}});
+          await route.fulfill({response, headers:{...response.headers(), 'cache-control':'private, no-cache'}});
+        }, {times:1});
+        await page.goto(supplier);
+        if (await readInvitation(firstAddress) !== invitation) throw Error('Lien changé avant la restauration depuis le bfcache');
+        if (!await assertHistoryCleanup(disclosure)) throw Error('L’inventaire de recette n’a pas été restauré du bfcache');
+        console.log('OK : restauration effective (pageshow.persisted) avec l’en-tête du document adapté uniquement dans la recette.');
       }
-      equal(handoffRequests.join(','), 'handoff,handoff', 'Aucune requête au retour par l’historique');
+
+      const beforeDelayed = handoffRequests.length;
+      await closeBeforeDisclosure(disclosure);
+      equal(handoffRequests.slice(beforeDelayed).join(','), 'handoff', 'Seule la transmission retardée a été demandée');
       if (await readInvitation(firstAddress) !== invitation) throw Error('Lien changé après retour par l’historique');
-      equal(handoffRequests.join(','), 'handoff,handoff,handoff', 'Rechargement du lien uniquement à la réouverture');
-      console.log(`OK : transmission effacée à la fermeture et au retour par l’historique${restored ? ' (bfcache)' : ''}.`);
+      equal(handoffRequests.slice(beforeDelayed).join(','), 'handoff,handoff', 'Rechargement du lien uniquement à la réouverture');
     }
     await acknowledge();
     if (needsCorrection) {

@@ -1111,10 +1111,13 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   le champ d’adresse e-mail.
 - **Dialogue partagé.** Réutiliser [`GaiaModal`](packages/ui/src/modal.tsx) pour un formulaire
   ou une confirmation qui doit interrompre la page. Le panneau fait 520 px sur grand écran,
-  se replie sur mobile avec un corps défilant, et affiche un titre Outfit de 20 px. Les coins
-  sont continus à 26 px avec un repli à 16 px. « Annuler » reste bordé même hors focus.
-  HeroUI confine et restitue le focus. Le déclencheur garde le focus jusqu’à l’ouverture ;
-  le dialogue est monté seulement pendant son affichage. La page fournit le contenu et les
+  se replie sur mobile et défile d’un seul tenant si la hauteur manque : le titre, le
+  nom de l’espace, les champs et les actions restent accessibles. Le titre Outfit fait 20 px.
+  Les rayons continus (et de repli) suivent « Shapes » pour le panneau, les champs, les
+  boutons et les signalements. Les champs font au moins 42 px et les boutons de confirmation
+  au moins 32 px. « Annuler » reste bordé même hors focus. HeroUI confine et restitue le focus.
+  Hors menu, réutiliser `GaiaModalTrigger` : le bouton garde le focus jusqu’à l’ouverture
+  et monte le dialogue uniquement pendant son affichage. La page fournit le contenu et les
   actions et garde la main sur les données, les requêtes et les résultats. Si une écriture
   laisse la page ouverte, la page signale l’attente et empêche un nouvel envoi ; le
   dialogue bloque Échap et « Annuler ». Un clic hors du panneau ne le ferme pas.

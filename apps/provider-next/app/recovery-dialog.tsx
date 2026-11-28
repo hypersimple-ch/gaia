@@ -1,7 +1,7 @@
 'use client';
 
-import { GaiaModal } from '@gaia/ui';
-import { useEffect, useId, useState } from 'react';
+import { GaiaModal, GaiaModalTrigger } from '@gaia/ui';
+import { useEffect, useId } from 'react';
 import { flushSync } from 'react-dom';
 
 type RecoveryProps = {
@@ -13,18 +13,10 @@ type RecoveryProps = {
 };
 
 export function RecoveryDialogTrigger({ label, ...recovery }: RecoveryProps & { label: string }) {
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <button className="provider-control" type="button" aria-haspopup="dialog"
-        onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true });
-          setOpen(true);
-        }}>
-        {label}
-      </button>
-      {open && <RecoveryDialog {...recovery} onClose={() => setOpen(false)} />}
-    </>
+    <GaiaModalTrigger className="provider-control" label={label}>
+      {onClose => <RecoveryDialog {...recovery} onClose={onClose} />}
+    </GaiaModalTrigger>
   );
 }
 

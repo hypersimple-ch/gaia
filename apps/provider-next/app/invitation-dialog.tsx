@@ -1,6 +1,6 @@
 'use client';
 
-import { GaiaModal, Notice, Pictogram } from '@gaia/ui';
+import { GaiaModal, GaiaModalTrigger, Notice, Pictogram } from '@gaia/ui';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
@@ -32,19 +32,10 @@ const details = {
 type InvitationProps = { action: InvitationActionId; slug: string; name: string; csrf: string };
 
 export function InvitationAction({ label, ...invitation }: InvitationProps & { label: string }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <>
-      <button className="provider-control provider-control-outline" type="button" aria-haspopup="dialog"
-        onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true });
-          setOpen(true);
-        }}>
-        {label}
-      </button>
-      {open && <InvitationDialog {...invitation} onClose={() => setOpen(false)} />}
-    </>
+    <GaiaModalTrigger className="provider-control provider-control-outline" label={label}>
+      {onClose => <InvitationDialog {...invitation} onClose={onClose} />}
+    </GaiaModalTrigger>
   );
 }
 
