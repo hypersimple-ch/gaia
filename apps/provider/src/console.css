@@ -132,7 +132,6 @@ button { font: inherit; color: inherit; }
 
 /* Bouton à pictogramme seul : seul le pictogramme grossit au survol (DESIGN.md, « Buttons »). */
 .control.icon-only { inline-size: 2rem; min-block-size: 2rem; padding: 0; color: var(--muted); }
-.control.icon-only:popover-open, .control.icon-only[aria-expanded='true'] { background: var(--neutral); }
 .control.icon-only .icon { transition: scale 150ms var(--icon-ease); }
 
 @media (hover: hover) and (pointer: fine) {
@@ -167,9 +166,8 @@ button { font: inherit; color: inherit; }
 
 .field input:user-invalid { border-color: var(--danger); box-shadow: inset 0 0 0 .5px var(--danger); }
 
-/* Non modifiable : fond neutre, sans bordure, sélectionnable sans arrêt de tabulation. */
+/* Non modifiable : fond neutre, sans bordure, sélectionnable au clavier. */
 .field input[readonly] { border-color: transparent; background: var(--neutral); color: var(--muted); }
-.field input[readonly]:focus-visible { outline: none; }
 .field-short { max-inline-size: 12rem; }
 
 /* Signalements : simple (cadre rouge), grave (cadre de 2 px et fond rouge). Le texte reste noir. */
@@ -394,6 +392,7 @@ button { font: inherit; color: inherit; }
 }
 
 .workspace-table tbody tr:target { background: var(--neutral); }
+.workspace-table tbody tr:has(.menu:popover-open) { background: var(--neutral); }
 .workspace-table tr[id] { scroll-margin-block-start: 3rem; }
 .workspace-name { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-id, .workspace-origin { display: block; color: var(--muted); font-size: .84375rem; }
@@ -423,6 +422,7 @@ button { font: inherit; color: inherit; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: .125rem; margin-block: -.25rem; anchor-scope: --row-menu; }
 .row-actions > form { display: contents; }
 .row-actions > .icon-only { anchor-name: --row-menu; }
+.row-actions:has(> .menu:popover-open) > .icon-only { background: var(--neutral); }
 
 /* Menus : popover, ouvert sans script. Placé sous les trois points quand le navigateur sait le faire, sinon au centre. */
 .menu {
@@ -447,7 +447,7 @@ button { font: inherit; color: inherit; }
   }
 }
 
-.menu form { display: contents; }
+.menu > form { display: contents; }
 
 .menu-item {
   display: flex;
@@ -466,7 +466,7 @@ button { font: inherit; color: inherit; }
 
 .menu-item:hover { background: var(--neutral); }
 
-/* Dialogues : popover centré avec un voile, ouvert sans script. */
+/* Dialogues modaux natifs, centrés avec un voile. */
 .dialog {
   inline-size: min(32.5rem, calc(100vw - 2rem));
   max-block-size: calc(100vh - 2rem);
@@ -478,8 +478,9 @@ button { font: inherit; color: inherit; }
   box-shadow: var(--shadow-front);
 }
 
-.dialog::backdrop { background: rgb(15 17 21 / 32%); }
-.dialog h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em; }
+.dialog:modal { overscroll-behavior: contain; }
+.dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgb(15 17 21 / 32%); }
+.dialog h1 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em; }
 .dialog-subject { margin-block-start: .375rem; color: var(--muted); font-size: .90625rem; }
 .dialog-body { display: grid; gap: .875rem; margin-block-start: 1.125rem; }
 .dialog-end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-block-start: .375rem; }
@@ -536,7 +537,7 @@ button { font: inherit; color: inherit; }
   font-weight: 500;
 }
 
-.preview-button.on-light { color: var(--ink); }
+.preview-button.on-light { color: #000; }
 .preview-fill { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
 .preview-button > span { position: relative; }
 .preview-note { color: var(--muted); font-size: .8125rem; line-height: 1.45; }

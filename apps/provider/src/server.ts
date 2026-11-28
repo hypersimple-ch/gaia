@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { brandingPage, dashboard, handoffPage, login, newWorkspacePage, page } from './views.ts';
+import { brandingPage, correctEmailPage, dashboard, handoffPage, login, newWorkspacePage, page } from './views.ts';
 import type { InventoryView } from './views.ts';
 import { InputError, openWorkspaces } from './workspaces.ts';
 
@@ -63,7 +63,7 @@ function redirect(response: ServerResponse, target = '/') {
   response.end();
 }
 
-async function readForm(request: IncomingMessage) {
+async function readForm(request: IncomingMessage, byteLimit = 16_384) {
   if ((request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
     throw new InputError('Format de formulaire invalide.');
   }
@@ -71,7 +71,7 @@ async function readForm(request: IncomingMessage) {
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 16_384) {
+    if (size > byteLimit) {
       request.resume();
       throw new InputError('Formulaire trop volumineux.');
     }
@@ -188,7 +188,7 @@ const server = createServer(async (request, response) => {
       respond(response, 401, login('Connectez-vous pour accéder à cette action.'));
       return;
     }
-    form = await readForm(request);
+    form = await readForm(request, path === '/workspaces' ? 32_768 : undefined);
     if (sessionFor(request)?.session !== auth.session ||
         !timingSafeEqual(digest(form.get('csrf') ?? ''), digest(auth.session.csrf))) {
       respond(response, 403, page('Requête refusée', '<p>Revenez à la console et réessayez.</p>'));
@@ -216,7 +216,15 @@ const server = createServer(async (request, response) => {
     }
     if (operation === 'acknowledge') workspaces.acknowledge(slug);
     else if (operation === 'reissue' || operation === 'correct-email') {
-      await workspaces.reissue(slug, operation === 'correct-email' ? form : undefined);
+      try {
+        await workspaces.reissue(slug, operation === 'correct-email' ? form : undefined);
+      } catch (error) {
+        if (!(error instanceof InputError) || operation !== 'correct-email') throw error;
+        const workspace = workspaces.reissuableWorkspace(slug);
+        if (!workspace) throw error;
+        respond(response, 400, correctEmailPage(workspace, auth.session.csrf, form.get('email') ?? '', error.message));
+        return;
+      }
     } else if (operation === 'branding') await workspaces.updateBranding(slug, form);
     else workspaces.resume(slug, operation === 'recover' ? form : undefined);
     redirect(response, `/#espace-${encodeURIComponent(slug)}`);

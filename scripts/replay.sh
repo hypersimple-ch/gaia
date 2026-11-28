@@ -6,7 +6,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 cli="$root/node_modules/.bin/playwright-cli"
 export GAIA_LOCAL_STATE_DIR="$work/tenants" GAIA_PROVIDER_STATE_DIR="$work/provider"
-export GAIA_PROVISION_COMMAND="$root/infra/provision-local.mjs" GAIA_TENANT_ORIGIN_SUFFIX=localhost
+export GAIA_REPLAY_PROVISION="$root/infra/provision-local.mjs" GAIA_TENANT_ORIGIN_SUFFIX=localhost
+export GAIA_PROVISION_COMMAND="$work/provision"
 export GAIA_PROVIDER_HOST=127.0.0.1 PORT=${GAIA_REPLAY_PORT:-43129}
 export GAIA_PROVIDER_ORIGIN="http://127.0.0.1:$PORT"
 export GAIA_PROVIDER_EMAIL=fournisseur@example.invalid GAIA_PROVIDER_PASSWORD=Fictif-Recette-Gaia-29-Local
@@ -19,7 +20,7 @@ cleanup() {
   if [[ -n "$provider" ]]; then kill "$provider" 2>/dev/null || true; wait "$provider" 2>/dev/null || true; fi
   "$cli" -s="$session" close >/dev/null 2>&1 || true
   local failed=0
-  for slug in recette-alpe recette-jura; do "$GAIA_PROVISION_COMMAND" reset "$slug" || failed=1; done
+  for slug in recette-alpe recette-jura; do "$GAIA_REPLAY_PROVISION" reset "$slug" || failed=1; done
   if ((failed)); then echo "Nettoyage incomplet : $work" >&2; exit 1; fi
   rm -rf -- "$work"
   exit "$status"
@@ -27,7 +28,17 @@ cleanup() {
 cd "$work"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-NODE_EXTRA_CA_CERTS=$("$GAIA_PROVISION_COMMAND" ca)
+NODE_EXTRA_CA_CERTS=$("$GAIA_REPLAY_PROVISION" ca)
+cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
+#!/usr/bin/env bash
+# Refuse the first inspection of the Alps fixture; the correction retry uses the real adapter.
+if [[ ${1:-} == inspect && ${2:-} == recette-alpe ]] &&
+   (set -o noclobber; : >"${0%/*}/inspect-refused") 2>/dev/null; then
+  exit 1
+fi
+exec "$GAIA_REPLAY_PROVISION" "$@"
+EOF
+chmod 700 "$GAIA_PROVISION_COMMAND"
 export NODE_EXTRA_CA_CERTS
 # The disposable browser accepts local fixture certificates only on localhost hosts.
 echo '{"browser":{"launchOptions":{"args":["--allow-insecure-localhost"]}}}' >browser.json

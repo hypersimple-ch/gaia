@@ -1084,10 +1084,12 @@ Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête
 sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli
 (voir « Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
 
-- **Sans script.** La politique de sécurité de la console interdit tout script. Les menus et
-  les dialogues sont des `popover` ouverts par `popovertarget`. Un menu se place sous ses trois
-  points avec `position-area` et `anchor-scope` ; sans eux, il s’affiche au centre de l’écran.
-  Un dialogue ouvert depuis un menu laisse le menu ouvert derrière son voile.
+- **Sans script.** Les menus utilisent `popover` et `popovertarget`. Un menu se place sous ses
+  trois points avec `position-area` et `anchor-scope` ; sans eux, il s’affiche au centre.
+  Seuls le bouton et la ligne de ce menu prennent le fond neutre pendant l’ouverture.
+  Les confirmations sont des `<dialog>` modaux ouverts par `command="show-modal"`. Le menu
+  reste derrière le voile pour que le focus revienne à l’action à la fermeture. Pour un
+  renouvellement, le focus initial va sur « Annuler ».
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
 - **Connexion.** Adresse e-mail et mot de passe sur un seul écran, dans une carte blanche
@@ -1096,12 +1098,12 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   action principale sur toute la largeur. L’accès est réservé à l’équipe d’exploitation.
 - **Espaces.** Une phrase de compte et « Nouvel espace » (bouton principal) ; dessous, le filtre
   « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
-  le suivi ». Les espaces qui attendent l’opérateur (un problème à débloquer ou un lien à
-  transmettre) passent en tête. Sur grand écran, la barre latérale reste fixe au défilement.
-  Chaque ligne distingue espace, suivi et actions. À `60rem` et en dessous, la barre passe en
-  haut ; sous `46rem` de largeur disponible, les lignes se
-  replient sans masquer l’origine, le suivi ni l’action. Ne pas reprendre le plancher de
-  `900px` des maquettes de l’espace d’entreprise.
+  le suivi ». Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
+  lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
+  Sur grand écran, la barre latérale reste fixe au défilement. Chaque ligne distingue
+  espace, suivi et actions. À `60rem` et en dessous, la barre passe en haut ; sous `46rem` de
+  largeur disponible, les lignes se replient sans masquer l’origine, le suivi ni l’action.
+  Ne pas reprendre le plancher de `900px` des maquettes de l’espace d’entreprise.
 - **Suivi.** Le libellé de l’état, précédé d’un pictogramme : alerte rouge pour un problème,
   lien pour une invitation à transmettre, anneau qui tourne pour une étape en cours, coche ou
   « i » gris pour un état final. L’explication suit en gris. Le pictogramme et le rouge ne
@@ -1111,14 +1113,18 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   déploiement ou un secret passent par un dialogue qui rappelle l’espace ; le renouvellement
   dit ce qui change et ce qui reste. Si le déploiement n’est pas confirmé, inviter l’opérateur
   à vérifier l’instance avant de reprendre.
+  Si une correction d’adresse est refusée mais reste possible, une page dédiée conserve
+  l’adresse saisie et explique le refus.
 - **Nouvel espace.** Une page à part, en trois parties (espace, apparence, premier
-  administrateur). Un refus garde les valeurs saisies et affiche le motif en haut de la page.
+  administrateur). Une erreur de validation garde les valeurs saisies et affiche le motif.
+  Un envoi au-delà de la limite de taille ne conserve pas les valeurs.
 - **Apparence de l’espace.** Le formulaire règle le nom, le logo et la couleur d’action ; le
   thème fixe les arrondis. À côté, un aperçu de la connexion du client avec les valeurs
   enregistrées : nom, bouton dans sa couleur et contraste du texte, calculé comme dans
   l’espace client. Le logo n’y est pas affiché.
 - **Transmission.** Le lien d’invitation reste sur son écran de remise, jamais dans
-  l’inventaire, en deux étapes : transmettre, puis confirmer la transmission.
+  l’inventaire. Le champ en lecture seule peut être sélectionné et copié au clavier.
+  Ouvrir l’écran ou copier le lien ne confirme pas la transmission.
 - Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
 
 Références : [console locale dans le README](README.md#console-locale-interactive),

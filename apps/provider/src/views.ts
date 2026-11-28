@@ -118,7 +118,7 @@ const statusIcons: Record<Tone, string> = {
 
 function needsAction(workspace: Workspace) {
   const { tone } = workspaceStatuses[workspace.status];
-  return tone === 'problem' || tone === 'todo';
+  return Boolean(workspace.brandingUnconfirmed) || tone === 'problem' || tone === 'todo';
 }
 
 type Action = 'handoff' | 'resume' | 'recover' | 'secret' | 'reissue' | 'email' | 'branding';
@@ -154,21 +154,38 @@ const dialogId = (action: Action, slug: string) => `dialog-${action}-${escape(sl
 
 function actionControl(action: Action, workspace: Workspace, csrf: string, inMenu: boolean) {
   const path = `/workspaces/${encodeURIComponent(workspace.slug)}`;
-  const label = actionLabels[action];
+  const label = action === 'branding' && workspace.brandingUnconfirmed ? 'Vérifier l’apparence' : actionLabels[action];
   const className = inMenu ? 'menu-item' : 'control tertiary';
   if (dialogActions.includes(action)) {
-    return `<button type="button" class="${className}" popovertarget="${dialogId(action, workspace.slug)}">${label}</button>`;
+    return `<button type="button" class="${className}" commandfor="${dialogId(action, workspace.slug)}" command="show-modal">${label}</button>`;
   }
   if (action === 'branding') return `<a class="${className}" href="${path}/branding">${label}</a>`;
   const endpoint = action === 'handoff' ? 'handoff' : 'resume';
   return `<form action="${path}/${endpoint}" method="post" aria-label="${label} : ${escape(workspace.name)}">${csrf}<button type="submit" class="${className}">${label}</button></form>`;
 }
 
-function dialogEnd(id: string, submit: string) {
+function dialogEnd(id: string, submit: string, focusCancel = false) {
   return `<div class="dialog-end">
-      <button type="button" class="control secondary small" popovertarget="${id}" popovertargetaction="hide">Annuler</button>
+      <button type="button" class="control secondary small" commandfor="${id}" command="close"${focusCancel ? ' autofocus' : ''}>Annuler</button>
       <button type="submit" class="control primary small">${submit}</button>
     </div>`;
+}
+
+const correctionTitle = 'Corriger l’adresse du premier administrateur';
+function correctionForm(slug: string, csrf: string, retryEmail?: string) {
+  const id = dialogId('email', slug);
+  const pathSlug = encodeURIComponent(slug);
+  const inDialog = retryEmail === undefined;
+  const submit = 'Corriger et créer un nouveau lien';
+  const emailField = field({ id: `${id}-email`, name: 'email', label: 'Nouvelle adresse e-mail', type: 'email', value: retryEmail, help: 'Le lien précédent sera invalidé. Un nouveau lien sera créé pour cette adresse si l’invitation n’a pas encore été utilisée.', attributes: `autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="254" required${inDialog ? ' autofocus' : ''}` });
+  return `<form action="/workspaces/${pathSlug}/correct-email" method="post" class="${inDialog ? 'dialog-body' : 'form-page'}" aria-labelledby="${inDialog ? `${id}-title` : 'main-title'}">
+    ${csrf}
+    ${inDialog ? emailField : `<div class="form-section">${emailField}</div>`}
+    ${inDialog ? dialogEnd(id, submit) : `<div class="form-end">
+      <button type="submit" class="control primary">${submit}</button>
+      <a class="control secondary" href="/#espace-${pathSlug}">Annuler</a>
+    </div>`}
+  </form>`;
 }
 
 function actionDialog(action: Action, workspace: Workspace, csrf: string) {
@@ -187,15 +204,11 @@ function actionDialog(action: Action, workspace: Workspace, csrf: string) {
       <div><dt>Ce qui change</dt><dd>Le lien précédent cesse de fonctionner. Un nouveau lien est préparé.</dd></div>
       <div><dt>Ce qui reste</dt><dd>L’adresse du premier administrateur.</dd></div>
     </dl>
-    ${dialogEnd(id, 'Renouveler le lien')}
+    ${dialogEnd(id, 'Renouveler le lien', true)}
   </form>`;
   } else if (action === 'email') {
-    title = 'Corriger l’adresse du premier administrateur';
-    body = `<form action="${path}/correct-email" method="post" class="dialog-body">
-    ${csrf}
-    ${field({ id: `${id}-email`, name: 'email', label: 'Nouvelle adresse e-mail', type: 'email', help: 'Le lien précédent sera invalidé. Un nouveau lien sera créé pour cette adresse si l’invitation n’a pas encore été utilisée.', attributes: 'autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="254" required autofocus' })}
-    ${dialogEnd(id, 'Corriger et créer un nouveau lien')}
-  </form>`;
+    title = correctionTitle;
+    body = correctionForm(slug, csrf);
   } else {
     title = action === 'recover' ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement';
     const originField = origin ? '' : field({ id: `${id}-origin`, name: 'origin', label: 'Origine HTTPS confirmée', type: 'url', help: 'Sans barre oblique finale.', attributes: 'maxlength="512" required autofocus' });
@@ -207,11 +220,11 @@ function actionDialog(action: Action, workspace: Workspace, csrf: string) {
     ${dialogEnd(id, 'Reprendre sur l’instance vérifiée')}
   </form>`;
   }
-  return `<div class="dialog" id="${id}" popover role="dialog" aria-labelledby="${id}-title">
-  <h2 id="${id}-title">${title}</h2>
+  return `<dialog class="dialog" id="${id}" aria-labelledby="${id}-title">
+  <h1 id="${id}-title">${title}</h1>
   ${subject}
   ${body}
-</div>`;
+</dialog>`;
 }
 
 function workspaceRow(workspace: Workspace, csrf: string) {
@@ -220,12 +233,14 @@ function workspaceRow(workspace: Workspace, csrf: string) {
   const [main, ...others] = workspaceActions(workspace);
   const id = escape(slug);
   const menuId = `menu-${id}`;
+  // A dialog inside the menu keeps its invoker visible for native focus restoration.
   const menu = others.length
     ? `<button type="button" class="control icon-only" popovertarget="${menuId}" aria-label="Autres actions : ${escape(name)}">${icon('dots')}</button>
-      <div class="menu" id="${menuId}" popover>${others.map((action) => actionControl(action, workspace, csrf, true)).join('')}</div>`
+      <div class="menu" id="${menuId}" popover>
+        ${others.map((action) => actionControl(action, workspace, csrf, true)).join('')}
+        ${others.filter((action) => dialogActions.includes(action)).map((action) => actionDialog(action, workspace, csrf)).join('')}
+      </div>`
     : '';
-  const dialogs = [main, ...others].filter((action) => dialogActions.includes(action))
-    .map((action) => actionDialog(action, workspace, csrf)).join('');
   return `<tr id="espace-${id}" tabindex="-1">
   <th scope="row">
     <span class="workspace-name" title="${escape(name)}">${escape(name)}</span>
@@ -238,7 +253,7 @@ function workspaceRow(workspace: Workspace, csrf: string) {
     <p class="status-detail">${detail}</p>
     ${workspace.brandingUnconfirmed ? '<p class="status-detail">Dernière modification de l’apparence non confirmée.</p>' : ''}
   </td>
-  <td class="actions-cell">${main ? `<div class="row-actions">${actionControl(main, workspace, csrf, false)}${menu}</div>${dialogs}` : ''}</td>
+  <td class="actions-cell">${main ? `<div class="row-actions">${actionControl(main, workspace, csrf, false)}${menu}</div>${dialogActions.includes(main) ? actionDialog(main, workspace, csrf) : ''}` : ''}</td>
 </tr>`;
 }
 
@@ -291,7 +306,7 @@ export function dashboard(workspaces: Workspace[], token: string, notice?: strin
   if (!workspaces.length) {
     content = `<div class="empty-state"><b>Aucun espace pour l’instant.</b><p>Les espaces provisionnés apparaîtront ici, avec le suivi de leur déploiement et de leur première invitation.</p></div>`;
   } else if (!shown.length) {
-    content = `<div class="empty-state"><b>Aucun espace à traiter.</b><p>Les déploiements et les invitations qui demandent votre intervention apparaîtront ici.</p><a href="/">Afficher tous les espaces</a></div>`;
+    content = `<div class="empty-state"><b>Aucun espace à traiter.</b><p>Les espaces qui demandent votre intervention apparaîtront ici.</p><a href="/">Afficher tous les espaces</a></div>`;
   } else {
     content = `<div class="table-area">
     <table class="workspace-table" aria-labelledby="inventory-summary">
@@ -315,6 +330,14 @@ ${content}`, { home: true });
 }
 
 /* ---------- Formulaires ---------- */
+
+export function correctEmailPage(workspace: Workspace, token: string, email: string, notice: string) {
+  const csrf = csrfInput(token);
+  return adminPage(correctionTitle, csrf, `
+${alert(notice)}
+<p class="lead"><strong>${escape(workspace.name)}</strong> · ${escape(workspace.slug)}</p>
+${correctionForm(workspace.slug, csrf, email)}`, { narrow: true });
+}
 
 function appearanceFields(prefix: string, branding?: Partial<Branding>) {
   return `${field({ id: `${prefix}-name`, name: 'name', label: 'Nom de l’entreprise', value: branding?.name, attributes: 'maxlength="100" required' })}
@@ -422,7 +445,7 @@ ${backLink(back)}
       <p>Envoyez ce lien en privé à <strong>${escape(handoff.email)}</strong>. Il est à usage unique.</p>
       <div class="field">
         <label for="handoff-link">Lien d’invitation</label>
-        <input id="handoff-link" name="invitationUrl" value="${escape(handoff.invitationUrl)}" readonly tabindex="-1">
+        <input id="handoff-link" name="invitationUrl" value="${escape(handoff.invitationUrl)}" readonly>
       </div>
     </li>
     <li>

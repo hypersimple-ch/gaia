@@ -22,6 +22,8 @@ La console reste au thème Gaia, indépendamment de l’apparence des espaces cl
 
 ### Exploiter la console fournisseur
 
+Utiliser un navigateur qui prend en charge les commandes déclaratives de `<dialog>` (`command` et `commandfor`), par exemple Chrome 135 ou plus récent.
+
 Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md), puis lancer `pnpm --filter @gaia/provider start` avec :
 
 | Variable | Valeur |
@@ -33,10 +35,12 @@ Sur le contrôleur, configurer l’adaptateur d’infrastructure décrit dans [`
 | `GAIA_PROVIDER_STATE_KEY` | Clé de 32 octets en hexadécimal (`openssl rand -hex 32`). La générer une seule fois et la conserver hors de l’inventaire. |
 
 Après création, actualiser le suivi, afficher le lien et le transmettre **uniquement à l’adresse invitée** par le canal convenu. Aucun e-mail n’est envoyé automatiquement. En cas de déploiement incertain, contrôler l’état chez l’hébergeur avant de reprendre ; ne pas créer une deuxième instance.
+Le lien reste copiable au clavier. Après l’envoi, choisir **Confirmer la transmission** ; l’affichage et la copie ne changent pas le suivi.
 
 Pour activer l’accès, ouvrir le lien : l’écran « Bienvenue » vérifie l’invitation et affiche son adresse en lecture seule. Saisir deux fois le même mot de passe (8 à 128 caractères) ; chaque champ peut être affiché ou masqué séparément. Une erreur de saisie ne consomme pas l’invitation. Un lien invalide, remplacé, expiré ou déjà utilisé n’affiche pas d’adresse.
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
+Si la correction échoue mais reste possible, la console conserve l’adresse sur une page dédiée. Un renouvellement refusé par l’espace ne propose pas de nouvel essai.
 
 Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le premier écran vérifie le format localement : `camille@menuiserie` doit être corrigé avant de continuer. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 
@@ -44,13 +48,15 @@ Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le 
 
 L’identifiant, l’origine, l’invitation, les sessions, les arrondis et la charte documentaire restent inchangés.
 
+**Vérifier l’apparence** apparaît dans « À traiter » si le dernier changement n’a pas été confirmé. Ouvrir le formulaire compare les valeurs renvoyées par l’espace à la demande enregistrée, sans envoyer de modification. Le signalement disparaît si les valeurs correspondent.
+
 Pour mettre à jour un espace déjà provisionné depuis une version qui exposait le rayon, mettre à jour le backend et le web avec la console fournisseur pendant la même intervention. Le backend retire l’ancienne colonne au démarrage ; la console conserve les opérations en attente, sans le rayon. `pnpm local:update-web` seul ne suffit pas à cette mise à jour.
 
 La nouvelle interface d’invitation nécessite le backend qui fournit `POST /api/invitations/preview`. Mettre à jour le backend avant le web ou déployer les deux ensemble ; aucune migration n’est nécessaire pour cette route.
 
 ### Recette locale, données fictives
 
-Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Chrome, OpenSSL et `flock`. Depuis la racine :
+Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Chrome 135+, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :
 
 ```sh
 pnpm install --frozen-lockfile
@@ -60,7 +66,7 @@ docker build -f infra/Dockerfile -t gaia-tenant:local .
 pnpm replay
 ```
 
-`replay` ouvre une console fournisseur éphémère sur loopback et crée deux entreprises fictives. Le parcours vérifie le destinataire verrouillé, les liens remplacés et utilisés, la visibilité des mots de passe et la connexion en deux étapes. Il connecte la même adresse aux deux espaces avec des mots de passe différents, modifie l’apparence des Alpes sans fermer sa session et vérifie qu’une déconnexion du Jura n’affecte pas les Alpes. Le [scénario Playwright CLI](scripts/recette.js) détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
+`replay` ouvre une console fournisseur éphémère sur loopback et crée deux entreprises fictives. Il vérifie la copie du lien et les confirmations au clavier, la reprise d’une correction refusée, les liens remplacés et utilisés, et le contraste de l’aperçu. Il connecte la même adresse aux deux espaces avec des mots de passe différents, modifie l’apparence des Alpes sans fermer sa session et vérifie qu’une déconnexion du Jura n’affecte pas les Alpes. Le [scénario Playwright CLI](scripts/recette.js) détruit uniquement ses propres instances locales et son inventaire à la sortie. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
 
 Pour lancer uniquement Next.js, sans surveiller ni modifier les espaces locaux, utiliser `pnpm --filter @gaia/web dev` depuis la racine. Configurer `BACKEND_URL` pour joindre le backend voulu.
 

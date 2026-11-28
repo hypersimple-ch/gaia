@@ -46,13 +46,19 @@ async page => {
   }
   async function savePrimary(slug, color) {
     await page.goto(supplier);
-    await page.locator(`#espace-${slug}`).getByText('Modifier l’apparence', {exact:true}).click();
-    await page.getByLabel('Couleur principale').fill(color);
+    await rowAction(slug, 'Modifier l’apparence');
+    await page.getByLabel('Couleur des actions').fill(color);
     await page.getByRole('button', {name:'Enregistrer l’apparence'}).click();
-    await page.getByRole('heading', {name:'Console fournisseur', exact:true}).waitFor();
+    await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+  }
+  async function assertPreview(color, text) {
+    await page.goto(supplier);
+    await rowAction('recette-alpe', 'Modifier l’apparence');
+    equal(await rendered(page.locator('.preview-button'), 'color'), color, 'Texte du bouton dans l’aperçu');
+    if (!(await page.locator('.preview-note').textContent()).includes(text)) throw Error('Contraste de l’aperçu incorrect');
   }
   async function assertProviderSidebar() {
-    const sidebar = page.getByRole('complementary');
+    const sidebar = page.locator('aside.sidebar');
     equal(await rendered(sidebar, 'background-image'),
       `linear-gradient(${rgb(238, 242, 246)}, ${rgb(247, 249, 251)} 60%)`, 'Dégradé de la console');
     equal(await rendered(sidebar, 'border-right-color'), rgb(235, 238, 242), 'Filet de la console');
@@ -108,9 +114,41 @@ async page => {
   async function rowAction(slug, name) {
     const row = page.locator(`#espace-${slug}`);
     const action = row.getByText(name, {exact:true});
-    if (!(await action.isVisible())) await row.getByRole('button', {name:/^Autres actions/}).click();
+    if (await action.evaluate(element => element.closest('.menu')?.matches(':not(:popover-open)'))) {
+      await row.getByRole('button', {name:/^Autres actions/}).click();
+    }
     await action.click();
     return row;
+  }
+
+  const focused = locator => locator.evaluate(element => element === document.activeElement);
+  async function renewByKeyboard(slug) {
+    await page.goto(supplier);
+    const row = page.locator(`#espace-${slug}`);
+    await row.getByRole('button', {name:/^Autres actions/}).press('Enter');
+    const trigger = row.getByRole('button', {name:'Renouveler le lien…', exact:true});
+    const dialog = row.getByRole('dialog', {name:'Renouveler la première invitation ?'});
+    const cancel = dialog.getByRole('button', {name:'Annuler'});
+    const confirm = dialog.getByRole('button', {name:'Renouveler le lien'});
+    await trigger.press('Enter');
+    if (!await focused(cancel)) throw Error('Le renouvellement ne place pas le focus sur Annuler');
+    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      if (await page.evaluate(() => document.activeElement !== document.body && !document.activeElement.closest('dialog:modal'))) {
+        throw Error('Focus échappé du dialogue de renouvellement');
+      }
+    }
+    await page.keyboard.press('Escape');
+    if (await dialog.isVisible() || !await focused(trigger)) throw Error('Échap ne rend pas le focus à l’action de ligne');
+    await page.keyboard.press('Enter');
+    await cancel.press('Enter');
+    if (await dialog.isVisible() || !await focused(trigger)) throw Error('Annuler ne rend pas le focus à l’action de ligne');
+    await page.keyboard.press('Enter');
+    const [posted] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${supplier}/workspaces/${slug}/reissue` && response.request().method() === 'POST'),
+      confirm.press('Enter'),
+    ]);
+    equal(posted.status(), 303, 'Redirection du renouvellement');
   }
 
   await page.locator('[name=email]').fill('fournisseur@example.invalid');
@@ -139,18 +177,68 @@ async page => {
         await page.goto(supplier);
       }
       await handoff.click();
-      return page.getByLabel('Lien d’invitation').inputValue();
+      const url = page.getByLabel('Lien d’invitation');
+      const confirm = page.getByRole('button', {name:'Confirmer la transmission'});
+      await page.locator('.back-link').focus();
+      await page.keyboard.press('Tab');
+      if (!await url.evaluate(input => input === document.activeElement && input.matches(':focus-visible') && input.readOnly)) {
+        throw Error('Lien de transmission non accessible au clavier');
+      }
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin: supplier});
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('ControlOrMeta+c');
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      if (!copied || copied !== await url.inputValue()) throw Error('Lien de transmission non copié');
+      await page.keyboard.press('Tab');
+      if (!await confirm.evaluate(button => button === document.activeElement)) throw Error('Confirmation non accessible après le lien');
+      await page.locator('.back-link').click();
+      await handoff.waitFor();
+      await handoff.click();
+      return copied;
     }
     let invitation = await readInvitation();
     if (needsCorrection) {
       await page.getByRole('button', {name:'Confirmer la transmission'}).click();
       const row = await rowAction(slug, 'Corriger l’adresse e-mail…');
-      const correction = row.locator('form[action$="/correct-email"]');
-      await correction.locator('input[name=email]').fill(email);
-      await correction.getByRole('button', {name:'Corriger et créer un nouveau lien'}).click();
+      const endpoint = `/workspaces/${slug}/correct-email`;
+      const correction = row.locator(`form[action="${endpoint}"]`);
+      const address = correction.locator('input[name=email]');
+      if (!await focused(address)) throw Error('Focus initial absent de la correction');
+      const csrf = await correction.locator('input[name=csrf]').inputValue();
+      const unauthorised = await page.request.post(`${supplier}${endpoint}`, {headers:{Origin:supplier}, form:{csrf:'invalid', email}});
+      equal(unauthorised.status(), 403, 'Correction avec jeton CSRF invalide');
+      if ((await unauthorised.text()).includes(`action="${endpoint}"`)) throw Error('Formulaire de correction après refus CSRF');
+      const escaped = await page.request.post(`${supplier}${endpoint}`, {headers:{Origin:supplier}, form:{csrf, email:'direction"&@example.invalid'}});
+      equal(escaped.status(), 400, 'Correction avec adresse invalide');
+      if (!(await escaped.text()).includes('direction&quot;&amp;@example.invalid')) throw Error('Adresse refusée non échappée');
+      const submitted = 'direction+retry@example.invalid';
+      await address.fill(submitted);
+      const [rejected] = await Promise.all([
+        page.waitForResponse(response => response.url() === `${supplier}${endpoint}` && response.request().method() === 'POST'),
+        correction.getByRole('button', {name:'Corriger et créer un nouveau lien'}).click(),
+      ]);
+      equal(rejected.status(), 400, 'Correction sans inspection du déploiement');
+      const retry = page.locator(`form[action="${endpoint}"]`);
+      await page.getByRole('alert').filter({hasText:'Impossible de vérifier le déploiement enregistré'}).waitFor();
+      await page.getByText(name, {exact:true}).waitFor();
+      equal(await retry.locator('input[name=email]').inputValue(), submitted, 'Adresse conservée pour réessayer');
+      equal(await retry.getByRole('link', {name:'Annuler'}).getAttribute('href'), `/#espace-${slug}`, 'Retour à la ligne');
+      if (await page.locator('input[type=password], input[name=provisionSecret], input[name=invitationUrl]').count()) {
+        throw Error('Données secrètes affichées sur le formulaire de correction');
+      }
+      await retry.locator('input[name=email]').fill(email);
+      await retry.getByRole('button', {name:'Corriger et créer un nouveau lien'}).click();
       const replacement = await readInvitation();
       if (replacement === invitation) throw Error('Lien non renouvelé');
+      await page.getByRole('button', {name:'Confirmer la transmission'}).click();
       await assertRejectedInvitation(invitation, 'remplacé');
+      invitation = replacement;
+    } else {
+      await renewByKeyboard(slug);
+      const replacement = await readInvitation();
+      if (replacement === invitation) throw Error('Le renouvellement a conservé l’ancien lien');
+      await page.getByRole('button', {name:'Confirmer la transmission'}).click();
+      await assertRejectedInvitation(invitation, 'renouvelé');
       invitation = replacement;
     }
     const origin = new URL(invitation).origin;
@@ -284,8 +372,51 @@ async page => {
       await branding.locator('[name=color]').fill('#263e6c');
       await branding.getByRole('button').click();
       await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
+      await assertPreview(rgb(255, 255, 255), 'Texte blanc sur cette couleur : 10,6:1.');
     }
   }
+  await page.goto(supplier);
+  const rows = page.locator('.workspace-table tbody tr');
+  const [firstRow, secondRow] = [rows.nth(0), rows.nth(1)];
+  const [firstMenu, secondMenu] = [firstRow, secondRow].map(row => row.getByRole('button', {name:/^Autres actions/}));
+  const paint = locator => rendered(locator, 'background-color');
+  const menuPaint = () => Promise.all([firstRow, firstMenu, secondRow, secondMenu].map(paint));
+  const closed = await menuPaint();
+  await secondMenu.press('Enter');
+  const [firstRowFill, firstMenuFill, secondRowFill, secondMenuFill] = await menuPaint();
+  equal([firstRowFill, firstMenuFill].join('|'), closed.slice(0, 2).join('|'), 'Première ligne inchangée');
+  equal(secondRowFill, rgb(241, 244, 248), 'Fond de la ligne du menu ouvert');
+  equal(secondMenuFill, secondRowFill, 'Fond du bouton du menu ouvert');
+  await page.keyboard.press('Escape');
+  equal((await menuPaint()).join('|'), closed.join('|'), 'Fonds rétablis après fermeture du menu');
+  if (!await secondMenu.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid')) {
+    throw Error('Anneau de focus absent du bouton du menu');
+  }
+
+  const jura = await rowAction('recette-jura', 'Renouveler le lien…');
+  await jura.getByRole('dialog').getByRole('button', {name:'Renouveler le lien'}).click();
+  const refusedRenewal = jura.getByText('Renouvellement refusé', {exact:true});
+  const deadline = Date.now() + 10_000;
+  while (!(await refusedRenewal.isVisible())) {
+    if (Date.now() > deadline) throw Error('Renouvellement d’une invitation utilisée non classé comme refusé');
+    await page.waitForTimeout(200);
+    await page.reload();
+  }
+  if (await jura.locator('form[action$="/reissue"], form[action$="/correct-email"]').count()) {
+    throw Error('Action de renouvellement encore disponible après refus');
+  }
+  const csrf = await page.locator('form[action="/logout"] input[name=csrf]').inputValue();
+  for (const slug of ['recette-jura', 'inexistant']) {
+    const path = `/workspaces/${slug}/correct-email`;
+    const response = await page.request.post(`${supplier}${path}`, {headers:{Origin:supplier}, form:{csrf, email}});
+    equal(response.status(), 400, 'Correction impossible');
+    if ((await response.text()).includes(`action="${path}"`)) throw Error('Formulaire de correction inutilisable');
+  }
+  await page.goto(`${supplier}/?vue=a-traiter`);
+  await page.getByRole('link', {name:'À traiter 0', exact:true}).waitFor();
+  if (await jura.count()) throw Error('Renouvellement refusé présent dans la file À traiter');
+
+  await page.goto(origins[1]);
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await page.goto(origins[0]);
@@ -337,5 +468,7 @@ async page => {
     await submit.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
     await assertContrast(`Libellé du bouton ${color} au survol`, 4.5, submit, 'color', submit);
   }
+  await savePrimary('recette-alpe', '#ffffff');
+  await assertPreview(rgb(0, 0, 0), 'Texte noir sur cette couleur : 21,0:1.');
   return 'GAIA_RECETTE_OK';
 }
