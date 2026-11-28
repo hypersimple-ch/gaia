@@ -1,9 +1,9 @@
 import { Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../../provider/src/inventory';
 import type { Workspace } from '../../provider/src/workspaces';
-import { isRecoveryAction } from '../lib/recovery';
+import { isRecoveryAction, recoveryDialogId } from '../lib/recovery';
 import { BrandingAction, workspaceBrandingHref } from './branding-actions';
-import { InvitationAction } from './invitation-actions';
+import { InvitationAction } from './invitation-dialog';
 import { RecoveryAction } from './recovery-actions';
 import { WorkspaceActionMenu } from './workspace-action-menu';
 import './workspace-inventory.css';
@@ -15,17 +15,18 @@ const statusIcons = {
   info: 'info',
 } as const satisfies Record<Exclude<WorkspaceStatusTone, 'progress'>, string>;
 
-function RowAction(props: { action: WorkspaceAction; workspace: Workspace; csrf: string; dialogId?: string }) {
+function RowAction(props: { action: WorkspaceAction; workspace: Workspace; csrf: string }) {
   if (props.action === 'branding') return <BrandingAction {...props} />;
   if (isRecoveryAction(props.action)) return <RecoveryAction {...props} />;
-  return <InvitationAction {...props} />;
+  const { action, workspace, csrf } = props;
+  return <InvitationAction action={action} slug={workspace.slug} name={workspace.name}
+    label={workspaceActionLabel(action, workspace)} csrf={csrf} />;
 }
 
 function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
-  const dialogId = (action: WorkspaceAction) => `espace-${slug}-${action}-dialog`;
   return (
     <tr role="row" id={`espace-${slug}`} tabIndex={-1}>
       <th role="rowheader" scope="row">
@@ -53,16 +54,17 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
             {secondary.length > 0 && (
               <>
                 <WorkspaceActionMenu
-                  label={`Autres actions : ${name}`}
+                  name={name} slug={slug} csrf={csrf}
                   items={secondary.map((action) => {
                     const label = workspaceActionLabel(action, workspace);
                     return action === 'branding'
                       ? { label, href: workspaceBrandingHref(slug) }
-                      : { label, command: dialogId(action) };
+                      : { label, command: action };
                   })}
                 />
-                {secondary.filter((action) => action !== 'branding').map((action) => (
-                  <RowAction key={action} action={action} workspace={workspace} csrf={csrf} dialogId={dialogId(action)} />
+                {secondary.filter(isRecoveryAction).map((action) => (
+                  <RecoveryAction key={action} action={action} workspace={workspace} csrf={csrf}
+                    dialogId={recoveryDialogId(slug, action)} />
                 ))}
               </>
             )}

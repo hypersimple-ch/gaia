@@ -297,16 +297,26 @@ async function replay(page) {
   }
 
   const focused = locator => locator.evaluate(element => element === document.activeElement);
-  async function renewByKeyboard(slug) {
+  async function waitForFocus(locator) {
+    const element = await locator.elementHandle();
+    try {
+      await page.waitForFunction(element => document.activeElement === element, element);
+    } finally {
+      await element.dispose();
+    }
+  }
+
+  async function renewByKeyboard(slug, workspaceName) {
     await page.goto(supplier);
     const row = workspace(slug);
     const trigger = moreActions(row);
     const menu = page.getByRole('menu');
     const renew = menu.getByRole('menuitem', {name:'Renouveler le lien…', exact:true});
     const correct = menu.getByRole('menuitem', {name:'Corriger l’adresse e-mail…', exact:true});
-    const dialog = row.getByRole('dialog', {name:'Renouveler la première invitation ?'});
+    const dialog = page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true});
     const cancel = dialog.getByRole('button', {name:'Annuler'});
     const confirm = dialog.getByRole('button', {name:'Renouveler le lien'});
+    const endpoint = `${supplier}/api/workspaces/${slug}/invitation/reissue`;
     const operations = [];
     const recordOperation = request => {
       if (request.method() === 'POST' && request.url().startsWith(`${supplier}/api/workspaces/${slug}/`)) {
@@ -315,24 +325,26 @@ async function replay(page) {
     };
     page.on('request', recordOperation);
     await trigger.press('Enter');
-    await renew.waitFor();
-    if (!await focused(renew)) throw Error('Le menu ouvert au clavier ne place pas le focus sur sa première action');
+    await waitForFocus(renew);
     await page.keyboard.press('ArrowDown');
     if (!await focused(correct)) throw Error('La flèche bas n’atteint pas l’action suivante');
     await page.keyboard.press('ArrowUp');
     if (!await focused(renew)) throw Error('La flèche haut ne revient pas à l’action précédente');
     await page.keyboard.press('Escape');
     await menu.waitFor({state:'hidden'});
-    if (!await focused(trigger)) throw Error('Échap ne rend pas le focus aux trois points');
+    await waitForFocus(trigger);
     async function openRenewal() {
       await page.keyboard.press('ArrowDown');
-      await renew.waitFor();
+      await waitForFocus(renew);
       await page.keyboard.press('Enter');
       await dialog.waitFor();
-      if (await page.locator('[role=menu]').count()) throw Error('Menu encore monté après ouverture du dialogue');
-      if (!await focused(cancel)) throw Error('Le renouvellement ne place pas le focus sur Annuler');
+      await menu.waitFor({state:'hidden'});
+      await waitForFocus(cancel);
     }
     await openRenewal();
+    await dialog.getByText(workspaceName, {exact:true}).waitFor();
+    await dialog.getByText(/même adresse/i).waitFor();
+    await dialog.getByText(/lien précédent.*(?:ne fonctionnera plus|invalide)/i).waitFor();
     for (const [key, expected] of [['Tab', confirm], ['Tab', cancel], ['Shift+Tab', confirm], ['Shift+Tab', cancel]]) {
       await page.keyboard.press(key);
       if (!await focused(expected) || !await page.evaluate(() => document.hasFocus())) {
@@ -340,19 +352,45 @@ async function replay(page) {
       }
     }
     await page.keyboard.press('Escape');
-    if (await dialog.isVisible() || !await focused(trigger)) throw Error('Échap ne rend pas le focus à l’action de ligne');
+    await dialog.waitFor({state:'hidden'});
+    await waitForFocus(trigger);
     await openRenewal();
     await cancel.press('Enter');
-    if (await dialog.isVisible() || !await focused(trigger)) throw Error('Annuler ne rend pas le focus à l’action de ligne');
+    await dialog.waitFor({state:'hidden'});
+    await waitForFocus(trigger);
     await openRenewal();
-    page.off('request', recordOperation);
-    if (operations.length) throw Error('L’ouverture du menu ou du dialogue a déclenché une opération');
-    const [posted] = await Promise.all([
-      page.waitForResponse(response => response.url() === `${supplier}/api/workspaces/${slug}/invitation/reissue` && response.request().method() === 'POST'),
-      confirm.press('Enter'),
-    ]);
-    equal(posted.status(), 204, 'Confirmation du renouvellement');
-    await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+    equal(operations.length, 0, 'Opérations avant confirmation du renouvellement');
+    const release = Promise.withResolvers();
+    const hold = async route => {
+      if (route.request().method() === 'POST') await release.promise;
+      await route.continue();
+    };
+    await page.route(endpoint, hold);
+    try {
+      await Promise.all([
+        page.waitForRequest(request => request.url() === endpoint && request.method() === 'POST'),
+        confirm.press('Enter'),
+      ]);
+      await dialog.getByRole('status').filter({hasText:/^Opération en cours…$/}).waitFor();
+      await page.keyboard.press('Escape');
+      if (!await dialog.isVisible()) throw Error('Échap a fermé le renouvellement en cours');
+      await page.mouse.click(2, 2);
+      if (!await dialog.isVisible()) throw Error('Un clic hors du dialogue a fermé le renouvellement en cours');
+      await cancel.click({force:true});
+      if (!await dialog.isVisible()) throw Error('Annuler a fermé le renouvellement en cours');
+      await confirm.click({force:true, clickCount:2});
+      await page.keyboard.press('Enter');
+      const posted = page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST');
+      release.resolve();
+      equal((await posted).status(), 204, 'Confirmation du renouvellement');
+      await dialog.waitFor({state:'hidden'});
+      await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+      equal(operations.length, 1, 'Opérations pendant la confirmation du renouvellement');
+    } finally {
+      release.resolve();
+      await page.unroute(endpoint, hold);
+      page.off('request', recordOperation);
+    }
   }
 
   async function awaitStatus(slug, status) {
@@ -399,6 +437,15 @@ async function replay(page) {
     {slug:'recette-alpe', name:'Atelier des Alpes', color:'#983a27', hue:'warm'},
     {slug:'recette-jura', name:'Bureau du Jura', color:'#175b53', hue:'teal'},
   ]) {
+    const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;
+    const handoffRequests = [];
+    const recordHandoff = request => {
+      if (request.method() !== 'POST') return;
+      for (const operation of ['handoff', 'acknowledge']) {
+        if (request.url() === `${invitationEndpoint}/${operation}`) handoffRequests.push(operation);
+      }
+    };
+    page.on('request', recordHandoff);
     const needsCorrection = slug === 'recette-alpe';
     if (!needsCorrection) await page.setViewportSize({width:390, height:844});
     await page.goto(supplier);
@@ -438,60 +485,159 @@ async function replay(page) {
       }
     }
 
-    const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;
-    async function readInvitation(recipient, { reopen = false } = {}) {
-      const row = await awaitStatus(slug, 'Invitation prête');
-      const inventory = await page.request.get(supplier);
-      const refused = await page.request.get(`${invitationEndpoint}/handoff`);
-      if (refused.ok() || (await inventory.text()).includes('#token=')) throw Error('Invitation divulguée en lecture');
-      const trigger = row.getByRole('button', {name:'Afficher le lien'});
+    const handoff = page.getByRole('dialog', {name:'Transmettre la première invitation', exact:true});
+    const showLink = workspace(slug).getByRole('button', {name:'Afficher le lien'});
+    const disclosedLink = handoff.getByLabel('Lien d’invitation');
+    async function readInvitation(recipient) {
+      await awaitStatus(slug, 'Invitation prête');
       const [disclosed] = await Promise.all([
         page.waitForResponse(response => response.url() === `${invitationEndpoint}/handoff` && response.request().method() === 'POST'),
-        trigger.click(),
+        showLink.click(),
       ]);
       equal(disclosed.status(), 200, 'Affichage volontaire de l’invitation');
       equal(disclosed.headers()['cache-control'], 'no-store', 'Invitation exclue du cache');
-      const dialog = row.getByRole('dialog', {name:'Transmettre la première invitation'});
-      const url = dialog.getByLabel('Lien d’invitation');
-      const copy = dialog.getByRole('button', {name:'Copier le lien'});
-      const cancel = dialog.getByRole('button', {name:'Annuler'});
-      await url.waitFor();
-      await dialog.getByText(recipient, {exact:true}).waitFor();
-      const invitation = await url.inputValue();
+      await disclosedLink.waitFor();
+      await handoff.getByText(recipient, {exact:true}).waitFor();
+      const invitation = await disclosedLink.inputValue();
       sensitive.add(invitation);
-      if (await url.isEditable() || !new URL(invitation).hash.startsWith('#token=')) throw Error('Lien d’invitation invalide ou modifiable');
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin:supplier});
-      await cancel.press('Shift+Tab');
-      if (!await focused(copy)) throw Error('Copie du lien inaccessible au clavier');
-      await page.keyboard.press('Enter');
-      await dialog.getByText('Lien copié.').waitFor();
-      if (await page.evaluate(() => navigator.clipboard.readText()) !== invitation) throw Error('Lien de transmission non copié');
-      if (reopen) {
-        await page.keyboard.press('Escape');
-        await dialog.waitFor({state:'hidden'});
-        if (!await focused(trigger)) throw Error('Échap ne rend pas le focus au bouton d’affichage du lien');
-        // Native close hides the dialog before React unmounts its disclosed field.
-        await page.waitForFunction(value => !document.documentElement.innerHTML.includes(value), invitation);
-        if (await readInvitation(recipient) !== invitation) throw Error('La réouverture a changé le lien sans renouvellement.');
+      if (await disclosedLink.isEditable() || !new URL(invitation).hash.startsWith('#token=')) {
+        throw Error('Lien d’invitation invalide ou modifiable');
       }
       return invitation;
+    }
+
+    async function assertHandoffPresentation() {
+      if (needsCorrection) equal(await rendered(handoff, 'width'), '520px', 'Largeur du dialogue sur grand écran');
+      else if (!await handoff.evaluate(element => {
+        const {top, right, bottom, left} = element.getBoundingClientRect();
+        return left > 0 && right < innerWidth && top >= 0 && bottom <= innerHeight
+          && element.scrollWidth <= element.clientWidth;
+      })) throw Error('Dialogue de transmission hors de la fenêtre sur mobile');
+      equal(await rendered(handoff.getByRole('heading', {level:1}), 'font-size'), '20px', 'Taille du titre du dialogue');
+      const rounded = await handoff.evaluate(element => {
+        const css = getComputedStyle(element);
+        if (Number.parseFloat(css.borderTopLeftRadius) <= 0) return false;
+        if (!CSS.supports('corner-shape', 'squircle')) return true;
+        return ['squircle', 'superellipse(2)'].includes(css.getPropertyValue('corner-shape'));
+      });
+      if (!rounded) throw Error('Coins du dialogue non arrondis ou non continus');
+    }
+
+    function handoffIsCleared({invitation, recipient, recordOnPageHide}) {
+      function cleared() {
+        const html = document.documentElement.innerHTML;
+        return !html.includes(invitation) && !html.includes(recipient)
+          && !Array.from(document.querySelectorAll('input')).some(input => [invitation, recipient].includes(input.value));
+      }
+      if (!recordOnPageHide) return cleared();
+      window.addEventListener('pagehide', () => {
+        sessionStorage.setItem(recordOnPageHide, String(cleared()));
+      }, {once:true});
+      window.addEventListener('pageshow', ({persisted}) => {
+        if (persisted) sessionStorage.setItem(`${recordOnPageHide}-restored`, 'true');
+      }, {once:true});
+    }
+
+    async function assertCopyAndOpen(invitation, recipient) {
+      const copy = handoff.getByRole('button', {name:'Copier le lien'});
+      const cancel = handoff.getByRole('button', {name:'Annuler'});
+      await waitForFocus(cancel);
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin:supplier});
+      // Copy must be reachable from the initial focus without leaving the modal.
+      for (let steps = 0; steps < 5 && !await focused(copy); steps++) await page.keyboard.press('Shift+Tab');
+      if (!await focused(copy)) throw Error('Copie du lien inaccessible au clavier');
+      const panelColor = await rendered(handoff, 'background-color');
+      const outlined = await cancel.evaluate((button, panelColor) => {
+        if (button === document.activeElement) return false;
+        const css = getComputedStyle(button);
+        return ['border-top', 'outline'].some(edge => {
+          const color = css.getPropertyValue(`${edge}-color`);
+          return Number.parseFloat(css.getPropertyValue(`${edge}-width`)) > 0
+            && !['none', 'hidden'].includes(css.getPropertyValue(`${edge}-style`))
+            && color !== 'rgba(0, 0, 0, 0)' && color !== panelColor;
+        });
+      }, panelColor);
+      if (!outlined) throw Error('Annuler sans contour lorsqu’il ne détient pas le focus');
+      await page.keyboard.press('Enter');
+      await handoff.getByText('Lien copié.', {exact:true}).waitFor();
+      if (await page.evaluate(() => navigator.clipboard.readText()) !== invitation) throw Error('Lien de transmission non copié');
+      equal(handoffRequests.join(','), 'handoff', 'La copie ne confirme pas la transmission');
+      const invitee = await page.context().newPage();
+      try {
+        await invitee.goto(invitation);
+        const invitedAddress = invitee.getByLabel('Adresse e-mail');
+        await invitedAddress.waitFor();
+        equal(await invitedAddress.inputValue(), recipient, 'Le lien ouvre la première invitation du destinataire');
+      } finally {
+        await invitee.close();
+      }
+      if (!await handoff.isVisible()) throw Error('L’ouverture du lien a fermé la transmission');
+      equal(handoffRequests.join(','), 'handoff', 'L’ouverture du lien ne confirme pas la transmission');
     }
     async function acknowledge() {
       const [response] = await Promise.all([
         page.waitForResponse(response => response.url() === `${invitationEndpoint}/acknowledge` && response.request().method() === 'POST'),
-        page.getByRole('button', {name:'Confirmer la transmission'}).click(),
+        handoff.getByRole('button', {name:'Confirmer la transmission'}).click(),
       ]);
       equal(response.status(), 204, 'Confirmation de transmission');
       const row = await awaitStatus(slug, 'Transmission confirmée');
       if (await row.getByRole('button', {name:'Afficher le lien'}).count()) throw Error('Lien encore disponible après confirmation');
     }
-    let invitation = await readInvitation(firstAddress, {reopen:needsCorrection});
+    if (needsCorrection) {
+      // Give the browser a known preceding page, then leave the disclosed inventory through history.
+      await page.goto(`${supplier}/workspaces/new`);
+      await page.goto(supplier);
+    }
+    const inventory = await page.request.get(supplier);
+    const refused = await page.request.get(`${invitationEndpoint}/handoff`);
+    const inventoryHtml = await inventory.text();
+    if (refused.ok() || inventoryHtml.includes('#token=') || inventoryHtml.includes(firstAddress)) {
+      throw Error('Lien ou destinataire divulgué en lecture');
+    }
+    if (await page.getByLabel('Lien d’invitation').count()) throw Error('Lien d’invitation affiché sans demande');
+    equal(handoffRequests.length, 0, 'Requêtes de transmission avant ouverture volontaire');
+    let invitation = await readInvitation(firstAddress);
+    await assertHandoffPresentation();
+    if (needsCorrection) {
+      await assertCopyAndOpen(invitation, firstAddress);
+      const disclosure = {invitation, recipient:firstAddress};
+      await page.keyboard.press('Escape');
+      await handoff.waitFor({state:'hidden'});
+      await waitForFocus(showLink);
+      await page.waitForFunction(handoffIsCleared, disclosure);
+      equal(handoffRequests.join(','), 'handoff', 'Aucune requête après fermeture du dialogue');
+      if (await readInvitation(firstAddress) !== invitation) throw Error('Lien changé après fermeture');
+
+      // Observe pagehide after the application, even if Chrome reloads the page on history traversal.
+      const observed = 'recette-transmission-pagehide';
+      await page.evaluate(handoffIsCleared, {...disclosure, recordOnPageHide:observed});
+      await page.goBack({waitUntil:'commit'});
+      await form.waitFor();
+      equal(handoffRequests.join(','), 'handoff,handoff', 'Aucune requête au départ par l’historique');
+      // A bfcache restore commits a navigation without firing another load event.
+      await page.goForward({waitUntil:'commit'});
+      await showLink.waitFor();
+      const {cleared, restored} = await page.evaluate(key => {
+        const result = {cleared:sessionStorage.getItem(key), restored:sessionStorage.getItem(`${key}-restored`)};
+        sessionStorage.removeItem(key);
+        sessionStorage.removeItem(`${key}-restored`);
+        return result;
+      }, observed);
+      equal(cleared, 'true', 'Lien et destinataire effacés au départ de l’inventaire');
+      if (await handoff.isVisible() || !await page.evaluate(handoffIsCleared, disclosure)) {
+        throw Error('Invitation restaurée par l’historique');
+      }
+      equal(handoffRequests.join(','), 'handoff,handoff', 'Aucune requête au retour par l’historique');
+      if (await readInvitation(firstAddress) !== invitation) throw Error('Lien changé après retour par l’historique');
+      equal(handoffRequests.join(','), 'handoff,handoff,handoff', 'Rechargement du lien uniquement à la réouverture');
+      console.log(`OK : transmission effacée à la fermeture et au retour par l’historique${restored ? ' (bfcache)' : ''}.`);
+    }
     await acknowledge();
     if (needsCorrection) {
-      const row = await rowAction(slug, 'Corriger l’adresse e-mail…');
-      const correction = row.getByRole('dialog', {name:'Corriger l’adresse e-mail'});
+      await rowAction(slug, 'Corriger l’adresse e-mail…');
+      const correction = page.getByRole('dialog', {name:'Corriger l’adresse e-mail', exact:true});
       const address = correction.getByLabel('Nouvelle adresse e-mail');
-      if (!await focused(address)) throw Error('Focus initial absent de la correction');
+      await waitForFocus(address);
       const submitted = 'direction+retry@example.invalid';
       const correct = correction.getByRole('button', {name:'Corriger et créer un nouveau lien'});
       await address.fill(submitted);
@@ -506,11 +652,12 @@ async function replay(page) {
       await correct.click();
       await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
     } else {
-      await renewByKeyboard(slug);
+      await renewByKeyboard(slug, name);
     }
     const replacement = await readInvitation(email);
     if (replacement === invitation) throw Error('Le remplacement a conservé l’ancien lien');
     await acknowledge();
+    page.off('request', recordHandoff);
     await assertRejectedInvitation(invitation, 'remplacé');
     invitation = replacement;
     const origin = new URL(invitation).origin;
@@ -663,7 +810,8 @@ async function replay(page) {
   await page.setViewportSize(resolution);
   await page.goto(supplier);
   const jura = await rowAction('recette-jura', 'Renouveler le lien…');
-  await jura.getByRole('dialog').getByRole('button', {name:'Renouveler le lien'}).click();
+  await page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true})
+    .getByRole('button', {name:'Renouveler le lien'}).click();
   await awaitStatus('recette-jura', 'Renouvellement refusé');
   const overflow = moreActions(jura);
   if (await overflow.isVisible()) await overflow.click();
@@ -743,9 +891,14 @@ async function replay(page) {
 }
 
 // A new profile and a loopback-only certificate exception keep fixture state out of user sessions.
-const browser = await chromium.launch({ channel:'chrome', args:['--allow-insecure-localhost'] });
+const browser = await chromium.launch({
+  channel:'chrome',
+  args:['--allow-insecure-localhost'],
+  ignoreDefaultArgs:['--disable-back-forward-cache'],
+});
 try {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   page.setDefaultTimeout(12_000);
   await replay(page);
 } catch (error) {

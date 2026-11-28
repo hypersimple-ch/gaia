@@ -975,7 +975,7 @@ HeroUI v3 le 25.11.2026, sauf ceux marqués « à vérifier ».
 | Onglets | `Tabs` |
 | Menus, choix du modèle | `Dropdown`, `ListBox` |
 | Liste de toutes les sources | `Popover` |
-| Dialogues | fenêtre modale de HeroUI (nom à vérifier) |
+| Dialogues | `Modal`, via `GaiaModal` dans `@gaia/ui` |
 | Bulle d'aide | `Tooltip` |
 | Étiquettes, sources | `Chip` |
 | Initiales | `Avatar` |
@@ -1107,7 +1107,17 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   plates, non soulignées et sans bordure individuelle, avec un focus clavier visible.
   Le menu se ferme avant l’ouverture d’un dialogue. À la fermeture, le focus revient
   aux trois points de la même ligne, ou au bouton qui a ouvert le dialogue directement.
-  Pour un renouvellement, le focus initial va sur « Annuler ».
+  Pour un renouvellement, le focus initial va sur « Annuler » ; pour une correction, sur
+  le champ d’adresse e-mail.
+- **Dialogue partagé.** Réutiliser [`GaiaModal`](packages/ui/src/modal.tsx) pour un formulaire
+  ou une confirmation qui doit interrompre la page. Le panneau fait 520 px sur grand écran,
+  se replie sur mobile avec un corps défilant, et affiche un titre Outfit de 20 px. Les coins
+  sont continus à 26 px avec un repli à 16 px. « Annuler » reste bordé même hors focus.
+  HeroUI confine et restitue le focus. Le déclencheur garde le focus jusqu’à l’ouverture ;
+  le dialogue est monté seulement pendant son affichage. La page fournit le contenu et les
+  actions et garde la main sur les données, les requêtes et les résultats. Pendant une
+  écriture, elle empêche un nouvel envoi et signale l’attente ; le dialogue bloque Échap
+  et « Annuler ». Un clic hors du panneau ne le ferme pas.
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
 - **Cadre commun.** « Espaces », « Nouvel espace » et « Modifier l’apparence » partagent la
@@ -1151,7 +1161,8 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
 - **Transmission.** Le dialogue ne charge le lien et son destinataire qu’à l’ouverture.
   Le lien ne figure pas dans le tableau ; le champ en lecture seule et le bouton de copie
   restent accessibles au clavier. Ouvrir le dialogue ou copier le lien ne confirme pas la
-  transmission. À la fermeture, le dialogue efface le lien affiché.
+  transmission. Le dialogue retire le lien et son destinataire à la fermeture et au départ
+  de la page, avant une éventuelle restauration par l’historique.
 - Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
 
 Références : [console locale dans le README](README.md#console-locale-interactive),
