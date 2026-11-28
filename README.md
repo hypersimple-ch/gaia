@@ -74,6 +74,8 @@ pnpm --filter @gaia/provider-next start
 
 Ouvrir `http://127.0.0.1:3101`. Après connexion, « Tous » affiche l’inventaire SQLite et « À traiter » donne la priorité aux espaces qui demandent une intervention. « Actualiser le suivi » relit l’inventaire et conserve le filtre choisi.
 
+Dans la console Next.js, « Afficher le lien » récupère le lien et son destinataire à la demande. « Copier le lien » ne modifie pas le suivi ; après l’envoi, choisir « Confirmer la transmission ». Pour changer d’adresse, utiliser « Corriger l’adresse e-mail… ». Si la demande est refusée avant le renouvellement, l’adresse saisie reste dans le formulaire pour permettre un nouvel essai.
+
 Ne pas charger le `.env` ni réutiliser l’inventaire de la console existante. Si une autre console tourne déjà, utiliser un nom d’hôte distinct : les cookies ne sont pas isolés par port. Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Les pages et réponses fournisseur ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse. Les formulaires d’opération exigent la même origine, une session valide et son jeton CSRF ; leur corps est limité à 16 Kio (32 Kio pour la création).
 
 ### Recette locale, données fictives

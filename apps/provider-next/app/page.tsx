@@ -36,7 +36,7 @@ export default async function ConsolePage({ searchParams }: {
           <Pictogram name="refaire" /> Actualiser le suivi
         </a>
       </div>
-      <WorkspaceInventory shown={shown} total={total} />
+      <WorkspaceInventory shown={shown} total={total} csrf={auth.session.csrf} />
     </ProviderConsole>
   );
 }

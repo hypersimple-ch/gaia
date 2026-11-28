@@ -1,0 +1,51 @@
+.invitation-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.invitation-row-control { border: 1px solid var(--field-border); }
+
+.invitation-dialog {
+  box-sizing: border-box;
+  inline-size: min(32rem, calc(100% - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
+  text-align: start;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.invitation-dialog[open] { display: grid; gap: 1rem; }
+.invitation-dialog:modal { overscroll-behavior: contain; }
+.invitation-dialog::backdrop {
+  background: rgb(15 17 21 / 32%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.invitation-dialog h1 {
+  margin-block-end: 0.25rem;
+  font: 600 1.375rem/1.2 Outfit, var(--font-sans);
+  font-size-adjust: 0.46;
+}
+
+.invitation-form > .provider-control { justify-self: start; }
+.invitation-form .input { padding-inline: 0.875rem; }
+.invitation-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.invitation-submit { background: var(--accent); color: var(--accent-foreground); }
+.invitation-submit:hover { background: var(--gaia-primary-hover); }
+.invitation-dialog button[aria-disabled='true'] { cursor: wait; opacity: 0.65; }
