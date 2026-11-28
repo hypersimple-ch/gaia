@@ -267,7 +267,8 @@ body {
   outline-offset: 2px;
 }
 
-.gaia-screen a { text-decoration: underline; text-underline-offset: 0.15em; }
+/* Keep text links underlined by default; control variants override the decoration. */
+:where(.gaia-screen) a { text-decoration: underline; text-underline-offset: 0.15em; }
 
 .notice {
   display: flex;

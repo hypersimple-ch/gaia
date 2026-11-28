@@ -11,7 +11,6 @@
 .provider-console a.inventory-create {
   background: var(--accent);
   color: var(--accent-foreground);
-  text-decoration: none;
 }
 .provider-console a.inventory-create:hover { background: var(--gaia-primary-hover); }
 
@@ -26,7 +25,18 @@
   border-radius: var(--field-radius);
 }
 
-.inventory-filter [aria-current] { background: var(--auth-neutral-surface); }
+.inventory-filter [aria-current='page'] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+@media (forced-colors: active) {
+  .inventory-filter [aria-current='page'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
 .inventory-count { font-variant-numeric: tabular-nums; }
 .inventory-refresh { border: 1px solid var(--field-border); }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
@@ -146,7 +156,7 @@
 }
 
 .inventory-empty p { color: var(--muted); }
-.inventory-empty a { width: fit-content; color: var(--accent); text-decoration: underline; }
+.inventory-empty a { width: fit-content; color: var(--accent); }
 
 @container (width < 46rem) {
   .inventory-table, .inventory-table tbody { display: block; }
