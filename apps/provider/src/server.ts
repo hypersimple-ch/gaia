@@ -95,16 +95,18 @@ const consoleTheme = `:root {
 }
 `;
 
+const uiAssets = new URL('../../../packages/ui/public/', import.meta.url);
+const typefaces = readFileSync(new URL('gaia-typefaces.css', uiAssets));
 // Explicit public assets only; request paths never become filesystem paths.
 const assets = new Map<string, { type: string; body: Buffer }>();
 for (const [name, type, file] of [
-  ['console.css', 'text/css; charset=utf-8', './console.css'],
-  ['gaia.svg', 'image/svg+xml', '../../web/public/gaia.svg'],
-  ['geist-variable.woff2', 'font/woff2', '../../web/public/geist-variable.woff2'],
-  ['outfit-variable.woff2', 'font/woff2', '../../web/public/outfit-variable.woff2'],
-]) {
-  const source = readFileSync(new URL(file, import.meta.url));
-  const body = name === 'console.css' ? Buffer.concat([Buffer.from(consoleTheme), source]) : source;
+  ['console.css', 'text/css; charset=utf-8', new URL('./console.css', import.meta.url)],
+  ['gaia.svg', 'image/svg+xml', new URL('gaia.svg', uiAssets)],
+  ['geist-variable.woff2', 'font/woff2', new URL('geist-variable.woff2', uiAssets)],
+  ['outfit-variable.woff2', 'font/woff2', new URL('outfit-variable.woff2', uiAssets)],
+] as const) {
+  const source = readFileSync(file);
+  const body = name === 'console.css' ? Buffer.concat([Buffer.from(consoleTheme), typefaces, source]) : source;
   assets.set(`/assets/${name}`, { type, body });
 }
 

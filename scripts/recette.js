@@ -95,6 +95,36 @@ async page => {
     }
   }
 
+  async function assertSlowFontReload(origin) {
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    const fonts = /\/(?:geist|outfit)-variable\.woff2$/;
+    await page.route(fonts, async route => {
+      await hold;
+      await route.continue();
+    });
+    try {
+      await page.goto(`${origin}/connexion`, {waitUntil:'domcontentloaded'});
+      const heading = page.getByRole('heading', {name:'Connexion'});
+      const next = page.getByRole('button', {name:'Continuer'});
+      await heading.waitFor();
+      await next.waitFor();
+      await page.waitForFunction(() => ['Geist', 'Outfit'].every(family =>
+        [...document.fonts].some(font => font.family === family && font.status === 'loading')));
+      const fallback = await next.boundingBox();
+      release();
+      await page.waitForFunction(() => ['Geist', 'Outfit'].every(family =>
+        [...document.fonts].some(font => font.family === family && font.status === 'loaded')));
+      const loaded = await next.boundingBox();
+      if (!fallback || !loaded || fallback.width !== loaded.width || Math.abs(fallback.y - loaded.y) > 2) {
+        throw Error('Le chargement des polices décale le bouton de connexion.');
+      }
+    } finally {
+      release();
+      await page.unroute(fonts);
+    }
+  }
+
   equal(await rendered(page.locator('body'), 'background-image'),
     `linear-gradient(${rgb(230, 235, 241)} 0%, ${rgb(243, 245, 248)} 38%, ${rgb(255, 255, 255)} 78%)`,
     'Dégradé de connexion fournisseur');
@@ -245,6 +275,7 @@ async page => {
     if (new URL(origin).hostname !== `${slug}.localhost`) throw Error('Origine inattendue');
     await page.goto(origin);
     await page.getByRole('heading', {name:'Connexion'}).waitFor();
+    if (needsCorrection) await assertSlowFontReload(origin);
     await page.goto(invitation);
     const password = `Fictif-${slug}-2026!`;
     await page.waitForFunction(() => {

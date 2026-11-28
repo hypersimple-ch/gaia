@@ -379,10 +379,9 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 
 ### Correspondance avec les variables de HeroUI
 
-Noms relevés dans la documentation de HeroUI le 24.11.2026 (version 3.2.8 affichée). Le code
-de la connexion (`apps/web/app/globals.css`, 25.11.2026) utilise déjà `--foreground`, `--muted`,
-`--surface`, `--border`, `--accent`, `--accent-foreground`, `--focus`, `--danger`, `--radius`
-et les variables `--field-*` ; les autres restent à vérifier dans la version installée.
+Le thème partagé [`@gaia/ui/styles.css`](packages/ui/src/styles.css) s’appuie sur HeroUI 3.2.8
+et Tailwind 4. Il utilise `--foreground`, `--muted`, `--surface`, `--border`, `--accent`,
+`--accent-foreground`, `--focus`, `--danger`, `--radius` et les variables `--field-*`.
 
 | Variable HeroUI | Jeton |
 |---|---|
@@ -565,7 +564,7 @@ avant le pilote). L'ombre et l'anneau de focus suivent la forme du coin.
 Un mot surligné et une case à cocher ont 4 px. Une jauge fait 6 px de haut, avec 3 px de rayon.
 Les filets font 1 px. Les pictogrammes sont au trait de 1,5 px sur une grille de 24 px,
 affichés à 16 ou 18 px, bouts et angles arrondis.
-Le web charge le [sprite de pictogrammes du tour 10](apps/web/public/icons.svg)
+Le web charge le [sprite de pictogrammes du tour 10](packages/ui/public/icons.svg)
 depuis la même origine (`/icons.svg#oeil`, par exemple). La connexion et l’invitation
 utilisent `oeil`, `cadenas`, `alerte` et `coche` à 18 px ; le trait suit la couleur du texte.
 
@@ -582,6 +581,15 @@ contrôles, même s'il n'a qu'un pictogramme.
 
 Des composants HeroUI (React, Tailwind CSS v4) réglés par les variables ci-dessus. Un composant
 d'une autre bibliothèque doit être adapté aux mêmes variables.
+
+L’espace client sert d’exemple pour [`@gaia/ui`](packages/ui/src/index.ts). `GaiaScreen` reçoit
+le nom, l’URL du logo et la couleur déjà validés par l’application ; l’image est chargée par
+le navigateur, pas par Next.js. `GaiaPanel` structure la page ; les avis et les contrôles
+d’accès s’emploient dans un formulaire `.gaia-form`. L’application garde les requêtes,
+les redirections et les règles d’accès. Les [actifs partagés](packages/ui/public/) gardent
+leurs URL à la racine de l’espace ; les polices utilisent un repli système pendant leur
+chargement. La console existante ne reprend que les fichiers statiques et garde ses URL
+sous `/assets/` ainsi que son interface actuelle.
 
 ### Buttons
 Francs et calmes : un rectangle plein aux coins doux pour l'action principale, un contour pour

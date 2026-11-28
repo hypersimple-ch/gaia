@@ -1,3 +1,4 @@
+import { GaiaPanel } from "@gaia/ui";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getMember } from "../../lib/backend";
@@ -10,11 +11,7 @@ export default async function WorkspacePage() {
   if (!member) redirect("/connexion");
 
   return (
-    <section className="tenant-panel" aria-labelledby="workspace-heading">
-      <div className="panel-heading">
-        <h1 id="workspace-heading">Espace de travail</h1>
-        <p className="secondary">Vous êtes connecté à votre espace privé.</p>
-      </div>
+    <GaiaPanel headingId="workspace-heading" title="Espace de travail" description="Vous êtes connecté à votre espace privé.">
       <dl className="member-details">
         <div>
           <dt>Adresse e-mail</dt>
@@ -26,6 +23,6 @@ export default async function WorkspacePage() {
         </div>
       </dl>
       <SignOutForm />
-    </section>
+    </GaiaPanel>
   );
 }

@@ -1,9 +1,9 @@
 "use client";
 
 import { emailInput } from "@gaia/provisioning";
-import { Button, FieldError, Input, Label, TextField } from "@heroui/react";
+import { EmailField, Notice, PasswordField, ReadOnlyEmail, SubmitButton } from "@gaia/ui";
 import { useState, type FormEvent } from "react";
-import { Notice, PasswordField, postAuth, ReadOnlyEmail, SubmitButton } from "../auth-controls";
+import { postAuth } from "../../../lib/auth";
 
 const signInPath = "/api/auth/sign-in/email";
 
@@ -56,30 +56,23 @@ export function SignInForm() {
   }
   if (!passwordStep) {
     return (
-      <form key="email" className="tenant-form" method="post" noValidate onSubmit={continueToPassword}>
-        <TextField
-          name="email"
-          type="email"
-          isRequired
+      <form key="email" className="gaia-form" method="post" noValidate onSubmit={continueToPassword}>
+        <EmailField
           defaultValue={email}
           autoFocus={Boolean(email)}
-          validationBehavior="aria"
-          isInvalid={Boolean(emailError)}
+          placeholder="nom@entreprise.ch"
+          error={emailError}
           onChange={(value) => {
             if (emailError && emailInput.safeParse(value).success) setEmailError("");
           }}
-        >
-          <Label>Adresse e-mail</Label>
-          <Input id="email" autoComplete="username" spellCheck={false} enterKeyHint="next" placeholder="nom@entreprise.ch" />
-          {emailError && <FieldError><span role="alert">{emailError}</span></FieldError>}
-        </TextField>
-        <Button type="submit" className="primary-action">Continuer</Button>
+        />
+        <SubmitButton label="Continuer" />
       </form>
     );
   }
 
   return (
-    <form key="password" className="tenant-form" action={signInPath} method="post" onSubmit={submit}>
+    <form key="password" className="gaia-form" action={signInPath} method="post" onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
       <ReadOnlyEmail email={email} pending={pending} onModify={() => {
         setError("");
