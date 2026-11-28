@@ -316,10 +316,10 @@ blanc, des filets fins, presque pas de boîtes. La réponse de Gaia vient d'abor
 avatar ; ce que Gaia a fait pour l'obtenir et ses sources viennent dessous. Les outils (modèle,
 mémoire, crédits) restent à portée, jamais devant la conversation.
 
-Une seule couleur, « nuit », et elle ne sert qu'à agir. Le rouge ne sert qu'à signaler. Tout le
-reste est noir, blanc et quatre gris. Le public mêle des habitués des assistants et des
-débutants : l'écran doit rester évident pour un débutant sans freiner un habitué. Il ne doit
-être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.
+Une seule couleur principale accompagne les actions et teinte le haut du fond et l’ombre des
+panneaux de l’espace. Le rouge signale les erreurs. Le public mêle des habitués des assistants
+et des débutants : l'écran doit rester évident pour un débutant sans freiner un habitué.
+Il ne doit être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.
 
 **L'interface prend l'apparence de l'entreprise cliente.** Chaque espace porte le nom, le
 logo et la couleur de l'entreprise qui l'utilise. Ce sont des paramètres, réglés par l'équipe
@@ -333,7 +333,8 @@ boutons aimantés ni de flous.
 
 **Key Characteristics:**
 - La conversation occupe une colonne de lecture étroite, au milieu d'une zone blanche.
-- Noir sur blanc ; la couleur est réservée aux actions, le rouge aux signalements.
+- Noir sur blanc ; la couleur principale guide les actions et teinte le dégradé de l’espace
+  et l’ombre de ses panneaux. Le rouge reste réservé aux signalements.
 - Des angles continus partout : des rectangles aux coins doux pour ce qu'on touche, de grands
   rayons pour les surfaces ; seul ce qui est un cercle reste un cercle.
 - Des filets de 1 px plutôt que des cartes ; les ombres sont réservées à ce qui flotte.
@@ -341,13 +342,12 @@ boutons aimantés ni de flous.
 
 ## Colors
 
-Noir et blanc, une couleur d'action et un rouge de signalement. Aucune couleur n'est décorative.
+Noir et blanc, une couleur principale propre à l’espace et un rouge de signalement.
 
 ### Primary
-- **Nuit** (`nuit`) : la couleur des actions, et d'elles seules. Bouton principal, liens, onglet
-  choisi, interrupteur allumé, numéro d'une source, bouton d'envoi, anneau du champ actif. Blanc
-  sur nuit : 10,56:1 (calculé). **C'est la valeur par défaut du paramètre « couleur » : dans
-  l'espace d'un client, sa couleur la remplace partout.**
+- **Nuit** (`nuit`, `#263E6C`) : couleur principale de la console fournisseur et référence
+  du thème Gaia. Dans l’espace, la couleur principale enregistrée sert aux actions et à leurs
+  états (bouton principal, lien, focus) ainsi qu’aux nuances du fond et de l’ombre de panneau.
 - **Nuit doux** (`nuit-doux`) : le fond des petites marques liées à une action : numéro de
   source, étiquette « À confirmer ». Avec la couleur d'un client, cette teinte doit en être
   dérivée ; la règle n'est pas encore fixée.
@@ -366,8 +366,8 @@ Noir et blanc, une couleur d'action et un rouge de signalement. Aucune couleur n
 - **Gris champ** (`gris-champ`) : bordure des champs et de la saisie (3,13:1 sur blanc, calculé).
 - **Gris clair** (`gris-clair`) : interrupteur éteint, bouton d'envoi d'une saisie figée,
   bordure des étiquettes de droit.
-- **Gris contour** (`gris-contour`) : bordure d'un champ non modifiable, des suggestions de
-  l'écran vide, des initiales ; curseur de défilement.
+- **Gris contour** (`gris-contour`) : bordure du groupe adresse e-mail et « Modifier », des
+  suggestions de l’écran vide et des initiales ; curseur de défilement.
 - **Gris filet** (`gris-filet`) : filets de séparation, bordure des encadrés et des sources,
   piste des jauges.
 - **Fond neutre** (`fond-neutre`) : en-tête de la carte de confirmation, champ non modifiable,
@@ -375,8 +375,7 @@ Noir et blanc, une couleur d'action et un rouge de signalement. Aucune couleur n
 - **Bulle de l'utilisateur** (`bulle-utilisateur`) : le fond de la demande de l'utilisateur.
 - **Barre de gauche** : un dégradé vertical de `barre-haut` à `barre-bas` (atteint à 60 % de la
   hauteur), séparé de la zone blanche par un filet `barre-filet`.
-- **Écran de connexion** : un dégradé vertical, `connexion-haut` en haut, `connexion-milieu` à
-  38 %, blanc à partir de 78 %.
+- **Connexion de l’espace** : voir le dégradé à deux arrêts dans « Personnalisation par client ».
 
 ### Correspondance avec les variables de HeroUI
 
@@ -392,8 +391,9 @@ et les variables `--field-*` ; les autres restent à vérifier dans la version i
 | `--default` | `fond-neutre` |
 | `--muted`, `--field-placeholder` | `gris-texte` |
 | `--border`, `--separator` | `gris-filet` |
-| `--accent`, `--focus`, `--link` | `nuit` par défaut ; la couleur du client |
-| `--accent-foreground` | `blanc` |
+| `--accent` | Couleur principale de l’espace |
+| `--focus`, `--link` | Teinte de la couleur principale avec contraste adapté à la surface, ou texte neutre pour un lien non teinté |
+| `--accent-foreground` | Noir ou blanc selon le contraste du fond |
 | `--danger` | `rouge` |
 | `--field-border` (1 px) | `gris-champ` |
 | `--radius` | `rounded.surface` (16 px sans angles continus) |
@@ -404,14 +404,15 @@ Dans l’espace client, un contrôle normalement sans bordure et rempli de la co
 avec la surface qui l’entoure. Mesurer ce contraste quand le contrôle est disponible, hors survol.
 Sous 3:1, ajouter une bordure de 1 px dans une teinte plus sombre de la couleur du client
 qui atteint au moins 3:1 sur cette même surface. La bordure ne change pas au survol.
-Les bordures prévues par le composant, l’anneau de focus et les états désactivés restent inchangés.
-Vérifier séparément le contraste du texte et des pictogrammes.
+Les champs conservent leurs contours neutres. Le libellé et les liens atteignent 4,5:1, y
+compris au survol ; le contour du bouton et l’anneau de focus atteignent 3:1 sur la surface
+adjacente. Ajuster chaque usage sans modifier la couleur principale enregistrée.
 
 ### Named Rules
-**La règle « une seule couleur ».** La couleur (nuit, ou celle du client) ne sert qu'à ce qu'on
-peut actionner. Pas de titre, de fond, de pictogramme décoratif ni d'illustration dans cette
-couleur. Si on la retire d'un écran, il ne doit manquer que le repère des actions. C'est aussi
-ce qui permet de la remplacer par celle de n'importe quel client sans redessiner l'écran.
+**La règle « une seule couleur ».** La couleur principale sert aux actions. Dans l’espace,
+seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoivent aussi une nuance
+de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la
+fin neutre du fond hors de la teinte.
 
 **La règle « le rouge n'écrit pas ».** Le rouge colore un cadre ou un pictogramme, jamais un
 texte. Le texte d'un signalement reste en obsidienne. Jamais la couleur seule : un signalement a
@@ -594,18 +595,17 @@ le reste.
 - **À pictogramme seul** (trois points, « + », effacer) : un carré aux coins doux de 32 px au
   moins, gris texte, sans fond ni bordure, avec un libellé pour les lecteurs d'écran. Sa forme
   se voit au focus et quand le menu qu'il ouvre est ouvert (fond neutre).
-  Au survol à la souris, même si le tactile est le mode de saisie principal, seul le
-  pictogramme passe à 110 %. Le fond et la zone cliquable ne changent pas. Le pictogramme
-  retrouve sa taille en sortie de survol : 150 ms dans les deux sens, avec
-  `cubic-bezier(0.2, 0, 0.38, 0.9)`. Seul l’appui tactile réduit le bouton entier à 97 %
-  jusqu’au relâchement, selon l’effet HeroUI. Aucun changement d’échelle si les animations
-  sont réduites. Dans l’application web, utiliser `IconOnlyButton` avec un SVG en enfant direct.
+  Le survol ne change ni la taille du pictogramme, ni le fond, ni la zone cliquable. Seul
+  l’appui tactile réduit le bouton entier à 97 % jusqu’au relâchement, selon l’effet HeroUI.
+  Aucun changement d’échelle si l’utilisateur a demandé moins de mouvement. Dans l’application
+  web, utiliser `IconOnlyButton` avec un SVG en enfant direct.
 - **Destructive :** fond obsidienne, texte blanc (« Retirer définitivement », « Supprimer »).
   Jamais rouge.
 - **Envoyer :** un carré nuit aux coins doux, de 36 px ; à 45 % d'opacité tant qu'il n'y a rien à
   envoyer. Pendant une réponse, il devient « Arrêter » : le même bouton, avec un carré blanc.
 - **En attente :** le bouton reste en place, à 60 % d'opacité, et ne peut pas être pressé deux fois.
-- **Focus :** anneau nuit de 2 px, décalé de 2 px, sur tout ce qui se clique.
+- **Focus :** anneau nuit de 2 px, décalé de 2 px. Pour « Modifier » dans l’adresse e-mail
+  rappelée, l’anneau suit le contour du groupe sans décalage.
 
 ### Chips
 - **Source :** étiquette à bordure gris filet, le numéro de la source dans une petite marque nuit
@@ -637,12 +637,16 @@ le reste.
 - **Focus :** anneau nuit de 2 px, décalé de 2 px.
 - **Erreur :** bordure rouge de 1,5 px ; dessous, une indication courte en obsidienne, précédée
   d'un pictogramme rouge.
-- **Non modifiable :** fond neutre, sans bordure, texte gris texte. La valeur reste
-  sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation.
-- **Adresse e-mail rappelée :** afficher l’adresse en lecture seule et placer « Modifier »
-  à droite, sans cadenas. Le bouton reste souligné, sans fond au survol, et garde son
-  anneau de focus habituel au clavier. Lui réserver sa place même si l’adresse est longue.
-  Une adresse imposée, comme celle d’une invitation, garde son cadenas.
+- **Bouton intégré à un champ :** texte ou pictogramme, le bouton reste transparent au repos,
+  au survol, au focus et à l’appui, même si le pointeur quitte le bouton avant le relâchement.
+- **Adresse e-mail en lecture seule (rappelée ou imposée) :** fond neutre, texte gris texte.
+  L’adresse reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre
+  de tabulation. Au survol, afficher l’adresse entière. Une adresse imposée, comme celle
+  d’une invitation, garde son cadenas et n’a pas de bordure.
+- **Adresse e-mail rappelée :** réunir l’adresse en lecture seule et « Modifier » dans une
+  bordure gris contour. Le bouton reste souligné et garde sa place même si l’adresse est longue.
+  Quand « Modifier » reçoit le focus au clavier, le contour nuit de 2 px entoure l’ensemble.
+  Sélectionner l’adresse pour la copier ne change pas le contour.
 - **Case et bouton radio :** 18 px, bordure gris texte ; cochés, ils passent en nuit.
 - **Interrupteur :** 28 × 16 px, nuit allumé, gris clair éteint.
 - **Contrôle à segments :** un cadre au rayon de contrôle, le segment choisi en nuit plein.
@@ -847,7 +851,10 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
 - **Don't** appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales,
   interrupteur, numéro de source).
 - **Don't** cacher l'action principale d'une ligne derrière trois points.
-- **Don't** laisser la couleur d'un client sortir des actions : ni fond de page, ni titre.
+- **Don't** étendre la couleur principale à d’autres surfaces que le haut du dégradé et
+  l’ombre des panneaux de l’espace. Les titres restent neutres.
+- **Don't** remplir le fond d’un bouton intégré à un champ, quel que soit son état.
+- **Don't** agrandir un pictogramme de bouton au survol.
 
 ## Écrans et maquettes
 
@@ -931,9 +938,9 @@ Ce que les maquettes supposent du code. Les seuils marqués « proposition » pe
   qui ouvre Gaia avec un compte tiers ; une phrase dit où il se change.
 - **Fenêtre de 900 à 1100 px :** les tableaux replient ou effacent leurs colonnes secondaires
   (voir « Layout »).
-- **Mouvement :** aucune animation décorative. Seuls bougent l'indicateur de travail et le
-  curseur d'une réponse en cours ; ils s'arrêtent si l'utilisateur a demandé moins de mouvement.
-  Durées et courbes des transitions : pas encore fixées.
+- **Mouvement :** aucune animation décorative. L’indicateur de travail, le curseur d’une
+  réponse en cours et le retour d’appui tactile des boutons à pictogramme respectent le
+  réglage « moins de mouvement ».
 
 ## Composants HeroUI
 
@@ -1035,21 +1042,19 @@ l'entreprise ne les modifie pas.
 |---|---|---|
 | **Nom** | Gaia | Écran de connexion ; sous le nom de l'utilisateur, en bas de la barre de gauche |
 | **Logo** | Logo horizontal de Gaia | En haut de la barre de gauche ; au-dessus de la carte de connexion |
-| **Couleur** | `nuit` | Tout ce qui est en couleur d'action : bouton principal, liens, onglet choisi, interrupteur, case cochée, segment choisi, numéro de source, bouton d'envoi, anneau de focus |
+| **Couleur principale** | `nuit` dans la console ; repli historique `#315C49` dans un espace sans couleur enregistrée | Actions, haut du dégradé de l’espace et ombre de ses panneaux |
 
 **Ce qui reste Gaia dans tous les espaces** (« Gaia en signature », Gilbert, 23.11.2026) :
 l'assistant s'appelle Gaia ; Outfit et Geist ; l'obsidienne, le blanc et les gris ; le rouge des
-signalements ; les arrondis ; la mise en page, les pictogrammes, les ombres.
+signalements ; les arrondis ; la mise en page, les pictogrammes et la géométrie des ombres.
 
-**Ce que la couleur du client entraîne.** Le texte posé sur la couleur passe en noir ou en
-blanc selon le contraste (le code du 25.11 le calcule). La teinte douce (`nuit-doux`) et
-l'anneau de focus doivent être tirés de la couleur du client. Une couleur trop claire pour un
-lien ou un numéro de source sur fond blanc doit être corrigée : la règle n'est pas fixée.
+**Nuances de l’espace.** Le dégradé part de la teinte de l’entreprise et atteint le fond neutre
+`#F1F4F8` à 65 %. L’ombre du panneau garde son décalage de `0.75rem`, son flou de `2rem` et
+son alpha `0x12`. Pour `nuit`, les références sont `#DDE4EC` et `#182B4412`.
 
-Le nom, l’URL du logo et la couleur au format `#RRGGBB` s’appliquent à la connexion et à
-l’invitation. Ces écrans utilisent les rayons fixes du thème.
-Les maquettes n’ont pas été essayées avec les valeurs d’un client. La règle de contraste
-et la signature Gaia quand l’espace porte un autre logo restent à définir.
+Le nom, l’URL du logo et la couleur au format `#RRGGBB` s’appliquent notamment à la connexion
+et à l’invitation. Ces écrans utilisent les rayons fixes du thème. La charte documentaire
+ne dépend pas de l’apparence de l’espace.
 
 **À essayer avant de dire qu'un écran tient :** une couleur claire et une couleur vive ;
 un nom d'entreprise très long ; un logo très large, un logo
@@ -1060,8 +1065,8 @@ texte et le mode clair ou sombre.
 
 ## Ce qui n'est pas encore conçu
 
-Mode sombre ; tailles de texte au choix de l'utilisateur ; petits écrans ; survol et appui des
-boutons avec texte ; durées et courbes des autres transitions ; rendu des écrans avec le nom,
+Mode sombre ; tailles de texte au choix de l'utilisateur ; petits écrans ; autres états de
+survol et d’appui ; durées et courbes des transitions ; rendu des écrans avec le nom,
 le logo et la couleur d'un client ; préférences de l'utilisateur ; squelettes de chargement ;
 recherche et filtre dans le journal ; raccourcis clavier ; lien d'aide ; actions groupées.
 La section « Documents » n’a pas de maquette (voir « Écrans et maquettes »).
@@ -1071,7 +1076,9 @@ La section « Documents » n’a pas de maquette (voir « Écrans et maquettes �
 La console (`apps/provider`) sert à provisionner les espaces et à remettre les premières
 invitations. Elle garde son nom, son logo Gaia et son accent `#263E6C` même lorsqu’un opérateur
 modifie l’apparence d’un client. Une couleur ou un logo client est une valeur du formulaire ;
-elle ne change pas le thème de la console.
+elle ne change pas le thème de la console. Les nuances de la connexion, du survol de l’action
+principale, de la barre latérale et de son filet suivent les mêmes règles de dérivation que
+dans l’espace, avec `#263E6C` comme seule couleur principale.
 
 Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête de 56 px, tableau
 sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli
@@ -1084,12 +1091,15 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
 - **Connexion.** Adresse e-mail et mot de passe sur un seul écran, dans une carte blanche
-  de `26.25rem` maximum, sous le logo. L’accès est réservé à l’équipe d’exploitation.
+  de `26.25rem` maximum, sous le logo. Le dégradé vertical part de `connexion-haut`, passe
+  par `connexion-milieu` à 38 % et atteint le blanc à 78 %. Libellés au-dessus des champs,
+  action principale sur toute la largeur. L’accès est réservé à l’équipe d’exploitation.
 - **Espaces.** Une phrase de compte et « Nouvel espace » (bouton principal) ; dessous, le filtre
   « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
   le suivi ». Les espaces qui attendent l’opérateur (un problème à débloquer ou un lien à
-  transmettre) passent en tête. Chaque ligne distingue espace, suivi et actions. À `60rem` et
-  en dessous, la barre passe en haut ; sous `46rem` de largeur disponible, les lignes se
+  transmettre) passent en tête. Sur grand écran, la barre latérale reste fixe au défilement.
+  Chaque ligne distingue espace, suivi et actions. À `60rem` et en dessous, la barre passe en
+  haut ; sous `46rem` de largeur disponible, les lignes se
   replient sans masquer l’origine, le suivi ni l’action. Ne pas reprendre le plancher de
   `900px` des maquettes de l’espace d’entreprise.
 - **Suivi.** Le libellé de l’état, précédé d’un pictogramme : alerte rouge pour un problème,

@@ -49,11 +49,7 @@ body {
   place-items: center;
   min-height: 100svh;
   padding: clamp(1rem, 5vw, 2.5rem);
-  background: linear-gradient(#dde4ec, #f1f4f8 65%);
-}
-
-@supports (color: contrast-color(white)) {
-  .tenant { --accent-foreground: contrast-color(var(--accent)); }
+  background: linear-gradient(var(--tenant-gradient-top), #f1f4f8 65%);
 }
 
 .tenant-shell {
@@ -89,7 +85,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 0.75rem 2rem #182b4412;
+  box-shadow: 0 0.75rem 2rem var(--tenant-panel-shadow);
   overflow-wrap: anywhere;
 }
 
@@ -164,21 +160,14 @@ body {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .icon-only-button > svg {
-    scale: 1;
-    transition: scale 150ms cubic-bezier(0.2, 0, 0.38, 0.9);
-  }
-
-  .icon-only-button:not(:disabled, [aria-disabled="true"])[data-hovered="true"] > svg {
-    scale: 1.1;
-  }
-}
-
 .tenant-form .input[aria-invalid="true"] { border-color: var(--danger); }
 .tenant-form .field-error { color: var(--foreground); }
 .tenant-form .password-entry { position: relative; }
 .tenant-form .password-entry .input { padding-inline-end: 3rem; }
+
+.tenant-form :is(.password-entry, .email-with-modifier) > .button {
+  background-color: transparent;
+}
 
 .auth-panel .password-toggle {
   position: absolute;
@@ -217,8 +206,20 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   min-height: var(--auth-control-height);
+  border: 1px solid #c3ccd7;
   border-radius: var(--field-radius);
   background: var(--auth-neutral-surface);
+}
+
+.email-with-modifier:has(> .modify-email:is(:focus-visible, [data-focus-visible])) {
+  border-color: var(--focus);
+  outline: 1px solid var(--focus);
+  outline-offset: 0;
+
+  > .modify-email {
+    outline: none;
+    box-shadow: none;
+  }
 }
 
 .auth-panel .email-with-modifier .input {
@@ -237,8 +238,6 @@ body {
 }
 
 .auth-panel .modify-email {
-  --button-bg-hover: transparent;
-  --button-bg-pressed: transparent;
   height: auto;
   min-height: 0;
   color: var(--auth-modifier-text);
@@ -257,7 +256,7 @@ body {
 
 .auth-panel .button { font-weight: 500; }
 
-.tenant .primary-action[data-hovered] { background: color-mix(in srgb, var(--accent), var(--accent-foreground) 5%); }
+.tenant .primary-action[data-hovered] { background: var(--tenant-primary-hover); }
 
 .tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);
@@ -304,6 +303,11 @@ body {
 
 @media (forced-colors: active) {
   .tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
+
+  .email-with-modifier:has(> .modify-email:is(:focus-visible, [data-focus-visible])) {
+    border-color: Highlight;
+    outline-color: Highlight;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

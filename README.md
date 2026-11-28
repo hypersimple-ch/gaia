@@ -40,7 +40,9 @@ Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adre
 
 Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le premier écran vérifie le format localement : `camille@menuiserie` doit être corrigé avant de continuer. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 
-**Modifier l’apparence** change le nom affiché, le logo et la couleur d’un espace existant. Le thème Gaia fixe les arrondis. L’identifiant, l’origine, l’invitation et les sessions restent inchangés.
+**Modifier l’apparence** change le nom affiché, le logo et la couleur principale d’un espace existant. La couleur enregistrée teinte le haut du dégradé et l’ombre des panneaux sans modifier le fond neutre, le blanc des panneaux ni les couleurs d’erreur. Les libellés, les contours et le focus gardent leur contraste, même avec une couleur très claire. Les espaces existants reprennent leur couleur sans nouveau réglage ni migration. La console fournisseur reste au bleu nuit Gaia (`#263E6C`), même lorsque le formulaire affiche la couleur d’un client.
+
+L’identifiant, l’origine, l’invitation, les sessions, les arrondis et la charte documentaire restent inchangés.
 
 Pour mettre à jour un espace déjà provisionné depuis une version qui exposait le rayon, mettre à jour le backend et le web avec la console fournisseur pendant la même intervention. Le backend retire l’ancienne colonne au démarrage ; la console conserve les opérations en attente, sans le rayon. `pnpm local:update-web` seul ne suffit pas à cette mise à jour.
 

@@ -8,6 +8,10 @@
       "types": "./src/index.d.ts",
       "default": "./src/index.js"
     },
+    "./appearance": {
+      "types": "./src/appearance.d.ts",
+      "default": "./src/appearance.js"
+    },
     "./password": {
       "types": "./src/password.d.ts",
       "default": "./src/password.js"

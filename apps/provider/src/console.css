@@ -22,17 +22,10 @@
   --line: #e2e7ed;
   --surface: #fff;
   --neutral: #f1f4f8;
-  --accent: #263e6c;
-  --accent-hover: #1c3057;
   --field-border: #8a92a0;
   --outline: #c3ccd7;
   --danger: #d4574e;
   --danger-surface: #fdf5f4;
-  --rail-top: #eef2f6;
-  --rail-bottom: #f7f9fb;
-  --rail-line: #ebeef2;
-  --auth-top: #e6ebf1;
-  --auth-middle: #f3f5f8;
   --text: Geist, system-ui, sans-serif;
   --heading: Outfit, system-ui, sans-serif;
   /* Rayons de repli en arc de cercle ; remplacés plus bas quand le navigateur dessine les angles continus. */
@@ -203,7 +196,7 @@ button { font: inherit; color: inherit; }
   min-block-size: 100vh;
   margin: 0;
   padding: 1rem;
-  background: linear-gradient(180deg, var(--auth-top) 0%, var(--auth-middle) 38%, var(--surface) 78%);
+  background: linear-gradient(180deg, var(--auth-gradient-top) 0%, var(--auth-gradient-middle) 38%, var(--surface) 78%);
 }
 
 .auth-stack {
@@ -268,8 +261,8 @@ button { font: inherit; color: inherit; }
   block-size: 100vh;
   overflow: auto;
   padding: 1rem .75rem .875rem;
-  border-inline-end: 1px solid var(--rail-line);
-  background: linear-gradient(180deg, var(--rail-top), var(--rail-bottom) 60%);
+  border-inline-end: 1px solid var(--sidebar-divider);
+  background: linear-gradient(180deg, var(--sidebar-gradient-top), var(--sidebar-gradient-bottom) 60%);
 }
 
 .sidebar-brand { display: block; inline-size: 8.25rem; margin-block-end: .5rem; border-radius: var(--item-radius); }
@@ -520,7 +513,7 @@ button { font: inherit; color: inherit; }
   padding: 1.25rem 1.25rem 1.5rem;
   border: 1px solid var(--line);
   border-radius: var(--surface-radius);
-  background: linear-gradient(180deg, var(--auth-top), var(--auth-middle) 38%, var(--surface) 78%);
+  background: linear-gradient(180deg, var(--auth-gradient-top), var(--auth-gradient-middle) 38%, var(--surface) 78%);
 }
 
 .preview-brand { max-inline-size: 100%; overflow: hidden; font: 600 .9375rem/1.3 var(--heading); text-overflow: ellipsis; white-space: nowrap; }
