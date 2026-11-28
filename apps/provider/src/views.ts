@@ -1,4 +1,5 @@
 import type { Branding } from '@gaia/provisioning';
+import { brandContrast, gaiaNavy } from '@gaia/provisioning/appearance';
 import { canEditBranding, reissueStatuses, slugPattern } from './workspaces.ts';
 import type { Workspace } from './workspaces.ts';
 
@@ -375,25 +376,11 @@ ${alert(notice)}
 </form>`, { narrow: true });
 }
 
-function linearChannels(color: string) {
-  return [1, 3, 5].map((offset) => {
-    const channel = Number.parseInt(color.slice(offset, offset + 2), 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-}
-
-// Même choix que l'espace client (apps/web) : texte noir sur une couleur claire, blanc sinon.
-function actionText(color: string) {
-  const [red, green, blue] = linearChannels(color);
-  const light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  const dark = light >= 0.17913;
-  const ratio = dark ? (light + 0.05) / 0.05 : 1.05 / (light + 0.05);
-  return { dark, ratio: ratio.toFixed(1).replace('.', ',') };
-}
-
 function appearancePreview(branding: Branding) {
-  const color = /^#[0-9a-f]{6}$/i.test(branding.color) ? branding.color : '#263e6c';
-  const { dark, ratio } = actionText(color);
+  const color = /^#[0-9a-f]{6}$/i.test(branding.color) ? branding.color : gaiaNavy;
+  const { foreground, ratio } = brandContrast(color);
+  const dark = foreground === '#000';
+  const formattedRatio = ratio.toFixed(1).replace('.', ',');
   return `<aside class="preview" aria-labelledby="preview-title">
     <p class="preview-caption" id="preview-title">Aperçu de la connexion, avec les valeurs enregistrées</p>
     <div class="preview-stage" aria-hidden="true">
@@ -405,7 +392,7 @@ function appearancePreview(branding: Branding) {
         <span class="preview-button${dark ? ' on-light' : ''}"><svg class="preview-fill" viewBox="0 0 1 1" preserveAspectRatio="none"><rect width="1" height="1" fill="${color}"/></svg><span>Continuer</span></span>
       </div>
     </div>
-    <p class="preview-note">${branding.logoUrl ? 'Le logo n’est pas affiché dans l’aperçu.' : 'Sans logo, le nom de l’entreprise s’affiche seul.'} Texte ${dark ? 'noir' : 'blanc'} sur cette couleur : ${ratio}:1.</p>
+    <p class="preview-note">${branding.logoUrl ? 'Le logo n’est pas affiché dans l’aperçu.' : 'Sans logo, le nom de l’entreprise s’affiche seul.'} Texte ${dark ? 'noir' : 'blanc'} sur cette couleur : ${formattedRatio}:1.</p>
   </aside>`;
 }
 

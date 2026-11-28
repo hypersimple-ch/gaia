@@ -567,6 +567,7 @@ affichés à 16 ou 18 px, bouts et angles arrondis.
 Le web charge le [sprite de pictogrammes du tour 10](packages/ui/public/icons.svg)
 depuis la même origine (`/icons.svg#oeil`, par exemple). La connexion et l’invitation
 utilisent `oeil`, `cadenas`, `alerte` et `coche` à 18 px ; le trait suit la couleur du texte.
+La prop `name` de `Pictogram` accepte uniquement les identifiants du sprite.
 
 ### Named Rules
 **La règle « mêmes arrondis pour tous ».** Le thème Gaia fixe les arrondis. Le fournisseur
@@ -585,11 +586,12 @@ d'une autre bibliothèque doit être adapté aux mêmes variables.
 L’espace client sert d’exemple pour [`@gaia/ui`](packages/ui/src/index.ts). `GaiaScreen` reçoit
 le nom, l’URL du logo et la couleur déjà validés par l’application ; l’image est chargée par
 le navigateur, pas par Next.js. `GaiaPanel` structure la page ; les avis et les contrôles
-d’accès s’emploient dans un formulaire `.gaia-form`. L’application garde les requêtes,
+d’accès s’emploient dans un formulaire `.gaia-form`, avec ou sans la variante `auth` du
+panneau pour `PasswordField`. L’application garde les requêtes,
 les redirections et les règles d’accès. Les [actifs partagés](packages/ui/public/) gardent
 leurs URL à la racine de l’espace ; les polices utilisent un repli système pendant leur
-chargement. La console existante ne reprend que les fichiers statiques et garde ses URL
-sous `/assets/` ainsi que son interface actuelle.
+chargement. La console conserve son interface et ses URL sous `/assets/`. Son aperçu partage
+avec le thème client le calcul du texte noir ou blanc et du rapport de contraste.
 
 ### Buttons
 Francs et calmes : un rectangle plein aux coins doux pour l'action principale, un contour pour

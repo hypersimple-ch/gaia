@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 
 export function Pictogram({ name, className, children }: {
-  name: string;
+  name:
+    | "memoire" | "admin" | "reglages" | "chevrons" | "sortie" | "plus" | "loupe" | "haut"
+    | "copier" | "refaire" | "gauche" | "droite" | "chevron" | "plus3" | "crayon" | "corbeille"
+    | "doc" | "tableau" | "courriel" | "conv" | "lien" | "coche" | "demi" | "croix" | "alerte"
+    | "info" | "oeil" | "cadenas" | "trombone" | "dossier" | "cle" | "retour";
   className?: string;
   children?: ReactNode;
 }) {

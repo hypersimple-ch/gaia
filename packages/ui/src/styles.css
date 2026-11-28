@@ -92,7 +92,7 @@ body {
 .gaia-panel .secondary { font-size: 0.875rem; }
 
 .auth-panel {
-  --auth-control-height: 2.75rem;
+  --gaia-control-height: 2.75rem;
   --auth-icon-radius: 10px;
   --auth-notice-radius: 12px;
   --field-radius: 12px;
@@ -119,14 +119,14 @@ body {
 
 .gaia-form .input,
 .gaia-screen .button {
-  min-height: 3rem;
+  min-height: var(--gaia-control-height, 3rem);
   border-radius: var(--field-radius);
   font-size: 1rem;
 }
 
 .auth-panel .gaia-form .input,
 .auth-panel .button {
-  min-height: var(--auth-control-height);
+  min-height: var(--gaia-control-height);
   font-size: 0.9375rem;
 }
 
@@ -161,16 +161,18 @@ body {
   background-color: transparent;
 }
 
-.auth-panel .password-toggle {
+.gaia-form .password-entry > .password-toggle {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  width: var(--auth-control-height);
-  border-radius: var(--auth-icon-radius);
+  inline-size: var(--gaia-control-height, 3rem);
+  block-size: 100%;
+  border-radius: var(--auth-icon-radius, var(--field-radius));
   padding: 0;
   color: var(--muted);
 }
 
+.gaia-form .password-toggle svg.auth-pictogram,
 .auth-panel svg.auth-pictogram {
   width: 1.125rem;
   height: 1.125rem;
@@ -197,7 +199,7 @@ body {
 .email-with-modifier {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  min-height: var(--auth-control-height);
+  min-height: var(--gaia-control-height);
   border: 1px solid #c3ccd7;
   border-radius: var(--field-radius);
   background: var(--auth-neutral-surface);
