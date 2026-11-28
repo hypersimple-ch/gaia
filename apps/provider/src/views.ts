@@ -1,7 +1,7 @@
 import type { Branding } from '@gaia/provisioning';
 import { brandContrast, gaiaNavy } from '@gaia/provisioning/appearance';
-import { canEditBranding, reissueStatuses, slugPattern } from './workspaces.ts';
-import type { Workspace } from './workspaces.ts';
+import { inventoryHref, inventoryReadingTime, workspaceActionLabel, workspaceActions, workspaceInventory, workspaceStatuses, type InventoryView, type WorkspaceAction, type WorkspaceStatusTone } from './inventory.ts';
+import { slugPattern, type Workspace } from './workspaces.ts';
 
 const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function escape(text: string) {
@@ -91,25 +91,7 @@ ${alert(notice)}
 
 /* ---------- Suivi des espaces ---------- */
 
-// problem : une action de l'opérateur débloque l'espace ; todo : la suite normale attend l'opérateur.
-type Tone = 'problem' | 'todo' | 'progress' | 'done' | 'info';
-type WorkspaceStatus = { label: string; detail: string; tone: Tone };
-
-const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
-  deploying: { label: 'Déploiement en cours', detail: 'Cette étape peut prendre plusieurs minutes.', tone: 'progress' },
-  deployment_uncertain: { label: 'Déploiement non confirmé', detail: 'Vérifiez son état dans l’outil d’exploitation avant de reprendre.', tone: 'problem' },
-  issuing: { label: 'Préparation de l’invitation', detail: 'Cette étape est en cours.', tone: 'progress' },
-  invitation_pending: { label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.', tone: 'problem' },
-  invitation_blocked: { label: 'Reprise refusée', detail: 'L’instance refuse la reprise : invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.', tone: 'problem' },
-  ready: { label: 'Invitation prête', detail: 'Transmettez le lien en privé au premier administrateur.', tone: 'todo' },
-  complete: { label: 'Transmission confirmée', detail: 'Le lien n’est plus conservé dans la console.', tone: 'done' },
-  expired: { label: 'Invitation expirée', detail: 'Vous pouvez renouveler la première invitation.', tone: 'problem' },
-  reissuing: { label: 'Renouvellement en cours', detail: 'Un nouveau lien est en préparation.', tone: 'progress' },
-  reissue_uncertain: { label: 'Renouvellement non confirmé', detail: 'Le lien précédent n’est plus affiché. Vous pouvez renouveler le lien ou soumettre à nouveau l’adresse corrigée.', tone: 'problem' },
-  invitation_closed: { label: 'Renouvellement refusé', detail: 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.', tone: 'info' },
-};
-
-const statusIcons: Record<Tone, string> = {
+const statusIcons: Record<WorkspaceStatusTone, string> = {
   problem: icon('alert'),
   todo: icon('link'),
   progress: '<span class="spinner" aria-hidden="true"></span>',
@@ -117,45 +99,12 @@ const statusIcons: Record<Tone, string> = {
   info: icon('info'),
 };
 
-function needsAction(workspace: Workspace) {
-  const { tone } = workspaceStatuses[workspace.status];
-  return Boolean(workspace.brandingUnconfirmed) || tone === 'problem' || tone === 'todo';
-}
+const dialogActions: readonly WorkspaceAction[] = ['recover', 'secret', 'reissue', 'email'];
+const dialogId = (action: WorkspaceAction, slug: string) => `dialog-${action}-${escape(slug)}`;
 
-type Action = 'handoff' | 'resume' | 'recover' | 'secret' | 'reissue' | 'email' | 'branding';
-const actionLabels: Record<Action, string> = {
-  handoff: 'Afficher le lien',
-  resume: 'Reprendre l’invitation',
-  recover: 'Renseigner le déploiement vérifié…',
-  secret: 'Corriger le secret de provisionnement…',
-  reissue: 'Renouveler le lien…',
-  email: 'Corriger l’adresse e-mail…',
-  branding: 'Modifier l’apparence',
-};
-
-// La première action s'affiche dans la ligne ; les autres passent derrière les trois points.
-function workspaceActions(workspace: Workspace) {
-  const { status } = workspace;
-  const reissuable = reissueStatuses.includes(status);
-  const blocked = workspaceStatuses[status].tone === 'problem';
-  const actions: Action[] = [];
-  if (status === 'ready') actions.push('handoff');
-  if (status === 'invitation_pending') actions.push('resume');
-  if (status === 'deployment_uncertain') actions.push('recover');
-  if (reissuable && blocked) actions.push('reissue');
-  if (canEditBranding(workspace)) actions.push('branding');
-  if (reissuable && !blocked) actions.push('reissue');
-  if (reissuable) actions.push('email');
-  if (status === 'invitation_pending') actions.push('secret');
-  return actions;
-}
-
-const dialogActions: readonly Action[] = ['recover', 'secret', 'reissue', 'email'];
-const dialogId = (action: Action, slug: string) => `dialog-${action}-${escape(slug)}`;
-
-function actionControl(action: Action, workspace: Workspace, csrf: string, inMenu: boolean) {
+function actionControl(action: WorkspaceAction, workspace: Workspace, csrf: string, inMenu: boolean) {
   const path = `/workspaces/${encodeURIComponent(workspace.slug)}`;
-  const label = action === 'branding' && workspace.brandingUnconfirmed ? 'Vérifier l’apparence' : actionLabels[action];
+  const label = workspaceActionLabel(action, workspace);
   const className = inMenu ? 'menu-item' : 'control tertiary';
   if (dialogActions.includes(action)) {
     return `<button type="button" class="${className}" commandfor="${dialogId(action, workspace.slug)}" command="show-modal">${label}</button>`;
@@ -189,7 +138,7 @@ function correctionForm(slug: string, csrf: string, retryEmail?: string) {
   </form>`;
 }
 
-function actionDialog(action: Action, workspace: Workspace, csrf: string) {
+function actionDialog(action: WorkspaceAction, workspace: Workspace, csrf: string) {
   const { slug, name, origin } = workspace;
   const id = dialogId(action, slug);
   const path = `/workspaces/${encodeURIComponent(slug)}`;
@@ -284,27 +233,13 @@ function adminPage(title: string, csrf: string, body: string, { home = false, na
 
 const backLink = (href = '/') => `<a class="control quiet back-link" href="${href}">${icon('back')}Espaces</a>`;
 
-const timeFormat = new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' });
-function readingTime(date: Date) {
-  const parts = Object.fromEntries(timeFormat.formatToParts(date).map(({ type, value }) => [type, value]));
-  return `${parts.hour} h ${parts.minute}`;
-}
-
-export type InventoryView = 'tous' | 'a-traiter';
-
 export function dashboard(workspaces: Workspace[], token: string, notice?: string, view: InventoryView = 'tous', now = new Date()) {
   const csrf = csrfInput(token);
-  const pending = workspaces.filter(needsAction);
-  // Les espaces qui attendent l'opérateur passent d'abord, chaque groupe gardant l'ordre de l'inventaire.
-  const ordered = [...pending, ...workspaces.filter((workspace) => !needsAction(workspace))];
-  const shown = view === 'a-traiter' ? pending : ordered;
+  const { shown, total, countPending, summary } = workspaceInventory(workspaces, view);
   const viewLink = (target: InventoryView, label: string, count: number) =>
-    `<a href="${target === 'tous' ? '/' : '/?vue=a-traiter'}"${view === target ? ' aria-current="page"' : ''}>${label} <span class="count">${count}</span></a>`;
-  const summary = workspaces.length
-    ? `${workspaces.length} ${workspaces.length > 1 ? 'espaces' : 'espace'}. ${pending.length ? `${pending.length} ${pending.length > 1 ? 'demandent' : 'demande'} une action de votre part.` : 'Aucun ne demande d’action de votre part.'}`
-    : 'Aucun espace provisionné.';
+    `<a href="${inventoryHref(target)}"${view === target ? ' aria-current="page"' : ''}>${label} <span class="count">${count}</span></a>`;
   let content: string;
-  if (!workspaces.length) {
+  if (!total) {
     content = `<div class="empty-state"><b>Aucun espace pour l’instant.</b><p>Les espaces provisionnés apparaîtront ici, avec le suivi de leur déploiement et de leur première invitation.</p></div>`;
   } else if (!shown.length) {
     content = `<div class="empty-state"><b>Aucun espace à traiter.</b><p>Les espaces qui demandent votre intervention apparaîtront ici.</p><a href="/">Afficher tous les espaces</a></div>`;
@@ -323,9 +258,9 @@ ${alert(notice)}
   <a class="control primary" href="/workspaces/new">${icon('plus')}Nouvel espace</a>
 </header>
 <div class="list-tools">
-  <nav class="segmented" aria-label="Espaces affichés">${viewLink('tous', 'Tous', workspaces.length)}${viewLink('a-traiter', 'À traiter', pending.length)}</nav>
-  <p class="list-meta">Suivi relevé à ${readingTime(now)}</p>
-  <a class="control secondary" href="${view === 'tous' ? '/' : '/?vue=a-traiter'}">${icon('refresh')}Actualiser le suivi</a>
+  <nav class="segmented" aria-label="Espaces affichés">${viewLink('tous', 'Tous', total)}${viewLink('a-traiter', 'À traiter', countPending)}</nav>
+  <p class="list-meta">Suivi relevé à ${inventoryReadingTime(now)}</p>
+  <a class="control secondary" href="${inventoryHref(view)}">${icon('refresh')}Actualiser le suivi</a>
 </div>
 ${content}`, { home: true });
 }

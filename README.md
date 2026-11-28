@@ -58,7 +58,7 @@ La nouvelle interface d’invitation nécessite le backend qui fournit `POST /ap
 
 `pnpm console` garde la console existante par défaut jusqu’à la bascule (#69). La console Next.js partage le formulaire de connexion en deux étapes avec les espaces clients, mais utilise ses propres routes et sessions. Le build `pnpm --filter @gaia/provider-next build` ne lit pas les secrets fournisseur.
 
-Pour essayer la connexion seule, lancer le serveur sur la boucle locale avec des identifiants fictifs et un inventaire jetable :
+Pour essayer la connexion et le suivi des espaces, lancer le serveur sur la boucle locale avec des identifiants fictifs et un inventaire jetable :
 
 ```sh
 state_dir=$(mktemp -d)
@@ -72,7 +72,9 @@ GAIA_TENANT_ORIGIN_SUFFIX=localhost GAIA_PROVISION_COMMAND=/bin/false \
 pnpm --filter @gaia/provider-next start
 ```
 
-Ouvrir `http://127.0.0.1:3101`. Ne pas charger le `.env` ni réutiliser l’inventaire de la console existante. Si une autre console tourne déjà, utiliser un nom d’hôte distinct : les cookies ne sont pas isolés par port. Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Les pages et réponses d’authentification ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse.
+Ouvrir `http://127.0.0.1:3101`. Après connexion, « Tous » affiche l’inventaire SQLite et « À traiter » donne la priorité aux espaces qui demandent une intervention. « Actualiser le suivi » relit l’inventaire et conserve le filtre choisi.
+
+Ne pas charger le `.env` ni réutiliser l’inventaire de la console existante. Si une autre console tourne déjà, utiliser un nom d’hôte distinct : les cookies ne sont pas isolés par port. Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Les pages et réponses fournisseur ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse. Les formulaires d’opération exigent la même origine, une session valide et son jeton CSRF ; leur corps est limité à 16 Kio (32 Kio pour la création).
 
 ### Recette locale, données fictives
 

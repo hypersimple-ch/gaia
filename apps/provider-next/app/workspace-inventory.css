@@ -1,0 +1,96 @@
+.inventory-heading,
+.inventory-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem 1rem;
+}
+
+.inventory-heading { justify-content: space-between; }
+.inventory-tools .inventory-refresh { margin-inline-start: auto; }
+
+.inventory-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+}
+
+.inventory-filter [aria-current] { background: var(--auth-neutral-surface); }
+.inventory-count { font-variant-numeric: tabular-nums; }
+.inventory-refresh { border: 1px solid var(--field-border); }
+.inventory-secondary { color: var(--muted); font-size: 0.875rem; }
+
+.inventory-table-area { container-type: inline-size; }
+.inventory-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.inventory-table :is(th, td) {
+  border-block-end: 1px solid var(--border);
+  padding: 0.75rem 0.5rem;
+  text-align: start;
+  vertical-align: top;
+}
+
+.inventory-table thead th { color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+.inventory-table thead th:first-child { width: 40%; }
+.inventory-table tbody th > span { display: block; font-weight: 400; }
+.inventory-table :target { background: var(--auth-neutral-surface); }
+.inventory-mobile-label { display: none; }
+
+.inventory-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.25rem;
+  font-weight: 600;
+}
+
+.inventory-status svg { flex: none; color: var(--muted); }
+.inventory-status[data-tone="problem"] svg { color: var(--danger); }
+.inventory-status[data-tone="todo"] svg { color: var(--accent); }
+.inventory-spinner {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border: 2px solid var(--border);
+  border-block-start-color: var(--accent);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inventory-spinner { animation: inventory-spin 0.9s linear infinite; }
+}
+
+@keyframes inventory-spin { to { rotate: 1turn; } }
+
+.inventory-empty {
+  display: grid;
+  gap: 0.375rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.inventory-empty p { color: var(--muted); }
+.inventory-empty a { width: fit-content; color: var(--accent); text-decoration: underline; }
+
+@container (width < 46rem) {
+  .inventory-table, .inventory-table tbody { display: block; }
+  .inventory-table thead { display: none; }
+  .inventory-table tbody tr {
+    display: grid;
+    gap: 0.5rem;
+    border-block-end: 1px solid var(--border);
+    padding: 0.75rem 0.5rem;
+  }
+  .inventory-table :is(th, td) { border: 0; padding: 0; }
+  .inventory-mobile-label { display: block; color: var(--muted); font-size: 0.8125rem; }
+}

@@ -1,18 +1,42 @@
-import { GaiaPanel, SubmitButton } from '@gaia/ui';
-import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { providerRuntime } from '../lib/runtime';
+import { Pictogram } from '@gaia/ui';
+import { inventoryHref, inventoryReadingTime, inventoryView, workspaceInventory, type InventoryView } from '../../provider/src/inventory';
+import { requireProviderSession } from '../lib/session';
+import { ProviderConsole } from './provider-console';
+import { WorkspaceInventory } from './workspace-inventory';
 
-export default async function ConsolePage() {
-  const auth = providerRuntime().access.sessionFor((await headers()).get('cookie'));
-  if (!auth) redirect('/connexion');
+export default async function ConsolePage({ searchParams }: {
+  searchParams: Promise<{ vue?: string | string[] }>;
+}) {
+  const { vue } = await searchParams;
+  const view = inventoryView(Array.isArray(vue) ? vue[0] : vue);
+  const { auth, runtime } = await requireProviderSession();
+  const { shown, total, countPending, summary } = workspaceInventory(runtime.workspaces.list(), view);
+  const now = new Date();
+
+  function viewLink(target: InventoryView, label: string, count: number) {
+    return (
+      <a className="provider-control" href={inventoryHref(target)} aria-current={view === target ? 'page' : undefined}>
+        {label} <span className="inventory-count">{count}</span>
+      </a>
+    );
+  }
 
   return (
-    <GaiaPanel headingId="console-heading" title="Console fournisseur" description="Session fournisseur ouverte.">
-      <form className="gaia-form" action="/api/logout" method="post">
-        <input type="hidden" name="csrf" value={auth.session.csrf} />
-        <SubmitButton label="Se déconnecter" />
-      </form>
-    </GaiaPanel>
+    <ProviderConsole title="Espaces" csrf={auth.session.csrf} home>
+      <header className="inventory-heading">
+        <p id="inventory-summary">{summary}</p>
+      </header>
+      <div className="inventory-tools">
+        <nav className="inventory-filter" aria-label="Espaces affichés">
+          {viewLink('tous', 'Tous', total)}
+          {viewLink('a-traiter', 'À traiter', countPending)}
+        </nav>
+        <p className="inventory-secondary">Suivi relevé à <time dateTime={now.toISOString()}>{inventoryReadingTime(now)}</time></p>
+        <a className="provider-control inventory-refresh" href={inventoryHref(view)}>
+          <Pictogram name="refaire" /> Actualiser le suivi
+        </a>
+      </div>
+      <WorkspaceInventory shown={shown} total={total} />
+    </ProviderConsole>
   );
 }

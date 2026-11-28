@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { openProviderAccess } from './access.ts';
 import { brandingPage, correctEmailPage, dashboard, handoffPage, login, newWorkspacePage, page } from './views.ts';
-import type { InventoryView } from './views.ts';
+import { inventoryView } from './inventory.ts';
 import { InputError, openWorkspaces } from './workspaces.ts';
 
 const access = openProviderAccess();
@@ -81,7 +81,7 @@ const server = createServer(async (request, response) => {
   const action = path?.match(actionPath);
   const cookie = request.headers.cookie;
   const auth = access.sessionFor(cookie);
-  const view: InventoryView = new URLSearchParams(query).get('vue') === 'a-traiter' ? 'a-traiter' : 'tous';
+  const view = inventoryView(new URLSearchParams(query).get('vue'));
   let form: URLSearchParams | undefined;
   try {
     const asset = path && assets.get(path);

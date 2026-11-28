@@ -1,5 +1,4 @@
 import { protectedForm } from '../../../lib/forms';
-import { providerRuntime } from '../../../lib/runtime';
 
 export async function POST(request: Request) {
   const result = await protectedForm(request);
@@ -8,7 +7,7 @@ export async function POST(request: Request) {
     status: 303,
     headers: {
       Location: '/connexion',
-      'Set-Cookie': providerRuntime().access.signOut(result.auth.id),
+      'Set-Cookie': result.runtime.access.signOut(result.auth.id),
     },
   });
 }

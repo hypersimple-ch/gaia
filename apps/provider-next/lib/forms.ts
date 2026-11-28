@@ -1,4 +1,4 @@
-import { providerRuntime } from './runtime';
+import { providerRuntime } from './runtime.ts';
 
 export async function readForm(request: Request, byteLimit: 16_384 | 32_768 = 16_384) {
   if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
@@ -29,7 +29,8 @@ export async function readForm(request: Request, byteLimit: 16_384 | 32_768 = 16
 }
 
 export async function protectedForm(request: Request, byteLimit?: 16_384 | 32_768) {
-  const { access } = providerRuntime();
+  const runtime = providerRuntime();
+  const { access } = runtime;
   if (request.headers.get('origin') !== access.origin) return new Response(null, { status: 403 });
   const cookie = request.headers.get('cookie');
   const auth = access.sessionFor(cookie);
@@ -38,5 +39,5 @@ export async function protectedForm(request: Request, byteLimit?: 16_384 | 32_76
   if (form instanceof Response) return form;
   // An authenticated session may have expired or been revoked while the body was read.
   if (!access.validForm(cookie, auth.session, form)) return new Response(null, { status: 403 });
-  return { auth, form };
+  return { auth, form, runtime };
 }
