@@ -2,12 +2,13 @@ import { Pictogram } from '@gaia/ui';
 import { inventoryHref, inventoryReadingTime, inventoryView, workspaceInventory, type InventoryView } from '../../provider/src/inventory';
 import { requireProviderSession } from '../lib/session';
 import { ProviderConsole } from './provider-console';
+import { RecoveryNotice } from './recovery-actions';
 import { WorkspaceInventory } from './workspace-inventory';
 
 export default async function ConsolePage({ searchParams }: {
-  searchParams: Promise<{ vue?: string | string[] }>;
+  searchParams: Promise<{ vue?: string | string[]; reprise?: string | string[] }>;
 }) {
-  const { vue } = await searchParams;
+  const { vue, reprise } = await searchParams;
   const view = inventoryView(Array.isArray(vue) ? vue[0] : vue);
   const { auth, runtime } = await requireProviderSession();
   const { shown, total, countPending, summary } = workspaceInventory(runtime.workspaces.list(), view);
@@ -39,6 +40,7 @@ export default async function ConsolePage({ searchParams }: {
           <Pictogram name="refaire" /> Actualiser le suivi
         </a>
       </div>
+      <RecoveryNotice result={reprise} />
       <WorkspaceInventory shown={shown} total={total} csrf={auth.session.csrf} />
     </ProviderConsole>
   );
