@@ -166,9 +166,9 @@ importers:
 
   .:
     devDependencies:
-      '@playwright/cli':
-        specifier: 0.1.25
-        version: 0.1.25
+      playwright:
+        specifier: 1.66.0-alpha-2026-11-18
+        version: 1.66.0-alpha-2026-11-18
 
   apps/backend:
     dependencies:
@@ -217,17 +217,14 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
-  apps/web:
+  apps/provider-next:
     dependencies:
       '@gaia/provisioning':
         specifier: workspace:*
         version: link:../../packages/provisioning
-      '@heroui/react':
-        specifier: ^3.2.8
-        version: 3.2.8(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@react-aria/utils@3.34.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@react-spectrum/provider@3.11.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-aria-components@1.22.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-aria@3.53.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
-      '@heroui/styles':
-        specifier: ^3.2.8
-        version: 3.2.8(tailwindcss@4.3.5)
+      '@gaia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       next:
         specifier: ^16.4.6
         version: 16.4.6(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -250,9 +247,40 @@ importers:
       '@types/react-dom':
         specifier: ^19.2.0
         version: 19.3.0(@types/react@19.3.0)
-      tailwindcss:
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+
+  apps/web:
+    dependencies:
+      '@gaia/provisioning':
+        specifier: workspace:*
+        version: link:../../packages/provisioning
+      '@gaia/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      next:
+        specifier: ^16.4.6
+        version: 16.4.6(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@tailwindcss/postcss':
         specifier: ^4.3.0
         version: 4.3.5
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.5
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.2.0
+        version: 19.3.0(@types/react@19.3.0)
       typescript:
         specifier: ^5.9.0
         version: 5.9.3
@@ -262,6 +290,31 @@ importers:
       zod:
         specifier: ^4.5.4
         version: 4.6.7
+
+  packages/ui:
+    dependencies:
+      '@gaia/provisioning':
+        specifier: workspace:*
+        version: link:../provisioning
+      '@heroui/react':
+        specifier: ^3.2.8
+        version: 3.2.8(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@react-aria/utils@3.34.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@react-spectrum/provider@3.11.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-aria-components@1.22.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-aria@3.53.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
+      '@heroui/styles':
+        specifier: ^3.2.8
+        version: 3.2.8(tailwindcss@4.3.5)
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
+      tailwindcss:
+        specifier: ^4.3.0
+        version: 4.3.5
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.3.0
 
 packages:
 
@@ -642,11 +695,6 @@ packages:
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
     engines: {node: '>= 20.19.0'}
-
-  '@playwright/cli@0.1.25':
-    resolution: {integrity: sha512-v1qjq3/ssK2lf9z/+Cu0gHGXm2uDgAQwq5fWPCBM1SxkJqcB0FOyvbbsTrpPn4j4WJey8bLTYT4tEB8o4FbwBw==}
-    engines: {node: '>=20'}
-    hasBin: true
 
   '@radix-ui/primitive@1.2.0':
     resolution: {integrity: sha512-KABY+VMIRPJL+Vyzv/335FEhXXD/xDv8BMb1kl48/aXJZMH0LtHCTx5ga5RnxaEP3nZHtmTLf1P9vanmFX46bw==}
@@ -1636,11 +1684,6 @@ snapshots:
   '@noble/ciphers@2.4.0': {}
 
   '@noble/hashes@2.4.0': {}
-
-  '@playwright/cli@0.1.25':
-    dependencies:
-      playwright: 1.66.0-alpha-2026-11-18
-      playwright-core: 1.66.0-alpha-2026-11-18
 
   '@radix-ui/primitive@1.2.0': {}
 

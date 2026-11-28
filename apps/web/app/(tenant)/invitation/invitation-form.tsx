@@ -1,8 +1,9 @@
 "use client";
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/password";
+import { Notice, PasswordField, ReadOnlyEmail, SubmitButton } from "@gaia/ui";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
-import { Notice, PasswordField, postAuth, ReadOnlyEmail, SubmitButton } from "../auth-controls";
+import { postAuth } from "../../../lib/auth";
 
 const invitationPath = "/api/invitations/accept";
 const previewPath = "/api/invitations/preview";
@@ -108,13 +109,16 @@ function InvitationAttempt({ token }: { token: string }) {
   }
 
   return (
-    <form className="tenant-form" action={invitationPath} method="post" noValidate onSubmit={submit}>
+    <form className="gaia-form" action={invitationPath} method="post" noValidate onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
       <ReadOnlyEmail email={preview.email} />
       <PasswordField
         name="password"
         label="Choisissez un mot de passe"
         autoComplete="new-password"
+        enterKeyHint="next"
+        minLength={PASSWORD_MIN_LENGTH}
+        maxLength={PASSWORD_MAX_LENGTH}
         description={passwordLength}
         error={fieldError?.field === "password" ? fieldError.message : undefined}
         pending={pending}
@@ -124,6 +128,8 @@ function InvitationAttempt({ token }: { token: string }) {
         name="confirmation"
         label="Répétez-le"
         autoComplete="new-password"
+        minLength={PASSWORD_MIN_LENGTH}
+        maxLength={PASSWORD_MAX_LENGTH}
         error={fieldError?.field === "confirmation" ? fieldError.message : undefined}
         pending={pending}
         onChange={() => { setFieldError(undefined); setError(""); }}

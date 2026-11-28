@@ -17,6 +17,18 @@ type Pending = { input: ProvisionInput; secret?: string };
 type Handoff = { email: string; invitationUrl: string };
 type InvitationRequest = { input: ProvisionInput } | { email?: string };
 type Deployment = { origin: string; provisionSecret: string };
+
+export type WorkspaceStore = {
+  list(): Workspace[];
+  create(form: URLSearchParams): string;
+  resume(slug: string, form?: URLSearchParams): void;
+  reissuableWorkspace(slug: string): Workspace | undefined;
+  reissue(slug: string, form?: URLSearchParams): Promise<void>;
+  readBranding(slug: string): Promise<{ branding: Branding; confirmed: boolean }>;
+  updateBranding(slug: string, form: URLSearchParams): Promise<void>;
+  handoff(slug: string): Handoff;
+  acknowledge(slug: string): void;
+};
 type CommandOutput = { origin?: unknown; provisionSecret?: unknown } | null;
 
 export const reissueStatuses: readonly Status[] = ['ready', 'complete', 'expired', 'invitation_blocked', 'reissue_uncertain'];
@@ -56,7 +68,8 @@ function deploymentCommand() {
   const command = requiredEnv('GAIA_PROVISION_COMMAND');
   if (!isAbsolute(command) || !statSync(command).isFile()) throw new Error('GAIA_PROVISION_COMMAND doit désigner un fichier exécutable absolu.');
   accessSync(command, constants.X_OK);
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GAIA_PROVIDER_')));
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith('GAIA_PROVIDER_')) delete env[key];
   return (slug: string, operation: 'provision' | 'inspect') => {
     const { promise, resolve, reject } = Promise.withResolvers<CommandOutput>();
     const inspect = operation === 'inspect';
@@ -194,7 +207,7 @@ const workspaceSelection = `
   SELECT workspace.slug, name, origin, status, (branding_intent.slug IS NOT NULL) AS brandingUnconfirmed
   FROM workspace LEFT JOIN branding_intent USING (slug)`;
 
-export function openWorkspaces() {
+export function openWorkspaces(): WorkspaceStore {
   const provisionCommand = deploymentCommand();
   const deployment = tenantOriginPolicy();
   const inspecting = new Set<string>();

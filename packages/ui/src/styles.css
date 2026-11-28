@@ -1,20 +1,6 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
-@font-face {
-  font-family: Geist;
-  src: url("/geist-variable.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: Outfit;
-  src: url("/outfit-variable.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-
 :root {
   color-scheme: light;
   --font-sans: Geist, system-ui, sans-serif;
@@ -35,13 +21,15 @@ body {
   color: var(--foreground);
   background: #f1f4f8;
   font-family: var(--font-sans);
+  /* x-height from Geist's OS/2 table, to size the system fallback during swap. */
+  font-size-adjust: 0.53;
   font-size: 0.9375rem;
   line-height: 1.55;
 }
 
-.tenant {
-  --accent: var(--tenant-accent, #315c49);
-  --accent-foreground: var(--tenant-accent-text, #fff);
+.gaia-screen {
+  --accent: var(--gaia-accent, #315c49);
+  --accent-foreground: var(--gaia-accent-text, #fff);
   --focus: color-mix(in srgb, var(--accent), black 48%);
   --radius: 16px;
   --field-radius: 10px;
@@ -49,16 +37,16 @@ body {
   place-items: center;
   min-height: 100svh;
   padding: clamp(1rem, 5vw, 2.5rem);
-  background: linear-gradient(var(--tenant-gradient-top), #f1f4f8 65%);
+  background: linear-gradient(var(--gaia-gradient-top, #f1f4f8), #f1f4f8 65%);
 }
 
-.tenant-shell {
+.gaia-shell {
   display: grid;
   gap: 1.25rem;
   width: min(100%, 28rem);
 }
 
-.tenant-brand {
+.gaia-brand {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -67,9 +55,10 @@ body {
   text-align: center;
   overflow-wrap: anywhere;
   font: 600 1.5rem/1.2 Outfit, var(--font-sans);
+  font-size-adjust: 0.46;
 }
 
-.tenant-brand img {
+.gaia-brand img {
   display: block;
   width: auto;
   height: 2.75rem;
@@ -77,7 +66,7 @@ body {
   object-fit: contain;
 }
 
-.tenant-panel {
+.gaia-panel {
   display: grid;
   gap: 1.25rem;
   min-width: 0;
@@ -85,7 +74,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 0.75rem 2rem var(--tenant-panel-shadow);
+  box-shadow: 0 0.75rem 2rem var(--gaia-panel-shadow);
   overflow-wrap: anywhere;
 }
 
@@ -94,13 +83,16 @@ body {
   gap: 0.25rem;
 }
 
-.tenant-panel h1 { font: 600 1.5rem/1.2 Outfit, var(--font-sans); }
-.tenant-panel strong, .tenant-form .label { font-weight: 600; }
-.tenant-panel .secondary, .tenant-form .description { color: var(--muted); }
-.tenant-panel .secondary { font-size: 0.875rem; }
+.gaia-panel h1 {
+  font: 600 1.5rem/1.2 Outfit, var(--font-sans);
+  font-size-adjust: 0.46;
+}
+.gaia-panel strong, .gaia-form .label { font-weight: 600; }
+.gaia-panel .secondary, .gaia-form .description { color: var(--muted); }
+.gaia-panel .secondary { font-size: 0.875rem; }
 
 .auth-panel {
-  --auth-control-height: 2.75rem;
+  --gaia-control-height: 2.75rem;
   --auth-icon-radius: 10px;
   --auth-notice-radius: 12px;
   --field-radius: 12px;
@@ -114,31 +106,31 @@ body {
 
 .auth-panel .panel-heading .secondary { font-size: 0.84375rem; }
 
-.tenant-form, .tenant-form .text-field {
+.gaia-form, .gaia-form .text-field {
   display: grid;
   align-items: start;
   min-width: 0;
   gap: 1rem;
 }
 
-.tenant-form .text-field, .member-details { gap: 0.375rem; }
+.gaia-form .text-field, .member-details { gap: 0.375rem; }
 .member-details { display: grid; }
 .member-details dt { color: var(--muted); font-size: 0.875rem; }
 
-.tenant-form .input,
-.tenant .button {
-  min-height: 3rem;
+.gaia-form .input,
+.gaia-screen .button {
+  min-height: var(--gaia-control-height, 3rem);
   border-radius: var(--field-radius);
   font-size: 1rem;
 }
 
-.auth-panel .tenant-form .input,
+.auth-panel .gaia-form .input,
 .auth-panel .button {
-  min-height: var(--auth-control-height);
+  min-height: var(--gaia-control-height);
   font-size: 0.9375rem;
 }
 
-.tenant-form .input {
+.gaia-form .input {
   width: 100%;
   border: 1px solid var(--field-border);
   box-shadow: none;
@@ -160,25 +152,27 @@ body {
   }
 }
 
-.tenant-form .input[aria-invalid="true"] { border-color: var(--danger); }
-.tenant-form .field-error { color: var(--foreground); }
-.tenant-form .password-entry { position: relative; }
-.tenant-form .password-entry .input { padding-inline-end: 3rem; }
+.gaia-form .input[aria-invalid="true"] { border-color: var(--danger); }
+.gaia-form .field-error { color: var(--foreground); }
+.gaia-form .password-entry { position: relative; }
+.gaia-form .password-entry .input { padding-inline-end: 3rem; }
 
-.tenant-form :is(.password-entry, .email-with-modifier) > .button {
+.gaia-form :is(.password-entry, .email-with-modifier) > .button {
   background-color: transparent;
 }
 
-.auth-panel .password-toggle {
+.gaia-form .password-entry > .password-toggle {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  width: var(--auth-control-height);
-  border-radius: var(--auth-icon-radius);
+  inline-size: var(--gaia-control-height, 3rem);
+  block-size: 100%;
+  border-radius: var(--auth-icon-radius, var(--field-radius));
   padding: 0;
   color: var(--muted);
 }
 
+.gaia-form .password-toggle svg.auth-pictogram,
 .auth-panel svg.auth-pictogram {
   width: 1.125rem;
   height: 1.125rem;
@@ -186,7 +180,7 @@ body {
 }
 
 .locked-email { position: relative; }
-.tenant-form .locked-email .input {
+.gaia-form .locked-email .input {
   padding-inline-end: 3rem;
   background: var(--auth-neutral-surface);
   color: var(--muted);
@@ -205,7 +199,7 @@ body {
 .email-with-modifier {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  min-height: var(--auth-control-height);
+  min-height: var(--gaia-control-height);
   border: 1px solid #c3ccd7;
   border-radius: var(--field-radius);
   background: var(--auth-neutral-surface);
@@ -232,7 +226,7 @@ body {
 
 :is(.email-with-modifier, .locked-email) .input:not(:focus) { text-overflow: ellipsis; }
 
-.tenant-form :is(.email-with-modifier, .locked-email) .input:focus {
+.gaia-form :is(.email-with-modifier, .locked-email) .input:focus {
   outline: none;
   box-shadow: none;
 }
@@ -246,24 +240,24 @@ body {
   text-underline-offset: 0.1875rem;
 }
 
-.tenant .primary-action {
+.gaia-screen .primary-action {
   width: 100%;
   background: var(--accent);
   color: var(--accent-foreground);
-  border: 1px solid var(--tenant-primary-border);
+  border: 1px solid var(--gaia-primary-border);
   font-weight: 600;
 }
 
 .auth-panel .button { font-weight: 500; }
 
-.tenant .primary-action[data-hovered] { background: var(--tenant-primary-hover); }
+.gaia-screen .primary-action[data-hovered] { background: var(--gaia-primary-hover); }
 
-.tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
+.gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-.tenant a { text-decoration: underline; text-underline-offset: 0.15em; }
+.gaia-screen a { text-decoration: underline; text-underline-offset: 0.15em; }
 
 .notice {
   display: flex;
@@ -302,7 +296,7 @@ body {
 }
 
 @media (forced-colors: active) {
-  .tenant :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
+  .gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
 
   .email-with-modifier:has(> .modify-email:is(:focus-visible, [data-focus-visible])) {
     border-color: Highlight;
@@ -311,5 +305,5 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tenant .spinner * { animation: none; }
+  .gaia-screen .spinner * { animation: none; }
 }

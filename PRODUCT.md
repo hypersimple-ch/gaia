@@ -26,7 +26,7 @@ Exemple de réussite visé : retrouver une demande dans Gmail, la confronter à 
 ## Operating Context
 
 - **Espace d’entreprise (`apps/web`).** Une invitation nominative ne donne accès qu’après acceptation. Une même adresse dans deux entreprises correspond à des comptes et sessions indépendants. Conversations, réglages personnels et administration d’entreprise ont des périmètres distincts. Revenir au chat doit permettre de reprendre le fil choisi.
-- **Console fournisseur (`apps/provider`).** Un espace a son instance, son origine et son PostgreSQL. L’inventaire central sert à exploiter les espaces sans répliquer leurs conversations, mémoires ou jetons Google. La console conserve l’identité Gaia ; l’apparence d’un espace client et la charte de ses documents sont deux réglages différents.
+- **Console fournisseur (`apps/provider-next`).** Un espace a son instance, son origine et son PostgreSQL. L’inventaire central sert à exploiter les espaces sans répliquer leurs conversations, mémoires ou jetons Google. La console partage le formulaire de connexion avec les espaces, mais garde son identité Gaia et sa propre session. L’apparence d’un espace client et la charte de ses documents sont deux réglages différents.
 - **Outils métier.** Se connecter à Gaia, y compris avec Google si cette option est activée, n’autorise pas les outils Google. Les lectures se font à la demande avec les droits actuels de la personne, pas par collecte permanente. Une ancienne réponse n’atteste pas d’un accès encore valide.
 
 ## Capabilities and Constraints

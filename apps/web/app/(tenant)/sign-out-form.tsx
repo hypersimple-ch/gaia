@@ -1,7 +1,8 @@
 "use client";
 
+import { Notice, SubmitButton } from "@gaia/ui";
 import { useState, type FormEvent } from "react";
-import { Notice, postAuth, SubmitButton } from "./auth-controls";
+import { postAuth } from "../../lib/auth";
 
 const signOutPath = "/api/auth/sign-out";
 
@@ -28,7 +29,7 @@ export function SignOutForm() {
   }
 
   return (
-    <form className="tenant-form" action={signOutPath} method="post" onSubmit={submit}>
+    <form className="gaia-form" action={signOutPath} method="post" onSubmit={submit}>
       {failed && <Notice error>La déconnexion n’a pas pu être confirmée. Réessayez dans un instant.</Notice>}
       <SubmitButton pending={pending} label="Se déconnecter" pendingLabel="Déconnexion…" />
     </form>

@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Browsers with a strict CSP must not run Zod's generated validators or its eval probe.
+if (typeof window !== 'undefined') z.config({ jitless: true });
+
 function isLogoUrl(value) {
   if (!value) return true;
   if (/[\\\s\p{Cc}]/u.test(value)) return false;

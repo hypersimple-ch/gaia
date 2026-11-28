@@ -21,3 +21,11 @@ services:
         source: ${GAIA_DEV_WEB_SOURCE:?}/packages/provisioning/src
         target: /app/packages/provisioning/src
         read_only: true
+      - type: bind
+        source: ${GAIA_DEV_WEB_SOURCE:?}/packages/ui/src
+        target: /app/packages/ui/src
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_WEB_SOURCE:?}/packages/ui/public
+        target: /app/packages/ui/public
+        read_only: true

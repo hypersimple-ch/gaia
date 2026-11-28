@@ -50,5 +50,8 @@ jobs:
       - run: corepack enable && pnpm install --frozen-lockfile
       - name: Résoudre les deux espaces de recette sur loopback
         run: echo '127.0.0.1 recette-alpe.localhost recette-jura.localhost' | sudo tee -a /etc/hosts
-      - run: docker build -f infra/Dockerfile -t gaia-tenant:local .
+      - run: google-chrome --version
+      - run: docker build -f infra/Dockerfile -t gaia-tenant:ci-replay .
       - run: pnpm replay
+        env:
+          GAIA_LOCAL_IMAGE: gaia-tenant:ci-replay

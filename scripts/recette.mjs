@@ -1,0 +1,677 @@
+import { execFileSync } from 'node:child_process';
+import { chromium } from 'playwright';
+
+const supplier = process.env.GAIA_PROVIDER_ORIGIN;
+if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
+const sensitive = new Set();
+
+async function replay(page) {
+  const resolution = { width: 1366, height: 900 };
+  await page.setViewportSize(resolution);
+  const violations = [];
+  await page.exposeFunction('recordGaiaCspViolation', directive => violations.push(directive));
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', event => {
+      const publicPath = value => {
+        const url = URL.parse(value);
+        return url ? `${url.hostname}${url.pathname}` : value;
+      };
+      if (event.disposition === 'enforce') void window.recordGaiaCspViolation(
+        `${event.effectiveDirective} ${publicPath(event.blockedURI)} sur ${publicPath(event.documentURI)} (${publicPath(event.sourceFile)}:${event.lineNumber}:${event.columnNumber})`,
+      );
+    });
+  });
+  const assets = new Map();
+  page.on('response', response => {
+    const { origin, pathname } = new URL(response.url());
+    if (['font', 'stylesheet', 'image', 'script'].includes(response.request().resourceType())) {
+      assets.set(`${origin}${pathname}`, response);
+    }
+  });
+  const email = 'direction@example.invalid';
+  const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
+  function equal(actual, expected, subject) {
+    if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
+  }
+  const rendered = (locator, property) => locator.evaluate((element, property) =>
+    getComputedStyle(element).getPropertyValue(property), property);
+  async function renderedContrast(control, foregroundProperty, background, backgroundProperty) {
+    const [foregroundColor, backgroundColor] = await Promise.all([
+      rendered(control, foregroundProperty), rendered(background, backgroundProperty),
+    ]);
+    return control.evaluate((_, colors) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      const [a, b] = colors.map(color => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+        if (alpha !== 255) throw Error(`Couleur non opaque : ${color}`);
+        const linear = [r, g, b].map(channel => {
+          const value = channel / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+      });
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }, [foregroundColor, backgroundColor]);
+  }
+  async function assertContrast(subject, threshold, control, property, surface, surfaceProperty = 'background-color') {
+    const contrast = await renderedContrast(control, property, surface, surfaceProperty);
+    if (contrast < threshold) throw Error(`${subject} : contraste de ${contrast.toFixed(3)}:1, seuil de ${threshold}:1`);
+  }
+  async function assertPaintedContrast(subject, control, edge, surface) {
+    const paints = await control.evaluate((element, edge) => {
+      const css = getComputedStyle(element);
+      return Number.parseFloat(css.getPropertyValue(`${edge}-width`)) > 0
+        && !['none', 'hidden'].includes(css.getPropertyValue(`${edge}-style`));
+    }, edge);
+    if (!paints) throw Error(`${subject} : contour non visible`);
+    await assertContrast(subject, 3, control, `${edge}-color`, surface);
+  }
+  async function savePrimary(slug, color) {
+    await page.goto(supplier);
+    await rowAction(slug, 'Modifier l’apparence');
+    await page.getByLabel('Couleur des actions').fill(color);
+    await page.getByRole('button', {name:'Enregistrer l’apparence'}).click();
+    await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+  }
+  async function assertProviderAssets(response) {
+    const policy = response.headers()['content-security-policy'] ?? '';
+    if (!/script-src 'nonce-[^']+' 'strict-dynamic'/.test(policy)) throw Error('CSP fournisseur sans nonce');
+    const resource = async (path, format, size) => {
+      const asset = assets.get(`${supplier}${path}`);
+      if (!asset?.ok() || !format.test(asset.headers()['content-type']) || (await asset.body()).length < size) {
+        throw Error(`Ressource fournisseur indisponible : ${path}`);
+      }
+    };
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.waitForFunction(() => {
+      const logo = document.querySelector('header img');
+      return logo?.complete && logo.naturalWidth > 0;
+    });
+    await resource('/gaia.svg', /image\/svg\+xml/, 100);
+    await resource('/gaia-typefaces.css', /text\/css/, 100);
+    await resource('/geist-variable.woff2', /font\/woff2/, 30_000);
+    await resource('/outfit-variable.woff2', /font\/woff2/, 30_000);
+    for (const [url, asset] of assets) {
+      if (url.startsWith(`${supplier}/_next/`) && !asset.ok()) throw Error('Ressource Next.js non servie');
+    }
+    if (![...assets.keys()].some(url => url.startsWith(`${supplier}/_next/`) && url.endsWith('.js'))) {
+      throw Error('Aucun script de la console n’a été servi.');
+    }
+  }
+  async function workspaceColors(heading) {
+    const gradient = await rendered(page.getByRole('main'), 'background-image');
+    const panel = page.getByRole('region', {name: await heading.textContent()});
+    const shadow = await rendered(panel, 'box-shadow');
+    equal(await rendered(panel, 'background-color'), rgb(255, 255, 255), 'Panneau blanc');
+    equal(gradient.slice(gradient.lastIndexOf('), ') + 3), `${rgb(241, 244, 248)} 65%)`, 'Fin neutre du dégradé');
+    const top = gradient.match(/^linear-gradient\((rgb\(\d+, \d+, \d+\))/)?.[1];
+    const depth = shadow.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\) 0px ([\d.]+)px ([\d.]+)px 0px$/);
+    const rootSize = Number.parseFloat(await rendered(page.locator('html'), 'font-size'));
+    if (!top || !depth || !(rootSize > 0)
+      || Math.abs(Number(depth[5]) - 0.75 * rootSize) > 0.001
+      || Math.abs(Number(depth[6]) - 2 * rootSize) > 0.001) {
+      throw Error(`Dégradé ou géométrie de l’ombre inattendus : ${gradient} / ${shadow} (1rem = ${rootSize}px)`);
+    }
+    if (Math.abs(Number(depth[4]) - 18 / 255) > 0.001) throw Error(`Opacité de l’ombre incorrecte : ${shadow}`);
+    return [top, rgb(...depth.slice(1, 4))];
+  }
+  async function assertBrandedWorkspace(heading, hue) {
+    for (const [index, tint] of (await workspaceColors(heading)).entries()) {
+      const [red, green, blue] = tint.match(/\d+/g).map(Number);
+      const matches = hue === 'warm' ? red > green && green > blue : green > blue && blue > red;
+      if (!matches) {
+        throw Error(`${index ? 'Ombre' : 'Dégradé'} sans la teinte de l’espace : ${tint} (${hue})`);
+      }
+    }
+  }
+
+  async function assertSlowFontReload(origin) {
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    const fonts = /\/(?:geist|outfit)-variable\.woff2$/;
+    await page.route(fonts, async route => {
+      await hold;
+      await route.continue();
+    });
+    const session = await page.context().newCDPSession(page);
+    await session.send('DOM.enable');
+    await session.send('CSS.enable');
+    try {
+      await page.goto(`${origin}/connexion`, {waitUntil:'domcontentloaded'});
+      const heading = page.getByRole('heading', {name:'Connexion'});
+      const next = page.getByRole('button', {name:'Continuer'});
+      await heading.waitFor();
+      await next.waitFor();
+      await page.waitForFunction(() => ['Geist', 'Outfit'].every(family =>
+        [...document.fonts].some(font => font.family === family && font.status === 'loading')));
+      // Cross the short optional-font block period before releasing either response.
+      await page.waitForTimeout(300);
+      const { root } = await session.send('DOM.getDocument');
+      const nodes = await Promise.all(['h1', 'button[type=submit]'].map(async selector =>
+        (await session.send('DOM.querySelector', { nodeId:root.nodeId, selector })).nodeId));
+      const fontFamilies = () => Promise.all(nodes.map(async nodeId =>
+        (await session.send('CSS.getPlatformFontsForNode', { nodeId })).fonts
+          .map(({ familyName, isCustomFont }) => ({ familyName, isCustomFont }))));
+      const fallbackFonts = await fontFamilies();
+      if (fallbackFonts.some(used => !used.length || used.some(font => font.isCustomFont))) {
+        throw Error('Police de repli non utilisée pendant le chargement.');
+      }
+      const fallback = await next.boundingBox();
+      release();
+      await page.waitForFunction(() => ['Geist', 'Outfit'].every(family =>
+        [...document.fonts].some(font => font.family === family && font.status === 'loaded')));
+      const loaded = await next.boundingBox();
+      if (!fallback || !loaded || fallback.width !== loaded.width || Math.abs(fallback.y - loaded.y) > 2) {
+        throw Error('Le chargement des polices décale le bouton de connexion.');
+      }
+      equal(JSON.stringify(await fontFamilies()), JSON.stringify(fallbackFonts), 'Aucune substitution tardive de police');
+    } finally {
+      release();
+      await page.unroute(fonts);
+      await session.detach();
+    }
+  }
+
+  await assertProviderAssets(await page.goto(`${supplier}/connexion`));
+  await assertSlowFontReload(supplier);
+
+  async function providerSignIn() {
+    const address = page.getByLabel('Adresse e-mail');
+    const next = page.getByRole('button', {name:'Continuer', exact:true});
+    const password = page.getByLabel('Mot de passe', {exact:true});
+    const requests = [];
+    const record = request => {
+      if (request.url().startsWith(`${supplier}/api/`)) requests.push(request);
+    };
+    page.on('request', record);
+    await address.fill('adresse-invalide');
+    await address.press('Enter');
+    await page.getByRole('region', {name:'Connexion'}).getByRole('alert').waitFor();
+    if (await password.count() || !await focused(address)) throw Error('La connexion fournisseur accepte une adresse invalide');
+    await address.fill('inconnu@example.invalid');
+    await page.keyboard.press('Tab');
+    if (!await next.evaluate(button => button.matches(':focus-visible'))) throw Error('Focus clavier de connexion absent');
+    await page.keyboard.press('Enter');
+    await password.waitFor();
+    if (requests.length || await address.isEditable() || !await focused(password)) throw Error('Étape e-mail fournisseur non locale ou focus incorrect');
+    page.off('request', record);
+
+    const submit = page.getByRole('button', {name:'Se connecter'});
+    await password.fill('Mot-de-passe-fictif-incorrect!');
+    const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
+    await reveal.click();
+    equal(await password.getAttribute('type'), 'text', 'Mot de passe fournisseur visible sur demande');
+    await reveal.click();
+    equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
+    await submit.click();
+    await page.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+    if (await address.isEditable() || await address.inputValue() !== 'inconnu@example.invalid') {
+      throw Error('Adresse fournisseur perdue ou déverrouillée après échec');
+    }
+    await page.getByRole('button', {name:'Modifier', exact:true}).click();
+    if (!await focused(address)) throw Error('Modifier ne rend pas le focus à l’adresse fournisseur');
+    requests.length = 0;
+    page.on('request', record);
+    await address.fill(`  ${process.env.GAIA_PROVIDER_EMAIL.toUpperCase()}  `);
+    await address.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.matches('input[name="password"]'));
+    page.off('request', record);
+    if (requests.length) throw Error('L’étape e-mail du fournisseur a déclenché une requête');
+    if (await password.inputValue() || await password.getAttribute('type') !== 'password') throw Error('Mot de passe conservé après Modifier');
+    await password.fill(process.env.GAIA_PROVIDER_PASSWORD);
+    await password.press('Enter');
+    await page.waitForURL(`${supplier}/`);
+    await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+  }
+
+  async function assertRejectedInvitation(invitation, state) {
+    await page.goto(invitation);
+    const error = page.getByRole('alert').filter({hasText:'Ce lien d’invitation est incomplet ou n’est plus valable'});
+    await error.waitFor();
+    equal(await rendered(error, 'border-top-color'), rgb(189, 73, 63), 'Bordure de l’erreur d’invitation');
+    equal(await rendered(error, 'background-color'), rgb(253, 245, 244), 'Fond de l’erreur d’invitation');
+    equal(await rendered(error, 'color'), rgb(15, 17, 21), 'Texte de l’erreur d’invitation');
+    if (await page.getByLabel('Adresse e-mail').count()) throw Error(`Adresse affichée pour un lien ${state}`);
+  }
+  const workspace = slug => page.getByRole('row').filter({
+    has: page.getByRole('rowheader').getByText(slug, {exact:true}),
+  });
+  const moreActions = row => row.getByRole('button', {name:/^Autres actions/});
+  async function rowAction(slug, name) {
+    const row = workspace(slug);
+    const action = row.getByRole('button', {name, exact:true}).or(row.getByRole('link', {name, exact:true}));
+    if (!await action.isVisible()) await moreActions(row).click();
+    await action.click();
+    return row;
+  }
+
+  const focused = locator => locator.evaluate(element => element === document.activeElement);
+  async function renewByKeyboard(slug) {
+    await page.goto(supplier);
+    const row = workspace(slug);
+    await moreActions(row).press('Enter');
+    const trigger = row.getByRole('button', {name:'Renouveler le lien…', exact:true});
+    const dialog = row.getByRole('dialog', {name:'Renouveler la première invitation ?'});
+    const cancel = dialog.getByRole('button', {name:'Annuler'});
+    const confirm = dialog.getByRole('button', {name:'Renouveler le lien'});
+    for (let tab = 0; tab < 5 && !await focused(trigger); tab++) await page.keyboard.press('Tab');
+    if (!await focused(trigger)) throw Error('Action de renouvellement inaccessible au clavier');
+    await page.keyboard.press('Enter');
+    if (!await focused(cancel)) throw Error('Le renouvellement ne place pas le focus sur Annuler');
+    for (const [key, expected] of [['Tab', confirm], ['Tab', cancel], ['Shift+Tab', confirm], ['Shift+Tab', cancel]]) {
+      await page.keyboard.press(key);
+      if (!await focused(expected) || !await page.evaluate(() => document.hasFocus())) {
+        throw Error(`Le focus du renouvellement ne suit pas le dialogue après ${key}`);
+      }
+    }
+    await page.keyboard.press('Escape');
+    if (await dialog.isVisible() || !await focused(trigger)) throw Error('Échap ne rend pas le focus à l’action de ligne');
+    await page.keyboard.press('Enter');
+    await cancel.press('Enter');
+    if (await dialog.isVisible() || !await focused(trigger)) throw Error('Annuler ne rend pas le focus à l’action de ligne');
+    await page.keyboard.press('Enter');
+    const [posted] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${supplier}/api/workspaces/${slug}/invitation/reissue` && response.request().method() === 'POST'),
+      confirm.press('Enter'),
+    ]);
+    equal(posted.status(), 204, 'Confirmation du renouvellement');
+    await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+  }
+
+  async function awaitStatus(slug, status) {
+    const row = workspace(slug);
+    const expected = row.getByText(status, {exact:true});
+    const deadline = Date.now() + 120_000;
+    while (!await expected.isVisible()) {
+      if (Date.now() > deadline) throw Error(`Suivi ${status} indisponible : ${slug}`);
+      await page.waitForTimeout(650);
+      await page.getByRole('link', {name:'Actualiser le suivi'}).click();
+      await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+    }
+    return row;
+  }
+
+  async function recoverExisting(slug) {
+    const { origin, provisionSecret } = JSON.parse(execFileSync(
+      process.env.GAIA_REPLAY_PROVISION, ['inspect', slug], { encoding:'utf8', stdio:['ignore', 'pipe', 'ignore'] },
+    ));
+    sensitive.add(provisionSecret);
+    if (new URL(origin).hostname !== `${slug}.localhost`) throw Error('Origine du déploiement vérifié inattendue');
+    if (!(await page.request.get(origin)).ok()) throw Error('Instance existante indisponible avant la reprise');
+    const row = await rowAction(slug, 'Renseigner le déploiement vérifié…');
+    const dialog = row.getByRole('dialog', {name:'Renseigner le déploiement vérifié'});
+    const originField = dialog.getByLabel('Origine HTTPS confirmée');
+    if (!await focused(originField)) throw Error('Focus initial absent du dialogue de reprise');
+    await originField.fill(origin);
+    await dialog.getByLabel('Secret de provisionnement').fill(provisionSecret);
+    await dialog.getByRole('button', {name:'Reprendre sur l’instance vérifiée'}).click();
+    await awaitStatus(slug, 'Invitation prête');
+    return origin;
+  }
+
+  await providerSignIn();
+  await page.goto(supplier);
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', {name:'Aller au contenu'});
+  if (!await skip.evaluate(link => link.matches(':focus-visible'))) throw Error('Accès direct au contenu absent au clavier');
+  await page.keyboard.press('Enter');
+  if (!await focused(page.getByRole('heading', {name:'Espaces', exact:true}))) throw Error('Accès direct au contenu sans transfert du focus');
+  const origins = [];
+  let firstRadius;
+  for (const {slug, name, color, hue} of [
+    {slug:'recette-alpe', name:'Atelier des Alpes', color:'#983a27', hue:'warm'},
+    {slug:'recette-jura', name:'Bureau du Jura', color:'#175b53', hue:'teal'},
+  ]) {
+    const needsCorrection = slug === 'recette-alpe';
+    if (!needsCorrection) await page.setViewportSize({width:390, height:844});
+    await page.goto(supplier);
+    await page.getByRole('link', {name:'Nouvel espace'}).click();
+    const form = page.getByRole('form', {name:'Nouvel espace'});
+    if (await form.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable à la création');
+    await form.getByLabel('Identifiant de l’espace').fill(slug);
+    await form.getByLabel('Nom de l’entreprise').fill(name);
+    const firstAddress = needsCorrection ? 'direction-erronee@example.invalid' : email;
+    await form.getByLabel('Adresse e-mail').fill(firstAddress);
+    await form.getByLabel('Couleur des actions').fill(color);
+    await form.getByLabel('Logo (facultatif)').fill('/gaia.svg');
+    await form.getByRole('button', {name:'Créer l’espace'}).click();
+    await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+    let recoveredOrigin;
+    if (needsCorrection) {
+      await awaitStatus(slug, 'Déploiement non confirmé');
+      recoveredOrigin = await recoverExisting(slug);
+    } else {
+      const row = await awaitStatus(slug, 'Invitation prête');
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
+        throw Error('Défilement horizontal de l’inventaire sur mobile');
+      }
+      const table = page.getByRole('table');
+      for (const name of ['Espace', 'Suivi', 'Actions']) {
+        equal(await table.getByRole('columnheader', {name, exact:true}).count(), 1, `En-tête accessible sur mobile : ${name}`);
+      }
+      for (const control of [row.getByRole('button', {name:'Afficher le lien'}), moreActions(row)]) {
+        const shapeMatches = await control.evaluate(element => {
+          const css = getComputedStyle(element);
+          if (!CSS.supports('corner-shape', 'squircle')) return css.borderTopLeftRadius === '10px';
+          // Chromium can serialize the named curve as its equivalent superellipse.
+          const shape = css.getPropertyValue('corner-shape');
+          return (shape === 'squircle' || shape === 'superellipse(2)') && css.borderTopLeftRadius === '999px';
+        });
+        if (!shapeMatches) throw Error('Coins incorrects sur une action de l’inventaire mobile');
+      }
+    }
+
+    const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;
+    async function readInvitation(recipient, { reopen = false } = {}) {
+      const row = await awaitStatus(slug, 'Invitation prête');
+      const inventory = await page.request.get(supplier);
+      const refused = await page.request.get(`${invitationEndpoint}/handoff`);
+      if (refused.ok() || (await inventory.text()).includes('#token=')) throw Error('Invitation divulguée en lecture');
+      const [disclosed] = await Promise.all([
+        page.waitForResponse(response => response.url() === `${invitationEndpoint}/handoff` && response.request().method() === 'POST'),
+        row.getByRole('button', {name:'Afficher le lien'}).click(),
+      ]);
+      equal(disclosed.status(), 200, 'Affichage volontaire de l’invitation');
+      equal(disclosed.headers()['cache-control'], 'no-store', 'Invitation exclue du cache');
+      const dialog = row.getByRole('dialog', {name:'Transmettre la première invitation'});
+      const url = dialog.getByLabel('Lien d’invitation');
+      const copy = dialog.getByRole('button', {name:'Copier le lien'});
+      const cancel = dialog.getByRole('button', {name:'Annuler'});
+      await url.waitFor();
+      await dialog.getByText(recipient, {exact:true}).waitFor();
+      const invitation = await url.inputValue();
+      sensitive.add(invitation);
+      if (await url.isEditable() || !new URL(invitation).hash.startsWith('#token=')) throw Error('Lien d’invitation invalide ou modifiable');
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin:supplier});
+      await cancel.press('Shift+Tab');
+      if (!await focused(copy)) throw Error('Copie du lien inaccessible au clavier');
+      await page.keyboard.press('Enter');
+      await dialog.getByText('Lien copié.').waitFor();
+      if (await page.evaluate(() => navigator.clipboard.readText()) !== invitation) throw Error('Lien de transmission non copié');
+      if (reopen) {
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        // Native close hides the dialog before React unmounts its disclosed field.
+        await page.waitForFunction(value => !document.documentElement.innerHTML.includes(value), invitation);
+        if (await readInvitation(recipient) !== invitation) throw Error('La réouverture a changé le lien sans renouvellement.');
+      }
+      return invitation;
+    }
+    async function acknowledge() {
+      const [response] = await Promise.all([
+        page.waitForResponse(response => response.url() === `${invitationEndpoint}/acknowledge` && response.request().method() === 'POST'),
+        page.getByRole('button', {name:'Confirmer la transmission'}).click(),
+      ]);
+      equal(response.status(), 204, 'Confirmation de transmission');
+      const row = await awaitStatus(slug, 'Transmission confirmée');
+      if (await row.getByRole('button', {name:'Afficher le lien'}).count()) throw Error('Lien encore disponible après confirmation');
+    }
+    let invitation = await readInvitation(firstAddress, {reopen:needsCorrection});
+    await acknowledge();
+    if (needsCorrection) {
+      const row = await rowAction(slug, 'Corriger l’adresse e-mail…');
+      const correction = row.getByRole('dialog', {name:'Corriger l’adresse e-mail'});
+      const address = correction.getByLabel('Nouvelle adresse e-mail');
+      if (!await focused(address)) throw Error('Focus initial absent de la correction');
+      const submitted = 'direction+retry@example.invalid';
+      const correct = correction.getByRole('button', {name:'Corriger et créer un nouveau lien'});
+      await address.fill(submitted);
+      const [rejected] = await Promise.all([
+        page.waitForResponse(response => response.url() === `${invitationEndpoint}/correct-email`),
+        correct.click(),
+      ]);
+      equal(rejected.status(), 400, 'Correction sans inspection du déploiement');
+      await correction.getByRole('alert').filter({hasText:'Impossible de vérifier le déploiement enregistré'}).waitFor();
+      equal(await address.inputValue(), submitted, 'Adresse conservée pour réessayer');
+      await address.fill(email);
+      await correct.click();
+      await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+    } else {
+      await renewByKeyboard(slug);
+    }
+    const replacement = await readInvitation(email);
+    if (replacement === invitation) throw Error('Le remplacement a conservé l’ancien lien');
+    await acknowledge();
+    await assertRejectedInvitation(invitation, 'remplacé');
+    invitation = replacement;
+    const origin = new URL(invitation).origin;
+    if (new URL(origin).hostname !== `${slug}.localhost` || (recoveredOrigin && origin !== recoveredOrigin)) {
+      throw Error('L’invitation ne pointe pas vers l’instance attendue');
+    }
+    await page.goto(origin);
+    await page.getByRole('heading', {name:'Connexion'}).waitFor();
+    if (!needsCorrection && await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
+      throw Error('Défilement horizontal de la connexion de l’espace sur mobile');
+    }
+    if (needsCorrection) await assertSlowFontReload(origin);
+    await page.goto(invitation);
+    const password = `Fictif-${slug}-2026!`;
+    await page.waitForFunction(() => {
+      const logo = document.querySelector('header img');
+      return logo?.complete && logo.naturalWidth > 0;
+    });
+    const lockedAddress = page.getByLabel('Adresse e-mail');
+    const passwordField = page.getByLabel('Choisissez un mot de passe', {exact:true});
+    const confirmation = page.locator('input[name=confirmation]');
+    const activate = page.getByRole('button', {name:'Créer mon accès'});
+    await lockedAddress.waitFor();
+    if (await lockedAddress.inputValue() !== email || await lockedAddress.isEditable()) throw Error('Adresse invitée absente ou modifiable');
+    if (await page.getByRole('button', {name:'Modifier', exact:true}).count()) throw Error('Action Modifier sur l’invitation');
+    await assertBrandedWorkspace(page.getByRole('heading', {name:'Bienvenue'}), hue);
+    const style = await activate.evaluate(button => {
+      const css = getComputedStyle(button);
+      return [css.backgroundColor, css.borderTopLeftRadius];
+    });
+    const expectedColor = slug === 'recette-alpe' ? 'rgb(152, 58, 39)' : 'rgb(23, 91, 83)';
+    if (style[0] !== expectedColor) throw Error(`Couleur incorrecte : ${name} (${style[0]})`);
+    firstRadius ??= style[1];
+    if (style[1] !== firstRadius) throw Error(`Rayon différent entre les espaces : ${style[1]} au lieu de ${firstRadius}`);
+    if (needsCorrection) {
+      await passwordField.fill('court');
+      await confirmation.fill('court');
+      await activate.click();
+      await page.locator('form').getByRole('alert').waitFor();
+      if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
+        throw Error('Mot de passe court non signalé');
+      }
+    }
+    await passwordField.fill(password);
+    await confirmation.fill('Confirmation incorrecte');
+    const revealPassword = page.getByRole('button', {name:'Afficher : choisissez un mot de passe'});
+    const revealConfirmation = page.getByRole('button', {name:'Afficher : répétez-le'});
+    await revealPassword.click();
+    if (await passwordField.getAttribute('type') !== 'text' || await confirmation.getAttribute('type') !== 'password') {
+      throw Error('Visibilité du premier mot de passe non indépendante');
+    }
+    await revealConfirmation.click();
+    await revealPassword.click();
+    if (await passwordField.getAttribute('type') !== 'password' || await confirmation.getAttribute('type') !== 'text') {
+      throw Error('Visibilité de la confirmation non indépendante');
+    }
+    await revealConfirmation.click();
+    await activate.click();
+    await page.locator('form').getByRole('alert').waitFor();
+    if (!await confirmation.evaluate(input => input === document.activeElement)) throw Error('Focus absent du champ invalide');
+    await confirmation.fill(password);
+    await activate.click();
+    await page.waitForURL('**/connexion?invitation=acceptee');
+    await assertRejectedInvitation(invitation, 'utilisé');
+    await page.goto(`${origin}/connexion`);
+    const address = page.getByLabel('Adresse e-mail');
+    const signInPassword = page.getByLabel('Mot de passe', {exact:true});
+    const continueButton = page.getByRole('button', {name:'Continuer', exact:true});
+    const modify = page.getByRole('button', {name:'Modifier', exact:true});
+    if (needsCorrection) {
+      const emailError = page.locator('form').getByRole('alert');
+      const apiRequests = [];
+      const recordApiRequest = request => {
+        const url = new URL(request.url());
+        if (url.origin === origin && url.pathname.startsWith('/api/')) apiRequests.push(url.pathname);
+      };
+      const unknown = 'compte-inconnu@example.invalid';
+      page.on('request', recordApiRequest);
+      try {
+        for (const invalid of ['adresse-invalide', 'camille@menuiserie', 'ops/support@example.invalid']) {
+          await address.fill(invalid);
+          await continueButton.click();
+          await emailError.waitFor();
+          if (await signInPassword.count()) throw Error(`Adresse mal formée acceptée : ${invalid}`);
+          const describedBy = (await address.getAttribute('aria-describedby'))?.split(/\s+/) ?? [];
+          const errorId = await emailError.evaluate(element => element.closest('[id]')?.id);
+          if (!errorId || !describedBy.includes(errorId) || !await address.evaluate(input =>
+            input === document.activeElement && input.getAttribute('aria-invalid') === 'true'
+          )) throw Error(`Erreur d’adresse non associée au champ ciblé : ${invalid}`);
+          await address.fill(unknown);
+          await emailError.waitFor({state:'hidden'});
+          if (await address.getAttribute('aria-invalid') === 'true') throw Error('Adresse corrigée encore signalée');
+        }
+        if (apiRequests.length) throw Error(`Appel API pendant la saisie de l’adresse : ${apiRequests.join(', ')}`);
+      } finally {
+        page.off('request', recordApiRequest);
+      }
+      await continueButton.click();
+      await signInPassword.fill(password);
+      await page.getByRole('button', {name:'Se connecter'}).click();
+      await page.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+      if (await address.inputValue() !== unknown || await address.isEditable()) throw Error('Adresse perdue ou déverrouillée après échec');
+      await modify.click();
+      if (await address.inputValue() !== unknown || !await address.evaluate(input => document.activeElement === input)) {
+        throw Error('Adresse non rétablie ou non ciblée');
+      }
+      await continueButton.click();
+      if (await signInPassword.inputValue() || await signInPassword.getAttribute('type') !== 'password') {
+        throw Error('Mot de passe conservé après Modifier');
+      }
+      await page.reload();
+      await continueButton.waitFor();
+      if (await address.inputValue() || page.url() !== `${origin}/connexion`) throw Error('Adresse conservée après rechargement');
+    }
+    await address.fill(email);
+    await continueButton.click();
+    await signInPassword.fill(password);
+    const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
+    await reveal.click();
+    if (await signInPassword.getAttribute('type') !== 'text' || await signInPassword.inputValue() !== password) {
+      throw Error('Mot de passe non affiché ou effacé');
+    }
+    await reveal.click();
+    await page.getByRole('button', {name:'Se connecter'}).click();
+    await page.waitForURL(`${origin}/`);
+    await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
+    await page.getByText(name, {exact:true}).first().waitFor();
+    origins.push(origin);
+    if (needsCorrection) {
+      await page.goto(supplier);
+      await rowAction(slug, 'Modifier l’apparence');
+      const branding = page.getByRole('form', {name:'Réglages de l’espace'});
+      if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
+      equal(await branding.getByLabel('Couleur des actions').inputValue(), color, 'Couleur enregistrée dans la console');
+      await branding.getByLabel('Nom affiché').fill('Atelier du Léman');
+      await branding.getByLabel('Couleur des actions').fill('#263e6c');
+      await branding.getByRole('button', {name:'Enregistrer l’apparence'}).click();
+      await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
+      await rowAction(slug, 'Modifier l’apparence');
+      const preview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'});
+      await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
+      const sample = preview.getByText('Continuer', {exact:true});
+      await assertContrast('Aperçu de l’action de connexion', 4.5, sample, 'color', sample);
+    }
+  }
+  await page.setViewportSize(resolution);
+  await page.goto(supplier);
+  const jura = await rowAction('recette-jura', 'Renouveler le lien…');
+  await jura.getByRole('dialog').getByRole('button', {name:'Renouveler le lien'}).click();
+  await awaitStatus('recette-jura', 'Renouvellement refusé');
+  const overflow = moreActions(jura);
+  if (await overflow.isVisible()) await overflow.click();
+  if (await jura.getByRole('button', {name:'Renouveler le lien…', exact:true}).count() ||
+      await jura.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true}).count()) {
+    throw Error('Action de remplacement encore disponible après refus');
+  }
+  await page.getByRole('link', {name:'À traiter 0', exact:true}).click();
+  await page.getByText('Aucun espace à traiter.', {exact:true}).waitFor();
+  if (await jura.count()) throw Error('Renouvellement refusé présent dans la file À traiter');
+
+  await page.goto(origins[1]);
+  if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
+  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  await page.getByRole('heading', {name:'Connexion'}).waitFor();
+  await page.goto(origins[0]);
+  await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
+  await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
+  const [navyTop, navyShadow] = await workspaceColors(page.getByRole('heading', {name:'Espace de travail'}));
+  equal(navyTop, rgb(221, 228, 236), 'Dégradé de référence');
+  equal(navyShadow, rgb(24, 43, 68), 'Ombre de référence');
+  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  await page.getByRole('heading', {name:'Connexion'}).waitFor();
+
+  await savePrimary('recette-alpe', '#fff9f5');
+  await page.goto(`${origins[0]}/connexion`);
+  const signInPanel = page.getByRole('region', {name:'Connexion'});
+  const addressField = page.getByLabel('Adresse e-mail');
+  const submit = page.getByRole('button', {name:'Continuer', exact:true});
+  await submit.waitFor();
+  equal(await rendered(submit, 'background-color'), rgb(255, 249, 245), 'Fond presque blanc conservé');
+  await assertContrast('Libellé du bouton clair', 4.5, submit, 'color', submit);
+  await assertPaintedContrast('Bordure du bouton clair', submit, 'border-top', signInPanel);
+  await assertPaintedContrast('Bordure du champ e-mail', addressField, 'border-top', signInPanel);
+  await addressField.fill(email);
+  await page.keyboard.press('Tab');
+  if (!await submit.evaluate(element => element.matches(':focus-visible'))) throw Error('Focus clavier absent du bouton clair');
+  await assertPaintedContrast('Focus du bouton clair', submit, 'outline', signInPanel);
+  await submit.click();
+  const modifyAddress = page.getByRole('button', {name:'Modifier', exact:true});
+  await modifyAddress.waitFor();
+  await assertContrast('Action soulignée Modifier', 4.5, modifyAddress, 'color',
+    modifyAddress.locator('..'));
+  await page.goto(`${origins[0]}/invitation`);
+  const returnLink = page.getByRole('link', {name:'Retour à la connexion'});
+  const rejectedPanel = page.getByRole('region', {name:'Bienvenue'});
+  await returnLink.waitFor();
+  await assertContrast('Lien de retour à la connexion', 4.5, returnLink, 'color', rejectedPanel);
+  await page.keyboard.press('Tab');
+  if (!await returnLink.evaluate(element => element.matches(':focus-visible'))) throw Error('Focus clavier absent du lien');
+  await assertPaintedContrast('Focus du lien de retour', returnLink, 'outline', rejectedPanel);
+
+  for (const color of ['#757575', '#857779']) {
+    await savePrimary('recette-alpe', color);
+    await page.goto(`${origins[0]}/connexion`);
+    await submit.waitFor();
+    await assertContrast(`Libellé du bouton ${color}`, 4.5, submit, 'color', submit);
+    const restingFill = await rendered(submit, 'background-color');
+    await submit.hover();
+    await page.waitForFunction(({button, restingFill}) => getComputedStyle(button).backgroundColor !== restingFill,
+      {button: await submit.elementHandle(), restingFill});
+    await submit.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
+    await assertContrast(`Libellé du bouton ${color} au survol`, 4.5, submit, 'color', submit);
+  }
+  await savePrimary('recette-alpe', '#ffffff');
+  await rowAction('recette-alpe', 'Modifier l’apparence');
+  const whitePreview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'}).getByText('Continuer', {exact:true});
+  await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
+  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  await page.getByRole('heading', {name:'Connexion'}).waitFor();
+  await page.goto(`${supplier}/workspaces/new`);
+  await page.waitForURL(`${supplier}/connexion`);
+  if (violations.length) throw Error(`Politique de contenu : ${[...new Set(violations)].join(', ')}`);
+}
+
+// A new profile and a loopback-only certificate exception keep fixture state out of user sessions.
+const browser = await chromium.launch({ channel:'chrome', args:['--allow-insecure-localhost'] });
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12_000);
+  await replay(page);
+} catch (error) {
+  let message = String(error);
+  for (const value of sensitive) if (value) message = message.replaceAll(value, '[masqué]');
+  console.error(message.replace(/#token=[\w.-]+/g, '#token=[masqué]'));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}

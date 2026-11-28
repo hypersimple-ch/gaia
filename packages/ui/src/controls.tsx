@@ -1,38 +1,52 @@
 "use client";
 
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/password";
 import { Button, Description, FieldError, Input, Label, Spinner, TextField, type ButtonProps } from "@heroui/react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import { Pictogram } from "./notice";
 
-function Pictogram({ name, className, children }: {
-  name: "oeil" | "cadenas" | "alerte" | "coche";
-  className?: string;
-  children?: ReactNode;
+export function EmailField({ type = "email", defaultValue, autoFocus, placeholder, error, onChange }: {
+  type?: "email" | "text";
+  defaultValue?: string;
+  autoFocus?: boolean;
+  placeholder?: string;
+  error?: string;
+  onChange?: (value: string) => void;
 }) {
   return (
-    <svg className={`auth-pictogram${className ? ` ${className}` : ""}`} width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <use href={`/icons.svg#${name}`} />
-      {children}
-    </svg>
+    <TextField
+      name="email"
+      type={type}
+      isRequired
+      defaultValue={defaultValue}
+      autoFocus={autoFocus}
+      validationBehavior="aria"
+      isInvalid={Boolean(error)}
+      onChange={onChange}
+    >
+      <Label>Adresse e-mail</Label>
+      <Input
+        id="email"
+        autoComplete="username"
+        inputMode="email"
+        spellCheck={false}
+        autoCapitalize="none"
+        autoCorrect="off"
+        enterKeyHint="next"
+        placeholder={placeholder}
+      />
+      {error && <FieldError><span role="alert">{error}</span></FieldError>}
+    </TextField>
   );
 }
 
-export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
-  return (
-    <p className="notice" data-error={error || undefined} role={error ? "alert" : "status"}>
-      <Pictogram name={error ? "alerte" : "coche"} className="notice-icon" />
-      <span>{children}</span>
-    </p>
-  );
-}
-
-export function ReadOnlyEmail({ email, onModify, pending }: {
+export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
+  type?: "email" | "text";
   email: string;
   onModify?: () => void;
   pending?: boolean;
 }) {
   return (
-    <TextField name="email" type="email" isReadOnly>
+    <TextField name="email" type={type} isReadOnly>
       <Label>Adresse e-mail</Label>
       <div className={onModify ? "email-with-modifier" : "locked-email"}>
         <Input id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
@@ -40,7 +54,7 @@ export function ReadOnlyEmail({ email, onModify, pending }: {
           <Button type="button" variant="ghost" className="modify-email" isDisabled={pending} onPress={onModify}>
             Modifier
           </Button>
-        ) : <Pictogram name="cadenas" />}
+        ) : <Pictogram name="cadenas" className="auth-pictogram" />}
       </div>
     </TextField>
   );
@@ -67,6 +81,7 @@ export function IconOnlyButton({ className, onPressStart, onPressEnd, ...props }
 
 export function PasswordField({
   name, label, autoComplete, autoFocus, description, error, pending, onChange,
+  minLength, maxLength, enterKeyHint = "done",
 }: {
   name: string;
   label: string;
@@ -74,11 +89,13 @@ export function PasswordField({
   autoFocus?: boolean;
   description?: string;
   error?: string;
-  pending: boolean;
+  pending?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  enterKeyHint?: "next" | "done";
   onChange?: () => void;
 }) {
   const [visible, setVisible] = useState(false);
-  const isNewPassword = autoComplete === "new-password";
   return (
     <TextField
       name={name}
@@ -97,9 +114,9 @@ export function PasswordField({
           spellCheck={false}
           autoCapitalize="none"
           autoCorrect="off"
-          enterKeyHint={name === "password" && isNewPassword ? "next" : "done"}
-          minLength={isNewPassword ? PASSWORD_MIN_LENGTH : undefined}
-          maxLength={isNewPassword ? PASSWORD_MAX_LENGTH : undefined}
+          enterKeyHint={enterKeyHint}
+          minLength={minLength}
+          maxLength={maxLength}
         />
         <IconOnlyButton
           type="button"
@@ -110,7 +127,7 @@ export function PasswordField({
           aria-pressed={visible}
           onPress={() => setVisible((value) => !value)}
         >
-          <Pictogram name="oeil">
+          <Pictogram name="oeil" className="auth-pictogram">
             {visible && <path d="m3 3 18 18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
           </Pictogram>
         </IconOnlyButton>
@@ -121,10 +138,10 @@ export function PasswordField({
   );
 }
 
-export function SubmitButton({ pending, label, pendingLabel }: {
-  pending: boolean;
+export function SubmitButton({ pending, label, pendingLabel = label }: {
+  pending?: boolean;
   label: string;
-  pendingLabel: string;
+  pendingLabel?: string;
 }) {
   return (
     <Button type="submit" className="primary-action" isPending={pending}>
@@ -132,13 +149,4 @@ export function SubmitButton({ pending, label, pendingLabel }: {
       {pending ? pendingLabel : label}
     </Button>
   );
-}
-
-export function postAuth(path: string, body: Record<string, string> = {}, signal?: AbortSignal) {
-  return fetch(path, {
-    method: "POST",
-    signal,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
 }

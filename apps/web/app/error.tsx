@@ -1,13 +1,14 @@
 "use client";
 
+import { GaiaPanel, GaiaScreen } from "@gaia/ui";
+
 export default function TenantError() {
   return (
-    <main className="tenant">
-      <section className="tenant-shell tenant-panel" aria-labelledby="unavailable-heading">
-        <h1 id="unavailable-heading">Espace indisponible</h1>
+    <GaiaScreen>
+      <GaiaPanel headingId="unavailable-heading" title="Espace indisponible">
         <p>Nous n’avons pas pu ouvrir votre espace. Réessayez dans un instant.</p>
         <a href="/">Réessayer</a>
-      </section>
-    </main>
+      </GaiaPanel>
+    </GaiaScreen>
   );
 }

@@ -294,7 +294,7 @@ est accompagné de `.impeccable/design.json`, que l'outil lit avec lui.*
 
 *Les valeurs de l’en-tête, le tour 10 et la fiche Impeccable décrivent le thème par défaut de
 l’espace d’entreprise (`apps/web`). La [section Console fournisseur](#console-fournisseur)
-fait foi pour `apps/provider` : elle dit ce que la console reprend du tour 10 et ce qui lui
+fait foi pour `apps/provider-next` : elle dit ce que la console reprend du tour 10 et ce qui lui
 est propre.*
 
 *Pour coder un écran : (1) l'ouvrir dans « Écrans et maquettes », (2) prendre les valeurs dans
@@ -379,10 +379,9 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 
 ### Correspondance avec les variables de HeroUI
 
-Noms relevés dans la documentation de HeroUI le 24.11.2026 (version 3.2.8 affichée). Le code
-de la connexion (`apps/web/app/globals.css`, 25.11.2026) utilise déjà `--foreground`, `--muted`,
-`--surface`, `--border`, `--accent`, `--accent-foreground`, `--focus`, `--danger`, `--radius`
-et les variables `--field-*` ; les autres restent à vérifier dans la version installée.
+Le thème partagé [`@gaia/ui/styles.css`](packages/ui/src/styles.css) s’appuie sur HeroUI 3.2.8
+et Tailwind 4. Il utilise `--foreground`, `--muted`, `--surface`, `--border`, `--accent`,
+`--accent-foreground`, `--focus`, `--danger`, `--radius` et les variables `--field-*`.
 
 | Variable HeroUI | Jeton |
 |---|---|
@@ -430,6 +429,7 @@ fait accompli est une coche grise.
 le reste, neutre et très lisible en petit. Licence SIL OFL 1.1 pour les deux. Geist Mono, police
 des étiquettes de la marque, ne sert pas dans l'application. La typographie reste celle de Gaia
 dans l'espace de tous les clients.
+Si ces polices arrivent après le premier affichage, l’écran garde les polices de repli jusqu’à la navigation suivante.
 
 ### Hierarchy
 - **Display** (Outfit 600, 30 px, 1,15) : la phrase d'accueil de la conversation vide. Un seul
@@ -565,9 +565,10 @@ avant le pilote). L'ombre et l'anneau de focus suivent la forme du coin.
 Un mot surligné et une case à cocher ont 4 px. Une jauge fait 6 px de haut, avec 3 px de rayon.
 Les filets font 1 px. Les pictogrammes sont au trait de 1,5 px sur une grille de 24 px,
 affichés à 16 ou 18 px, bouts et angles arrondis.
-Le web charge le [sprite de pictogrammes du tour 10](apps/web/public/icons.svg)
+Le web charge le [sprite de pictogrammes du tour 10](packages/ui/public/icons.svg)
 depuis la même origine (`/icons.svg#oeil`, par exemple). La connexion et l’invitation
 utilisent `oeil`, `cadenas`, `alerte` et `coche` à 18 px ; le trait suit la couleur du texte.
+La prop `name` de `Pictogram` accepte uniquement les identifiants du sprite.
 
 ### Named Rules
 **La règle « mêmes arrondis pour tous ».** Le thème Gaia fixe les arrondis. Le fournisseur
@@ -582,6 +583,16 @@ contrôles, même s'il n'a qu'un pictogramme.
 
 Des composants HeroUI (React, Tailwind CSS v4) réglés par les variables ci-dessus. Un composant
 d'une autre bibliothèque doit être adapté aux mêmes variables.
+
+L’espace client sert d’exemple pour [`@gaia/ui`](packages/ui/src/index.ts). `GaiaScreen` reçoit
+le nom, l’URL du logo et la couleur déjà validés par l’application ; l’image est chargée par
+le navigateur, pas par Next.js. `GaiaPanel` structure la page ; les avis et les contrôles
+d’accès s’emploient dans un formulaire `.gaia-form`, avec ou sans la variante `auth` du
+panneau pour `PasswordField`. L’application garde les requêtes,
+les redirections et les règles d’accès. Les [actifs partagés](packages/ui/public/) gardent
+leurs URL à la racine de l’espace ; les polices utilisent un repli système pendant leur
+chargement. La console conserve son interface et ses URL sous `/assets/`. Son aperçu partage
+avec le thème client le calcul du texte noir ou blanc et du rapport de contraste.
 
 ### Buttons
 Francs et calmes : un rectangle plein aux coins doux pour l'action principale, un contour pour
@@ -1073,29 +1084,27 @@ La section « Documents » n’a pas de maquette (voir « Écrans et maquettes �
 
 ## Console fournisseur
 
-La console (`apps/provider`) sert à provisionner les espaces et à remettre les premières
+La console (`apps/provider-next`) permet de provisionner les espaces et de remettre les premières
 invitations. Elle garde son nom, son logo Gaia et son accent `#263E6C` même lorsqu’un opérateur
-modifie l’apparence d’un client. Une couleur ou un logo client est une valeur du formulaire ;
-elle ne change pas le thème de la console. Les nuances de la connexion, du survol de l’action
-principale, de la barre latérale et de son filet suivent les mêmes règles de dérivation que
-dans l’espace, avec `#263E6C` comme seule couleur principale.
+modifie l’apparence d’un client. Le formulaire client ne change pas le thème de la console.
+La connexion reprend le dégradé et les états des actions de l’espace d’entreprise, avec
+`#263E6C` comme seule couleur principale.
 
 Elle reprend le tour 10 de l’espace d’entreprise : barre de gauche, en-tête de 56 px, tableau
 sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons de repli
 (voir « Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
 
-- **Sans script.** Les menus utilisent `popover` et `popovertarget`. Un menu se place sous ses
-  trois points avec `position-area` et `anchor-scope` ; sans eux, il s’affiche au centre.
-  Seuls le bouton et la ligne de ce menu prennent le fond neutre pendant l’ouverture.
-  Les confirmations sont des `<dialog>` modaux ouverts par `command="show-modal"`. Le menu
-  reste derrière le voile pour que le focus revienne à l’action à la fermeture. Pour un
-  renouvellement, le focus initial va sur « Annuler ».
+- **Menus et dialogues.** Les menus utilisent `popover` et `popovertarget`, avec un
+  positionnement sous les trois points si le navigateur le permet, au centre sinon. La reprise
+  du déploiement utilise les commandes natives de `<dialog>` ; les opérations sur les invitations
+  ouvrent un dialogue interactif. Le menu reste derrière le voile pour que le focus revienne
+  à l’action à la fermeture. Pour un renouvellement, le focus initial va sur « Annuler ».
 - **Fondations.** Logo horizontal et polices Geist (texte) et Outfit (titres) servis par la
   console. Les couleurs, les ombres et les rayons sont ceux de l’en-tête de ce fichier.
-- **Connexion.** Adresse e-mail et mot de passe sur un seul écran, dans une carte blanche
-  de `26.25rem` maximum, sous le logo. Le dégradé vertical part de `connexion-haut`, passe
-  par `connexion-milieu` à 38 % et atteint le blanc à 78 %. Libellés au-dessus des champs,
-  action principale sur toute la largeur. L’accès est réservé à l’équipe d’exploitation.
+- **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
+  panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
+  Le logo reste au-dessus du panneau ; chaque champ garde son libellé. L’accès à la console
+  reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
 - **Espaces.** Une phrase de compte et « Nouvel espace » (bouton principal) ; dessous, le filtre
   « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
   le suivi ». Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
@@ -1109,11 +1118,10 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   « i » gris pour un état final. L’explication suit en gris. Le pictogramme et le rouge ne
   remplacent pas le texte. Distinguer le déploiement de la remise de l’invitation.
 - **Actions d’une ligne.** La prochaine action est en clair (bouton de texte) ; les autres
-  sont derrière les trois points. Renouveler le lien, corriger l’adresse et reprendre un
-  déploiement ou un secret passent par un dialogue qui rappelle l’espace ; le renouvellement
-  dit ce qui change et ce qui reste. Si le déploiement n’est pas confirmé, inviter l’opérateur
-  à vérifier l’instance avant de reprendre.
-  Si une correction d’adresse est refusée mais reste possible, une page dédiée conserve
+  sont derrière les trois points. L’inventaire indique quand vérifier l’instance dans l’outil
+  d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
+  l’espace concerné. Le renouvellement indique que l’adresse ne change pas et que l’ancien lien
+  sera invalidé. Si une correction d’adresse est refusée mais reste possible, le dialogue garde
   l’adresse saisie et explique le refus.
 - **Nouvel espace.** Une page à part, en trois parties (espace, apparence, premier
   administrateur). Une erreur de validation garde les valeurs saisies et affiche le motif.
@@ -1122,11 +1130,13 @@ sans cartes, menus, dialogues, signalements et angles continus avec leurs rayons
   thème fixe les arrondis. À côté, un aperçu de la connexion du client avec les valeurs
   enregistrées : nom, bouton dans sa couleur et contraste du texte, calculé comme dans
   l’espace client. Le logo n’y est pas affiché.
-- **Transmission.** Le lien d’invitation reste sur son écran de remise, jamais dans
-  l’inventaire. Le champ en lecture seule peut être sélectionné et copié au clavier.
-  Ouvrir l’écran ou copier le lien ne confirme pas la transmission.
+- **Transmission.** Le dialogue ne charge le lien et son destinataire qu’à l’ouverture.
+  Le lien ne figure pas dans le tableau ; le champ en lecture seule et le bouton de copie
+  restent accessibles au clavier. Ouvrir le dialogue ou copier le lien ne confirme pas la
+  transmission. À la fermeture, le dialogue efface le lien affiché.
 - Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
 
 Références : [console locale dans le README](README.md#console-locale-interactive),
-[styles de la console](apps/provider/src/console.css) et
-[vues de la console](apps/provider/src/views.ts).
+[styles de la console](apps/provider-next/app/provider-console.css),
+[inventaire](apps/provider-next/app/workspace-inventory.tsx) et
+[composants partagés](packages/ui/src).

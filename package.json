@@ -13,5 +13,5 @@
     "test": "pnpm -r run test && node --test infra/test/*.test.mjs",
     "replay": "bash scripts/replay.sh"
   },
-  "devDependencies": { "@playwright/cli": "0.1.25" }
+  "devDependencies": { "playwright": "1.66.0-alpha-2026-11-18" }
 }

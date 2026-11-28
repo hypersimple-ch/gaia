@@ -7,11 +7,11 @@
 !apps/backend/**
 !apps/web/
 !apps/web/**
-!apps/provider/
-!apps/provider/package.json
 !packages/
 !packages/provisioning/
 !packages/provisioning/**
+!packages/ui/
+!packages/ui/**
 **/node_modules
 **/dist
 **/.next

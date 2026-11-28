@@ -27,4 +27,4 @@ if (!existsSync(join(root, '.env'))) {
   const ca = execFileSync(command, ['ca'], { env: { ...process.env, GAIA_LOCAL_STATE_DIR: tenants }, encoding: 'utf8' }).trim();
   writeEnv('.env', { ...settings, NODE_EXTRA_CA_CERTS: ca, GAIA_PROVIDER_PASSWORD: randomBytes(32).toString('base64url'), GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex') });
 }
-console.log('Configuration locale prête. Démarrer avec pnpm console.');
+console.log('Configuration locale prête. Construire avec pnpm --filter @gaia/provider-next build, puis démarrer avec pnpm console.');
