@@ -4,7 +4,8 @@ import { Button, Description, FieldError, Input, Label, Spinner, TextField, type
 import { useState } from "react";
 import { Pictogram } from "./notice";
 
-export function EmailField({ defaultValue, autoFocus, placeholder, error, onChange }: {
+export function EmailField({ type = "email", defaultValue, autoFocus, placeholder, error, onChange }: {
+  type?: "email" | "text";
   defaultValue?: string;
   autoFocus?: boolean;
   placeholder?: string;
@@ -14,7 +15,7 @@ export function EmailField({ defaultValue, autoFocus, placeholder, error, onChan
   return (
     <TextField
       name="email"
-      type="email"
+      type={type}
       isRequired
       defaultValue={defaultValue}
       autoFocus={autoFocus}
@@ -23,19 +24,29 @@ export function EmailField({ defaultValue, autoFocus, placeholder, error, onChan
       onChange={onChange}
     >
       <Label>Adresse e-mail</Label>
-      <Input id="email" autoComplete="username" spellCheck={false} enterKeyHint="next" placeholder={placeholder} />
+      <Input
+        id="email"
+        autoComplete="username"
+        inputMode="email"
+        spellCheck={false}
+        autoCapitalize="none"
+        autoCorrect="off"
+        enterKeyHint="next"
+        placeholder={placeholder}
+      />
       {error && <FieldError><span role="alert">{error}</span></FieldError>}
     </TextField>
   );
 }
 
-export function ReadOnlyEmail({ email, onModify, pending }: {
+export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
+  type?: "email" | "text";
   email: string;
   onModify?: () => void;
   pending?: boolean;
 }) {
   return (
-    <TextField name="email" type="email" isReadOnly>
+    <TextField name="email" type={type} isReadOnly>
       <Label>Adresse e-mail</Label>
       <div className={onModify ? "email-with-modifier" : "locked-email"}>
         <Input id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />

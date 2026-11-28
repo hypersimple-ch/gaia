@@ -1,13 +1,14 @@
 "use client";
 
-import { emailInput } from "@gaia/provisioning";
 import { useState, type FormEvent } from "react";
 import { EmailField, PasswordField, ReadOnlyEmail, SubmitButton } from "./controls";
 import { Notice } from "./notice";
 
-export function TwoStepSignIn({ action, authenticate }: {
+export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCredentials }: {
   action: string;
-  authenticate: (credentials: { email: string; password: string }) => Promise<Response>;
+  emailInputType?: "email" | "text";
+  parseEmail: (value: string) => { email: string } | { error: string };
+  submitCredentials: (credentials: { email: string; password: string }) => Promise<string | undefined>;
 }) {
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -18,15 +19,14 @@ export function TwoStepSignIn({ action, authenticate }: {
   function continueToPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const address = String(new FormData(form).get("email") ?? "").trim();
-    const parsed = emailInput.safeParse(address);
-    if (!parsed.success) {
-      setEmailError(parsed.error.issues[0].message);
+    const parsed = parseEmail(String(new FormData(form).get("email") ?? ""));
+    if ("error" in parsed) {
+      setEmailError(parsed.error);
       (form.elements.namedItem("email") as HTMLInputElement).focus();
       return;
     }
     setEmailError("");
-    setEmail(address);
+    setEmail(parsed.email);
     setPasswordStep(true);
   }
 
@@ -36,36 +36,24 @@ export function TwoStepSignIn({ action, authenticate }: {
     const values = new FormData(event.currentTarget);
     setPending(true);
     setError("");
-    try {
-      const response = await authenticate({
-        email: email.toLowerCase(),
-        password: String(values.get("password")),
-      });
-      if (response.ok) {
-        window.location.replace("/");
-        return;
-      }
-      setError(response.status === 429
-        ? "Trop de tentatives. Patientez un instant avant de réessayer."
-        : response.status >= 500
-          ? "La connexion est momentanément indisponible. Réessayez dans un instant."
-          : "Adresse e-mail ou mot de passe incorrect.");
-    } catch {
-      setError("La connexion est momentanément indisponible. Réessayez dans un instant.");
+    const message = await submitCredentials({ email, password: String(values.get("password") ?? "") });
+    if (message !== undefined) {
+      setError(message);
+      setPending(false);
     }
-    setPending(false);
   }
 
   if (!passwordStep) {
     return (
       <form key="email" className="gaia-form" method="post" noValidate onSubmit={continueToPassword}>
         <EmailField
+          type={emailInputType}
           defaultValue={email}
           autoFocus={Boolean(email)}
           placeholder="nom@entreprise.ch"
           error={emailError}
           onChange={(value) => {
-            if (emailError && emailInput.safeParse(value).success) setEmailError("");
+            if (emailError && "email" in parseEmail(value)) setEmailError("");
           }}
         />
         <SubmitButton label="Continuer" />
@@ -76,7 +64,7 @@ export function TwoStepSignIn({ action, authenticate }: {
   return (
     <form key="password" className="gaia-form" action={action} method="post" onSubmit={submit}>
       {error && <Notice error>{error}</Notice>}
-      <ReadOnlyEmail email={email} pending={pending} onModify={() => {
+      <ReadOnlyEmail type={emailInputType} email={email} pending={pending} onModify={() => {
         setError("");
         setPasswordStep(false);
       }} />

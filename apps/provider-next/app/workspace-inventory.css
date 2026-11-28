@@ -23,7 +23,7 @@
   gap: 0.25rem;
   padding: 0.25rem;
   border: 1px solid var(--border);
-  border-radius: 26px;
+  border-radius: var(--field-radius);
 }
 
 .inventory-filter [aria-current] { background: var(--auth-neutral-surface); }
@@ -123,7 +123,15 @@
 
 @container (width < 46rem) {
   .inventory-table, .inventory-table tbody { display: block; }
-  .inventory-table thead { display: none; }
+  /* Keep column headers available to assistive technology in the stacked layout. */
+  .inventory-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .inventory-table tbody tr {
     display: grid;
     gap: 0.5rem;

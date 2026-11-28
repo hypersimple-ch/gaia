@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -9,15 +10,29 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const credentials = { email: 'provider@example.test', password: 'provider-regression-synthetic-password' };
+const credentials = { email: 'ops/support@example.ch', password: 'provider-regression-synthetic-password' };
 const workspace = { slug: 'espace-essai', name: 'Espace essai', logoUrl: '/gaia.svg', color: '#24624d', email: 'admin@example.test' };
 const createPath = '/api/workspaces';
 const correctEmailPath = `${createPath}/${workspace.slug}/invitation/correct-email`;
+const providerOrigin = 'https://provider.example.test';
 const foreignOrigin = 'https://foreign.example.test';
 
 async function expectStatus(response, status, message) {
   await response.body?.cancel();
   assert.equal(response.status, status, message);
+}
+
+function expectHostCookie(response) {
+  const header = response.headers.get('set-cookie');
+  assert.ok(header, 'The response should set the provider session cookie');
+  const [cookie, ...directives] = header.split(';');
+  assert.equal(cookie.split('=')[0], '__Host-gaia_provider');
+  const attributes = directives.map((attribute) => attribute.trim().toLowerCase());
+  for (const attribute of ['secure', 'httponly', 'samesite=strict', 'path=/']) {
+    assert.ok(attributes.includes(attribute), `The session cookie should include ${attribute}`);
+  }
+  assert.ok(!attributes.some((attribute) => /^domain(?:\s*=|$)/.test(attribute)), 'The session cookie must be host-only');
+  return { cookie, attributes };
 }
 
 // Run after the provider production build; this exercises the real launcher and Next route boundaries.
@@ -49,14 +64,15 @@ process.exitCode = 1;
   probe.close();
   await closed;
 
-  const origin = `http://127.0.0.1:${port}`;
+  // The production launcher serves HTTP behind a TLS reverse proxy.
+  const upstreamOrigin = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url))], {
     env: {
       ...process.env,
       NODE_ENV: 'production',
       PORT: String(port),
       GAIA_PROVIDER_HOST: '127.0.0.1',
-      GAIA_PROVIDER_ORIGIN: origin,
+      GAIA_PROVIDER_ORIGIN: providerOrigin,
       GAIA_PROVIDER_EMAIL: credentials.email,
       GAIA_PROVIDER_PASSWORD: credentials.password,
       GAIA_PROVIDER_STATE_DIR: join(directory, 'state'),
@@ -70,9 +86,9 @@ process.exitCode = 1;
   let stderr = '';
   server.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
 
-  const request = (path, options) => fetch(`${origin}${path}`, { redirect: 'manual', signal: t.signal, ...options });
+  const request = (path, options) => fetch(`${upstreamOrigin}${path}`, { redirect: 'manual', signal: t.signal, ...options });
   const post = (path, fields, headers) => request(path, {
-    method: 'POST', body: new URLSearchParams(fields), headers: { Origin: origin, ...headers },
+    method: 'POST', body: new URLSearchParams(fields), headers: { Origin: providerOrigin, ...headers },
   });
   const deadline = Date.now() + 15_000;
   while (true) {
@@ -92,14 +108,12 @@ process.exitCode = 1;
   }
 
   async function signIn() {
-    const login = await post('/api/login', credentials);
+    const login = await post('/api/login', { ...credentials, email: '  OPS/SUPPORT@EXAMPLE.CH  ' });
     assert.equal(login.status, 204);
-    const setCookie = login.headers.get('set-cookie');
-    assert.match(setCookie, /(?:^|;\s*)HttpOnly(?:;|$)/i);
-    assert.match(setCookie, /(?:^|;\s*)SameSite=Strict(?:;|$)/i);
-    const cookie = setCookie.split(';')[0];
+    const { cookie } = expectHostCookie(login);
     const dashboard = await request('/', { headers: { Cookie: cookie } });
     assert.equal(dashboard.status, 200);
+    assert.match(dashboard.headers.get('cache-control') ?? '', /(?:^|,)\s*no-store\s*(?:,|$)/i);
     // Take the session token from the actual form without depending on input attribute order.
     const csrf = (await dashboard.text()).match(/<input\b(?=[^>]*\bname="csrf")[^>]*\bvalue="([^"]+)"/)?.[1];
     assert.ok(csrf, 'The signed-in console should provide a CSRF token');
@@ -116,6 +130,10 @@ process.exitCode = 1;
   await expectStatus(await post('/api/login', credentials, { Origin: foreignOrigin }), 403);
   await expectStatus(await post('/api/login', { ...credentials, password: 'incorrect' }), 401);
   const { cookie, csrf } = await signIn();
+  const tenantPrefix = createHash('sha256').update(`https://${workspace.slug}.localhost`).digest('hex').slice(0, 16);
+  // Reuse a live token under a tenant cookie name to verify isolation by name, not just by token.
+  const tenantCookie = `__Secure-gaia-${tenantPrefix}.session_token=${cookie.slice(cookie.indexOf('=') + 1)}`;
+  await expectSignInRedirect('/', { Cookie: tenantCookie });
   const headers = { Cookie: cookie, Accept: 'application/json' };
 
   for (const [path, fields] of [
@@ -158,9 +176,9 @@ process.exitCode = 1;
   const signedOut = await post('/api/logout', { csrf }, headers);
   assert.equal(signedOut.status, 303);
   assert.equal(signedOut.headers.get('location'), '/connexion');
-  const expiredCookie = signedOut.headers.get('set-cookie');
-  assert.equal(expiredCookie?.split(';')[0], `${cookie.split('=')[0]}=`);
-  assert.match(expiredCookie, /(?:^|;\s*)Max-Age=0(?:;|$)/i);
+  const { cookie: expiredCookie, attributes } = expectHostCookie(signedOut);
+  assert.equal(expiredCookie, '__Host-gaia_provider=');
+  assert.ok(attributes.includes('max-age=0'), 'Sign-out should expire the provider session cookie');
   await expectSignInRedirect('/', headers);
   await expectStatus(await post(createPath, { ...workspace, csrf }, headers), 401, 'The old session is revoked');
 });

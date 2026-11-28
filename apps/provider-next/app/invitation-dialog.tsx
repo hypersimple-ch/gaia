@@ -35,6 +35,8 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const invitationInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
@@ -147,6 +149,16 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
         {label}
       </button>
       <dialog ref={dialog} className="provider-dialog invitation-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
+        onKeyDown={(event) => {
+          if (action !== 'reissue' || event.key !== 'Tab') return;
+          const from = (event.shiftKey ? cancelButton : submitButton).current;
+          const to = (event.shiftKey ? submitButton : cancelButton).current;
+          // Native modality makes the page inert, but Tab can still leave for the browser chrome.
+          if (event.target === from && to) {
+            event.preventDefault();
+            to.focus();
+          }
+        }}
         onClose={() => { if (!dialog.current?.open) clearDialog(); }} onCancel={(event) => { if (changing) event.preventDefault(); }}>
         <header>
           <h1 id={`${id}-title`}>{title}</h1>
@@ -177,9 +189,9 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
           {error && <Notice error>{error}</Notice>}
           {busy && <p className="inventory-secondary" role="status">{changing ? 'Opération en cours…' : 'Chargement de l’invitation…'}</p>}
           <div className="provider-form-actions">
-            <button className="provider-control" type="button" data-invitation-initial={action !== 'email' || undefined}
+            <button ref={cancelButton} className="provider-control" type="button" data-invitation-initial={action !== 'email' || undefined}
               aria-disabled={changing} onClick={() => { if (!changing) dialog.current?.close(); }}>Annuler</button>
-            {(action !== 'handoff' || handoff) && <button className="provider-control primary-action" type="submit" aria-disabled={changing}>{submit}</button>}
+            {(action !== 'handoff' || handoff) && <button ref={submitButton} className="provider-control primary-action" type="submit" aria-disabled={changing}>{submit}</button>}
           </div>
         </form>
       </dialog>

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isProviderEmail, normalizeProviderEmail } from './login-email.ts';
 
 const sessionLifetime = 8 * 60 * 60;
 const loginWindow = 5 * 60_000;
@@ -26,9 +27,9 @@ export function openProviderAccess(): ProviderAccess {
       (publicUrl.protocol !== 'https:' && !(publicUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(publicUrl.hostname)))) {
     throw new Error('GAIA_PROVIDER_ORIGIN doit être l’origine HTTPS exacte de la console (HTTP autorisé uniquement en boucle locale).');
   }
-  const configuredEmail = process.env.GAIA_PROVIDER_EMAIL?.trim().toLowerCase() ?? '';
+  const configuredEmail = normalizeProviderEmail(process.env.GAIA_PROVIDER_EMAIL ?? '');
   const configuredPassword = process.env.GAIA_PROVIDER_PASSWORD ?? '';
-  if (configuredEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredEmail) ||
+  if (!isProviderEmail(configuredEmail) ||
       configuredPassword.length < 24 || configuredPassword.length > 512) {
     throw new Error('Configurez GAIA_PROVIDER_EMAIL et un GAIA_PROVIDER_PASSWORD de 24 à 512 caractères aléatoires.');
   }
@@ -61,7 +62,7 @@ export function openProviderAccess(): ProviderAccess {
     if (loginFailures.length >= 12) {
       return { status: 429, retryAfter: Math.ceil((loginFailures[0] + loginWindow - now) / 1000) } as const;
     }
-    const validEmail = timingSafeEqual(emailDigest, digest((credentials.get('email') ?? '').trim().toLowerCase()));
+    const validEmail = timingSafeEqual(emailDigest, digest(normalizeProviderEmail(credentials.get('email') ?? '')));
     const validPassword = timingSafeEqual(passwordDigest, digest(credentials.get('password') ?? ''));
     if (!validEmail || !validPassword) {
       loginFailures.push(now);

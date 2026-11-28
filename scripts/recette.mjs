@@ -215,12 +215,17 @@ async function replay(page) {
     }
     await page.getByRole('button', {name:'Modifier', exact:true}).click();
     if (!await focused(address)) throw Error('Modifier ne rend pas le focus à l’adresse fournisseur');
-    await address.fill(process.env.GAIA_PROVIDER_EMAIL);
+    requests.length = 0;
+    page.on('request', record);
+    await address.fill(`  ${process.env.GAIA_PROVIDER_EMAIL.toUpperCase()}  `);
     await address.press('Enter');
-    await password.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('input[name="password"]'));
+    page.off('request', record);
+    if (requests.length) throw Error('L’étape e-mail du fournisseur a déclenché une requête');
     if (await password.inputValue() || await password.getAttribute('type') !== 'password') throw Error('Mot de passe conservé après Modifier');
     await password.fill(process.env.GAIA_PROVIDER_PASSWORD);
     await password.press('Enter');
+    await page.waitForURL(`${supplier}/`);
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
   }
 
@@ -258,10 +263,10 @@ async function replay(page) {
     if (!await focused(trigger)) throw Error('Action de renouvellement inaccessible au clavier');
     await page.keyboard.press('Enter');
     if (!await focused(cancel)) throw Error('Le renouvellement ne place pas le focus sur Annuler');
-    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    for (const [key, expected] of [['Tab', confirm], ['Tab', cancel], ['Shift+Tab', confirm], ['Shift+Tab', cancel]]) {
       await page.keyboard.press(key);
-      if (await page.evaluate(() => document.activeElement !== document.body && !document.activeElement.closest('dialog:modal'))) {
-        throw Error('Focus échappé du dialogue de renouvellement');
+      if (!await focused(expected) || !await page.evaluate(() => document.hasFocus())) {
+        throw Error(`Le focus du renouvellement ne suit pas le dialogue après ${key}`);
       }
     }
     await page.keyboard.press('Escape');
@@ -341,9 +346,23 @@ async function replay(page) {
       await awaitStatus(slug, 'Déploiement non confirmé');
       recoveredOrigin = await recoverExisting(slug);
     } else {
-      await awaitStatus(slug, 'Invitation prête');
+      const row = await awaitStatus(slug, 'Invitation prête');
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         throw Error('Défilement horizontal de l’inventaire sur mobile');
+      }
+      const table = page.getByRole('table');
+      for (const name of ['Espace', 'Suivi', 'Actions']) {
+        equal(await table.getByRole('columnheader', {name, exact:true}).count(), 1, `En-tête accessible sur mobile : ${name}`);
+      }
+      for (const control of [row.getByRole('button', {name:'Afficher le lien'}), moreActions(row)]) {
+        const shapeMatches = await control.evaluate(element => {
+          const css = getComputedStyle(element);
+          if (!CSS.supports('corner-shape', 'squircle')) return css.borderTopLeftRadius === '10px';
+          // Chromium can serialize the named curve as its equivalent superellipse.
+          const shape = css.getPropertyValue('corner-shape');
+          return (shape === 'squircle' || shape === 'superellipse(2)') && css.borderTopLeftRadius === '999px';
+        });
+        if (!shapeMatches) throw Error('Coins incorrects sur une action de l’inventaire mobile');
       }
     }
 
@@ -497,7 +516,7 @@ async function replay(page) {
       const unknown = 'compte-inconnu@example.invalid';
       page.on('request', recordApiRequest);
       try {
-        for (const invalid of ['adresse-invalide', 'camille@menuiserie']) {
+        for (const invalid of ['adresse-invalide', 'camille@menuiserie', 'ops/support@example.invalid']) {
           await address.fill(invalid);
           await continueButton.click();
           await emailError.waitFor();
@@ -542,6 +561,7 @@ async function replay(page) {
     }
     await reveal.click();
     await page.getByRole('button', {name:'Se connecter'}).click();
+    await page.waitForURL(`${origin}/`);
     await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
@@ -567,8 +587,10 @@ async function replay(page) {
   const jura = await rowAction('recette-jura', 'Renouveler le lien…');
   await jura.getByRole('dialog').getByRole('button', {name:'Renouveler le lien'}).click();
   await awaitStatus('recette-jura', 'Renouvellement refusé');
-  if (await jura.getByRole('button', {name:'Renouveler le lien…'}).count() ||
-      await jura.getByRole('button', {name:'Corriger l’adresse e-mail…'}).count()) {
+  const overflow = moreActions(jura);
+  if (await overflow.isVisible()) await overflow.click();
+  if (await jura.getByRole('button', {name:'Renouveler le lien…', exact:true}).count() ||
+      await jura.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true}).count()) {
     throw Error('Action de remplacement encore disponible après refus');
   }
   await page.getByRole('link', {name:'À traiter 0', exact:true}).click();

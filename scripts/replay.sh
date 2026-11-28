@@ -11,7 +11,7 @@ export GAIA_REPLAY_PROVISION="$root/infra/provision-local.mjs" GAIA_TENANT_ORIGI
 export GAIA_PROVISION_COMMAND="$work/provision"
 export GAIA_PROVIDER_HOST=127.0.0.1 PORT=${GAIA_REPLAY_PORT:-43129}
 export GAIA_PROVIDER_ORIGIN="http://127.0.0.1:$PORT"
-export GAIA_PROVIDER_EMAIL=fournisseur@example.invalid GAIA_PROVIDER_PASSWORD=Fictif-Recette-Gaia-29-Local
+export GAIA_PROVIDER_EMAIL=ops/support@example.invalid GAIA_PROVIDER_PASSWORD=' Fictif Recette Gaia + &= Local '
 export GAIA_PROVIDER_STATE_KEY=$(openssl rand -hex 32)
 provider=''
 cleanup() {
