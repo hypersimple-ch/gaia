@@ -27,6 +27,9 @@
   border-radius: 0.25rem;
 }
 
+.provider-brand,
+.provider-control { text-decoration: none; }
+
 .provider-brand img { width: auto; height: 1.5rem; }
 .provider-logout { margin-block-start: auto; }
 

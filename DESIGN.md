@@ -443,13 +443,19 @@ Si ces polices arrivent après le premier affichage, l’écran garde les police
   passe en graisse 500, pas en gras. Texte d'explication : 66 caractères par ligne au plus.
 - **Body small** (Geist 400, 13,5 px) : informations secondaires, sources, ligne sous une réponse.
 - **Label** (Geist 500, 14 px) : étiquette d'un champ, texte d'un bouton (14 à 15 px), onglet.
-- **Lien** : en couleur d'action, souligné, le trait décalé de 3 px.
+- **Lien de texte** : en couleur d'action et souligné, seul ou dans une phrase.
 - **Table header** (Geist 500, 13 px, gris texte) : en-têtes de tableau et de groupe dans la
   barre de gauche. Sans capitales ni interlettrage.
 
 ### Named Rules
 **La règle « tout en rem ».** Les tailles sont données en `rem` : elles doivent suivre le
 réglage « taille du texte » de l'utilisateur. Les pixels ci-dessus valent pour 1 rem = 16 px.
+
+**Soulignement des liens et des contrôles.** Le soulignement signale un lien de texte,
+quelle que soit sa balise. Les boutons, les entrées de navigation et de menu, les segments
+et leurs compteurs n’ont pas de texte souligné. Un contrôle qui mène à une URL reste un
+lien `<a href>` ; sa variante visuelle retire le soulignement du texte. La sélection et
+le focus clavier restent visibles.
 
 **La règle « un titre, une police ».** Outfit pour les titres et les grands nombres, jamais pour
 un bouton, un champ ou un texte courant.
@@ -655,7 +661,8 @@ le reste.
   de tabulation. Au survol, afficher l’adresse entière. Une adresse imposée, comme celle
   d’une invitation, garde son cadenas et n’a pas de bordure.
 - **Adresse e-mail rappelée :** réunir l’adresse en lecture seule et « Modifier » dans une
-  bordure gris contour. Le bouton reste souligné et garde sa place même si l’adresse est longue.
+  bordure gris contour. Présenté comme un lien de texte, « Modifier » reste souligné et garde
+  sa place même si l’adresse est longue. Il agit sur le formulaire et reste un bouton HTML.
   Quand « Modifier » reçoit le focus au clavier, le contour nuit de 2 px entoure l’ensemble.
   Sélectionner l’adresse pour la copier ne change pas le contour.
 - **Case et bouton radio :** 18 px, bordure gris texte ; cochés, ils passent en nuit.
@@ -674,7 +681,7 @@ le reste.
   de l'entreprise en 12,5 px gris texte, deux chevrons à droite. C'est un bouton de 48 px ; il
   ouvre le menu du compte au-dessus de lui.
 - **Onglets** (administration) : texte en Geist 500 14,5 px, gris texte ; l'onglet choisi est en
-  obsidienne, souligné de 2 px en nuit.
+  obsidienne, avec un filet nuit de 2 px sous l’onglet. Le libellé n’est pas souligné.
 
 ### Saisie du chat
 La pièce maîtresse : une boîte blanche flottante, bordure gris champ, rayon `saisie`, ombre
