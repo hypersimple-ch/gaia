@@ -1,7 +1,8 @@
 import { Pictogram } from '@gaia/ui';
-import { workspaceActions, workspaceStatuses, type WorkspaceStatusTone } from '../../provider/src/inventory';
+import { workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../../provider/src/inventory';
 import type { Workspace } from '../../provider/src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
+import { BrandingAction } from './branding-actions';
 import { RecoveryAction } from './recovery-actions';
 import './workspace-inventory.css';
 
@@ -12,10 +13,15 @@ const statusIcons = {
   info: 'info',
 } as const satisfies Record<Exclude<WorkspaceStatusTone, 'progress'>, string>;
 
+function RowAction(props: { action: WorkspaceAction; workspace: Workspace; csrf: string }) {
+  return props.action === 'branding' ? <BrandingAction {...props} /> : <RecoveryAction {...props} />;
+}
+
 function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
-  const [primary, ...secondary] = workspaceActions(workspace).filter(isRecoveryAction);
+  const [primary, ...secondary] = workspaceActions(workspace)
+    .filter((action) => isRecoveryAction(action) || action === 'branding');
   const menuId = `actions-${slug}`;
   return (
     <tr role="row" id={`espace-${slug}`} tabIndex={-1}>
@@ -38,7 +44,7 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
       <td role="cell">
         {primary && (
           <div className="inventory-row-actions">
-            <RecoveryAction action={primary} workspace={workspace} csrf={csrf} />
+            <RowAction action={primary} workspace={workspace} csrf={csrf} />
             {secondary.length > 0 && (
               <>
                 <button
@@ -51,7 +57,7 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
                 </button>
                 {/* Keep modal invokers visible in the top layer when their dialogs close. */}
                 <div id={menuId} className="inventory-action-menu" popover="auto">
-                  {secondary.map((action) => <RecoveryAction key={action} action={action} workspace={workspace} csrf={csrf} />)}
+                  {secondary.map((action) => <RowAction key={action} action={action} workspace={workspace} csrf={csrf} />)}
                 </div>
               </>
             )}
