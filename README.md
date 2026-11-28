@@ -46,6 +46,8 @@ Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le 
 
 **Modifier l’apparence** change le nom affiché, le logo et la couleur principale d’un espace existant. La couleur enregistrée teinte le haut du dégradé et l’ombre des panneaux sans modifier le fond neutre, le blanc des panneaux ni les couleurs d’erreur. Les libellés, les contours et le focus gardent leur contraste, même avec une couleur très claire. Les espaces existants reprennent leur couleur sans nouveau réglage ni migration. La console fournisseur reste au bleu nuit Gaia (`#263E6C`), même lorsque le formulaire affiche la couleur d’un client.
 
+L’aperçu montre les valeurs enregistrées, pas les saisies en cours. La console ne charge pas le logo de l’espace dans l’aperçu.
+
 L’identifiant, l’origine, l’invitation, les sessions, les arrondis et la charte documentaire restent inchangés.
 
 **Vérifier l’apparence** apparaît dans « À traiter » si le dernier changement n’a pas été confirmé. Ouvrir le formulaire compare les valeurs renvoyées par l’espace à la demande enregistrée, sans envoyer de modification. Le signalement disparaît si les valeurs correspondent.
