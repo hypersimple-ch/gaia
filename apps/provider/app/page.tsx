@@ -1,7 +1,9 @@
 import { Pictogram } from '@gaia/ui';
+import Link from 'next/link';
 import { inventoryHref, inventoryReadingTime, inventoryView, workspaceInventory, type InventoryView } from '../src/inventory';
 import { requireProviderSession } from '../lib/session';
 import { ProviderConsole } from './provider-console';
+import { RefreshInventory } from './refresh-inventory';
 import { RecoveryNotice } from './recovery-actions';
 import { WorkspaceInventory } from './workspace-inventory';
 
@@ -16,9 +18,10 @@ export default async function ConsolePage({ searchParams }: {
 
   function viewLink(target: InventoryView, label: string, count: number) {
     return (
-      <a className="provider-control" href={inventoryHref(target)} aria-current={view === target ? 'page' : undefined}>
+      <Link className="provider-control" href={inventoryHref(target)} prefetch={false} scroll={false}
+        aria-current={view === target ? 'page' : undefined}>
         {label} <span className="inventory-count">{count}</span>
-      </a>
+      </Link>
     );
   }
 
@@ -36,9 +39,7 @@ export default async function ConsolePage({ searchParams }: {
           {viewLink('a-traiter', 'À traiter', countPending)}
         </nav>
         <p className="inventory-secondary">Suivi relevé à <time dateTime={now.toISOString()}>{inventoryReadingTime(now)}</time></p>
-        <a className="provider-control inventory-refresh" href={inventoryHref(view)}>
-          <Pictogram name="refaire" /> Actualiser le suivi
-        </a>
+        <RefreshInventory href={inventoryHref(view)} />
       </div>
       <RecoveryNotice result={reprise} />
       <WorkspaceInventory shown={shown} total={total} csrf={auth.session.csrf} />

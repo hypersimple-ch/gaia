@@ -33,6 +33,10 @@ async function replay(page) {
   function equal(actual, expected, subject) {
     if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
   }
+  const documentStartedAt = () => page.evaluate(() => performance.timeOrigin);
+  async function expectNewDocument(previous, subject) {
+    if (await documentStartedAt() === previous) throw Error(`${subject} doit charger un nouveau document.`);
+  }
   const rendered = (locator, property) => locator.evaluate((element, property) =>
     getComputedStyle(element).getPropertyValue(property), property);
   async function renderedContrast(control, foregroundProperty, background, backgroundProperty) {
@@ -93,11 +97,10 @@ async function replay(page) {
       return logo?.complete && logo.naturalWidth > 0;
     });
     await resource('/gaia.svg', /image\/svg\+xml/, 100);
-    await resource('/gaia-typefaces.css', /text\/css/, 100);
-    await resource('/geist-variable.woff2', /font\/woff2/, 30_000);
-    await resource('/outfit-variable.woff2', /font\/woff2/, 30_000);
     for (const [url, asset] of assets) {
-      if (url.startsWith(`${supplier}/_next/`) && !asset.ok()) throw Error('Ressource Next.js non servie');
+      if (!url.startsWith(`${supplier}/_next/static/`)) continue;
+      if (!asset.ok()) throw Error('Ressource Next.js non servie');
+      assertImmutable(asset, url);
     }
     if (![...assets.keys()].some(url => url.startsWith(`${supplier}/_next/`) && url.endsWith('.js'))) {
       throw Error('Aucun script de la console n’a été servi.');
@@ -130,55 +133,110 @@ async function replay(page) {
     }
   }
 
-  async function assertSlowFontReload(origin) {
+  function assertImmutable(response, url) {
+    const cache = response?.headers()['cache-control'] ?? '';
+    if (!/\bpublic\b/.test(cache) || !/\bmax-age=[1-9]\d*\b/.test(cache) || !/\bimmutable\b/.test(cache) || /\bno-store\b/.test(cache)) {
+      throw Error(`Ressource sans cache immuable : ${url} (${cache})`);
+    }
+  }
+
+  async function renderedFaces(session, selectors) {
+    const { root } = await session.send('DOM.getDocument');
+    return Promise.all(selectors.map(async selector => {
+      const { nodeId } = await session.send('DOM.querySelector', { nodeId:root.nodeId, selector });
+      const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
+      return fonts.map(({ familyName, isCustomFont }) => ({ familyName, isCustomFont }));
+    }));
+  }
+
+  async function fontSession(target) {
+    const session = await target.context().newCDPSession(target);
+    await session.send('DOM.enable');
+    await session.send('CSS.enable');
+    return session;
+  }
+
+  const signInText = ['h1', 'button[type=submit]'];
+  async function assertWarmFonts(origin) {
+    const coldDocument = await documentStartedAt();
+    const preloads = await page.locator('link[rel=preload][as=font][type="font/woff2"][crossorigin]')
+      .evaluateAll(links => links.map(link => link.href));
+    if (new Set(preloads).size !== 2 || preloads.some(url => !url.startsWith(`${origin}/_next/static/media/`) || !url.endsWith('.woff2'))) {
+      throw Error(`Deux polices locales versionnées doivent être préchargées : ${preloads.join(', ')}`);
+    }
+    for (const url of preloads) {
+      const response = assets.get(url);
+      if (!response?.ok() || !/font\/woff2/.test(response.headers()['content-type'])) throw Error(`Police indisponible : ${url}`);
+      assertImmutable(response, url);
+    }
+    await page.goto(`${origin}/connexion?recette=polices`);
+    await expectNewDocument(coldDocument, 'La navigation de recette');
+    const transfers = await page.evaluate(urls => urls.map(url => performance.getEntriesByName(url)
+      .map(({ transferSize, decodedBodySize }) => ({ transferSize, decodedBodySize }))), preloads);
+    if (transfers.some(entries => entries.length !== 1 || entries[0].transferSize !== 0 || entries[0].decodedBodySize <= 0)) {
+      throw Error(`Polices non réutilisées sans transfert : ${JSON.stringify(transfers)}`);
+    }
+    const session = await fontSession(page);
+    try {
+      const faces = await renderedFaces(session, signInText);
+      for (const [index, family] of ['Outfit', 'Geist'].entries()) {
+        if (!faces[index].some(font => font.isCustomFont && font.familyName.startsWith(family))) {
+          throw Error(`Police ${family} non rendue après navigation : ${JSON.stringify(faces[index])}`);
+        }
+      }
+      console.log(`OK : ${origin} — Outfit/Geist rendues, transferts de polices ${transfers.map(([entry]) => entry.transferSize).join('/')} octet.`);
+    } finally {
+      await session.detach();
+    }
+    return preloads;
+  }
+
+  async function assertSlowFontReload(origin, urls) {
+    // A separate browser context keeps cold-load interception out of the normal HTTP cache test.
+    const context = await page.context().browser().newContext();
+    const coldPage = await context.newPage();
+    coldPage.setDefaultTimeout(12_000);
     let release;
     const hold = new Promise(resolve => { release = resolve; });
-    const fonts = /\/(?:geist|outfit)-variable\.woff2$/;
-    await page.route(fonts, async route => {
+    const requests = new Set();
+    await coldPage.route(url => urls.includes(url.href), async route => {
+      requests.add(route.request().url());
       await hold;
       await route.continue();
     });
-    const session = await page.context().newCDPSession(page);
-    await session.send('DOM.enable');
-    await session.send('CSS.enable');
+    const session = await fontSession(coldPage);
     try {
-      await page.goto(`${origin}/connexion`, {waitUntil:'domcontentloaded'});
-      const heading = page.getByRole('heading', {name:'Connexion'});
-      const next = page.getByRole('button', {name:'Continuer'});
-      await heading.waitFor();
+      await coldPage.goto(`${origin}/connexion`, {waitUntil:'domcontentloaded'});
+      await coldPage.getByRole('heading', {name:'Connexion'}).waitFor();
+      const next = coldPage.getByRole('button', {name:'Continuer'});
       await next.waitFor();
-      await page.waitForFunction(() => ['Geist', 'Outfit'].every(family =>
-        [...document.fonts].some(font => font.family === family && font.status === 'loading')));
+      await coldPage.waitForFunction(() => [...document.fonts].filter(font => font.status === 'loading').length >= 2);
+      equal(requests.size, urls.length, 'Polices retardées');
       // Cross the short optional-font block period before releasing either response.
-      await page.waitForTimeout(300);
-      const { root } = await session.send('DOM.getDocument');
-      const nodes = await Promise.all(['h1', 'button[type=submit]'].map(async selector =>
-        (await session.send('DOM.querySelector', { nodeId:root.nodeId, selector })).nodeId));
-      const fontFamilies = () => Promise.all(nodes.map(async nodeId =>
-        (await session.send('CSS.getPlatformFontsForNode', { nodeId })).fonts
-          .map(({ familyName, isCustomFont }) => ({ familyName, isCustomFont }))));
-      const fallbackFonts = await fontFamilies();
+      await coldPage.waitForTimeout(300);
+      const fallbackFonts = await renderedFaces(session, signInText);
       if (fallbackFonts.some(used => !used.length || used.some(font => font.isCustomFont))) {
         throw Error('Police de repli non utilisée pendant le chargement.');
       }
       const fallback = await next.boundingBox();
       release();
-      await page.waitForFunction(() => ['Geist', 'Outfit'].every(family =>
-        [...document.fonts].some(font => font.family === family && font.status === 'loaded')));
+      await coldPage.waitForFunction(() => [...document.fonts].filter(font => font.status === 'loaded').length >= 2);
       const loaded = await next.boundingBox();
       if (!fallback || !loaded || fallback.width !== loaded.width || Math.abs(fallback.y - loaded.y) > 2) {
         throw Error('Le chargement des polices décale le bouton de connexion.');
       }
-      equal(JSON.stringify(await fontFamilies()), JSON.stringify(fallbackFonts), 'Aucune substitution tardive de police');
+      equal(JSON.stringify(await renderedFaces(session, signInText)), JSON.stringify(fallbackFonts), 'Aucune substitution tardive de police');
+      console.log(`OK : ${origin} — repli maintenu après 300 ms et réception des polices : ${fallbackFonts.flat().map(font => font.familyName).join('/')}.`);
     } finally {
       release();
-      await page.unroute(fonts);
+      await coldPage.unrouteAll({behavior:'wait'});
       await session.detach();
+      await context.close();
     }
   }
 
   await assertProviderAssets(await page.goto(`${supplier}/connexion`));
-  await assertSlowFontReload(supplier);
+  await assertSlowFontReload(supplier, await assertWarmFonts(supplier));
 
   async function assertProviderSignInBrand({ desktop }) {
     const header = page.locator('main header');
@@ -267,9 +325,11 @@ async function replay(page) {
     if (requests.length) throw Error('L’étape e-mail du fournisseur a déclenché une requête');
     if (await password.inputValue() || await password.getAttribute('type') !== 'password') throw Error('Mot de passe conservé après Modifier');
     await password.fill(process.env.GAIA_PROVIDER_PASSWORD);
+    const signInDocument = await documentStartedAt();
     await password.press('Enter');
     await page.waitForURL(`${supplier}/`);
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+    await expectNewDocument(signInDocument, 'La connexion du fournisseur');
   }
 
   async function assertRejectedInvitation(invitation, state) {
@@ -400,8 +460,8 @@ async function replay(page) {
     while (!await expected.isVisible()) {
       if (Date.now() > deadline) throw Error(`Suivi ${status} indisponible : ${slug}`);
       await page.waitForTimeout(650);
-      await page.getByRole('link', {name:'Actualiser le suivi'}).click();
-      await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+      if (await expected.isVisible()) break;
+      await page.getByRole('button', {name:'Actualiser le suivi'}).click();
     }
     return row;
   }
@@ -518,6 +578,101 @@ async function replay(page) {
   }
 
   await providerSignIn();
+  const filter = page.getByRole('navigation', {name:'Espaces affichés'});
+  const allSpaces = filter.getByRole('link', {name:/^Tous/});
+  const pendingSpaces = filter.getByRole('link', {name:/^À traiter/});
+  const readTime = page.locator('.inventory-tools time');
+  async function expectView(pending) {
+    await page.waitForURL(`${supplier}/${pending ? '?vue=a-traiter' : ''}`);
+    await filter.locator('[aria-current=page]').filter({hasText:pending ? 'À traiter' : 'Tous'}).waitFor();
+  }
+  await expectView(false);
+  const inventorySession = await fontSession(page);
+  const inventoryText = ['#main-title', '.inventory-filter [href="/"]', '.inventory-refresh'];
+  const initialFaces = await renderedFaces(inventorySession, inventoryText);
+  async function expectInventoryFacesUnchanged(subject) {
+    equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), subject);
+  }
+  let assetRequests = 0;
+  await inventorySession.send('Network.enable');
+  inventorySession.on('Network.requestWillBeSent', ({ type, request }) => {
+    if (type === 'Document' || type === 'Font' || new URL(request.url).pathname.endsWith('.woff2')) assetRequests++;
+  });
+  const inventoryDocument = await documentStartedAt();
+  await pendingSpaces.click();
+  await expectView(true);
+  equal(await documentStartedAt(), inventoryDocument, 'Le filtre conserve le document');
+  await expectInventoryFacesUnchanged('Polices inchangées après filtrage');
+  const lastReading = await readTime.getAttribute('datetime');
+  const [refresh] = await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.origin === supplier && url.pathname === '/' && url.searchParams.get('vue') === 'a-traiter';
+    }),
+    page.getByRole('button', {name:'Actualiser le suivi'}).click(),
+  ]);
+  equal(refresh.headers()['cache-control'], 'no-store', 'Actualisation exclue du cache HTTP');
+  await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, lastReading);
+  await expectView(true);
+  equal(await documentStartedAt(), inventoryDocument, 'L’actualisation conserve le document');
+  await expectInventoryFacesUnchanged('Polices inchangées après actualisation');
+  await page.goBack({waitUntil:'commit'});
+  await expectView(false);
+  await page.goForward({waitUntil:'commit'});
+  await expectView(true);
+  equal(await documentStartedAt(), inventoryDocument, 'Précédent/Suivant conservent le document');
+  await allSpaces.click();
+  await expectView(false);
+  await expectInventoryFacesUnchanged('Polices de l’inventaire inchangées');
+  equal(assetRequests, 0, 'Aucune requête de document ou police pendant le filtrage et l’actualisation');
+  await inventorySession.detach();
+  console.log(`OK : filtre, précédent/suivant et actualisation sans navigation ni requête de police ; ${initialFaces.flat().map(font => font.familyName).join('/')}.`);
+  await page.goto(`${supplier}/?vue=a-traiter&reprise=etat#espace-recette-alpe`);
+  const recoveryNotice = page.getByRole('alert').filter({hasText:'Cette reprise'});
+  await recoveryNotice.waitFor();
+  const recoveryDocument = await documentStartedAt();
+  const recoveryReading = await readTime.getAttribute('datetime');
+  const refreshAfterRecovery = page.getByRole('button', {name:'Actualiser le suivi'});
+  const canonicalView = url => url.origin === supplier && url.pathname === '/' && url.searchParams.get('vue') === 'a-traiter';
+  const releaseRefresh = Promise.withResolvers();
+  let refreshRequests = 0;
+  async function holdRefresh(route) {
+    refreshRequests++;
+    await releaseRefresh.promise;
+    await route.continue();
+  }
+  await page.route(canonicalView, holdRefresh);
+  try {
+    await Promise.all([
+      page.waitForRequest(request => canonicalView(new URL(request.url()))),
+      refreshAfterRecovery.press('Enter'),
+    ]);
+    await page.waitForFunction(() => document.querySelector('.inventory-refresh').matches('[aria-disabled=true], :disabled'));
+    equal(await rendered(refreshAfterRecovery, 'opacity'), '0.6', 'Opacité de l’actualisation en attente');
+    await waitForFocus(refreshAfterRecovery);
+    await page.keyboard.press('Enter');
+    const {x, y, width, height} = await refreshAfterRecovery.boundingBox();
+    await page.mouse.click(x + width / 2, y + height / 2);
+    releaseRefresh.resolve();
+    await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, recoveryReading);
+    equal(refreshRequests, 1, 'Une seule lecture malgré les appuis répétés');
+  } finally {
+    releaseRefresh.resolve();
+    await page.unroute(canonicalView, holdRefresh);
+  }
+  equal(page.url(), `${supplier}/?vue=a-traiter`, 'L’actualisation retire la demande de reprise et son ancre');
+  await recoveryNotice.waitFor({state:'hidden'});
+  await expectView(true);
+  equal(await documentStartedAt(), recoveryDocument, 'L’actualisation après un refus de reprise conserve le document');
+  await page.waitForFunction(() => !document.querySelector('.inventory-refresh').matches('[aria-disabled=true], :disabled'));
+  console.log('OK : après un refus de reprise, actualisation du suivi sans conserver l’erreur ni quitter le filtre.');
+  await page.goto(`${supplier}/#espace-recette-alpe`);
+  const anchorDocument = await documentStartedAt();
+  const anchorReading = await readTime.getAttribute('datetime');
+  await refreshAfterRecovery.click();
+  await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, anchorReading);
+  await expectView(false);
+  equal(await documentStartedAt(), anchorDocument, 'L’actualisation depuis une ancre conserve le document');
   await page.goto(supplier);
   await page.keyboard.press('Tab');
   const skip = page.getByRole('link', {name:'Aller au contenu'});
@@ -827,7 +982,7 @@ async function replay(page) {
     if (!needsCorrection && await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
       throw Error('Défilement horizontal de la connexion de l’espace sur mobile');
     }
-    if (needsCorrection) await assertSlowFontReload(origin);
+    if (needsCorrection) await assertSlowFontReload(origin, await assertWarmFonts(origin));
     await page.goto(invitation);
     const password = `Fictif-${slug}-2026!`;
     await page.waitForFunction(() => {
@@ -941,9 +1096,11 @@ async function replay(page) {
       throw Error('Mot de passe non affiché ou effacé');
     }
     await reveal.click();
+    const signInDocument = await documentStartedAt();
     await page.getByRole('button', {name:'Se connecter'}).click();
     await page.waitForURL(`${origin}/`);
     await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
+    await expectNewDocument(signInDocument, 'La connexion à l’espace');
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
     if (needsCorrection) {
@@ -980,11 +1137,22 @@ async function replay(page) {
   await page.getByRole('link', {name:'À traiter 0', exact:true}).click();
   await page.getByText('Aucun espace à traiter.', {exact:true}).waitFor();
   if (await jura.count()) throw Error('Renouvellement refusé présent dans la file À traiter');
+  await page.goBack({waitUntil:'commit'});
+  await expectView(false);
+  await jura.waitFor();
+  await page.goForward({waitUntil:'commit'});
+  await expectView(true);
+  await jura.waitFor({state:'detached'});
+  await page.goto(`${supplier}/?vue=a-traiter`);
+  await expectView(true);
+  await jura.waitFor({state:'detached'});
 
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
+  const tenantDocument = await documentStartedAt();
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
+  await expectNewDocument(tenantDocument, 'La déconnexion de l’espace');
   await page.goto(origins[0]);
   await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
   await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
@@ -1040,8 +1208,10 @@ async function replay(page) {
   await rowAction('recette-alpe', 'Modifier l’apparence');
   const whitePreview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'}).getByText('Continuer', {exact:true});
   await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
+  const providerDocument = await documentStartedAt();
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
+  await expectNewDocument(providerDocument, 'La déconnexion du fournisseur');
   await page.goto(`${supplier}/workspaces/new`);
   await page.waitForURL(`${supplier}/connexion`);
   if (violations.length) throw Error(`Politique de contenu : ${[...new Set(violations)].join(', ')}`);

@@ -15,7 +15,7 @@
 
 .workspace-create-form legend {
   padding-inline-end: 0.625rem;
-  font: 600 1.0625rem/1.25 Outfit, var(--font-sans);
+  font: 600 1.0625rem/1.25 var(--font-display);
 }
 
 .workspace-create-form input[size] { max-inline-size: 9rem; }

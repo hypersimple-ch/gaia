@@ -1,4 +1,5 @@
 import { Pictogram } from '@gaia/ui';
+import Link from 'next/link';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
 import type { Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
@@ -80,7 +81,7 @@ export function WorkspaceInventory({ shown, total, csrf }: { shown: Workspace[];
     <div className="inventory-empty">
       <strong>Aucun espace à traiter.</strong>
       <p>Les espaces qui demandent votre intervention apparaîtront ici.</p>
-      <a href="/">Afficher tous les espaces</a>
+      <Link href="/" prefetch={false} scroll={false}>Afficher tous les espaces</Link>
     </div>
   );
   return (
