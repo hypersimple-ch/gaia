@@ -1,6 +1,6 @@
 import type { Branding } from "@gaia/provisioning";
 
-type Member = { email: string; role: string };
+type Member = { email: string; role: "admin" | "member"; designer: boolean };
 
 export function backendUrl(pathname: string, search = "") {
   const origin = process.env.BACKEND_URL;

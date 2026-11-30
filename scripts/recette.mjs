@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
+import replayAdministration from './recette-administration.mjs';
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
@@ -1147,6 +1148,8 @@ async function replay(page) {
   await page.goto(`${supplier}/?vue=a-traiter`);
   await expectView(true);
   await jura.waitFor({state:'detached'});
+
+  await replayAdministration(page, origins);
 
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');

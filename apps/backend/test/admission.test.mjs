@@ -53,12 +53,20 @@ async function launchTenant(cleanup, admin, host) {
 
   return {
     origin,
-    request(path, { body, cookie, authorization, method = body === undefined ? 'GET' : 'POST' } = {}) {
+    async prepare(sql, parameters) {
+      const pool = new Pool({ connectionString: connection.href });
+      try {
+        await pool.query(sql, parameters);
+      } finally {
+        await pool.end();
+      }
+    },
+    request(path, { body, cookie, authorization, requestOrigin = origin, method = body === undefined ? 'GET' : 'POST' } = {}) {
       return fetch(`http://127.0.0.1:${port}${path}`, {
         method,
         signal: AbortSignal.timeout(10_000),
         headers: {
-          origin,
+          origin: requestOrigin,
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           ...(cookie ? { cookie } : {}),
           ...(authorization ? { authorization } : {}),
@@ -112,7 +120,7 @@ async function sessionCookie(response) {
 async function assertAdmin(tenant, cookie) {
   const response = await tenant.request('/api/me', { cookie });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { email, role: 'admin' });
+  assert.deepEqual(await response.json(), { email, role: 'admin', designer: false });
 }
 
 function tenantFixture(t) {
@@ -261,4 +269,249 @@ test('supplier can edit an existing workspace’s branding without replacing its
   assert.deepEqual(await (await tenant.request('/api/branding')).json(), activeBrand);
   await assertAdmin(tenant, cookie);
   assert.equal((await accept(tenant, existing.token, alpinePassword)).status, 404);
+});
+
+test('company invitations bind one normalized address, rotate links, and activate the latest independent rights once', { timeout: 45_000 }, async (t) => {
+  const launch = tenantFixture(t);
+  const tenant = await launch('invite.test');
+  const other = await launch('other-invite.test');
+  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const first = await invitation(tenant, await provision(tenant, brand));
+  assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
+  const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
+  const address = 'teammate@example.test';
+  const path = '/api/admin/invitations';
+  const body = { email: address, role: 'admin', designer: false };
+
+  assert.equal((await tenant.request(path, { body })).status, 401);
+  assert.equal((await tenant.request(path, { cookie, body, requestOrigin: other.origin })).status, 403);
+  const candidates = await Promise.all([
+    tenant.request(path, { cookie, body }),
+    tenant.request(path, { cookie, body: { ...body, email: '  TEAMMATE@EXAMPLE.TEST  ' } }),
+  ]);
+  assert.deepEqual(candidates.map(({ status }) => status).sort(), [201, 409]);
+  assert.deepEqual(await candidates.find(({ status }) => status === 409).json(), { error: 'invitation_pending' });
+  const initial = await invitation(tenant, candidates.find(({ status }) => status === 201));
+  assert.deepEqual(await (await preview(tenant, initial.token)).json(), { email: address });
+  assert.equal((await accept(other, initial.token, racingPassword)).status, 404);
+  assert.equal((await signIn(tenant, racingPassword, address)).status, 401);
+
+  const users = await (await tenant.request('/api/admin/users', { cookie })).json();
+  assert.deepEqual(users.members.map(({ email, role, designer, budget }) => ({ email, role, designer, budget })), [
+    { email, role: 'admin', designer: false, budget: 0 },
+  ]);
+  const [{ id, sentAt, expiresAt }] = users.invitations;
+  assert.equal(expiresAt, initial.expiresAt);
+  assert.equal(Date.parse(expiresAt) - Date.parse(sentAt), 14 * 24 * 60 * 60 * 1000);
+  const changeRights = (body) => tenant.request(`${path}/${id}`, { cookie, method: 'PATCH', body });
+  for (const body of [undefined, {}, { role: 'owner' }, { designer: 'true' },
+    { role: 'member', designer: true, email: 'override@example.test' }]) {
+    const rejected = await changeRights(body);
+    assert.equal(rejected.status, 400);
+    assert.deepEqual(await rejected.json(), { error: 'invalid_request' });
+  }
+  const resentResponse = await tenant.request(`${path}/${id}/resend`, { cookie, method: 'POST' });
+  assert.equal(resentResponse.status, 200);
+  const resent = await invitation(tenant, resentResponse);
+  assert.notEqual(resent.token, initial.token);
+  await assertRejectedPreview(tenant, initial.token);
+  assert.equal((await accept(tenant, initial.token, racingPassword)).status, 404);
+  const changes = await Promise.all([
+    changeRights({ role: 'member' }),
+    changeRights({ designer: true }),
+  ]);
+  assert.deepEqual(changes.map(({ status }) => status), [204, 204]);
+  assert.equal((await changeRights({ designer: true })).status, 204);
+
+  const attempts = await Promise.all([racingPassword, lemanPassword].map((password) =>
+    accept(tenant, resent.token, password)));
+  assert.deepEqual(attempts.map(({ status }) => status).sort(), [204, 404]);
+  assert.equal(attempts.find(({ status }) => status === 204).headers.get('set-cookie'), null);
+  const winner = attempts[0].status === 204 ? racingPassword : lemanPassword;
+  const loser = winner === racingPassword ? lemanPassword : racingPassword;
+  assert.equal((await signIn(tenant, loser, address)).status, 401);
+  const memberCookie = await sessionCookie(await signIn(tenant, winner, address));
+  assert.deepEqual(await (await tenant.request('/api/me', { cookie: memberCookie })).json(),
+    { email: address, role: 'member', designer: true });
+  assert.equal((await tenant.request('/api/admin/users', { cookie: memberCookie })).status, 403);
+  assert.equal((await tenant.request(path, { cookie: memberCookie, body })).status, 403);
+  assert.equal((await tenant.request(`${path}/${id}/resend`, { cookie, method: 'POST' })).status, 404);
+  const duplicate = await tenant.request(path, { cookie, body });
+  assert.equal(duplicate.status, 409);
+  assert.deepEqual(await duplicate.json(), { error: 'member_exists' });
+  const active = await (await tenant.request('/api/admin/users', { cookie })).json();
+  assert.deepEqual(active.members.filter((member) => member.email === address).map(({ role, designer, budget }) =>
+    ({ role, designer, budget })), [{ role: 'member', designer: true, budget: 0 }]);
+  assert.deepEqual(active.invitations, []);
+  const { events } = await (await tenant.request('/api/admin/journal', { cookie })).json();
+  assert.deepEqual(events.filter((event) => event.targetEmail === address).map(({ actorEmail, action }) =>
+    [actorEmail, action]), [
+    [address, 'invitation_accepted'],
+    [email, 'invitation_rights_changed'],
+    [email, 'invitation_rights_changed'],
+    [email, 'invitation_resent'],
+    [email, 'invitation_created'],
+  ]);
+});
+
+test('administrator changes take effect on existing sessions without permitting concurrent removal of the last admin', { timeout: 45_000 }, async (t) => {
+  const tenant = await tenantFixture(t)('admins.test');
+  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const first = await invitation(tenant, await provision(tenant, brand));
+  assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
+  const initialCookie = await sessionCookie(await signIn(tenant, alpinePassword));
+  const newAddress = 'second-admin@example.test';
+  const invited = await invitation(tenant, await tenant.request('/api/admin/invitations', {
+    cookie: initialCookie, body: { email: newAddress, role: 'member', designer: true },
+  }));
+  assert.equal((await accept(tenant, invited.token, racingPassword)).status, 204);
+  const newCookie = await sessionCookie(await signIn(tenant, racingPassword, newAddress));
+  const { members } = await (await tenant.request('/api/admin/users', { cookie: initialCookie })).json();
+  const initialId = members.find((member) => member.email === email).id;
+  const newId = members.find((member) => member.email === newAddress).id;
+  function change(cookie, id, body) {
+    return tenant.request(`/api/admin/members/${id}`, { method: 'PATCH', cookie, body });
+  }
+
+  const last = await change(initialCookie, initialId, { role: 'member', designer: true });
+  assert.equal(last.status, 409);
+  assert.deepEqual(await last.json(), { error: 'last_admin' });
+  assert.equal((await change(initialCookie, initialId, { role: 'admin', designer: true })).status, 204);
+  const changes = await Promise.all([
+    change(initialCookie, newId, { role: 'admin' }),
+    change(initialCookie, newId, { designer: false }),
+  ]);
+  assert.deepEqual(changes.map(({ status }) => status), [204, 204]);
+  assert.equal((await change(initialCookie, newId, { designer: false })).status, 204);
+  assert.deepEqual(await (await tenant.request('/api/me', { cookie: newCookie })).json(),
+    { email: newAddress, role: 'admin', designer: false });
+
+  const [initial, promoted] = await Promise.all([
+    change(initialCookie, newId, { role: 'member', designer: true }),
+    change(newCookie, initialId, { role: 'member' }),
+  ]);
+  assert.deepEqual([initial.status, promoted.status].sort(), [204, 403]);
+  const [remainingCookie, demotedCookie] = initial.status === 204 ? [initialCookie, newCookie] : [newCookie, initialCookie];
+  const remainingId = initial.status === 204 ? initialId : newId;
+  const lastRoleOnly = await change(remainingCookie, remainingId, { role: 'member' });
+  assert.equal(lastRoleOnly.status, 409);
+  assert.deepEqual(await lastRoleOnly.json(), { error: 'last_admin' });
+  assert.equal((await tenant.request('/api/admin/journal', { cookie: demotedCookie })).status, 403);
+  const state = await (await tenant.request('/api/admin/users', { cookie: remainingCookie })).json();
+  assert.deepEqual(state.members.map(({ role }) => role).sort(), ['admin', 'member']);
+  assert.deepEqual(await (await tenant.request('/api/me', { cookie: demotedCookie })).json(), {
+    email: initial.status === 204 ? newAddress : email, role: 'member', designer: true,
+  });
+  const { events } = await (await tenant.request('/api/admin/journal', { cookie: remainingCookie })).json();
+  assert.deepEqual(events.filter(({ action }) => action === 'member_rights_changed').map(({ actorEmail, targetEmail }) =>
+    [actorEmail, targetEmail]), [
+    initial.status === 204 ? [email, newAddress] : [newAddress, email],
+    [email, newAddress],
+    [email, newAddress],
+    [email, email],
+  ]);
+});
+
+test('expired and cancelled links cannot admit users, and the journal exposes only retained actions in the current company', { timeout: 45_000 }, async (t) => {
+  const launch = tenantFixture(t);
+  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const activate = async (host, password) => {
+    const tenant = await launch(host);
+    const first = await invitation(tenant, await provision(tenant, brand));
+    assert.equal((await accept(tenant, first.token, password)).status, 204);
+    return { tenant, cookie: await sessionCookie(await signIn(tenant, password)) };
+  };
+  const { tenant, cookie } = await activate('journal.test', alpinePassword);
+  const other = await activate('other-journal.test', racingPassword);
+  const path = '/api/admin/invitations';
+  const typo = 'typo@example.test';
+  const corrected = 'corrected@example.test';
+  const create = (tenant, cookie, address) =>
+    tenant.request(path, { cookie, body: { email: address, role: 'member', designer: false } });
+  const initial = await invitation(tenant, await create(tenant, cookie, typo));
+  const [expired] = (await (await tenant.request('/api/admin/users', { cookie })).json()).invitations;
+  // Age data in the disposable tenant fixture; exercise all outcomes through public HTTP.
+  await tenant.prepare("UPDATE gaia_invitation SET sent_at = clock_timestamp() - interval '337 hours', expires_at = clock_timestamp() - interval '1 hour' WHERE id = $1", [expired.id]);
+  await tenant.prepare("UPDATE gaia_journal.gaia_admin_event SET occurred_at = clock_timestamp() - interval '2160 hours' WHERE action = 'invitation_created' AND target_email = $1", [typo]);
+  await tenant.prepare("UPDATE gaia_journal.gaia_admin_event SET occurred_at = clock_timestamp() - interval '2159 hours' WHERE action = 'invitation_accepted' AND target_email = $1", [email]);
+  await assertRejectedPreview(tenant, initial.token);
+  assert.equal((await accept(tenant, initial.token, lemanPassword)).status, 404);
+
+  const resent = await invitation(tenant, await tenant.request(`${path}/${expired.id}/resend`, { cookie, method: 'POST' }));
+  assert.notEqual(resent.token, initial.token);
+  assert.equal((await tenant.request(`${path}/${expired.id}`, { cookie, method: 'DELETE' })).status, 204);
+  assert.equal((await tenant.request(`${path}/${expired.id}`, { cookie, method: 'DELETE' })).status, 404);
+  await assertRejectedPreview(tenant, resent.token);
+  assert.equal((await accept(tenant, resent.token, lemanPassword)).status, 404);
+  assert.equal((await signIn(tenant, lemanPassword, typo)).status, 401);
+
+  const replacement = await invitation(tenant, await create(tenant, cookie, corrected));
+  const elsewhere = await invitation(other.tenant, await create(other.tenant, other.cookie, corrected));
+  await assertRejectedPreview(tenant, elsewhere.token);
+  await assertRejectedPreview(other.tenant, replacement.token);
+  assert.deepEqual(await (await preview(tenant, replacement.token)).json(), { email: corrected });
+
+  const journalPath = '/api/admin/journal';
+  assert.equal((await tenant.request(journalPath, { cookie: other.cookie })).status, 401);
+  assert.equal((await tenant.request(journalPath, {
+    cookie, body: { action: 'impersonation_started', targetEmail: 'private@example.test' },
+  })).status, 404);
+  const response = await tenant.request(journalPath, { cookie });
+  assert.equal(response.status, 200);
+  const { events } = await response.json();
+  for (const { id, occurredAt, ...entry } of events) {
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    assert.equal(new Date(occurredAt).toISOString(), occurredAt);
+    assert.deepEqual(Object.keys(entry).sort(), ['action', 'actorEmail', 'targetEmail']);
+  }
+  assert.deepEqual(events.map(({ actorEmail, action, targetEmail }) => [actorEmail, action, targetEmail]), [
+    [email, 'invitation_created', corrected],
+    [email, 'invitation_cancelled', typo],
+    [email, 'invitation_resent', typo],
+    [email, 'invitation_accepted', email],
+  ]);
+  const otherJournal = await (await other.tenant.request(journalPath, { cookie: other.cookie })).json();
+  assert.deepEqual(otherJournal.events.map(({ action, targetEmail }) => [action, targetEmail]), [
+    ['invitation_created', corrected], ['invitation_accepted', email],
+  ]);
+});
+
+test('acceptance cannot claim a token that has concurrently been resent or cancelled', { timeout: 45_000 }, async (t) => {
+  const tenant = await tenantFixture(t)('invitation-race.test');
+  const first = await invitation(tenant, await provision(tenant, { name: 'Alpine', logoUrl: '', color: '#315c49' }));
+  assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
+  const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
+  const path = '/api/admin/invitations';
+  const invite = async (address) => {
+    const created = await invitation(tenant, await tenant.request(path, {
+      cookie, body: { email: address, role: 'member', designer: false },
+    }));
+    const { invitations } = await (await tenant.request('/api/admin/users', { cookie })).json();
+    return { ...created, id: invitations.find(({ email }) => email === address).id };
+  };
+
+  const rotated = await invite('rotation-race@example.test');
+  const [rotation, firstClaim] = await Promise.all([
+    tenant.request(`${path}/${rotated.id}/resend`, { cookie, method: 'POST' }),
+    accept(tenant, rotated.token, racingPassword),
+  ]);
+  if (rotation.status === 200) {
+    assert.equal(firstClaim.status, 404);
+    const latest = await invitation(tenant, rotation);
+    assert.equal((await accept(tenant, latest.token, racingPassword)).status, 204);
+  } else {
+    assert.equal(rotation.status, 404);
+    assert.equal(firstClaim.status, 204);
+  }
+  await assertRejectedPreview(tenant, rotated.token);
+
+  const address = 'cancellation-race@example.test';
+  const cancelled = await invite(address);
+  const [deletion, secondClaim] = await Promise.all([
+    tenant.request(`${path}/${cancelled.id}`, { cookie, method: 'DELETE' }),
+    accept(tenant, cancelled.token, lemanPassword),
+  ]);
+  assert.deepEqual([deletion.status, secondClaim.status].sort(), [204, 404]);
+  assert.equal((await signIn(tenant, lemanPassword, address)).status, deletion.status === 204 ? 401 : 200);
+  await assertRejectedPreview(tenant, cancelled.token);
 });

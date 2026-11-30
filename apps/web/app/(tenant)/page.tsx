@@ -19,9 +19,14 @@ export default async function WorkspacePage() {
         </div>
         <div>
           <dt>Rôle</dt>
-          <dd>{member.role === "admin" ? "Administration de l’entreprise" : member.role}</dd>
+          <dd>{member.role === "admin" ? "Administration de l’entreprise" : "Membre"}{member.designer && " · Designer"}</dd>
         </div>
       </dl>
+      {member.role === "admin" && (
+        <nav aria-label="Espace de travail">
+          <a href="/administration">Administration</a>
+        </nav>
+      )}
       <SignOutForm />
     </GaiaPanel>
   );

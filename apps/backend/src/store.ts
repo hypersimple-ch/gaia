@@ -1,6 +1,7 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { type Kysely, type Selectable, type Generated, sql } from 'kysely';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { type Kysely, type Selectable, type Generated, type Transaction, sql } from 'kysely';
 import { createInvitedUser } from './auth.js';
+import { adminJournalCutoff } from './journal-retention.js';
 import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
 
 type Workspace = {
@@ -14,14 +15,68 @@ type Workspace = {
   invitation_consumed_at: Date | null;
 };
 
+type Rights = { role: 'admin' | 'member'; designer: boolean };
+type RightsPatch = Partial<Rights>;
+type Invitation = Rights & { email: string };
+type InvitationRow = Invitation & {
+  id: Generated<string>;
+  token_hash: string;
+  sent_at: Date;
+  expires_at: Date;
+};
+type AdminAction = 'invitation_created' | 'invitation_resent' | 'invitation_cancelled' |
+  'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed';
+
 export type TenantDatabase = {
   gaia_workspace: Workspace;
-  gaia_member: { user_id: string; role: 'admin' };
+  gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; budget: Generated<number> };
+  gaia_invitation: InvitationRow;
+  'gaia_journal.gaia_admin_event': {
+    id: Generated<string>;
+    occurred_at: Generated<Date>;
+    actor_email: string;
+    action: AdminAction;
+    target_email: string;
+  };
+  user: { id: string; email: string };
   gaia_schema_migration: { version: number };
 };
 
 const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#315C49' };
 const brandingColumns = ['name', 'logo_url as logoUrl', 'color'] as const;
+const invitationColumns = ['id', 'email', 'role', 'designer', 'sent_at as sentAt', 'expires_at as expiresAt'] as const;
+const now = sql<Date>`statement_timestamp()`;
+const invitationExpiration = sql<Date>`statement_timestamp() + interval '336 hours'`;
+
+function changedRights(current: Rights, patch: RightsPatch): Rights | undefined {
+  const role = patch.role ?? current.role;
+  const designer = patch.designer ?? current.designer;
+  if (role === current.role && designer === current.designer) return;
+  return { role, designer };
+}
+
+function tokenHash(token: string) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function issueToken() {
+  const token = randomBytes(32).toString('base64url');
+  return { token, fields: { token_hash: tokenHash(token), sent_at: now, expires_at: invitationExpiration } };
+}
+
+function recordEvent(executor: Transaction<TenantDatabase>, action: AdminAction, actorEmail: string, targetEmail: string) {
+  return executor.insertInto('gaia_journal.gaia_admin_event')
+    .values({ actor_email: actorEmail, action, target_email: targetEmail }).execute();
+}
+
+function members(executor: Kysely<TenantDatabase>) {
+  return executor.selectFrom('gaia_member as member').innerJoin('user', 'user.id', 'member.user_id');
+}
+
+function lockWorkspace(executor: Transaction<TenantDatabase>, write: boolean) {
+  const workspace = executor.selectFrom('gaia_workspace').select('singleton').where('singleton', '=', true);
+  return (write ? workspace.forUpdate() : workspace.forShare()).executeTakeFirst();
+}
 
 function brandingValues(input: Branding) {
   return { name: input.name, logo_url: input.logoUrl, color: input.color };
@@ -33,20 +88,38 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
     return createHmac('sha256', authSecret).update(`gaia-invitation\0${origin}\0${nonce}`).digest('base64url');
   }
 
-  function invitationUrl(nonce: string) {
-    return `${origin}/invitation#token=${tokenFor(nonce)}`;
+  function invitationUrl(token: string) {
+    return `${origin}/invitation#token=${token}`;
   }
 
-  function pending(executor: Kysely<TenantDatabase>) {
+  function pendingFirst(executor: Kysely<TenantDatabase>) {
     return executor.selectFrom('gaia_workspace').where('invitation_consumed_at', 'is', null)
       .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`);
   }
 
-  async function pendingInvitation(token: string) {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
-    const current = await pending(database).select(['invitation_nonce', 'admin_email']).executeTakeFirst();
+  async function pendingFirstInvitation(executor: Kysely<TenantDatabase>, token: string) {
+    const current = await pendingFirst(executor).select(['invitation_nonce', 'admin_email']).executeTakeFirst();
     if (!current || !timingSafeEqual(Buffer.from(token), Buffer.from(tokenFor(current.invitation_nonce)))) return undefined;
     return current;
+  }
+
+  function pendingCompanyInvitation(hash: string) {
+    return database.selectFrom('gaia_invitation').select('email').where('token_hash', '=', hash)
+      .where('expires_at', '>', now).executeTakeFirst();
+  }
+
+  async function withAdmin<T>(
+    actorId: string, write: boolean, work: (transaction: Transaction<TenantDatabase>, actorEmail: string) => Promise<T>,
+  ) {
+    return database.transaction().setIsolationLevel('read committed').execute(async (transaction) => {
+      // Take the tenant lock before reading effective rights or counting administrators.
+      // The next statement sees the preceding lock holder's committed changes.
+      await lockWorkspace(transaction, write);
+      const actor = await members(transaction).select('user.email')
+        .where('member.user_id', '=', actorId).where('member.role', '=', 'admin').executeTakeFirst();
+      if (!actor) return 'forbidden' as const;
+      return work(transaction, actor.email);
+    });
   }
 
   return {
@@ -69,7 +142,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
         .returning(['invitation_nonce', 'invitation_expires_at']).executeTakeFirst();
       let invitation = inserted;
       if (!invitation) {
-        const current: Selectable<Workspace> | undefined = await pending(database).selectAll().executeTakeFirst();
+        const current: Selectable<Workspace> | undefined = await pendingFirst(database).selectAll().executeTakeFirst();
         if (!current || current.admin_email !== values.admin_email || current.name !== values.name ||
           current.logo_url !== values.logo_url || current.color !== values.color) {
           return null;
@@ -77,7 +150,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
         invitation = current;
       }
       return {
-        invitationUrl: invitationUrl(invitation.invitation_nonce),
+        invitationUrl: invitationUrl(tokenFor(invitation.invitation_nonce)),
         expiresAt: invitation.invitation_expires_at.toISOString(),
       };
     },
@@ -94,40 +167,136 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       if (!invitation) return null;
       return {
         email: invitation.admin_email,
-        invitationUrl: invitationUrl(invitation.invitation_nonce),
+        invitationUrl: invitationUrl(tokenFor(invitation.invitation_nonce)),
         expiresAt: invitation.invitation_expires_at.toISOString(),
       };
     },
 
     async previewInvitation(token: string): Promise<string | undefined> {
-      return (await pendingInvitation(token))?.admin_email;
+      if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
+      return (await pendingCompanyInvitation(tokenHash(token)))?.email ??
+        (await pendingFirstInvitation(database, token))?.admin_email;
     },
 
     async accept(token: string, password: string): Promise<boolean> {
-      const current = await pendingInvitation(token);
-      if (!current) return false;
+      if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+      const hash = tokenHash(token);
+      const company = await pendingCompanyInvitation(hash);
+      const first = company ? undefined : await pendingFirstInvitation(database, token);
+      if (!company && !first) return false;
 
-      return database.transaction().execute(async (transaction) => {
-        // Claim before creating the credential. A losing concurrent request sees no row;
-        // a failure during registration rolls the claim back with all identity writes.
-        const invitation = await transaction.updateTable('gaia_workspace')
-          .set({ invitation_consumed_at: sql<Date>`clock_timestamp()` })
-          .where('invitation_nonce', '=', current.invitation_nonce)
-          .where('invitation_consumed_at', 'is', null)
-          .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`)
-          .returning('admin_email').executeTakeFirst();
+      return database.transaction().setIsolationLevel('read committed').execute(async (transaction) => {
+        await lockWorkspace(transaction, true);
+        // Claim with a fresh predicate under the lock. Claim, credentials, rights and event commit together.
+        let invitation: Invitation | undefined;
+        if (first) {
+          const claimed = await transaction.updateTable('gaia_workspace')
+            .set({ invitation_consumed_at: sql<Date>`clock_timestamp()` })
+            .where('invitation_nonce', '=', first.invitation_nonce)
+            .where('invitation_consumed_at', 'is', null)
+            .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`)
+            .returning('admin_email').executeTakeFirst();
+          if (claimed) invitation = { email: claimed.admin_email, role: 'admin', designer: false };
+        } else {
+          invitation = await transaction.deleteFrom('gaia_invitation')
+            .where('token_hash', '=', hash).where('expires_at', '>', now)
+            .returning(['email', 'role', 'designer']).executeTakeFirst();
+        }
         if (!invitation) return false;
 
-        const userId = await createInvitedUser(transaction, origin, authSecret, invitation.admin_email, password);
-        await transaction.insertInto('gaia_member').values({ user_id: userId, role: 'admin' }).execute();
+        const { email, role, designer } = invitation;
+        const userId = await createInvitedUser(transaction, origin, authSecret, email, password);
+        await transaction.insertInto('gaia_member').values({ user_id: userId, role, designer }).execute();
+        await recordEvent(transaction, 'invitation_accepted', email, email);
         return true;
       });
     },
 
-    async roleFor(userId: string) {
-      const member = await database.selectFrom('gaia_member').select('role')
+    rightsFor(userId: string) {
+      return database.selectFrom('gaia_member').select(['role', 'designer'])
         .where('user_id', '=', userId).executeTakeFirst();
-      return member?.role;
+    },
+
+    users(actorId: string) {
+      return withAdmin(actorId, false, async (transaction) => ({
+        members: await members(transaction).select(['user.id', 'user.email', 'member.role', 'member.designer', 'member.budget'])
+          .orderBy('user.email').execute(),
+        invitations: await transaction.selectFrom('gaia_invitation').select(invitationColumns).orderBy('email').execute(),
+      }));
+    },
+
+    createInvitation(actorId: string, input: Invitation) {
+      return withAdmin(actorId, true, async (transaction, actorEmail) => {
+        const member = await members(transaction).select('user.id').where('user.email', '=', input.email).executeTakeFirst();
+        if (member) return 'member_exists' as const;
+        const { token, fields } = issueToken();
+        const created = await transaction.insertInto('gaia_invitation').values({ ...input, ...fields })
+          .onConflict((conflict) => conflict.column('email')
+            .doUpdateSet({ id: sql`gen_random_uuid()`, role: input.role, designer: input.designer, ...fields })
+            .where('gaia_invitation.expires_at', '<=', now))
+          .returning('expires_at').executeTakeFirst();
+        if (!created) return 'invitation_pending' as const;
+        await recordEvent(transaction, 'invitation_created', actorEmail, input.email);
+        return { invitationUrl: invitationUrl(token), expiresAt: created.expires_at.toISOString() };
+      });
+    },
+
+    resendInvitation(actorId: string, id: string) {
+      return withAdmin(actorId, true, async (transaction, actorEmail) => {
+        const { token, fields } = issueToken();
+        const invitation = await transaction.updateTable('gaia_invitation').set(fields).where('id', '=', id)
+          .returning(['email', 'expires_at']).executeTakeFirst();
+        if (!invitation) return 'not_found' as const;
+        await recordEvent(transaction, 'invitation_resent', actorEmail, invitation.email);
+        return { invitationUrl: invitationUrl(token), expiresAt: invitation.expires_at.toISOString() };
+      });
+    },
+
+    cancelInvitation(actorId: string, id: string) {
+      return withAdmin(actorId, true, async (transaction, actorEmail) => {
+        const invitation = await transaction.deleteFrom('gaia_invitation').where('id', '=', id)
+          .returning('email').executeTakeFirst();
+        if (!invitation) return 'not_found' as const;
+        await recordEvent(transaction, 'invitation_cancelled', actorEmail, invitation.email);
+      });
+    },
+
+    changeInvitationRights(actorId: string, id: string, patch: RightsPatch) {
+      return withAdmin(actorId, true, async (transaction, actorEmail) => {
+        const target = await transaction.selectFrom('gaia_invitation').select(['email', 'role', 'designer'])
+          .where('id', '=', id).executeTakeFirst();
+        if (!target) return 'not_found' as const;
+        const rights = changedRights(target, patch);
+        if (!rights) return;
+        await transaction.updateTable('gaia_invitation').set(rights).where('id', '=', id).execute();
+        await recordEvent(transaction, 'invitation_rights_changed', actorEmail, target.email);
+      });
+    },
+
+    changeMemberRights(actorId: string, id: string, patch: RightsPatch) {
+      return withAdmin(actorId, true, async (transaction, actorEmail) => {
+        const target = await members(transaction).select(['user.email', 'member.role', 'member.designer'])
+          .where('member.user_id', '=', id).executeTakeFirst();
+        if (!target) return 'not_found' as const;
+        const rights = changedRights(target, patch);
+        if (!rights) return;
+        if (target.role === 'admin' && rights.role === 'member') {
+          const replacement = await transaction.selectFrom('gaia_member').select('user_id')
+            .where('user_id', '!=', id).where('role', '=', 'admin').limit(1).executeTakeFirst();
+          if (!replacement) return 'last_admin' as const;
+        }
+        await transaction.updateTable('gaia_member').set(rights).where('user_id', '=', id).execute();
+        await recordEvent(transaction, 'member_rights_changed', actorEmail, target.email);
+      });
+    },
+
+    journal(actorId: string) {
+      return withAdmin(actorId, false, async (transaction) => ({
+        events: await transaction.selectFrom('gaia_journal.gaia_admin_event')
+          .select(['id', 'occurred_at as occurredAt', 'actor_email as actorEmail', 'action', 'target_email as targetEmail'])
+          .where('occurred_at', '>', adminJournalCutoff)
+          .orderBy('occurred_at', 'desc').orderBy('id', 'desc').execute(),
+      }));
     },
   };
 }

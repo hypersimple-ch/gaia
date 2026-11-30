@@ -1,4 +1,4 @@
-# Déploiement des espaces d’entreprise (#29)
+# Déploiement des espaces d’entreprise et conservation du journal (#29, #30)
 
 Les deux commandes de provisionnement lisent `{"slug":"societe-a"}` sur stdin et, lorsque le web et `/api/branding` répondent via HTTPS, renvoient une seule ligne JSON `{"origin":"https://…","provisionSecret":"…"}` sur stdout. Les diagnostics vont sur stderr. Configurer `GAIA_PROVISION_COMMAND` avec le **chemin absolu de l’exécutable**, sans arguments. La console fournisseur appelle ensuite l’API de l’espace sur cette origine pour régler son apparence et créer son invitation.
 
@@ -83,4 +83,40 @@ La régression du CLI se joue hors ligne depuis la racine : `node --test infra/t
 
 ### Preuve avant ouverture
 
-Avec autorisation, provisionner deux espaces fictifs depuis la console fournisseur. Conserver, sans secrets, la région, les deux ID Nova, les deux ports/IP et noms DNS, le certificat valide de chaque origine et le résultat du parcours rejouable (même adresse invitée, mots de passe/sessions indépendants). Puis supprimer les deux espaces fictifs et vérifier dans le projet que les deux VM et les deux IP flottantes ont disparu. Cette recette CH, la localisation effective des sauvegardes, la restauration suisse, les mises à jour et la reprise sans perte restent à démontrer ; cette infrastructure ne met pas en place de sauvegarde ni de haute disponibilité.
+Avec autorisation, provisionner deux espaces fictifs depuis la console fournisseur. Conserver, sans secrets, la région, les deux ID Nova, les deux ports/IP et noms DNS, le certificat valide de chaque origine et le résultat du parcours rejouable (même adresse invitée, mots de passe/sessions indépendants). Puis supprimer les deux espaces fictifs et vérifier dans le projet que les deux VM et les deux IP flottantes ont disparu. La sauvegarde quotidienne et la restauration isolée en Suisse relèvent de [#32](https://github.com/hypersimple-ch/gaia/issues/32) ; ce provisionnement ne configure ni stockage de sauvegarde ni haute disponibilité.
+
+## Conservation du journal d’administration
+
+L’API cesse de montrer un événement à 90 jours (`2160 hours`). Le backend supprime les lignes échues au démarrage, avant d’accepter des requêtes, puis toutes les 15 minutes tant qu’il tourne. En cas d’échec en cours de service, il journalise `Gaia journal purge failed` et réessaie au prochain passage. Un backend arrêté ne purge pas son volume actif ; le rattrapage a lieu au démarrage suivant. PostgreSQL récupère l’espace des lignes supprimées par son entretien normal.
+
+La migration v4 déplace les événements de `public` vers `gaia_journal` sans perdre les événements encore valides. L’export pris en charge, `infra/export-tenant-public.sh`, refuse une base non migrée et ne sauvegarde que `public`, hors données de session. Le journal n’a donc aucune copie à expirer : même les événements qui n’ont pas encore 90 jours n’entrent jamais dans l’archive. Après restauration de `public` dans une base vide, le démarrage recrée un journal vide. L’export ne planifie ni sauvegarde, ni rotation, ni restauration.
+
+Ne pas utiliser de dump global, de snapshot de VM ou de volume, de sauvegarde physique PostgreSQL, ni d’archivage WAL/PITR : ils contourneraient cette exclusion. Si une version de revue antérieure a créé un espace fictif local avec une sauvegarde automatique, le réinitialiser avec son ancien état Compose (avant reprovisionnement) et supprimer les copies d’archives éventuellement exportées. Ne pas conserver d’archives contenant `gaia_admin_event`.
+
+### Preuve locale, données fictives
+
+Sur un espace local déjà provisionné avec la version courante, sélectionner explicitement le projet source. Depuis la racine du dépôt, dans Bash, avec le même `GAIA_LOCAL_STATE_DIR` :
+
+```bash
+(
+  set -euo pipefail
+  d="${GAIA_LOCAL_STATE_DIR:?}/societe-a"
+  p=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).project' "$d/state.json")
+  gaia_compose() {
+    docker compose --project-name "$p" --project-directory "$d" --env-file "$d/.env" \
+      -f "$d/compose.yaml" -f "$d/local.yaml" "$@"
+  }
+  archive=$(mktemp)
+  trap 'rm -f -- "$archive"' EXIT
+  gaia_compose exec -T -e PGDATABASE=gaia -e PGUSER=gaia postgres bash -s \
+    < infra/export-tenant-public.sh > "$archive"
+  gaia_compose exec -T postgres pg_restore --list < "$archive"
+)
+```
+
+Le résultat ne doit contenir ni schéma `gaia_journal`, ni table `gaia_admin_event`. Cette inspection ne restaure rien. Pour jouer aussi la purge réelle à partir d’un journal v3 et vérifier qu’un export restauré ne réintroduit aucun événement, utiliser le même exporteur avec un PostgreSQL jetable (image `postgres:17-alpine` disponible localement) :
+
+```sh
+pnpm --filter @gaia/backend build
+node --test infra/test/journal-retention.integration.mjs
+```

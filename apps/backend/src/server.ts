@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { tenantApp } from './app.js';
+import { purgeExpiredAdminEvents } from './journal-retention.js';
 import { migrate } from './migrate.js';
 import type { TenantDatabase } from './store.js';
 
@@ -30,6 +31,7 @@ const pool = new pg.Pool({ connectionString: required('DATABASE_URL') });
 const database = new Kysely<TenantDatabase>({ dialect: new PostgresDialect({ pool }) });
 try {
   await migrate(database, origin, authSecret);
+  await purgeExpiredAdminEvents(database);
 } catch (error) {
   await database.destroy();
   throw error;
@@ -41,9 +43,24 @@ const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) 
 });
 
 let stopping = false;
+let journalTimer: NodeJS.Timeout;
+function scheduleJournalPurge() {
+  journalTimer = setTimeout(async () => {
+    try {
+      await purgeExpiredAdminEvents(database);
+    } catch (error) {
+      console.error('Gaia journal purge failed', error);
+    } finally {
+      if (!stopping) scheduleJournalPurge();
+    }
+  }, 15 * 60_000);
+}
+scheduleJournalPurge();
+
 function stop() {
   if (stopping) return;
   stopping = true;
+  clearTimeout(journalTimer);
   server.close(async () => {
     await database.destroy();
   });

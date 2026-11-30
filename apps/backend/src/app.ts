@@ -6,7 +6,9 @@ import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
-import { acceptanceInput, invitationPreviewInput, reissueInput } from './input.js';
+import {
+  acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
+} from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
 async function jsonBody(context: Context, text?: string): Promise<unknown> {
@@ -19,12 +21,27 @@ async function jsonBody(context: Context, text?: string): Promise<unknown> {
   }
 }
 
+function adminResponse(context: Context, result: object | string | undefined, status: 200 | 201 = 200) {
+  if (result === undefined) return context.body(null, 204);
+  if (result === 'forbidden') return context.json({ error: result }, 403);
+  if (result === 'not_found') return context.json({ error: result }, 404);
+  if (typeof result === 'string') return context.json({ error: result }, 409);
+  return context.json(result, status);
+}
+
 export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string) {
   const auth = betterAuth(authOptions(database, origin, authSecret));
   const store = tenantStore(database, origin, authSecret);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
-  const app = new Hono();
+  const app = new Hono<{ Variables: { adminId: string } }>();
+
+  async function getSession(context: Context) {
+    return auth.api.getSession({
+      headers: context.req.raw.headers,
+      query: { disableCookieCache: true, disableRefresh: true },
+    });
+  }
 
   app.use('*', async (context, next) => {
     context.header('Cache-Control', 'no-store');
@@ -66,13 +83,13 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     return context.json(invitation);
   });
 
-  const requireInvitationOrigin = createMiddleware(async (context, next) => {
+  const requireSameOrigin = createMiddleware(async (context, next) => {
     const requestOrigin = context.req.header('Origin');
     if (requestOrigin && requestOrigin !== origin) return context.json({ error: 'forbidden_origin' }, 403);
     await next();
   });
 
-  app.post('/api/invitations/preview', limit, requireInvitationOrigin, async (context) => {
+  app.post('/api/invitations/preview', limit, requireSameOrigin, async (context) => {
     const input = invitationPreviewInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     const email = await store.previewInvitation(input.data.token);
@@ -80,7 +97,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     return context.json({ email });
   });
 
-  app.post('/api/invitations/accept', limit, requireInvitationOrigin, async (context) => {
+  app.post('/api/invitations/accept', limit, requireSameOrigin, async (context) => {
     const input = acceptanceInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     if (!await store.accept(input.data.token, input.data.password)) {
@@ -94,14 +111,58 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.post('/api/auth/sign-out', limit, (context) => auth.handler(context.req.raw));
 
   app.get('/api/me', async (context) => {
-    const session = await auth.api.getSession({
-      headers: context.req.raw.headers,
-      query: { disableCookieCache: true, disableRefresh: true },
-    });
-    const role = session && await store.roleFor(session.user.id);
-    if (!session || !role) return context.json({ error: 'unauthorized' }, 401);
-    return context.json({ email: session.user.email, role });
+    const session = await getSession(context);
+    const member = session && await store.rightsFor(session.user.id);
+    if (!session || !member) return context.json({ error: 'unauthorized' }, 401);
+    return context.json({ email: session.user.email, ...member });
   });
+
+  app.use('/api/admin/*', requireSameOrigin, async (context, next) => {
+    const session = await getSession(context);
+    if (!session) return context.json({ error: 'unauthorized' }, 401);
+    const member = await store.rightsFor(session.user.id);
+    if (member?.role !== 'admin') return context.json({ error: 'forbidden' }, 403);
+    context.set('adminId', session.user.id);
+    await next();
+  });
+
+  app.get('/api/admin/users', async (context) =>
+    adminResponse(context, await store.users(context.get('adminId'))));
+
+  app.post('/api/admin/invitations', limit, async (context) => {
+    const input = companyInvitationInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await store.createInvitation(context.get('adminId'), input.data), 201);
+  });
+
+  app.patch('/api/admin/invitations/:id', limit, async (context) => {
+    const id = invitationIdInput.safeParse(context.req.param('id'));
+    if (!id.success) return context.json({ error: 'not_found' }, 404);
+    const input = rightsPatchInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await store.changeInvitationRights(context.get('adminId'), id.data, input.data));
+  });
+
+  app.post('/api/admin/invitations/:id/resend', limit, async (context) => {
+    const id = invitationIdInput.safeParse(context.req.param('id'));
+    if (!id.success) return context.json({ error: 'not_found' }, 404);
+    return adminResponse(context, await store.resendInvitation(context.get('adminId'), id.data));
+  });
+
+  app.delete('/api/admin/invitations/:id', async (context) => {
+    const id = invitationIdInput.safeParse(context.req.param('id'));
+    if (!id.success) return context.json({ error: 'not_found' }, 404);
+    return adminResponse(context, await store.cancelInvitation(context.get('adminId'), id.data));
+  });
+
+  app.patch('/api/admin/members/:id', limit, async (context) => {
+    const input = rightsPatchInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await store.changeMemberRights(context.get('adminId'), context.req.param('id'), input.data));
+  });
+
+  app.get('/api/admin/journal', async (context) =>
+    adminResponse(context, await store.journal(context.get('adminId'))));
 
   return app;
 }

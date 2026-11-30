@@ -1,0 +1,322 @@
+.gaia-screen:has(.tenant-admin) {
+  align-items: start;
+}
+
+.gaia-shell:has(> .tenant-admin) {
+  inline-size: min(100%, 74rem);
+}
+
+.gaia-shell:has(> .tenant-admin) > .gaia-brand {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.tenant-admin {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.tenant-admin > .gaia-panel {
+  gap: 1.5rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  box-shadow: none;
+}
+
+.tenant-admin .panel-heading h1 {
+  font-size: 1.625rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.tenant-admin-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  justify-self: start;
+  min-block-size: 2rem;
+  color: var(--auth-modifier-text, var(--accent));
+  font-weight: 600;
+}
+
+.tenant-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.tenant-admin-tabs a {
+  padding: 0.375rem 0.125rem 0.625rem;
+  margin-block-end: -1px;
+  border-block-end: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tenant-admin-tabs a:hover {
+  text-decoration: underline;
+}
+
+.tenant-admin-tabs a[aria-current="page"] {
+  border-block-end-color: var(--accent);
+  color: var(--auth-modifier-text, var(--accent));
+}
+
+.tenant-admin-users,
+.tenant-admin-section {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.tenant-admin-users { gap: 1.75rem; }
+.tenant-admin-section { gap: 0.625rem; }
+
+.tenant-admin-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+}
+
+.tenant-admin-feedback {
+  position: fixed;
+  z-index: 1;
+  inset-inline: 1rem;
+  inset-block-end: max(1.5rem, env(safe-area-inset-bottom));
+  inline-size: max-content;
+  max-inline-size: calc(100% - 2rem);
+  margin-inline: auto;
+}
+
+.tenant-admin-feedback.notice {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem 1rem;
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
+}
+
+.tenant-admin-feedback-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 500;
+}
+
+.tenant-admin-feedback-status svg { color: var(--muted); flex: none; }
+
+.tenant-admin-section h2 {
+  font: 600 1.25rem/1.3 var(--font-display);
+  font-size-adjust: 0.46;
+}
+
+.tenant-admin-section h2 + p { margin-block-start: 0.25rem; }
+.tenant-admin-section-head > button { min-block-size: 2.5rem; }
+.tenant-admin-load-error { display: grid; justify-items: start; gap: 0.5rem; }
+
+.tenant-admin-table-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  container-type: inline-size;
+}
+
+.tenant-admin-table-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.tenant-admin-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: start;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tenant-admin-members { min-inline-size: 24rem; }
+.tenant-admin-invitations { min-inline-size: 40rem; }
+.tenant-admin-journal { min-inline-size: 34rem; }
+
+.tenant-admin-table :is(th, td) {
+  padding: 0.625rem 0.75rem;
+  border-block-end: 1px solid var(--border);
+  vertical-align: middle;
+  text-align: start;
+}
+
+.tenant-admin-table thead th {
+  background: var(--auth-neutral-surface);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.tenant-admin-table thead th:first-child { border-start-start-radius: var(--field-radius); }
+.tenant-admin-table thead th:last-child { border-start-end-radius: var(--field-radius); }
+.tenant-admin-table tbody th { font-weight: 600; }
+
+.tenant-admin-table time {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tenant-admin-invitations th[scope="row"],
+.tenant-admin-journal :is(td:nth-child(2), td:last-child) {
+  max-inline-size: 16rem;
+}
+
+.tenant-admin-rights,
+.tenant-admin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.tenant-admin-journal-detail { display: none; }
+
+@media (900px <= width <= 1100px) {
+  .tenant-admin-invitations { min-inline-size: 34rem; }
+  .tenant-admin-invitation-sent,
+  .tenant-admin-journal-target { display: none; }
+
+  .tenant-admin-journal-detail {
+    display: block;
+    margin-block-start: 0.125rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+}
+
+@container (width < 36rem) {
+  .tenant-admin-table { display: block; min-inline-size: 0; }
+
+  .tenant-admin-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tenant-admin-table tbody,
+  .tenant-admin-table tbody tr { display: grid; }
+
+  .tenant-admin-table tbody tr {
+    gap: 0.375rem;
+    padding-block: 0.75rem;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .tenant-admin-table tbody :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .tenant-admin-table [data-label]::before {
+    content: attr(data-label) " : " / "";
+    color: var(--muted);
+  }
+}
+
+.tenant-admin-row-actions { gap: 0.125rem 0.5rem; }
+
+.tenant-admin-badge {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--auth-neutral-surface);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+}
+
+.tenant-admin-you {
+  display: inline-block;
+  margin-inline-start: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.tenant-admin-row-action {
+  min-block-size: 2rem;
+  padding-inline: 0.25rem;
+  color: var(--auth-modifier-text, var(--accent));
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.tenant-admin-row-action:hover { text-decoration-thickness: 2px; }
+.tenant-admin-row-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
+
+.tenant-admin-dialog:modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(32.5rem, calc(100% - 2rem));
+  max-block-size: calc(100% - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tenant-admin-dialog::backdrop {
+  background: rgb(15 17 21 / 32%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.tenant-admin-dialog .gaia-modal-title { font-size: 1.375rem; }
+.tenant-admin-dialog-content { margin-block-start: 0.75rem; }
+.tenant-admin-dialog-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 0.5rem; }
+.tenant-admin-dialog-actions button { min-block-size: 2.5rem; }
+
+.tenant-admin-options {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.625rem;
+}
+
+.tenant-admin-options legend {
+  margin-block-end: 0.25rem;
+  font-weight: 600;
+}
+
+.tenant-admin-option {
+  display: flex;
+  align-items: start;
+  gap: 0.625rem;
+}
+
+.tenant-admin-option input {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin-block-start: 0.2rem;
+  accent-color: var(--accent);
+}
+
+.tenant-admin-dialog .secondary {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.tenant-admin-dialog [role="status"]:empty { margin-block-end: -1rem; }
+
+@media (pointer: coarse) {
+  .tenant-admin-row-action { min-block-size: 2.75rem; }
+  .tenant-admin-option label { display: inline-block; min-block-size: 1.5rem; }
+}
+
+@media (forced-colors: active) {
+  .tenant-admin-table-scroll:focus-visible { outline-color: Highlight; }
+  .tenant-admin-tabs a[aria-current="page"] { border-block-end-color: LinkText; }
+}
