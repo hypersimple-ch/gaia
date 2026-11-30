@@ -596,8 +596,10 @@ le navigateur, pas par Next.js. `GaiaPanel` structure la page ; les avis et les 
 d’accès s’emploient dans un formulaire `.gaia-form`, avec ou sans la variante `auth` du
 panneau pour `PasswordField`. L’application garde les requêtes,
 les redirections et les règles d’accès. Les [actifs partagés](packages/ui/public/) gardent
-leurs URL à la racine de l’espace ; les polices utilisent un repli système pendant leur
-chargement. La console conserve son interface et ses URL sous `/assets/`. Son aperçu partage
+leurs URL à la racine de l’espace, à l’exception des polices. Les deux applications
+préchargent Geist et Outfit sous des URL dont l’empreinte dépend du contenu ; si elles
+arrivent trop tard, le repli système reste affiché. La console conserve ses autres URL
+d’actifs sous `/assets/`. Son aperçu partage
 avec le thème client le calcul du texte noir ou blanc et du rapport de contraste.
 
 ### Buttons

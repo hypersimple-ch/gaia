@@ -590,6 +590,9 @@ async function replay(page) {
   const inventorySession = await fontSession(page);
   const inventoryText = ['#main-title', '.inventory-filter [href="/"]', '.inventory-refresh'];
   const initialFaces = await renderedFaces(inventorySession, inventoryText);
+  async function expectInventoryFacesUnchanged(subject) {
+    equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), subject);
+  }
   let assetRequests = 0;
   await inventorySession.send('Network.enable');
   inventorySession.on('Network.requestWillBeSent', ({ type, request }) => {
@@ -599,7 +602,7 @@ async function replay(page) {
   await pendingSpaces.click();
   await expectView(true);
   equal(await documentStartedAt(), inventoryDocument, 'Le filtre conserve le document');
-  equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), 'Polices inchangées après filtrage');
+  await expectInventoryFacesUnchanged('Polices inchangées après filtrage');
   const lastReading = await readTime.getAttribute('datetime');
   const [refresh] = await Promise.all([
     page.waitForResponse(response => {
@@ -612,7 +615,7 @@ async function replay(page) {
   await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, lastReading);
   await expectView(true);
   equal(await documentStartedAt(), inventoryDocument, 'L’actualisation conserve le document');
-  equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), 'Polices inchangées après actualisation');
+  await expectInventoryFacesUnchanged('Polices inchangées après actualisation');
   await page.goBack({waitUntil:'commit'});
   await expectView(false);
   await page.goForward({waitUntil:'commit'});
@@ -620,10 +623,56 @@ async function replay(page) {
   equal(await documentStartedAt(), inventoryDocument, 'Précédent/Suivant conservent le document');
   await allSpaces.click();
   await expectView(false);
-  equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), 'Polices de l’inventaire inchangées');
+  await expectInventoryFacesUnchanged('Polices de l’inventaire inchangées');
   equal(assetRequests, 0, 'Aucune requête de document ou police pendant le filtrage et l’actualisation');
   await inventorySession.detach();
   console.log(`OK : filtre, précédent/suivant et actualisation sans navigation ni requête de police ; ${initialFaces.flat().map(font => font.familyName).join('/')}.`);
+  await page.goto(`${supplier}/?vue=a-traiter&reprise=etat#espace-recette-alpe`);
+  const recoveryNotice = page.getByRole('alert').filter({hasText:'Cette reprise'});
+  await recoveryNotice.waitFor();
+  const recoveryDocument = await documentStartedAt();
+  const recoveryReading = await readTime.getAttribute('datetime');
+  const refreshAfterRecovery = page.getByRole('button', {name:'Actualiser le suivi'});
+  const canonicalView = url => url.origin === supplier && url.pathname === '/' && url.searchParams.get('vue') === 'a-traiter';
+  const releaseRefresh = Promise.withResolvers();
+  let refreshRequests = 0;
+  async function holdRefresh(route) {
+    refreshRequests++;
+    await releaseRefresh.promise;
+    await route.continue();
+  }
+  await page.route(canonicalView, holdRefresh);
+  try {
+    await Promise.all([
+      page.waitForRequest(request => canonicalView(new URL(request.url()))),
+      refreshAfterRecovery.press('Enter'),
+    ]);
+    await page.waitForFunction(() => document.querySelector('.inventory-refresh').matches('[aria-disabled=true], :disabled'));
+    equal(await rendered(refreshAfterRecovery, 'opacity'), '0.6', 'Opacité de l’actualisation en attente');
+    await waitForFocus(refreshAfterRecovery);
+    await page.keyboard.press('Enter');
+    const {x, y, width, height} = await refreshAfterRecovery.boundingBox();
+    await page.mouse.click(x + width / 2, y + height / 2);
+    releaseRefresh.resolve();
+    await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, recoveryReading);
+    equal(refreshRequests, 1, 'Une seule lecture malgré les appuis répétés');
+  } finally {
+    releaseRefresh.resolve();
+    await page.unroute(canonicalView, holdRefresh);
+  }
+  equal(page.url(), `${supplier}/?vue=a-traiter`, 'L’actualisation retire la demande de reprise et son ancre');
+  await recoveryNotice.waitFor({state:'hidden'});
+  await expectView(true);
+  equal(await documentStartedAt(), recoveryDocument, 'L’actualisation après un refus de reprise conserve le document');
+  await page.waitForFunction(() => !document.querySelector('.inventory-refresh').matches('[aria-disabled=true], :disabled'));
+  console.log('OK : après un refus de reprise, actualisation du suivi sans conserver l’erreur ni quitter le filtre.');
+  await page.goto(`${supplier}/#espace-recette-alpe`);
+  const anchorDocument = await documentStartedAt();
+  const anchorReading = await readTime.getAttribute('datetime');
+  await refreshAfterRecovery.click();
+  await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, anchorReading);
+  await expectView(false);
+  equal(await documentStartedAt(), anchorDocument, 'L’actualisation depuis une ancre conserve le document');
   await page.goto(supplier);
   await page.keyboard.press('Tab');
   const skip = page.getByRole('link', {name:'Aller au contenu'});

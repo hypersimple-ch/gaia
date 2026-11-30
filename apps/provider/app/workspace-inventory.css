@@ -39,6 +39,7 @@
 }
 .inventory-count { font-variant-numeric: tabular-nums; }
 .inventory-refresh { border: 1px solid var(--field-border); }
+.inventory-refresh[aria-disabled='true'] { opacity: 0.6; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
 .provider-content > :is(.inventory-heading, .inventory-tools, .inventory-table-area, .inventory-empty) {

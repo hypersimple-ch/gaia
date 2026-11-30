@@ -39,7 +39,7 @@ export default async function ConsolePage({ searchParams }: {
           {viewLink('a-traiter', 'À traiter', countPending)}
         </nav>
         <p className="inventory-secondary">Suivi relevé à <time dateTime={now.toISOString()}>{inventoryReadingTime(now)}</time></p>
-        <RefreshInventory />
+        <RefreshInventory href={inventoryHref(view)} />
       </div>
       <RecoveryNotice result={reprise} />
       <WorkspaceInventory shown={shown} total={total} csrf={auth.session.csrf} />
