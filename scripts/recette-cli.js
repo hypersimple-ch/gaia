@@ -3,7 +3,7 @@ async page => {
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
-  const logo = '/gaia.svg';
+  const logo = '/icons.svg';
   const tenants = [
     { slug: 'recette-alpe', name: 'Atelier des Alpes', color: '#983a27', rgb: 'rgb(152, 58, 39)' },
     { slug: 'recette-jura', name: 'Bureau du Jura', color: '#175b53', rgb: 'rgb(23, 91, 83)' },

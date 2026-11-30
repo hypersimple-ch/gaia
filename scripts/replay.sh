@@ -25,12 +25,18 @@ playwright_cli() {
 cleanup() {
   local status=$?
   trap - EXIT
-  if [[ -n "$session" ]]; then playwright_cli close >/dev/null 2>&1 || true; fi
+  if [[ -n "$session" ]] && ! playwright_cli close >/dev/null 2>&1; then
+    echo 'Impossible de fermer la session Playwright CLI.' >&2
+    if ((status == 0)); then status=1; fi
+  fi
   if [[ -n "$provider" ]]; then kill "$provider" 2>/dev/null || true; wait "$provider" 2>/dev/null || true; fi
   local failed=0
   for slug in recette-alpe recette-jura; do "$GAIA_REPLAY_PROVISION" reset "$slug" || failed=1; done
   if ((failed)); then echo "Nettoyage incomplet : $work" >&2; exit 1; fi
   rm -rf -- "$work"
+  if ((status == 0)) && [[ $mode == --cli ]]; then
+    echo 'OK (Playwright CLI) : deux invitations nominatives, apparences et sessions indépendantes.'
+  fi
   exit "$status"
 }
 cd "$work"
@@ -94,7 +100,6 @@ if [[ $mode == --cli ]]; then
     echo 'Échec de la recette Playwright CLI.' >&2
     exit 1
   fi
-  echo 'OK (Playwright CLI) : deux invitations nominatives, apparences et sessions indépendantes.'
   exit 0
 fi
 node "$root/scripts/recette.mjs"
