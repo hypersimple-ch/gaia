@@ -82,6 +82,14 @@ La recette vérifie aussi l’affichage à la demande, la copie et l’effacemen
 
 Le scénario compare la connexion en deux étapes de la console et des espaces clients. Il active les deux accès à la même adresse avec des mots de passe distincts, change l’apparence des Alpes et vérifie l’isolation des trois sessions en déconnectant le fournisseur et chacun des deux espaces. La recette couvre aussi l’accès sur écran large et étroit, les commandes au clavier et le chargement des ressources sous CSP. Dans Chrome, elle vérifie les polices effectivement rendues et leur réutilisation sans transfert réseau après une navigation complète dans les deux applications. Elle retarde aussi les polices pour vérifier le repli et contrôle que le filtre et l’actualisation ne demandent ni document ni police. Le [scénario navigateur](scripts/recette.mjs) tourne dans une session Chrome sans interface ; le lanceur supprime ses propres instances locales et son inventaire à la sortie.
 
+**Rejouer le parcours nominal avec Playwright CLI.** Après les mêmes étapes d’installation et de construction de l’image, depuis la racine :
+
+```sh
+pnpm replay:cli
+```
+
+Cette commande réutilise le lanceur jetable de `pnpm replay`, avec le provisionneur local normal, sans les pannes simulées. Elle ouvre Chrome en profil vierge avec `pnpm exec playwright cli`, se connecte à la console puis exécute le [parcours CLI](scripts/recette-cli.js) via `run-code --filename`. Le parcours crée `recette-alpe` et `recette-jura`, transmet et accepte les invitations à la même adresse fictive, vérifie le logo personnalisé, la couleur et les mots de passe distincts, puis confirme que déconnecter le Jura ne déconnecte ni les Alpes ni le fournisseur. `OK (Playwright CLI)` s’affiche après le nettoyage. Si la fermeture de la session CLI échoue, la commande le signale et renvoie un code non nul, mais tente quand même de réinitialiser les deux instances. `GAIA_LOCAL_IMAGE` et `GAIA_REPLAY_PORT` s’appliquent également à ce mode. La recette de régression CI reste `pnpm replay`.
+
 Pour lancer uniquement Next.js, sans surveiller ni modifier les espaces locaux, utiliser `pnpm --filter @gaia/web dev` depuis la racine. Configurer `BACKEND_URL` pour joindre le backend voulu.
 
 Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué par `TEST_DATABASE_URL` doit pouvoir créer des bases ; la suite crée puis supprime ses propres bases de test.
