@@ -28,8 +28,8 @@ export async function getMember(cookie: string): Promise<Member | null> {
   return response.json();
 }
 
-type CreditAlert = { id: string };
-type PersonalCredits = { percentUsed: number | null; alert: CreditAlert | null };
+export type CreditAlert = { id: string; startsOn: string; endsOn: string };
+type PersonalCredits = { percentUsed: number | null; alerts: CreditAlert[] };
 
 export async function getCreditStatus(cookie: string, admin: boolean) {
   async function load<T>(path: string): Promise<T | null> {
@@ -43,7 +43,7 @@ export async function getCreditStatus(cookie: string, admin: boolean) {
 
   const [personal, company] = await Promise.all([
     load<PersonalCredits>("/api/credits/me"),
-    admin ? load<{ alert: CreditAlert | null }>("/api/admin/credits/alert") : null,
+    admin ? load<{ alerts: CreditAlert[] }>("/api/admin/credits/alert") : null,
   ]);
   return { personal, company };
 }

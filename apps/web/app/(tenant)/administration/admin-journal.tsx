@@ -18,6 +18,7 @@ type AdminEvent = {
   actorEmail: string;
   action: keyof typeof actions;
   targetEmail: string;
+  reason: string | null;
 };
 
 export function AdminJournal() {
@@ -45,6 +46,7 @@ export function AdminJournal() {
                     <th scope="row" role="rowheader">
                       {actions[event.action]}
                       <span className="tenant-admin-journal-detail">{event.targetEmail}</span>
+                      {event.reason && <span className="tenant-admin-journal-reason">Motif : {event.reason}</span>}
                     </th>
                     <td role="cell" className="tenant-admin-journal-target" data-label="Adresse concernée">{event.targetEmail}</td>
                   </tr>

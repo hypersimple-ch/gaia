@@ -115,13 +115,20 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         occurred_at timestamptz not null default clock_timestamp(),
         actor_email text not null,
         action text not null ${adminEventActionCheck},
-        target_email text not null
+        target_email text not null,
+        reason varchar(160)
       )`.execute(transaction);
       await sql`create index on gaia_journal.gaia_admin_event (occurred_at, id)`.execute(transaction);
     } else if (!installed || installed.version < 5) {
       await sql`alter table gaia_journal.gaia_admin_event
         drop constraint gaia_admin_event_action_check,
         add constraint gaia_admin_event_action_check ${adminEventActionCheck}`.execute(transaction);
+    }
+    if (!installed || installed.version < 6) {
+      if (journal.rows[0].present) {
+        await sql`alter table gaia_journal.gaia_admin_event add column reason varchar(160)`.execute(transaction);
+      }
+      await transaction.insertInto('gaia_schema_migration').values({ version: 6 }).execute();
     }
   });
 }

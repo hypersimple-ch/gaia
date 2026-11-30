@@ -1,6 +1,6 @@
 "use client";
 
-import { Notice } from "@gaia/ui";
+import { Notice, Pictogram } from "@gaia/ui";
 import { useEffect, useState } from "react";
 
 export type Rights = { role: "admin" | "member"; designer: boolean };
@@ -60,4 +60,24 @@ export function AdminDate({ value, journal = false }: { value: string; journal?:
   const date = new Date(value);
   const day = calendarDate.format(date) === calendarDate.format() ? "Aujourd’hui" : dayAndMonth.format(date);
   return <time dateTime={value}>{journal ? `${day}, ${hourAndMinute.format(date)}` : day}</time>;
+}
+
+export function AdminFeedback({ message, onExpire }: { message: string; onExpire: () => void }) {
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!message || focused) return;
+    const timeout = window.setTimeout(onExpire, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [message, focused, onExpire]);
+
+  return (
+    <div className={message ? "tenant-admin-feedback notice" : "tenant-admin-feedback"}>
+      <p className="tenant-admin-feedback-status" role="status">
+        {message && <><Pictogram name="coche" className="auth-pictogram" /><span>{message}</span></>}
+      </p>
+      {message && <a href="/administration?onglet=journal"
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>Voir le journal</a>}
+    </div>
+  );
 }

@@ -2,7 +2,7 @@ import { GaiaPanel } from "@gaia/ui";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCreditStatus, getMember } from "../../lib/backend";
-import { CreditNotice } from "./credit-notice";
+import { CreditNotices } from "./credit-notice";
 import { SignOutForm } from "./sign-out-form";
 
 export default async function WorkspacePage() {
@@ -31,8 +31,8 @@ export default async function WorkspacePage() {
             : `${personal.percentUsed} % consommés`}</dd>
         </div>
       </dl>
-      {personal?.alert && <CreditNotice key={personal.alert.id} id={personal.alert.id} scope="individual" />}
-      {company?.alert && <CreditNotice key={company.alert.id} id={company.alert.id} scope="company" />}
+      {personal && <CreditNotices alerts={personal.alerts} scope="individual" />}
+      {company && <CreditNotices alerts={company.alerts} scope="company" />}
       {admin && (
         <nav aria-label="Espace de travail">
           <a href="/administration">Administration</a>

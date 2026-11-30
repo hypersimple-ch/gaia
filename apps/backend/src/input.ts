@@ -27,6 +27,7 @@ export const creditCycleInput = z.object({
 
 export const creditAllocationsInput = z.object({
   cycleId: z.uuid(),
+  reason: z.string().max(160).trim().min(1).refine((reason) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(reason)),
   allocations: z.array(z.object({
     memberId: z.string().min(1).max(128),
     previousBudget: creditsAmount,

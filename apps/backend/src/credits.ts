@@ -83,13 +83,15 @@ function percentUsed(consumed: number, budget: number) {
   return budget === 0 ? null : Math.floor(100 * consumed / budget);
 }
 
-async function alertFor(database: Executor, cycleId: string, scope: Scope, userId: string) {
-  return await database.selectFrom('gaia_credit_alert as alert').select('alert.id')
-    .where('alert.cycle_id', '=', cycleId).where('alert.scope', '=', scope)
-    .where('alert.subject', '=', scope === 'company' ? '' : userId)
+function unreadAlerts(database: Executor, scope: Scope, userId: string) {
+  return database.selectFrom('gaia_credit_alert as alert')
+    .innerJoin('gaia_credit_cycle as cycle', 'cycle.id', 'alert.cycle_id')
+    .select(['alert.id', sql<string>`cycle.starts_on::text`.as('startsOn'),
+      sql<string>`cycle.ends_on::text`.as('endsOn')])
+    .where('alert.scope', '=', scope).where('alert.subject', '=', scope === 'company' ? '' : userId)
     .where(({ not, exists, selectFrom }) => not(exists(selectFrom('gaia_credit_alert_ack as ack')
       .select('ack.alert_id').whereRef('ack.alert_id', '=', 'alert.id').where('ack.user_id', '=', userId))))
-    .executeTakeFirst() ?? null;
+    .orderBy('cycle.starts_on').execute();
 }
 
 async function snapshot(database: Executor, actorId: string, cycle: CycleInput & { id: string }) {
@@ -103,7 +105,7 @@ async function snapshot(database: Executor, actorId: string, cycle: CycleInput &
     cycle: { ...cycle, allocated, unallocated: cycle.envelope - allocated, consumed },
     members,
     byModel,
-    alert: await alertFor(database, cycle.id, 'company', actorId),
+    alerts: await unreadAlerts(database, 'company', actorId),
   };
 }
 
@@ -141,15 +143,15 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
       return inWorkspace(false, async (transaction) => {
         if ((await member(transaction, actorId))?.role !== 'admin') return 'forbidden' as const;
         const cycle = await currentCreditCycle(transaction).select(cycleColumns).executeTakeFirst();
-        return cycle ? snapshot(transaction, actorId, cycle) : { cycle: null };
+        return cycle ? snapshot(transaction, actorId, cycle)
+          : { cycle: null, alerts: await unreadAlerts(transaction, 'company', actorId) };
       });
     },
 
     companyAlert(actorId: string) {
       return inWorkspace(false, async (transaction) => {
         if ((await member(transaction, actorId))?.role !== 'admin') return 'forbidden' as const;
-        const cycle = await currentCreditCycle(transaction).select('id').executeTakeFirst();
-        return { alert: cycle ? await alertFor(transaction, cycle.id, 'company', actorId) : null };
+        return { alerts: await unreadAlerts(transaction, 'company', actorId) };
       });
     },
 
@@ -157,11 +159,10 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
       return inWorkspace(false, async (transaction) => {
         if (!await member(transaction, userId)) return undefined;
         const cycle = await currentCreditCycle(transaction).select('id').executeTakeFirst();
-        if (!cycle) return { percentUsed: null, alert: null };
-        const balance = await individualBalance(transaction, cycle.id, userId);
+        const balance = cycle && await individualBalance(transaction, cycle.id, userId);
         return {
-          percentUsed: percentUsed(balance.consumed, balance.budget),
-          alert: await alertFor(transaction, cycle.id, 'individual', userId),
+          percentUsed: balance ? percentUsed(balance.consumed, balance.budget) : null,
+          alerts: await unreadAlerts(transaction, 'individual', userId),
         };
       });
     },
@@ -173,7 +174,6 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
         if (scope === 'company' && actor.role !== 'admin') return 'not_found' as const;
         const alert = await transaction.selectFrom('gaia_credit_alert').select('id')
           .where('id', '=', id).where('scope', '=', scope)
-          .where('cycle_id', '=', currentCreditCycle(transaction).select('id'))
           .where('subject', '=', scope === 'company' ? '' : userId).executeTakeFirst();
         if (!alert) return 'not_found' as const;
         await transaction.insertInto('gaia_credit_alert_ack').values({ alert_id: id, user_id: userId })
@@ -203,7 +203,8 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
           if (budget === previousBudget) continue;
           allocated += budget - previousBudget;
           changes.push({ cycle_id: cycle.id, user_id: memberId, budget });
-          events.push({ actor_email: actor.email, action: 'member_budget_changed' as const, target_email: current.email });
+          events.push({ actor_email: actor.email, action: 'member_budget_changed' as const,
+            target_email: current.email, reason: input.reason });
           if (!reachesThreshold(current.consumed, previousBudget) && reachesThreshold(current.consumed, budget)) {
             alerts.push({ cycle_id: cycle.id, scope: 'individual', subject: memberId });
           }
@@ -244,8 +245,9 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
           prior.model !== model || prior.weighted_credits !== weightedCredits)) {
           throw new Error('Credit usage event ID already used for different usage');
         }
-        const cycle = await currentCreditCycle(transaction).select(['id', 'envelope']).executeTakeFirst();
-        if (cycle?.id !== cycleId || !await member(transaction, userId)) {
+        const cycle = await transaction.selectFrom('gaia_credit_cycle').select('envelope')
+          .where('id', '=', cycleId).executeTakeFirst();
+        if (!cycle || !await member(transaction, userId)) {
           return { charged: prior?.charged ?? 0, exhausted: true };
         }
         const { budget, consumed } = await individualBalance(transaction, cycleId, userId);

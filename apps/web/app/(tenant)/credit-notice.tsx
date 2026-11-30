@@ -2,9 +2,17 @@
 
 import { Notice, Pictogram } from "@gaia/ui";
 import { useState } from "react";
+import type { CreditAlert } from "../../lib/backend";
 import "./credit-notice.css";
 
-export function CreditNotice({ id, scope }: { id: string; scope: "company" | "individual" }) {
+type Scope = "company" | "individual";
+const cycleDate = new Intl.DateTimeFormat("fr-CH", { dateStyle: "long", timeZone: "UTC" });
+
+export function CreditNotices({ alerts, scope }: { alerts: CreditAlert[]; scope: Scope }) {
+  return alerts.map(alert => <CreditNotice key={alert.id} alert={alert} scope={scope} />);
+}
+
+function CreditNotice({ alert: { id, startsOn, endsOn }, scope }: { alert: CreditAlert; scope: Scope }) {
   const [dismissed, setDismissed] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -34,8 +42,10 @@ export function CreditNotice({ id, scope }: { id: string; scope: "company" | "in
       <div className="credit-notice-content">
         <Pictogram name="alerte" className="auth-pictogram" />
         <p role="status">{scope === "company"
-          ? "L’entreprise a atteint 80 % de son enveloppe de crédits IA pour ce cycle."
-          : "Vous avez atteint 80 % de votre budget de crédits IA pour ce cycle."}</p>
+          ? "L’entreprise a atteint 80 % de son enveloppe de crédits IA."
+          : "Vous avez atteint 80 % de votre budget de crédits IA."}{" "}
+          Cycle ouvert le <time dateTime={startsOn}>{cycleDate.format(new Date(startsOn))}</time>,
+          fin le <time dateTime={endsOn}>{cycleDate.format(new Date(endsOn))}</time>.</p>
         <button type="button" className="gaia-modal-button" disabled={pending} onClick={acknowledge}>
           {pending ? "Enregistrement…" : "Marquer comme lue"}
         </button>
