@@ -14,6 +14,29 @@ Les droits prévus se modifient sans remplacer le lien ; Gaia applique les droit
 
 Dans **Administration → Journal**, seuls les changements d’administration de cet espace sont visibles, pendant 90 jours. Le journal n’affiche ni liens d’invitation, ni contenus privés, ni détails d’impersonation. Le backend purge les événements échus, et les exports pris en charge n’incluent jamais le journal. Voir [Conservation du journal d’administration](infra/README.md#conservation-du-journal-dadministration).
 
+### Répartir les crédits IA
+
+Dans **Administration → Crédits**, l’administrateur voit l’enveloppe du cycle, les crédits attribués, la consommation de chaque membre et la ventilation par modèle. « Modifier les budgets » permet de baisser un budget et de réattribuer les crédits ainsi libérés dans le même enregistrement. Gaia refuse l’ensemble si le total dépasse l’enveloppe, si un budget descend sous la consommation passée ou si un budget édité a changé entre-temps. Chaque enregistrement exige un seul motif budgétaire (160 caractères au maximum, sans données privées). Le journal, réservé aux administrateurs, reprend le motif pour chaque budget modifié, avec l’auteur et la date.
+
+L’écran d’accueil affiche seulement le pourcentage du budget individuel consommé. Chaque alerte à 80 % indique les dates du cycle concerné et reste visible jusqu’à ce que son destinataire la marque comme lue, même après expiration et sans cycle en cours. Les administrateurs reçoivent séparément les alertes de l’enveloppe de l’entreprise, que chacun marque comme lues pour soi. Gaia ne déclenche qu’une alerte par seuil concerné et par cycle, sans envoyer d’e-mail.
+
+**Initialiser le premier cycle.** Une fois l’espace provisionné, l’opérateur Gaia fait cet appel sur l’origine HTTPS de l’instance. Il utilise le `PROVISION_SECRET` de cet espace et les dates et crédits convenus pour l’entreprise ; aucun montant n’est attribué par défaut. Avec `curl`, `jq` et Bash :
+
+```sh
+payload=$(jq -n --arg startsOn "${GAIA_CREDIT_STARTS_ON:?}" \
+  --arg endsOn "${GAIA_CREDIT_ENDS_ON:?}" --argjson envelope "${GAIA_CREDIT_ENVELOPE:?}" \
+  '{startsOn: $startsOn, endsOn: $endsOn, envelope: $envelope}') &&
+curl --fail-with-body --header @- --header 'Content-Type: application/json' \
+  --data "$payload" "${PUBLIC_ORIGIN:?}/api/credits/initialize" \
+  <<<"Authorization: Bearer ${PROVISION_SECRET:?}"
+```
+
+Les dates `AAAA-MM-JJ` délimitent le cycle à minuit UTC : début inclus, fin exclue. Le premier cycle doit inclure la date courante et ne peut pas dépasser un mois à compter de sa date de début. La réponse contient `cycleId`. Rejouer exactement les mêmes paramètres renvoie le même identifiant ; des paramètres différents sont refusés. Mettre à jour le backend et le web ensemble. Sans cycle actif, aucune inférence payante ne peut être autorisée. Le renouvellement et les ajustements fournisseur relèvent du [ticket #36](https://github.com/hypersimple-ch/gaia/issues/36).
+
+**Imputer une étape IA côté serveur.** Le parcours [#33](https://github.com/hypersimple-ch/gaia/issues/33) appelle `creditsStore(database).startStep(userId)` avec l’identité effective avant chaque étape payante. Sans résultat, il ne démarre pas l’étape. Pour imputer une quantité strictement positive déjà pondérée, il appelle `recordUsage(step, { id, model, weightedCredits })` avec le cycle issu de `startStep`, un UUID stable par événement imputable et le nom configuré du modèle qui a exécuté l’étape. Réutiliser le même UUID et les mêmes données en cas de rejeu. Une remontée après expiration débite le solde du cycle qui a autorisé l’étape, jamais celui du cycle suivant. Le résultat indique les crédits débités (`charged`, plafonnés au solde de ce cycle) et l’épuisement de ce budget (`exhausted`). L’adaptateur du parcours décide quelles étapes sont imputables, traite le partiel et demande l’arrêt ; aucune route HTTP ne permet d’injecter de la consommation.
+
+**Vérification ciblée** : après `pnpm --filter @gaia/backend build`, définir `TEST_DATABASE_URL` comme ci-dessous puis lancer `node --test --test-name-pattern='company envelope bounds|durable threshold notices|capped, deduplicated usage|usage completed after expiry' apps/backend/test/admission.test.mjs`. Ces scénarios préparent les débits via le point d’entrée interne et observent les refus, le journal, les budgets, les agrégats et les alertes via HTTP sur PostgreSQL. Ils ne vérifient ni la remontée des tokens et l’arrêt d’un modèle réel (#33), ni le renouvellement et les ajustements (#36). Pour la recette web, dans un espace fictif, ouvrir **Crédits**, tenter de dépasser l’enveloppe, puis redistribuer deux budgets avec un motif et vérifier le journal. Sur une session distincte de collaborateur, aucun montant en crédits ne doit être visible.
+
 ### Console locale interactive
 
 Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cette commande crée à la racine deux fichiers ignorés par Git : `.env` (valeurs locales, mot de passe et clé générés) et `.env.example` (mêmes variables, sans secrets). Elle ne remplace pas les fichiers existants. Pour provisionner des espaces, construire une fois l’image avec `docker build -f infra/Dockerfile -t gaia-tenant:local .`.

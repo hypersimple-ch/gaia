@@ -1,8 +1,8 @@
 "use client";
 
 import { Pictogram } from "@gaia/ui";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { AdminDate, AdminLoadError, useAdminData, type Invitation, type Member, type Rights } from "./admin-data";
+import { useCallback, useRef, useState, type MouseEvent } from "react";
+import { AdminDate, AdminFeedback, AdminLoadError, useAdminData, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
 function RightsBadges({ role, designer }: Rights) {
@@ -16,18 +16,12 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   const { data, status, loading, reload } = useAdminData<{ members: Member[]; invitations: Invitation[] }>("users");
   const [action, setAction] = useState<UserAction>();
   const [notice, setNotice] = useState("");
-  const [feedbackFocused, setFeedbackFocused] = useState(false);
+  const clearNotice = useCallback(() => setNotice(""), []);
   const inviteButton = useRef<HTMLButtonElement>(null);
   const now = Date.now();
   const pendingCount = data?.invitations.filter(invitation => Date.parse(invitation.expiresAt) > now).length ?? 0;
   const adminCount = data?.members.filter(member => member.role === "admin").length ?? 0;
   const feedback = !action && status !== 401 && status !== 403 ? notice : "";
-
-  useEffect(() => {
-    if (!feedback || feedbackFocused) return;
-    const timeout = window.setTimeout(() => setNotice(""), 5000);
-    return () => window.clearTimeout(timeout);
-  }, [feedback, feedbackFocused]);
 
   function open(event: MouseEvent<HTMLButtonElement>, next: UserAction) {
     if (loading) return;
@@ -116,13 +110,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           </section>
         </>
       )}
-      <div className={feedback ? "tenant-admin-feedback notice" : "tenant-admin-feedback"}>
-        <p className="tenant-admin-feedback-status" role="status">
-          {feedback && <><Pictogram name="coche" className="auth-pictogram" /><span>{feedback}</span></>}
-        </p>
-        {feedback && <a href="/administration?onglet=journal"
-          onFocus={() => setFeedbackFocused(true)} onBlur={() => setFeedbackFocused(false)}>Voir le journal</a>}
-      </div>
+      <AdminFeedback message={feedback} onExpire={clearNotice} />
       {action && <UserActionDialog action={action} currentEmail={currentEmail} onChanged={changed} onRefresh={reload}
         onClose={() => setAction(undefined)} focusAfterCancel={() => inviteButton.current?.focus({ preventScroll: true })} />}
     </div>

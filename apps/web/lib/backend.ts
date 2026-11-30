@@ -27,3 +27,23 @@ export async function getMember(cookie: string): Promise<Member | null> {
   if (!response.ok) throw new Error(`Lecture de la session impossible (${response.status}).`);
   return response.json();
 }
+
+export type CreditAlert = { id: string; startsOn: string; endsOn: string };
+type PersonalCredits = { percentUsed: number | null; alerts: CreditAlert[] };
+
+export async function getCreditStatus(cookie: string, admin: boolean) {
+  async function load<T>(path: string): Promise<T | null> {
+    try {
+      const response = await fetch(backendUrl(path), { cache: "no-store", headers: { cookie } });
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const [personal, company] = await Promise.all([
+    load<PersonalCredits>("/api/credits/me"),
+    admin ? load<{ alerts: CreditAlert[] }>("/api/admin/credits/alert") : null,
+  ]);
+  return { personal, company };
+}

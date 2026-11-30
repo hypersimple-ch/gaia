@@ -6,8 +6,10 @@ import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
+import { creditsStore } from './credits.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
+  creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput,
 } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
@@ -32,6 +34,7 @@ function adminResponse(context: Context, result: object | string | undefined, st
 export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string) {
   const auth = betterAuth(authOptions(database, origin, authSecret));
   const store = tenantStore(database, origin, authSecret);
+  const credits = creditsStore(database);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
   const app = new Hono<{ Variables: { adminId: string } }>();
@@ -72,6 +75,14 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const invitation = await store.provision(input.data);
     if (!invitation) return context.json({ error: 'provisioning_conflict' }, 409);
     return context.json(invitation);
+  });
+
+  app.post('/api/credits/initialize', requireProvisionBearer, limit, async (context) => {
+    const input = creditCycleInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await credits.initialize(input.data);
+    if (result === 'invalid_cycle') return context.json({ error: result }, 400);
+    return adminResponse(context, result);
   });
 
   app.post('/api/invitations/first/reissue', requireProvisionBearer, limit, async (context) => {
@@ -117,6 +128,24 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     return context.json({ email: session.user.email, ...member });
   });
 
+  app.get('/api/credits/me', async (context) => {
+    const session = await getSession(context);
+    const summary = session && await credits.ownView(session.user.id);
+    if (!summary) return context.json({ error: 'unauthorized' }, 401);
+    return context.json(summary);
+  });
+
+  app.put('/api/credits/alerts/:id/acknowledge', requireSameOrigin, limit, async (context) => {
+    const session = await getSession(context);
+    if (!session) return context.json({ error: 'unauthorized' }, 401);
+    const id = creditAlertIdInput.safeParse(context.req.param('id'));
+    const input = creditAlertInput.safeParse(await jsonBody(context));
+    if (!id.success || !input.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await credits.acknowledge(session.user.id, id.data, input.data.scope);
+    if (result === 'unauthorized') return context.json({ error: result }, 401);
+    return adminResponse(context, result);
+  });
+
   app.use('/api/admin/*', requireSameOrigin, async (context, next) => {
     const session = await getSession(context);
     if (!session) return context.json({ error: 'unauthorized' }, 401);
@@ -159,6 +188,18 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const input = rightsPatchInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     return adminResponse(context, await store.changeMemberRights(context.get('adminId'), context.req.param('id'), input.data));
+  });
+
+  app.get('/api/admin/credits', async (context) =>
+    adminResponse(context, await credits.adminView(context.get('adminId'))));
+
+  app.get('/api/admin/credits/alert', async (context) =>
+    adminResponse(context, await credits.companyAlert(context.get('adminId'))));
+
+  app.put('/api/admin/credits/allocations', limit, async (context) => {
+    const input = creditAllocationsInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await credits.allocate(context.get('adminId'), input.data));
   });
 
   app.get('/api/admin/journal', async (context) =>
