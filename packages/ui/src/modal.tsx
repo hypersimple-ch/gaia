@@ -1,7 +1,18 @@
 "use client";
 
 import { Modal } from "@heroui/react";
-import { useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { ActionButton } from "./controls";
+
+export function restoreTriggerFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  // Let the overlay restore its scope before correcting the grid's fallback to a row.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!button.isConnected) return;
+    button.focus({ preventScroll: true });
+    if (button.ownerDocument.activeElement !== button) button.focus({ preventScroll: true });
+  }));
+}
 
 export function GaiaModalTrigger({ className, label, children }: {
   className?: string;
@@ -9,32 +20,44 @@ export function GaiaModalTrigger({ className, label, children }: {
   children: (onClose: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+    restoreTriggerFocus(trigger.current);
+  }, []);
 
   return (
     <>
-      <button className={className} type="button" aria-haspopup="dialog" onClick={(event) => {
+      <ActionButton ref={trigger} className={className} type="button" aria-haspopup="dialog" onClick={(event) => {
         // Pointer activation doesn't focus buttons in every browser.
         event.currentTarget.focus({ preventScroll: true });
         setOpen(true);
       }}>
         {label}
-      </button>
-      {open && children(() => setOpen(false))}
+      </ActionButton>
+      {open && children(close)}
     </>
   );
 }
 
-export function GaiaModal({ title, subject, description, children, actions, onClose, isPending = false, cancelAutoFocus = true }: {
+export function GaiaModal({
+  title, subject, description, children, actions, onClose, className, headingRef,
+  isPending = false, cancelAutoFocus = true, closeLabel = "Annuler",
+}: {
   title: string;
   subject?: string;
-  description: string;
+  description?: string;
   children: ReactNode;
   actions?: ReactNode;
   onClose: () => void;
   isPending?: boolean;
   cancelAutoFocus?: boolean;
+  closeLabel?: string;
+  className?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const id = useId();
+  const describedBy = [subject && `${id}-subject`, description && `${id}-description`].filter(Boolean).join(" ") || undefined;
 
   function close() {
     if (!isPending) onClose();
@@ -44,19 +67,21 @@ export function GaiaModal({ title, subject, description, children, actions, onCl
     <Modal isOpen onOpenChange={(open) => { if (!open) close(); }}>
       <Modal.Backdrop className="gaia-modal-backdrop" isDismissable={false} isKeyboardDismissDisabled={isPending}>
         <Modal.Container className="gaia-modal-container" scroll="outside">
-          <Modal.Dialog className="gaia-modal" aria-describedby={subject ? `${id}-subject ${id}-description` : `${id}-description`}>
+          <Modal.Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} aria-describedby={describedBy}>
             <Modal.Header className="gaia-modal-header">
-              <Modal.Heading className="gaia-modal-title" level={1}>{title}</Modal.Heading>
+              <Modal.Heading className="gaia-modal-title" level={1} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+                {title}
+              </Modal.Heading>
               {subject && <p id={`${id}-subject`}>{subject}</p>}
             </Modal.Header>
             <Modal.Body className="gaia-modal-body">
-              <p id={`${id}-description`}>{description}</p>
+              {description && <p id={`${id}-description`}>{description}</p>}
               {children}
             </Modal.Body>
             <Modal.Footer>
-              <button className="gaia-modal-button" type="button" autoFocus={cancelAutoFocus} aria-disabled={isPending} onClick={close}>
-                Annuler
-              </button>
+              <ActionButton className="gaia-modal-button" type="button" autoFocus={cancelAutoFocus} aria-disabled={isPending} onPress={close}>
+                {closeLabel}
+              </ActionButton>
               {actions}
             </Modal.Footer>
           </Modal.Dialog>

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { EmailField, PasswordField, ReadOnlyEmail, SubmitButton } from "./controls";
-import { Notice } from "./notice";
+import { ActionToast } from "./action-toast";
 
 export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCredentials }: {
   action: string;
@@ -63,7 +63,7 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
 
   return (
     <form key="password" className="gaia-form" action={action} method="post" onSubmit={submit}>
-      {error && <Notice error>{error}</Notice>}
+      <ActionToast message={error} error />
       <ReadOnlyEmail type={emailInputType} email={email} pending={pending} onModify={() => {
         setError("");
         setPasswordStep(false);
@@ -74,7 +74,6 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
         autoComplete="current-password"
         autoFocus
         pending={pending}
-        onChange={() => setError("")}
       />
       <SubmitButton pending={pending} label="Se connecter" pendingLabel="Connexion…" />
     </form>

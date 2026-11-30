@@ -1,7 +1,7 @@
 'use client';
 
 import { GaiaDropdown, Pictogram, type GaiaDropdownItem } from '@gaia/ui';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { WorkspaceAction } from '../src/inventory';
 import { InvitationDialog } from './invitation-dialog';
 import { RecoveryDialog } from './recovery-dialog';
@@ -10,10 +10,17 @@ export function WorkspaceActionMenu({ name, slug, originKnown, csrf, items }: {
   name: string; slug: string; originKnown: boolean; csrf: string; items: GaiaDropdownItem<WorkspaceAction>[];
 }) {
   const [action, setAction] = useState<Exclude<WorkspaceAction, 'branding' | 'resume'> | null>(null);
-  const close = useCallback(() => setAction(null), []);
+  const returnFocus = useRef<() => void>(null);
+  const close = useCallback(() => {
+    setAction(null);
+    returnFocus.current?.();
+  }, []);
 
-  function openAction(selected: WorkspaceAction) {
-    if (selected !== 'branding' && selected !== 'resume') setAction(selected);
+  function openAction(selected: WorkspaceAction, restore: () => void) {
+    if (selected !== 'branding' && selected !== 'resume') {
+      returnFocus.current = restore;
+      setAction(selected);
+    }
   }
 
   return (

@@ -125,6 +125,18 @@ body {
 }
 
 .gaia-form .text-field, .member-details { gap: 0.375rem; }
+.gaia-field-feedback {
+  min-block-size: 2.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.gaia-field-feedback > :is(.description, .field-error) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 .member-details { display: grid; }
 .member-details dt { color: var(--muted); font-size: 0.875rem; }
 
@@ -261,6 +273,29 @@ body {
 
 .auth-panel .button { font-weight: 500; }
 
+.gaia-action-content {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, auto) 1rem;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  align-items: center;
+}
+
+.gaia-action-label {
+  grid-area: 1 / 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  gap: 0.5rem;
+}
+
+.gaia-action-label[aria-hidden="true"] { visibility: hidden; }
+.gaia-action-progress { grid-area: 1 / 1; }
+.gaia-action-progress > .spinner { display: block; inline-size: 1rem; block-size: 1rem; }
+.gaia-action-button[data-pending] { cursor: wait; opacity: 0.65; }
+
 .gaia-screen .primary-action[data-hovered] { background: var(--gaia-primary-hover); }
 
 .gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
@@ -360,6 +395,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
+  block-size: auto;
   min-block-size: 2rem;
   padding: 0.375rem 0.875rem;
   border: 1px solid var(--field-border);
@@ -369,6 +405,8 @@ body {
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.25;
+  white-space: normal;
+  text-align: center;
 }
 
 .gaia-modal-button:hover { background: var(--auth-neutral-surface, #f1f4f8); }
@@ -403,6 +441,46 @@ body {
 .notice[data-error] { border-color: var(--danger); background: #fdf5f4; }
 .notice[data-error] .notice-icon { color: var(--danger); }
 
+.gaia-action-toast {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+  border: 1px solid var(--field-border);
+  background: var(--surface);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.gaia-action-toast[data-error] {
+  border-color: var(--danger);
+  background: #fdf5f4;
+}
+
+.gaia-action-toast .toast__title { color: inherit; }
+
+.gaia-action-toast .toast__close-button {
+  position: static;
+  grid-area: 1 / 2;
+  inline-size: 2rem;
+  block-size: 2rem;
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.gaia-action-toast a {
+  display: inline-block;
+  margin-block-start: 0.25rem;
+  color: var(--focus, var(--foreground));
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.gaia-action-toast-region:focus-visible .gaia-action-toast,
+.gaia-action-toast :is(a, button):focus-visible {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 2px;
+}
+
 .auth-panel .notice {
   align-items: flex-start;
   border-radius: var(--auth-notice-radius);
@@ -436,5 +514,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gaia-screen .spinner * { animation: none; }
+  .button:is(:active, [data-pressed="true"]) { transform: none; }
+  .gaia-action-button:not([aria-disabled="true"], :disabled):is(:active, [data-pressed="true"]) { filter: brightness(0.9); }
+  .spinner * { animation: none; }
+  .gaia-action-toast { animation: none; transition: none; }
 }

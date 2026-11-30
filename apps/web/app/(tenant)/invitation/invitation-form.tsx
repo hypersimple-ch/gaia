@@ -1,7 +1,7 @@
 "use client";
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/password";
-import { Notice, PasswordField, ReadOnlyEmail, SubmitButton } from "@gaia/ui";
+import { ActionToast, Notice, PasswordField, ReadOnlyEmail, SubmitButton } from "@gaia/ui";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { postAuth } from "../../../lib/auth";
 
@@ -110,7 +110,7 @@ function InvitationAttempt({ token }: { token: string }) {
 
   return (
     <form className="gaia-form" action={invitationPath} method="post" noValidate onSubmit={submit}>
-      {error && <Notice error>{error}</Notice>}
+      <ActionToast message={error} error />
       <ReadOnlyEmail email={preview.email} />
       <PasswordField
         name="password"
@@ -122,7 +122,7 @@ function InvitationAttempt({ token }: { token: string }) {
         description={passwordLength}
         error={fieldError?.field === "password" ? fieldError.message : undefined}
         pending={pending}
-        onChange={() => { setFieldError(undefined); setError(""); }}
+        onChange={() => setFieldError(current => current?.field === "password" ? undefined : current)}
       />
       <PasswordField
         name="confirmation"
@@ -132,7 +132,7 @@ function InvitationAttempt({ token }: { token: string }) {
         maxLength={PASSWORD_MAX_LENGTH}
         error={fieldError?.field === "confirmation" ? fieldError.message : undefined}
         pending={pending}
-        onChange={() => { setFieldError(undefined); setError(""); }}
+        onChange={() => setFieldError(current => current?.field === "confirmation" ? undefined : current)}
       />
       <SubmitButton pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
     </form>

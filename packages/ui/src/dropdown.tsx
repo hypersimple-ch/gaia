@@ -1,8 +1,9 @@
 "use client";
 
 import { Dropdown } from "@heroui/react";
-import { useRef, useState, type ComponentPropsWithRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { restoreTriggerFocus } from "./modal";
 
 export type GaiaDropdownItem<Command extends string> =
   | { label: string; href: string; command?: never }
@@ -13,7 +14,7 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
   trigger: ReactNode;
   triggerClassName?: string;
   items: readonly GaiaDropdownItem<Command>[];
-  onCommand: (command: Command) => void;
+  onCommand: (command: Command, returnFocus: () => void) => void;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -22,8 +23,21 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
     // A command can open another overlay. Unmount this one before handing off focus.
     flushSync(() => setOpen(false));
     triggerRef.current?.focus({ preventScroll: true });
-    onCommand(command);
+    onCommand(command, () => restoreTriggerFocus(triggerRef.current));
   }
+
+  useEffect(() => {
+    if (!open) return;
+    function restoreOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !(event.target instanceof Element) || !event.target.closest('[role="menu"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      flushSync(() => setOpen(false));
+      restoreTriggerFocus(triggerRef.current);
+    }
+    window.addEventListener("keydown", restoreOnEscape, true);
+    return () => window.removeEventListener("keydown", restoreOnEscape, true);
+  }, [open]);
 
   return (
     <Dropdown isOpen={open} onOpenChange={setOpen}>

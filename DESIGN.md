@@ -587,8 +587,21 @@ contrôles, même s'il n'a qu'un pictogramme.
 
 ## Components
 
-Des composants HeroUI (React, Tailwind CSS v4) réglés par les variables ci-dessus. Un composant
-d'une autre bibliothèque doit être adapté aux mêmes variables.
+Choisir HeroUI par défaut quand le composant convient : `Button` pour les actions,
+`TextField` et `Input` pour les champs, `Checkbox` pour les cases, `Modal` pour les
+dialogues et `Table` pour les données tabulaires. Appliquer les variantes Gaia avec
+les variables ci-dessus. Garder les ancres et `Link` de Next.js pour les destinations,
+les éléments HTML de structure et les champs cachés natifs (`csrf`, `action`).
+Dans une navigation, le marqueur de page courante et le focus visible restent distincts ;
+ne pas ajouter de soulignement au survol. Garder les liens dans le texte reconnaissables.
+
+Après une action, garder les commandes en place. Réserver la place du libellé et de
+l’indicateur avant l’attente, réutiliser l’aide sous un champ pour son erreur et réserver
+une zone annoncée dans les dialogues. Les messages longs peuvent se replier. Pour un
+résultat de page, utiliser une notification `Toast` en bas de la fenêtre, sans déplacement
+du focus : confirmation temporaire (pause au focus), erreur jusqu’à fermeture ou nouvel
+essai. Cette règle ne fige pas les hauteurs lors d’une navigation, d’un filtre ou d’un
+changement d’étape.
 
 L’espace client sert d’exemple pour [`@gaia/ui`](packages/ui/src/index.ts). `GaiaScreen` reçoit
 le nom, l’URL du logo et la couleur déjà validés par l’application ; l’image est chargée par

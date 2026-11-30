@@ -1,7 +1,8 @@
 "use client";
 
-import { Notice } from "@gaia/ui";
-import { useEffect, useState } from "react";
+import { ActionButton, Notice } from "@gaia/ui";
+import { Table } from "@heroui/react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export type Rights = { role: "admin" | "member"; designer: boolean };
 export type Member = Rights & { id: string; email: string; budget: number };
@@ -10,22 +11,33 @@ export type InvitationLink = { invitationUrl: string; expiresAt: string };
 
 export function useAdminData<T>(section: "users" | "journal") {
   const [version, setVersion] = useState(0);
-  const [result, setResult] = useState<{ version: number } & (
-    { data: T; status?: never } | { data?: never; status: number }
-  )>();
+  const [result, setResult] = useState<{ version: number; data?: T; status?: number }>();
+  const accessLost = useRef(false);
+  const loading = result?.version !== version;
+
   useEffect(() => {
     const controller = new AbortController();
+    function fail(status: number) {
+      if (controller.signal.aborted || accessLost.current) return;
+      if (status === 401 || status === 403) {
+        accessLost.current = true;
+        setResult({ version, status });
+      } else {
+        setResult(previous => ({ version, status, data: previous?.data }));
+      }
+    }
+
     async function load() {
       try {
         const response = await fetch(`/api/admin/${section}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) {
-          if (!controller.signal.aborted) setResult({ version, status: response.status });
+          fail(response.status);
           return;
         }
         const data: T = await response.json();
-        if (!controller.signal.aborted) setResult({ version, data });
+        if (!controller.signal.aborted && !accessLost.current) setResult({ version, data });
       } catch {
-        if (!controller.signal.aborted) setResult({ version, status: 0 });
+        fail(0);
       }
     }
     void load();
@@ -34,21 +46,60 @@ export function useAdminData<T>(section: "users" | "journal") {
 
   return {
     data: result?.data,
-    status: result?.version === version ? result.status : undefined,
-    loading: result?.version !== version,
-    reload: () => setVersion(value => value + 1),
+    status: result?.status,
+    loading,
+    reload: () => { if (!accessLost.current) setVersion(value => value + 1); },
+    denyAccess: (status: 401 | 403) => {
+      accessLost.current = true;
+      setResult({ version, status });
+    },
   };
 }
 
-export function AdminLoadError({ status, retry }: { status: number; retry: () => void }) {
+export function AdminLoadError({ status, retry, loading }: { status: number; retry: () => void; loading: boolean }) {
   return (
     <div className="tenant-admin-load-error">
       <Notice error>{status === 401 ? "Votre session a expiré." : status === 403
         ? "Vous n’avez plus accès à l’administration." : "Impossible de charger cette page."}</Notice>
       {status === 401 ? <a href="/connexion">Se reconnecter</a> : status === 403 ? null
-        : <button className="gaia-modal-button" type="button" onClick={retry}>Réessayer</button>}
+        : <ActionButton variant="ghost" className="gaia-modal-button" type="button" onPress={retry}
+          isPending={loading} pendingLabel="Nouvel essai…">Réessayer</ActionButton>}
     </div>
   );
+}
+
+export const adminRefreshError = "Impossible d’actualiser cette page. Les dernières données chargées restent affichées.";
+
+export function AdminRefresh({ retry, loading, failed }: { retry: () => void; loading: boolean; failed: boolean }) {
+  return (
+    <ActionButton variant="ghost" className="gaia-modal-button tenant-admin-refresh" type="button" onPress={retry}
+      isPending={loading} pendingLabel="Actualisation…">{failed ? "Réessayer" : "Actualiser"}</ActionButton>
+  );
+}
+
+export function AdminTable({ heading, className, children }: { heading: string; className: string; children: ReactNode }) {
+  return (
+    <Table variant="secondary">
+      <Table.ScrollContainer className="tenant-admin-table-scroll" role="region" aria-labelledby={heading} tabIndex={0}>
+        <Table.Content className={`tenant-admin-table ${className}`} aria-labelledby={heading}>
+          {children}
+        </Table.Content>
+      </Table.ScrollContainer>
+    </Table>
+  );
+}
+
+const compactTableQuery = "(900px <= width <= 1100px)";
+
+function subscribeToCompactTable(change: () => void) {
+  const media = window.matchMedia(compactTableQuery);
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+}
+
+export function useCompactAdminTable() {
+  // Match the rendered columns to the grid's keyboard navigation model.
+  return useSyncExternalStore(subscribeToCompactTable, () => window.matchMedia(compactTableQuery).matches, () => false);
 }
 
 const swissDate = { timeZone: "Europe/Zurich", day: "numeric", month: "long" } as const;

@@ -2,7 +2,7 @@ import { Notice } from '@gaia/ui';
 import { workspaceActionLabel, type WorkspaceAction } from '../src/inventory';
 import type { Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
-import { RecoveryDialogTrigger } from './recovery-dialog';
+import { RecoveryDialogTrigger, RecoveryResume } from './recovery-dialog';
 
 export function RecoveryAction({ action, workspace, csrf }: {
   action: WorkspaceAction; workspace: Workspace; csrf: string;
@@ -11,13 +11,7 @@ export function RecoveryAction({ action, workspace, csrf }: {
   const label = workspaceActionLabel(action, workspace);
   const { slug, name, origin } = workspace;
 
-  if (action === 'resume') return (
-    <form action={`/api/workspaces/${encodeURIComponent(slug)}/recovery`} method="post">
-      <input type="hidden" name="csrf" value={csrf} />
-      <input type="hidden" name="action" value={action} />
-      <button className="provider-control" type="submit">{label}</button>
-    </form>
-  );
+  if (action === 'resume') return <RecoveryResume slug={slug} csrf={csrf} label={label} />;
 
   return <RecoveryDialogTrigger action={action} slug={slug} name={name} originKnown={Boolean(origin)} csrf={csrf} label={label} />;
 }
