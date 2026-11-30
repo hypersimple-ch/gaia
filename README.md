@@ -24,7 +24,7 @@ La console reste au thème Gaia, indépendamment de l’apparence des espaces cl
 
 Utiliser un navigateur qui prend en charge les commandes déclaratives de `<dialog>` (`command` et `commandfor`), par exemple Chrome 135 ou plus récent.
 
-Sur le contrôleur, installer les dépendances (`pnpm install --frozen-lockfile`) et construire la console avec `pnpm --filter @gaia/provider-next build`. Le build ne nécessite aucun secret fournisseur. Configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md) et injecter les variables ci-dessous dans l’environnement du service, puis lancer `pnpm --filter @gaia/provider-next start`. L’image des espaces clients ne contient pas la console fournisseur.
+Sur le contrôleur, installer les dépendances (`pnpm install --frozen-lockfile`) et construire la console avec `pnpm --filter @gaia/provider build`. Le build ne nécessite aucun secret fournisseur. Configurer l’adaptateur d’infrastructure décrit dans [`infra/README.md`](infra/README.md) et injecter les variables ci-dessous dans l’environnement du service, puis lancer `pnpm --filter @gaia/provider start`. L’image des espaces clients ne contient pas la console fournisseur.
 
 | Variable | Valeur |
 | --- | --- |

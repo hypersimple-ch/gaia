@@ -1,5 +1,5 @@
-import { openProviderAccess, type ProviderAccess } from '../../provider/src/access.ts';
-import { InputError, openWorkspaces, type WorkspaceStore } from '../../provider/src/workspaces.ts';
+import { openProviderAccess, type ProviderAccess } from '../src/access.ts';
+import { InputError, openWorkspaces, type WorkspaceStore } from '../src/workspaces.ts';
 
 // The native Node launcher and Next's server bundles must use the same process-local store.
 const state = globalThis as typeof globalThis & {

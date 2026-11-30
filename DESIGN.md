@@ -294,7 +294,7 @@ est accompagné de `.impeccable/design.json`, que l'outil lit avec lui.*
 
 *Les valeurs de l’en-tête, le tour 10 et la fiche Impeccable décrivent le thème par défaut de
 l’espace d’entreprise (`apps/web`). La [section Console fournisseur](#console-fournisseur)
-fait foi pour `apps/provider-next` : elle dit ce que la console reprend du tour 10 et ce qui lui
+fait foi pour `apps/provider` : elle dit ce que la console reprend du tour 10 et ce qui lui
 est propre.*
 
 *Pour coder un écran : (1) l'ouvrir dans « Écrans et maquettes », (2) prendre les valeurs dans
@@ -1091,7 +1091,7 @@ La section « Documents » n’a pas de maquette (voir « Écrans et maquettes �
 
 ## Console fournisseur
 
-La console (`apps/provider-next`) permet de provisionner les espaces et de remettre les premières
+La console (`apps/provider`) permet de provisionner les espaces et de remettre les premières
 invitations. Elle garde son nom, son logo Gaia et son accent `#263E6C` même lorsqu’un opérateur
 modifie l’apparence d’un client. Le formulaire client ne change pas le thème de la console.
 La connexion reprend le dégradé et les états des actions de l’espace d’entreprise, avec
@@ -1175,6 +1175,6 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
 - Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
 
 Références : [console locale dans le README](README.md#console-locale-interactive),
-[styles de la console](apps/provider-next/app/provider-console.css),
-[inventaire](apps/provider-next/app/workspace-inventory.tsx) et
+[styles de la console](apps/provider/app/provider-console.css),
+[inventaire](apps/provider/app/workspace-inventory.tsx) et
 [composants partagés](packages/ui/src).

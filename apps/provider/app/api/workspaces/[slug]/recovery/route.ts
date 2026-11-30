@@ -1,4 +1,4 @@
-import { workspaceActions } from '../../../../../../provider/src/inventory.ts';
+import { workspaceActions } from '../../../../../src/inventory.ts';
 import { protectedForm } from '../../../../../lib/forms.ts';
 import { isRecoveryAction } from '../../../../../lib/recovery.ts';
 

@@ -2,7 +2,7 @@
 
 import { GaiaDropdown, Pictogram, type GaiaDropdownItem } from '@gaia/ui';
 import { useCallback, useState } from 'react';
-import type { WorkspaceAction } from '../../provider/src/inventory';
+import type { WorkspaceAction } from '../src/inventory';
 import { InvitationDialog } from './invitation-dialog';
 import { RecoveryDialog } from './recovery-dialog';
 

@@ -1,5 +1,5 @@
 import { Pictogram } from '@gaia/ui';
-import { inventoryHref, inventoryReadingTime, inventoryView, workspaceInventory, type InventoryView } from '../../provider/src/inventory';
+import { inventoryHref, inventoryReadingTime, inventoryView, workspaceInventory, type InventoryView } from '../src/inventory';
 import { requireProviderSession } from '../lib/session';
 import { ProviderConsole } from './provider-console';
 import { RecoveryNotice } from './recovery-actions';

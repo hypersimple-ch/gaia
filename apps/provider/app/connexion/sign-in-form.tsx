@@ -1,7 +1,7 @@
 'use client';
 
 import { TwoStepSignIn } from '@gaia/ui';
-import { isProviderEmail, normalizeProviderEmail } from '../../../provider/src/login-email';
+import { isProviderEmail, normalizeProviderEmail } from '../../src/login-email';
 
 const action = '/api/login';
 const unavailable = 'La connexion est momentanément indisponible. Réessayez dans un instant.';

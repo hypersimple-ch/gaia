@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-NEXT_TELEMETRY_DISABLED=1 pnpm --filter @gaia/provider-next build
+NEXT_TELEMETRY_DISABLED=1 pnpm --filter @gaia/provider build
 work=$(mktemp -d)
 export GAIA_LOCAL_STATE_DIR="$work/tenants" GAIA_PROVIDER_STATE_DIR="$work/provider"
 export GAIA_REPLAY_PROVISION="$root/infra/provision-local.mjs" GAIA_TENANT_ORIGIN_SUFFIX=localhost
@@ -58,7 +58,7 @@ exec "$GAIA_REPLAY_PROVISION" "$@"
 EOF
 chmod 700 "$GAIA_PROVISION_COMMAND"
 export NODE_EXTRA_CA_CERTS
-NODE_ENV=production node "$root/apps/provider-next/server.mjs" >provider.log 2>&1 & provider=$!
+NODE_ENV=production node "$root/apps/provider/server.mjs" >provider.log 2>&1 & provider=$!
 for ((n=0;n<150;n++)); do
   kill -0 "$provider" 2>/dev/null || { cat provider.log >&2; exit 1; }
   if curl -fsS "$GAIA_PROVIDER_ORIGIN/connexion" >/dev/null 2>&1; then break; fi
