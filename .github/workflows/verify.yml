@@ -35,6 +35,8 @@ jobs:
       - run: pnpm test
         env:
           TEST_DATABASE_URL: postgresql://postgres:ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+      - name: Purge et restauration de deux espaces PostgreSQL
+        run: node --test infra/test/tenant-backup.integration.mjs
 
   replay:
     name: Recette navigateur

@@ -6,6 +6,14 @@ La console fournisseur lance le déploiement d’une instance et de son PostgreS
 
 Le navigateur utilise une origine par entreprise. Next.js sert le web ; `/api/*` appartient au backend Hono, qui gère Better Auth, le rôle et l’invitation. La console ne lit pas les bases des entreprises.
 
+### Administrer les accès de l’entreprise
+
+Dans un espace actif, les administrateurs ouvrent **Administration → Utilisateurs** pour voir les membres et l’état des invitations. Une invitation est liée à l’adresse indiquée, reste valable 14 jours et ne sert qu’une fois. Après création, transmettre le lien **uniquement à cette adresse**, par le canal convenu ; Gaia ne livre pas le courriel à votre place. Renvoyer une invitation produit un nouveau lien valable 14 jours et invalide immédiatement le précédent. Pour corriger une adresse, annuler l’invitation puis en créer une nouvelle.
+
+Les droits prévus se modifient sans remplacer le lien ; Gaia applique les droits en vigueur lors de l’acceptation. L’accès commence avec un budget de zéro. Le rôle d’administrateur et l’autorisation designer se règlent indépendamment. On peut nommer plusieurs administrateurs, mais on ne peut pas retirer le rôle du dernier. Les droits s’appliquent aussi aux sessions déjà ouvertes, dès la prochaine demande au serveur.
+
+Dans **Administration → Journal**, seuls les changements d’administration de cet espace sont visibles, pendant 90 jours. Le journal n’affiche ni liens d’invitation, ni contenus privés, ni détails d’impersonation. Voir la [procédure d’exploitation](infra/README.md) pour la purge des journaux et la rétention des sauvegardes.
+
 ### Console locale interactive
 
 Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cette commande crée à la racine deux fichiers ignorés par Git : `.env` (valeurs locales, mot de passe et clé générés) et `.env.example` (mêmes variables, sans secrets). Elle ne remplace pas les fichiers existants. Pour provisionner des espaces, construire une fois l’image avec `docker build -f infra/Dockerfile -t gaia-tenant:local .`.
@@ -90,6 +98,8 @@ pnpm replay:cli
 
 Cette commande réutilise le lanceur jetable de `pnpm replay`, avec le provisionneur local normal, sans les pannes simulées. Elle ouvre Chrome en profil vierge avec `pnpm exec playwright cli`, se connecte à la console puis exécute le [parcours CLI](scripts/recette-cli.mjs) via `run-code --filename`. Pour chacun des [deux espaces fictifs](scripts/recette-tenants.json), le parcours vérifie que le logo et la couleur correspondent aux réglages du fournisseur et que les boutons d’invitation gardent les arrondis du thème Gaia. Les invitations sont acceptées à la même adresse avec des mots de passe distincts. Déconnecter le Jura ne doit déconnecter ni les Alpes ni le fournisseur.
 
+Les deux recettes rejouent aussi l’administration : annuler une invitation à une adresse erronée, inviter à l’adresse corrigée, remplacer le lien, modifier les droits avant acceptation, puis nommer l’utilisateur activé administrateur. Elles vérifient les liens invalidés sur l’écran d’acceptation, l’autorisation designer sans accès d’administration, la protection du dernier administrateur, la prise d’effet et le retrait du rôle sans reconnexion, et l’absence de ces événements dans le journal de l’autre espace.
+
 `OK (Playwright CLI)` s’affiche après le nettoyage. Si la fermeture de la session CLI échoue, la commande le signale et renvoie un code non nul, mais tente quand même de réinitialiser les deux instances. `GAIA_LOCAL_IMAGE` et `GAIA_REPLAY_PORT` s’appliquent également à ce mode. La recette de régression CI reste `pnpm replay`.
 
 Pour lancer uniquement Next.js, sans surveiller ni modifier les espaces locaux, utiliser `pnpm --filter @gaia/web dev` depuis la racine. Configurer `BACKEND_URL` pour joindre le backend voulu.
@@ -101,7 +111,7 @@ pnpm build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
-Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : vérification des types, build et tests avec PostgreSQL jetable ; puis construction d’une image client dédiée et recette navigateur. Le lanceur construit la console dans ce second job. Aucun accès à Infomaniak n’est nécessaire.
+Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : types, build, tests HTTP et purge/restauration sur des PostgreSQL jetables ; puis construction d’une image client dédiée et recette navigateur. Le lanceur construit la console dans ce second job. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 

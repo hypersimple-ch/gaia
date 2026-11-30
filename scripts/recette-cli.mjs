@@ -1,5 +1,5 @@
 // The launcher serializes this function for `playwright cli run-code`.
-export default async function replayCli(page, tenants) {
+export default async function replayCli(page, tenants, replayAdministration) {
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
@@ -94,6 +94,9 @@ export default async function replayCli(page, tenants) {
     await submitCredentials(password);
     await heading('Espace de travail').waitFor();
   }
+
+  await replayAdministration(page, [...origins.values()]);
+  await page.goto(origins.get(tenants[1].slug));
 
   await button('Se déconnecter').click();
   await heading('Connexion').waitFor();

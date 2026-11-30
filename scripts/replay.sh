@@ -47,7 +47,7 @@ cleanup() {
   if ((failed)); then echo "Nettoyage incomplet : $work" >&2; exit 1; fi
   rm -rf -- "$work"
   if ((status == 0)) && [[ $mode == --cli ]]; then
-    echo 'OK (Playwright CLI) : deux invitations nominatives, apparences et sessions indépendantes.'
+    echo 'OK (Playwright CLI) : deux espaces indépendants, invitations, droits et journal administratif.'
   fi
   exit "$status"
 }
@@ -57,18 +57,19 @@ trap 'exit 130' INT TERM
 NODE_EXTRA_CA_CERTS=$("$GAIA_REPLAY_PROVISION" ca)
 if [[ $mode == --cli ]]; then
   export GAIA_PROVISION_COMMAND="$GAIA_REPLAY_PROVISION"
-  node --input-type=module - "$root/scripts/recette-cli.mjs" "$fixture" >run-code.js <<'EOF'
+  node --input-type=module - "$root/scripts/recette-cli.mjs" "$root/scripts/recette-administration.mjs" "$fixture" >run-code.js <<'EOF'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const { default: replay } = await import(pathToFileURL(process.argv[2]).href);
-const tenants = JSON.parse(readFileSync(process.argv[3], 'utf8'));
+const { default: administration } = await import(pathToFileURL(process.argv[3]).href);
+const tenants = JSON.parse(readFileSync(process.argv[4], 'utf8'));
 // Allow both provisioning waits (25 min 30 s each) and the browser steps.
 console.log(`async page => {
   let timer;
   try {
     return await Promise.race([
-      (${replay.toString()})(page, ${JSON.stringify(tenants)}),
+      (${replay.toString()})(page, ${JSON.stringify(tenants)}, (${administration.toString()})),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error('Délai maximal de la recette Playwright CLI dépassé.')), 55 * 60_000);
       }),
@@ -146,4 +147,4 @@ for slug in "${slugs[@]}"; do
     exit 1
   fi
 done
-echo 'OK : reprise sans redéploiement, invitations et sessions isolées, apparences et accès clavier.'
+echo 'OK : reprise sans redéploiement, isolation des espaces, invitations, droits, journal, apparences et accès clavier.'

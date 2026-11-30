@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { resolve4 } from 'node:dns/promises';
-import { rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { lstatSync, rmSync } from 'node:fs';
 import { isIPv4 } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { command, credentials, printConnection, readState, run, saveState, secret, template,
+import { command, credentials, infra, printConnection, readState, run, saveState, secret, template,
   tenantEnv, waitForTenant, writePrivate } from './provision-common.mjs';
 
 const identity = 'https://api.pub1.infomaniak.cloud/identity/v3';
@@ -161,17 +162,49 @@ const cloudPorts = `services:
       - "443:443"
 `;
 
-function cloudConfig(state) {
+function backupCredentials(root, slug) {
+  const file = join(root, 'backups', `${slug}.json`);
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  if (!info?.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) {
+    throw new Error('Configurer les identifiants du bucket suisse dédié dans backups/<slug>.json (chmod 600).');
+  }
+  const value = readState(file);
+  const credential = /^[A-Za-z0-9_+/=-]{12,256}$/;
+  if (typeof value?.accessKeyId !== 'string' || typeof value.secretAccessKey !== 'string'
+    || !credential.test(value.accessKeyId) || !credential.test(value.secretAccessKey)) {
+    throw new Error('Identifiants S3 invalides pour la sauvegarde de cet espace.');
+  }
+  return value;
+}
+
+function backupEnvironment(state, { accessKeyId, secretAccessKey }) {
+  return {
+    GAIA_BACKUP_STORE: 's3',
+    GAIA_BACKUP_DIR: '/run/gaia-tenant-backup',
+    GAIA_BACKUP_BUCKET: `gaia-backup-${createHash('sha256').update(state.origin).digest('hex').slice(0, 32)}`,
+    GAIA_BACKUP_REGION: state.region === 'dc3-a' ? 'gva2' : 'gva1',
+    PROVISION_SECRET: state.provisionSecret,
+    AWS_ACCESS_KEY_ID: accessKeyId,
+    AWS_SECRET_ACCESS_KEY: secretAccessKey,
+  };
+}
+
+function cloudConfig(state, backupEnv) {
   const files = {
     'compose.yaml': template('tenant.compose.yaml'),
     'public.yaml': cloudPorts,
     Caddyfile: template('Caddyfile'),
     'tls/site.caddy': 'tls {\n\tissuer acme\n}\n',
     '.env': tenantEnv(state),
+    'backup.env': Object.entries(backupEnv).map(([key, value]) => `${key}=${value}\n`).join(''),
+    'tenant-backup.sh': template('tenant-backup.sh'),
+    'tenant-backup-s3.py': template('tenant-backup-s3.py'),
   };
-  const directory = '/opt/gaia';
-  const writeFiles = Object.entries(files).map(([name, content]) => `  - path: ${directory}/${name}\n    permissions: '0600'\n    encoding: b64\n    content: ${Buffer.from(content).toString('base64')}`).join('\n');
-  // Ubuntu 24.04 LTS cloud image; do not pass cloud or registry credentials to the VM.
+  const units = ['gaia-tenant-backup.service', 'gaia-tenant-backup.timer'];
+  const entries = [...Object.entries(files).map(([name, content]) => [`/opt/gaia/${name}`, '0600', content]),
+    ...units.map((name) => [`/etc/systemd/system/${name}`, '0644', template(name)])];
+  const writeFiles = entries.map(([path, mode, content]) => `  - path: ${path}\n    permissions: '${mode}'\n    encoding: b64\n    content: ${Buffer.from(content).toString('base64')}`).join('\n');
+  // Ubuntu 24.04 LTS. Only the restricted bucket credentials are sent, not the OpenStack or registry profile.
   return `#cloud-config
 ssh_pwauth: false
 disable_root: true
@@ -179,11 +212,15 @@ package_update: true
 packages:
   - docker.io
   - docker-compose-v2
+  - python3-boto3
 write_files:
 ${writeFiles}
 runcmd:
   - [ systemctl, enable, --now, docker ]
   - [ docker, compose, --project-name, gaia, --project-directory, /opt/gaia, --env-file, /opt/gaia/.env, -f, /opt/gaia/compose.yaml, -f, /opt/gaia/public.yaml, up, --detach ]
+  - [ systemctl, daemon-reload ]
+  - [ systemctl, enable, --now, gaia-tenant-backup.timer ]
+  - [ systemctl, start, --no-block, gaia-tenant-backup.service ]
 `;
 }
 
@@ -220,8 +257,10 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
     const os = openstack(config);
     const file = stateFile(root, slug);
     let state = readState(file);
+    let storageCredentials;
     if (!state) {
       const creation = creationSettings(zoneName);
+      storageCredentials = backupCredentials(root, slug);
       const zone = await os.json('zone', 'show', creation.zoneId);
       const network = await os.json('network', 'show', creation.network);
       const group = await os.json('security', 'group', 'show', creation.securityGroup);
@@ -240,8 +279,15 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
     const record = await ownedRecord(os, state);
     let server = savedId(state.server, 'de l’instance') ?? await recoverServerId(os, state, slug);
     if (!server) {
+      const backupEnv = backupEnvironment(state, storageCredentials ?? backupCredentials(root, slug));
+      try {
+        await command('bash', [join(infra, 'tenant-backup.sh'), 'verify'],
+          { env: { ...process.env, ...backupEnv }, privateOutput: true });
+      } catch (error) {
+        throw new Error(`Stockage de sauvegarde suisse non vérifié : vérifier boto3, les identifiants et la règle de rétention (${error.message}).`);
+      }
       const userData = userDataFile(root, slug);
-      writePrivate(userData, cloudConfig(state));
+      writePrivate(userData, cloudConfig(state, backupEnv));
       try {
         const created = await os.json('server', 'create', '--image', state.bootImage, '--flavor', state.flavor,
           '--network', state.network, '--security-group', state.securityGroup, '--user-data', userData,
