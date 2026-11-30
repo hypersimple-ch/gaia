@@ -1,6 +1,6 @@
 import { Pictogram } from '@gaia/ui';
-import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../../provider/src/inventory';
-import type { Workspace } from '../../provider/src/workspaces';
+import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
+import type { Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
 import { BrandingAction, workspaceBrandingHref } from './branding-actions';
 import { InvitationAction } from './invitation-dialog';

@@ -1,4 +1,4 @@
-import { slugPattern } from '../../../../provider/src/workspaces';
+import { slugPattern } from '../../../src/workspaces';
 import { requireProviderSession } from '../../../lib/session';
 import { ProviderConsole } from '../../provider-console';
 import { NewWorkspaceForm } from './new-workspace-form';

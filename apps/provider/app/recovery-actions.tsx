@@ -1,6 +1,6 @@
 import { Notice } from '@gaia/ui';
-import { workspaceActionLabel, type WorkspaceAction } from '../../provider/src/inventory';
-import type { Workspace } from '../../provider/src/workspaces';
+import { workspaceActionLabel, type WorkspaceAction } from '../src/inventory';
+import type { Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
 import { RecoveryDialogTrigger } from './recovery-dialog';
 

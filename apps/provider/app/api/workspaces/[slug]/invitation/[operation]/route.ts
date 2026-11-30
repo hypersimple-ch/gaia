@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
-import { slugPattern } from '../../../../../../../provider/src/workspaces';
+import { slugPattern } from '../../../../../../src/workspaces';
 import { protectedForm } from '../../../../../../lib/forms';
 
 const workspaceSlug = new RegExp(`^${slugPattern}$`);

@@ -1,5 +1,5 @@
-import { workspaceActionLabel, type WorkspaceAction } from '../../provider/src/inventory';
-import type { Workspace } from '../../provider/src/workspaces';
+import { workspaceActionLabel, type WorkspaceAction } from '../src/inventory';
+import type { Workspace } from '../src/workspaces';
 
 export function workspaceBrandingHref(slug: string) {
   return `/workspaces/${encodeURIComponent(slug)}/branding`;

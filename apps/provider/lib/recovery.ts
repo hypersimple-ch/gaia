@@ -1,4 +1,4 @@
-import type { WorkspaceAction } from '../../provider/src/inventory.ts';
+import type { WorkspaceAction } from '../src/inventory.ts';
 
 type RecoveryAction = Extract<WorkspaceAction, 'recover' | 'secret' | 'resume'>;
 

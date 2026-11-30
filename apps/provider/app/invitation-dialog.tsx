@@ -5,7 +5,7 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
 
-export type InvitationActionId = 'handoff' | 'reissue' | 'email';
+type InvitationActionId = 'handoff' | 'reissue' | 'email';
 type Handoff = { email: string; invitationUrl: string; receipt: string };
 
 const details = {

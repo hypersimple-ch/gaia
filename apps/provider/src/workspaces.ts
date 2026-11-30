@@ -22,7 +22,6 @@ export type WorkspaceStore = {
   list(): Workspace[];
   create(form: URLSearchParams): string;
   resume(slug: string, form?: URLSearchParams): void;
-  reissuableWorkspace(slug: string): Workspace | undefined;
   reissue(slug: string, form?: URLSearchParams): Promise<void>;
   readBranding(slug: string): Promise<{ branding: Branding; confirmed: boolean }>;
   updateBranding(slug: string, form: URLSearchParams): Promise<void>;
@@ -425,7 +424,6 @@ export function openWorkspaces(): WorkspaceStore {
       claimInvitation(slug, target, pending.input);
       run(issue(slug, target, { input: pending.input }));
     },
-    reissuableWorkspace,
     async reissue(slug: string, form?: URLSearchParams) {
       let email: string | undefined;
       if (form) {

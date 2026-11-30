@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { canEditBranding } from '../../../../../provider/src/workspaces';
+import { canEditBranding } from '../../../../src/workspaces';
 import { requireProviderSession } from '../../../../lib/session';
 import { ProviderConsole } from '../../../provider-console';
 import { BrandingEditor } from './branding-editor';
