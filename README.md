@@ -26,6 +26,10 @@ Pour travailler sur le frontend, lancer **`pnpm dev`** puis ouvrir l’URL HTTPS
 
 Sans espace actif, `pnpm dev` lance aussi Next.js en mode autonome et continue à surveiller les nouveaux espaces. `Ctrl-C` remet chaque espace encore actif sur l’image web exacte qu’il utilisait avant la session, même si son tag a changé. Pour y conserver les changements après la session, exécuter `pnpm local:update-web <slug>`.
 
+Depuis un worktree, exécuter `/skill:start-dev` dans OMP pour démarrer et vérifier les deux services depuis ce worktree. Si son `.env` est absent, la procédure le copie depuis le worktree `main` quand il est disponible ; les chemins absolus du fichier copié restent inchangés.
+
+Pour arrêter la console et le frontend de ce worktree, même lancés manuellement, exécuter `/skill:stop-dev`. Les espaces clients restent en service. Relancer ensuite `/skill:start-dev`.
+
 La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur de `DESIGN.md`](DESIGN.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
 ### Exploiter la console fournisseur
