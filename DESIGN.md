@@ -625,6 +625,10 @@ le reste.
 - **Secondary :** fond blanc, bordure de 1 px en gris texte, texte obsidienne.
 - **Tertiary :** texte nuit sans fond ni bordure, pour une action dans une ligne de tableau
   (« Modifier », « Corriger », « Renvoyer »).
+  Pour une action présentée comme un lien de texte, utiliser `TextActionButton` de `@gaia/ui`
+  (actions des tableaux d’administration et « Modifier » dans l’adresse e-mail). Le texte reste
+  souligné et le fond transparent, même au survol et à l’appui. Le contrôle reste un bouton HTML ;
+  pour naviguer vers une URL, utiliser un lien.
 - **À pictogramme seul** (trois points, « + », effacer) : un carré aux coins doux de 32 px au
   moins, gris texte, sans fond ni bordure, avec un libellé pour les lecteurs d'écran. Sa forme
   se voit au focus et quand le menu qu'il ouvre est ouvert (fond neutre).

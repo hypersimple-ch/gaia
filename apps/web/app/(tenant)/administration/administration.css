@@ -223,11 +223,8 @@
   block-size: auto;
   min-block-size: 2rem;
   padding-inline: 0.25rem;
-  color: var(--auth-modifier-text, var(--accent));
   text-align: start;
   white-space: normal;
-  text-decoration: underline;
-  text-underline-offset: 0.16em;
 }
 
 .tenant-admin-row-action:hover { text-decoration-thickness: 2px; }

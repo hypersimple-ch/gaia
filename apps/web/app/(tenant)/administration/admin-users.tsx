@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionButton, ActionToast, Pictogram, restoreTriggerFocus } from "@gaia/ui";
+import { ActionButton, ActionToast, Pictogram, TextActionButton, restoreTriggerFocus } from "@gaia/ui";
 import { Table } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminTable, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
@@ -97,10 +97,10 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                 <Table.Row key={member.id} id={member.id}>
                   <Table.Cell><span id={`admin-member-${member.id}`}>{member.email}{member.email === currentEmail && <span className="tenant-admin-you">Vous</span>}</span></Table.Cell>
                   <Table.Cell><RightsBadges {...member} /></Table.Cell>
-                  <Table.Cell><ActionButton type="button" variant="ghost" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                  <Table.Cell><TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
                     aria-describedby={`admin-member-${member.id}`} onPress={event => open(event.target, {
                       kind: "member-rights", target: member, lastAdmin: member.role === "admin" && adminCount === 1,
-                    })}>Modifier les droits</ActionButton></Table.Cell>
+                    })}>Modifier les droits</TextActionButton></Table.Cell>
                 </Table.Row>
               ))}
             </Table.Body>
@@ -132,12 +132,12 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                     {!compactTable && <Table.Cell data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></Table.Cell>}
                     <Table.Cell data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</Table.Cell>
                     <Table.Cell><div className="tenant-admin-row-actions">
-                      <ActionButton type="button" variant="ghost" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
-                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "invitation-rights", target: invitation })}>Modifier les droits</ActionButton>
-                      <ActionButton type="button" variant="ghost" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
-                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "resend", target: invitation })}>Renvoyer</ActionButton>
-                      <ActionButton type="button" variant="ghost" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
-                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "cancel", target: invitation })}>Annuler l’invitation</ActionButton>
+                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "invitation-rights", target: invitation })}>Modifier les droits</TextActionButton>
+                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "resend", target: invitation })}>Renvoyer</TextActionButton>
+                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "cancel", target: invitation })}>Annuler l’invitation</TextActionButton>
                     </div></Table.Cell>
                   </Table.Row>
                 );

@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Description, FieldError, Input, Label, Spinner, TextField, type ButtonProps } from "@heroui/react";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
 
 function FieldFeedback({ description, error }: { description?: string; error?: string }) {
@@ -60,9 +60,9 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
       <div className={onModify ? "email-with-modifier" : "locked-email"}>
         <Input id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
         {onModify ? (
-          <ActionButton type="button" className="modify-email" isDisabled={pending} onPress={onModify}>
+          <TextActionButton className="modify-email" isDisabled={pending} onPress={onModify}>
             Modifier
-          </ActionButton>
+          </TextActionButton>
         ) : <Pictogram name="cadenas" className="auth-pictogram" />}
       </div>
     </TextField>
@@ -169,6 +169,18 @@ export function ActionButton({ children, className, isPending, pendingLabel, ...
         </span>
       )}
     </Button>
+  );
+}
+
+export function TextActionButton({ className, ...props }: Omit<ComponentProps<typeof ActionButton>, "className" | "type" | "variant"> & {
+  className?: string;
+}) {
+  return (
+    <ActionButton
+      {...props}
+      type="button"
+      className={className ? `gaia-text-action ${className}` : "gaia-text-action"}
+    />
   );
 }
 
