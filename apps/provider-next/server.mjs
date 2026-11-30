@@ -11,7 +11,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT d
 // Validate runtime-only secrets and acquire the SQLite lock before binding the port.
 // `next start` in the installed release announces readiness before loading configuration.
 const { access } = initializeProvider();
-const app = next({ dev: false, dir: fileURLToPath(new URL('.', import.meta.url)), hostname: host, port });
+const dev = process.env.NODE_ENV === 'development';
+const devSocket = dev ? ` ${access.origin.replace(/^http/, 'ws')}` : '';
+const app = next({ dev, dir: fileURLToPath(new URL('.', import.meta.url)), hostname: host, port });
 const handle = app.getRequestHandler();
 await app.prepare();
 
@@ -21,7 +23,9 @@ const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, 
   if (access.secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
 
   const nonce = randomBytes(16).toString('base64');
-  const csp = `default-src 'none'; script-src 'nonce-${nonce}' 'strict-dynamic'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+  const evalSource = dev ? " 'unsafe-eval'" : '';
+  const styleSource = dev ? "'unsafe-inline'" : `'nonce-${nonce}'`;
+  const csp = `default-src 'none'; script-src 'nonce-${nonce}' 'strict-dynamic'${evalSource}; style-src 'self' ${styleSource}; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'${devSocket}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
   // Next tags the rendered scripts from the request's CSP; browsers enforce the response's CSP.
   request.headers['content-security-policy'] = csp;
   request.headers['x-gaia-csp-nonce'] = nonce;
