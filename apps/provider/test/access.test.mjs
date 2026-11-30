@@ -160,6 +160,7 @@ process.exitCode = 1;
   const duplicate = { ...longForm, name: 'Nom confidentiel de nouvel essai', email: 'second@example.test' };
   const refused = await post(createPath, duplicate, headers);
   assert.equal(refused.status, 422, 'A long but valid body reaches duplicate-slug validation');
+  assert.equal(refused.headers.get('cache-control'), 'no-store', 'An authenticated API response must not be cached');
   assert.equal(refused.headers.get('location'), null);
   assert.equal(refused.headers.get('set-cookie'), null);
   const refusal = await refused.text();

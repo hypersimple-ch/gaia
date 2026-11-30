@@ -30,7 +30,10 @@ const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, 
   request.headers['content-security-policy'] = csp;
   request.headers['x-gaia-csp-nonce'] = nonce;
   response.setHeader('Content-Security-Policy', csp);
-  response.setHeader('Cache-Control', 'no-store');
+  // Let Next cache the build files it resolves, not requests that could normalize to an app route.
+  const buildAsset = !dev && (request.method === 'GET' || request.method === 'HEAD')
+    && /^\/_next\/static\/(?:[\w-]+\/)*[\w-][\w.-]*(?:\?|$)/.test(request.url ?? '');
+  if (!buildAsset) response.setHeader('Cache-Control', 'no-store');
 
   void handle(request, response).catch(() => {
     console.error('Erreur interne dans la console fournisseur.');

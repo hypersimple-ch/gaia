@@ -3,7 +3,8 @@
 
 :root {
   color-scheme: light;
-  --font-sans: Geist, system-ui, sans-serif;
+  --font-sans: var(--gaia-font-geist, Geist), system-ui, sans-serif;
+  --font-display: var(--gaia-font-outfit, Outfit), var(--font-sans);
   --foreground: #0f1115;
   --muted: #5b6270;
   --surface: #fff;
@@ -21,7 +22,7 @@ body {
   color: var(--foreground);
   background: #f1f4f8;
   font-family: var(--font-sans);
-  /* x-height from Geist's OS/2 table, to size the system fallback during swap. */
+  /* x-height from Geist's OS/2 table, to size the system fallback. */
   font-size-adjust: 0.53;
   font-size: 0.9375rem;
   line-height: 1.55;
@@ -58,7 +59,7 @@ body {
   gap: 0.5rem 0.875rem;
   text-align: center;
   overflow-wrap: anywhere;
-  font: 600 1.5rem/1.2 Outfit, var(--font-sans);
+  font: 600 1.5rem/1.2 var(--font-display);
   font-size-adjust: 0.46;
 }
 
@@ -94,7 +95,7 @@ body {
 }
 
 .gaia-panel h1 {
-  font: 600 1.5rem/1.2 Outfit, var(--font-sans);
+  font: 600 1.5rem/1.2 var(--font-display);
   font-size-adjust: 0.46;
 }
 .gaia-panel strong, .gaia-form .label { font-weight: 600; }
@@ -341,7 +342,7 @@ body {
 .gaia-modal-header { gap: 0.25rem; }
 .gaia-modal-header > p { color: var(--muted); font-size: 0.875rem; }
 .gaia-modal-title {
-  font: 600 1.25rem/1.2 Outfit, var(--font-sans);
+  font: 600 1.25rem/1.2 var(--font-display);
   font-size-adjust: 0.46;
 }
 
