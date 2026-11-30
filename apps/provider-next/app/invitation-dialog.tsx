@@ -1,11 +1,11 @@
 'use client';
 
-import { Notice, Pictogram } from '@gaia/ui';
-import { type FormEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { GaiaModal, GaiaModalTrigger, Notice, Pictogram } from '@gaia/ui';
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
 
-type InvitationActionId = 'handoff' | 'reissue' | 'email';
+export type InvitationActionId = 'handoff' | 'reissue' | 'email';
 type Handoff = { email: string; invitationUrl: string; receipt: string };
 
 const details = {
@@ -29,14 +29,18 @@ const details = {
   },
 } satisfies Record<InvitationActionId, { title: string; instructions: string; submit: string; operation: string }>;
 
-export function InvitationDialog({ action, slug, name, label, csrf }: {
-  action: InvitationActionId; slug: string; name: string; label: string; csrf: string;
-}) {
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const form = useRef<HTMLFormElement>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
-  const submitButton = useRef<HTMLButtonElement>(null);
+type InvitationProps = { action: InvitationActionId; slug: string; name: string; csrf: string };
+
+export function InvitationAction({ label, ...invitation }: InvitationProps & { label: string }) {
+  return (
+    <GaiaModalTrigger className="provider-control provider-control-outline" label={label}>
+      {onClose => <InvitationDialog {...invitation} onClose={onClose} />}
+    </GaiaModalTrigger>
+  );
+}
+
+export function InvitationDialog({ action, slug, name, csrf, onClose }: InvitationProps & { onClose: () => void }) {
+  const formId = useId();
   const invitationInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
@@ -46,40 +50,15 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
   const { title, instructions, submit, operation } = details[action];
   const endpoint = `/api/workspaces/${slug}/invitation`;
 
-  function clearDialog() {
-    request.current?.abort();
-    request.current = null;
-    setHandoff(null);
-    setCopyStatus('');
-    setError('');
-    setBusy(false);
-    form.current?.reset();
-  }
-
-  useEffect(() => {
-    if (action !== 'handoff') return;
-    function clearOnPageHide() {
-      const panel = dialog.current;
-      if (!panel?.open && !invitationInput.current && !request.current) return;
-      panel?.close();
-      // Remove the disclosed value before the browser can freeze this page for history navigation.
-      flushSync(clearDialog);
-    }
-    window.addEventListener('pagehide', clearOnPageHide);
-    return () => {
-      window.removeEventListener('pagehide', clearOnPageHide);
-      request.current?.abort();
-    };
-  }, [action]);
-
-  async function post(path: string, body: URLSearchParams, disclose = false) {
+  const post = useCallback(async (kind: string, body: URLSearchParams) => {
+    const disclose = kind === 'handoff';
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
     setError('');
     try {
-      const response = await fetch(path, { method: 'POST', body, cache: 'no-store', signal: controller.signal });
+      const response = await fetch(`${endpoint}/${kind}`, { method: 'POST', body, cache: 'no-store', signal: controller.signal });
       if (response.ok) {
         if (disclose) {
           const disclosed: Handoff = await response.json();
@@ -107,36 +86,44 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
         setBusy(false);
       }
     }
-  }
+  }, [action, endpoint]);
 
-  function open(event: MouseEvent<HTMLButtonElement>) {
-    const panel = dialog.current;
-    if (!panel || panel.open) return;
-    clearDialog();
-    event.currentTarget.focus();
-    panel.showModal();
-    panel.querySelector<HTMLElement>('[data-invitation-initial]')?.focus();
-    if (action === 'handoff') void post(`${endpoint}/handoff`, new URLSearchParams({ csrf }), true);
-  }
+  useEffect(() => {
+    if (action !== 'handoff') return;
+    void post('handoff', new URLSearchParams({ csrf }));
+    function clearOnPageHide() {
+      request.current?.abort();
+      // Unmount the portal before this document can be frozen for history navigation.
+      flushSync(onClose);
+    }
+    window.addEventListener('pagehide', clearOnPageHide);
+    return () => window.removeEventListener('pagehide', clearOnPageHide);
+  }, [action, csrf, onClose, post]);
+
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, []);
 
   function submitOperation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.current) return;
+    if (request.current || (action === 'handoff' && !handoff)) return;
     const body = new URLSearchParams({ csrf });
     if (action === 'email') body.set('email', String(new FormData(event.currentTarget).get('email') ?? ''));
     if (handoff) body.set('receipt', handoff.receipt);
-    void post(`${endpoint}/${operation}`, body);
+    void post(operation, body);
   }
 
   async function copy() {
-    if (!handoff || request.current) return;
+    const input = invitationInput.current;
+    if (!input || !handoff || request.current) return;
     try {
       await navigator.clipboard.writeText(handoff.invitationUrl);
-      if (dialog.current?.open) setCopyStatus('Lien copié.');
+      if (invitationInput.current === input) setCopyStatus('Lien copié.');
     } catch {
-      if (!dialog.current?.open || !invitationInput.current) return;
-      invitationInput.current.focus();
-      invitationInput.current.select();
+      if (invitationInput.current !== input) return;
+      input.focus();
+      input.select();
       setCopyStatus('Le lien est sélectionné. Copiez-le avec le raccourci clavier de votre appareil.');
     }
   }
@@ -144,57 +131,35 @@ export function InvitationDialog({ action, slug, name, label, csrf }: {
   // Disclosure can be cancelled safely. Once a change is submitted, wait for its result.
   const changing = busy && (action !== 'handoff' || handoff !== null);
   return (
-    <>
-      <button className="provider-control provider-control-outline" type="button" aria-haspopup="dialog" onClick={open}>
-        {label}
-      </button>
-      <dialog ref={dialog} className="provider-dialog invitation-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}
-        onKeyDown={(event) => {
-          if (action !== 'reissue' || event.key !== 'Tab') return;
-          const from = (event.shiftKey ? cancelButton : submitButton).current;
-          const to = (event.shiftKey ? submitButton : cancelButton).current;
-          // Native modality makes the page inert, but Tab can still leave for the browser chrome.
-          if (event.target === from && to) {
-            event.preventDefault();
-            to.focus();
-          }
-        }}
-        onClose={() => { if (!dialog.current?.open) clearDialog(); }} onCancel={(event) => { if (changing) event.preventDefault(); }}>
-        <header>
-          <h1 id={`${id}-title`}>{title}</h1>
-          <p className="inventory-secondary">{name}</p>
-        </header>
-        <p id={`${id}-help`}>{instructions}</p>
-        <form ref={form} className="gaia-form invitation-form" action={`${endpoint}/${operation}`} method="post" onSubmit={submitOperation}>
-          <input type="hidden" name="csrf" value={csrf} />
-          {action === 'email' && (
+    <GaiaModal title={title} subject={name} description={instructions} onClose={onClose}
+      isPending={changing} cancelAutoFocus={action !== 'email'}
+      actions={(action !== 'handoff' || handoff) && (
+        <button className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId} aria-disabled={changing}>{submit}</button>
+      )}>
+      <form id={formId} className="gaia-form invitation-form" action={`${endpoint}/${operation}`} method="post" onSubmit={submitOperation}>
+        <input type="hidden" name="csrf" value={csrf} />
+        {action === 'email' && (
+          <label className="text-field">
+            <span className="label">Nouvelle adresse e-mail</span>
+            <input className="input" type="email" name="email" autoComplete="off" maxLength={254} required autoFocus readOnly={changing} />
+          </label>
+        )}
+        {handoff && (
+          <>
+            <p>Destinataire : <strong>{handoff.email}</strong></p>
             <label className="text-field">
-              <span className="label">Nouvelle adresse e-mail</span>
-              <input className="input" type="email" name="email" autoComplete="off" maxLength={254} required data-invitation-initial />
+              <span className="label">Lien d’invitation</span>
+              <input className="input" type="text" ref={invitationInput} value={handoff.invitationUrl} readOnly autoComplete="off" />
             </label>
-          )}
-          {handoff && (
-            <>
-              <p>Destinataire : <strong>{handoff.email}</strong></p>
-              <label className="text-field">
-                <span className="label">Lien d’invitation</span>
-                <input className="input" type="text" ref={invitationInput} value={handoff.invitationUrl} readOnly autoComplete="off" />
-              </label>
-              <button className="provider-control provider-control-outline" type="button" onClick={copy} aria-disabled={changing}>
-                <Pictogram name="copier" /> Copier le lien
-              </button>
-              <p className="inventory-secondary" role="status" hidden={!copyStatus}>{copyStatus}</p>
-            </>
-          )}
-          {error && <Notice error>{error}</Notice>}
-          {busy && <p className="inventory-secondary" role="status">{changing ? 'Opération en cours…' : 'Chargement de l’invitation…'}</p>}
-          <div className="provider-form-actions">
-            <button ref={cancelButton} className="provider-control" type="button" data-invitation-initial={action !== 'email' || undefined}
-              aria-disabled={changing} onClick={() => { if (!changing) dialog.current?.close(); }}>Annuler</button>
-            {(action !== 'handoff' || handoff) && <button ref={submitButton} className="provider-control primary-action" type="submit" aria-disabled={changing}>{submit}</button>}
-          </div>
-        </form>
-      </dialog>
-    </>
+            <button className="gaia-modal-button" type="button" onClick={copy} aria-disabled={changing}>
+              <Pictogram name="copier" /> Copier le lien
+            </button>
+            <p className="inventory-secondary" role="status" hidden={!copyStatus}>{copyStatus}</p>
+          </>
+        )}
+        {error && <Notice error>{error}</Notice>}
+        {busy && <p className="inventory-secondary" role="status">{changing ? 'Opération en cours…' : 'Chargement de l’invitation…'}</p>}
+      </form>
+    </GaiaModal>
   );
 }

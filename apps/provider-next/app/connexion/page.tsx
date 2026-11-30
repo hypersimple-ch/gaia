@@ -9,7 +9,7 @@ export default async function SignInPage() {
   if (providerRuntime().access.sessionFor((await headers()).get('cookie'))) redirect('/');
 
   return (
-    <GaiaScreen branding={{ name: 'Gaia', logoUrl: '/gaia.svg', color: gaiaNavy }}>
+    <GaiaScreen branding={{ kind: 'provider', color: gaiaNavy }}>
       <GaiaPanel headingId="sign-in-heading" title="Connexion" description="Console fournisseur" variant="auth">
         <SignInForm />
       </GaiaPanel>

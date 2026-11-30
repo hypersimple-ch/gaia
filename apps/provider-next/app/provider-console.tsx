@@ -1,5 +1,4 @@
-import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { brandingTheme, Pictogram, SubmitButton } from '@gaia/ui';
+import { Pictogram, SubmitButton } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import './provider-console.css';
 
@@ -10,7 +9,7 @@ export function ProviderConsole({ title, csrf, home, children }: {
   children: ReactNode;
 }) {
   return (
-    <div className="gaia-screen provider-console" style={brandingTheme(gaiaNavy)}>
+    <div className="gaia-screen provider-console">
       <a className="provider-skip" href="#main-title">Aller au contenu</a>
       <aside className="provider-sidebar">
         <a className="provider-brand" href="/" aria-label="Gaia — Console fournisseur">

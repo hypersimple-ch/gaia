@@ -2,7 +2,7 @@
   --provider-control-height: 2.5rem;
   --gaia-control-height: var(--provider-control-height);
   display: grid;
-  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  grid-template-columns: 17.5rem minmax(0, 1fr);
   align-items: start;
   justify-items: stretch;
   padding: 0;
@@ -27,7 +27,10 @@
   border-radius: 0.25rem;
 }
 
-.provider-brand img { width: auto; height: 1.5rem; }
+.provider-brand,
+.provider-control { text-decoration: none; }
+
+.provider-brand img { inline-size: 8.25rem; block-size: auto; }
 .provider-logout { margin-block-start: auto; }
 
 .provider-control {
@@ -62,27 +65,6 @@
 
 .provider-console .provider-form-actions .primary-action { inline-size: auto; }
 .provider-form-actions .button.primary-action { padding-inline: 1rem; }
-
-.provider-console .provider-control.primary-action { border: 0; }
-.provider-console .provider-control.primary-action:hover { background: var(--gaia-primary-hover); }
-
-.provider-dialog {
-  inline-size: min(var(--provider-dialog-width), calc(100% - 2rem));
-  margin: auto;
-  border: 1px solid var(--border);
-  border-radius: 26px;
-  background: var(--surface);
-  color: var(--foreground);
-}
-
-.provider-dialog:modal { overscroll-behavior: contain; }
-.provider-dialog::backdrop {
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background: rgb(15 17 21 / 32%);
-}
-
-.provider-dialog .provider-form-actions { justify-content: end; }
 
 .provider-console .provider-logout .primary-action {
   width: auto;
@@ -137,7 +119,7 @@
 }
 
 .provider-topbar h1 {
-  font: 600 1.375rem/1.2 Outfit, var(--font-sans);
+  font: 600 1.25rem/1.2 Outfit, var(--font-sans);
   font-size-adjust: 0.46;
   overflow-wrap: anywhere;
 }

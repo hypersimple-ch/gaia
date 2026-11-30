@@ -1,3 +1,5 @@
+import { gaiaNavy } from '@gaia/provisioning/appearance';
+import { brandingTheme } from '@gaia/ui';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
@@ -13,7 +15,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="fr" className="light" data-theme="light">
       {/* React Aria applies this nonce to its runtime interaction styles. */}
       <head><meta name="csp-nonce" nonce={nonce} /></head>
-      <body>
+      <body style={brandingTheme(gaiaNavy)}>
         <link rel="stylesheet" href="/gaia-typefaces.css" precedence="default" />
         {children}
       </body>

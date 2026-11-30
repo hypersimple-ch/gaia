@@ -1,54 +1,25 @@
-import { Notice, Pictogram } from '@gaia/ui';
+import { Notice } from '@gaia/ui';
 import { workspaceActionLabel, type WorkspaceAction } from '../../provider/src/inventory';
 import type { Workspace } from '../../provider/src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
-import { RecoveryDialog } from './recovery-dialog';
-import './recovery-actions.css';
+import { RecoveryDialogTrigger } from './recovery-dialog';
 
-export function RecoveryAction({ action, workspace, csrf }: { action: WorkspaceAction; workspace: Workspace; csrf: string }) {
+export function RecoveryAction({ action, workspace, csrf }: {
+  action: WorkspaceAction; workspace: Workspace; csrf: string;
+}) {
   if (!isRecoveryAction(action)) return null;
   const label = workspaceActionLabel(action, workspace);
-  const endpoint = `/api/workspaces/${encodeURIComponent(workspace.slug)}/recovery`;
-  const fields = <><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value={action} /></>;
+  const { slug, name, origin } = workspace;
 
   if (action === 'resume') return (
-    <form action={endpoint} method="post">
-      {fields}
+    <form action={`/api/workspaces/${encodeURIComponent(slug)}/recovery`} method="post">
+      <input type="hidden" name="csrf" value={csrf} />
+      <input type="hidden" name="action" value={action} />
       <button className="provider-control" type="submit">{label}</button>
     </form>
   );
 
-  const id = `${action}-${workspace.slug}`;
-  const recover = action === 'recover';
-  const askOrigin = recover && !workspace.origin;
-  return (
-    <>
-      <button className="provider-control" type="button" {...{ command: 'show-modal', commandfor: id }}>{label}</button>
-      <RecoveryDialog id={id}>
-        <h1 id={`${id}-title`}>{recover ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement'}</h1>
-        <p id={`${id}-subject`} className="inventory-secondary">« {workspace.name} »</p>
-        <form className="gaia-form" action={endpoint} method="post" autoComplete="off">
-          {fields}
-          {recover && <p className="recovery-check"><Pictogram name="alerte" /> Vérifiez l’état de l’instance dans l’outil d’exploitation avant de reprendre.</p>}
-          {askOrigin && (
-            <div className="text-field">
-              <label className="label" htmlFor={`${id}-origin`}>Origine HTTPS confirmée</label>
-              <input className="input" id={`${id}-origin`} name="origin" type="url" required maxLength={512} autoFocus aria-describedby={`${id}-origin-help`} />
-              <p id={`${id}-origin-help`} className="description">Sans barre oblique finale.</p>
-            </div>
-          )}
-          <div className="text-field">
-            <label className="label" htmlFor={`${id}-secret`}>Secret de provisionnement</label>
-            <input className="input" id={`${id}-secret`} name="provisionSecret" type="password" required maxLength={512} autoFocus={!askOrigin} />
-          </div>
-          <div className="provider-form-actions">
-            <button type="button" className="provider-control" {...{ command: 'close', commandfor: id }}>Annuler</button>
-            <button type="submit" className="provider-control primary-action">Reprendre sur l’instance vérifiée</button>
-          </div>
-        </form>
-      </RecoveryDialog>
-    </>
-  );
+  return <RecoveryDialogTrigger action={action} slug={slug} name={name} originKnown={Boolean(origin)} csrf={csrf} label={label} />;
 }
 
 export function RecoveryNotice({ result }: { result: string | string[] | undefined }) {

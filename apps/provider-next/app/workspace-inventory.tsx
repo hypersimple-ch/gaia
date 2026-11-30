@@ -1,10 +1,11 @@
 import { Pictogram } from '@gaia/ui';
-import { workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../../provider/src/inventory';
+import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../../provider/src/inventory';
 import type { Workspace } from '../../provider/src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
-import { BrandingAction } from './branding-actions';
-import { InvitationAction } from './invitation-actions';
+import { BrandingAction, workspaceBrandingHref } from './branding-actions';
+import { InvitationAction } from './invitation-dialog';
 import { RecoveryAction } from './recovery-actions';
+import { WorkspaceActionMenu } from './workspace-action-menu';
 import './workspace-inventory.css';
 
 const statusIcons = {
@@ -17,20 +18,23 @@ const statusIcons = {
 function RowAction(props: { action: WorkspaceAction; workspace: Workspace; csrf: string }) {
   if (props.action === 'branding') return <BrandingAction {...props} />;
   if (isRecoveryAction(props.action)) return <RecoveryAction {...props} />;
-  return <InvitationAction {...props} />;
+  const { action, workspace, csrf } = props;
+  return <InvitationAction action={action} slug={workspace.slug} name={workspace.name}
+    label={workspaceActionLabel(action, workspace)} csrf={csrf} />;
 }
 
 function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
-  const menuId = `actions-${slug}`;
   return (
     <tr role="row" id={`espace-${slug}`} tabIndex={-1}>
       <th role="rowheader" scope="row">
         <strong>{name}</strong>
-        <span className="inventory-secondary">{slug}</span>
-        {origin && <span className="inventory-secondary">{origin}</span>}
+        <span className="inventory-workspace-identifiers inventory-secondary">
+          <span>{slug}</span>
+          {origin && <span>{origin}</span>}
+        </span>
       </th>
       <td role="cell">
         <span className="inventory-mobile-label" aria-hidden="true">Suivi</span>
@@ -48,20 +52,15 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
           <div className="inventory-row-actions">
             <RowAction action={primary} workspace={workspace} csrf={csrf} />
             {secondary.length > 0 && (
-              <>
-                <button
-                  className="provider-control inventory-more"
-                  type="button"
-                  popoverTarget={menuId}
-                  aria-label={`Autres actions : ${name}`}
-                >
-                  <Pictogram name="plus3" />
-                </button>
-                {/* Keep modal invokers visible in the top layer when their dialogs close. */}
-                <div id={menuId} className="inventory-action-menu" popover="auto">
-                  {secondary.map((action) => <RowAction key={action} action={action} workspace={workspace} csrf={csrf} />)}
-                </div>
-              </>
+              <WorkspaceActionMenu
+                name={name} slug={slug} originKnown={Boolean(origin)} csrf={csrf}
+                items={secondary.map((action) => {
+                  const label = workspaceActionLabel(action, workspace);
+                  return action === 'branding'
+                    ? { label, href: workspaceBrandingHref(slug) }
+                    : { label, command: action };
+                })}
+              />
             )}
           </div>
         )}
