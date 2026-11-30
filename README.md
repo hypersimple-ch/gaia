@@ -83,6 +83,8 @@ Pour activer l’accès, ouvrir le lien : l’écran « Bienvenue » vérifie l�
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
 Si la correction échoue mais reste possible, l’adresse saisie reste dans le dialogue pour permettre un nouvel essai. Un renouvellement refusé par l’espace ne propose pas de nouvel essai.
 
+Au clavier, ouvrir « Autres actions » avec Entrée, parcourir les options avec ↑ et ↓, puis valider avec Entrée. Échap ferme le menu et rend le focus à « Autres actions ».
+
 Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le premier écran vérifie le format localement : `camille@menuiserie` doit être corrigé avant de continuer. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 
 **Modifier l’apparence** change le nom affiché, le logo et la couleur principale d’un espace existant. La couleur enregistrée teinte le haut du dégradé et l’ombre des panneaux sans modifier le fond neutre, le blanc des panneaux ni les couleurs d’erreur. Les libellés, les contours et le focus gardent leur contraste, même avec une couleur très claire. Les espaces existants reprennent leur couleur sans nouveau réglage ni migration. La console fournisseur reste au bleu nuit Gaia (`#263E6C`), même lorsque le formulaire affiche la couleur d’un client.
