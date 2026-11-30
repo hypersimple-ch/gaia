@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test && node --test infra/test/*.test.mjs",
-    "replay": "bash scripts/replay.sh"
+    "replay": "bash scripts/replay.sh",
+    "replay:cli": "bash scripts/replay.sh --cli"
   },
   "devDependencies": { "playwright": "1.66.0-alpha-2026-11-18" }
 }
