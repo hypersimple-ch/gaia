@@ -8,7 +8,7 @@ export type Member = Rights & { id: string; email: string; budget: number };
 export type Invitation = Rights & { id: string; email: string; sentAt: string; expiresAt: string };
 export type InvitationLink = { invitationUrl: string; expiresAt: string };
 
-export function useAdminData<T>(section: "users" | "journal") {
+export function useAdminData<T>(section: "users" | "credits" | "journal") {
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{ version: number } & (
     { data: T; status?: never } | { data?: never; status: number }

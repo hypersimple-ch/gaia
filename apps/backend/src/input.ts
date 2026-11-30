@@ -16,3 +16,24 @@ export const rightsPatchInput = z.object(rightsFields).strict().partial()
   .refine(({ role, designer }) => role !== undefined || designer !== undefined);
 export const companyInvitationInput = z.object({ email: emailInput, ...rightsFields }).strict();
 export const invitationIdInput = z.uuid();
+
+const creditsAmount = z.number().int().min(0).max(2_147_483_647);
+
+export const creditCycleInput = z.object({
+  startsOn: z.iso.date().refine((date) => !date.startsWith('0000-')),
+  endsOn: z.iso.date().refine((date) => !date.startsWith('0000-')),
+  envelope: creditsAmount,
+}).strict();
+
+export const creditAllocationsInput = z.object({
+  cycleId: z.uuid(),
+  allocations: z.array(z.object({
+    memberId: z.string().min(1).max(128),
+    previousBudget: creditsAmount,
+    budget: creditsAmount,
+  }).strict()).min(1),
+}).strict().refine(({ allocations }) =>
+  new Set(allocations.map(({ memberId }) => memberId)).size === allocations.length);
+
+export const creditAlertInput = z.object({ scope: z.enum(['company', 'individual']) }).strict();
+export const creditAlertIdInput = z.uuid();

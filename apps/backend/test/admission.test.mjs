@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -53,6 +54,16 @@ async function launchTenant(cleanup, admin, host) {
 
   return {
     origin,
+    async withAccounting(work) {
+      // Arrange billable usage through the real server-internal seam until #33 exposes real inference.
+      const { creditsStore } = await import('../dist/credits.js');
+      const database = new Kysely({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: connection.href }) }) });
+      try {
+        await work(creditsStore(database));
+      } finally {
+        await database.destroy();
+      }
+    },
     async prepare(sql, parameters) {
       const pool = new Pool({ connectionString: connection.href });
       try {
@@ -514,4 +525,190 @@ test('acceptance cannot claim a token that has concurrently been resent or cance
   assert.deepEqual([deletion.status, secondClaim.status].sort(), [204, 404]);
   assert.equal((await signIn(tenant, lemanPassword, address)).status, deletion.status === 204 ? 401 : 200);
   await assertRejectedPreview(tenant, cancelled.token);
+});
+
+async function creditTeam(t, host) {
+  const tenant = await tenantFixture(t)(host);
+  const first = await invitation(tenant, await provision(tenant, { name: 'Alpine', logoUrl: '', color: '#315c49' }));
+  assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
+  const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
+  const address = 'colleague@example.test';
+  const second = await invitation(tenant, await tenant.request('/api/admin/invitations', {
+    cookie, body: { email: address, role: 'member', designer: false },
+  }));
+  assert.equal((await accept(tenant, second.token, racingPassword)).status, 204);
+  const memberCookie = await sessionCookie(await signIn(tenant, racingPassword, address));
+  const { members } = await (await tenant.request('/api/admin/users', { cookie })).json();
+  const adminId = members.find((member) => member.email === email).id;
+  const memberId = members.find((member) => member.email === address).id;
+  const startsOn = new Date().toISOString().slice(0, 10);
+  const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
+  return { tenant, cookie, memberCookie, adminId, memberId, initial: { startsOn, endsOn, envelope: 100 } };
+}
+
+test('the company envelope bounds concurrent and multi-member allocations through HTTP', { timeout: 45_000 }, async (t) => {
+  const { tenant, cookie, memberCookie, adminId, memberId, initial } = await creditTeam(t, 'credits.test');
+  const credits = () => tenant.request('/api/admin/credits', { cookie });
+  const own = () => tenant.request('/api/credits/me', { cookie: memberCookie });
+  const initialize = (body, authorization, requestCookie) =>
+    tenant.request('/api/credits/initialize', { body, authorization, cookie: requestCookie });
+
+  const bearer = `Bearer ${provisionSecret}`;
+  assert.deepEqual(await (await credits()).json(), { cycle: null });
+  assert.deepEqual(await (await own()).json(), { percentUsed: null, alert: null });
+  assert.equal((await initialize(initial, undefined, cookie)).status, 401);
+  assert.equal((await initialize({ ...initial, envelope: -1 }, bearer)).status, 400);
+  const initialized = await initialize(initial, bearer);
+  assert.equal(initialized.status, 200);
+  const { cycleId } = await initialized.json();
+  assert.deepEqual(await (await initialize(initial, bearer)).json(), { cycleId });
+  assert.equal((await initialize({ ...initial, envelope: 101 }, bearer)).status, 409);
+
+  const allocation = (id, previousBudget, budget) => ({ memberId: id, previousBudget, budget });
+  const allocate = (allocations, options = {}) => tenant.request('/api/admin/credits/allocations', {
+    method: 'PUT', cookie, body: { cycleId, allocations }, ...options,
+  });
+  assert.equal((await tenant.request('/api/admin/credits', { cookie: memberCookie })).status, 403);
+  assert.equal((await allocate([allocation(memberId, 0, 1)], { cookie: memberCookie })).status, 403);
+  assert.equal((await allocate([allocation(memberId, 0, 1)], { requestOrigin: 'https://other.test' })).status, 403);
+  const contenders = await Promise.all([adminId, memberId].map((id) => allocate([allocation(id, 0, 70)])));
+  assert.deepEqual(contenders.map(({ status }) => status).sort(), [200, 409]);
+  assert.equal((await tenant.request('/api/credits/me')).status, 401);
+  assert.deepEqual(await contenders.find(({ status }) => status === 409).json(), { error: 'envelope_exceeded' });
+  const winner = contenders[0].status === 200 ? adminId : memberId;
+  const loser = winner === adminId ? memberId : adminId;
+
+  const before = await (await credits()).json();
+  assert.equal(before.cycle.unallocated, 30);
+  assert.equal((await allocate([allocation(winner, 70, 35), allocation(loser, 0, 66)])).status, 409);
+  assert.deepEqual(await (await credits()).json(), before, 'a rejected batch changes neither budget');
+  const updated = await allocate([allocation(loser, 0, 60), allocation(winner, 70, 40)]);
+  assert.equal(updated.status, 200);
+  const after = await updated.json();
+  assert.equal(after.cycle.unallocated, 0);
+  assert.equal(after.members.find(({ id }) => id === loser).budget, 60);
+  assert.equal(after.members.find(({ id }) => id === winner).budget, 40);
+  assert.deepEqual(await (await allocate([allocation(winner, 70, 35)])).json(), { error: 'allocation_changed' });
+  assert.deepEqual(await (await own()).json(), { percentUsed: 0, alert: null });
+  const { events } = await (await tenant.request('/api/admin/journal', { cookie })).json();
+  assert.deepEqual(events.filter(({ action }) => action === 'member_budget_changed')
+    .map(({ actorEmail, targetEmail }) => [actorEmail, targetEmail]).sort(), [
+    [email, email], [email, 'colleague@example.test'],
+    [email, winner === adminId ? email : 'colleague@example.test'],
+  ].sort(), 'only committed budget changes appear in the administrative journal');
+});
+
+test('durable threshold notices are scoped and redistribution preserves charged usage', { timeout: 45_000 }, async (t) => {
+  const { tenant, cookie, memberCookie, adminId, memberId, initial } = await creditTeam(t, 'credit-alerts.test');
+  const initialized = await tenant.request('/api/credits/initialize', {
+    body: initial, authorization: `Bearer ${provisionSecret}`,
+  });
+  assert.equal(initialized.status, 200);
+  const { cycleId } = await initialized.json();
+  const allocate = (allocations) => tenant.request('/api/admin/credits/allocations', {
+    method: 'PUT', cookie, body: { cycleId, allocations },
+  });
+  const admin = async () => (await tenant.request('/api/admin/credits', { cookie })).json();
+  const own = async (userCookie = memberCookie) => (await tenant.request('/api/credits/me', { cookie: userCookie })).json();
+  const acknowledge = (id, scope, userCookie) => tenant.request(`/api/credits/alerts/${id}/acknowledge`, {
+    method: 'PUT', cookie: userCookie, body: { scope },
+  });
+  assert.equal((await allocate([{ memberId, previousBudget: 0, budget: 100 }])).status, 200);
+
+  await tenant.withAccounting(async (accounting) => {
+    const step = await accounting.startStep(memberId);
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 79 });
+  });
+  assert.deepEqual(await own(), { percentUsed: 79, alert: null });
+  const reduced = await allocate([{ memberId, previousBudget: 100, budget: 98 }]);
+  assert.equal(reduced.status, 200);
+  const individual = await own();
+  assert.equal(individual.percentUsed, 80);
+  assert.ok(individual.alert?.id, 'a budget reduction crossing 80% produces an individual notice');
+  assert.deepEqual(await own(cookie), { percentUsed: null, alert: null });
+  assert.equal((await admin()).alert, null, 'individual usage does not trigger the company threshold');
+  assert.equal((await acknowledge(individual.alert.id, 'individual', cookie)).status, 404);
+  assert.equal((await acknowledge(individual.alert.id, 'individual', memberCookie)).status, 204);
+  assert.deepEqual(await own(), { percentUsed: 80, alert: null });
+
+  assert.equal((await allocate([{ memberId, previousBudget: 98, budget: 100 }])).status, 200);
+  assert.equal((await allocate([{ memberId, previousBudget: 100, budget: 98 }])).status, 200);
+  assert.deepEqual(await own(), { percentUsed: 80, alert: null }, 'recrossing cannot resend a dismissed alert');
+  assert.deepEqual(await (await allocate([
+    { memberId, previousBudget: 98, budget: 78 }, { memberId: adminId, previousBudget: 0, budget: 22 },
+  ])).json(), { error: 'budget_below_usage' });
+  const redistributed = await allocate([
+    { memberId, previousBudget: 98, budget: 90 }, { memberId: adminId, previousBudget: 0, budget: 10 },
+  ]);
+  assert.equal(redistributed.status, 200);
+  const summary = await redistributed.json();
+  assert.equal(summary.cycle.consumed, 79);
+  assert.equal(summary.members.find(({ id }) => id === memberId).consumed, 79);
+  assert.deepEqual(summary.byModel, [{ model: 'Modèle A', consumed: 79 }]);
+});
+
+test('HTTP shows capped, deduplicated usage and separates company notices from personal notices', { timeout: 45_000 }, async (t) => {
+  const { tenant, cookie, memberCookie, adminId, memberId, initial } = await creditTeam(t, 'credit-settlement.test');
+  const initialized = await tenant.request('/api/credits/initialize', {
+    body: initial, authorization: `Bearer ${provisionSecret}`,
+  });
+  assert.equal(initialized.status, 200);
+  const { cycleId } = await initialized.json();
+  const allocated = await tenant.request('/api/admin/credits/allocations', {
+    method: 'PUT', cookie, body: { cycleId, allocations: [
+      { memberId, previousBudget: 0, budget: 90 }, { memberId: adminId, previousBudget: 0, budget: 10 },
+    ] },
+  });
+  assert.equal(allocated.status, 200);
+
+  const admin = async (userCookie = cookie) =>
+    (await tenant.request('/api/admin/credits', { cookie: userCookie })).json();
+  const own = async (userCookie = memberCookie) =>
+    (await tenant.request('/api/credits/me', { cookie: userCookie })).json();
+  await tenant.withAccounting(async (accounting) => {
+    const step = await accounting.startStep(memberId);
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 79 });
+    assert.equal((await admin()).alert, null);
+    const personal = await own();
+    assert.deepEqual(Object.keys(personal).sort(), ['alert', 'percentUsed']);
+    assert.equal(personal.percentUsed, 87);
+    assert.ok(personal.alert?.id);
+
+    const crossing = { id: randomUUID(), model: 'Modèle B', weightedCredits: 1 };
+    await Promise.all([accounting.recordUsage(step, crossing), accounting.recordUsage(step, crossing)]);
+    const atCompanyThreshold = await admin();
+    assert.equal(atCompanyThreshold.cycle.consumed, 80);
+    assert.ok(atCompanyThreshold.alert?.id);
+    assert.notEqual(atCompanyThreshold.alert.id, personal.alert.id);
+    const alertPath = '/api/admin/credits/alert';
+    assert.equal((await tenant.request(alertPath, { cookie: memberCookie })).status, 403);
+    assert.deepEqual(await (await tenant.request(alertPath, { cookie })).json(), { alert: atCompanyThreshold.alert });
+    assert.equal((await own()).alert.id, personal.alert.id);
+    assert.deepEqual(await own(cookie), { percentUsed: 0, alert: null });
+
+    const [second, third] = await Promise.all([accounting.startStep(memberId), accounting.startStep(memberId)]);
+    await Promise.all([second, third].map((pending) => accounting.recordUsage(pending, {
+      id: randomUUID(), model: 'Modèle B', weightedCredits: 8,
+    })));
+    const after = await admin();
+    assert.equal(after.cycle.consumed, 90);
+    assert.deepEqual(after.byModel, [{ model: 'Modèle A', consumed: 79 }, { model: 'Modèle B', consumed: 11 }]);
+    assert.equal(after.alert.id, atCompanyThreshold.alert.id, 'the original company notice remains readable');
+    assert.deepEqual(await own(), { percentUsed: 100, alert: personal.alert });
+  });
+  const { alert } = await admin();
+  const acknowledge = (userCookie) => tenant.request(`/api/credits/alerts/${alert.id}/acknowledge`, {
+    method: 'PUT', cookie: userCookie, body: { scope: 'company' },
+  });
+  assert.equal((await acknowledge(memberCookie)).status, 404);
+  assert.equal((await acknowledge(cookie)).status, 204);
+  assert.equal((await admin()).alert, null);
+
+  assert.equal((await tenant.request(`/api/admin/members/${memberId}`, {
+    method: 'PATCH', cookie, body: { role: 'admin' },
+  })).status, 204);
+  assert.deepEqual((await admin(memberCookie)).alert, alert, 'one admin cannot dismiss the other’s notice');
+  assert.equal((await acknowledge(memberCookie)).status, 204);
+  assert.equal((await admin(memberCookie)).alert, null);
+  assert.ok((await own()).alert?.id, 'acknowledging the company notice does not acknowledge personal usage');
 });

@@ -3,6 +3,11 @@ import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import type { TenantDatabase } from './store.js';
 
+const adminEventActionCheck = sql`check (action in (
+  'invitation_created', 'invitation_resent', 'invitation_cancelled',
+  'invitation_rights_changed', 'invitation_accepted', 'member_rights_changed', 'member_budget_changed'
+))`;
+
 export async function migrate(database: Kysely<TenantDatabase>, origin: string, secret: string) {
   await database.transaction().execute(async (transaction) => {
     // Serialize schema changes when more than one process starts against the tenant database.
@@ -58,7 +63,49 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
       await sql`alter table if exists public.gaia_admin_event set schema gaia_journal`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 4 }).execute();
     }
-    // A public-only export can already carry v4 even though the live journal was not exported.
+    if (!installed || installed.version < 5) {
+      await sql`create table gaia_credit_cycle (
+        id uuid primary key default gen_random_uuid(),
+        starts_on date not null,
+        ends_on date not null,
+        envelope integer not null check (envelope >= 0),
+        check (starts_on < ends_on and ends_on <= (starts_on + interval '1 month')::date),
+        exclude using gist (daterange(starts_on, ends_on) with &&)
+      )`.execute(transaction);
+      await sql`create table gaia_credit_allocation (
+        cycle_id uuid not null references gaia_credit_cycle (id),
+        user_id text not null,
+        budget integer not null check (budget >= 0),
+        primary key (cycle_id, user_id)
+      )`.execute(transaction);
+      // Usage outlives a member account and carries no conversation or other private content.
+      await sql`create table gaia_credit_usage (
+        event_id uuid primary key,
+        cycle_id uuid not null references gaia_credit_cycle (id),
+        user_id text not null,
+        model text not null,
+        weighted_credits integer not null check (weighted_credits > 0),
+        charged integer not null check (charged between 0 and weighted_credits),
+        occurred_at timestamptz not null default clock_timestamp()
+      )`.execute(transaction);
+      await sql`create index on gaia_credit_usage (cycle_id, user_id)`.execute(transaction);
+      await sql`create table gaia_credit_alert (
+        id uuid primary key default gen_random_uuid(),
+        cycle_id uuid not null references gaia_credit_cycle (id),
+        scope text not null check (scope in ('individual', 'company')),
+        subject text not null,
+        check ((scope = 'company') = (subject = '')),
+        unique (cycle_id, scope, subject)
+      )`.execute(transaction);
+      await sql`create table gaia_credit_alert_ack (
+        alert_id uuid not null references gaia_credit_alert (id),
+        user_id text not null,
+        primary key (alert_id, user_id)
+      )`.execute(transaction);
+      await sql`alter table gaia_member drop column budget`.execute(transaction);
+      await transaction.insertInto('gaia_schema_migration').values({ version: 5 }).execute();
+    }
+    // A public-only export can carry the current schema version without the live journal.
     const journal = await sql<{ present: boolean }>`
       select to_regclass('gaia_journal.gaia_admin_event') is not null as present`.execute(transaction);
     if (!journal.rows[0].present) {
@@ -67,13 +114,14 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         id uuid primary key default gen_random_uuid(),
         occurred_at timestamptz not null default clock_timestamp(),
         actor_email text not null,
-        action text not null check (action in (
-          'invitation_created', 'invitation_resent', 'invitation_cancelled',
-          'invitation_rights_changed', 'invitation_accepted', 'member_rights_changed'
-        )),
+        action text not null ${adminEventActionCheck},
         target_email text not null
       )`.execute(transaction);
       await sql`create index on gaia_journal.gaia_admin_event (occurred_at, id)`.execute(transaction);
+    } else if (!installed || installed.version < 5) {
+      await sql`alter table gaia_journal.gaia_admin_event
+        drop constraint gaia_admin_event_action_check,
+        add constraint gaia_admin_event_action_check ${adminEventActionCheck}`.execute(transaction);
     }
   });
 }

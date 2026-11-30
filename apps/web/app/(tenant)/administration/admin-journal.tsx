@@ -9,6 +9,7 @@ const actions = {
   invitation_rights_changed: "Droits de l’invitation modifiés",
   invitation_accepted: "Invitation acceptée",
   member_rights_changed: "Droits du membre modifiés",
+  member_budget_changed: "Budget individuel modifié",
 };
 
 type AdminEvent = {
