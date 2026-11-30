@@ -1,0 +1,14 @@
+[
+  {
+    "slug": "recette-alpe",
+    "name": "Atelier des Alpes",
+    "color": "#983a27",
+    "password": "Fictif-recette-alpe-2026!"
+  },
+  {
+    "slug": "recette-jura",
+    "name": "Bureau du Jura",
+    "color": "#175b53",
+    "password": "Fictif-recette-jura-2026!"
+  }
+]

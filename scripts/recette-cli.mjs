@@ -1,17 +1,16 @@
-// Loaded by `playwright cli run-code --filename`, not as a Node entrypoint.
-async page => {
+// The launcher serializes this function for `playwright cli run-code`.
+export default async function replayCli(page, tenants) {
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
   const logo = '/icons.svg';
-  const tenants = [
-    { slug: 'recette-alpe', name: 'Atelier des Alpes', color: '#983a27', rgb: 'rgb(152, 58, 39)' },
-    { slug: 'recette-jura', name: 'Bureau du Jura', color: '#175b53', rgb: 'rgb(23, 91, 83)' },
-  ];
+  const origins = new Map();
+  // Provider deployment command (25 min), invitation request (20 s), then inventory refresh.
+  const provisioningTimeout = 25 * 60_000 + 20_000 + 10_000;
   const heading = name => page.getByRole('heading', { name, exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
   const address = page.getByLabel('Adresse e-mail', { exact: true });
-  async function signIn(password) {
+  async function submitCredentials(password) {
     await address.fill(email);
     await button('Continuer').click();
     await page.getByLabel('Mot de passe', { exact: true }).fill(password);
@@ -19,10 +18,9 @@ async page => {
   }
 
   await heading('Espaces').waitFor();
-  let radius;
   for (const [index, tenant] of tenants.entries()) {
-    const { slug, name, color, rgb } = tenant;
-    tenant.password = `Fictif-${slug}-2026!`;
+    const { slug, name, color, password } = tenant;
+    const rgb = `rgb(${color.slice(1).match(/../g).map(hex => Number.parseInt(hex, 16)).join(', ')})`;
     await page.goto(supplier);
     await page.getByRole('link', { name: 'Nouvel espace', exact: true }).click();
     const form = page.getByRole('form', { name: 'Nouvel espace' });
@@ -35,11 +33,16 @@ async page => {
 
     const row = page.getByRole('row').filter({ has: page.getByRole('rowheader').getByText(slug, { exact: true }) });
     const showLink = row.getByRole('button', { name: 'Afficher le lien', exact: true });
-    const deadline = Date.now() + 120_000;
+    const failed = row.getByText(/^(Déploiement non confirmé|Invitation non confirmée|Reprise refusée)$/);
+    const refresh = button('Actualiser le suivi');
+    const deadline = Date.now() + provisioningTimeout;
     while (!await showLink.isVisible()) {
-      if (Date.now() >= deadline) throw Error(`Invitation indisponible : ${slug}`);
-      await page.waitForTimeout(650);
-      await button('Actualiser le suivi').click();
+      if (await failed.isVisible()) throw Error(`Invitation indisponible : ${slug} (${await failed.textContent()})`);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw Error(`Invitation indisponible : ${slug}`);
+      await page.waitForTimeout(Math.min(650, remaining));
+      const refreshTimeout = Math.min(10_000, deadline - Date.now());
+      if (refreshTimeout > 0) await refresh.click({ timeout: refreshTimeout });
     }
     await showLink.click();
     const invitation = await page.getByRole('dialog').getByLabel('Lien d’invitation').inputValue();
@@ -47,18 +50,19 @@ async page => {
     if (link.protocol !== 'https:' || link.hostname !== `${slug}.localhost` || !link.hash.startsWith('#token=')) {
       throw Error(`Lien d’invitation inattendu : ${slug}`);
     }
-    tenant.origin = link.origin;
+    const origin = link.origin;
+    origins.set(slug, origin);
     await button('Confirmer la transmission').click();
     await row.getByText('Transmission confirmée', { exact: true }).waitFor();
 
-    await page.goto(tenant.origin);
+    await page.goto(origin);
     await heading('Connexion').waitFor();
     await page.getByText(`Espace de ${name}`, { exact: true }).waitFor();
     await page.waitForFunction(src => {
       const image = document.querySelector('main header img');
       return image?.getAttribute('src') === src && image.complete && image.naturalWidth > 0;
     }, logo);
-    await signIn(tenant.password);
+    await submitCredentials(password);
     await page.getByText('Adresse e-mail ou mot de passe incorrect.', { exact: true }).waitFor();
 
     await page.goto(invitation);
@@ -67,27 +71,33 @@ async page => {
     const activate = button('Créer mon accès');
     const appearance = await activate.evaluate(element => {
       const style = getComputedStyle(element);
-      return { color: style.backgroundColor, radius: style.borderTopLeftRadius };
+      return {
+        color: style.backgroundColor,
+        radii: [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius],
+        // DESIGN.md, Shapes: the continuous controls use 999px; the 44px auth button falls back to 12px.
+        expectedRadius: CSS.supports('corner-shape', 'squircle') ? '999px' : '12px',
+      };
     });
-    radius ??= appearance.radius;
-    if (appearance.color !== rgb || appearance.radius !== radius) throw Error(`Apparence incorrecte : ${slug}`);
-    await page.getByLabel('Choisissez un mot de passe', { exact: true }).fill(tenant.password);
-    await page.locator('input[name=confirmation]').fill(tenant.password);
+    if (appearance.color !== rgb || appearance.radii.some(radius => radius !== appearance.expectedRadius)) {
+      throw Error(`Apparence incorrecte : ${slug} (${appearance.color} / ${appearance.radii.join(', ')})`);
+    }
+    await page.getByLabel('Choisissez un mot de passe', { exact: true }).fill(password);
+    await page.locator('input[name=confirmation]').fill(password);
     await activate.click();
-    await page.waitForURL(`${tenant.origin}/connexion?invitation=acceptee`);
+    await page.waitForURL(`${origin}/connexion?invitation=acceptee`);
 
     if (index > 0) {
-      await signIn(tenants[0].password);
+      await submitCredentials(tenants[0].password);
       await page.getByText('Adresse e-mail ou mot de passe incorrect.', { exact: true }).waitFor();
-      await page.goto(`${tenant.origin}/connexion`);
+      await page.goto(`${origin}/connexion`);
     }
-    await signIn(tenant.password);
+    await submitCredentials(password);
     await heading('Espace de travail').waitFor();
   }
 
   await button('Se déconnecter').click();
   await heading('Connexion').waitFor();
-  await page.goto(tenants[0].origin);
+  await page.goto(origins.get(tenants[0].slug));
   await heading('Espace de travail').waitFor();
   await page.goto(supplier);
   await heading('Espaces').waitFor();

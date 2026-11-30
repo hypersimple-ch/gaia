@@ -9,6 +9,18 @@ if [[ $# -gt 1 || ( -n "$mode" && "$mode" != --cli ) ]]; then
   echo "Usage : pnpm replay ou pnpm replay:cli" >&2
   exit 2
 fi
+fixture="$root/scripts/recette-tenants.json"
+fixture_slugs=$(node - "$fixture" <<'EOF'
+const { readFileSync } = require('node:fs');
+const tenants = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+if (!Array.isArray(tenants) || tenants.length !== 2) throw Error('Deux espaces de recette attendus.');
+const slugs = tenants.map(tenant => tenant.slug);
+if (slugs.some(slug => typeof slug !== 'string' || !/^recette-[a-z0-9-]+$/.test(slug))
+    || slugs[0] === slugs[1]) throw Error('Identifiants distincts réservés à la recette attendus.');
+console.log(slugs.join(' '));
+EOF
+)
+read -r -a slugs <<<"$fixture_slugs"
 NEXT_TELEMETRY_DISABLED=1 pnpm --filter @gaia/provider build
 work=$(mktemp -d)
 export GAIA_LOCAL_STATE_DIR="$work/tenants" GAIA_PROVIDER_STATE_DIR="$work/provider"
@@ -30,8 +42,8 @@ cleanup() {
     if ((status == 0)); then status=1; fi
   fi
   if [[ -n "$provider" ]]; then kill "$provider" 2>/dev/null || true; wait "$provider" 2>/dev/null || true; fi
-  local failed=0
-  for slug in recette-alpe recette-jura; do "$GAIA_REPLAY_PROVISION" reset "$slug" || failed=1; done
+  local failed=0 slug
+  for slug in "${slugs[@]}"; do "$GAIA_REPLAY_PROVISION" reset "$slug" || failed=1; done
   if ((failed)); then echo "Nettoyage incomplet : $work" >&2; exit 1; fi
   rm -rf -- "$work"
   if ((status == 0)) && [[ $mode == --cli ]]; then
@@ -45,21 +57,45 @@ trap 'exit 130' INT TERM
 NODE_EXTRA_CA_CERTS=$("$GAIA_REPLAY_PROVISION" ca)
 if [[ $mode == --cli ]]; then
   export GAIA_PROVISION_COMMAND="$GAIA_REPLAY_PROVISION"
+  node --input-type=module - "$root/scripts/recette-cli.mjs" "$fixture" >run-code.js <<'EOF'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const { default: replay } = await import(pathToFileURL(process.argv[2]).href);
+const tenants = JSON.parse(readFileSync(process.argv[3], 'utf8'));
+// Allow both provisioning waits (25 min 30 s each) and the browser steps.
+console.log(`async page => {
+  let timer;
+  try {
+    return await Promise.race([
+      (${replay.toString()})(page, ${JSON.stringify(tenants)}),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('Délai maximal de la recette Playwright CLI dépassé.')), 55 * 60_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}`);
+EOF
 else
   export GAIA_PROVISION_COMMAND="$work/provision"
+  export GAIA_REPLAY_LOST_RESULT_SLUG="${slugs[0]}" GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG="${slugs[1]}"
   cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-# Provision real instances, then lose the Alps result and corrupt the Jura credential.
+# Provision real instances, then lose the first result and corrupt the second credential.
 if [[ $# == 0 ]]; then
   request=$(cat)
   slug=$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(0, "utf8")).slug)' <<<"$request")
-  printf '%s\n' provision >>"${0%/*}/${slug#recette-}-provisions"
-  if [[ $slug == recette-alpe ]]; then
+  if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" || $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
+    printf '%s\n' provision >>"${0%/*}/$slug-provisions"
+  fi
+  if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]]; then
     "$GAIA_REPLAY_PROVISION" <<<"$request" >/dev/null
     exit 1
   fi
-  if [[ $slug == recette-jura ]]; then
+  if [[ $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
     "$GAIA_REPLAY_PROVISION" <<<"$request" | node -e '
       const { origin } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
       process.stdout.write(JSON.stringify({ origin, provisionSecret: "invalid-replay-provision-secret" }));
@@ -69,7 +105,7 @@ if [[ $# == 0 ]]; then
   exec "$GAIA_REPLAY_PROVISION" <<<"$request"
 fi
 # The first inspection through the controller also exercises a correction retry.
-if [[ ${1:-} == inspect && ${2:-} == recette-alpe ]] &&
+if [[ ${1:-} == inspect && ${2:-} == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]] &&
    (set -o noclobber; : >"${0%/*}/inspect-refused") 2>/dev/null; then
   exit 1
 fi
@@ -94,8 +130,9 @@ if [[ $mode == --cli ]]; then
   playwright_cli press Enter >/dev/null
   playwright_cli fill 'input[name=password]' "$GAIA_PROVIDER_PASSWORD" >/dev/null
   playwright_cli press Enter >/dev/null
-  if ! result=$(playwright_cli --raw run-code --filename="$root/scripts/recette-cli.js") ||
-    [[ "$result" != '"GAIA_RECETTE_CLI_OK"' && "$result" != GAIA_RECETTE_CLI_OK ]]; then
+  # The pinned CLI JSON-serializes the return value even with --raw.
+  if ! result=$(playwright_cli --raw run-code --filename="$work/run-code.js") ||
+    [[ "$result" != '"GAIA_RECETTE_CLI_OK"' ]]; then
     printf '%s\n' "$result" | sed -E 's/#token=[[:alnum:]_.-]+/#token=[masqué]/g' >&2
     echo 'Échec de la recette Playwright CLI.' >&2
     exit 1
@@ -103,9 +140,9 @@ if [[ $mode == --cli ]]; then
   exit 0
 fi
 node "$root/scripts/recette.mjs"
-for workspace in alpe jura; do
-  if [[ $(<"$workspace-provisions") != provision ]]; then
-    echo "Nombre de déploiements inattendu : recette-$workspace" >&2
+for slug in "${slugs[@]}"; do
+  if [[ $(<"$slug-provisions") != provision ]]; then
+    echo "Nombre de déploiements inattendu : $slug" >&2
     exit 1
   fi
 done

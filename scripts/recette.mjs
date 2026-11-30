@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import tenants from './recette-tenants.json' with { type: 'json' };
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
@@ -29,6 +30,7 @@ async function replay(page) {
     }
   });
   const email = 'direction@example.invalid';
+  const [correctionTenant, renewalTenant] = tenants;
   const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
   function equal(actual, expected, subject) {
     if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
@@ -123,12 +125,13 @@ async function replay(page) {
     if (Math.abs(Number(depth[4]) - 18 / 255) > 0.001) throw Error(`Opacité de l’ombre incorrecte : ${shadow}`);
     return [top, rgb(...depth.slice(1, 4))];
   }
-  async function assertBrandedWorkspace(heading, hue) {
+  async function assertBrandedWorkspace(heading, primaryChannels) {
+    const order = [0, 1, 2].sort((a, b) => primaryChannels[b] - primaryChannels[a]);
     for (const [index, tint] of (await workspaceColors(heading)).entries()) {
-      const [red, green, blue] = tint.match(/\d+/g).map(Number);
-      const matches = hue === 'warm' ? red > green && green > blue : green > blue && blue > red;
-      if (!matches) {
-        throw Error(`${index ? 'Ombre' : 'Dégradé'} sans la teinte de l’espace : ${tint} (${hue})`);
+      const channels = tint.match(/\d+/g).map(Number);
+      const [strongest, middle, weakest] = order.map(channel => channels[channel]);
+      if (!(strongest > middle && middle > weakest)) {
+        throw Error(`${index ? 'Ombre' : 'Dégradé'} sans la teinte de l’espace : ${tint} (${rgb(...primaryChannels)})`);
       }
     }
   }
@@ -627,7 +630,7 @@ async function replay(page) {
   equal(assetRequests, 0, 'Aucune requête de document ou police pendant le filtrage et l’actualisation');
   await inventorySession.detach();
   console.log(`OK : filtre, précédent/suivant et actualisation sans navigation ni requête de police ; ${initialFaces.flat().map(font => font.familyName).join('/')}.`);
-  await page.goto(`${supplier}/?vue=a-traiter&reprise=etat#espace-recette-alpe`);
+  await page.goto(`${supplier}/?vue=a-traiter&reprise=etat#espace-${correctionTenant.slug}`);
   const recoveryNotice = page.getByRole('alert').filter({hasText:'Cette reprise'});
   await recoveryNotice.waitFor();
   const recoveryDocument = await documentStartedAt();
@@ -666,7 +669,7 @@ async function replay(page) {
   equal(await documentStartedAt(), recoveryDocument, 'L’actualisation après un refus de reprise conserve le document');
   await page.waitForFunction(() => !document.querySelector('.inventory-refresh').matches('[aria-disabled=true], :disabled'));
   console.log('OK : après un refus de reprise, actualisation du suivi sans conserver l’erreur ni quitter le filtre.');
-  await page.goto(`${supplier}/#espace-recette-alpe`);
+  await page.goto(`${supplier}/#espace-${correctionTenant.slug}`);
   const anchorDocument = await documentStartedAt();
   const anchorReading = await readTime.getAttribute('datetime');
   await refreshAfterRecovery.click();
@@ -681,10 +684,7 @@ async function replay(page) {
   if (!await focused(page.getByRole('heading', {name:'Espaces', exact:true}))) throw Error('Accès direct au contenu sans transfert du focus');
   const origins = [];
   let firstRadius;
-  for (const {slug, name, color, hue} of [
-    {slug:'recette-alpe', name:`Atelier des Alpes ${'W'.repeat(82)}`, color:'#983a27', hue:'warm'},
-    {slug:'recette-jura', name:'Bureau du Jura', color:'#175b53', hue:'teal'},
-  ]) {
+  for (const {slug, name: baseName, color, password} of tenants) {
     const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;
     const handoffRequests = [];
     const recordHandoff = request => {
@@ -694,7 +694,8 @@ async function replay(page) {
       }
     };
     page.on('request', recordHandoff);
-    const needsCorrection = slug === 'recette-alpe';
+    const needsCorrection = slug === correctionTenant.slug;
+    const name = needsCorrection ? `${baseName} ${'W'.repeat(82)}` : baseName;
     if (!needsCorrection) await page.setViewportSize({width:390, height:844});
     await page.goto(supplier);
     await page.getByRole('link', {name:'Nouvel espace'}).click();
@@ -984,7 +985,6 @@ async function replay(page) {
     }
     if (needsCorrection) await assertSlowFontReload(origin, await assertWarmFonts(origin));
     await page.goto(invitation);
-    const password = `Fictif-${slug}-2026!`;
     await page.waitForFunction(() => {
       const logo = document.querySelector('header img');
       return logo?.complete && logo.naturalWidth > 0;
@@ -996,12 +996,13 @@ async function replay(page) {
     await lockedAddress.waitFor();
     if (await lockedAddress.inputValue() !== email || await lockedAddress.isEditable()) throw Error('Adresse invitée absente ou modifiable');
     if (await page.getByRole('button', {name:'Modifier', exact:true}).count()) throw Error('Action Modifier sur l’invitation');
-    await assertBrandedWorkspace(page.getByRole('heading', {name:'Bienvenue'}), hue);
+    const primaryChannels = [1, 3, 5].map(start => Number.parseInt(color.slice(start, start + 2), 16));
+    await assertBrandedWorkspace(page.getByRole('heading', {name:'Bienvenue'}), primaryChannels);
     const style = await activate.evaluate(button => {
       const css = getComputedStyle(button);
       return [css.backgroundColor, css.borderTopLeftRadius];
     });
-    const expectedColor = slug === 'recette-alpe' ? 'rgb(152, 58, 39)' : 'rgb(23, 91, 83)';
+    const expectedColor = rgb(...primaryChannels);
     if (style[0] !== expectedColor) throw Error(`Couleur incorrecte : ${name} (${style[0]})`);
     firstRadius ??= style[1];
     if (style[1] !== firstRadius) throw Error(`Rayon différent entre les espaces : ${style[1]} au lieu de ${firstRadius}`);
@@ -1123,10 +1124,10 @@ async function replay(page) {
   }
   await page.setViewportSize(resolution);
   await page.goto(supplier);
-  const jura = await rowAction('recette-jura', 'Renouveler le lien…');
+  const jura = await rowAction(renewalTenant.slug, 'Renouveler le lien…');
   await page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true})
     .getByRole('button', {name:'Renouveler le lien'}).click();
-  await awaitStatus('recette-jura', 'Renouvellement refusé');
+  await awaitStatus(renewalTenant.slug, 'Renouvellement refusé');
   const overflow = moreActions(jura);
   if (await overflow.isVisible()) await overflow.click();
   const forbidden = ['Renouveler le lien…', 'Corriger l’adresse e-mail…'];
@@ -1162,7 +1163,7 @@ async function replay(page) {
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
 
-  await savePrimary('recette-alpe', '#fff9f5');
+  await savePrimary(correctionTenant.slug, '#fff9f5');
   await page.goto(`${origins[0]}/connexion`);
   const signInPanel = page.getByRole('region', {name:'Connexion'});
   const addressField = page.getByLabel('Adresse e-mail');
@@ -1193,7 +1194,7 @@ async function replay(page) {
   await assertPaintedContrast('Focus du lien de retour', returnLink, 'outline', rejectedPanel);
 
   for (const color of ['#757575', '#857779']) {
-    await savePrimary('recette-alpe', color);
+    await savePrimary(correctionTenant.slug, color);
     await page.goto(`${origins[0]}/connexion`);
     await submit.waitFor();
     await assertContrast(`Libellé du bouton ${color}`, 4.5, submit, 'color', submit);
@@ -1204,8 +1205,8 @@ async function replay(page) {
     await submit.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
     await assertContrast(`Libellé du bouton ${color} au survol`, 4.5, submit, 'color', submit);
   }
-  await savePrimary('recette-alpe', '#ffffff');
-  await rowAction('recette-alpe', 'Modifier l’apparence');
+  await savePrimary(correctionTenant.slug, '#ffffff');
+  await rowAction(correctionTenant.slug, 'Modifier l’apparence');
   const whitePreview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'}).getByText('Continuer', {exact:true});
   await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
   const providerDocument = await documentStartedAt();
