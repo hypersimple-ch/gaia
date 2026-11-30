@@ -592,6 +592,7 @@ Choisir HeroUI par défaut quand le composant convient : `Button` pour les actio
 dialogues et `Table` pour les données tabulaires. Appliquer les variantes Gaia avec
 les variables ci-dessus. Garder les ancres et `Link` de Next.js pour les destinations,
 les éléments HTML de structure et les champs cachés natifs (`csrf`, `action`).
+Les dialogues portalisés réutilisent les couleurs de l’espace affiché.
 Dans une navigation, le marqueur de page courante et le focus visible restent distincts ;
 ne pas ajouter de soulignement au survol. Garder les liens dans le texte reconnaissables.
 

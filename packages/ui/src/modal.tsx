@@ -3,6 +3,7 @@
 import { Modal } from "@heroui/react";
 import { useCallback, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { ActionButton } from "./controls";
+import { useScreenTheme } from "./screen-theme";
 
 export function restoreTriggerFocus(button: HTMLButtonElement | null) {
   if (!button) return;
@@ -57,6 +58,7 @@ export function GaiaModal({
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const id = useId();
+  const theme = useScreenTheme();
   const describedBy = [subject && `${id}-subject`, description && `${id}-description`].filter(Boolean).join(" ") || undefined;
 
   function close() {
@@ -67,7 +69,7 @@ export function GaiaModal({
     <Modal isOpen onOpenChange={(open) => { if (!open) close(); }}>
       <Modal.Backdrop className="gaia-modal-backdrop" isDismissable={false} isKeyboardDismissDisabled={isPending}>
         <Modal.Container className="gaia-modal-container" scroll="outside">
-          <Modal.Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} aria-describedby={describedBy}>
+          <Modal.Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} style={theme} aria-describedby={describedBy}>
             <Modal.Header className="gaia-modal-header">
               <Modal.Heading className="gaia-modal-title" level={1} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
                 {title}
