@@ -303,18 +303,25 @@ test('company invitations bind one normalized address, rotate links, and activat
   const [{ id, sentAt, expiresAt }] = users.invitations;
   assert.equal(expiresAt, initial.expiresAt);
   assert.equal(Date.parse(expiresAt) - Date.parse(sentAt), 14 * 24 * 60 * 60 * 1000);
-  assert.equal((await tenant.request(`${path}/${id}`, {
-    cookie, method: 'PATCH', body: { role: 'member', designer: true, email: 'override@example.test' },
-  })).status, 400);
+  const changeRights = (body) => tenant.request(`${path}/${id}`, { cookie, method: 'PATCH', body });
+  for (const body of [undefined, {}, { role: 'owner' }, { designer: 'true' },
+    { role: 'member', designer: true, email: 'override@example.test' }]) {
+    const rejected = await changeRights(body);
+    assert.equal(rejected.status, 400);
+    assert.deepEqual(await rejected.json(), { error: 'invalid_request' });
+  }
   const resentResponse = await tenant.request(`${path}/${id}/resend`, { cookie, method: 'POST' });
   assert.equal(resentResponse.status, 200);
   const resent = await invitation(tenant, resentResponse);
   assert.notEqual(resent.token, initial.token);
   await assertRejectedPreview(tenant, initial.token);
   assert.equal((await accept(tenant, initial.token, racingPassword)).status, 404);
-  assert.equal((await tenant.request(`${path}/${id}`, {
-    cookie, method: 'PATCH', body: { role: 'member', designer: true },
-  })).status, 204);
+  const changes = await Promise.all([
+    changeRights({ role: 'member' }),
+    changeRights({ designer: true }),
+  ]);
+  assert.deepEqual(changes.map(({ status }) => status), [204, 204]);
+  assert.equal((await changeRights({ designer: true })).status, 204);
 
   const attempts = await Promise.all([racingPassword, lemanPassword].map((password) =>
     accept(tenant, resent.token, password)));
@@ -341,6 +348,7 @@ test('company invitations bind one normalized address, rotate links, and activat
     [actorEmail, action]), [
     [address, 'invitation_accepted'],
     [email, 'invitation_rights_changed'],
+    [email, 'invitation_rights_changed'],
     [email, 'invitation_resent'],
     [email, 'invitation_created'],
   ]);
@@ -361,24 +369,33 @@ test('administrator changes take effect on existing sessions without permitting 
   const { members } = await (await tenant.request('/api/admin/users', { cookie: initialCookie })).json();
   const initialId = members.find((member) => member.email === email).id;
   const newId = members.find((member) => member.email === newAddress).id;
-  function change(cookie, id, role, designer) {
-    return tenant.request(`/api/admin/members/${id}`, { method: 'PATCH', cookie, body: { role, designer } });
+  function change(cookie, id, body) {
+    return tenant.request(`/api/admin/members/${id}`, { method: 'PATCH', cookie, body });
   }
 
-  const last = await change(initialCookie, initialId, 'member', true);
+  const last = await change(initialCookie, initialId, { role: 'member', designer: true });
   assert.equal(last.status, 409);
   assert.deepEqual(await last.json(), { error: 'last_admin' });
-  assert.equal((await change(initialCookie, initialId, 'admin', true)).status, 204);
-  assert.equal((await change(initialCookie, newId, 'admin', false)).status, 204);
+  assert.equal((await change(initialCookie, initialId, { role: 'admin', designer: true })).status, 204);
+  const changes = await Promise.all([
+    change(initialCookie, newId, { role: 'admin' }),
+    change(initialCookie, newId, { designer: false }),
+  ]);
+  assert.deepEqual(changes.map(({ status }) => status), [204, 204]);
+  assert.equal((await change(initialCookie, newId, { designer: false })).status, 204);
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: newCookie })).json(),
     { email: newAddress, role: 'admin', designer: false });
 
   const [initial, promoted] = await Promise.all([
-    change(initialCookie, newId, 'member', true),
-    change(newCookie, initialId, 'member', true),
+    change(initialCookie, newId, { role: 'member', designer: true }),
+    change(newCookie, initialId, { role: 'member' }),
   ]);
   assert.deepEqual([initial.status, promoted.status].sort(), [204, 403]);
   const [remainingCookie, demotedCookie] = initial.status === 204 ? [initialCookie, newCookie] : [newCookie, initialCookie];
+  const remainingId = initial.status === 204 ? initialId : newId;
+  const lastRoleOnly = await change(remainingCookie, remainingId, { role: 'member' });
+  assert.equal(lastRoleOnly.status, 409);
+  assert.deepEqual(await lastRoleOnly.json(), { error: 'last_admin' });
   assert.equal((await tenant.request('/api/admin/journal', { cookie: demotedCookie })).status, 403);
   const state = await (await tenant.request('/api/admin/users', { cookie: remainingCookie })).json();
   assert.deepEqual(state.members.map(({ role }) => role).sort(), ['admin', 'member']);
@@ -389,6 +406,7 @@ test('administrator changes take effect on existing sessions without permitting 
   assert.deepEqual(events.filter(({ action }) => action === 'member_rights_changed').map(({ actorEmail, targetEmail }) =>
     [actorEmail, targetEmail]), [
     initial.status === 204 ? [email, newAddress] : [newAddress, email],
+    [email, newAddress],
     [email, newAddress],
     [email, email],
   ]);
@@ -414,8 +432,8 @@ test('expired and cancelled links cannot admit users, and the journal exposes on
   const [expired] = (await (await tenant.request('/api/admin/users', { cookie })).json()).invitations;
   // Age data in the disposable tenant fixture; exercise all outcomes through public HTTP.
   await tenant.prepare("UPDATE gaia_invitation SET sent_at = clock_timestamp() - interval '337 hours', expires_at = clock_timestamp() - interval '1 hour' WHERE id = $1", [expired.id]);
-  await tenant.prepare("UPDATE gaia_admin_event SET occurred_at = clock_timestamp() - interval '2160 hours' WHERE action = 'invitation_created' AND target_email = $1", [typo]);
-  await tenant.prepare("UPDATE gaia_admin_event SET occurred_at = clock_timestamp() - interval '2159 hours' WHERE action = 'invitation_accepted' AND target_email = $1", [email]);
+  await tenant.prepare("UPDATE gaia_journal.gaia_admin_event SET occurred_at = clock_timestamp() - interval '2160 hours' WHERE action = 'invitation_created' AND target_email = $1", [typo]);
+  await tenant.prepare("UPDATE gaia_journal.gaia_admin_event SET occurred_at = clock_timestamp() - interval '2159 hours' WHERE action = 'invitation_accepted' AND target_email = $1", [email]);
   await assertRejectedPreview(tenant, initial.token);
   assert.equal((await accept(tenant, initial.token, lemanPassword)).status, 404);
 

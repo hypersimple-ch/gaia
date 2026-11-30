@@ -34,15 +34,18 @@ export function AdminJournal() {
           <div className="tenant-admin-table-scroll" role="region" aria-labelledby="admin-journal-heading" tabIndex={0}>
             <table className="tenant-admin-table tenant-admin-journal" role="table" aria-labelledby="admin-journal-heading">
               <thead>
-                <tr><th scope="col">Date</th><th scope="col">Par</th><th scope="col">Changement</th><th scope="col">Adresse concernée</th></tr>
+                <tr><th scope="col">Date</th><th scope="col">Par</th><th scope="col">Changement</th><th scope="col" className="tenant-admin-journal-target">Adresse concernée</th></tr>
               </thead>
               <tbody role="rowgroup">
                 {data.events.map(event => (
                   <tr key={event.id} role="row">
-                    <td role="cell"><AdminDate value={event.occurredAt} /></td>
+                    <td role="cell"><AdminDate value={event.occurredAt} journal /></td>
                     <td role="cell" data-label="Par">{event.actorEmail}</td>
-                    <th scope="row" role="rowheader">{actions[event.action]}</th>
-                    <td role="cell" data-label="Adresse concernée">{event.targetEmail}</td>
+                    <th scope="row" role="rowheader">
+                      {actions[event.action]}
+                      <span className="tenant-admin-journal-detail">{event.targetEmail}</span>
+                    </th>
+                    <td role="cell" className="tenant-admin-journal-target" data-label="Adresse concernée">{event.targetEmail}</td>
                   </tr>
                 ))}
               </tbody>

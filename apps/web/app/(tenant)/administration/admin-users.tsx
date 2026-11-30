@@ -1,7 +1,7 @@
 "use client";
 
-import { Notice, Pictogram } from "@gaia/ui";
-import { useRef, useState, type MouseEvent } from "react";
+import { Pictogram } from "@gaia/ui";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { AdminDate, AdminLoadError, useAdminData, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
@@ -16,10 +16,18 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   const { data, status, loading, reload } = useAdminData<{ members: Member[]; invitations: Invitation[] }>("users");
   const [action, setAction] = useState<UserAction>();
   const [notice, setNotice] = useState("");
+  const [feedbackFocused, setFeedbackFocused] = useState(false);
   const inviteButton = useRef<HTMLButtonElement>(null);
   const now = Date.now();
   const pendingCount = data?.invitations.filter(invitation => Date.parse(invitation.expiresAt) > now).length ?? 0;
   const adminCount = data?.members.filter(member => member.role === "admin").length ?? 0;
+  const feedback = !action && status !== 401 && status !== 403 ? notice : "";
+
+  useEffect(() => {
+    if (!feedback || feedbackFocused) return;
+    const timeout = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [feedback, feedbackFocused]);
 
   function open(event: MouseEvent<HTMLButtonElement>, next: UserAction) {
     if (loading) return;
@@ -35,10 +43,6 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
 
   return (
     <div className="tenant-admin-users">
-      {notice && status !== 401 && status !== 403 && <div className="tenant-admin-feedback">
-        <Notice>{notice}</Notice>
-        <a href="/administration?onglet=journal">Voir le journal</a>
-      </div>}
       {status !== undefined && <AdminLoadError status={status} retry={reload} />}
       {!data ? loading && <p className="secondary" role="status">Chargement des membres et des invitations…</p> : (
         <>
@@ -81,7 +85,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
             {data.invitations.length ? (
               <div className="tenant-admin-table-scroll" role="region" aria-labelledby="admin-invitations-heading" tabIndex={0}>
                 <table className="tenant-admin-table tenant-admin-invitations" role="table" aria-labelledby="admin-invitations-heading">
-                  <thead><tr><th scope="col">Adresse e-mail</th><th scope="col">Droits prévus</th><th scope="col">Lien créé le</th><th scope="col">Expiration</th><th scope="col">Actions</th></tr></thead>
+                  <thead><tr><th scope="col">Adresse e-mail</th><th scope="col">Droits prévus</th><th scope="col" className="tenant-admin-invitation-sent">Lien créé le</th><th scope="col">Expiration</th><th scope="col">Actions</th></tr></thead>
                   <tbody role="rowgroup">
                     {data.invitations.map(invitation => {
                       const expired = Date.parse(invitation.expiresAt) <= now;
@@ -89,7 +93,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                         <tr key={invitation.id} role="row">
                           <th scope="row" role="rowheader" id={`admin-invitation-${invitation.id}`}>{invitation.email}</th>
                           <td role="cell"><RightsBadges {...invitation} /></td>
-                          <td role="cell" data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></td>
+                          <td role="cell" className="tenant-admin-invitation-sent" data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></td>
                           <td role="cell" data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</td>
                           <td role="cell"><div className="tenant-admin-row-actions">
                             <button type="button" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading}
@@ -112,6 +116,13 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           </section>
         </>
       )}
+      <div className={feedback ? "tenant-admin-feedback notice" : "tenant-admin-feedback"}>
+        <p className="tenant-admin-feedback-status" role="status">
+          {feedback && <><Pictogram name="coche" className="auth-pictogram" /><span>{feedback}</span></>}
+        </p>
+        {feedback && <a href="/administration?onglet=journal"
+          onFocus={() => setFeedbackFocused(true)} onBlur={() => setFeedbackFocused(false)}>Voir le journal</a>}
+      </div>
       {action && <UserActionDialog action={action} currentEmail={currentEmail} onChanged={changed} onRefresh={reload}
         onClose={() => setAction(undefined)} focusAfterCancel={() => inviteButton.current?.focus({ preventScroll: true })} />}
     </div>

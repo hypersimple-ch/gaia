@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { createHash, randomInt } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -11,36 +11,11 @@ import { devAll } from './dev-all.mjs';
 import { command, credentials, printConnection, readState, run, saveState, secret, template,
   tenantEnv, waitForTenant, waitForWeb, withTenantLock, writePrivate } from './provision-common.mjs';
 
-const localServices = (backupRevision) => `services:
+const localPorts = `services:
   gateway:
     ports:
       - "127.0.0.1:\${GAIA_HTTPS_PORT}:443"
       - "[::1]:\${GAIA_HTTPS_PORT}:443"
-  backup:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    init: true
-    entrypoint: [bash, /gaia/tenant-backup.sh, schedule]
-    labels:
-      ch.hypersimple.gaia.backup-revision: "${backupRevision}"
-    environment:
-      PGHOST: postgres
-      PGUSER: gaia
-      PGDATABASE: gaia
-      PGPASSWORD: \${POSTGRES_PASSWORD:?}
-      PROVISION_SECRET: \${PROVISION_SECRET:?}
-      GAIA_BACKUP_DIR: /archives
-    volumes:
-      - ./tenant-backup.sh:/gaia/tenant-backup.sh:ro
-      - backups:/archives
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - database
-
-volumes:
-  backups:
 `;
 
 async function ensureCa(root) {
@@ -234,10 +209,7 @@ else await run(import.meta.url, localRoot, {
     const ca = await writeTls(root, path, new URL(state.origin).hostname);
     writePrivate(join(path, 'compose.yaml'), template('tenant.compose.yaml'));
     writePrivate(join(path, 'Caddyfile'), template('Caddyfile'));
-    const backupRunner = template('tenant-backup.sh');
-    writePrivate(join(path, 'tenant-backup.sh'), backupRunner);
-    // Atomic replacement changes the source inode; recreate the bind mount when its content changes.
-    writePrivate(join(path, 'local.yaml'), localServices(createHash('sha256').update(backupRunner).digest('hex')));
+    writePrivate(join(path, 'local.yaml'), localPorts);
     writePrivate(join(path, '.env'), localEnv(state));
     await compose(path, state.project, ['up', '-d']);
     await waitForTenant(state.origin, 90_000, ca);

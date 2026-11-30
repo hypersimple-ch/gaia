@@ -50,7 +50,20 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         sent_at timestamptz not null,
         expires_at timestamptz not null
       )`.execute(transaction);
-      await sql`create table gaia_admin_event (
+      await transaction.insertInto('gaia_schema_migration').values({ version: 3 }).execute();
+    }
+    if (!installed || installed.version < 4) {
+      // Supported archives select only public; keep the live journal outside that scope.
+      await sql`create schema if not exists gaia_journal`.execute(transaction);
+      await sql`alter table if exists public.gaia_admin_event set schema gaia_journal`.execute(transaction);
+      await transaction.insertInto('gaia_schema_migration').values({ version: 4 }).execute();
+    }
+    // A public-only export can already carry v4 even though the live journal was not exported.
+    const journal = await sql<{ present: boolean }>`
+      select to_regclass('gaia_journal.gaia_admin_event') is not null as present`.execute(transaction);
+    if (!journal.rows[0].present) {
+      await sql`create schema if not exists gaia_journal`.execute(transaction);
+      await sql`create table gaia_journal.gaia_admin_event (
         id uuid primary key default gen_random_uuid(),
         occurred_at timestamptz not null default clock_timestamp(),
         actor_email text not null,
@@ -60,8 +73,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         )),
         target_email text not null
       )`.execute(transaction);
-      await sql`create index on gaia_admin_event (occurred_at, id)`.execute(transaction);
-      await transaction.insertInto('gaia_schema_migration').values({ version: 3 }).execute();
+      await sql`create index on gaia_journal.gaia_admin_event (occurred_at, id)`.execute(transaction);
     }
   });
 }

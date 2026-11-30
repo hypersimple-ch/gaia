@@ -10,9 +10,9 @@ Le navigateur utilise une origine par entreprise. Next.js sert le web ; `/api/*`
 
 Dans un espace actif, les administrateurs ouvrent **Administration → Utilisateurs** pour voir les membres et l’état des invitations. Une invitation est liée à l’adresse indiquée, reste valable 14 jours et ne sert qu’une fois. Après création, transmettre le lien **uniquement à cette adresse**, par le canal convenu ; Gaia ne livre pas le courriel à votre place. Renvoyer une invitation produit un nouveau lien valable 14 jours et invalide immédiatement le précédent. Pour corriger une adresse, annuler l’invitation puis en créer une nouvelle.
 
-Les droits prévus se modifient sans remplacer le lien ; Gaia applique les droits en vigueur lors de l’acceptation. L’accès commence avec un budget de zéro. Le rôle d’administrateur et l’autorisation designer se règlent indépendamment. On peut nommer plusieurs administrateurs, mais on ne peut pas retirer le rôle du dernier. Les droits s’appliquent aussi aux sessions déjà ouvertes, dès la prochaine demande au serveur.
+Les droits prévus se modifient sans remplacer le lien ; Gaia applique les droits en vigueur lors de l’acceptation. L’accès commence avec un budget de zéro. Le rôle d’administrateur et l’autorisation designer se règlent indépendamment : un changement n’écrase pas un réglage distinct modifié en parallèle. On peut nommer plusieurs administrateurs, mais on ne peut pas retirer le rôle du dernier. Les droits s’appliquent aussi aux sessions déjà ouvertes, dès la prochaine demande au serveur.
 
-Dans **Administration → Journal**, seuls les changements d’administration de cet espace sont visibles, pendant 90 jours. Le journal n’affiche ni liens d’invitation, ni contenus privés, ni détails d’impersonation. Voir la [procédure d’exploitation](infra/README.md) pour la purge des journaux et la rétention des sauvegardes.
+Dans **Administration → Journal**, seuls les changements d’administration de cet espace sont visibles, pendant 90 jours. Le journal n’affiche ni liens d’invitation, ni contenus privés, ni détails d’impersonation. Le backend purge les événements échus, et les exports pris en charge n’incluent jamais le journal. Voir [Conservation du journal d’administration](infra/README.md#conservation-du-journal-dadministration).
 
 ### Console locale interactive
 
@@ -111,7 +111,7 @@ pnpm build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
-Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : types, build, tests HTTP et purge/restauration sur des PostgreSQL jetables ; puis construction d’une image client dédiée et recette navigateur. Le lanceur construit la console dans ce second job. Aucun accès à Infomaniak n’est nécessaire.
+Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : types, build, tests HTTP et vérification de la purge et de l’exclusion du journal sur PostgreSQL jetable ; puis construction d’une image client dédiée et recette navigateur. Le lanceur construit la console dans ce second job. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 

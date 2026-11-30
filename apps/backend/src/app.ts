@@ -7,7 +7,7 @@ import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
 import {
-  acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsInput,
+  acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
 } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
@@ -138,7 +138,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.patch('/api/admin/invitations/:id', limit, async (context) => {
     const id = invitationIdInput.safeParse(context.req.param('id'));
     if (!id.success) return context.json({ error: 'not_found' }, 404);
-    const input = rightsInput.safeParse(await jsonBody(context));
+    const input = rightsPatchInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     return adminResponse(context, await store.changeInvitationRights(context.get('adminId'), id.data, input.data));
   });
@@ -156,7 +156,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   });
 
   app.patch('/api/admin/members/:id', limit, async (context) => {
-    const input = rightsInput.safeParse(await jsonBody(context));
+    const input = rightsPatchInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     return adminResponse(context, await store.changeMemberRights(context.get('adminId'), context.req.param('id'), input.data));
   });

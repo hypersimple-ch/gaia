@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { type Kysely, type Selectable, type Generated, type Transaction, sql } from 'kysely';
 import { createInvitedUser } from './auth.js';
+import { adminJournalCutoff } from './journal-retention.js';
 import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
 
 type Workspace = {
@@ -15,6 +16,7 @@ type Workspace = {
 };
 
 type Rights = { role: 'admin' | 'member'; designer: boolean };
+type RightsPatch = Partial<Rights>;
 type Invitation = Rights & { email: string };
 type InvitationRow = Invitation & {
   id: Generated<string>;
@@ -29,7 +31,7 @@ export type TenantDatabase = {
   gaia_workspace: Workspace;
   gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; budget: Generated<number> };
   gaia_invitation: InvitationRow;
-  gaia_admin_event: {
+  'gaia_journal.gaia_admin_event': {
     id: Generated<string>;
     occurred_at: Generated<Date>;
     actor_email: string;
@@ -46,6 +48,13 @@ const invitationColumns = ['id', 'email', 'role', 'designer', 'sent_at as sentAt
 const now = sql<Date>`statement_timestamp()`;
 const invitationExpiration = sql<Date>`statement_timestamp() + interval '336 hours'`;
 
+function changedRights(current: Rights, patch: RightsPatch): Rights | undefined {
+  const role = patch.role ?? current.role;
+  const designer = patch.designer ?? current.designer;
+  if (role === current.role && designer === current.designer) return;
+  return { role, designer };
+}
+
 function tokenHash(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
@@ -56,7 +65,7 @@ function issueToken() {
 }
 
 function recordEvent(executor: Transaction<TenantDatabase>, action: AdminAction, actorEmail: string, targetEmail: string) {
-  return executor.insertInto('gaia_admin_event')
+  return executor.insertInto('gaia_journal.gaia_admin_event')
     .values({ actor_email: actorEmail, action, target_email: targetEmail }).execute();
 }
 
@@ -252,23 +261,25 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       });
     },
 
-    changeInvitationRights(actorId: string, id: string, rights: Rights) {
+    changeInvitationRights(actorId: string, id: string, patch: RightsPatch) {
       return withAdmin(actorId, true, async (transaction, actorEmail) => {
         const target = await transaction.selectFrom('gaia_invitation').select(['email', 'role', 'designer'])
           .where('id', '=', id).executeTakeFirst();
         if (!target) return 'not_found' as const;
-        if (target.role === rights.role && target.designer === rights.designer) return;
+        const rights = changedRights(target, patch);
+        if (!rights) return;
         await transaction.updateTable('gaia_invitation').set(rights).where('id', '=', id).execute();
         await recordEvent(transaction, 'invitation_rights_changed', actorEmail, target.email);
       });
     },
 
-    changeMemberRights(actorId: string, id: string, rights: Rights) {
+    changeMemberRights(actorId: string, id: string, patch: RightsPatch) {
       return withAdmin(actorId, true, async (transaction, actorEmail) => {
         const target = await members(transaction).select(['user.email', 'member.role', 'member.designer'])
           .where('member.user_id', '=', id).executeTakeFirst();
         if (!target) return 'not_found' as const;
-        if (target.role === rights.role && target.designer === rights.designer) return;
+        const rights = changedRights(target, patch);
+        if (!rights) return;
         if (target.role === 'admin' && rights.role === 'member') {
           const replacement = await transaction.selectFrom('gaia_member').select('user_id')
             .where('user_id', '!=', id).where('role', '=', 'admin').limit(1).executeTakeFirst();
@@ -281,9 +292,9 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
 
     journal(actorId: string) {
       return withAdmin(actorId, false, async (transaction) => ({
-        events: await transaction.selectFrom('gaia_admin_event')
+        events: await transaction.selectFrom('gaia_journal.gaia_admin_event')
           .select(['id', 'occurred_at as occurredAt', 'actor_email as actorEmail', 'action', 'target_email as targetEmail'])
-          .where('occurred_at', '>', sql<Date>`statement_timestamp() - interval '2160 hours'`)
+          .where('occurred_at', '>', adminJournalCutoff)
           .orderBy('occurred_at', 'desc').orderBy('id', 'desc').execute(),
       }));
     },

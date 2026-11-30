@@ -56,8 +56,15 @@ function operation(action: UserAction, fields: FormData) {
   const url = "/api/admin/invitations";
   switch (action.kind) {
     case "create": return { url, method: "POST", body: { ...rights, email: String(fields.get("email")).trim() } };
-    case "member-rights": return { url: `/api/admin/members/${encodeURIComponent(action.target.id)}`, method: "PATCH", body: rights };
-    case "invitation-rights": return { url: `${url}/${encodeURIComponent(action.target.id)}`, method: "PATCH", body: rights };
+    case "member-rights":
+    case "invitation-rights": {
+      const body: Partial<Rights> = {};
+      if (rights.role !== action.target.role) body.role = rights.role;
+      if (rights.designer !== action.target.designer) body.designer = rights.designer;
+      if (body.role === undefined && body.designer === undefined) return;
+      const collection = action.kind === "member-rights" ? "/api/admin/members" : url;
+      return { url: `${collection}/${encodeURIComponent(action.target.id)}`, method: "PATCH", body };
+    }
     case "resend": return { url: `${url}/${encodeURIComponent(action.target.id)}/resend`, method: "POST" };
     case "cancel": return { url: `${url}/${encodeURIComponent(action.target.id)}`, method: "DELETE" };
   }
@@ -108,7 +115,12 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     event.preventDefault();
     if (request.current) return;
     const fields = new FormData(event.currentTarget);
-    const { url, method, body } = operation(action, fields);
+    const update = operation(action, fields);
+    if (!update) {
+      dialog.current?.close();
+      return;
+    }
+    const { url, method, body } = update;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -138,7 +150,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
         setHandoff({ ...data, email: target?.email ?? String(fields.get("email")).trim() });
       } else {
         if (controller.signal.aborted) return;
-        if (action.kind === "member-rights" && action.target.email === currentEmail && !fields.has("administrator") && !lastAdmin) {
+        if (action.kind === "member-rights" && action.target.email === currentEmail && body?.role === "member") {
           window.location.replace("/");
           return;
         }
@@ -180,7 +192,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
       </header>
       {handoff ? (
         <div className="gaia-form tenant-admin-dialog-content">
-          <p id={`${id}-description`}>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} /> (heure suisse).</p>
+          <p id={`${id}-description`}>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} />.</p>
           <div className="text-field">
             <label className="label" htmlFor={`${id}-link`}>Lien d’invitation</label>
             <input className="input" id={`${id}-link`} ref={link} type="text" readOnly value={handoff.invitationUrl} autoComplete="off" spellCheck={false} />

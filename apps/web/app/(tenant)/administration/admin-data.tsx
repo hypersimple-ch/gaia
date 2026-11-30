@@ -51,10 +51,13 @@ export function AdminLoadError({ status, retry }: { status: number; retry: () =>
   );
 }
 
-const formatDate = new Intl.DateTimeFormat("fr-CH", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Zurich",
-});
+const swissDate = { timeZone: "Europe/Zurich", day: "numeric", month: "long" } as const;
+const dayAndMonth = new Intl.DateTimeFormat("fr-CH", swissDate);
+const calendarDate = new Intl.DateTimeFormat("fr-CH", { ...swissDate, year: "numeric" });
+const hourAndMinute = new Intl.DateTimeFormat("fr-CH", { timeZone: swissDate.timeZone, timeStyle: "short" });
 
-export function AdminDate({ value }: { value: string }) {
-  return <time dateTime={value}>{formatDate.format(new Date(value))}</time>;
+export function AdminDate({ value, journal = false }: { value: string; journal?: boolean }) {
+  const date = new Date(value);
+  const day = calendarDate.format(date) === calendarDate.format() ? "Aujourd’hui" : dayAndMonth.format(date);
+  return <time dateTime={value}>{journal ? `${day}, ${hourAndMinute.format(date)}` : day}</time>;
 }

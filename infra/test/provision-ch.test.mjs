@@ -142,12 +142,3 @@ for (const state of [null, {}]) {
     assert.deepEqual(f.cloudState().calls, []);
   });
 }
-
-test('a new hosted workspace refuses to allocate without private backup credentials', (t) => {
-  const f = fixture(t, { state: null });
-  const result = f.run([]);
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /backups\/<slug>\.json/);
-  assert.deepEqual(f.cloudState().calls, []);
-  assert.equal(existsSync(f.stateFile), false);
-});

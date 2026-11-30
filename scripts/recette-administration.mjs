@@ -19,6 +19,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   const dialog = page.getByRole('dialog');
   const originalViewport = page.viewportSize();
   const guest = await page.context().newPage();
+  const concurrent = await page.context().newPage();
   const separate = await page.context().browser().newContext({ ignoreHTTPSErrors: true });
   try {
     await page.goto(origin);
@@ -47,6 +48,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await button(dialog, 'Fermer').click();
       return value;
     };
+    const changeAdmin = async (address, enabled) => {
+      await concurrent.goto(administrationUrl);
+      const action = concurrent.getByRole('dialog');
+      await button(row(concurrent, address), 'Modifier les droits').click();
+      await action.getByRole('checkbox', { name: 'Administrateur', exact: true }).setChecked(enabled);
+      await button(action, 'Enregistrer').click();
+      await action.waitFor({ state: 'hidden' });
+    };
 
     const rejectLink = async (url) => {
       await guest.goto('about:blank');
@@ -74,9 +83,15 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await rejectLink(original);
 
     await rowAction(email, 'Modifier les droits').click();
+    await changeAdmin(email, true);
     await dialog.getByRole('checkbox', { name: /^Designer/ }).check();
     await button(dialog, 'Enregistrer').click();
     await pending.getByText('Designer', { exact: true }).waitFor();
+    await pending.getByText('Administrateur', { exact: true }).waitFor();
+    await rowAction(email, 'Modifier les droits').click();
+    await dialog.getByRole('checkbox', { name: 'Administrateur', exact: true }).uncheck();
+    await button(dialog, 'Enregistrer').click();
+    await pending.getByText('Membre', { exact: true }).waitFor();
 
     const member = await separate.newPage();
     await member.goto(replacement);
@@ -106,27 +121,31 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await member.waitForURL(administrationUrl);
 
     await rowAction(email, 'Modifier les droits').click();
-    await dialog.getByRole('checkbox', { name: 'Administrateur', exact: true }).uncheck();
+    await changeAdmin(email, false);
+    await dialog.getByRole('checkbox', { name: 'Designer', exact: true }).uncheck();
     await button(dialog, 'Enregistrer').click();
     await activated.getByText('Administrateur', { exact: true }).waitFor({ state: 'detached' });
+    await activated.getByText('Designer', { exact: true }).waitFor({ state: 'detached' });
     await member.reload();
     await member.waitForURL(`${origin}/`);
     if (await link(member, 'Administration').count()) throw Error('Le retrait du rôle laisse l’accès administratif ouvert.');
 
     await link(page, 'Journal').click();
     const journal = page.getByRole('table', { name: 'Journal des changements', exact: true });
-    await journal.getByText(email, { exact: true }).first().waitFor();
-    await journal.getByText(typo, { exact: true }).first().waitFor();
+    const journalAddress = address => journal.getByText(address, { exact: true }).filter({ visible: true });
+    await journalAddress(email).first().waitFor();
+    await journalAddress(typo).first().waitFor();
     await page.goto(otherOrigin);
     await link(page, 'Administration').click();
     await link(page, 'Journal').click();
-    await journal.getByText('direction@example.invalid', { exact: true }).first().waitFor();
+    await journalAddress('direction@example.invalid').first().waitFor();
     if (await page.getByText(email, { exact: true }).count() || await page.getByText(typo, { exact: true }).count()) {
       throw Error('Le journal présente des changements de l’autre espace.');
     }
   } finally {
     if (originalViewport) await page.setViewportSize(originalViewport);
     await guest.close();
+    await concurrent.close();
     await separate.close();
   }
 }
