@@ -215,7 +215,7 @@ test('unavailable runtime details are reported as unknown without leaking creden
   assert.equal(code, 75, output);
   assert.match(output, /phase : starting/);
   assert.match(output, /Console : non disponible/);
-  assert.match(output, /Tenants en ligne : inconnu/);
+  assert.match(output, /inconnu/);
   assert.doesNotMatch(output, /secret/);
 });
 

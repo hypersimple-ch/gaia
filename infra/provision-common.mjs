@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync,
+  writeFileSync } from 'node:fs';
 import { get } from 'node:https';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,6 +12,9 @@ import { once } from 'node:events';
 const execute = promisify(execFile);
 export const infra = fileURLToPath(new URL('.', import.meta.url));
 export const secret = (bytes = 32) => randomBytes(bytes).toString('hex');
+export const application = ['backend', 'web'];
+export const infrastructure = ['postgres', 'gateway'];
+export const servicesOfInterest = [...infrastructure, ...application];
 
 export async function command(binary, args, options = {}) {
   try {
@@ -52,6 +56,8 @@ export function tenantEnv(state) {
   return Object.entries(env).map(([k, v]) => `${k}=${v}\n`).join('');
 }
 
+export const localEnv = (state) => tenantEnv(state) + `GAIA_HTTPS_PORT=${state.port}\n`;
+
 export function credentials() {
   return { databasePassword: secret(), authSecret: secret(), provisionSecret: secret() };
 }
@@ -70,6 +76,44 @@ export function isLocalProject(slug, project) {
 export function isLocalTenantState(state, slug, suffix) {
   return Number.isInteger(state?.port) && state.port > 0 && state.port <= 65535
     && state.origin === `https://${slug}.${suffix}:${state.port}` && isLocalProject(slug, state.project);
+}
+
+// A damaged tenant should not hide its siblings. Callers decide whether an
+// incomplete inventory can be used; never include state or .env content in diagnostics.
+export function scanReadyTenants(root, suffix, { verifyEnv = false } = {}) {
+  const tenants = new Map();
+  const failures = [];
+  let entries;
+  try { entries = readdirSync(root, { withFileTypes: true }); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return { tenants, failures };
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const { name: slug } = entry;
+    const stateFile = join(root, slug, 'state.json');
+    let state;
+    try {
+      if (!lstatSync(stateFile, { throwIfNoEntry: false })?.isFile()) continue;
+      state = readState(stateFile);
+    } catch {
+      failures.push(new Error(`Impossible de lire l’état local : ${stateFile}`));
+      continue;
+    }
+    if (state?.ready !== true || !isLocalTenantState(state, slug, suffix)) continue;
+    if (verifyEnv) {
+      const envFile = join(root, slug, '.env');
+      try {
+        if (readFileSync(envFile, 'utf8') !== localEnv(state)) continue;
+      } catch (error) {
+        if (error.code !== 'ENOENT') failures.push(new Error(`Impossible de lire la configuration locale : ${envFile}`));
+        continue;
+      }
+    }
+    tenants.set(slug, state);
+  }
+  return { tenants, failures };
 }
 
 function checkSlug(slug) {
