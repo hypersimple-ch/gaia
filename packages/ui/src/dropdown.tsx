@@ -45,7 +45,8 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
 
   return (
     <Dropdown isOpen={open} onOpenChange={setOpen}>
-      <Dropdown.Trigger ref={triggerRef} className={triggerClassName} aria-label={label}>{trigger}</Dropdown.Trigger>
+      <Dropdown.Trigger ref={triggerRef} className={triggerClassName} aria-label={label}
+        onFocus={event => event.stopPropagation()}>{trigger}</Dropdown.Trigger>
       <Dropdown.Popover placement="bottom end" offset={4} className="gaia-dropdown" shouldSkipAnimation>
         <Dropdown.Menu ref={menuRef}>
           {items.map(({ command, href, label }) => command === undefined ? (

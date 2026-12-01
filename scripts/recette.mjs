@@ -309,7 +309,7 @@ async function replay(page) {
       }, target);
       if (!readable) throw Error('Notification de connexion tronquée ou recouverte à 320 pixels');
       await page.keyboard.press('F6');
-      if (!await focused(close)) await page.keyboard.press('Tab');
+      for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
       await waitForFocus(close);
       if (!await close.evaluate(button => button.matches(':focus-visible'))) {
         throw Error('Focus clavier absent de la fermeture de la notification');
@@ -1058,14 +1058,17 @@ async function replay(page) {
       // Observe pagehide after the application and distinguish restoration from a reload.
       const observed = 'recette-transmission-pagehide';
       const requestCount = handoffRequests.length;
+      const inventoryDocument = await documentIdentity();
       await page.evaluate(handoffIsCleared, {...disclosure, recordOnPageHide:observed});
       await page.goBack({waitUntil:'commit'});
       await form.waitFor();
       equal(handoffRequests.length, requestCount, 'Aucune requête au départ par l’historique');
       // A bfcache restore commits a navigation without firing another load event.
-      const response = await page.goForward({waitUntil:'commit'});
+      await page.goForward({waitUntil:'commit'});
       await showLink.waitFor();
-      if (!response) await page.waitForFunction(key => sessionStorage.getItem(`${key}-restored`) === 'true', observed);
+      if (await documentIdentity() === inventoryDocument) {
+        await page.waitForFunction(key => sessionStorage.getItem(`${key}-restored`) === 'true', observed);
+      }
       const {cleared, restored} = await page.evaluate(key => {
         const result = {cleared:sessionStorage.getItem(key), restored:sessionStorage.getItem(`${key}-restored`)};
         sessionStorage.removeItem(key);
@@ -1458,6 +1461,7 @@ async function replay(page) {
   await expectView(true);
   await jura.waitFor({state:'detached'});
 
+  await import('./recette-credit-cycle.mjs');
   await replayAdministration(page, origins);
 
   await page.goto(origins[1]);

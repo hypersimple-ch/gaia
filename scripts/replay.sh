@@ -55,22 +55,20 @@ cd "$work"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 NODE_EXTRA_CA_CERTS=$("$GAIA_REPLAY_PROVISION" ca)
-export GAIA_PROVISION_COMMAND="$work/provision" GAIA_REPLAY_CREDIT_SLUG="${slugs[0]}"
-export GAIA_REPLAY_LOST_RESULT_SLUG='' GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG=''
 if [[ $mode == --cli ]]; then
-  node --input-type=module - "$root/scripts/recette-cli.mjs" "$root/scripts/recette-administration.mjs" "$fixture" >run-code.js <<'EOF'
+  export GAIA_PROVISION_COMMAND="$GAIA_REPLAY_PROVISION"
+  node --input-type=module - "$root/scripts/recette-cli.mjs" "$fixture" >run-code.js <<'EOF'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const { default: replay } = await import(pathToFileURL(process.argv[2]).href);
-const { default: administration } = await import(pathToFileURL(process.argv[3]).href);
-const tenants = JSON.parse(readFileSync(process.argv[4], 'utf8'));
+const tenants = JSON.parse(readFileSync(process.argv[3], 'utf8'));
 // Allow both provisioning waits (25 min 30 s each) and the browser steps.
 console.log(`async page => {
   let timer;
   try {
     return await Promise.race([
-      (${replay.toString()})(page, ${JSON.stringify(tenants)}, (${administration.toString()})),
+      (${replay.toString()})(page, ${JSON.stringify(tenants)}),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error('Délai maximal de la recette Playwright CLI dépassé.')), 55 * 60_000);
       }),
@@ -81,9 +79,9 @@ console.log(`async page => {
 }`);
 EOF
 else
+  export GAIA_PROVISION_COMMAND="$work/provision"
   export GAIA_REPLAY_LOST_RESULT_SLUG="${slugs[0]}" GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG="${slugs[1]}"
-fi
-cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
+  cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 # Provision real instances, then lose the first result and corrupt the second credential.
@@ -93,26 +91,9 @@ if [[ $# == 0 ]]; then
   if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" || $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
     printf '%s\n' provision >>"${0%/*}/$slug-provisions"
   fi
-  if [[ $slug == "$GAIA_REPLAY_CREDIT_SLUG" ]]; then
-    # Initialize the real fixture before the optional loss of its provision result.
-    "$GAIA_REPLAY_PROVISION" <<<"$request" | node --input-type=module -e '
-      import { readFileSync } from "node:fs";
-      const result = readFileSync(0, "utf8");
-      const { origin, provisionSecret } = JSON.parse(result);
-      const today = new Date();
-      const tomorrow = new Date(today);
-      tomorrow.setUTCDate(today.getUTCDate() + 1);
-      const response = await fetch(`${origin}/api/credits/initialize`, {
-        method: "POST", redirect: "error",
-        headers: { Authorization: `Bearer ${provisionSecret}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ startsOn: today.toISOString().slice(0, 10),
-          endsOn: tomorrow.toISOString().slice(0, 10), envelope: 1000 })
-      });
-      if (!response.ok) throw Error(`Initialisation des crédits de recette : ${response.status}`);
-      if (process.env.GAIA_REPLAY_LOST_RESULT_SLUG) process.exitCode = 1;
-      else process.stdout.write(result);
-    '
-    exit
+  if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]]; then
+    "$GAIA_REPLAY_PROVISION" <<<"$request" >/dev/null
+    exit 1
   fi
   if [[ $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
     "$GAIA_REPLAY_PROVISION" <<<"$request" | node -e '
@@ -130,7 +111,8 @@ if [[ ${1:-} == inspect && ${2:-} == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]] &&
 fi
 exec "$GAIA_REPLAY_PROVISION" "$@"
 EOF
-chmod 700 "$GAIA_PROVISION_COMMAND"
+  chmod 700 "$GAIA_PROVISION_COMMAND"
+fi
 export NODE_EXTRA_CA_CERTS
 NODE_ENV=production node "$root/apps/provider/server.mjs" >provider.log 2>&1 & provider=$!
 for ((n=0;n<150;n++)); do
@@ -148,8 +130,20 @@ if [[ $mode == --cli ]]; then
   playwright_cli press Enter >/dev/null
   playwright_cli fill 'input[name=password]' "$GAIA_PROVIDER_PASSWORD" >/dev/null
   playwright_cli press Enter >/dev/null
-  # The pinned CLI JSON-serializes the return value even with --raw.
-  if ! result=$(playwright_cli --raw run-code --filename="$work/run-code.js") ||
+  # Keep fixture credentials in the local seeder, never in serialized browser code.
+  playwright_cli --raw run-code --filename="$work/run-code.js" >origins.json
+  node "$root/scripts/recette-credit-cycle.mjs"
+  node --input-type=module - "$root" >finish-code.js <<'EOF'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const scripts = pathToFileURL(`${process.argv[2]}/scripts/`);
+const { finishReplay } = await import(new URL('recette-cli.mjs', scripts));
+const { default: admin } = await import(new URL('recette-administration.mjs', scripts));
+const origins = JSON.parse(readFileSync('origins.json', 'utf8'));
+if (!Array.isArray(origins) || origins.length !== 2) throw Error('Origines de recette absentes.');
+console.log(`page => (${finishReplay})(page, ${JSON.stringify(origins)}, ${JSON.stringify(process.env.GAIA_PROVIDER_ORIGIN)}, (${admin}))`);
+EOF
+  if ! result=$(playwright_cli --raw run-code --filename="$work/finish-code.js") ||
     [[ "$result" != '"GAIA_RECETTE_CLI_OK"' ]]; then
     printf '%s\n' "$result" | sed -E 's/#token=[[:alnum:]_.-]+/#token=[masqué]/g' >&2
     echo 'Échec de la recette Playwright CLI.' >&2
