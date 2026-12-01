@@ -37,6 +37,8 @@ Les dates `AAAA-MM-JJ` délimitent le cycle à minuit UTC : début inclus, fin e
 
 **Vérification ciblée** : après `pnpm --filter @gaia/backend build`, définir `TEST_DATABASE_URL` comme ci-dessous puis lancer `node --test --test-name-pattern='company envelope bounds|durable threshold notices|capped, deduplicated usage|usage completed after expiry' apps/backend/test/admission.test.mjs`. Ces scénarios préparent les débits via le point d’entrée interne et observent les refus, le journal, les budgets, les agrégats et les alertes via HTTP sur PostgreSQL. Ils ne vérifient ni la remontée des tokens et l’arrêt d’un modèle réel (#33), ni le renouvellement et les ajustements (#36). Pour la recette web, dans un espace fictif, ouvrir **Crédits**, tenter de dépasser l’enveloppe, puis redistribuer deux budgets avec un motif et vérifier le journal. Sur une session distincte de collaborateur, aucun montant en crédits ne doit être visible.
 
+<a id="console-locale-interactive"></a>
+
 ### Développement local : console, web et backend
 
 Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init`. Dans le checkout principal, cette commande crée `.env` (mot de passe et clé générés) et `.env.example` (sans secrets) sans remplacer les fichiers existants.
@@ -61,7 +63,7 @@ Utiliser `Ctrl-C` (mode normal dans Zellij) ou `/skill:stop-dev` pour arrêter l
 
 La reprise utilise `docker compose start` si PostgreSQL fait partie des services enregistrés. Sinon, elle utilise `docker start` sur les seuls conteneurs validés : Compose pourrait redémarrer PostgreSQL comme dépendance du backend alors que la base avait été laissée hors ligne.
 
-La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur de `DESIGN.md`](DESIGN.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
+La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur du guide complet](.impeccable/design-full.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
 ### Exploiter la console fournisseur
 
@@ -90,6 +92,8 @@ Pour activer l’accès, ouvrir le lien : l’écran « Bienvenue » vérifie l�
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
 Si la correction échoue mais reste possible, l’adresse saisie reste dans le dialogue pour permettre un nouvel essai. Un renouvellement refusé par l’espace ne propose pas de nouvel essai.
+
+Au clavier, ouvrir « Autres actions » avec Entrée, parcourir les options avec ↑ et ↓, puis valider avec Entrée. Échap ferme le menu et rend le focus à « Autres actions ».
 
 Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le premier écran vérifie le format localement : `camille@menuiserie` doit être corrigé avant de continuer. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 

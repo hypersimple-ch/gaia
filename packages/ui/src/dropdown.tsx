@@ -1,7 +1,7 @@
 "use client";
 
 import { Dropdown } from "@heroui/react";
-import { useRef, useState, type ComponentPropsWithRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 export type GaiaDropdownItem<Command extends string> =
@@ -33,9 +33,7 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
           {items.map(({ command, href, label }) => command === undefined ? (
             <Dropdown.Item key={href} href={href} className="gaia-dropdown-item">{label}</Dropdown.Item>
           ) : (
-            <Dropdown.Item key={command} className="gaia-dropdown-item" onAction={() => runCommand(command)}
-              render={(props) => <button {...props as ComponentPropsWithRef<"button">} type="button" />}
-            >
+            <Dropdown.Item key={command} className="gaia-dropdown-item" onAction={() => runCommand(command)}>
               {label}
             </Dropdown.Item>
           ))}
