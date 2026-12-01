@@ -70,7 +70,7 @@ function showOwner({ checkout, launchId, pid, phase, consoleUrl, tenantUrls }) {
   console.log(`  Session : ${launchId} — PID : ${pid} — phase : ${phase}`);
   console.log(`  Console : ${origin(consoleUrl) ?? 'non disponible'}`);
   const tenants = urls(tenantUrls);
-  console.log(`  Tenants en ligne : ${tenants === null ? 'inconnu' : (tenants.join(', ') || 'aucun')}`);
+  console.log(`  Espaces en ligne : ${tenants === null ? 'inconnu' : (tenants.join(', ') || 'aucun')}`);
 }
 
 function confirmRestart() {

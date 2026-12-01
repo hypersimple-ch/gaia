@@ -8,24 +8,21 @@
 //   Records the running service subset of each serving tenant in the checkout-local
 //   `.gaia-local/dev-resume.json` before stopping it. Tenants that cannot be paused
 //   (dev worker, foreign composition, Docker failure) make it throw.
-// - resumeTenants(root, tenantSuffix, signal?) → { resumed, discarded, skipped, aborted }
+// - resumeTenants(root, signal?) → { resumed, discarded, skipped, aborted }
 //   Restarts only the recorded services of each entry, removes successful entries and
 //   retains failed ones; deleted or replaced identities are discarded. The signal is
 //   never interrupting: each per-tenant operation settles, then cancellation pauses
 //   the tenants this call started.
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkLocalPath } from './dev-worktree.mjs';
-import { command, isLocalProject, isLocalTenantState, readState, tenantEnv, withTenantLock,
-  writePrivate } from './provision-common.mjs';
+import { command, isLocalProject, saveState, scanReadyTenants, servicesOfInterest,
+  withTenantLock } from './provision-common.mjs';
 
 export const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provisioner = fileURLToPath(new URL('./provision-local.mjs', import.meta.url));
-// Mirrors servicesOfInterest in infra/provision-local.mjs.
-const tenantServices = ['postgres', 'gateway', 'backend', 'web'];
-const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const statusTimeout = 4_000;
 const discoveryTimeout = 30_000;
 const operationTimeout = 300_000;
@@ -42,11 +39,10 @@ const resumeFile = join(resumeDirectory, 'dev-resume.json');
 function validEntry(entry) {
   return !!entry && typeof entry === 'object'
     && typeof entry.root === 'string' && entry.root === resolve(entry.root)
-    && typeof entry.slug === 'string' && slugPattern.test(entry.slug)
     && isLocalProject(entry.slug, entry.project)
     && typeof entry.origin === 'string' && entry.origin.startsWith('https://')
     && Array.isArray(entry.services) && entry.services.length > 0
-    && entry.services.every((service) => tenantServices.includes(service))
+    && entry.services.every((service) => servicesOfInterest.includes(service))
     && new Set(entry.services).size === entry.services.length;
 }
 
@@ -71,63 +67,33 @@ async function updateResumeEntries(update) {
   checkLocalPath(resumeDirectory, { directory: true, forbidden: 0o022 });
   await withTenantLock(resumeDirectory, 'dev-resume', () => {
     const next = update(readResumeEntries());
-    if (next) writePrivate(resumeFile, JSON.stringify({ version: 1, tenants: next }) + '\n');
+    if (next) saveState(resumeFile, { version: 1, tenants: next });
   });
 }
 
 export async function recordResumeEntry(entry) {
+  const root = resolve(entry.root);
+  const matches = (record) => record.root === root && record.slug === entry.slug;
   await updateResumeEntries((entries) => {
-    const previous = entries.find((record) => record.slug === entry.slug);
+    const previous = entries.find(matches);
     // A partial stop retried must not shrink the pending record: for an unchanged
     // identity, keep the union of the recorded and the observed services.
     const services = new Set(previous && previous.project === entry.project
       && previous.origin === entry.origin ? previous.services : []);
     for (const service of entry.services) services.add(service);
-    return [...entries.filter((record) => record.slug !== entry.slug),
-      { ...entry, root: resolve(entry.root),
-        services: tenantServices.filter((service) => services.has(service)) }]
+    return [...entries.filter((record) => !matches(record)),
+      { ...entry, root,
+        services: servicesOfInterest.filter((service) => services.has(service)) }]
       .sort((a, b) => a.slug.localeCompare(b.slug));
   });
 }
 
-export async function discardResumeEntry(slug) {
-  if (!readResumeEntries().some((record) => record.slug === slug)) return;
+export async function discardResumeEntry(root, slug) {
+  root = resolve(root);
   await updateResumeEntries((entries) => {
-    const next = entries.filter((record) => record.slug !== slug);
+    const next = entries.filter((record) => record.root !== root || record.slug !== slug);
     return next.length === entries.length ? null : next;
   });
-}
-
-// Same validation as the provisioner’s readyWorkspace, tolerant for inventories:
-// invalid or tampered tenants are skipped rather than blocking the whole report.
-function readyTenants(root, suffix, { verifyEnv = false } = {}) {
-  let entries;
-  try {
-    entries = readdirSync(root, { withFileTypes: true });
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return new Map();
-  }
-  const tenants = new Map();
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const { name: slug } = entry;
-    const file = join(root, slug, 'state.json');
-    let state;
-    try {
-      if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
-      state = readState(file);
-    } catch {
-      throw new Error(`Impossible de lire l’état local : ${file}`);
-    }
-    if (state?.ready !== true || !isLocalTenantState(state, slug, suffix)) continue;
-    if (verifyEnv && (!existsSync(join(root, slug, '.env'))
-      || readFileSync(join(root, slug, '.env'), 'utf8') !== tenantEnv(state) + `GAIA_HTTPS_PORT=${state.port}\n`)) {
-      continue;
-    }
-    tenants.set(slug, state);
-  }
-  return tenants;
 }
 
 async function runningContainers(signal, timeout) {
@@ -146,7 +112,9 @@ const bySlug = ([a], [b]) => a.localeCompare(b);
 
 export async function servingTenantUrls(root, tenantSuffix, { signal } = {}) {
   root = resolve(root);
-  const candidates = [...readyTenants(root, tenantSuffix, { verifyEnv: true })].sort(bySlug)
+  const { tenants, failures } = scanReadyTenants(root, tenantSuffix, { verifyEnv: true });
+  if (failures.length) throw failures[0];
+  const candidates = [...tenants].sort(bySlug)
     .map(([slug, state]) => ({ state, directory: resolve(root, slug) }));
   const serving = [];
   if (!candidates.length) return serving;
@@ -192,14 +160,13 @@ async function tenantOperation(operation, slug, root) {
 
 export async function pauseTenants(root, tenantSuffix) {
   root = resolve(root);
-  const tenants = readyTenants(root, tenantSuffix);
+  const { tenants, failures } = scanReadyTenants(root, tenantSuffix);
   const running = await runningContainers(undefined, discoveryTimeout);
   const candidates = [...tenants].filter(([, state]) =>
     running.some((row) => row.project === state.project && row.service === 'gateway')).sort(bySlug);
   const paused = [];
   const offline = [...tenants].filter(([slug]) => !candidates.some(([candidate]) => candidate === slug))
     .map(([slug]) => slug).sort();
-  const failures = [];
   for (const [slug, state] of candidates) {
     try {
       const outcome = await tenantOperation('dev-pause', slug, root);
@@ -222,7 +189,7 @@ export async function pauseTenants(root, tenantSuffix) {
   return { paused, offline };
 }
 
-export async function resumeTenants(root, tenantSuffix, signal) {
+export async function resumeTenants(root, signal) {
   root = resolve(root);
   const entries = readResumeEntries();
   const resumed = [];

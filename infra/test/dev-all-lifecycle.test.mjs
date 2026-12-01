@@ -55,12 +55,12 @@ import { join } from 'node:path';
 const trace = (event) => appendFileSync(join(process.env.GAIA_TEST_FIXTURE, 'trace'), event + '\\n');
 export async function servingTenantUrls() { return []; }
 export async function pauseTenants(root, tenantSuffix) { trace('pause ' + tenantSuffix); }
-export async function resumeTenants(root, tenantSuffix, signal) {
+export async function resumeTenants(root, signal) {
   trace('resume-start');
   if (process.env.GAIA_TEST_RESUME_HANG) {
     await new Promise((done) => signal.addEventListener('abort', done, { once: true }));
   }
-  trace('resume ' + tenantSuffix + ' aborted=' + Boolean(signal?.aborted));
+  trace('resume aborted=' + Boolean(signal?.aborted));
 }
 `);
   write(join(fixture, 'infra', 'provision-local.mjs'), `import { appendFileSync, writeFileSync } from 'node:fs';
@@ -145,7 +145,7 @@ test('a ready provider resumes paused tenants, reports readiness and pauses on q
   const { child, closed, messages, readTrace } = devAllFixture(t);
   await until(() => readTrace().includes('onReady'));
   await until(() => readTrace().includes(`worker ${slug}`));
-  await until(() => readTrace().includes(`resume ${suffix} aborted=false`));
+  await until(() => readTrace().includes('resume aborted=false'));
   assert.equal(messages.filter(({ type }) => type === 'gaia-dev-ready').length, 1);
 
   child.kill('SIGTERM');
@@ -188,7 +188,7 @@ test('an aborted parent signal during a resume stops cleanly and still pauses', 
   const [code] = await closed;
   const trace = readTrace();
   assert.equal(code, 0);
-  assert(trace.includes(`resume ${suffix} aborted=true`));
+  assert(trace.includes('resume aborted=true'));
   assert(trace.includes(`pause ${suffix}`));
   assert(trace.indexOf('provider-exit') < trace.indexOf(`pause ${suffix}`),
     'tenants pause only after the provider console is gone');
