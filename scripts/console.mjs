@@ -68,11 +68,17 @@ try {
     const { signal } = reload;
     // Node reads NODE_EXTRA_CA_CERTS at startup. Don't load provider settings into the launcher.
     if (profile) validateDevWorktree(profile);
+    // The server reports inventory + listener readiness over a private IPC channel.
     const child = spawn(process.execPath, [`${envFlag}=${envFile}`, server], {
       cwd: checkout,
       env,
-      stdio: ['ignore', 'inherit', 'inherit'],
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       detached: true,
+    });
+    child.on('message', (message) => {
+      if (!stopping && message?.type === 'gaia-provider-ready') {
+        process.send?.(message, () => {}); // The supervisor may have disconnected.
+      }
     });
     const closed = once(child, 'close').then(([code, exitSignal]) => ({ code, exitSignal }), (error) => ({ error }));
     const nextChange = once(signal, 'abort').then(() => null);

@@ -47,6 +47,7 @@ try {
   server.listen(port, host);
   await listening;
   console.info('Console fournisseur Gaia (Next.js) disponible.');
+  process.send?.({ type: 'gaia-provider-ready' }, () => {}); // Optional dev supervisor.
 } catch (error) {
   // Next's uncaught-exception handler otherwise leaves a failed bind alive in dev.
   process.stderr.write(`${error}\n`, () => process.exit(1));

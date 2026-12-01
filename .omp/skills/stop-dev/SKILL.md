@@ -4,8 +4,8 @@ description: Stop this worktree’s Gaia development services so start-dev can r
 disable-model-invocation: true
 ---
 
-Run from the current worktree root. Stop the development processes, not the tenant infrastructure.
+Run from the current worktree root. Let the supervisor stop its own tenants and preserve their volumes.
 
-1. **Identify the outer launch.** Match `infra/provision-local.mjs dev-tenant` without a slug or `--dashboard-runtime` to this checkout’s absolute script path and cwd. Use `o2ctl services list`, `ps`, `/proc/<pid>/cwd` and `ss -ltnp` to verify ancestry and listeners. A copied `.env`, service name or port alone does not establish ownership.
-2. **Stop gracefully.** Use `Ctrl-C` in the dashboard’s normal mode or send `SIGTERM` to the verified outer process. Wait for it to finish restoring its owned tenants and closing its viewer. Do not kill containers, delete locks, or stop unrelated processes or Zellij sessions. If cleanup stalls, report what remains.
-3. **Verify stopped.** Confirm the supervisor, provider listener and its workers are gone. An active tenant should still answer HTTPS on the paired non-watching backend/web images. Leave it running.
+1. **Identify the outer launch.** Match `infra/provision-local.mjs dev-tenant` with no argument or only `--restart` to this checkout’s real script path and cwd. Use `o2ctl services list`, `ps` and `/proc/<pid>/cwd`. A service name or port alone does not establish ownership.
+2. **Stop gracefully.** Use `Ctrl-C` in the dashboard’s normal mode or send `SIGTERM` to the verified outer process. Wait for tenant restoration, pause and viewer cleanup. If cleanup fails or stalls, report what remains; do not kill containers or delete locks.
+3. **Verify stopped.** Confirm the supervisor, provider listener and workers are gone and the previously serving tenant URLs refuse connections. Leave the resume record and volumes intact.

@@ -4,11 +4,14 @@ import { mkdirSync, readFileSync, existsSync, lstatSync, rmSync } from 'node:fs'
 import { randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { devAll } from './dev-all.mjs';
 import { runDevDashboard, selectDevViewer } from './dev-dashboard.mjs';
+import { acquireDevOwner } from './dev-owner.mjs';
+import { discardResumeEntry, readResumeEntries, recordResumeEntry, servingTenantUrls }
+  from './dev-tenants-lifecycle.mjs';
 import {
   cleanWorktreeEnvironment, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
   validateDevWorktree, withLocalPortLock,
@@ -140,11 +143,20 @@ function readyWorkspace(root, slug, { allowMissing = false } = {}) {
 const application = ['backend', 'web'];
 const infrastructure = ['postgres', 'gateway'];
 const servicesOfInterest = [...infrastructure, ...application];
+// Restart order for a paused tenant: database first, gateway last.
+const startOrder = ['postgres', 'backend', 'web', 'gateway'];
 const productionTag = (project) => `${project}:runtime`;
 const immutableImage = /^sha256:[a-f0-9]{64}$/;
 const sessionLabel = 'ch.hypersimple.gaia.dev-session';
 
-async function containers(tenantCompose) {
+// One inspect for every container of interest: identity, image, dev session and the
+// Compose labels, as JSON so project directories containing spaces stay intact.
+const containerDetails = '{"id":{{json .Id}},"image":{{json .Image}},"session":'
+  + `{{json (index .Config.Labels "${sessionLabel}")}},"project":`
+  + '{{json (index .Config.Labels "com.docker.compose.project")}},'
+  + '"directory":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}}}';
+
+async function validatedContainers(tenantCompose, state, path) {
   const output = await tenantCompose(['ps', '--all', '--no-trunc', '--format', 'json']);
   const rows = output ? output.split('\n').flatMap((line) => JSON.parse(line)) : [];
   const services = new Map();
@@ -153,19 +165,21 @@ async function containers(tenantCompose) {
     if (services.has(Service)) throw new Error(`Plusieurs conteneurs ${Service} existent pour cet espace local.`);
     services.set(Service, { id: ID, running: State === 'running' });
   }
-  const app = application.map((service) => services.get(service)).filter(Boolean);
-  if (app.length) {
+  const byId = new Map([...services.values()].map((container) => [container.id, container]));
+  if (byId.size) {
     const output = await command('docker', ['inspect', '--type', 'container', '--format',
-      `{{.Id}} {{.Image}} {{with index .Config.Labels "${sessionLabel}"}}{{.}}{{end}}`, ...app.map(({ id }) => id)],
-    { privateOutput: true });
-    const byId = new Map(output.split('\n').map((line) => {
-      const [id, image, session] = line.trim().split(/\s+/);
-      return [id, { image, session }];
-    }));
-    for (const container of app) {
-      const details = byId.get(container.id);
-      if (!details) throw new Error('Impossible d’identifier un conteneur de cet espace local.');
+      containerDetails, ...byId.keys()], { privateOutput: true });
+    for (const line of output.split('\n')) {
+      const details = JSON.parse(line);
+      const container = byId.get(details.id);
+      if (!container) throw new Error('Impossible d’identifier un conteneur de cet espace local.');
       Object.assign(container, details);
+    }
+  }
+  const directory = resolve(path);
+  for (const container of services.values()) {
+    if (container.project !== state.project || container.directory !== directory) {
+      throw new Error('Les conteneurs de cet espace n’appartiennent pas à sa composition locale attendue.');
     }
   }
   return services;
@@ -182,7 +196,9 @@ async function developTenant(root, slug, signal) {
     if (!state) return;
 
     const tenantCompose = (args, options) => compose(path, state.project, args, { privateOutput: true, ...options });
-    const snapshot = () => containers(tenantCompose);
+    // A copied ready state/.env must never drive this project’s composition against
+    // containers that actually belong to another tenant directory.
+    const snapshot = () => validatedContainers(tenantCompose, state, path);
     const running = (services, names) => names.every((name) => services.get(name)?.running);
     const previous = await snapshot();
     if (!running(previous, servicesOfInterest)) return;
@@ -305,10 +321,12 @@ async function developTenant(root, slug, signal) {
   if (restored && !signal.aborted) throw new Error(`Arrêt d’un conteneur de développement (${failure}).`);
 }
 
+
 const devRequested = process.argv[2] === 'dev-tenant';
 const dashboardRuntime = devRequested && process.argv[3] === '--dashboard-runtime'
   && process.argv.length === 4 && process.env.GAIA_DEV_DASHBOARD_DIR;
-const devAllRequested = devRequested && (process.argv.length === 3 || dashboardRuntime);
+const restart = devRequested && process.argv.length === 4 && process.argv[3] === '--restart';
+const devAllRequested = devRequested && (process.argv.length === 3 || restart || dashboardRuntime);
 const linkedProfile = localWorktreeProfile(checkout);
 const settingsFile = join(checkout, '.env');
 const explicitRoot = process.env.GAIA_LOCAL_STATE_DIR;
@@ -321,15 +339,31 @@ const localRoot = useLinkedRoot ? linkedProfile.root : explicitRoot || settings.
 const localTenantSuffix = useLinkedRoot ? linkedProfile.suffix : 'localhost';
 if (useLinkedRoot) validateDevWorktree(linkedProfile);
 
-if (dashboardRuntime) {
-  delete process.env.GAIA_DEV_DASHBOARD_DIR;
-  await devAll(localRoot, { dashboardDir: dashboardRuntime, tenantSuffix: localTenantSuffix });
-} else if (devAllRequested) {
-  let session;
+async function launchManagedDev() {
+  let session, owner;
+  let phase = 'starting';
+  const controller = new AbortController();
+  const stop = () => { phase = 'stopping'; controller.abort(); };
+  const lifecycle = {
+    signal: controller.signal,
+    onReady: () => { if (!controller.signal.aborted) phase = 'running'; },
+    onStopping: () => { phase = 'stopping'; },
+  };
+  const signals = ['SIGTERM', 'SIGINT', 'SIGHUP'];
   const context = { checkout: basename(checkout) };
   try {
+    owner = await acquireDevOwner(checkout, {
+      restart, stop,
+      status: async () => ({
+        phase, consoleUrl: context.origin,
+        tenantUrls: phase === 'running' ? await servingTenantUrls(localRoot, localTenantSuffix).catch(() => null) : null,
+      }),
+    });
+    for (const name of signals) process.on(name, stop);
+    if (controller.signal.aborted) return;
     if (linkedProfile) {
       const profile = await prepareDevWorktree(checkout);
+      if (controller.signal.aborted) return;
       session = await startDevWorktree(profile);
       const clean = cleanWorktreeEnvironment(process.env);
       for (const key of Object.keys(process.env)) if (!Object.hasOwn(clean, key)) delete process.env[key];
@@ -341,18 +375,29 @@ if (dashboardRuntime) {
     if (context.origin) console.log(`${context.checkout} · Console fournisseur : ${context.origin}`);
     if (context.credentials) console.log(`Identifiants : ${context.credentials}`);
     if (context.ca) console.log(`CA locale : ${context.ca}`);
+    if (controller.signal.aborted) return;
     const viewer = await selectDevViewer();
-    if (!viewer || !(await runDevDashboard(localRoot, { viewer, context }))) {
-      await devAll(localRoot, { tenantSuffix: localTenantSuffix });
+    if (controller.signal.aborted) return;
+    if (!viewer || !(await runDevDashboard(localRoot, { viewer, context, ...lifecycle }))) {
+      if (!controller.signal.aborted) await devAll(localRoot, { tenantSuffix: localTenantSuffix, ...lifecycle });
     }
   } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
+    if (error.message) console.error(error.message);
+    process.exitCode = error.exitCode ?? 1;
   } finally {
-    session?.release();
+    phase = 'stopping';
+    try { session?.release(); }
+    catch (error) { console.error(error.message); process.exitCode = 1; }
+    try { await owner?.close(!process.exitCode); }
+    finally { for (const name of signals) process.off(name, stop); }
   }
 }
-else await run(import.meta.url, localRoot, {
+if (dashboardRuntime) {
+  delete process.env.GAIA_DEV_DASHBOARD_DIR;
+  await devAll(localRoot, { dashboardDir: dashboardRuntime, tenantSuffix: localTenantSuffix });
+} else if (devAllRequested) {
+  await launchManagedDev();
+} else await run(import.meta.url, localRoot, {
   async ca(root) {
     console.log(await ensureCa(root));
   },
@@ -437,6 +482,120 @@ else await run(import.meta.url, localRoot, {
     } finally {
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);
+    }
+  },
+  // Internal lifecycle operations driven by dev-tenants-lifecycle.mjs. Each prints one
+  // JSON outcome line; a busy dev session is skipped, never interrupted.
+  async 'dev-pause'(root, slug) {
+    validateTenantPaths(root, slug);
+    const path = join(root, slug);
+    const state = readyWorkspace(root, slug, { allowMissing: true });
+    if (!state) {
+      console.log(JSON.stringify({ slug, status: 'discarded', reason: 'state' }));
+      return;
+    }
+    if (!(await withTenantLock(root, slug, async () => {
+      const tenantCompose = (args) => compose(path, state.project, args, { privateOutput: true });
+      const snapshot = await validatedContainers(tenantCompose, state, path);
+      if (application.some((service) => snapshot.get(service)?.session)) {
+        console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev-containers' }));
+        return;
+      }
+      // A manually stopped tenant stays as it is, even if its database still runs.
+      if (!snapshot.get('gateway')?.running) {
+        console.log(JSON.stringify({ slug, status: 'offline' }));
+        return;
+      }
+      const running = servicesOfInterest.filter((service) => snapshot.get(service)?.running);
+      // Record before stopping so an interrupted stop stays resumable.
+      await recordResumeEntry({ root, slug, project: state.project, origin: state.origin, services: running });
+      await tenantCompose(['stop', ...running]);
+      const stopped = await validatedContainers(tenantCompose, state, path);
+      const survivors = running.filter((service) => stopped.get(service)?.running);
+      if (survivors.length) throw new Error(`Espace ${slug} : ${survivors.join(', ')} tournent encore après l’arrêt.`);
+      console.log(JSON.stringify({ slug, status: 'paused', origin: state.origin, services: running }));
+    }, { session: true }))) {
+      console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev' }));
+    }
+  },
+  async 'dev-resume'(root, slug) {
+    validateTenantPaths(root, slug);
+    const entry = readResumeEntries().find((record) => record.slug === slug);
+    if (!entry) {
+      console.log(JSON.stringify({ slug, status: 'absent' }));
+      return;
+    }
+    if (entry.root !== root) {
+      console.log(JSON.stringify({ slug, status: 'skipped', reason: 'root' }));
+      return;
+    }
+    const path = join(root, slug);
+    const state = readyWorkspace(root, slug, { allowMissing: true });
+    if (!state || state.project !== entry.project || state.origin !== entry.origin) {
+      await discardResumeEntry(slug);
+      console.log(JSON.stringify({ slug, status: 'discarded', reason: state ? 'replaced' : 'deleted' }));
+      return;
+    }
+    if (!(await withTenantLock(root, slug, async () => {
+      const tenantCompose = (args) => compose(path, state.project, args, { privateOutput: true });
+      const before = await validatedContainers(tenantCompose, state, path);
+      if (entry.services.some((service) => before.get(service)?.session)) {
+        console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev-containers' }));
+        return;
+      }
+      // An unchanged state with missing containers is a failed resume to retain,
+      // not a deleted identity.
+      const missing = entry.services.filter((service) => !before.get(service));
+      if (missing.length) throw new Error(`Espace ${slug} : conteneurs absents (${missing.join(', ')}).`);
+      const requested = startOrder.filter((service) => entry.services.includes(service));
+      // A partial start that leaves the gateway offline would run unattended
+      // containers: stop only what this resume started, under the original locks,
+      // and keep the original record.
+      const rollback = async () => {
+        const after = await validatedContainers(tenantCompose, state, path);
+        if (after.get('gateway')?.running) return after;
+        const started = servicesOfInterest.filter((service) => entry.services.includes(service)
+          && !before.get(service)?.running && after.get(service)?.running);
+        if (!started.length) return after;
+        await tenantCompose(['stop', ...started]);
+        const rolled = await validatedContainers(tenantCompose, state, path);
+        if (started.some((service) => rolled.get(service)?.running)) {
+          throw new Error(`Espace ${slug} : ${started.join(', ')} tournent encore après l’échec.`);
+        }
+        return rolled;
+      };
+      try {
+        if (entry.services.includes('postgres')) {
+          // With its database in the record, `compose start` makes the backend wait
+          // for a healthy postgres.
+          await tenantCompose(['start', ...requested]);
+        } else {
+          // Without postgres in the record, `compose start backend` would also start
+          // the stopped depends_on database: start the recorded IDs directly instead.
+          await command('docker', ['start', ...requested.map((service) => before.get(service).id)],
+            { privateOutput: true });
+        }
+      } catch (error) {
+        await rollback();
+        throw error;
+      }
+      const after = await validatedContainers(tenantCompose, state, path);
+      // Only the recorded subset may come back: an unrecorded service running now was
+      // not stopped by us, so fail instead of claiming success.
+      const sideEffects = servicesOfInterest.filter((service) => !entry.services.includes(service)
+        && !before.get(service)?.running && after.get(service)?.running);
+      if (sideEffects.length) {
+        throw new Error(`Espace ${slug} : ${sideEffects.join(', ')} tournent hors enregistrement.`);
+      }
+      const failures = entry.services.filter((service) => !after.get(service)?.running);
+      if (failures.length) {
+        await rollback();
+        throw new Error(`Espace ${slug} : ${failures.join(', ')} n’a pas redémarré.`);
+      }
+      await discardResumeEntry(slug);
+      console.log(JSON.stringify({ slug, status: 'resumed', origin: state.origin, services: entry.services }));
+    }, { session: true }))) {
+      console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev' }));
     }
   },
   inspect(root, slug) {

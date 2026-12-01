@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { lastLogLine, sessionLog } from './dev-dashboard-log.mjs';
 import { dockerObservationFormat, observeContainers, statusSnapshot } from './dev-dashboard-state.mjs';
+import { pauseTenants, resumeTenants } from './dev-tenants-lifecycle.mjs';
 import { command, isLocalTenantState, readState, saveState } from './provision-common.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
@@ -59,10 +60,11 @@ function buildImage(signal, target) {
     '-f', join(checkout, 'infra', 'Dockerfile'), checkout], { signal, timeout: 600_000 });
 }
 
-export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
+export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentSignal, onReady, onStopping } = {}) {
   root = resolve(root);
   const controller = new AbortController();
   const { signal } = controller;
+  const notify = (message) => process.send?.(message, () => {}); // Dashboard may have exited.
   const workers = new Map();
   const tenantEnv = tenantEnvironment();
   const statusFile = dashboardDir && join(dashboardDir, 'status.json');
@@ -78,12 +80,15 @@ export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
   let image;
   let dockerUnavailable = false;
   let failed = false;
+  let providerReady = false;
 
   function launch(binary, args, options, name, kind) {
     const captureProvider = kind === 'provider' && appendProvider;
     const labelStandalone = kind === 'standalone' && dashboardDir;
-    const child = spawn(binary, args, { stdio: 'inherit', detached: true, ...options,
-      ...(captureProvider || labelStandalone ? { stdio: ['ignore', 'pipe', 'pipe'] } : {}) });
+    const stdio = captureProvider || labelStandalone ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'inherit', 'inherit'];
+    // The provider console relays its inventory + listener readiness over a private IPC channel.
+    const child = spawn(binary, args, { detached: true, ...options,
+      stdio: kind === 'provider' ? [...stdio, 'ipc'] : stdio });
     if (captureProvider) {
       const record = (chunk) => {
         try { appendProvider(chunk); }
@@ -100,7 +105,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
         createInterface({ input }).on('line', (line) => console.log(`[Frontend autonome] ${line}`));
       }
     }
-    const job = { exited: false, stopping: false };
+    const job = { child, exited: false, stopping: false };
     job.stop = () => {
       if (job.exited || job.stopping || !child.pid) return;
       job.stopping = true;
@@ -134,7 +139,10 @@ export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
   }
 
   function stop() {
+    if (signal.aborted) return;
     controller.abort();
+    onStopping?.();
+    notify({ type: 'gaia-dev-stopping' });
     provider?.stop();
     fallback?.stop();
     for (const worker of workers.values()) worker.stop();
@@ -142,7 +150,11 @@ export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
 
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+  // Wire the parent signal before any await so an abort cannot slip between listen and check.
+  parentSignal?.addEventListener('abort', stop, { once: true });
+  if (parentSignal?.aborted) stop();
   try {
+    if (signal.aborted) return;
     if (statusFile) tenants = readyTenants(root, tenantSuffix);
     publish('base-image');
     console.log('Préparation de l’image locale des espaces…');
@@ -155,6 +167,32 @@ export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
       cwd: checkout, env: { ...process.env, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
         GAIA_PROVISION_COMMAND: provisioner },
     }, 'La console fournisseur', 'provider');
+    let resolveReady;
+    const readiness = new Promise((done) => { resolveReady = done; });
+    provider.child.on('message', (message) => {
+      // The console only signals once its SQLite inventory is held and the port is bound.
+      if (message?.type !== 'gaia-provider-ready' || providerReady || signal.aborted) return;
+      providerReady = true;
+      resolveReady();
+      onReady?.();
+      notify({ type: 'gaia-dev-ready' });
+    });
+    // Discovery waits for the owned console: a duplicate launch must never let dev workers
+    // mutate the tenants of a console that failed to bind or belongs to another checkout.
+    const stopped = new Promise((done) => signal.addEventListener('abort', done, { once: true }));
+    const outcome = await Promise.race([
+      readiness.then(() => 'ready'),
+      provider.done.then(() => 'exited'),
+      stopped.then(() => 'stopped'),
+    ]);
+    if (outcome !== 'ready') return;
+    console.log('Reprise des espaces mis en pause à la sortie précédente…');
+    try { await resumeTenants(root, tenantSuffix, signal); }
+    catch (error) {
+      if (signal.aborted) failed = true; // An interrupted resume could not be rolled back.
+      console.error(`Impossible de reprendre les espaces en pause : ${error.message}`);
+    }
+    if (signal.aborted) return;
     while (!signal.aborted) {
       tenants = readyTenants(root, tenantSuffix);
       let running;
@@ -216,8 +254,18 @@ export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
     try { publish('shutdown'); }
     catch (error) { failed = true; console.error(`Impossible de publier l’arrêt : ${error.message}`); }
     await Promise.all([provider?.done, fallback?.done, ...[...workers.values()].map((worker) => worker.done)]);
+    // Tenants pause only after the provider and dev workers are gone; a provider that never
+    // bound its listener (another console, failed startup) must leave the tenants alone.
+    if (providerReady) {
+      try { await pauseTenants(root, tenantSuffix); }
+      catch (error) {
+        failed = true;
+        console.error(`Impossible de mettre les espaces en pause : ${error.message}`);
+      }
+    }
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
+    parentSignal?.removeEventListener('abort', stop);
     if (failed) process.exitCode = 1;
   }
 }

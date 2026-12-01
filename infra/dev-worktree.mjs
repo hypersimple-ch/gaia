@@ -48,7 +48,7 @@ export function localWorktreeProfile(checkout) {
   };
 }
 
-function checkLocalPath(path, { directory = false, forbidden = 0 } = {}) {
+export function checkLocalPath(path, { directory = false, forbidden = 0 } = {}) {
   const stat = statIfPresent(path);
   if (stat && (!(directory ? stat.isDirectory() : stat.isFile()) || stat.uid !== uid || (stat.mode & forbidden))) {
     throw new Error(`Chemin d’état local non sûr : ${path} (propriétaire, permissions ou lien symbolique).`);
@@ -81,12 +81,20 @@ function ensureDirectory(path, forbidden = 0o077) {
   checkLocalPath(path, options);
 }
 
-async function acquireLock(path, nonblocking = false) {
+export function devOwnerPaths(checkout) {
+  checkout = realpathSync(checkout);
+  ensureDirectory(runtimeDirectory);
+  const key = createHash('sha256').update(checkout).digest('hex');
+  const prefix = join(runtimeDirectory, `dev-${key}`);
+  return { checkout, socket: `${prefix}.sock`, owner: `${prefix}.lock`, launch: `${prefix}.launch.lock` };
+}
+
+export async function acquireLock(path, nonblocking = false) {
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   let held = false;
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.uid !== uid || (stat.mode & 0o077)) {
+    if (!stat.isFile() || stat.uid !== uid || stat.nlink !== 1 || (stat.mode & 0o077)) {
       throw new Error(`Verrou d’état local non sûr : ${path}.`);
     }
     // flock locks the shared open file description until this fd is closed.

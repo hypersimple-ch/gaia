@@ -98,7 +98,8 @@ function outcome(child) {
   return once(child, 'close').then(([code, signal]) => ({ code, signal }), (error) => ({ error }));
 }
 
-export async function runDevDashboard(root, { viewer, context }) {
+export async function runDevDashboard(root, { viewer, context, signal: parentSignal, onReady, onStopping }) {
+  if (parentSignal?.aborted) return true;
   const name = `gaia-dev-${process.pid}-${randomBytes(8).toString('hex')}`;
   const directory = mkdtempSync(join(tmpdir(), 'gaia-dev-'));
   const config = join(directory, 'config.kdl');
@@ -117,6 +118,7 @@ export async function runDevDashboard(root, { viewer, context }) {
   function stop() {
     if (stopWatching.signal.aborted) return;
     stopWatching.abort();
+    if (runtime || requested || clientResult?.code === 0) onStopping?.();
     if (runtime && runtime.exitCode === null && runtime.signalCode === null) runtime.kill('SIGTERM');
   }
 
@@ -126,6 +128,7 @@ export async function runDevDashboard(root, { viewer, context }) {
   }
 
   for (const signal of signals) process.on(signal, signalStop);
+  parentSignal?.addEventListener('abort', signalStop, { once: true });
   try {
     saveState(join(directory, 'context.json'), { checkout: context.checkout, origin: context.origin });
     if (context.credentials) appendEvent(Buffer.from(`Identifiants : ${context.credentials}\n`));
@@ -172,7 +175,11 @@ keybinds {
     const env = { ...process.env, GAIA_DEV_VIEW: 'plain', GAIA_DEV_DASHBOARD_DIR: directory,
       GAIA_LOCAL_STATE_DIR: resolve(root) };
     runtime = spawn(process.execPath, [provisioner, 'dev-tenant', '--dashboard-runtime'], {
-      env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+      env, detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+    runtime.on('message', (message) => {
+      if (message?.type === 'gaia-dev-ready' && !stopWatching.signal.aborted) onReady?.();
+      if (message?.type === 'gaia-dev-stopping') onStopping?.();
     });
     runtimeDone = outcome(runtime);
     const record = (chunk) => {
@@ -216,6 +223,7 @@ keybinds {
       await invoke(['delete-session', name]).catch(() => {});
     }
     for (const signal of signals) process.off(signal, signalStop);
+    parentSignal?.removeEventListener('abort', signalStop);
     rmSync(directory, { recursive: true, force: true });
   }
   if (failure && usePlain && !requested) {
