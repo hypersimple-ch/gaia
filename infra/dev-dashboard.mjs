@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { accessSync, constants, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { parseEnv } from 'node:util';
 import { constants as osConstants, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -62,6 +64,7 @@ function layout(directory, tabs) {
 async function watchTenantTabs(directory, action, signal) {
   const statusFile = join(directory, 'status.json');
   const tabs = new Map();
+  let firstTenant = true;
   while (!signal.aborted) {
     const snapshot = readState(statusFile);
     if (snapshot) {
@@ -80,12 +83,10 @@ async function watchTenantTabs(directory, action, signal) {
         if (tabs.has(project) || signal.aborted) continue;
         const file = join(directory, 'tenant.kdl');
         writePrivate(file, layout(directory, `tab {
-          pane split_direction="vertical" {
-            ${pane(directory, `Backend · ${slug}`, 'container', '', [project, 'backend'])}
-            ${pane(directory, `Frontend · ${slug}`, 'container', '', [project, 'web'])}
-          }
+          ${pane(directory, `${slug} · UI + Backend`, 'tenant', '', [project])}
         }`));
-        const id = await action('new-tab', '--no-focus', '--name', slug, '--layout', file);
+        const id = await action('new-tab', ...(firstTenant ? [] : ['--no-focus']), '--name', slug, '--layout', file);
+        firstTenant = false;
         if (!/^\d+$/.test(id)) throw new Error(`Onglet créé sans identifiant Zellij : ${slug}`);
         tabs.set(project, id);
       }
@@ -106,6 +107,19 @@ export async function runDevDashboard(root, { viewer, context, signal: parentSig
   const overview = join(directory, 'overview.kdl');
   const events = join(directory, 'events.log');
   const appendEvent = sessionLog(events);
+  // The viewer gets no provider environment. Resolve only the two login fields on demand.
+  const credentials = createServer((socket) => {
+    socket.on('error', () => {}); // Pane closed while receiving.
+    let fileEnv = {};
+    try { fileEnv = parseEnv(readFileSync(context.credentials, 'utf8')); }
+    catch (error) {
+      if (error.code !== 'ENOENT') { socket.end('{}'); return; }
+    }
+    socket.end(JSON.stringify({
+      email: process.env.GAIA_PROVIDER_EMAIL ?? fileEnv.GAIA_PROVIDER_EMAIL,
+      password: process.env.GAIA_PROVIDER_PASSWORD ?? fileEnv.GAIA_PROVIDER_PASSWORD,
+    }));
+  });
   const viewerEnv = cleanWorktreeEnvironment(process.env);
   delete viewerEnv.GAIA_DEV_DASHBOARD_DIR;
   const invoke = (args, timeout = 3_000) => command(viewer, args, { env: viewerEnv, timeout });
@@ -130,6 +144,8 @@ export async function runDevDashboard(root, { viewer, context, signal: parentSig
   for (const signal of signals) process.on(signal, signalStop);
   parentSignal?.addEventListener('abort', signalStop, { once: true });
   try {
+    credentials.listen(join(directory, 'login.sock'));
+    await once(credentials, 'listening');
     saveState(join(directory, 'context.json'), { checkout: context.checkout, origin: context.origin });
     if (context.credentials) appendEvent(Buffer.from(`Identifiants : ${context.credentials}\n`));
     if (context.ca) appendEvent(Buffer.from(`CA locale : ${context.ca}\n`));
@@ -142,7 +158,22 @@ show_release_notes false
 show_setup_screen false
 auto_layout false
 keybinds {
-  normal { bind "Ctrl c" { Quit; }; }
+  normal {
+    bind "Ctrl c" { Quit; }
+    bind "Left" { GoToPreviousTab; }
+    bind "Right" { GoToNextTab; }
+    bind "c" {
+      Run ${kdl(process.execPath)} ${kdl(observer)} ${kdl(directory)} "credentials" {
+        floating true
+        x "2%"
+        y "5%"
+        width "96%"
+        height "90%"
+        close_on_exit true
+        name "Console fournisseur · Identifiants"
+      }
+    }
+  }
 }
 `);
     writePrivate(overview, layout(directory, `tab name="Vue d’ensemble" {
@@ -224,6 +255,7 @@ keybinds {
     }
     for (const signal of signals) process.off(signal, signalStop);
     parentSignal?.removeEventListener('abort', signalStop);
+    credentials.close();
     rmSync(directory, { recursive: true, force: true });
   }
   if (failure && usePlain && !requested) {
