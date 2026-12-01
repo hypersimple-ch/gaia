@@ -283,6 +283,44 @@ async function replay(page) {
   await assertProviderSignInBrand({desktop:false});
   await page.setViewportSize(resolution);
 
+  async function dismissSignInError() {
+    const notifications = page.getByRole('region', {name:'Notifications'});
+    const toast = notifications.getByRole('alertdialog');
+    const message = toast.getByText('Adresse e-mail ou mot de passe incorrect.', {exact:true});
+    const close = toast.getByRole('button', {name:'Fermer la notification', exact:true});
+    const pictogram = toast.locator('svg[aria-hidden="true"]:has(use[href$="/icons.svg#alerte"])');
+    await message.waitFor();
+    const viewport = page.viewportSize();
+    await page.setViewportSize({width:320, height:700});
+    try {
+      await pictogram.waitFor();
+      await toast.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+      const target = await close.boundingBox();
+      if (!target || target.width < 44 || target.height < 44) {
+        throw Error('La cible de fermeture de la notification mesure moins de 44 × 44 pixels CSS');
+      }
+      const readable = await message.evaluate((element, {x, y, width, height}) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return document.documentElement.scrollWidth <= innerWidth && x >= 0 && x + width <= innerWidth
+          && [...range.getClientRects()].every(rect =>
+            rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+            && (rect.right <= x || rect.left >= x + width || rect.bottom <= y || rect.top >= y + height));
+      }, target);
+      if (!readable) throw Error('Notification de connexion tronquée ou recouverte à 320 pixels');
+      await page.keyboard.press('F6');
+      if (!await focused(close)) await page.keyboard.press('Tab');
+      await waitForFocus(close);
+      if (!await close.evaluate(button => button.matches(':focus-visible'))) {
+        throw Error('Focus clavier absent de la fermeture de la notification');
+      }
+      await page.keyboard.press('Enter');
+      await message.waitFor({state:'hidden'});
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+  }
+
   async function providerSignIn() {
     const address = page.getByLabel('Adresse e-mail', {exact:true});
     const next = page.getByRole('button', {name:'Continuer', exact:true});
@@ -328,6 +366,7 @@ async function replay(page) {
       await page.getByRole('region', {name:'Notifications'}).getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
       await stableSignIn('Échec de connexion');
     });
+    await dismissSignInError();
     if (await address.isEditable() || await address.inputValue() !== 'inconnu@example.invalid') {
       throw Error('Adresse fournisseur perdue ou déverrouillée après échec');
     }
@@ -461,6 +500,36 @@ async function replay(page) {
     await page.keyboard.press('Escape');
     await menu.waitFor({state:'hidden'});
     await waitForFocus(trigger);
+    const nextControl = page.getByRole('link', {name:'Nouvel espace', exact:true});
+    const focusAfterEscape = await nextControl.evaluateHandle(control => ({
+      settled: new Promise(resolve => {
+        function moveAfterEscape(event) {
+          if (event.key !== 'Escape') return;
+          window.removeEventListener('keydown', moveAfterEscape, true);
+          // Move in the first frame after Escape, before the deferred focus repair.
+          requestAnimationFrame(() => {
+            control.focus({ preventScroll:true });
+            const moved = document.activeElement === control;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              resolve(moved && document.activeElement === control);
+            }));
+          });
+        }
+        window.addEventListener('keydown', moveAfterEscape, true);
+      }),
+    }));
+    try {
+      await trigger.press('Enter');
+      await waitForFocus(renew);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({state:'hidden'});
+      if (!await focusAfterEscape.evaluate(({settled}) => settled)) {
+        throw Error('La fermeture du menu reprend le focus déplacé vers Nouvel espace');
+      }
+    } finally {
+      await focusAfterEscape.dispose();
+    }
+    await trigger.focus();
     async function openRenewal() {
       await page.keyboard.press('ArrowDown');
       await waitForFocus(renew);
@@ -1181,9 +1250,17 @@ async function replay(page) {
       if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
         throw Error('Mot de passe court non signalé');
       }
+      await passwordField.fill(password);
+      await confirmation.clear();
+      await activate.click();
+      const missing = page.getByRole('alert').filter({hasText:'Confirmez votre mot de passe.'});
+      await missing.waitFor();
+      await passwordField.fill('Un premier mot de passe différent');
+      if (!await missing.isVisible()) throw Error('Modifier le premier mot de passe efface la confirmation manquante');
     }
     await passwordField.fill(password);
-    await confirmation.fill('Confirmation incorrecte');
+    const differentPassword = 'Confirmation incorrecte';
+    await confirmation.fill(differentPassword);
     const revealPassword = page.getByRole('button', {name:'Afficher : choisissez un mot de passe'});
     const revealConfirmation = page.getByRole('button', {name:'Afficher : répétez-le'});
     await revealPassword.click();
@@ -1197,11 +1274,34 @@ async function replay(page) {
     }
     await revealConfirmation.click();
     const stableActivation = await preserveGeometry(activate);
+    const mismatch = page.getByRole('alert').filter({hasText:'Les deux mots de passe ne correspondent pas.'});
+    async function assertMismatch() {
+      await mismatch.waitFor();
+      if (await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Confirmation différente non signalée');
+    }
+    async function assertMismatchCleared() {
+      await mismatch.waitFor({state:'hidden'});
+      if (await confirmation.getAttribute('aria-invalid') === 'true') {
+        throw Error('Confirmation corrigée encore signalée avant une nouvelle soumission');
+      }
+    }
     await activate.click();
-    await page.locator('form').getByRole('alert').waitFor();
+    await assertMismatch();
     await stableActivation('Mots de passe différents');
-    if (!await confirmation.evaluate(input => input === document.activeElement)) throw Error('Focus absent du champ invalide');
+    if (!await focused(confirmation)) throw Error('Focus absent du champ invalide');
+    if (needsCorrection) {
+      await passwordField.fill('Un autre mot de passe différent');
+      await assertMismatch();
+      await passwordField.fill(differentPassword);
+      await assertMismatchCleared();
+      await passwordField.fill(password);
+      await activate.click();
+      await assertMismatch();
+      await confirmation.fill('Une autre confirmation incorrecte');
+      await assertMismatch();
+    }
     await confirmation.fill(password);
+    await assertMismatchCleared();
     if (needsCorrection) {
       const activationApi = `${origin}/api/invitations/accept`;
       await page.route(activationApi, route => route.fulfill({ status: 503 }), { times: 1 });
@@ -1250,7 +1350,7 @@ async function replay(page) {
       await continueButton.click();
       await signInPassword.fill(password);
       await page.getByRole('button', {name:'Se connecter'}).click();
-      await page.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+      await dismissSignInError();
       if (await address.inputValue() !== unknown || await address.isEditable()) throw Error('Adresse perdue ou déverrouillée après échec');
       await modify.click();
       if (await address.inputValue() !== unknown || !await address.evaluate(input => document.activeElement === input)) {

@@ -55,8 +55,9 @@ cd "$work"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 NODE_EXTRA_CA_CERTS=$("$GAIA_REPLAY_PROVISION" ca)
+export GAIA_PROVISION_COMMAND="$work/provision" GAIA_REPLAY_CREDIT_SLUG="${slugs[0]}"
+export GAIA_REPLAY_LOST_RESULT_SLUG='' GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG=''
 if [[ $mode == --cli ]]; then
-  export GAIA_PROVISION_COMMAND="$GAIA_REPLAY_PROVISION"
   node --input-type=module - "$root/scripts/recette-cli.mjs" "$root/scripts/recette-administration.mjs" "$fixture" >run-code.js <<'EOF'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -80,9 +81,9 @@ console.log(`async page => {
 }`);
 EOF
 else
-  export GAIA_PROVISION_COMMAND="$work/provision"
   export GAIA_REPLAY_LOST_RESULT_SLUG="${slugs[0]}" GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG="${slugs[1]}"
-  cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
+fi
+cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 # Provision real instances, then lose the first result and corrupt the second credential.
@@ -92,9 +93,26 @@ if [[ $# == 0 ]]; then
   if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" || $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
     printf '%s\n' provision >>"${0%/*}/$slug-provisions"
   fi
-  if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]]; then
-    "$GAIA_REPLAY_PROVISION" <<<"$request" >/dev/null
-    exit 1
+  if [[ $slug == "$GAIA_REPLAY_CREDIT_SLUG" ]]; then
+    # Initialize the real fixture before the optional loss of its provision result.
+    "$GAIA_REPLAY_PROVISION" <<<"$request" | node --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      const result = readFileSync(0, "utf8");
+      const { origin, provisionSecret } = JSON.parse(result);
+      const today = new Date();
+      const tomorrow = new Date(today);
+      tomorrow.setUTCDate(today.getUTCDate() + 1);
+      const response = await fetch(`${origin}/api/credits/initialize`, {
+        method: "POST", redirect: "error",
+        headers: { Authorization: `Bearer ${provisionSecret}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ startsOn: today.toISOString().slice(0, 10),
+          endsOn: tomorrow.toISOString().slice(0, 10), envelope: 1000 })
+      });
+      if (!response.ok) throw Error(`Initialisation des crédits de recette : ${response.status}`);
+      if (process.env.GAIA_REPLAY_LOST_RESULT_SLUG) process.exitCode = 1;
+      else process.stdout.write(result);
+    '
+    exit
   fi
   if [[ $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
     "$GAIA_REPLAY_PROVISION" <<<"$request" | node -e '
@@ -112,8 +130,7 @@ if [[ ${1:-} == inspect && ${2:-} == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]] &&
 fi
 exec "$GAIA_REPLAY_PROVISION" "$@"
 EOF
-  chmod 700 "$GAIA_PROVISION_COMMAND"
-fi
+chmod 700 "$GAIA_PROVISION_COMMAND"
 export NODE_EXTRA_CA_CERTS
 NODE_ENV=production node "$root/apps/provider/server.mjs" >provider.log 2>&1 & provider=$!
 for ((n=0;n<150;n++)); do

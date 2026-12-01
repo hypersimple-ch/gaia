@@ -3,6 +3,7 @@
 import { ActionButton, GaiaModal, Pictogram } from "@gaia/ui";
 import { Checkbox, Description, Input, Label, TextField } from "@heroui/react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
 
 export type UserAction =
@@ -65,7 +66,7 @@ function Feedback({ id, message, reserve, error = false, field = false }: {
   return (
     <div className="tenant-admin-dialog-feedback">
       {reserve.map(sample => <p className={className} data-error={error || undefined} key={sample} aria-hidden="true">{sample}</p>)}
-      <div id={id} role="status">
+      <div id={id} role={field ? "alert" : "status"}>
         {message && <p className={className} data-error={error || undefined}>{message}</p>}
       </div>
     </div>
@@ -124,7 +125,8 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     }
     function pageHide() {
       stop();
-      onClose();
+      // Remove the link before the document can be frozen into history.
+      flushSync(onClose);
     }
     window.addEventListener("pagehide", pageHide);
     return () => {

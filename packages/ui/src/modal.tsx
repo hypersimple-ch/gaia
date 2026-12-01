@@ -9,9 +9,12 @@ export function restoreTriggerFocus(button: HTMLButtonElement | null) {
   if (!button) return;
   // Let the overlay restore its scope before correcting the grid's fallback to a row.
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (!button.isConnected) return;
-    button.focus({ preventScroll: true });
-    if (button.ownerDocument.activeElement !== button) button.focus({ preventScroll: true });
+    const document = button.ownerDocument;
+    const focused = document.activeElement;
+    if (document.hidden || !button.isConnected || focused === button) return;
+    const neutral = !focused || focused === document.body || focused === document.documentElement;
+    const ownGridFallback = focused?.matches('[role="row"], [role="gridcell"]') && focused.contains(button);
+    if (neutral || ownGridFallback) button.focus({ preventScroll: true });
   }));
 }
 

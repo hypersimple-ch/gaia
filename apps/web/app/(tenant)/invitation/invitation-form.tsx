@@ -37,12 +37,22 @@ export function InvitationForm() {
 
 type Preview = { status: "ready"; email: string } | { status: "invalid" | "unavailable" };
 
+type ConfirmationIssue = { field: "confirmation"; kind: "missing" | "mismatch"; message: string };
+type FieldIssue = { field: "password"; message: string } | ConfirmationIssue;
+
+function validateConfirmation(password: string, confirmation: string): ConfirmationIssue | undefined {
+  if (!confirmation) return { field: "confirmation", kind: "missing", message: "Confirmez votre mot de passe." };
+  if (password !== confirmation) {
+    return { field: "confirmation", kind: "mismatch", message: "Les deux mots de passe ne correspondent pas." };
+  }
+}
+
 function InvitationAttempt({ token }: { token: string }) {
   const [preview, setPreview] = useState<Preview>();
   const [pending, setPending] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [error, setError] = useState("");
-  const [fieldError, setFieldError] = useState<{ field: string; message: string }>();
+  const [fieldError, setFieldError] = useState<FieldIssue>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,6 +77,20 @@ function InvitationAttempt({ token }: { token: string }) {
   if (rejected || preview.status === "invalid") return <InvalidInvitation />;
   if (preview.status !== "ready") return <Notice error>{unavailableMessage}</Notice>;
 
+  function revalidate(event: FormEvent<HTMLFormElement>) {
+    if (!fieldError || !(event.target instanceof HTMLInputElement)) return;
+    const { name } = event.target;
+    if (name !== "password" && name !== "confirmation") return;
+    if (fieldError.field === "confirmation" && fieldError.kind === "mismatch") {
+      const fields = event.currentTarget.elements;
+      const password = (fields.namedItem("password") as HTMLInputElement).value;
+      const confirmation = (fields.namedItem("confirmation") as HTMLInputElement).value;
+      setFieldError(validateConfirmation(password, confirmation));
+    } else if (fieldError.field === name) {
+      setFieldError(undefined);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -76,15 +100,13 @@ function InvitationAttempt({ token }: { token: string }) {
     const confirmation = String(data.get("confirmation"));
     setError("");
     setFieldError(undefined);
-    let issue: typeof fieldError;
+    let issue: FieldIssue | undefined;
     if (password.length < PASSWORD_MIN_LENGTH) {
       issue = { field: "password", message: `Mot de passe trop court : saisissez au moins ${PASSWORD_MIN_LENGTH} caractères.` };
     } else if (password.length > PASSWORD_MAX_LENGTH) {
       issue = { field: "password", message: `Mot de passe trop long : utilisez au maximum ${PASSWORD_MAX_LENGTH} caractères.` };
-    } else if (!confirmation) {
-      issue = { field: "confirmation", message: "Confirmez votre mot de passe." };
-    } else if (password !== confirmation) {
-      issue = { field: "confirmation", message: "Les deux mots de passe ne correspondent pas." };
+    } else {
+      issue = validateConfirmation(password, confirmation);
     }
     if (issue) {
       setFieldError(issue);
@@ -109,7 +131,7 @@ function InvitationAttempt({ token }: { token: string }) {
   }
 
   return (
-    <form className="gaia-form" action={invitationPath} method="post" noValidate onSubmit={submit}>
+    <form className="gaia-form" action={invitationPath} method="post" noValidate onSubmit={submit} onChange={revalidate}>
       <ActionToast message={error} error />
       <ReadOnlyEmail email={preview.email} />
       <PasswordField
@@ -122,7 +144,6 @@ function InvitationAttempt({ token }: { token: string }) {
         description={passwordLength}
         error={fieldError?.field === "password" ? fieldError.message : undefined}
         pending={pending}
-        onChange={() => setFieldError(current => current?.field === "password" ? undefined : current)}
       />
       <PasswordField
         name="confirmation"
@@ -132,7 +153,6 @@ function InvitationAttempt({ token }: { token: string }) {
         maxLength={PASSWORD_MAX_LENGTH}
         error={fieldError?.field === "confirmation" ? fieldError.message : undefined}
         pending={pending}
-        onChange={() => setFieldError(current => current?.field === "confirmation" ? undefined : current)}
       />
       <SubmitButton pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
     </form>

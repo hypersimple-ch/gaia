@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-01T14:39:54Z",
+  "generatedAt": "2026-12-01T14:46:40Z",
   "title": "Design System: Gaia — application",
   "extensions": {
     "colorMeta": {
@@ -476,6 +476,21 @@
         "name": "La règle « pas de vert, pas d'orange »",
         "body": "Ni couleur de succès ni couleur d'avertissement. Un fait accompli est une coche grise.",
         "section": "colors"
+      },
+      {
+        "name": "Composants interactifs",
+        "body": "Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le HTML natif pour la structure et les champs cachés, et les liens pour les destinations. Un dialogue ouvert dans un portail reprend les couleurs de l’espace.",
+        "section": "components"
+      },
+      {
+        "name": "Attente et résultat d’une action",
+        "body": "Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée. En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.",
+        "section": "components"
+      },
+      {
+        "name": "Navigation et action dans le texte",
+        "body": "Dans la navigation, distinguer page courante et focus sans souligner au survol. Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect, utiliser `TextActionButton` : il reste un bouton, souligné et sans fond dans tous ses états.",
+        "section": "components"
       },
       {
         "name": "La règle « tout en rem »",

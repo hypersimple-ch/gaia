@@ -13,6 +13,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   const password = 'Accès fictif de recette Gaia !';
   const usersApi = `${origin}/api/admin/users`;
   const invitationsApi = `${origin}/api/admin/invitations`;
+  const creditsApi = `${origin}/api/admin/credits`;
   const button = (root, name) => root.getByRole('button', { name, exact: true });
   const link = (root, name) => root.getByRole('link', { name, exact: true });
   const rowAction = (address, name) => button(row(page, address), name);
@@ -22,6 +23,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   const grid = (root, name) => root.getByRole('grid', { name, exact: true });
   const inviteButton = button(page, 'Inviter une personne');
   const refreshError = 'Impossible d’actualiser cette page. Les dernières données chargées restent affichées.';
+  const accessErrors = [
+    [401, 'Votre session a expiré.'],
+    [403, 'Vous n’avez plus accès à l’administration.'],
+  ];
   const focused = locator => locator.evaluate(element => element === document.activeElement);
   async function expectFocus(locator, checkpoint) {
     const target = locator.page();
@@ -82,7 +87,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   }
   async function assertNavigation(target, active) {
     const nav = target.getByRole('navigation', { name: 'Administration', exact: true });
-    for (const label of ['Utilisateurs', 'Journal']) {
+    for (const label of ['Utilisateurs', 'Crédits', 'Journal']) {
       const tab = link(nav, label);
       await tab.hover();
       const { decoration, underline, width } = await tab.evaluate(element => {
@@ -95,7 +100,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         throw Error(`Repère de navigation inattendu pour ${label}.`);
       }
     }
-    await link(nav, 'Utilisateurs').focus();
+    await link(nav, 'Crédits').focus();
     await target.keyboard.press('Tab');
     const journalTab = link(nav, 'Journal');
     if (!await journalTab.evaluate(element => element === document.activeElement && element.matches(':focus-visible')
@@ -167,13 +172,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     }, async release => {
       await retry.click();
       await originalAdmin.waitFor();
+      await target.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       release();
       await table.getByRole('rowheader', { name: refreshedAddress, exact: true }).waitFor();
       await originalAdmin.waitFor({ state: 'detached' });
       await button(target, 'Actualiser').waitFor();
       await target.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
     });
-    for (const [status, message] of [[401, 'Votre session a expiré.'], [403, 'Vous n’avez plus accès à l’administration.']]) {
+    for (const [status, message] of accessErrors) {
       await target.reload();
       await table.waitFor();
       await delayed(target, usersApi, { status }, async release => {
@@ -186,6 +192,136 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         if (status === 401) await link(target, 'Se reconnecter').waitFor();
       });
     }
+  }
+  async function checkCredits(administrationUrl) {
+    const creditsUrl = `${administrationUrl}?onglet=credits`;
+    const journalUrl = `${administrationUrl}?onglet=journal`;
+    const heading = page.getByRole('heading', { name: 'Enveloppe de crédits IA', exact: true });
+    const table = page.getByRole('table', { name: 'Budgets individuels', exact: true });
+    const budgetRow = table.getByRole('row').filter({
+      has: page.getByRole('rowheader', { name: email, exact: true }),
+    });
+    const budget = target => target.getByRole('spinbutton', { name: `Budget en crédits pour ${email}`, exact: true });
+    const reasonField = target => target.getByLabel('Motif de la modification (obligatoire)', { exact: true });
+    const modify = target => button(target, 'Modifier les budgets');
+    const save = target => button(target, 'Enregistrer les budgets');
+    const readBudget = value => budgetRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${value}$`) }).waitFor();
+    const editBudget = async (target, amount, reason) => {
+      await modify(target).click();
+      await budget(target).fill(amount);
+      await reasonField(target).fill(reason);
+    };
+    const loadError = page.getByText('Impossible de charger cette page.', { exact: true });
+    const retry = button(page, 'Réessayer');
+    await delayed(page, creditsApi, { status: 500 }, async release => {
+      await link(page, 'Crédits').click();
+      await page.waitForURL(creditsUrl);
+      release();
+      await loadError.waitFor();
+      await heading.waitFor({ state: 'detached' });
+    });
+    await delayed(page, creditsApi, null, async release => {
+      const before = await geometry(loadError, retry);
+      await retry.click();
+      const running = button(page, 'Nouvel essai…');
+      await running.waitFor();
+      await page.getByText('Chargement des crédits…', { exact: true }).waitFor({ state: 'hidden' });
+      await unchanged('Le réessai initial des crédits', before, loadError, running);
+      await expectFocus(running, 'Réessai initial des crédits en cours');
+      release();
+      await readBudget('0');
+      await loadError.waitFor({ state: 'hidden' });
+    });
+
+    const reason = `Répartition pour la recette : ${'référence'.repeat(12)}`;
+    await editBudget(page, '120', '');
+    await save(page).click();
+    await expectFocus(reasonField(page), 'Le motif est nécessaire pour enregistrer un budget');
+    await reasonField(page).fill(reason);
+    await save(page).click();
+    const confirmation = page.getByText('Budgets enregistrés.', { exact: true });
+    const journalShortcut = link(page, 'Voir le journal');
+    await confirmation.waitFor();
+    await readBudget('120');
+    await journalShortcut.click();
+    await page.waitForURL(journalUrl);
+    const journal = grid(page, 'Journal des changements');
+    const event = journal.getByRole('row').filter({ has: page.getByText(`Motif : ${reason}`, { exact: true }) });
+    await event.waitFor();
+    for (const width of [390, 1000, 1366]) {
+      await page.setViewportSize({ width, height: 900 });
+      await journal.getByRole('columnheader', { name: 'Adresse concernée', exact: true })
+        .waitFor({ state: width === 1000 ? 'detached' : 'attached' });
+      const change = event.getByRole('rowheader', { name: /^Budget individuel modifié(?:\s|$)/ });
+      await change.waitFor();
+      const explanation = change.getByText(`Motif : ${reason}`, { exact: true });
+      await explanation.waitFor();
+      if (!await explanation.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
+        throw Error(`Le motif budgétaire déborde de la cellule à ${width} px.`);
+      }
+    }
+    await link(page, 'Crédits').click();
+    await readBudget('120');
+    await assertColumns(table, ['Membre', 'Budget', 'Consommé', 'Restant']);
+    for (const width of [390, 1000, 1366]) {
+      await page.setViewportSize({ width, height: 900 });
+      await budgetRow.getByText(/0\s*%/).waitFor();
+      await budgetRow.locator('meter').waitFor({ state: width === 1000 ? 'hidden' : 'visible' });
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
+        throw Error(`Le tableau des budgets déborde de la fenêtre à ${width} px.`);
+      }
+    }
+
+    await editBudget(page, '140', 'Brouillon à conserver');
+    await concurrent.goto(creditsUrl);
+    await editBudget(concurrent, '125', 'Répartition concurrente');
+    await save(concurrent).click();
+    await concurrent.getByText('Budgets enregistrés.', { exact: true }).waitFor();
+    await page.bringToFront();
+    await save(page).click();
+    const conflict = page.getByText('Un budget a été modifié depuis l’ouverture de cette page. Actualisez les budgets avant de réessayer.', { exact: true });
+    await conflict.waitFor();
+    const refreshBudgets = button(page, 'Actualiser les budgets');
+    const assertDraft = async () => {
+      await conflict.waitFor();
+      if (await budget(page).inputValue() !== '140' || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
+        throw Error('L’actualisation a remplacé un brouillon sans données confirmées.');
+      }
+    };
+    await delayed(page, creditsApi, { status: 502 }, async release => {
+      await refreshBudgets.click();
+      await button(page, 'Actualisation…').waitFor();
+      await assertDraft();
+      release();
+      await page.getByText(refreshError, { exact: true }).waitFor();
+      await assertDraft();
+    });
+    await delayed(page, creditsApi, null, async release => {
+      await refreshBudgets.click();
+      await button(page, 'Actualisation…').waitFor();
+      await assertDraft();
+      release();
+      await readBudget('125');
+      await budget(page).waitFor({ state: 'detached' });
+      await conflict.waitFor({ state: 'hidden' });
+    });
+
+    for (const [status, message] of accessErrors) {
+      await editBudget(page, '130', 'Contrôle des droits');
+      await delayed(page, `${creditsApi}/allocations`, { status }, async release => {
+        await save(page).click();
+        await button(page, 'Enregistrement…').waitFor();
+        release();
+        await page.getByText(message, { exact: true }).waitFor();
+        await table.waitFor({ state: 'detached' });
+        await reasonField(page).waitFor({ state: 'detached' });
+        if (status === 401) await link(page, 'Se reconnecter').waitFor();
+      });
+      await page.reload();
+      await readBudget('125');
+    }
+    await link(page, 'Utilisateurs').click();
+    await page.waitForURL(administrationUrl);
   }
   const originalViewport = page.viewportSize();
   const guest = await page.context().newPage();
@@ -214,6 +350,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.goBack();
     await page.waitForURL(administrationUrl);
     await checkLoads(concurrent, administrationUrl);
+    await page.bringToFront();
 
     const admin = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /^direction@example\.invalid/ }) });
     const modifyAdmin = button(admin, 'Modifier les droits');
@@ -223,18 +360,49 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await expectFocus(modifyAdmin, 'Échap après ouverture clavier des droits du membre');
+    const journalNav = link(page, 'Journal');
+    await modifyAdmin.press('Enter');
+    await dialog.waitFor();
+    const settledFocus = await journalNav.evaluateHandle(control => ({
+      settled: new Promise(resolve => {
+        window.addEventListener('keydown', () => {
+          // Move after Escape closes the overlay, but before its deferred correction.
+          requestAnimationFrame(() => {
+            control.focus({ preventScroll: true });
+            const moved = document.activeElement === control;
+            requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+              resolve(moved && document.activeElement === control);
+            })));
+          });
+        }, { capture: true, once: true });
+      }),
+    }));
+    try {
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      if (!await settledFocus.evaluate(({ settled }) => settled)) {
+        throw Error('La fermeture du dialogue a repris le focus du Journal.');
+      }
+    } finally {
+      await settledFocus.dispose();
+    }
     const invite = async (recipient) => {
       await inviteButton.click();
       await address(dialog).fill(recipient);
       await address(dialog).press('Enter');
       return discloseLink();
     };
-    const discloseLink = async () => {
-      const value = await dialog.getByLabel('Lien d’invitation', { exact: true }).inputValue();
-      const url = new URL(value);
-      if (url.origin !== origin || url.pathname !== '/invitation' || !/^#token=[\w-]{43}$/.test(url.hash)) {
+    const invitationInput = dialog.getByRole('textbox', { name: 'Lien d’invitation', exact: true });
+    const readInvitationLink = async () => {
+      const value = await invitationInput.inputValue();
+      const url = URL.parse(value);
+      if (!url || url.origin !== origin || url.pathname !== '/invitation' || !/^#token=[\w-]{43}$/.test(url.hash)) {
         throw Error('Lien nominatif absent ou extérieur à l’espace de recette.');
       }
+      return value;
+    };
+    const discloseLink = async () => {
+      const value = await readInvitationLink();
       await button(dialog, 'Fermer').click();
       return value;
     };
@@ -245,11 +413,19 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await setCheckbox(action.getByRole('checkbox', { name: 'Administrateur', exact: true }), enabled);
       await button(action, 'Enregistrer').click();
       await action.waitFor({ state: 'hidden' });
+      await page.bringToFront();
+    };
+    const openInvitation = async (target, url) => {
+      try {
+        await target.goto(url);
+      } catch {
+        throw Error('Navigation vers l’invitation de recette impossible.');
+      }
     };
 
     const rejectLink = async (url) => {
       await guest.goto('about:blank');
-      await guest.goto(url);
+      await openInvitation(guest, url);
       await link(guest, 'Retour à la connexion').waitFor();
       if (await address(guest).count()) throw Error('Adresse divulguée par un lien invalidé.');
     };
@@ -282,6 +458,26 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.goBack();
     await page.waitForURL(administrationUrl);
     await rejectLink(wrongLink);
+    await page.bringToFront();
+    await invite(typo);
+    await cancelInvitation.click();
+    await delayed(page, usersApi, null, async release => {
+      await button(dialog, 'Annuler l’invitation').click();
+      await dialog.waitFor({ state: 'hidden' });
+      await row(page, typo).waitFor();
+      await journalNav.focus();
+      await expectFocus(journalNav, 'Focus déplacé avant la suppression de la ligne');
+      release();
+      await row(page, typo).waitFor({ state: 'detached' });
+      if (!await journalNav.evaluate(control => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() =>
+          resolve(document.activeElement === control)
+        )))
+      ))) throw Error('La suppression de l’invitation a repris le focus du Journal.');
+    });
+    await journalShortcut.waitFor();
+    await page.clock.fastForward(16_000);
+    await journalShortcut.waitFor({ state: 'hidden' });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await assertColumns(members, ['Adresse e-mail', 'Droits', 'Actions']);
@@ -290,11 +486,23 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const input = address(dialog);
     const submit = button(dialog, 'Créer l’invitation');
     const dismiss = button(dialog, 'Annuler');
+    const invalidAddress = 'Saisissez une adresse e-mail valide.';
+    async function checkEmailAlert(message) {
+      const alert = dialog.getByRole('alert').filter({ hasText: message });
+      await alert.waitFor();
+      const id = await alert.getAttribute('id');
+      const describedBy = (await input.getAttribute('aria-describedby'))?.split(/\s+/) ?? [];
+      if (!id || !describedBy.includes(id) || await input.getAttribute('aria-invalid') !== 'true'
+        || await dialog.getByRole('status').filter({ hasText: message }).count()) {
+        throw Error('L’erreur d’adresse n’est pas annoncée une seule fois et associée au champ.');
+      }
+      return id;
+    }
     await expectFocus(input, 'Ouverture du formulaire d’invitation');
     const before = await geometry(input, submit, dismiss);
     await input.fill('adresse-incomplète');
     await submit.click();
-    await dialog.getByRole('status').getByText('Saisissez une adresse e-mail valide.', { exact: true }).waitFor();
+    const fieldErrorId = await checkEmailAlert(invalidAddress);
     await unchanged('La validation native de l’adresse', before, input, submit, dismiss);
     await input.fill(email);
     await delayed(page, invitationsApi, { status: 409, json: { error: 'invitation_pending' } }, async (release, attempts) => {
@@ -306,16 +514,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await expectFocus(pendingSubmit, 'Échap bloqué pendant l’envoi');
       await page.keyboard.press('Enter');
       release();
-      const fieldError = dialog.getByRole('status').getByText('Une invitation est déjà en attente pour cette adresse. Vous pouvez la renvoyer depuis la liste.');
-      await fieldError.waitFor();
-      if (attempts() !== 1 || await input.getAttribute('aria-invalid') !== 'true'
-        || !await input.evaluate(element => element.getAttribute('aria-describedby')?.split(' ')
-          .some(id => document.getElementById(id)?.textContent?.includes('Une invitation est déjà en attente')))) {
-        throw Error('Envoi dupliqué ou refus non associé au champ.');
+      const duplicateEmail = 'Une invitation est déjà en attente pour cette adresse. Vous pouvez la renvoyer depuis la liste.';
+      if (await checkEmailAlert(duplicateEmail) !== fieldErrorId || attempts() !== 1) {
+        throw Error('Envoi dupliqué ou identifiant d’erreur instable.');
       }
       await input.press('Enter');
-      await fieldError.waitFor();
-      if (await dialog.getByRole('status').getByText('Saisissez une adresse e-mail valide.', { exact: true }).isVisible()
+      await checkEmailAlert(duplicateEmail);
+      if (await dialog.getByRole('alert').filter({ hasText: invalidAddress }).isVisible()
         || attempts() !== 1) throw Error('Une seconde soumission a écrasé le refus de l’adresse valide.');
       await unchanged('Le refus de l’adresse dans le dialogue', before, input, submit, dismiss);
     });
@@ -328,21 +533,23 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('L’échec d’action dans le dialogue', before, input, submit, dismiss);
     });
     await input.fill(email);
+    await page.bringToFront();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const original = await delayed(page, usersApi, { status: 502 }, async release => {
       await submit.click();
       release();
-      const invitationLink = dialog.getByRole('textbox', { name: 'Lien d’invitation', exact: true });
+      const invitationLink = invitationInput;
       await expectFocus(dialog.getByRole('heading', { name: 'Invitation créée.', exact: true }), 'Remise du lien nominatif');
       const copy = button(dialog, 'Copier le lien');
       const close = button(dialog, 'Fermer');
       const linkStep = await geometry(invitationLink, copy, close);
       await copy.click();
-      const copyResult = dialog.getByRole('status').getByText(/^(Lien copié\.|Le lien est sélectionné\.)/);
+      const copyResult = dialog.getByRole('status').getByText('Lien copié.', { exact: true });
       await copyResult.waitFor();
-      if (await invitationLink.isEditable()) throw Error('Le lien remis est modifiable.');
-      if ((await copyResult.textContent()).startsWith('Le lien est sélectionné') && !await invitationLink.evaluate(element =>
-        element === document.activeElement && element.selectionStart === 0 && element.selectionEnd === element.value.length)) {
-        throw Error('Le lien ne peut pas être copié par sélection.');
+      if (await invitationLink.isEditable()
+        || await dialog.getByRole('alert').filter({ hasText: 'Lien copié.' }).count()
+        || !await invitationLink.evaluate(async element => await navigator.clipboard.readText() === element.value)) {
+        throw Error('Le lien remis n’est pas en lecture seule, correctement copié et annoncé comme confirmation.');
       }
       await unchanged('Le retour de copie', linkStep, invitationLink, copy, close);
       const invitationUrl = await discloseLink();
@@ -366,18 +573,41 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await assertColumns(grid(page, 'Invitations'), ['Adresse e-mail', 'Droits prévus', 'Lien créé le', 'Expiration', 'Actions']);
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error('Un tableau déborde de la fenêtre étroite.');
     await guest.goto('about:blank');
-    await guest.goto(original);
+    await openInvitation(guest, original);
     if (await address(guest).inputValue() !== email || await address(guest).isEditable()) {
       throw Error('L’invitation ne verrouille pas l’adresse nominative.');
     }
     const pending = row(page, email);
     await rowAction(email, 'Renvoyer').click();
     await button(dialog, 'Renvoyer').click();
-    const replacement = await discloseLink();
+    const replacement = await readInvitationLink();
+    const historyMarker = 'recette-administration-pagehide';
+    await invitationInput.evaluate((input, marker) => {
+      const value = input.value;
+      window.addEventListener('pagehide', () => {
+        // The app registered first; inspect this same event before any frame or timer.
+        const cleared = !document.documentElement.outerHTML.includes(value)
+          && !Array.from(document.querySelectorAll('input')).some(element => element.value === value);
+        sessionStorage.setItem(marker, String(cleared));
+      }, { once: true });
+    }, historyMarker);
+    await page.goto(origin);
+    await page.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
+    await page.goBack({ waitUntil: 'commit' });
+    await page.waitForURL(administrationUrl);
+    await pending.waitFor();
+    const clearedOnPagehide = await page.evaluate(marker => {
+      const result = sessionStorage.getItem(marker);
+      sessionStorage.removeItem(marker);
+      return result === 'true';
+    }, historyMarker);
+    if (!clearedOnPagehide || await dialog.count() || !await page.evaluate(value =>
+      !document.documentElement.outerHTML.includes(value)
+      && !Array.from(document.querySelectorAll('input')).some(element => element.value === value), replacement)) {
+      throw Error('Le lien d’invitation n’a pas été effacé synchroniquement ou a reparu après le retour.');
+    }
     await rejectLink(original);
-    await journalShortcut.waitFor();
-    await page.clock.fastForward(16_000);
-    await journalShortcut.waitFor({ state: 'hidden' });
+    await rowAction(email, 'Renvoyer').waitFor();
 
     await rowAction(email, 'Modifier les droits').click();
     await changeAdmin(email, true);
@@ -391,7 +621,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await pending.getByText('Membre', { exact: true }).waitFor();
 
     const member = await separate.newPage();
-    await member.goto(replacement);
+    await openInvitation(member, replacement);
     await member.getByLabel('Choisissez un mot de passe', { exact: true }).fill(password);
     await member.locator('input[name=confirmation]').fill(password);
     await button(member, 'Créer mon accès').click();
@@ -411,7 +641,38 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       throw Error('Le droit fixé avant acceptation n’a pas été conservé.');
     }
     await setCheckbox(dialog.getByRole('checkbox', { name: 'Administrateur', exact: true }), true);
-    await button(dialog, 'Enregistrer').click();
+    const mutationNotice = 'Droits du membre enregistrés.';
+    const oldRole = activated.getByText('Membre', { exact: true });
+    await delayed(page, usersApi, { status: 502 }, async release => {
+      await button(dialog, 'Enregistrer').click();
+      await dialog.waitFor({ state: 'hidden' });
+      await button(page, 'Actualisation…').waitFor();
+      await oldRole.waitFor();
+      await activated.getByText('Designer', { exact: true }).waitFor();
+      await page.getByText(mutationNotice, { exact: true }).waitFor();
+      await journalShortcut.waitFor();
+      if (new URL(await journalShortcut.getAttribute('href'), administrationUrl).href !== destination) {
+        throw Error('Le lien du journal pendant l’actualisation mène ailleurs.');
+      }
+      await journalShortcut.focus();
+      await expectFocus(journalShortcut, 'Lien du journal pendant l’actualisation');
+      release();
+      const combined = page.getByText(`${mutationNotice} ${refreshError}`, { exact: true });
+      await combined.waitFor();
+      await oldRole.waitFor();
+      const closeNotice = button(page, 'Fermer la notification');
+      const boxes = await geometry(combined, journalShortcut, closeNotice);
+      const viewportWidth = page.viewportSize().width;
+      if (boxes.some(([x, , width]) => x < 0 || x + width > viewportWidth + 1)
+        || boxes[2][2] < 44 || boxes[2][3] < 44
+        || !await combined.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
+        throw Error('La notification, son lien ou sa cible de fermeture ne tiennent pas sur mobile.');
+      }
+      await journalShortcut.press('Enter');
+      await page.waitForURL(destination);
+    });
+    await link(page, 'Utilisateurs').click();
+    await page.waitForURL(administrationUrl);
     await activated.getByText('Administrateur', { exact: true }).waitFor();
     await member.reload();
     await link(member, 'Administration').click();
@@ -420,12 +681,26 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await rowAction(email, 'Modifier les droits').click();
     await changeAdmin(email, false);
     await setCheckbox(dialog.getByRole('checkbox', { name: 'Designer', exact: true }), false);
-    await button(dialog, 'Enregistrer').click();
-    await activated.getByText('Administrateur', { exact: true }).waitFor({ state: 'detached' });
+    await delayed(page, usersApi, { status: 403 }, async release => {
+      await button(dialog, 'Enregistrer').click();
+      await dialog.waitFor({ state: 'hidden' });
+      await button(page, 'Actualisation…').waitFor();
+      await activated.getByText('Designer', { exact: true }).waitFor();
+      await page.getByText(mutationNotice, { exact: true }).waitFor();
+      release();
+      await page.getByText('Vous n’avez plus accès à l’administration.', { exact: true }).waitFor();
+      await members.waitFor({ state: 'detached' });
+      await journalShortcut.waitFor({ state: 'hidden' });
+      await page.getByText(mutationNotice, { exact: true }).waitFor({ state: 'hidden' });
+    });
+    await page.reload();
+    await activated.getByText('Membre', { exact: true }).waitFor();
     await activated.getByText('Designer', { exact: true }).waitFor({ state: 'detached' });
     await member.reload();
     await member.waitForURL(`${origin}/`);
     if (await link(member, 'Administration').count()) throw Error('Le retrait du rôle laisse l’accès administratif ouvert.');
+
+    await checkCredits(administrationUrl);
 
     await link(page, 'Journal').click();
     await assertNavigation(page, 'Journal');
