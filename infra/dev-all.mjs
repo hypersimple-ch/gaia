@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { lstatSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -8,30 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { lastLogLine, sessionLog } from './dev-dashboard-log.mjs';
 import { dockerObservationFormat, observeContainers, statusSnapshot } from './dev-dashboard-state.mjs';
 import { pauseTenants, resumeTenants } from './dev-tenants-lifecycle.mjs';
-import { command, isLocalTenantState, readState, saveState } from './provision-common.mjs';
+import { command, saveState, scanReadyTenants } from './provision-common.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provisioner = fileURLToPath(new URL('./provision-local.mjs', import.meta.url));
 
-function readyTenants(root, suffix) {
-  let entries;
-  try { entries = readdirSync(root, { withFileTypes: true }); }
-  catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    entries = [];
-  }
-  const tenants = new Map();
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const { name: slug } = entry;
-    const file = join(root, slug, 'state.json');
-    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
-    let state;
-    try { state = readState(file); }
-    catch { throw new Error(`Impossible de lire l’état local : ${file}`); }
-    if (state?.ready === true && isLocalTenantState(state, slug, suffix)) tenants.set(slug, state.project);
-  }
-  return tenants;
+function readyProjects(root, suffix) {
+  const { tenants, failures } = scanReadyTenants(root, suffix);
+  if (failures.length) throw failures[0];
+  return new Map(Array.from(tenants, ([slug, state]) => [slug, state.project]));
 }
 
 async function runningServices(signal) {
@@ -155,7 +139,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
   if (parentSignal?.aborted) stop();
   try {
     if (signal.aborted) return;
-    if (statusFile) tenants = readyTenants(root, tenantSuffix);
+    if (statusFile) tenants = readyProjects(root, tenantSuffix);
     publish('base-image');
     console.log('Préparation de l’image locale des espaces…');
     const baseImage = await buildImage(signal);
@@ -187,14 +171,14 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
     ]);
     if (outcome !== 'ready') return;
     console.log('Reprise des espaces mis en pause à la sortie précédente…');
-    try { await resumeTenants(root, tenantSuffix, signal); }
+    try { await resumeTenants(root, signal); }
     catch (error) {
       if (signal.aborted) failed = true; // An interrupted resume could not be rolled back.
       console.error(`Impossible de reprendre les espaces en pause : ${error.message}`);
     }
     if (signal.aborted) return;
     while (!signal.aborted) {
-      tenants = readyTenants(root, tenantSuffix);
+      tenants = readyProjects(root, tenantSuffix);
       let running;
       try {
         if (statusFile) {

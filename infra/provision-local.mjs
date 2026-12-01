@@ -16,8 +16,9 @@ import {
   cleanWorktreeEnvironment, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
   validateDevWorktree, withLocalPortLock,
 } from './dev-worktree.mjs';
-import { command, credentials, isLocalTenantState, printConnection, readState, run, saveState, secret, template,
-  tenantEnv, waitForTenant, waitForWeb, withTenantLock, writePrivate } from './provision-common.mjs';
+import { application, command, credentials, infrastructure, isLocalTenantState, localEnv, printConnection,
+  readState, run, saveState, secret, servicesOfInterest, template, waitForTenant, waitForWeb,
+  withTenantLock, writePrivate } from './provision-common.mjs';
 
 const localPorts = `services:
   gateway:
@@ -94,7 +95,6 @@ function compose(path, project, args, { privateOutput = false, ...config } = {})
 
 const stateFile = (root, slug) => join(root, slug, 'state.json');
 const checkout = fileURLToPath(new URL('../', import.meta.url));
-const localEnv = (state) => tenantEnv(state) + `GAIA_HTTPS_PORT=${state.port}\n`;
 
 function validateTenantPaths(root, slug) {
   if (!useLinkedRoot) return;
@@ -140,9 +140,6 @@ function readyWorkspace(root, slug, { allowMissing = false } = {}) {
   return state;
 }
 
-const application = ['backend', 'web'];
-const infrastructure = ['postgres', 'gateway'];
-const servicesOfInterest = [...infrastructure, ...application];
 // Restart order for a paused tenant: database first, gateway last.
 const startOrder = ['postgres', 'backend', 'web', 'gateway'];
 const productionTag = (project) => `${project}:runtime`;
@@ -520,19 +517,15 @@ if (dashboardRuntime) {
   },
   async 'dev-resume'(root, slug) {
     validateTenantPaths(root, slug);
-    const entry = readResumeEntries().find((record) => record.slug === slug);
+    const entry = readResumeEntries().find((record) => record.root === root && record.slug === slug);
     if (!entry) {
       console.log(JSON.stringify({ slug, status: 'absent' }));
-      return;
-    }
-    if (entry.root !== root) {
-      console.log(JSON.stringify({ slug, status: 'skipped', reason: 'root' }));
       return;
     }
     const path = join(root, slug);
     const state = readyWorkspace(root, slug, { allowMissing: true });
     if (!state || state.project !== entry.project || state.origin !== entry.origin) {
-      await discardResumeEntry(slug);
+      await discardResumeEntry(root, slug);
       console.log(JSON.stringify({ slug, status: 'discarded', reason: state ? 'replaced' : 'deleted' }));
       return;
     }
@@ -592,7 +585,7 @@ if (dashboardRuntime) {
         await rollback();
         throw new Error(`Espace ${slug} : ${failures.join(', ')} n’a pas redémarré.`);
       }
-      await discardResumeEntry(slug);
+      await discardResumeEntry(root, slug);
       console.log(JSON.stringify({ slug, status: 'resumed', origin: state.origin, services: entry.services }));
     }, { session: true }))) {
       console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev' }));

@@ -61,6 +61,8 @@ Si une ancienne console utilise encore le même inventaire SQLite, arrêter cett
 
 Utiliser `Ctrl-C` (mode normal dans Zellij) ou `/skill:stop-dev` pour arrêter le développement de ce checkout. Fermer ou détacher la vue Zellij arrête aussi son superviseur. Les URL de ses espaces ne répondent plus ; les autres worktrees restent en ligne. Au prochain lancement, seuls les services enregistrés dans `.gaia-local/dev-resume.json` sont repris. Les espaces déjà hors ligne le restent.
 
+La reprise utilise `docker compose start` si PostgreSQL fait partie des services enregistrés. Sinon, elle utilise `docker start` sur les seuls conteneurs validés : Compose pourrait redémarrer PostgreSQL comme dépendance du backend alors que la base avait été laissée hors ligne.
+
 La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur du guide complet](.impeccable/design-full.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
 ### Exploiter la console fournisseur

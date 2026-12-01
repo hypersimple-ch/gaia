@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { tenantEnv } from '../provision-common.mjs';
+import { localEnv } from '../provision-common.mjs';
 
 const services = ['postgres', 'gateway', 'backend', 'web'];
 
@@ -118,7 +118,7 @@ async function fixture(t) {
       origin: `https://${slug}.localhost:${port}`, databasePassword: `db-${slug}`,
       authSecret: `auth-${slug}`, provisionSecret: `provision-${slug}`, ...options.state };
     writeFileSync(join(path, 'state.json'), JSON.stringify(tenantState));
-    writeFileSync(join(path, '.env'), options.env ?? tenantEnv(tenantState) + `GAIA_HTTPS_PORT=${port}\n`);
+    writeFileSync(join(path, '.env'), options.env ?? localEnv(tenantState));
     for (const service of created) {
       state.containers.push({ id: `id-${slug}-${service}`, project: tenantState.project, service,
         running: running.includes(service), workingDir: workingDir ?? path,
@@ -196,6 +196,27 @@ test('pauseTenants enregistre puis arrête les espaces actifs et ignore les hors
   assert.deepEqual(f.readRecord(), record);
 });
 
+test('pauseTenants arrête les espaces sains malgré plusieurs états illisibles', async (t) => {
+  const f = await fixture(t);
+  const alpha = f.addTenant('alpha');
+  const beta = f.addTenant('beta');
+  const gamma = f.addTenant('gamma');
+  const malformed = '{"secret":"ne-pas-afficher"';
+  for (const { slug } of [alpha, gamma]) writeFileSync(join(f.root, slug, 'state.json'), malformed);
+  f.save();
+  await assert.rejects(() => f.pauseTenants(f.root, 'localhost'), (error) => {
+    assert.match(error.message, /Arrêt des espaces locaux incomplet/);
+    assert(error.message.includes(join(f.root, 'alpha', 'state.json')));
+    assert(error.message.includes(join(f.root, 'gamma', 'state.json')));
+    assert.doesNotMatch(error.message, /ne-pas-afficher/);
+    return true;
+  });
+  assert.deepEqual(f.readRecord(), { version: 1, tenants: [f.entryOf(beta)] });
+  assert.deepEqual(f.docker().containers.filter((container) => container.running)
+    .map((container) => container.id), [...services.map((service) => `id-alpha-${service}`),
+    ...services.map((service) => `id-gamma-${service}`)]);
+});
+
 test('une reprise d’arrêt ne rétrécit pas le journal en attente (union des services)', async (t) => {
   const f = await fixture(t);
   const alpha = f.addTenant('alpha');
@@ -261,7 +282,7 @@ test('resumeTenants redémarre les services enregistrés et purge les entrées r
   const alpha = f.addTenant('alpha', { running: [] });
   f.save();
   f.addRecord(f.entryOf(alpha));
-  const result = await f.resumeTenants(f.root, 'localhost');
+  const result = await f.resumeTenants(f.root);
   assert.deepEqual(result, { resumed: [{ slug: 'alpha', origin: alpha.origin, services }],
     discarded: [], skipped: [], aborted: false });
   assert.deepEqual(f.readRecord(), { version: 1, tenants: [] });
@@ -280,7 +301,7 @@ test('resumeTenants n’amorce jamais un service depends_on hors enregistrement'
   // Postgres was deliberately stopped at pause time; a `compose start backend`
   // would bring it back, starting by ID must not.
   f.addRecord(f.entryOf(alpha, { services: ['backend'] }));
-  const result = await f.resumeTenants(f.root, 'localhost');
+  const result = await f.resumeTenants(f.root);
   assert.deepEqual(result.resumed, [{ slug: 'alpha', origin: alpha.origin, services: ['backend'] }]);
   const docker = f.docker();
   assert(docker.calls.includes('start id-alpha-backend'));
@@ -298,7 +319,7 @@ test('resumeTenants remet en pause les services démarrés quand la passerelle r
   f.state.failProject = 'alpha';
   f.save();
   f.addRecord(f.entryOf(alpha));
-  await assert.rejects(() => f.resumeTenants(f.root, 'localhost'), /incomplète/);
+  await assert.rejects(() => f.resumeTenants(f.root), /incomplète/);
   // Only the recorded subset may come back: everything this resume started is
   // stopped again and the original record is retained.
   assert(f.docker().calls.includes(`compose ${alpha.project} stop postgres backend web`));
@@ -314,7 +335,7 @@ test('resumeTenants conserve les entrées en échec et échoue explicitement', a
   f.state.failStart = 'alpha';
   f.save();
   f.addRecord(f.entryOf(alpha));
-  await assert.rejects(() => f.resumeTenants(f.root, 'localhost'), /incomplète/);
+  await assert.rejects(() => f.resumeTenants(f.root), /incomplète/);
   assert.deepEqual(f.readRecord(), { version: 1, tenants: [f.entryOf(alpha)] });
   assert(f.docker().containers.filter((container) => container.project === alpha.project)
     .every((container) => !container.running));
@@ -325,7 +346,7 @@ test('resumeTenants échoue quand un conteneur enregistré a disparu', async (t)
   const alpha = f.addTenant('alpha', { running: [], containers: ['postgres', 'gateway', 'backend'] });
   f.save();
   f.addRecord(f.entryOf(alpha));
-  await assert.rejects(() => f.resumeTenants(f.root, 'localhost'), /conteneurs absents/);
+  await assert.rejects(() => f.resumeTenants(f.root), /conteneurs absents/);
   assert.deepEqual(f.readRecord(), { version: 1, tenants: [f.entryOf(alpha)] });
 });
 
@@ -339,7 +360,7 @@ test('resumeTenants abandonne les identités remplacées ou supprimées sans y t
   // alpha was replaced by another provisioning under a new project.
   writeFileSync(join(f.root, 'alpha', 'state.json'), JSON.stringify({
     ...alpha, project: 'gaia-local-fedcba0987654321-alpha' }));
-  const result = await f.resumeTenants(f.root, 'localhost');
+  const result = await f.resumeTenants(f.root);
   assert.deepEqual(result.discarded, [{ slug: 'alpha', reason: 'replaced' }, { slug: 'beta', reason: 'deleted' }]);
   assert.deepEqual(f.readRecord(), { version: 1, tenants: [] });
   assert.equal(f.docker().calls.some((call) => call.startsWith('start ')), false);
@@ -352,7 +373,7 @@ test('resumeTenants diagnostique des conteneurs de développement au lieu de ré
   const alpha = f.addTenant('alpha', { session: 'vivant' });
   f.save();
   f.addRecord(f.entryOf(alpha));
-  await assert.rejects(() => f.resumeTenants(f.root, 'localhost'), /reprise locale refusée/);
+  await assert.rejects(() => f.resumeTenants(f.root), /reprise locale refusée/);
   assert.deepEqual(f.readRecord(), { version: 1, tenants: [f.entryOf(alpha)] });
   assert(f.docker().containers.filter((container) => container.project === alpha.project)
     .every((container) => container.running));
@@ -363,7 +384,7 @@ test('resumeTenants conserve les entrées d’un autre état local', async (t) =
   const alpha = f.addTenant('alpha');
   f.save();
   f.addRecord(f.entryOf(alpha, { root: '/autre-etat' }));
-  const result = await f.resumeTenants(f.root, 'localhost');
+  const result = await f.resumeTenants(f.root);
   assert.deepEqual(result, { resumed: [], discarded: [], skipped: [{ slug: 'alpha', reason: 'root' }],
     aborted: false });
   assert.equal(f.readRecord().tenants.length, 1);
@@ -378,13 +399,13 @@ test('un journal hors d’un .gaia-local sûr est refusé au lieu d’être suiv
   // Redirect the journal to another checkout: reject instead of following.
   rmSync(f.record);
   symlinkSync(join(f.checkout, 'ailleurs'), f.record);
-  await assert.rejects(() => f.resumeTenants(f.root, 'localhost'), /non sûr/);
+  await assert.rejects(() => f.resumeTenants(f.root), /non sûr/);
   // A symlinked parent is rejected as well.
   rmSync(f.record);
   rmSync(join(f.checkout, '.gaia-local'), { recursive: true });
   mkdirSync(join(f.checkout, 'ailleurs'), { mode: 0o700 });
   symlinkSync(join(f.checkout, 'ailleurs'), join(f.checkout, '.gaia-local'), 'dir');
-  await assert.rejects(() => f.resumeTenants(f.root, 'localhost'), /non sûr/);
+  await assert.rejects(() => f.resumeTenants(f.root), /non sûr/);
   assert.deepEqual(f.docker().calls, []);
 });
 
@@ -401,7 +422,7 @@ test('resumeTenants annulée entre deux opérations remet en pause les espaces r
   const gate = `${process.env.GAIA_TEST_DOCKER_STATE}.gate`;
   writeFileSync(gate, '');
   const controller = new AbortController();
-  const pending = f.resumeTenants(f.root, 'localhost', controller.signal);
+  const pending = f.resumeTenants(f.root, controller.signal);
   await until(() => f.docker().calls.some((call) => call === `compose ${alpha.project} start postgres backend web gateway`));
   controller.abort();
   rmSync(gate);
@@ -417,4 +438,46 @@ test('resumeTenants annulée entre deux opérations remet en pause les espaces r
   const record = f.readRecord();
   assert.deepEqual(record.tenants.map(({ slug }) => slug), ['alpha', 'beta']);
   assert.deepEqual(record.tenants[0], f.entryOf(alpha));
+});
+
+test('deux racines partageant un slug conservent, reprennent et écartent leurs entrées indépendamment', async (t) => {
+  const f = await fixture(t);
+  const alpha = f.addTenant('alpha');
+  const otherRoot = join(f.checkout, 'autres espaces');
+  const otherPath = join(otherRoot, 'alpha');
+  const other = { ...alpha, project: 'gaia-local-fedcba0987654321-alpha', port: 16001,
+    origin: 'https://alpha.localhost:16001' };
+  const otherServices = ['gateway', 'web'];
+  mkdirSync(otherPath, { recursive: true, mode: 0o700 });
+  writeFileSync(join(otherPath, 'state.json'), JSON.stringify(other));
+  writeFileSync(join(otherPath, '.env'), localEnv(other));
+  for (const container of f.state.containers.slice()) {
+    f.state.containers.push({ ...container, id: `other-${container.id}`, project: other.project,
+      running: otherServices.includes(container.service), workingDir: otherPath });
+  }
+  f.save();
+  const alphaEntry = f.entryOf(alpha);
+  const otherEntry = f.entryOf(other, { root: otherRoot, services: otherServices });
+  const pending = () => new Map(f.readRecord().tenants.map((entry) => [entry.root, entry]));
+  const running = (tenant) => f.docker().containers.filter((container) =>
+    container.project === tenant.project && container.running).map((container) => container.service);
+
+  await f.pauseTenants(f.root, 'localhost');
+  await f.pauseTenants(otherRoot, 'localhost');
+  assert.deepEqual(pending(), new Map([[f.root, alphaEntry], [otherRoot, otherEntry]]));
+  assert.deepEqual(running(alpha), []);
+  assert.deepEqual(running(other), []);
+
+  assert.deepEqual((await f.resumeTenants(otherRoot)).resumed,
+    [{ slug: 'alpha', origin: other.origin, services: otherServices }]);
+  assert.deepEqual(pending(), new Map([[f.root, alphaEntry]]));
+  assert.deepEqual(running(alpha), []);
+  assert.deepEqual(running(other), otherServices);
+
+  await f.pauseTenants(otherRoot, 'localhost');
+  rmSync(join(f.root, 'alpha', 'state.json'));
+  assert.deepEqual((await f.resumeTenants(f.root)).discarded, [{ slug: 'alpha', reason: 'deleted' }]);
+  assert.deepEqual(pending(), new Map([[otherRoot, otherEntry]]));
+  assert.deepEqual(running(alpha), []);
+  assert.deepEqual(running(other), []);
 });
