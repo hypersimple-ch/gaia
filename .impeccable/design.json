@@ -1,98 +1,278 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-27T16:16:16Z",
+  "generatedAt": "2026-12-01T10:14:45Z",
   "title": "Design System: Gaia — application",
   "extensions": {
     "colorMeta": {
       "nuit": {
         "role": "primary",
         "displayName": "Nuit",
-        "canonical": "#263E6C"
+        "canonical": "#263E6C",
+        "tonalRamp": [
+          "oklch(15% 0.03822 262.23)",
+          "oklch(26% 0.05946 262.23)",
+          "oklch(38% 0.07645 262.23)",
+          "oklch(50% 0.08495 262.23)",
+          "oklch(62% 0.08495 262.23)",
+          "oklch(74% 0.07221 262.23)",
+          "oklch(86% 0.05097 262.23)",
+          "oklch(95% 0.02368 262.23)"
+        ]
       },
       "nuit-doux": {
         "role": "primary",
         "displayName": "Nuit doux",
-        "canonical": "#E5E8ED"
+        "canonical": "#E5E8ED",
+        "tonalRamp": [
+          "oklch(15% 0.00336 260.73)",
+          "oklch(26% 0.00524 260.73)",
+          "oklch(38% 0.00673 260.73)",
+          "oklch(50% 0.00748 260.73)",
+          "oklch(62% 0.00748 260.73)",
+          "oklch(74% 0.00636 260.73)",
+          "oklch(86% 0.00449 260.73)",
+          "oklch(95% 0.00224 260.73)"
+        ]
       },
       "rouge": {
         "role": "secondary",
         "displayName": "Rouge des signalements",
-        "canonical": "#D4574E"
+        "canonical": "#D4574E",
+        "tonalRamp": [
+          "oklch(15% 0.0611 26.88)",
+          "oklch(26% 0.10592 26.88)",
+          "oklch(38% 0.1438 26.88)",
+          "oklch(50% 0.15978 26.88)",
+          "oklch(62% 0.15978 26.88)",
+          "oklch(74% 0.13581 26.88)",
+          "oklch(86% 0.07555 26.88)",
+          "oklch(95% 0.02489 26.88)"
+        ]
       },
       "rouge-fond": {
         "role": "secondary",
         "displayName": "Rouge fond",
-        "canonical": "#FDF5F4"
+        "canonical": "#FDF5F4",
+        "tonalRamp": [
+          "oklch(15% 0.00391 26.02)",
+          "oklch(26% 0.00609 26.02)",
+          "oklch(38% 0.00783 26.02)",
+          "oklch(50% 0.00871 26.02)",
+          "oklch(62% 0.00871 26.02)",
+          "oklch(74% 0.0074 26.02)",
+          "oklch(86% 0.00522 26.02)",
+          "oklch(95% 0.00261 26.02)"
+        ]
       },
       "obsidienne": {
         "role": "neutral",
         "displayName": "Obsidienne",
-        "canonical": "#0F1115"
+        "canonical": "#0F1115",
+        "tonalRamp": [
+          "oklch(15% 0.00399 264.32)",
+          "oklch(26% 0.00621 264.32)",
+          "oklch(38% 0.00798 264.32)",
+          "oklch(50% 0.00887 264.32)",
+          "oklch(62% 0.00887 264.32)",
+          "oklch(74% 0.00754 264.32)",
+          "oklch(86% 0.00532 264.32)",
+          "oklch(95% 0.00266 264.32)"
+        ]
       },
       "blanc": {
         "role": "neutral",
         "displayName": "Blanc",
-        "canonical": "#FFFFFF"
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "oklch(15% 0 0.00)",
+          "oklch(26% 0 0.00)",
+          "oklch(38% 0 0.00)",
+          "oklch(50% 0 0.00)",
+          "oklch(62% 0 0.00)",
+          "oklch(74% 0 0.00)",
+          "oklch(86% 0 0.00)",
+          "oklch(95% 0 0.00)"
+        ]
       },
       "gris-texte": {
         "role": "neutral",
         "displayName": "Gris texte",
-        "canonical": "#5B6270"
+        "canonical": "#5B6270",
+        "tonalRamp": [
+          "oklch(15% 0.0108 264.33)",
+          "oklch(26% 0.01681 264.33)",
+          "oklch(38% 0.02161 264.33)",
+          "oklch(50% 0.02401 264.33)",
+          "oklch(62% 0.02401 264.33)",
+          "oklch(74% 0.02041 264.33)",
+          "oklch(86% 0.01441 264.33)",
+          "oklch(95% 0.0072 264.33)"
+        ]
       },
       "gris-champ": {
         "role": "neutral",
         "displayName": "Gris champ",
-        "canonical": "#8A92A0"
+        "canonical": "#8A92A0",
+        "tonalRamp": [
+          "oklch(15% 0.01025 261.74)",
+          "oklch(26% 0.01594 261.74)",
+          "oklch(38% 0.0205 261.74)",
+          "oklch(50% 0.02277 261.74)",
+          "oklch(62% 0.02277 261.74)",
+          "oklch(74% 0.01936 261.74)",
+          "oklch(86% 0.01366 261.74)",
+          "oklch(95% 0.00683 261.74)"
+        ]
       },
       "gris-clair": {
         "role": "neutral",
         "displayName": "Gris clair",
-        "canonical": "#A9B0BC"
+        "canonical": "#A9B0BC",
+        "tonalRamp": [
+          "oklch(15% 0.0085 261.33)",
+          "oklch(26% 0.01322 261.33)",
+          "oklch(38% 0.017 261.33)",
+          "oklch(50% 0.01889 261.33)",
+          "oklch(62% 0.01889 261.33)",
+          "oklch(74% 0.01606 261.33)",
+          "oklch(86% 0.01133 261.33)",
+          "oklch(95% 0.00566 261.33)"
+        ]
       },
       "gris-contour": {
         "role": "neutral",
         "displayName": "Gris contour",
-        "canonical": "#C3CCD7"
+        "canonical": "#C3CCD7",
+        "tonalRamp": [
+          "oklch(15% 0.0082 253.36)",
+          "oklch(26% 0.01276 253.36)",
+          "oklch(38% 0.01641 253.36)",
+          "oklch(50% 0.01823 253.36)",
+          "oklch(62% 0.01823 253.36)",
+          "oklch(74% 0.0155 253.36)",
+          "oklch(86% 0.01094 253.36)",
+          "oklch(95% 0.00547 253.36)"
+        ]
       },
       "gris-filet": {
         "role": "neutral",
         "displayName": "Gris filet",
-        "canonical": "#E2E7ED"
+        "canonical": "#E2E7ED",
+        "tonalRamp": [
+          "oklch(15% 0.00439 252.81)",
+          "oklch(26% 0.00683 252.81)",
+          "oklch(38% 0.00878 252.81)",
+          "oklch(50% 0.00975 252.81)",
+          "oklch(62% 0.00975 252.81)",
+          "oklch(74% 0.00829 252.81)",
+          "oklch(86% 0.00585 252.81)",
+          "oklch(95% 0.00292 252.81)"
+        ]
       },
       "fond-neutre": {
         "role": "neutral",
         "displayName": "Fond neutre",
-        "canonical": "#F1F4F8"
+        "canonical": "#F1F4F8",
+        "tonalRamp": [
+          "oklch(15% 0.0028 255.48)",
+          "oklch(26% 0.00436 255.48)",
+          "oklch(38% 0.00561 255.48)",
+          "oklch(50% 0.00624 255.48)",
+          "oklch(62% 0.00624 255.48)",
+          "oklch(74% 0.0053 255.48)",
+          "oklch(86% 0.00374 255.48)",
+          "oklch(95% 0.00187 255.48)"
+        ]
       },
       "bulle-utilisateur": {
         "role": "neutral",
         "displayName": "Bulle de l'utilisateur",
-        "canonical": "#DDE4EC"
+        "canonical": "#DDE4EC",
+        "tonalRamp": [
+          "oklch(15% 0.00596 251.57)",
+          "oklch(26% 0.00927 251.57)",
+          "oklch(38% 0.01192 251.57)",
+          "oklch(50% 0.01325 251.57)",
+          "oklch(62% 0.01325 251.57)",
+          "oklch(74% 0.01126 251.57)",
+          "oklch(86% 0.00795 251.57)",
+          "oklch(95% 0.00397 251.57)"
+        ]
       },
       "barre-haut": {
         "role": "neutral",
         "displayName": "Barre de gauche, haut",
-        "canonical": "#EEF2F6"
+        "canonical": "#EEF2F6",
+        "tonalRamp": [
+          "oklch(15% 0.00309 247.90)",
+          "oklch(26% 0.0048 247.90)",
+          "oklch(38% 0.00618 247.90)",
+          "oklch(50% 0.00686 247.90)",
+          "oklch(62% 0.00686 247.90)",
+          "oklch(74% 0.00583 247.90)",
+          "oklch(86% 0.00412 247.90)",
+          "oklch(95% 0.00206 247.90)"
+        ]
       },
       "barre-bas": {
         "role": "neutral",
         "displayName": "Barre de gauche, bas",
-        "canonical": "#F7F9FB"
+        "canonical": "#F7F9FB",
+        "tonalRamp": [
+          "oklch(15% 0.00153 247.86)",
+          "oklch(26% 0.00239 247.86)",
+          "oklch(38% 0.00307 247.86)",
+          "oklch(50% 0.00341 247.86)",
+          "oklch(62% 0.00341 247.86)",
+          "oklch(74% 0.0029 247.86)",
+          "oklch(86% 0.00204 247.86)",
+          "oklch(95% 0.00102 247.86)"
+        ]
       },
       "barre-filet": {
         "role": "neutral",
         "displayName": "Filet de la barre de gauche",
-        "canonical": "#EBEEF2"
+        "canonical": "#EBEEF2",
+        "tonalRamp": [
+          "oklch(15% 0.00282 255.48)",
+          "oklch(26% 0.00438 255.48)",
+          "oklch(38% 0.00564 255.48)",
+          "oklch(50% 0.00627 255.48)",
+          "oklch(62% 0.00627 255.48)",
+          "oklch(74% 0.00532 255.48)",
+          "oklch(86% 0.00376 255.48)",
+          "oklch(95% 0.00188 255.48)"
+        ]
       },
       "connexion-haut": {
         "role": "neutral",
         "displayName": "Fond de connexion fournisseur, haut",
-        "canonical": "#E6EBF1"
+        "canonical": "#E6EBF1",
+        "tonalRamp": [
+          "oklch(15% 0.00437 252.81)",
+          "oklch(26% 0.0068 252.81)",
+          "oklch(38% 0.00875 252.81)",
+          "oklch(50% 0.00972 252.81)",
+          "oklch(62% 0.00972 252.81)",
+          "oklch(74% 0.00826 252.81)",
+          "oklch(86% 0.00583 252.81)",
+          "oklch(95% 0.00291 252.81)"
+        ]
       },
       "connexion-milieu": {
         "role": "neutral",
         "displayName": "Fond de connexion fournisseur, milieu",
-        "canonical": "#F3F5F8"
+        "canonical": "#F3F5F8",
+        "tonalRamp": [
+          "oklch(15% 0.00204 258.32)",
+          "oklch(26% 0.00317 258.32)",
+          "oklch(38% 0.00408 258.32)",
+          "oklch(50% 0.00454 258.32)",
+          "oklch(62% 0.00454 258.32)",
+          "oklch(74% 0.00386 258.32)",
+          "oklch(86% 0.00272 258.32)",
+          "oklch(95% 0.00136 258.32)"
+        ]
       }
     },
     "typographyMeta": {
@@ -228,7 +408,7 @@
       "refersTo": "sidebar-item",
       "description": "Une conversation dans la barre de gauche ; la ligne ouverte est blanche.",
       "html": "<nav class=\"ds-side\"><a class=\"ds-side-item\" aria-current=\"page\" href=\"#\">Relance du devis</a><a class=\"ds-side-item\" href=\"#\">Résumé du contrat</a></nav>",
-      "css": ".ds-side { font-family: Geist, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; gap: 4px; width: 256px; padding: 12px; background: linear-gradient(180deg, #EEF2F6, #F7F9FB 60%); } .ds-side-item { display: block; line-height: 34px; padding: 0 14px; border-radius: 10px; color: #0F1115; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-side-item[aria-current=\"page\"] { background: #FFFFFF; font-weight: 500; box-shadow: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04); } .ds-side-item:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-side-item { border-radius: 999px; corner-shape: squircle; } }"
+      "css": ".ds-side { font-family: Geist, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; gap: 4px; width: 280px; padding: 12px; background: linear-gradient(180deg, #EEF2F6, #F7F9FB 60%); } .ds-side-item { display: block; line-height: 34px; padding: 0 14px; border-radius: 10px; color: #0F1115; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-side-item[aria-current=\"page\"] { background: #FFFFFF; font-weight: 500; box-shadow: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04); } .ds-side-item:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-side-item { border-radius: 999px; corner-shape: squircle; } }"
     },
     {
       "name": "Signalement",
@@ -273,7 +453,7 @@
   ],
   "narrative": {
     "northStar": "La page de travail",
-    "overview": "**Creative North Star: \"La page de travail\"**\n\nL'écran se lit comme une page de document posée sur un bureau rangé : du texte noir sur du blanc, des filets fins, presque pas de boîtes. La réponse de Gaia vient d'abord, sans bulle ni avatar ; ce que Gaia a fait pour l'obtenir et ses sources viennent dessous. Les outils (modèle, mémoire, crédits) restent à portée, jamais devant la conversation.\n\nUne seule couleur principale accompagne les actions et teinte le haut du fond et l’ombre des panneaux de l’espace. Le rouge signale les erreurs. Le public mêle des habitués des assistants et des débutants : l'écran doit rester évident pour un débutant sans freiner un habitué. Il ne doit être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.\n\n**L'interface prend l'apparence de l'entreprise cliente.** Chaque espace porte le nom, le logo et la couleur de l'entreprise qui l'utilise. Ce sont des paramètres, réglés par l'équipe Gaia pour chaque client : aucun n'est écrit en dur dans un composant. Ce fichier donne leurs valeurs pour la marque Gaia, qui sert de thème par défaut. Ce qui ne change pas d'un client à l'autre : l'assistant s'appelle Gaia, la typographie, les gris, le rouge des signalements, les arrondis et la mise en page.\n\nL'application ne reprend pas les effets du site web de Gaia : pas de titres brouillés, de boutons aimantés ni de flous.",
+    "overview": "L'écran se lit comme une page de document posée sur un bureau rangé : du texte noir sur du blanc, des filets fins, presque pas de boîtes. La réponse de Gaia vient d'abord, sans bulle ni avatar ; ce que Gaia a fait pour l'obtenir et ses sources viennent dessous. Les outils (modèle, mémoire, crédits) restent à portée, jamais devant la conversation.\n\nUne seule couleur principale accompagne les actions et teinte le haut du fond et l’ombre des panneaux de l’espace. Le rouge signale les erreurs. Le public mêle des habitués des assistants et des débutants : l'écran doit rester évident pour un débutant sans freiner un habitué. Il ne doit être ni technique (jargon, panneaux, réglages partout), ni grand public (gadget), ni chargé.\n\n**L'interface prend l'apparence de l'entreprise cliente.** Chaque espace porte le nom, le logo et la couleur de l'entreprise qui l'utilise. Ce sont des paramètres, réglés par l'équipe Gaia pour chaque client : aucun n'est écrit en dur dans un composant. Ce fichier donne leurs valeurs pour la marque Gaia, qui sert de thème par défaut. Ce qui ne change pas d'un client à l'autre : l'assistant s'appelle Gaia, la typographie, les gris, le rouge des signalements, les arrondis et la mise en page.\n\nL'application ne reprend pas les effets du site web de Gaia : pas de titres brouillés, de boutons aimantés ni de flous.",
     "keyCharacteristics": [
       "La conversation occupe une colonne de lecture étroite, au milieu d'une zone blanche.",
       "Noir sur blanc ; la couleur principale guide les actions et teinte le dégradé de l’espace et l’ombre de ses panneaux. Le rouge reste réservé aux signalements.",
@@ -284,69 +464,83 @@
     "rules": [
       {
         "name": "La règle « une seule couleur »",
-        "body": "La couleur principale sert aux actions. Dans l’espace, seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoivent aussi une nuance de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la fin neutre du fond hors de la teinte."
+        "body": "La couleur principale sert aux actions. Dans l’espace, seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoivent aussi une nuance de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la fin neutre du fond hors de la teinte.",
+        "section": "colors"
       },
       {
         "name": "La règle « le rouge n'écrit pas »",
-        "body": "Le rouge colore un cadre ou un pictogramme, jamais un texte. Le texte d'un signalement reste en obsidienne. Jamais la couleur seule : un signalement a toujours un pictogramme et une phrase."
+        "body": "Le rouge colore un cadre ou un pictogramme, jamais un texte. Le texte d'un signalement reste en obsidienne. Jamais la couleur seule : un signalement a toujours un pictogramme et une phrase.",
+        "section": "colors"
       },
       {
         "name": "La règle « pas de vert, pas d'orange »",
-        "body": "Ni couleur de succès ni couleur d'avertissement. Un fait accompli est une coche grise."
+        "body": "Ni couleur de succès ni couleur d'avertissement. Un fait accompli est une coche grise.",
+        "section": "colors"
       },
       {
         "name": "La règle « tout en rem »",
-        "body": "Les tailles sont données en `rem` : elles doivent suivre le réglage « taille du texte » de l'utilisateur. Les pixels ci-dessus valent pour 1 rem = 16 px."
+        "body": "Les tailles sont données en `rem` : elles doivent suivre le réglage « taille du texte » de l'utilisateur. Les pixels ci-dessus valent pour 1 rem = 16 px.",
+        "section": "typography"
+      },
+      {
+        "name": "Soulignement des liens et des contrôles",
+        "body": "Le soulignement signale un lien de texte, quelle que soit sa balise. Les boutons, les entrées de navigation et de menu, les segments et leurs compteurs n’ont pas de texte souligné. Un contrôle qui mène à une URL reste un lien `<a href>` ; sa variante visuelle retire le soulignement du texte. La sélection et le focus clavier restent visibles.",
+        "section": "typography"
       },
       {
         "name": "La règle « un titre, une police »",
-        "body": "Outfit pour les titres et les grands nombres, jamais pour un bouton, un champ ou un texte courant."
+        "body": "Outfit pour les titres et les grands nombres, jamais pour un bouton, un champ ou un texte courant.",
+        "section": "typography"
       },
       {
         "name": "La règle « ça se coupe, ça ne déborde pas »",
-        "body": "Un texte long tient sur une ligne et se coupe par « … » (titre de conversation, nom de personne, de source, de modèle), avec la valeur entière au survol. Un texte sans espace peut se couper n'importe où. Le bouton d'envoi et les actions d'une ligne de tableau ne sortent jamais de l'écran."
+        "body": "Un texte long tient sur une ligne et se coupe par « … » (titre de conversation, nom de personne, de source, de modèle), avec la valeur entière au survol. Un texte sans espace peut se couper n'importe où. Le bouton d'envoi et les actions d'une ligne de tableau ne sortent jamais de l'écran.",
+        "section": "layout"
       },
       {
         "name": "La règle « l'ombre veut dire que ça flotte »",
-        "body": "Pas d'ombre sur une carte posée dans la page, un tableau, un encadré ou un bouton. Une saisie figée (limites atteintes) perd son ombre."
+        "body": "Pas d'ombre sur une carte posée dans la page, un tableau, un encadré ou un bouton. Une saisie figée (limites atteintes) perd son ombre.",
+        "section": "elevation"
       },
       {
         "name": "La règle « mêmes arrondis pour tous »",
-        "body": "Le thème Gaia fixe les arrondis. Le fournisseur n’en règle aucun par espace (#29)."
+        "body": "Le thème Gaia fixe les arrondis. Le fournisseur n’en règle aucun par espace ([#29](https://github.com/hypersimple-ch/gaia/issues/29)).",
+        "section": "shapes"
       },
       {
         "name": "La règle « ce qui est rond reste rond »",
-        "body": "L'angle continu ne s'applique pas à ce qui est un cercle sans être un bouton : des initiales, un interrupteur, un bouton radio, un numéro de source, le pictogramme d'une connexion gardent leur arc de cercle. Un bouton suit la règle des contrôles, même s'il n'a qu'un pictogramme."
+        "body": "L'angle continu ne s'applique pas à ce qui est un cercle sans être un bouton : des initiales, un interrupteur, un bouton radio, un numéro de source, le pictogramme d'une connexion gardent leur arc de cercle. Un bouton suit la règle des contrôles, même s'il n'a qu'un pictogramme.",
+        "section": "shapes"
       }
     ],
     "dos": [
-      "réserver nuit aux actions : bouton principal, lien, onglet choisi, interrupteur, numéro de source, anneau de focus.",
-      "mettre la réponse d'abord, puis ce que Gaia a fait et les sources.",
-      "passer le nom, le logo et la couleur des actions par les paramètres de l'espace, les rayons par les variables du thème, et les tailles de texte par des `rem`.",
-      "donner un angle continu à tout ce qui a des coins, et prévoir le rayon de repli.",
-      "écrire la portée d'un réglage quand il existe à deux endroits (« pour cette conversation », « pour toutes vos conversations »).",
-      "confirmer toute action réussie hors du chat par la ligne grise à coche.",
-      "vérifier chaque nouvel écran avec une autre couleur que celle de Gaia.",
-      "donner à tout signalement un pictogramme et une phrase, en plus du cadre rouge.",
-      "garder le texte en obsidienne sur blanc, et le texte secondaire en gris texte.",
-      "couper un texte long par « … » sur une ligne et donner la valeur entière au survol.",
-      "donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d'écran et l'anneau de focus."
+      "Do réserver nuit aux actions : bouton principal, lien, onglet choisi, interrupteur, numéro de source, anneau de focus.",
+      "Do mettre la réponse d'abord, puis ce que Gaia a fait et les sources.",
+      "Do passer le nom, le logo et la couleur des actions par les paramètres de l'espace, les rayons par les variables du thème, et les tailles de texte par des `rem`.",
+      "Do donner un angle continu à tout ce qui a des coins, et prévoir le rayon de repli.",
+      "Do écrire la portée d'un réglage quand il existe à deux endroits (« pour cette conversation », « pour toutes vos conversations »).",
+      "Do confirmer toute action réussie hors du chat par la ligne grise à coche.",
+      "Do vérifier chaque nouvel écran avec une autre couleur que celle de Gaia.",
+      "Do donner à tout signalement un pictogramme et une phrase, en plus du cadre rouge.",
+      "Do garder le texte en obsidienne sur blanc, et le texte secondaire en gris texte.",
+      "Do couper un texte long par « … » sur une ligne et donner la valeur entière au survol.",
+      "Do donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d'écran et l'anneau de focus."
     ],
     "donts": [
-      "écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.",
-      "ajouter une couleur de succès ou d'avertissement.",
-      "mettre le logo ou un avatar devant les réponses de Gaia.",
-      "poser une ombre sur ce qui ne flotte pas.",
-      "reprendre les effets du site web : titres brouillés, boutons aimantés, flous.",
-      "montrer un mode sombre : il n'est pas dessiné, et la marque n'en a pas encore.",
-      "utiliser de code suisse (croix, rouge « suisse », Alpes).",
-      "écrire en dur le nom « Gaia » de l'espace, le logo ou la couleur des actions dans un composant.",
-      "proposer un réglage d'arrondi par client.",
-      "appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales, interrupteur, numéro de source).",
-      "cacher l'action principale d'une ligne derrière trois points.",
-      "étendre la couleur principale à d’autres surfaces que le haut du dégradé et l’ombre des panneaux de l’espace. Les titres restent neutres.",
-      "remplir le fond d’un bouton intégré à un champ, quel que soit son état.",
-      "agrandir un pictogramme de bouton au survol."
+      "Don't écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.",
+      "Don't ajouter une couleur de succès ou d'avertissement.",
+      "Don't mettre le logo ou un avatar devant les réponses de Gaia.",
+      "Don't poser une ombre sur ce qui ne flotte pas.",
+      "Don't reprendre les effets du site web : titres brouillés, boutons aimantés, flous.",
+      "Don't montrer un mode sombre : il n'est pas dessiné, et la marque n'en a pas encore.",
+      "Don't utiliser de code suisse (croix, rouge « suisse », Alpes).",
+      "Don't écrire en dur le nom « Gaia » de l'espace, le logo ou la couleur des actions dans un composant.",
+      "Don't proposer un réglage d'arrondi par client.",
+      "Don't appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales, interrupteur, numéro de source).",
+      "Don't cacher l'action principale d'une ligne derrière trois points.",
+      "Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et l’ombre des panneaux de l’espace. Les titres restent neutres.",
+      "Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état.",
+      "Don't agrandir un pictogramme de bouton au survol."
     ]
   }
 }
