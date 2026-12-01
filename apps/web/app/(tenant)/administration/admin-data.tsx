@@ -9,13 +9,14 @@ export type Member = Rights & { id: string; email: string; budget: number };
 export type Invitation = Rights & { id: string; email: string; sentAt: string; expiresAt: string };
 export type InvitationLink = { invitationUrl: string; expiresAt: string };
 
-export function useAdminData<T>(section: "users" | "journal") {
+export function useAdminData<T>(section: "users" | "credits" | "journal") {
   const [version, setVersion] = useState(0);
-  const [result, setResult] = useState<{ version: number; data?: T; status?: number }>();
+  const [result, setResult] = useState<{ version: number; data?: T; dataVersion?: number; status?: number }>();
   const accessLost = useRef(false);
   const loading = result?.version !== version;
 
   useEffect(() => {
+    if (accessLost.current) return;
     const controller = new AbortController();
     function fail(status: number) {
       if (controller.signal.aborted || accessLost.current) return;
@@ -23,7 +24,7 @@ export function useAdminData<T>(section: "users" | "journal") {
         accessLost.current = true;
         setResult({ version, status });
       } else {
-        setResult(previous => ({ version, status, data: previous?.data }));
+        setResult(previous => ({ ...previous, version, status }));
       }
     }
 
@@ -35,7 +36,7 @@ export function useAdminData<T>(section: "users" | "journal") {
           return;
         }
         const data: T = await response.json();
-        if (!controller.signal.aborted && !accessLost.current) setResult({ version, data });
+        if (!controller.signal.aborted && !accessLost.current) setResult({ version, data, dataVersion: version });
       } catch {
         fail(0);
       }
@@ -46,6 +47,8 @@ export function useAdminData<T>(section: "users" | "journal") {
 
   return {
     data: result?.data,
+    // The last confirmed GET, even while a newer request is pending or has failed.
+    dataVersion: result?.dataVersion,
     status: result?.status,
     loading,
     reload: () => { if (!accessLost.current) setVersion(value => value + 1); },

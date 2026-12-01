@@ -24,13 +24,15 @@ Installer et construire la console (`pnpm install --frozen-lockfile`, puis `pnpm
 
 Pour utiliser un navigateur sans exception HTTPS, importer le certificat désigné par `NODE_EXTRA_CA_CERTS` comme autorité locale de confiance dans un profil de recette dédié. Ne jamais diffuser `ca.key`. Ce certificat et cette clé servent uniquement aux espaces fictifs locaux. Les origines `https://<slug>.localhost:<port>` ont des noms d’hôte distincts, pas seulement des ports distincts ; les cookies de session restent propres à leur espace. Seul Caddy publie un port, sur les loopbacks du poste. Chaque projet Compose possède son backend, son web, son réseau applicatif, son réseau de base de données et son volume PostgreSQL. Ces conteneurs partagent toutefois le même hôte physique : cette recette ne démontre pas l’isolation par VM ni l’hébergement suisse.
 
+Pour développer la console **et** les espaces locaux depuis un checkout, suivre le [lancement unifié `pnpm dev`](../README.md#développement-local--console-web-et-backend). Il prépare la version de référence qui applique les migrations avant le rechargement à chaud ; une sauvegarde préalable est recommandée si la base locale n’est pas jetable.
+
 Pour reconstruire et remplacer **uniquement le web** d’un espace local déjà provisionné :
 
 ```sh
 pnpm local:update-web societe-a
 ```
 
-La commande reprend `GAIA_LOCAL_STATE_DIR` depuis l’environnement ou le `.env` à la racine, puis retrouve l’espace et son image dans l’état existant. Elle reconstruit depuis le checkout courant le tag local enregistré (`gaia-tenant:local` par défaut ; une référence de registre ou un digest n’est pas accepté). Compose ne télécharge pas cette image et ne recrée que le conteneur web sélectionné. PostgreSQL, le backend, la passerelle, les secrets et les invitations ne sont pas modifiés. La commande confirme la mise à jour lorsque `/connexion` répond en HTTPS avec la CA locale.
+Cette commande retrouve l’espace dans le profil privé d’un worktree lié, ou via `GAIA_LOCAL_STATE_DIR` (environnement ou `.env`) dans le checkout principal. Pour un espace passé par `pnpm dev`, elle utilise un tag web distinct : l’image de référence du backend et du web n’est pas déplacée. Sinon elle reconstruit le tag local enregistré. Compose ne recrée que le web et vérifie `/connexion` avec la CA locale. PostgreSQL, le backend, la passerelle, les secrets et les invitations ne sont pas modifiés.
 
 Pour vérifier ou réinitialiser un espace fictif, avec **le même** `GAIA_LOCAL_STATE_DIR` :
 
@@ -40,7 +42,7 @@ infra/provision-local.mjs reset societe-a    # supprime aussi les volumes de cet
 infra/provision-local.mjs reset societe-b
 ```
 
-Effacer aussi les entrées correspondantes de l’inventaire fournisseur de recette (ou disposer de son état jetable), fermer les sessions du navigateur, retirer la CA du profil, puis supprimer `GAIA_LOCAL_STATE_DIR` si aucun espace ne l’utilise. La mise à jour du web ne renouvelle pas les certificats de recette et ne met pas à jour le backend ; réinitialiser un espace jetable avant l’expiration des certificats ou pour changer de version complète.
+Après une **réinitialisation volontaire**, effacer aussi les entrées des espaces fictifs dans l’inventaire fournisseur (ou disposer de son état jetable), fermer les sessions du navigateur, retirer la CA du profil, puis supprimer `GAIA_LOCAL_STATE_DIR` si aucun espace ne l’utilise. `reset` n’est pas une étape du lancement unifié ni une procédure de mise à jour qui conserve les données.
 
 ## Infomaniak Public Cloud — à exécuter uniquement après autorisation de dépense
 

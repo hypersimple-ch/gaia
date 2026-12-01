@@ -53,6 +53,10 @@ test('backend startup purges expired events and the supported export excludes re
   await (await startBackend(t, url))();
   // Recreate the v3 storage boundary and age rows without waiting months.
   query(`ALTER TABLE IF EXISTS gaia_journal.gaia_admin_event SET SCHEMA public;
+    ALTER TABLE public.gaia_admin_event DROP COLUMN reason;
+    DROP TABLE public.gaia_credit_alert_ack, public.gaia_credit_alert, public.gaia_credit_usage,
+      public.gaia_credit_allocation, public.gaia_credit_cycle;
+    ALTER TABLE public.gaia_member ADD COLUMN budget integer NOT NULL DEFAULT 0 CHECK (budget >= 0);
     DELETE FROM public.gaia_schema_migration WHERE version > 3;
     CREATE TABLE public.export_fixture (value text);
     INSERT INTO public.export_fixture VALUES ('ordinary-application-record');
@@ -63,12 +67,14 @@ test('backend startup purges expired events and the supported export excludes re
 
   assert.equal(query('SELECT target_email FROM gaia_journal.gaia_admin_event ORDER BY target_email;'),
     'retained-journal-only@example.test');
+  query(`UPDATE gaia_journal.gaia_admin_event SET action = 'member_budget_changed',
+    reason = 'Motif réservé au journal' WHERE target_email = 'retained-journal-only@example.test';`);
   const exportPublic = (fail = false) => docker(['exec', '-i', '-e', 'PGUSER=gaia', '-e', 'PGDATABASE=gaia',
     id, 'bash', '-s'], { input: readFileSync(exporter), fail });
   const dump = exportPublic();
   const unpacked = docker(['exec', '-i', id, 'pg_restore', '--file=-'], { input: dump }).toString();
   assert.match(unpacked, /ordinary-application-record/);
-  assert.doesNotMatch(unpacked, /gaia_admin_event|journal-only@example\.test/);
+  assert.doesNotMatch(unpacked, /gaia_admin_event|journal-only@example\.test|Motif réservé au journal/);
 
   // The exported public migration history must not prevent a new journal from starting empty.
   query('CREATE DATABASE restored;');

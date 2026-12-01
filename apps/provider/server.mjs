@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import next from 'next';
@@ -41,4 +42,13 @@ const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, 
     else response.writeHead(500, { 'Cache-Control': 'no-store' }).end();
   });
 });
-server.listen(port, host, () => console.info('Console fournisseur Gaia (Next.js) disponible.'));
+try {
+  const listening = once(server, 'listening');
+  server.listen(port, host);
+  await listening;
+  console.info('Console fournisseur Gaia (Next.js) disponible.');
+  process.send?.({ type: 'gaia-provider-ready' }, () => {}); // Optional dev supervisor.
+} catch (error) {
+  // Next's uncaught-exception handler otherwise leaves a failed bind alive in dev.
+  process.stderr.write(`${error}\n`, () => process.exit(1));
+}

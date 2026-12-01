@@ -2,6 +2,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { type Kysely, type Selectable, type Generated, type Transaction, sql } from 'kysely';
 import { createInvitedUser } from './auth.js';
 import { adminJournalCutoff } from './journal-retention.js';
+import { currentCreditCycle, type CreditTables } from './credits.js';
+import { lockWorkspace } from './workspace-lock.js';
 import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
 
 type Workspace = {
@@ -25,11 +27,11 @@ type InvitationRow = Invitation & {
   expires_at: Date;
 };
 type AdminAction = 'invitation_created' | 'invitation_resent' | 'invitation_cancelled' |
-  'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed';
+  'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed' | 'member_budget_changed';
 
-export type TenantDatabase = {
+export type TenantDatabase = CreditTables & {
   gaia_workspace: Workspace;
-  gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; budget: Generated<number> };
+  gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean> };
   gaia_invitation: InvitationRow;
   'gaia_journal.gaia_admin_event': {
     id: Generated<string>;
@@ -37,6 +39,7 @@ export type TenantDatabase = {
     actor_email: string;
     action: AdminAction;
     target_email: string;
+    reason: Generated<string | null>;
   };
   user: { id: string; email: string };
   gaia_schema_migration: { version: number };
@@ -71,11 +74,6 @@ function recordEvent(executor: Transaction<TenantDatabase>, action: AdminAction,
 
 function members(executor: Kysely<TenantDatabase>) {
   return executor.selectFrom('gaia_member as member').innerJoin('user', 'user.id', 'member.user_id');
-}
-
-function lockWorkspace(executor: Transaction<TenantDatabase>, write: boolean) {
-  const workspace = executor.selectFrom('gaia_workspace').select('singleton').where('singleton', '=', true);
-  return (write ? workspace.forUpdate() : workspace.forShare()).executeTakeFirst();
 }
 
 function brandingValues(input: Branding) {
@@ -219,7 +217,12 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
 
     users(actorId: string) {
       return withAdmin(actorId, false, async (transaction) => ({
-        members: await members(transaction).select(['user.id', 'user.email', 'member.role', 'member.designer', 'member.budget'])
+        members: await members(transaction)
+          .leftJoin('gaia_credit_allocation as allocation', (join) => join
+            .onRef('allocation.user_id', '=', 'member.user_id')
+            .on('allocation.cycle_id', '=', currentCreditCycle(transaction).select('id')))
+          .select(['user.id', 'user.email', 'member.role', 'member.designer',
+            sql<number>`coalesce(allocation.budget, 0)`.as('budget')])
           .orderBy('user.email').execute(),
         invitations: await transaction.selectFrom('gaia_invitation').select(invitationColumns).orderBy('email').execute(),
       }));
@@ -293,7 +296,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
     journal(actorId: string) {
       return withAdmin(actorId, false, async (transaction) => ({
         events: await transaction.selectFrom('gaia_journal.gaia_admin_event')
-          .select(['id', 'occurred_at as occurredAt', 'actor_email as actorEmail', 'action', 'target_email as targetEmail'])
+          .select(['id', 'occurred_at as occurredAt', 'actor_email as actorEmail', 'action', 'target_email as targetEmail', 'reason'])
           .where('occurred_at', '>', adminJournalCutoff)
           .orderBy('occurred_at', 'desc').orderBy('id', 'desc').execute(),
       }));

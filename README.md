@@ -14,23 +14,54 @@ Les droits prévus se modifient sans remplacer le lien ; Gaia applique les droit
 
 Dans **Administration → Journal**, seuls les changements d’administration de cet espace sont visibles, pendant 90 jours. Le journal n’affiche ni liens d’invitation, ni contenus privés, ni détails d’impersonation. Le backend purge les événements échus, et les exports pris en charge n’incluent jamais le journal. Voir [Conservation du journal d’administration](infra/README.md#conservation-du-journal-dadministration).
 
-### Console locale interactive
+### Répartir les crédits IA
 
-Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init` une fois. Cette commande crée à la racine deux fichiers ignorés par Git : `.env` (valeurs locales, mot de passe et clé générés) et `.env.example` (mêmes variables, sans secrets). Elle ne remplace pas les fichiers existants. Pour provisionner des espaces, construire une fois l’image avec `docker build -f infra/Dockerfile -t gaia-tenant:local .`.
+Dans **Administration → Crédits**, l’administrateur voit l’enveloppe du cycle, les crédits attribués, la consommation de chaque membre et la ventilation par modèle. « Modifier les budgets » permet de baisser un budget et de réattribuer les crédits ainsi libérés dans le même enregistrement. Gaia refuse l’ensemble si le total dépasse l’enveloppe, si un budget descend sous la consommation passée ou si un budget édité a changé entre-temps. Chaque enregistrement exige un seul motif budgétaire (160 caractères au maximum, sans données privées). Le journal, réservé aux administrateurs, reprend le motif pour chaque budget modifié, avec l’auteur et la date.
 
-Lancer `pnpm console` pour développer, sans build préalable. Le lanceur charge le `.env`, y compris `NODE_EXTRA_CA_CERTS`, avant de démarrer le serveur Next.js. Ouvrir `http://localhost:3100` et utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du `.env`. Next.js applique à chaud les modifications des pages, composants et styles. Redémarrer la console après une modification du `.env`, du serveur Node ou de l’initialisation du runtime. Le frontend `pnpm dev` ne charge pas ces secrets fournisseur.
+L’écran d’accueil affiche seulement le pourcentage du budget individuel consommé. Chaque alerte à 80 % indique les dates du cycle concerné et reste visible jusqu’à ce que son destinataire la marque comme lue, même après expiration et sans cycle en cours. Les administrateurs reçoivent séparément les alertes de l’enveloppe de l’entreprise, que chacun marque comme lues pour soi. Gaia ne déclenche qu’une alerte par seuil concerné et par cycle, sans envoyer d’e-mail.
+
+**Initialiser le premier cycle.** Une fois l’espace provisionné, l’opérateur Gaia fait cet appel sur l’origine HTTPS de l’instance. Il utilise le `PROVISION_SECRET` de cet espace et les dates et crédits convenus pour l’entreprise ; aucun montant n’est attribué par défaut. Avec `curl`, `jq` et Bash :
+
+```sh
+payload=$(jq -n --arg startsOn "${GAIA_CREDIT_STARTS_ON:?}" \
+  --arg endsOn "${GAIA_CREDIT_ENDS_ON:?}" --argjson envelope "${GAIA_CREDIT_ENVELOPE:?}" \
+  '{startsOn: $startsOn, endsOn: $endsOn, envelope: $envelope}') &&
+curl --fail-with-body --header @- --header 'Content-Type: application/json' \
+  --data "$payload" "${PUBLIC_ORIGIN:?}/api/credits/initialize" \
+  <<<"Authorization: Bearer ${PROVISION_SECRET:?}"
+```
+
+Les dates `AAAA-MM-JJ` délimitent le cycle à minuit UTC : début inclus, fin exclue. Le premier cycle doit inclure la date courante et ne peut pas dépasser un mois à compter de sa date de début. La réponse contient `cycleId`. Rejouer exactement les mêmes paramètres renvoie le même identifiant ; des paramètres différents sont refusés. Mettre à jour le backend et le web ensemble. Sans cycle actif, aucune inférence payante ne peut être autorisée. Le renouvellement et les ajustements fournisseur relèvent du [ticket #36](https://github.com/hypersimple-ch/gaia/issues/36).
+
+**Imputer une étape IA côté serveur.** Le parcours [#33](https://github.com/hypersimple-ch/gaia/issues/33) appelle `creditsStore(database).startStep(userId)` avec l’identité effective avant chaque étape payante. Sans résultat, il ne démarre pas l’étape. Pour imputer une quantité strictement positive déjà pondérée, il appelle `recordUsage(step, { id, model, weightedCredits })` avec le cycle issu de `startStep`, un UUID stable par événement imputable et le nom configuré du modèle qui a exécuté l’étape. Réutiliser le même UUID et les mêmes données en cas de rejeu. Une remontée après expiration débite le solde du cycle qui a autorisé l’étape, jamais celui du cycle suivant. Le résultat indique les crédits débités (`charged`, plafonnés au solde de ce cycle) et l’épuisement de ce budget (`exhausted`). L’adaptateur du parcours décide quelles étapes sont imputables, traite le partiel et demande l’arrêt ; aucune route HTTP ne permet d’injecter de la consommation.
+
+**Vérification ciblée** : après `pnpm --filter @gaia/backend build`, définir `TEST_DATABASE_URL` comme ci-dessous puis lancer `node --test --test-name-pattern='company envelope bounds|durable threshold notices|capped, deduplicated usage|usage completed after expiry' apps/backend/test/admission.test.mjs`. Ces scénarios préparent les débits via le point d’entrée interne et observent les refus, le journal, les budgets, les agrégats et les alertes via HTTP sur PostgreSQL. Ils ne vérifient ni la remontée des tokens et l’arrêt d’un modèle réel (#33), ni le renouvellement et les ajustements (#36). Pour la recette web, dans un espace fictif, ouvrir **Crédits**, tenter de dépasser l’enveloppe, puis redistribuer deux budgets avec un motif et vérifier le journal. Sur une session distincte de collaborateur, aucun montant en crédits ne doit être visible.
+
+<a id="console-locale-interactive"></a>
+
+### Développement local : console, web et backend
+
+Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init`. Dans le checkout principal, cette commande crée `.env` (mot de passe et clé générés) et `.env.example` (sans secrets) sans remplacer les fichiers existants.
+
+**Lancer `pnpm dev` depuis la racine.** Avec Docker en marche, la commande prépare l’image locale et démarre la console fournisseur ([localhost:3100](http://localhost:3100) par défaut dans le checkout principal). Utiliser `GAIA_PROVIDER_EMAIL` et `GAIA_PROVIDER_PASSWORD` du fichier d’identifiants indiqué au démarrage (`.env` dans le checkout principal). La console recharge ses pages, composants et styles ; une modification du serveur Node ou de son code d’initialisation redémarre son processus. Les secrets de la console ne sont pas transmis aux services des espaces.
+
+Dans un terminal interactif avec **Zellij ≥ 0.46.1**, la vue d’ensemble affiche la phase de démarrage, les états Docker et les journaux de la console (UI et API). Chaque espace a deux panneaux de journaux, backend et frontend ; les nouveaux onglets s’ouvrent en arrière-plan. La passerelle est le proxy HTTPS Caddy. `GAIA_DEV_VIEW=plain pnpm dev` garde les flux simples, également utilisés sans Zellij, dans un terminal non interactif, en CI ou dans une session Zellij existante.
 
 Pour passer à cette version depuis une installation existante, garder le `.env`, l’origine, l’adresse d’écoute, l’inventaire SQLite et sa clé `GAIA_PROVIDER_STATE_KEY`, ainsi que l’état du provisionneur et la CA locale. Par défaut, l’inventaire et la CA résident dans `.gaia-local/`, ignoré par Git. Ne pas générer une nouvelle clé pour un inventaire existant.
 
-Pour travailler sur le frontend, lancer **`pnpm dev`** puis ouvrir l’URL HTTPS habituelle de chaque espace. Les espaces locaux en cours d’exécution passent au rechargement à chaud dès qu’ils sont prêts, y compris ceux provisionnés après le lancement. Un espace arrêté n’est pas redémarré par la commande. Les changements dans `apps/web` et les sources de `@gaia/ui` et `@gaia/provisioning` sont pris en compte sans relancer la commande ; après un changement de dépendances, relancer `pnpm dev`. Chaque espace conserve son backend, sa session et sa base. La console peut continuer à consulter l’espace, à modifier son apparence et à gérer son invitation pendant la session.
+Ouvrir l’URL HTTPS de l’espace. Le frontend Next.js recharge les pages et le backend redémarre sur modification de ses sources TypeScript. La commande suit aussi les espaces provisionnés pendant la session. Sans espace actif, ouvrir la console pour en créer un ; un espace arrêté reste arrêté. En dehors d’un worktree lié, `BACKEND_URL` dans l’environnement permet au frontend autonome de démarrer en l’absence d’espace actif.
 
-Sans espace actif, `pnpm dev` lance aussi Next.js en mode autonome et continue à surveiller les nouveaux espaces. `Ctrl-C` remet chaque espace encore actif sur l’image web exacte qu’il utilisait avant la session, même si son tag a changé. Pour y conserver les changements après la session, exécuter `pnpm local:update-web <slug>`.
+**Images et données.** À l’entrée en développement, le backend applique ses migrations sur la base locale existante. Le backend et le web servent les sources de ce checkout, modifications non commitées comprises. À l’arrêt, les observateurs remettent ces services sur les images de référence construites au lancement, puis le superviseur arrête les services des espaces en ligne. Les volumes, les secrets et les origines sont conservés. Relancer `pnpm dev` pour intégrer une nouvelle migration ou des dépendances modifiées à la version de référence. Ne pas utiliser sur un espace de production.
 
-Depuis un worktree, exécuter `/skill:start-dev` dans OMP pour démarrer et vérifier les deux services depuis ce worktree. Si son `.env` est absent, la procédure le copie depuis le worktree `main` quand il est disponible ; les chemins absolus du fichier copié restent inchangés.
+**Worktrees liés.** `pnpm dev` et `pnpm local:init` utilisent le profil privé `.gaia-local/worktree/` de ce checkout, indépendamment de son `.env`. Ne pas copier le `.env` d’un autre checkout. Chaque profil a son inventaire, ses identifiants, sa CA et un nom d’hôte `*.wt-<id>.localhost` distinct. Le lancement affiche l’origine effective et le chemin de `provider.env`. Le port choisi est conservé tant qu’il reste disponible. Deux worktrees peuvent tourner simultanément, même avec le même slug.
 
-Pour arrêter la console et le frontend de ce worktree, même lancés manuellement, exécuter `/skill:stop-dev`. Les espaces clients restent en service. Relancer ensuite `/skill:start-dev`.
+**Relancer le même checkout.** `pnpm dev` affiche la session en cours (chemin, PID, console et espaces en ligne) avant de proposer son remplacement. Entrée, `n` ou `Ctrl-C` laissent la session intacte. Sans terminal interactif, le doublon sort avec le code `75`. Pour demander explicitement le remplacement depuis un script : `pnpm dev --restart`. Le nouveau lancement attend la fin du nettoyage ; il ne tue pas le processus qui écoute sur un port.
 
-La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur de `DESIGN.md`](DESIGN.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
+Si une ancienne console utilise encore le même inventaire SQLite, arrêter cette console avant de relancer `pnpm dev`. Changer le port ne libère pas le verrou SQLite ; ne pas supprimer l’inventaire ni sa clé.
+
+Utiliser `Ctrl-C` (mode normal dans Zellij) ou `/skill:stop-dev` pour arrêter le développement de ce checkout. Fermer ou détacher la vue Zellij arrête aussi son superviseur. Les URL de ses espaces ne répondent plus ; les autres worktrees restent en ligne. Au prochain lancement, seuls les services enregistrés dans `.gaia-local/dev-resume.json` sont repris. Les espaces déjà hors ligne le restent.
+
+La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur du guide complet](.impeccable/design-full.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
 ### Exploiter la console fournisseur
 
@@ -59,6 +90,8 @@ Pour activer l’accès, ouvrir le lien : l’écran « Bienvenue » vérifie l�
 
 Avant acceptation, le fournisseur peut **renouveler** le lien pour la même adresse ou **corriger l’adresse e-mail** depuis l’inventaire. Dans les deux cas, seul le nouveau lien fonctionne. Transmettre ce lien à l’adresse indiquée sur l’écran de remise. Après activation, aucune de ces actions ne peut modifier le compte.
 Si la correction échoue mais reste possible, l’adresse saisie reste dans le dialogue pour permettre un nouvel essai. Un renouvellement refusé par l’espace ne propose pas de nouvel essai.
+
+Au clavier, ouvrir « Autres actions » avec Entrée, parcourir les options avec ↑ et ↓, puis valider avec Entrée. Échap ferme le menu et rend le focus à « Autres actions ».
 
 Pour se connecter, saisir une adresse e-mail complète puis le mot de passe. Le premier écran vérifie le format localement : `camille@menuiserie` doit être corrigé avant de continuer. « Modifier » ramène à l’adresse sans conserver le mot de passe. L’adresse n’est pas ajoutée à l’URL et le compte n’est vérifié qu’à la soumission du mot de passe.
 

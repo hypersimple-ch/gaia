@@ -136,3 +136,48 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   assert.equal(reconciled.countPending, 0);
   assert.deepEqual(reconciled.shown, []);
 });
+
+test('tenant origins allow dynamic HTTPS ports for the exact worktree suffix only', async (t) => {
+  const suffix = 'wt-0123456789ab.localhost';
+  const validOrigin = `https://${slug}.${suffix}:8443`;
+  const directory = await mkdtemp(join(tmpdir(), 'gaia-provider-origin-'));
+  const command = join(directory, 'provision.mjs');
+  const env = {
+    GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: key.toString('hex'),
+    GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: suffix,
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  t.mock.method(globalThis, 'fetch', async (url) => Response.json({
+    invitationUrl: `${new URL(url).origin}/invitation#token=fixture`,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  }));
+
+  const cases = [
+    [suffix, validOrigin, 'ready'],
+    [suffix, validOrigin.replace(slug, 'autre'), 'deployment_uncertain'],
+    [suffix, validOrigin.replace(suffix, 'wt-abcdef012345.localhost'), 'deployment_uncertain'],
+    [suffix, validOrigin.replace('https:', 'http:'), 'deployment_uncertain'],
+    ['example.test:7443', `https://${slug}.example.test:7443`, 'ready'],
+    ['example.test:7443', `https://${slug}.example.test:8443`, 'deployment_uncertain'],
+  ];
+  for (const [index, [profileSuffix, returnedOrigin, expected]] of cases.entries()) {
+    await t.test(returnedOrigin, async () => {
+      process.env.GAIA_PROVIDER_STATE_DIR = join(directory, String(index));
+      process.env.GAIA_TENANT_ORIGIN_SUFFIX = profileSuffix;
+      const output = JSON.stringify({ origin: returnedOrigin, provisionSecret: secret });
+      await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(output)});\n`, { mode: 0o700 });
+      const provider = openWorkspaces();
+      provider.create(new URLSearchParams({ slug, ...provision }));
+      await awaitStatus(provider, expected);
+      assert.equal(provider.list()[0].origin, expected === 'ready' ? returnedOrigin : null);
+    });
+  }
+});

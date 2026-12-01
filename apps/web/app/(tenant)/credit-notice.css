@@ -1,0 +1,27 @@
+.credit-notice {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.credit-notice-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background: var(--auth-neutral-surface);
+}
+
+.credit-notice-content svg { flex: none; }
+.credit-notice-content p { flex: 1 1 14rem; }
+
+.credit-notice-content button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+@media (pointer: coarse) {
+  .credit-notice-content button { min-block-size: 3rem; }
+}

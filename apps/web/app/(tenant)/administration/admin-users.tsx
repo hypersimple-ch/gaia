@@ -21,12 +21,12 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   const [refreshDismissed, setRefreshDismissed] = useState(false);
   const inviteButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const restoreToInvite = useRef(false);
   const now = Date.now();
   const pendingCount = data?.invitations.filter(invitation => Date.parse(invitation.expiresAt) > now).length ?? 0;
   const adminCount = data?.members.filter(member => member.role === "admin").length ?? 0;
   const refreshFailed = data !== undefined && status !== undefined;
-  const refreshFeedback = !refreshDismissed && refreshFailed
+  const showRefreshError = !loading && !refreshDismissed && refreshFailed;
+  const refreshFeedback = showRefreshError
     ? (notice ? `${notice} ${adminRefreshError}` : adminRefreshError)
     : undefined;
 
@@ -34,17 +34,15 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
     const source = trigger.current;
     setAction(undefined);
     // HeroUI can return focus to the grid row instead of the action that opened the dialog.
-    requestAnimationFrame(() => {
-      restoreTriggerFocus(restoreToInvite.current || !source?.isConnected ? inviteButton.current : source);
-      restoreToInvite.current = false;
-    });
+    restoreTriggerFocus(source);
   }, []);
 
+  // A successful refresh can remove the trigger after the dialog has closed.
   useEffect(() => {
     const source = trigger.current;
     if (!data || action || !source || source.isConnected) return;
     trigger.current = null;
-    if (document.activeElement === document.body) inviteButton.current?.focus();
+    restoreTriggerFocus(inviteButton.current);
   }, [action, data]);
 
   function open(element: Element, next: UserAction) {
@@ -61,7 +59,6 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   }
 
   function changed(message: string) {
-    restoreToInvite.current = action?.kind === "cancel";
     setNotice(message);
     refresh();
   }
@@ -80,7 +77,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
             <p className="secondary">{data.members.length === 1 ? "1 membre" : `${data.members.length} membres`} · {pendingCount === 1 ? "1 invitation en attente" : `${pendingCount} invitations en attente`}</p>
           </div>
           <div className="tenant-admin-toolbar">
-            <AdminRefresh retry={() => { setNotice(undefined); refresh(); }} loading={loading} failed={refreshFailed} />
+            <AdminRefresh retry={refresh} loading={loading} failed={refreshFailed} />
             <ActionButton type="button" variant="ghost" className="gaia-modal-button gaia-modal-button--primary" aria-haspopup="dialog"
               ref={inviteButton} aria-disabled={loading || undefined} onPress={event => open(event.target, { kind: "create" })}>
               <Pictogram name="plus" /> Inviter une personne
@@ -146,9 +143,12 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           </AdminTable>
         ) : <p className="secondary">Aucune invitation n’attend de réponse.</p>}
       </section>
-      <ActionToast message={action || loading ? undefined : refreshFailed ? refreshFeedback : notice}
-        error={refreshFailed} href={notice ? "/administration?onglet=journal" : undefined} linkLabel="Voir le journal"
-        onDismiss={refreshFailed ? () => setRefreshDismissed(true) : undefined} />
+      <ActionToast message={action ? undefined : refreshFeedback ?? notice}
+        error={showRefreshError} href={notice ? "/administration?onglet=journal" : undefined} linkLabel="Voir le journal"
+        onDismiss={() => {
+          setNotice(undefined);
+          if (showRefreshError) setRefreshDismissed(true);
+        }} />
       {action && <UserActionDialog action={action} currentEmail={currentEmail} onChanged={changed} onRefresh={refresh}
         onAccessLost={denyAccess} onClose={close} />}
     </div>

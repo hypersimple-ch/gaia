@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { openProviderAccess } from '../src/access.ts';
 
 const credentials = { email: 'ops/support@example.ch', password: 'provider-regression-synthetic-password' };
 const workspace = { slug: 'espace-essai', name: 'Espace essai', logoUrl: '/gaia.svg', color: '#24624d', email: 'admin@example.test' };
@@ -16,6 +17,46 @@ const createPath = '/api/workspaces';
 const correctEmailPath = `${createPath}/${workspace.slug}/invitation/correct-email`;
 const providerOrigin = 'https://provider.example.test';
 const foreignOrigin = 'https://foreign.example.test';
+
+test('HTTP worktree consoles require the exact local profile hostname, port, and bind address', (t) => {
+  const origin = 'http://console.wt-0123456789ab.localhost:4321';
+  const profile = {
+    GAIA_PROVIDER_ORIGIN: origin,
+    GAIA_TENANT_ORIGIN_SUFFIX: 'wt-0123456789ab.localhost',
+    GAIA_PROVIDER_HOST: '127.0.0.1',
+    PORT: '4321',
+    GAIA_PROVIDER_EMAIL: credentials.email,
+    GAIA_PROVIDER_PASSWORD: credentials.password,
+  };
+  const previous = Object.fromEntries(Object.keys(profile).map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  Object.assign(process.env, profile);
+  assert.equal(openProviderAccess().secure, false);
+
+  for (const overrides of [
+    { GAIA_TENANT_ORIGIN_SUFFIX: '' },
+    { GAIA_TENANT_ORIGIN_SUFFIX: 'wt-abcdef012345.localhost' },
+    { GAIA_PROVIDER_ORIGIN: 'http://workspace.wt-0123456789ab.localhost:4321' },
+    { GAIA_PROVIDER_ORIGIN: 'http://console.wt-0123456789ab.localhost' },
+    { PORT: '4322' },
+    { GAIA_PROVIDER_HOST: '0.0.0.0' },
+    { GAIA_PROVIDER_ORIGIN: 'http://console.example.test:4321' },
+    { GAIA_PROVIDER_ORIGIN: 'http://console.dev.localhost:4321', GAIA_TENANT_ORIGIN_SUFFIX: 'dev.localhost' },
+  ]) {
+    Object.assign(process.env, profile, overrides);
+    assert.throws(() => openProviderAccess(), /GAIA_PROVIDER_ORIGIN/, JSON.stringify(overrides));
+  }
+
+  Object.assign(process.env, profile, { GAIA_PROVIDER_ORIGIN: 'http://localhost:3100' });
+  assert.equal(openProviderAccess().secure, false);
+  process.env.GAIA_PROVIDER_ORIGIN = providerOrigin;
+  assert.equal(openProviderAccess().secure, true);
+});
 
 async function expectStatus(response, status, message) {
   await response.body?.cancel();
