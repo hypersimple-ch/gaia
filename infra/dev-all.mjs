@@ -1,15 +1,18 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readdirSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { command, readState } from './provision-common.mjs';
+import { lastLogLine, sessionLog } from './dev-dashboard-log.mjs';
+import { dockerObservationFormat, observeContainers, statusSnapshot } from './dev-dashboard-state.mjs';
+import { command, isLocalTenantState, readState, saveState } from './provision-common.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provisioner = fileURLToPath(new URL('./provision-local.mjs', import.meta.url));
 
-function readyTenants(root) {
+function readyTenants(root, suffix) {
   let entries;
   try { entries = readdirSync(root, { withFileTypes: true }); }
   catch (error) {
@@ -20,8 +23,12 @@ function readyTenants(root) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const { name: slug } = entry;
-    const state = readState(join(root, slug, 'state.json'));
-    if (state?.ready === true && typeof state.project === 'string') tenants.set(slug, state.project);
+    const file = join(root, slug, 'state.json');
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+    let state;
+    try { state = readState(file); }
+    catch { throw new Error(`Impossible de lire l’état local : ${file}`); }
+    if (state?.ready === true && isLocalTenantState(state, slug, suffix)) tenants.set(slug, state.project);
   }
   return tenants;
 }
@@ -30,51 +37,105 @@ async function runningServices(signal) {
   const services = await command('docker', ['ps', '--filter', 'status=running',
     '--filter', 'label=com.docker.compose.project', '--format',
     '{{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.service"}}'], { signal });
-  const gateways = new Set();
-  const web = new Set();
-  for (const row of services.split('\n')) {
-    const [project, service] = row.split(' ');
-    if (service === 'gateway') gateways.add(project);
-    if (service === 'web') web.add(project);
-  }
-  return { gateways, web };
+  return new Set(services.split('\n'));
 }
 
-export async function devAll(root) {
+async function allContainers(tenants, signal) {
+  const output = await command('docker', ['ps', '--all', '--no-trunc', '--filter',
+    'label=com.docker.compose.project', '--format', dockerObservationFormat], { signal });
+  return observeContainers(tenants, output);
+}
+
+function tenantEnvironment() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GAIA_PROVIDER_') || key === 'GAIA_PROVISION_COMMAND' || key === 'PORT') delete env[key];
+  }
+  return env;
+}
+
+function buildImage(signal, target) {
+  return command('docker', ['build', '--quiet', '--network', 'host', ...(target ? ['--target', target] : []),
+    '-f', join(checkout, 'infra', 'Dockerfile'), checkout], { signal, timeout: 600_000 });
+}
+
+export async function devAll(root, { dashboardDir, tenantSuffix } = {}) {
   root = resolve(root);
   const controller = new AbortController();
   const { signal } = controller;
   const workers = new Map();
+  const tenantEnv = tenantEnvironment();
+  const statusFile = dashboardDir && join(dashboardDir, 'status.json');
+  const providerLogFile = dashboardDir && join(dashboardDir, 'provider.log');
+  const appendProvider = providerLogFile && sessionLog(providerLogFile);
+  let tenants = new Map();
+  let observation;
+  const publish = (phase) => {
+    if (statusFile) saveState(statusFile, statusSnapshot(phase, tenants, observation));
+  };
+  let provider;
   let fallback;
   let image;
   let dockerUnavailable = false;
   let failed = false;
 
-  function launch(binary, args, options, name, wholeGroup = false) {
-    const child = spawn(binary, args, { stdio: 'inherit', detached: true, ...options });
+  function launch(binary, args, options, name, kind) {
+    const captureProvider = kind === 'provider' && appendProvider;
+    const labelStandalone = kind === 'standalone' && dashboardDir;
+    const child = spawn(binary, args, { stdio: 'inherit', detached: true, ...options,
+      ...(captureProvider || labelStandalone ? { stdio: ['ignore', 'pipe', 'pipe'] } : {}) });
+    if (captureProvider) {
+      const record = (chunk) => {
+        try { appendProvider(chunk); }
+        catch (error) {
+          if (!signal.aborted) console.error(`Impossible d’écrire les journaux de la console : ${error.message}`);
+          failed = true;
+          stop();
+        }
+      };
+      child.stdout.on('data', record);
+      child.stderr.on('data', record);
+    } else if (labelStandalone) {
+      for (const input of [child.stdout, child.stderr]) {
+        createInterface({ input }).on('line', (line) => console.log(`[Frontend autonome] ${line}`));
+      }
+    }
     const job = { exited: false, stopping: false };
     job.stop = () => {
       if (job.exited || job.stopping || !child.pid) return;
       job.stopping = true;
-      // The worker handles its own descendants and restores the web before exiting.
-      // The standalone pnpm/Next tree has no worker and needs a group signal instead.
-      try { process.kill(wholeGroup ? -child.pid : child.pid, 'SIGTERM'); }
+      // Tenant and console launchers own their children. Standalone Next runs under pnpm.
+      try { process.kill(kind === 'standalone' ? -child.pid : child.pid, 'SIGTERM'); }
       catch (error) { if (error.code !== 'ESRCH') throw error; }
     };
     job.done = once(child, 'close').then(([status, exitSignal]) => {
-      if (!wholeGroup && (status === 0 || status === 75)) return;
-      if (wholeGroup && job.stopping) return;
+      if (kind === 'tenant' && status === 75) {
+        console.warn(`${name} utilise déjà le mode développement d’un autre processus.`);
+        return;
+      }
+      if (kind === 'tenant' ? status === 0 : job.stopping) return;
       failed = true;
-      console.error(`${name} s’est arrêté (${status ?? exitSignal}).`);
+      const startupError = captureProvider && lastLogLine(providerLogFile,
+        (line) => line === 'Error: database is locked' || line.startsWith('Error: listen EADDRINUSE:'));
+      if (startupError === 'Error: database is locked') {
+        console.error('La console fournisseur ne peut pas démarrer : son inventaire SQLite est verrouillé par une autre console.');
+      } else if (startupError) {
+        console.error(`${name} n’a pas pu ouvrir son port : ${startupError}`);
+      } else {
+        console.error(`${name} s’est arrêté (${status ?? exitSignal}).`);
+      }
+      if (kind === 'provider') stop();
     }, (error) => {
       failed = true;
       console.error(`${name} n’a pas démarré : ${error.message}`);
+      if (kind === 'provider') stop();
     }).finally(() => { job.exited = true; });
     return job;
   }
 
   function stop() {
     controller.abort();
+    provider?.stop();
     fallback?.stop();
     for (const worker of workers.values()) worker.stop();
   }
@@ -82,49 +143,66 @@ export async function devAll(root) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
+    if (statusFile) tenants = readyTenants(root, tenantSuffix);
+    publish('base-image');
+    console.log('Préparation de l’image locale des espaces…');
+    const baseImage = await buildImage(signal);
+    if (!/^sha256:[0-9a-f]{64}$/.test(baseImage)) throw new Error('Image locale des espaces introuvable.');
+    const tag = `gaia-tenant:dev-${baseImage.slice(7)}`;
+    await command('docker', ['tag', baseImage, tag], { signal });
+    if (signal.aborted) return;
+    provider = launch(process.execPath, [join(checkout, 'scripts/console.mjs')], {
+      cwd: checkout, env: { ...process.env, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
+        GAIA_PROVISION_COMMAND: provisioner },
+    }, 'La console fournisseur', 'provider');
     while (!signal.aborted) {
-      const tenants = readyTenants(root);
+      tenants = readyTenants(root, tenantSuffix);
       let running;
       try {
-        running = tenants.size ? await runningServices(signal) : { gateways: new Set(), web: new Set() };
+        if (statusFile) {
+          observation = tenants.size ? await allContainers(tenants, signal) : new Map();
+          running = new Set();
+          for (const [key, container] of observation) if (container.state === 'running') running.add(key);
+        } else running = tenants.size ? await runningServices(signal) : new Set();
         dockerUnavailable = false;
       } catch (error) {
         if (signal.aborted) break;
         if (!dockerUnavailable) console.error(`Impossible de découvrir les espaces actifs : ${error.message}`);
         dockerUnavailable = true;
+        observation = null;
       }
       if (signal.aborted) break;
+      publish('watch');
 
+      const activeProject = (project) => ['gateway', 'backend', 'web'].every(service => running.has(`${project} ${service}`));
+      const active = running ? [...tenants].filter(([, project]) => activeProject(project)) : [];
       for (const [slug, worker] of workers) {
         const inactive = tenants.get(slug) !== worker.project || (running && (
-          !running.gateways.has(worker.project) || (worker.exited && !running.web.has(worker.project))));
+          !running.has(`${worker.project} gateway`) || (worker.exited && !activeProject(worker.project))));
         if (inactive) worker.stop();
         // Keep the slot after an unexpected exit while the tenant is still running.
         if ((inactive || worker.stopping) && worker.exited) workers.delete(slug);
       }
-      const active = running ? [...tenants].filter(([, project]) =>
-        running.gateways.has(project) && running.web.has(project)) : [];
+      // Re-check liveness after building; never start a stopped tenant to enable dev mode.
       const candidates = active.filter(([slug]) => !workers.has(slug));
       if (candidates.length) {
         if (!image) {
-          console.log('Construction de l’image web de développement…');
-          // Build with the workstation's registry/DNS access; tenant networks stay isolated.
-          image = await command('docker', ['build', '--quiet', '--network', 'host', '--target', 'web-dev', '-f',
-            join(checkout, 'infra', 'Dockerfile'), checkout], { signal, timeout: 600_000 });
-          // The build can take minutes; rediscover before replacing any web container.
+          publish('dev-image');
+          console.log('Construction de l’image de développement du backend et du web…');
+          image = await buildImage(signal, 'tenant-dev');
           continue;
         }
-        const env = { ...process.env, GAIA_LOCAL_STATE_DIR: root, GAIA_DEV_WEB_IMAGE: image,
-          GAIA_DEV_WEB_SOURCE: checkout };
+        const env = { ...tenantEnv, GAIA_LOCAL_STATE_DIR: root, GAIA_DEV_TENANT_IMAGE: image,
+          GAIA_DEV_BASE_IMAGE: baseImage, GAIA_DEV_TENANT_SOURCE: checkout, GAIA_DEV_LOGS_OBSERVED: statusFile ? '1' : '0' };
         for (const [slug, project] of candidates) {
-          const worker = launch(process.execPath, [provisioner, 'dev-web', slug], { env }, `Le web de ${slug}`);
+          const worker = launch(process.execPath, [provisioner, 'dev-tenant', slug], { env }, `L’espace ${slug}`, 'tenant');
           worker.project = project;
           workers.set(slug, worker);
         }
-      } else if (!fallback && !active.length && ![...workers.values()].some((worker) => !worker.exited)) {
+      } else if (tenantEnv.BACKEND_URL && !fallback && !active.length && ![...workers.values()].some((worker) => !worker.exited)) {
         fallback = launch('pnpm', ['--filter', '@gaia/web', 'dev'], {
-          cwd: checkout, stdio: ['ignore', 'inherit', 'inherit'],
-        }, 'Le serveur Next.js autonome', true);
+          cwd: checkout, env: tenantEnv, stdio: ['ignore', 'inherit', 'inherit'],
+        }, 'Le serveur Next.js autonome', 'standalone');
       }
       await sleep(2_000, undefined, { signal });
     }
@@ -135,7 +213,9 @@ export async function devAll(root) {
     }
   } finally {
     stop();
-    await Promise.all([fallback?.done, ...[...workers.values()].map((worker) => worker.done)]);
+    try { publish('shutdown'); }
+    catch (error) { failed = true; console.error(`Impossible de publier l’arrêt : ${error.message}`); }
+    await Promise.all([provider?.done, fallback?.done, ...[...workers.values()].map((worker) => worker.done)]);
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     if (failed) process.exitCode = 1;

@@ -15,8 +15,9 @@ COPY packages/ui/ packages/ui/
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @gaia/backend build && pnpm --filter @gaia/web build
 
-FROM workspace AS web-dev
-RUN pnpm --filter '@gaia/web...' install --frozen-lockfile
+FROM workspace AS tenant-dev
+RUN pnpm --filter '@gaia/backend...' --filter '@gaia/web...' install --frozen-lockfile
+COPY apps/backend/ apps/backend/
 COPY apps/web/ apps/web/
 COPY packages/ui/ packages/ui/
 
