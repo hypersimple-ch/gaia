@@ -94,7 +94,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                 <Table.Row key={member.id} id={member.id}>
                   <Table.Cell><span id={`admin-member-${member.id}`}>{member.email}{member.email === currentEmail && <span className="tenant-admin-you">Vous</span>}</span></Table.Cell>
                   <Table.Cell><RightsBadges {...member} /></Table.Cell>
-                  <Table.Cell><TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                  <Table.Cell><TextActionButton onFocus={event => event.stopPropagation()} className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
                     aria-describedby={`admin-member-${member.id}`} onPress={event => open(event.target, {
                       kind: "member-rights", target: member, lastAdmin: member.role === "admin" && adminCount === 1,
                     })}>Modifier les droits</TextActionButton></Table.Cell>
@@ -128,7 +128,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                     <Table.Cell><RightsBadges {...invitation} /></Table.Cell>
                     {!compactTable && <Table.Cell data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></Table.Cell>}
                     <Table.Cell data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</Table.Cell>
-                    <Table.Cell><div className="tenant-admin-row-actions">
+                    <Table.Cell><div className="tenant-admin-row-actions" onFocus={event => event.stopPropagation()}>
                       <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
                         aria-describedby={targetId} onPress={event => open(event.target, { kind: "invitation-rights", target: invitation })}>Modifier les droits</TextActionButton>
                       <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
