@@ -366,6 +366,7 @@ async function launchManagedDev() {
       for (const key of Object.keys(process.env)) if (!Object.hasOwn(clean, key)) delete process.env[key];
       Object.assign(context, { origin: session.origin, credentials: profile.envFile, ca: join(profile.root, 'ca.crt') });
     } else {
+      context.credentials = settingsFile;
       context.origin = process.env.GAIA_PROVIDER_ORIGIN || settings.GAIA_PROVIDER_ORIGIN;
       context.ca = process.env.NODE_EXTRA_CA_CERTS || settings.NODE_EXTRA_CA_CERTS;
     }

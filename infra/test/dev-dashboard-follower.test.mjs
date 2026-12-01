@@ -31,6 +31,8 @@ if (process.argv.at(-1) === ${JSON.stringify(oldId)}) {
   });
   console.log('first container log');
   setInterval(() => {}, 1000);
+} else if (process.argv.at(-1) === 'c'.repeat(64)) {
+  console.log('frontend container log');
 } else {
   if (!existsSync(process.env.FOLLOW_TEST_MARKER)) console.error('overlapping readers');
   console.error('replacement container log');
@@ -38,10 +40,11 @@ if (process.argv.at(-1) === ${JSON.stringify(oldId)}) {
 `, { mode: 0o700 });
   const update = (id) => saveState(join(root, 'status.json'), {
     phase: 'watch', dockerAvailable: true, tenants: [{ slug: 'recette-alpe', project,
-      services: { backend: { id, state: 'running', status: 'Up 1 second' } } }],
+      services: { backend: { id, state: 'running', status: 'Up 1 second' },
+        web: { id: 'c'.repeat(64), state: 'running', status: 'Up 1 second' } } }],
   });
   update(oldId);
-  const child = spawn(process.execPath, [observer, root, 'container', project, 'backend'], {
+  const child = spawn(process.execPath, [observer, root, 'tenant', project], {
     env: { ...process.env, PATH: `${root}:${process.env.PATH}`, FOLLOW_TEST_MARKER: marker },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -55,7 +58,8 @@ if (process.argv.at(-1) === ${JSON.stringify(oldId)}) {
   for (const stream of [child.stdout, child.stderr]) {
     stream.setEncoding('utf8').on('data', (text) => { output += text; });
   }
-  await expectOutput(() => output, /first container log/);
+  await expectOutput(() => output, /\[Backend\] first container log/);
+  await expectOutput(() => output, /\[Frontend\] frontend container log/);
   update(replacementId);
   await expectOutput(() => output, /replacement container log/);
   await expectOutput(() => output, /Suivi terminé/);

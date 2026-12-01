@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { watch } from 'node:fs';
+import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { followSessionLog, logText } from './dev-dashboard-log.mjs';
 import { containerId, containerLabel, serviceNames } from './dev-dashboard-state.mjs';
@@ -86,7 +87,8 @@ function containerLogs(directory, project, service) {
   const file = join(directory, 'status.json');
   let target, key, reader, lastId;
   let disposed = false;
-  const say = (line) => process.stdout.write(`${line}\n`);
+  const source = service === 'web' ? 'Frontend' : 'Backend';
+  const say = (line) => process.stdout.write(`[${source}] ${line}\n`);
 
   function connect() {
     const { container, available } = target;
@@ -105,9 +107,16 @@ function containerLogs(directory, project, service) {
     reader = child;
     for (const stream of [child.stdout, child.stderr]) {
       const sanitize = logText();
+      let pending = '';
       stream.on('data', (chunk) => {
-        if (!disposed && target === current) process.stdout.write(sanitize(chunk));
+        if (disposed || target !== current) return;
+        const lines = (pending + sanitize(chunk)).split('\n');
+        pending = lines.pop();
+        for (const line of lines) say(line);
+        // Bound buffering for tools that emit progress without a newline.
+        if (pending.length >= 16_384) { say(pending); pending = ''; }
       });
+      stream.on('end', () => { if (pending && !disposed && target === current) say(pending); });
     }
     child.on('error', (error) => {
       if (!disposed && target === current) say(oneLine(error.message));
@@ -142,12 +151,43 @@ function containerLogs(directory, project, service) {
   };
 }
 
-const [directory, view, project, service] = process.argv.slice(2);
+const [directory, view, project] = process.argv.slice(2);
 let dispose;
+// Credentials live only in this transient pane, never in logs or layout files.
+function showCredentials() {
+  const socket = createConnection(join(directory, 'login.sock'));
+  let data = '';
+  socket.setEncoding('utf8');
+  socket.on('data', (chunk) => { data += chunk; });
+  const unavailable = () => process.stdout.write('Identifiants indisponibles.\n');
+  socket.on('error', unavailable);
+  socket.on('end', () => {
+    try {
+      const { email, password } = JSON.parse(data);
+      if (!email || !password) return unavailable();
+      const safe = (value) => logText()(Buffer.from(value)).replace(/[\n\t]/g, ' ');
+      process.stdout.write(`E-mail : ${safe(email)}\n\nMot de passe :\n${safe(password)}\n`);
+    } catch { unavailable(); }
+  });
+  process.stdout.write('Échap : masquer et revenir aux journaux\n\n');
+  process.stdin.setRawMode(true);
+  process.stdin.on('data', (key) => { if (key.toString() === '\x1b') stop(); });
+  return () => {
+    socket.destroy();
+    process.stdin.setRawMode(false);
+    process.stdin.pause();
+  };
+}
 switch (view) {
-  case 'container':
-    dispose = containerLogs(directory, project, service);
+  case 'credentials':
+    dispose = showCredentials();
     break;
+  case 'tenant': {
+    const backend = containerLogs(directory, project, 'backend');
+    const frontend = containerLogs(directory, project, 'web');
+    dispose = () => { backend(); frontend(); };
+    break;
+  }
   case 'overview':
     dispose = overview(directory);
     break;
@@ -160,7 +200,7 @@ switch (view) {
     dispose = followSessionLog(join(directory, 'events.log'), (text) => process.stdout.write(text));
     break;
   case 'footer': {
-    process.stdout.write('Ctrl-C : arrêter le développement');
+    process.stdout.write('← → : onglets   c : identifiants   Ctrl-C : arrêter');
     process.stdin.resume();
     dispose = () => process.stdin.pause();
     break;
