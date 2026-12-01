@@ -484,7 +484,7 @@
       },
       {
         "name": "Attente et résultat d’une action",
-        "body": "Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée. En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.",
+        "body": "Éviter les sauts de mise en page. Un accordéon ou un message de validation peut déplacer les commandes voisines si le changement de hauteur est animé, à l’ouverture comme à la fermeture. Avec `prefers-reduced-motion: reduce`, le changement est immédiat. Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée. En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.",
         "section": "components"
       },
       {
@@ -542,7 +542,7 @@
       "Do donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d'écran et l'anneau de focus."
     ],
     "donts": [
-      "Don't écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.",
+      "Don't écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs. Ne pas colorer en rouge un bouton d’action destructrice.",
       "Don't ajouter une couleur de succès ou d'avertissement.",
       "Don't mettre le logo ou un avatar devant les réponses de Gaia.",
       "Don't poser une ombre sur ce qui ne flotte pas.",

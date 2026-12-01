@@ -596,9 +596,12 @@ Les dialogues portalisés réutilisent les couleurs de l’espace affiché.
 Dans une navigation, le marqueur de page courante et le focus visible restent distincts ;
 ne pas ajouter de soulignement au survol. Garder les liens dans le texte reconnaissables.
 
-Après une action, garder les commandes en place. Réserver la place du libellé et de
-l’indicateur avant l’attente, réutiliser l’aide sous un champ pour son erreur et réserver
-une zone annoncée dans les dialogues. Les messages longs peuvent se replier. Pour un
+Éviter les sauts de mise en page. Un accordéon ou un message de validation peut
+déplacer les commandes voisines si le changement de hauteur est animé, à l’ouverture
+comme à la fermeture. Avec `prefers-reduced-motion: reduce`, le changement est immédiat.
+
+Réserver la place du libellé et de l’indicateur avant l’attente, réutiliser l’aide sous
+un champ pour son erreur et réserver une zone annoncée dans les dialogues. Les messages longs peuvent se replier. Pour un
 résultat de page, utiliser une notification `Toast` en bas de la fenêtre, sans déplacement
 du focus : confirmation temporaire (pause au focus), erreur jusqu’à fermeture ou nouvel
 essai. Cette règle ne fige pas les hauteurs lors d’une navigation, d’un filtre ou d’un
@@ -876,7 +879,8 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
   lecteur d'écran et l'anneau de focus.
 
 ### Don't:
-- **Don't** écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.
+- **Don't** écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs.
+  Ne pas colorer en rouge un bouton d’action destructrice.
 - **Don't** ajouter une couleur de succès ou d'avertissement.
 - **Don't** mettre le logo ou un avatar devant les réponses de Gaia.
 - **Don't** poser une ombre sur ce qui ne flotte pas.
@@ -1149,6 +1153,8 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   La barre reste en place au défilement sur grand écran et passe en haut à `60rem` et en dessous.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
   panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
+  Sous le champ e-mail, réserver la hauteur du message de validation, selon le nombre
+  de lignes qu’il occupe. Rapprocher « Continuer » pour garder le formulaire compact.
   Aux deux étapes, le logo horizontal Gaia (150 px) apparaît seul au-dessus du panneau
   de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
   le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la

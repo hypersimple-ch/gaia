@@ -4,21 +4,32 @@ import { Button, Description, FieldError, Input, Label, Spinner, TextField, type
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
 
-function FieldFeedback({ description, error }: { description?: string; error?: string }) {
+export function FieldFeedback({ description, error, messages }: {
+  description?: string;
+  error?: string;
+  messages?: readonly string[];
+}) {
+  if (!description && !error && !messages?.length) return null;
   return (
     <div className="gaia-field-feedback">
+      {messages?.map(message => (
+        <span key={message} className="field-error" data-visible="true" aria-hidden="true">{message}</span>
+      ))}
+      {description && error && <span className="description" aria-hidden="true">{description}</span>}
       {error ? <FieldError><span role="alert">{error}</span></FieldError>
         : description && <Description>{description}</Description>}
     </div>
   );
 }
 
-export function EmailField({ type = "email", defaultValue, autoFocus, placeholder, error, onChange }: {
+const emailMessages = ["Saisissez une adresse e-mail valide."] as const;
+
+export function EmailField({ type = "email", defaultValue, autoFocus, placeholder, invalid, onChange }: {
   type?: "email" | "text";
   defaultValue?: string;
   autoFocus?: boolean;
   placeholder?: string;
-  error?: string;
+  invalid?: boolean;
   onChange?: (value: string) => void;
 }) {
   return (
@@ -29,7 +40,7 @@ export function EmailField({ type = "email", defaultValue, autoFocus, placeholde
       defaultValue={defaultValue}
       autoFocus={autoFocus}
       validationBehavior="aria"
-      isInvalid={Boolean(error)}
+      isInvalid={invalid}
       onChange={onChange}
     >
       <Label>Adresse e-mail</Label>
@@ -43,7 +54,7 @@ export function EmailField({ type = "email", defaultValue, autoFocus, placeholde
         enterKeyHint="next"
         placeholder={placeholder}
       />
-      <FieldFeedback error={error} />
+      <FieldFeedback messages={emailMessages} error={invalid ? emailMessages[0] : undefined} />
     </TextField>
   );
 }
@@ -89,7 +100,7 @@ export function IconOnlyButton({ className, onPressStart, onPressEnd, ...props }
 }
 
 export function PasswordField({
-  name, label, autoComplete, autoFocus, description, error, pending, onChange,
+  name, label, autoComplete, autoFocus, description, error, messages, pending, onChange,
   minLength, maxLength, enterKeyHint = "done",
 }: {
   name: string;
@@ -98,6 +109,7 @@ export function PasswordField({
   autoFocus?: boolean;
   description?: string;
   error?: string;
+  messages?: readonly string[];
   pending?: boolean;
   minLength?: number;
   maxLength?: number;
@@ -141,7 +153,7 @@ export function PasswordField({
           </Pictogram>
         </IconOnlyButton>
       </div>
-      {(autoComplete === "new-password" || description || error) && <FieldFeedback description={description} error={error} />}
+      <FieldFeedback description={description} error={error} messages={messages} />
     </TextField>
   );
 }

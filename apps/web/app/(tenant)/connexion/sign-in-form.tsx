@@ -9,10 +9,7 @@ const signInPath = "/api/auth/sign-in/email";
 const unavailable = "La connexion est momentanément indisponible. Réessayez dans un instant.";
 
 function parseEmail(value: string) {
-  const parsed = emailInput.safeParse(value);
-  return parsed.success
-    ? { email: value.trim() }
-    : { error: parsed.error.issues[0].message };
+  return emailInput.safeParse(value).success ? value.trim() : undefined;
 }
 
 async function submitCredentials({ email, password }: { email: string; password: string }) {

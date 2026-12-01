@@ -275,10 +275,21 @@ Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le
 natif pour la structure et les champs cachés, et les liens pour les destinations. Un
 dialogue ouvert dans un portail reprend les couleurs de l’espace.
 
+Éviter les sauts de mise en page. Un accordéon ou un message de validation peut
+déplacer les commandes voisines si le changement de hauteur est animé, à l’ouverture
+comme à la fermeture. Avec `prefers-reduced-motion: reduce`, le changement est immédiat.
+
 Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
 à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
 En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ;
 une erreur reste jusqu’à sa fermeture ou au prochain essai.
+
+Sous un `TextField` HeroUI, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
+`<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,
+avec `isInvalid={invalid}` sur le champ. `messages` contient les erreurs possibles :
+leur texte réserve une seule zone, assez haute pour le message qui prend le plus
+de lignes à la largeur disponible. Seule l’erreur active est annoncée et affichée
+en rouge, à la place de l’aide facultative (`description`).
 
 Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect,
@@ -296,7 +307,7 @@ Elevation:
 - Posé au premier plan: 0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)
 - Ligne choisie: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)
 Don't:
-- Don't écrire du texte en rouge, ni colorer en rouge un bouton d'action destructrice.
+- Don't écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs. Ne pas colorer en rouge un bouton d’action destructrice.
 - Don't ajouter une couleur de succès ou d'avertissement.
 - Don't mettre le logo ou un avatar devant les réponses de Gaia.
 - Don't poser une ombre sur ce qui ne flotte pas.

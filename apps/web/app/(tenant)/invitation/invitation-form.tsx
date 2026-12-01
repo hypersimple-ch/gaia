@@ -9,6 +9,16 @@ const invitationPath = "/api/invitations/accept";
 const previewPath = "/api/invitations/preview";
 const unavailableMessage = "L’activation est momentanément indisponible. Réessayez dans un instant.";
 const passwordLength = `Utilisez entre ${PASSWORD_MIN_LENGTH} et ${PASSWORD_MAX_LENGTH} caractères.`;
+const passwordErrors = {
+  short: `Mot de passe trop court : saisissez au moins ${PASSWORD_MIN_LENGTH} caractères.`,
+  long: `Mot de passe trop long : utilisez au maximum ${PASSWORD_MAX_LENGTH} caractères.`,
+};
+const confirmationErrors = {
+  missing: "Confirmez votre mot de passe.",
+  mismatch: "Les deux mots de passe ne correspondent pas.",
+};
+const passwordMessages = Object.values(passwordErrors);
+const confirmationMessages = Object.values(confirmationErrors);
 
 function subscribeToFragment(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -41,9 +51,9 @@ type ConfirmationIssue = { field: "confirmation"; kind: "missing" | "mismatch"; 
 type FieldIssue = { field: "password"; message: string } | ConfirmationIssue;
 
 function validateConfirmation(password: string, confirmation: string): ConfirmationIssue | undefined {
-  if (!confirmation) return { field: "confirmation", kind: "missing", message: "Confirmez votre mot de passe." };
+  if (!confirmation) return { field: "confirmation", kind: "missing", message: confirmationErrors.missing };
   if (password !== confirmation) {
-    return { field: "confirmation", kind: "mismatch", message: "Les deux mots de passe ne correspondent pas." };
+    return { field: "confirmation", kind: "mismatch", message: confirmationErrors.mismatch };
   }
 }
 
@@ -102,9 +112,9 @@ function InvitationAttempt({ token }: { token: string }) {
     setFieldError(undefined);
     let issue: FieldIssue | undefined;
     if (password.length < PASSWORD_MIN_LENGTH) {
-      issue = { field: "password", message: `Mot de passe trop court : saisissez au moins ${PASSWORD_MIN_LENGTH} caractères.` };
+      issue = { field: "password", message: passwordErrors.short };
     } else if (password.length > PASSWORD_MAX_LENGTH) {
-      issue = { field: "password", message: `Mot de passe trop long : utilisez au maximum ${PASSWORD_MAX_LENGTH} caractères.` };
+      issue = { field: "password", message: passwordErrors.long };
     } else {
       issue = validateConfirmation(password, confirmation);
     }
@@ -142,6 +152,7 @@ function InvitationAttempt({ token }: { token: string }) {
         minLength={PASSWORD_MIN_LENGTH}
         maxLength={PASSWORD_MAX_LENGTH}
         description={passwordLength}
+        messages={passwordMessages}
         error={fieldError?.field === "password" ? fieldError.message : undefined}
         pending={pending}
       />
@@ -151,6 +162,7 @@ function InvitationAttempt({ token }: { token: string }) {
         autoComplete="new-password"
         minLength={PASSWORD_MIN_LENGTH}
         maxLength={PASSWORD_MAX_LENGTH}
+        messages={confirmationMessages}
         error={fieldError?.field === "confirmation" ? fieldError.message : undefined}
         pending={pending}
       />

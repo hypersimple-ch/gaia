@@ -7,9 +7,7 @@ const action = '/api/login';
 const unavailable = 'La connexion est momentanément indisponible. Réessayez dans un instant.';
 
 function parseEmail(value: string) {
-  return isProviderEmail(normalizeProviderEmail(value))
-    ? { email: value.trim() }
-    : { error: 'Saisissez une adresse e-mail valide.' };
+  return isProviderEmail(normalizeProviderEmail(value)) ? value.trim() : undefined;
 }
 
 async function submitCredentials(credentials: { email: string; password: string }) {

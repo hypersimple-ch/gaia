@@ -7,11 +7,11 @@ import { ActionToast } from "./action-toast";
 export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCredentials }: {
   action: string;
   emailInputType?: "email" | "text";
-  parseEmail: (value: string) => { email: string } | { error: string };
+  parseEmail: (value: string) => string | undefined;
   submitCredentials: (credentials: { email: string; password: string }) => Promise<string | undefined>;
 }) {
   const [email, setEmail] = useState("");
-  const [emailError, setEmailError] = useState("");
+  const [emailInvalid, setEmailInvalid] = useState(false);
   const [passwordStep, setPasswordStep] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -20,13 +20,13 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
     event.preventDefault();
     const form = event.currentTarget;
     const parsed = parseEmail(String(new FormData(form).get("email") ?? ""));
-    if ("error" in parsed) {
-      setEmailError(parsed.error);
+    if (parsed === undefined) {
+      setEmailInvalid(true);
       (form.elements.namedItem("email") as HTMLInputElement).focus();
       return;
     }
-    setEmailError("");
-    setEmail(parsed.email);
+    setEmailInvalid(false);
+    setEmail(parsed);
     setPasswordStep(true);
   }
 
@@ -45,15 +45,15 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
 
   if (!passwordStep) {
     return (
-      <form key="email" className="gaia-form" method="post" noValidate onSubmit={continueToPassword}>
+      <form key="email" className="gaia-form gaia-email-form" method="post" noValidate onSubmit={continueToPassword}>
         <EmailField
           type={emailInputType}
           defaultValue={email}
           autoFocus={Boolean(email)}
           placeholder="nom@entreprise.ch"
-          error={emailError}
+          invalid={emailInvalid}
           onChange={(value) => {
-            if (emailError && "email" in parseEmail(value)) setEmailError("");
+            if (emailInvalid && parseEmail(value) !== undefined) setEmailInvalid(false);
           }}
         />
         <SubmitButton label="Continuer" />
