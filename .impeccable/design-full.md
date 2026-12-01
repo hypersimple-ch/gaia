@@ -379,7 +379,7 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 
 ### Correspondance avec les variables de HeroUI
 
-Le thème partagé [`@gaia/ui/styles.css`](packages/ui/src/styles.css) s’appuie sur HeroUI 3.2.8
+Le thème partagé [`@gaia/ui/styles.css`](../packages/ui/src/styles.css) s’appuie sur HeroUI 3.2.8
 et Tailwind 4. Il utilise `--foreground`, `--muted`, `--surface`, `--border`, `--accent`,
 `--accent-foreground`, `--focus`, `--danger`, `--radius` et les variables `--field-*`.
 
@@ -571,7 +571,7 @@ avant le pilote). L'ombre et l'anneau de focus suivent la forme du coin.
 Un mot surligné et une case à cocher ont 4 px. Une jauge fait 6 px de haut, avec 3 px de rayon.
 Les filets font 1 px. Les pictogrammes sont au trait de 1,5 px sur une grille de 24 px,
 affichés à 16 ou 18 px, bouts et angles arrondis.
-Le web charge le [sprite de pictogrammes du tour 10](packages/ui/public/icons.svg)
+Le web charge le [sprite de pictogrammes du tour 10](../packages/ui/public/icons.svg)
 depuis la même origine (`/icons.svg#oeil`, par exemple). La connexion et l’invitation
 utilisent `oeil`, `cadenas`, `alerte` et `coche` à 18 px ; le trait suit la couleur du texte.
 La prop `name` de `Pictogram` accepte uniquement les identifiants du sprite.
@@ -590,12 +590,12 @@ contrôles, même s'il n'a qu'un pictogramme.
 Des composants HeroUI (React, Tailwind CSS v4) réglés par les variables ci-dessus. Un composant
 d'une autre bibliothèque doit être adapté aux mêmes variables.
 
-L’espace client sert d’exemple pour [`@gaia/ui`](packages/ui/src/index.ts). `GaiaScreen` reçoit
+L’espace client sert d’exemple pour [`@gaia/ui`](../packages/ui/src/index.ts). `GaiaScreen` reçoit
 le nom, l’URL du logo et la couleur déjà validés par l’application ; l’image est chargée par
 le navigateur, pas par Next.js. `GaiaPanel` structure la page ; les avis et les contrôles
 d’accès s’emploient dans un formulaire `.gaia-form`, avec ou sans la variante `auth` du
 panneau pour `PasswordField`. L’application garde les requêtes,
-les redirections et les règles d’accès. Les [actifs partagés](packages/ui/public/) gardent
+les redirections et les règles d’accès. Les [actifs partagés](../packages/ui/public/) gardent
 leurs URL à la racine de l’espace, à l’exception des polices. Les deux applications
 préchargent Geist et Outfit sous des URL dont l’empreinte dépend du contenu ; si elles
 arrivent trop tard, le repli système reste affiché. La console conserve ses autres URL
@@ -1111,7 +1111,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   aux trois points de la même ligne, ou au bouton qui a ouvert le dialogue directement.
   Pour un renouvellement, le focus initial va sur « Annuler » ; pour une correction, sur
   le champ d’adresse e-mail.
-- **Dialogue partagé.** Réutiliser [`GaiaModal`](packages/ui/src/modal.tsx) pour un formulaire
+- **Dialogue partagé.** Réutiliser [`GaiaModal`](../packages/ui/src/modal.tsx) pour un formulaire
   ou une confirmation qui doit interrompre la page. Le panneau fait 520 px sur grand écran,
   se replie sur mobile et défile d’un seul tenant si la hauteur manque : le titre, le
   nom de l’espace, les champs et les actions restent accessibles. Le titre Outfit fait 20 px.
@@ -1176,7 +1176,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   de la page, avant une éventuelle restauration par l’historique.
 - Garder le lien d’évitement, les libellés natifs et l’anneau de focus.
 
-Références : [console locale dans le README](README.md#console-locale-interactive),
-[styles de la console](apps/provider/app/provider-console.css),
-[inventaire](apps/provider/app/workspace-inventory.tsx) et
-[composants partagés](packages/ui/src).
+Références : [console locale dans le README](../README.md#console-locale-interactive),
+[styles de la console](../apps/provider/app/provider-console.css),
+[inventaire](../apps/provider/app/workspace-inventory.tsx) et
+[composants partagés](../packages/ui/src).

@@ -37,6 +37,8 @@ Les dates `AAAA-MM-JJ` délimitent le cycle à minuit UTC : début inclus, fin e
 
 **Vérification ciblée** : après `pnpm --filter @gaia/backend build`, définir `TEST_DATABASE_URL` comme ci-dessous puis lancer `node --test --test-name-pattern='company envelope bounds|durable threshold notices|capped, deduplicated usage|usage completed after expiry' apps/backend/test/admission.test.mjs`. Ces scénarios préparent les débits via le point d’entrée interne et observent les refus, le journal, les budgets, les agrégats et les alertes via HTTP sur PostgreSQL. Ils ne vérifient ni la remontée des tokens et l’arrêt d’un modèle réel (#33), ni le renouvellement et les ajustements (#36). Pour la recette web, dans un espace fictif, ouvrir **Crédits**, tenter de dépasser l’enveloppe, puis redistribuer deux budgets avec un motif et vérifier le journal. Sur une session distincte de collaborateur, aucun montant en crédits ne doit être visible.
 
+<a id="console-locale-interactive"></a>
+
 ### Développement local : console, web et backend
 
 Après `pnpm install --frozen-lockfile`, lancer `pnpm local:init`. Dans le checkout principal, cette commande crée `.env` (mot de passe et clé générés) et `.env.example` (sans secrets) sans remplacer les fichiers existants.
@@ -59,7 +61,7 @@ Si une ancienne console utilise encore le même inventaire SQLite, arrêter cett
 
 Utiliser `Ctrl-C` (mode normal dans Zellij) ou `/skill:stop-dev` pour arrêter le développement de ce checkout. Fermer ou détacher la vue Zellij arrête aussi son superviseur. Les URL de ses espaces ne répondent plus ; les autres worktrees restent en ligne. Au prochain lancement, seuls les services enregistrés dans `.gaia-local/dev-resume.json` sont repris. Les espaces déjà hors ligne le restent.
 
-La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur de `DESIGN.md`](DESIGN.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
+La console reste au thème Gaia, indépendamment de l’apparence des espaces clients. Elle reprend le tour 10 de l’interface, décrit dans la [section Console fournisseur du guide complet](.impeccable/design-full.md#console-fournisseur) ; le serveur fournit lui-même le logo et les polices Geist/Outfit, sans CDN.
 
 ### Exploiter la console fournisseur
 
