@@ -61,8 +61,19 @@ export function printConnection(state) {
   console.log(JSON.stringify({ origin: state.origin, provisionSecret: state.provisionSecret }));
 }
 
+const isSlug = (slug) => typeof slug === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug);
+
+export function isLocalProject(slug, project) {
+  return isSlug(slug) && typeof project === 'string' && /^gaia-local-[a-f0-9]{16}-(.+)$/.exec(project)?.[1] === slug;
+}
+
+export function isLocalTenantState(state, slug, suffix) {
+  return Number.isInteger(state?.port) && state.port > 0 && state.port <= 65535
+    && state.origin === `https://${slug}.${suffix}:${state.port}` && isLocalProject(slug, state.project);
+}
+
 function checkSlug(slug) {
-  if (typeof slug !== 'string' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) {
+  if (!isSlug(slug)) {
     throw new Error('Slug DNS invalide (1 à 63 lettres minuscules ASCII, chiffres ou tirets intérieurs).');
   }
   return slug;

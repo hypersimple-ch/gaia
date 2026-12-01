@@ -4,10 +4,9 @@
   "packageManager": "pnpm@12.9.1",
   "engines": { "node": ">=22.18.0" },
   "scripts": {
-    "dev": "node infra/provision-local.mjs dev-web",
+    "dev": "node infra/provision-local.mjs dev-tenant",
     "local:init": "node scripts/init-local.mjs",
-    "local:update-web": "node --env-file-if-exists=.env infra/provision-local.mjs update-web",
-    "console": "node scripts/console.mjs",
+    "local:update-web": "node infra/provision-local.mjs update-web",
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test && node --test infra/test/*.test.mjs",

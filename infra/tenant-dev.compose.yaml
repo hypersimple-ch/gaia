@@ -1,0 +1,52 @@
+services:
+  backend:
+    image: ${GAIA_DEV_TENANT_IMAGE:?}
+    restart: "no"
+    init: true
+    command: [pnpm, dev]
+    environment:
+      NODE_ENV: development
+      GAIA_DEV_SCHEMA_PREPARED: 'yes'
+    labels:
+      ch.hypersimple.gaia.dev-session: ${GAIA_DEV_TENANT_SESSION:?}
+    volumes:
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/apps/backend/src
+        target: /app/apps/backend/src
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/packages/provisioning/src
+        target: /app/packages/provisioning/src
+        read_only: true
+  web:
+    image: ${GAIA_DEV_TENANT_IMAGE:?}
+    restart: "no"
+    command: [./node_modules/.bin/next, dev, --hostname, 0.0.0.0]
+    labels:
+      ch.hypersimple.gaia.dev-session: ${GAIA_DEV_TENANT_SESSION:?}
+    volumes:
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/apps/web/app
+        target: /app/apps/web/app
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/apps/web/lib
+        target: /app/apps/web/lib
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/apps/web/public
+        target: /app/apps/web/public
+        read_only: true
+      # Mount source without hiding pnpm's image-installed node_modules.
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/packages/provisioning/src
+        target: /app/packages/provisioning/src
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/packages/ui/src
+        target: /app/packages/ui/src
+        read_only: true
+      - type: bind
+        source: ${GAIA_DEV_TENANT_SOURCE:?}/packages/ui/public
+        target: /app/packages/ui/public
+        read_only: true

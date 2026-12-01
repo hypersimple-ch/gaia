@@ -123,6 +123,7 @@ function tenantOriginPolicy() {
   if (!sample || sample.origin !== `https://gaia-example.${suffix}` || !/^[a-z0-9.-]+(?::[1-9]\d{0,4})?$/.test(suffix)) {
     throw new Error('GAIA_TENANT_ORIGIN_SUFFIX doit être un suffixe DNS canonique, avec un port non standard si nécessaire.');
   }
+  const allowDynamicPort = suffix === 'localhost' || /^wt-[0-9a-f]{12}\.localhost$/.test(suffix);
   return (slug: string, input: unknown, secret: unknown): Deployment => {
     if (typeof input !== 'string' || !URL.canParse(input) || typeof secret !== 'string' || !secretRE.test(secret)) {
       throw new InputError('Origine HTTPS ou secret de provisionnement invalide.');
@@ -130,7 +131,7 @@ function tenantOriginPolicy() {
     const origin = new URL(input);
     const expected = new URL(`https://${slug}.${suffix}`);
     if (input !== origin.origin || origin.protocol !== 'https:' || origin.hostname !== expected.hostname ||
-        (suffix !== 'localhost' && origin.port !== expected.port)) {
+        (!allowDynamicPort && origin.port !== expected.port)) {
       throw new InputError('L’origine HTTPS doit correspondre exactement à l’identifiant et au domaine attendus.');
     }
     return { origin: origin.origin, provisionSecret: secret };

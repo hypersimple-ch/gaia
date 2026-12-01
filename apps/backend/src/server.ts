@@ -30,7 +30,11 @@ if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 0 || port > 6553
 const pool = new pg.Pool({ connectionString: required('DATABASE_URL') });
 const database = new Kysely<TenantDatabase>({ dialect: new PostgresDialect({ pool }) });
 try {
-  await migrate(database, origin, authSecret);
+  // The local dev provisioner boots the pinned production release first. Reloads
+  // must not apply source migrations that release cannot run after dev stops.
+  if (process.env.NODE_ENV !== 'development' || process.env.GAIA_DEV_SCHEMA_PREPARED !== 'yes') {
+    await migrate(database, origin, authSecret);
+  }
   await purgeExpiredAdminEvents(database);
 } catch (error) {
   await database.destroy();

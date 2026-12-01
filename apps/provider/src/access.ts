@@ -20,11 +20,22 @@ function digest(value: string) {
   return createHash('sha256').update(value, 'utf8').digest();
 }
 
+function allowsLocalHttp(url: URL) {
+  if (url.protocol !== 'http:') return false;
+  if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return true;
+
+  const suffix = process.env.GAIA_TENANT_ORIGIN_SUFFIX ?? '';
+  return /^wt-[0-9a-f]{12}\.localhost$/.test(suffix) &&
+    url.hostname === `console.${suffix}` &&
+    process.env.GAIA_PROVIDER_HOST === '127.0.0.1' &&
+    Number(url.port) > 0 && url.port === process.env.PORT;
+}
+
 export function openProviderAccess(): ProviderAccess {
   const origin = process.env.GAIA_PROVIDER_ORIGIN ?? '';
   const publicUrl = URL.parse(origin);
   if (!publicUrl || publicUrl.origin !== origin ||
-      (publicUrl.protocol !== 'https:' && !(publicUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(publicUrl.hostname)))) {
+      (publicUrl.protocol !== 'https:' && !allowsLocalHttp(publicUrl))) {
     throw new Error('GAIA_PROVIDER_ORIGIN doit être l’origine HTTPS exacte de la console (HTTP autorisé uniquement en boucle locale).');
   }
   const configuredEmail = normalizeProviderEmail(process.env.GAIA_PROVIDER_EMAIL ?? '');
