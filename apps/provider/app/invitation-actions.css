@@ -1,1 +1,12 @@
-.invitation-form > .gaia-modal-button { justify-self: start; }
+.invitation-copy { justify-self: start; }
+
+.invitation-feedback {
+  block-size: 4lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.invitation-feedback:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

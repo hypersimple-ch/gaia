@@ -1,12 +1,14 @@
 'use client';
 
 import type { Branding } from '@gaia/provisioning';
-import { brandingTheme, SubmitButton } from '@gaia/ui';
+import { ActionButton, ActionToast, brandingTheme } from '@gaia/ui';
+import { Description, Input, Label, TextField } from '@heroui/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 type BrandingResult = { branding: Branding; confirmed: boolean };
 
 type Operation = 'load' | 'verify' | 'save';
+type Feedback = { message: string; error?: boolean };
 
 async function post(action: string, body: URLSearchParams, fallback: string) {
   const response = await fetch(action, { method: 'POST', body }).catch(() => { throw new Error(fallback); });
@@ -24,6 +26,7 @@ async function post(action: string, body: URLSearchParams, fallback: string) {
 const readError = 'Impossible de charger l’apparence de l’espace. Réessayez dans quelques instants.';
 const saveError = 'Impossible de confirmer l’enregistrement. Vérifiez l’apparence avant de réessayer.';
 const confirmation = 'L’apparence affichée est confirmée.';
+const unconfirmed = 'La dernière modification n’est pas confirmée. L’aperçu montre les valeurs renvoyées par l’espace.';
 
 async function readSaved(action: string, csrf: string): Promise<BrandingResult> {
   const response = await post(`${action}/verify`, new URLSearchParams({ csrf }), readError);
@@ -53,10 +56,10 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
   const [saved, setSaved] = useState<BrandingResult>();
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState<Operation | null>('load');
-  const [feedback, setFeedback] = useState('');
-  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState<Feedback>();
+  const submitting = useRef(false);
   const initial = useRef<Promise<BrandingResult> | null>(null);
-  const errorSummary = useRef<HTMLParagraphElement>(null);
+  const navigating = useRef(false);
 
   useEffect(() => {
     // Reuse the same read when React replays the mount effect in development.
@@ -65,10 +68,11 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     void result.then((value) => {
       if (active) {
         setSaved(value);
-        if (verifying && value.confirmed) setFeedback(confirmation);
+        if (!value.confirmed) setFeedback({ message: unconfirmed, error: true });
+        else if (verifying) setFeedback({ message: confirmation });
       }
     }, (failure: unknown) => {
-      if (active) setError(failure instanceof Error ? failure.message : readError);
+      if (active) setFeedback({ message: failure instanceof Error ? failure.message : readError, error: true });
     }).finally(() => {
       if (active) setPending(null);
     });
@@ -76,29 +80,38 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
   }, [action, csrf, verifying]);
 
   useEffect(() => {
-    if (error) errorSummary.current?.focus();
-  }, [error]);
+    function restore(event: PageTransitionEvent) {
+      if (!event.persisted || !navigating.current) return;
+      navigating.current = false;
+      submitting.current = false;
+      setPending(null);
+    }
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, []);
 
   async function verify() {
-    if (pending) return;
+    if (pending || submitting.current) return;
+    submitting.current = true;
     setPending('verify');
-    setError('');
-    setFeedback('');
+    setFeedback(undefined);
     try {
       const value = await readSaved(action, csrf);
       setSaved(value);
       setRevision((previous) => previous + 1);
-      if (value.confirmed) setFeedback(confirmation);
+      setFeedback(value.confirmed ? { message: confirmation } : { message: unconfirmed, error: true });
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : readError);
+      setFeedback({ message: failure instanceof Error ? failure.message : readError, error: true });
     } finally {
+      submitting.current = false;
       setPending(null);
     }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || submitting.current) return;
+    submitting.current = true;
     const fields = new FormData(event.currentTarget);
     const body = new URLSearchParams({
       csrf,
@@ -107,25 +120,22 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
       color: String(fields.get('color') ?? ''),
     });
     setPending('save');
-    setError('');
-    setFeedback('');
+    setFeedback(undefined);
     try {
       await post(action, body, saveError);
+      navigating.current = true;
       window.location.assign(back);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : saveError);
+      navigating.current = false;
+      submitting.current = false;
+      setFeedback({ message: failure instanceof Error ? failure.message : saveError, error: true });
       setPending(null);
     }
   }
 
   return (
     <>
-      <div className="branding-feedback" role="status">
-        {pending === 'load' ? 'Chargement de l’apparence…' : pending === 'verify' ? 'Vérification de l’apparence…' : feedback}
-        {saved && !saved.confirmed && !pending && !feedback &&
-          'La dernière modification n’est pas confirmée. L’aperçu montre les valeurs renvoyées par l’espace.'}
-      </div>
-      {error && <p ref={errorSummary} className="branding-feedback" role="alert" tabIndex={-1}>{error}</p>}
+      <ActionToast {...feedback} />
       {saved && (
         <div className="branding-editor">
           <form className="gaia-form" action={action} method="post" onSubmit={save} aria-labelledby="branding-edit-title" key={revision}>
@@ -134,34 +144,35 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
             <input type="hidden" name="csrf" value={csrf} />
             <fieldset disabled={Boolean(pending)}>
               <legend className="sr-only">Nom, logo et couleur</legend>
-              <div className="text-field">
-                <label className="label" htmlFor="branding-name">Nom affiché</label>
-                <input className="input" id="branding-name" name="name" defaultValue={saved.branding.name} required maxLength={100} />
-              </div>
-              <div className="text-field">
-                <label className="label" htmlFor="branding-logo">Adresse du logo <span className="branding-note">(facultatif)</span></label>
-                <input className="input" id="branding-logo" name="logoUrl" defaultValue={saved.branding.logoUrl} maxLength={2048}
-                  inputMode="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-describedby="branding-logo-help" />
-                <p id="branding-logo-help" className="description">Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg.</p>
-              </div>
-              <div className="text-field">
-                <label className="label" htmlFor="branding-color">Couleur des actions</label>
-                <input className="input" id="branding-color" name="color" defaultValue={saved.branding.color} required maxLength={7}
-                  pattern="#[a-fA-F0-9]{6}" spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-describedby="branding-color-help" />
-                <p id="branding-color-help" className="description">Au format #RRGGBB, par exemple #263E6C.</p>
-              </div>
-              <div className="provider-form-actions">
-                <SubmitButton pending={pending === 'save'} label="Enregistrer l’apparence" pendingLabel="Enregistrement…" />
-              </div>
+              <TextField name="name" defaultValue={saved.branding.name} isRequired validationBehavior="native">
+                <Label>Nom affiché</Label>
+                <Input maxLength={100} />
+              </TextField>
+              <TextField name="logoUrl" defaultValue={saved.branding.logoUrl}>
+                <Label>Adresse du logo <span className="branding-note">(facultatif)</span></Label>
+                <Input maxLength={2048} inputMode="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+                <Description>Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg.</Description>
+              </TextField>
+              <TextField name="color" defaultValue={saved.branding.color} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="native">
+                <Label>Couleur des actions</Label>
+                <Input maxLength={7} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+                <Description>Au format #RRGGBB, par exemple #263E6C.</Description>
+              </TextField>
             </fieldset>
+            <div className="provider-form-actions">
+              <ActionButton type="submit" variant="primary" className="primary-action" isDisabled={pending === 'verify'}
+                isPending={pending === 'save'} pendingLabel="Enregistrement…">Enregistrer l’apparence</ActionButton>
+            </div>
           </form>
           <BrandingPreview branding={saved.branding} />
         </div>
       )}
       <div className="branding-verify">
-        <button type="button" className="provider-control provider-control-outline" aria-disabled={Boolean(pending)} onClick={verify}>
+        <ActionButton type="button" variant="ghost" className="provider-control provider-control-outline"
+          isDisabled={pending === 'save'} isPending={pending === 'load' || pending === 'verify'}
+          pendingLabel={pending === 'load' ? 'Chargement de l’apparence…' : 'Vérification de l’apparence…'} onPress={verify}>
           {saved ? 'Vérifier l’apparence' : 'Recharger l’apparence'}
-        </button>
+        </ActionButton>
         {saved && <p className="branding-note">La vérification recharge les valeurs enregistrées sans les modifier.</p>}
       </div>
     </>

@@ -1,6 +1,7 @@
 'use client';
 
-import { GaiaModal, GaiaModalTrigger, Notice, Pictogram } from '@gaia/ui';
+import { ActionButton, GaiaModal, GaiaModalTrigger, Pictogram } from '@gaia/ui';
+import { Input, Label, TextField } from '@heroui/react';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
@@ -43,6 +44,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
   const formId = useId();
   const invitationInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
+  const copying = useRef(false);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -57,6 +59,8 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
     request.current = controller;
     setBusy(true);
     setError('');
+    setCopyStatus('');
+    let navigating = false;
     try {
       const response = await fetch(`${endpoint}/${kind}`, { method: 'POST', body, cache: 'no-store', signal: controller.signal });
       if (response.ok) {
@@ -64,9 +68,9 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
           const disclosed: Handoff = await response.json();
           if (!controller.signal.aborted) setHandoff(disclosed);
         } else if (!controller.signal.aborted) {
-          setHandoff(null);
           // Replace the document before the row can be used with its previous status.
           window.location.reload();
+          navigating = true;
         }
         return;
       }
@@ -81,7 +85,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
       if (action === 'handoff' && !disclose) setHandoff(null);
       setError('L’action n’a pas été confirmée. Actualisez le suivi avant de réessayer.');
     } finally {
-      if (request.current === controller) {
+      if (!navigating && request.current === controller) {
         request.current = null;
         setBusy(false);
       }
@@ -89,8 +93,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
   }, [action, endpoint]);
 
   useEffect(() => {
-    if (action !== 'handoff') return;
-    void post('handoff', new URLSearchParams({ csrf }));
+    if (action === 'handoff') void post('handoff', new URLSearchParams({ csrf }));
     function clearOnPageHide() {
       request.current?.abort();
       // Unmount the portal before this document can be frozen for history navigation.
@@ -116,15 +119,19 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
 
   async function copy() {
     const input = invitationInput.current;
-    if (!input || !handoff || request.current) return;
+    if (!input || !handoff || request.current || copying.current) return;
+    copying.current = true;
+    setCopyStatus('');
     try {
       await navigator.clipboard.writeText(handoff.invitationUrl);
-      if (invitationInput.current === input) setCopyStatus('Lien copié.');
+      if (invitationInput.current === input && !request.current) setCopyStatus('Lien copié.');
     } catch {
-      if (invitationInput.current !== input) return;
+      if (invitationInput.current !== input || request.current) return;
       input.focus();
       input.select();
       setCopyStatus('Le lien est sélectionné. Copiez-le avec le raccourci clavier de votre appareil.');
+    } finally {
+      copying.current = false;
     }
   }
 
@@ -134,31 +141,35 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
     <GaiaModal title={title} subject={name} description={instructions} onClose={onClose}
       isPending={changing} cancelAutoFocus={action !== 'email'}
       actions={(action !== 'handoff' || handoff) && (
-        <button className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId} aria-disabled={changing}>{submit}</button>
+        <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId}
+          isPending={changing} pendingLabel="Opération en cours…">{submit}</ActionButton>
       )}>
       <form id={formId} className="gaia-form invitation-form" action={`${endpoint}/${operation}`} method="post" onSubmit={submitOperation}>
         <input type="hidden" name="csrf" value={csrf} />
         {action === 'email' && (
-          <label className="text-field">
-            <span className="label">Nouvelle adresse e-mail</span>
-            <input className="input" type="email" name="email" autoComplete="off" maxLength={254} required autoFocus readOnly={changing} />
-          </label>
+          <TextField type="email" name="email" isRequired autoFocus isReadOnly={changing} validationBehavior="native">
+            <Label>Nouvelle adresse e-mail</Label>
+            <Input autoComplete="off" maxLength={254} />
+          </TextField>
         )}
         {handoff && (
           <>
             <p>Destinataire : <strong>{handoff.email}</strong></p>
-            <label className="text-field">
-              <span className="label">Lien d’invitation</span>
-              <input className="input" type="text" ref={invitationInput} value={handoff.invitationUrl} readOnly autoComplete="off" />
-            </label>
-            <button className="gaia-modal-button" type="button" onClick={copy} aria-disabled={changing}>
+            <TextField isReadOnly value={handoff.invitationUrl}>
+              <Label>Lien d’invitation</Label>
+              <Input ref={invitationInput} autoComplete="off" />
+            </TextField>
+            <ActionButton className="gaia-modal-button invitation-copy" type="button" onPress={copy} isDisabled={changing}>
               <Pictogram name="copier" /> Copier le lien
-            </button>
-            <p className="inventory-secondary" role="status" hidden={!copyStatus}>{copyStatus}</p>
+            </ActionButton>
           </>
         )}
-        {error && <Notice error>{error}</Notice>}
-        {busy && <p className="inventory-secondary" role="status">{changing ? 'Opération en cours…' : 'Chargement de l’invitation…'}</p>}
+        <div className="invitation-feedback" tabIndex={error || copyStatus ? 0 : undefined}>
+          <p role="alert">{error}</p>
+          <p className="inventory-secondary" role="status">
+            {busy && !changing ? 'Chargement de l’invitation…' : copyStatus}
+          </p>
+        </div>
       </form>
     </GaiaModal>
   );

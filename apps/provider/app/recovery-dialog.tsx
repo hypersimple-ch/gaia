@@ -1,7 +1,8 @@
 'use client';
 
-import { GaiaModal, GaiaModalTrigger } from '@gaia/ui';
-import { useEffect, useId } from 'react';
+import { ActionButton, GaiaModal, GaiaModalTrigger } from '@gaia/ui';
+import { Description, Input, Label, TextField } from '@heroui/react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 type RecoveryProps = {
@@ -11,6 +12,45 @@ type RecoveryProps = {
   originKnown: boolean;
   csrf: string;
 };
+
+function useRecoverySubmission() {
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    function restore(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      submitting.current = false;
+      setPending(false);
+    }
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, []);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    if (submitting.current) {
+      event.preventDefault();
+      return;
+    }
+    // The browser still sends the first POST, including both hidden values.
+    submitting.current = true;
+    setPending(true);
+  }
+  return { pending, onSubmit };
+}
+
+export function RecoveryResume({ slug, csrf, label }: { slug: string; csrf: string; label: string }) {
+  const { pending, onSubmit } = useRecoverySubmission();
+  return (
+    <form action={`/api/workspaces/${encodeURIComponent(slug)}/recovery`} method="post" onSubmit={onSubmit}>
+      <input type="hidden" name="csrf" value={csrf} />
+      <input type="hidden" name="action" value="resume" />
+      <ActionButton className="provider-control" type="submit" variant="ghost" isPending={pending} pendingLabel="Reprise en cours…">
+        {label}
+      </ActionButton>
+    </form>
+  );
+}
 
 export function RecoveryDialogTrigger({ label, ...recovery }: RecoveryProps & { label: string }) {
   return (
@@ -22,6 +62,7 @@ export function RecoveryDialogTrigger({ label, ...recovery }: RecoveryProps & { 
 
 export function RecoveryDialog({ action, slug, name, originKnown, csrf, onClose }: RecoveryProps & { onClose: () => void }) {
   const formId = useId();
+  const { pending, onSubmit } = useRecoverySubmission();
   const recover = action === 'recover';
   const askOrigin = recover && !originKnown;
   const title = recover ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement';
@@ -37,26 +78,32 @@ export function RecoveryDialog({ action, slug, name, originKnown, csrf, onClose 
   }, [onClose]);
 
   return (
-    <GaiaModal title={title} subject={name} description={instructions} onClose={onClose} cancelAutoFocus={false}
+    <GaiaModal title={title} subject={name} description={instructions} onClose={onClose} cancelAutoFocus={false} isPending={pending}
       actions={(
-        <button className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId}>
+        <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId}
+          isPending={pending} pendingLabel="Reprise en cours…">
           Reprendre sur l’instance vérifiée
-        </button>
+        </ActionButton>
       )}>
-      <form id={formId} className="gaia-form" action={`/api/workspaces/${encodeURIComponent(slug)}/recovery`} method="post" autoComplete="off">
+      <form id={formId} className="gaia-form" action={`/api/workspaces/${encodeURIComponent(slug)}/recovery`}
+        method="post" autoComplete="off" onSubmit={onSubmit}
+        onFocus={event => {
+          // React Aria focuses without scrolling; the dialog can be taller than the viewport.
+          event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }}>
         <input type="hidden" name="csrf" value={csrf} />
         <input type="hidden" name="action" value={action} />
         {askOrigin && (
-          <div className="text-field">
-            <label className="label" htmlFor={`${formId}-origin`}>Origine HTTPS confirmée</label>
-            <input className="input" id={`${formId}-origin`} name="origin" type="url" required maxLength={512} autoFocus aria-describedby={`${formId}-origin-help`} />
-            <p id={`${formId}-origin-help`} className="description">Sans barre oblique finale.</p>
-          </div>
+          <TextField name="origin" type="url" isRequired autoFocus validationBehavior="native">
+            <Label>Origine HTTPS confirmée</Label>
+            <Input maxLength={512} />
+            <Description>Sans barre oblique finale.</Description>
+          </TextField>
         )}
-        <label className="text-field">
-          <span className="label">Secret de provisionnement</span>
-          <input className="input" name="provisionSecret" type="password" required maxLength={512} autoFocus={!askOrigin} />
-        </label>
+        <TextField name="provisionSecret" type="password" isRequired autoFocus={!askOrigin} validationBehavior="native">
+          <Label>Secret de provisionnement</Label>
+          <Input maxLength={512} />
+        </TextField>
       </form>
     </GaiaModal>
   );

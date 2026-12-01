@@ -29,6 +29,7 @@
 
 .provider-brand,
 .provider-control { text-decoration: none; }
+.provider-console nav a.provider-control:hover { text-decoration: none; }
 
 .provider-brand img { inline-size: 8.25rem; block-size: auto; }
 .provider-logout { margin-block-start: auto; }
@@ -47,7 +48,6 @@
 }
 
 .provider-control-outline { border: 1px solid var(--field-border); }
-.provider-control[aria-disabled='true'] { opacity: 0.65; }
 
 .provider-console .gaia-form .input { padding-inline: var(--provider-field-padding, 0.875rem); }
 

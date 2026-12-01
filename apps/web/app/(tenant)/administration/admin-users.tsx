@@ -1,8 +1,9 @@
 "use client";
 
-import { Pictogram } from "@gaia/ui";
-import { useCallback, useRef, useState, type MouseEvent } from "react";
-import { AdminDate, AdminFeedback, AdminLoadError, useAdminData, type Invitation, type Member, type Rights } from "./admin-data";
+import { ActionButton, ActionToast, Pictogram, TextActionButton, restoreTriggerFocus } from "@gaia/ui";
+import { Table } from "@heroui/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AdminDate, AdminLoadError, AdminRefresh, AdminTable, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
 function RightsBadges({ role, designer }: Rights) {
@@ -13,106 +14,143 @@ function RightsBadges({ role, designer }: Rights) {
 }
 
 export function AdminUsers({ currentEmail }: { currentEmail: string }) {
-  const { data, status, loading, reload } = useAdminData<{ members: Member[]; invitations: Invitation[] }>("users");
+  const { data, status, loading, reload, denyAccess } = useAdminData<{ members: Member[]; invitations: Invitation[] }>("users");
+  const compactTable = useCompactAdminTable();
   const [action, setAction] = useState<UserAction>();
-  const [notice, setNotice] = useState("");
-  const clearNotice = useCallback(() => setNotice(""), []);
+  const [notice, setNotice] = useState<string>();
+  const [refreshDismissed, setRefreshDismissed] = useState(false);
   const inviteButton = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const now = Date.now();
   const pendingCount = data?.invitations.filter(invitation => Date.parse(invitation.expiresAt) > now).length ?? 0;
   const adminCount = data?.members.filter(member => member.role === "admin").length ?? 0;
-  const feedback = !action && status !== 401 && status !== 403 ? notice : "";
+  const refreshFailed = data !== undefined && status !== undefined;
+  const showRefreshError = !loading && !refreshDismissed && refreshFailed;
+  const refreshFeedback = showRefreshError
+    ? (notice ? `${notice} ${adminRefreshError}` : adminRefreshError)
+    : undefined;
 
-  function open(event: MouseEvent<HTMLButtonElement>, next: UserAction) {
-    if (loading) return;
-    event.currentTarget.focus({ preventScroll: true });
-    setNotice("");
+  const close = useCallback(() => {
+    const source = trigger.current;
+    setAction(undefined);
+    // HeroUI can return focus to the grid row instead of the action that opened the dialog.
+    restoreTriggerFocus(source);
+  }, []);
+
+  // A successful refresh can remove the trigger after the dialog has closed.
+  useEffect(() => {
+    const source = trigger.current;
+    if (!data || action || !source || source.isConnected) return;
+    trigger.current = null;
+    restoreTriggerFocus(inviteButton.current);
+  }, [action, data]);
+
+  function open(element: Element, next: UserAction) {
+    if (loading || !(element instanceof HTMLButtonElement)) return;
+    trigger.current = element;
+    element.focus({ preventScroll: true });
+    setNotice(undefined);
     setAction(next);
+  }
+
+  function refresh() {
+    setRefreshDismissed(false);
+    reload();
   }
 
   function changed(message: string) {
     setNotice(message);
-    reload();
+    refresh();
+  }
+
+  if (!data) {
+    return status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
+      : <p className="secondary" role="status">Chargement des membres et des invitations…</p>;
   }
 
   return (
     <div className="tenant-admin-users">
-      {status !== undefined && <AdminLoadError status={status} retry={reload} />}
-      {!data ? loading && <p className="secondary" role="status">Chargement des membres et des invitations…</p> : (
-        <>
-          <section className="tenant-admin-section">
-            <div className="tenant-admin-section-head">
-              <div>
-                <h2 id="admin-members-heading">Membres</h2>
-                <p className="secondary">{data.members.length === 1 ? "1 membre" : `${data.members.length} membres`} · {pendingCount === 1 ? "1 invitation en attente" : `${pendingCount} invitations en attente`}</p>
-              </div>
-              <button type="button" className="gaia-modal-button gaia-modal-button--primary" aria-haspopup="dialog"
-                ref={inviteButton} aria-disabled={loading} onClick={event => open(event, { kind: "create" })}>
-                <Pictogram name="plus" /> Inviter une personne
-              </button>
-            </div>
-            {data.members.length ? (
-              <div className="tenant-admin-table-scroll" role="region" aria-labelledby="admin-members-heading" tabIndex={0}>
-                <table className="tenant-admin-table tenant-admin-members" role="table" aria-labelledby="admin-members-heading">
-                  <thead><tr><th scope="col">Adresse e-mail</th><th scope="col">Droits</th><th scope="col">Actions</th></tr></thead>
-                  <tbody role="rowgroup">
-                    {data.members.map(member => (
-                      <tr key={member.id} role="row">
-                        <th scope="row" role="rowheader" id={`admin-member-${member.id}`}>{member.email}{member.email === currentEmail && <span className="tenant-admin-you">Vous</span>}</th>
-                        <td role="cell"><RightsBadges {...member} /></td>
-                        <td role="cell"><button type="button" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading}
-                          aria-describedby={`admin-member-${member.id}`} onClick={event => open(event, {
-                            kind: "member-rights", target: member, lastAdmin: member.role === "admin" && adminCount === 1,
-                          })}>Modifier les droits</button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : <p className="secondary">Aucun membre dans cet espace.</p>}
-          </section>
-          <section className="tenant-admin-section">
-            <div>
-              <h2 id="admin-invitations-heading">Invitations</h2>
-              {data.invitations.length > 0 && <p className="secondary">Pour corriger une adresse, annulez son invitation puis créez-en une nouvelle.</p>}
-            </div>
-            {data.invitations.length ? (
-              <div className="tenant-admin-table-scroll" role="region" aria-labelledby="admin-invitations-heading" tabIndex={0}>
-                <table className="tenant-admin-table tenant-admin-invitations" role="table" aria-labelledby="admin-invitations-heading">
-                  <thead><tr><th scope="col">Adresse e-mail</th><th scope="col">Droits prévus</th><th scope="col" className="tenant-admin-invitation-sent">Lien créé le</th><th scope="col">Expiration</th><th scope="col">Actions</th></tr></thead>
-                  <tbody role="rowgroup">
-                    {data.invitations.map(invitation => {
-                      const expired = Date.parse(invitation.expiresAt) <= now;
-                      return (
-                        <tr key={invitation.id} role="row">
-                          <th scope="row" role="rowheader" id={`admin-invitation-${invitation.id}`}>{invitation.email}</th>
-                          <td role="cell"><RightsBadges {...invitation} /></td>
-                          <td role="cell" className="tenant-admin-invitation-sent" data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></td>
-                          <td role="cell" data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</td>
-                          <td role="cell"><div className="tenant-admin-row-actions">
-                            <button type="button" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading}
-                              aria-describedby={`admin-invitation-${invitation.id}`}
-                              onClick={event => open(event, { kind: "invitation-rights", target: invitation })}>Modifier les droits</button>
-                            <button type="button" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading}
-                              aria-describedby={`admin-invitation-${invitation.id}`}
-                              onClick={event => open(event, { kind: "resend", target: invitation })}>Renvoyer</button>
-                            <button type="button" className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading}
-                              aria-describedby={`admin-invitation-${invitation.id}`}
-                              onClick={event => open(event, { kind: "cancel", target: invitation })}>Annuler l’invitation</button>
-                          </div></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : <p className="secondary">Aucune invitation n’attend de réponse.</p>}
-          </section>
-        </>
-      )}
-      <AdminFeedback message={feedback} onExpire={clearNotice} />
-      {action && <UserActionDialog action={action} currentEmail={currentEmail} onChanged={changed} onRefresh={reload}
-        onClose={() => setAction(undefined)} focusAfterCancel={() => inviteButton.current?.focus({ preventScroll: true })} />}
+      <section className="tenant-admin-section">
+        <div className="tenant-admin-section-head">
+          <div>
+            <h2 id="admin-members-heading">Membres</h2>
+            <p className="secondary">{data.members.length === 1 ? "1 membre" : `${data.members.length} membres`} · {pendingCount === 1 ? "1 invitation en attente" : `${pendingCount} invitations en attente`}</p>
+          </div>
+          <div className="tenant-admin-toolbar">
+            <AdminRefresh retry={refresh} loading={loading} failed={refreshFailed} />
+            <ActionButton type="button" variant="ghost" className="gaia-modal-button gaia-modal-button--primary" aria-haspopup="dialog"
+              ref={inviteButton} aria-disabled={loading || undefined} onPress={event => open(event.target, { kind: "create" })}>
+              <Pictogram name="plus" /> Inviter une personne
+            </ActionButton>
+          </div>
+        </div>
+        {data.members.length ? (
+          <AdminTable heading="admin-members-heading" className="tenant-admin-members">
+            <Table.Header>
+              <Table.Column isRowHeader>Adresse e-mail</Table.Column><Table.Column>Droits</Table.Column><Table.Column>Actions</Table.Column>
+            </Table.Header>
+            <Table.Body>
+              {data.members.map(member => (
+                <Table.Row key={member.id} id={member.id}>
+                  <Table.Cell><span id={`admin-member-${member.id}`}>{member.email}{member.email === currentEmail && <span className="tenant-admin-you">Vous</span>}</span></Table.Cell>
+                  <Table.Cell><RightsBadges {...member} /></Table.Cell>
+                  <Table.Cell><TextActionButton onFocus={event => event.stopPropagation()} className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                    aria-describedby={`admin-member-${member.id}`} onPress={event => open(event.target, {
+                      kind: "member-rights", target: member, lastAdmin: member.role === "admin" && adminCount === 1,
+                    })}>Modifier les droits</TextActionButton></Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </AdminTable>
+        ) : <p className="secondary">Aucun membre dans cet espace.</p>}
+      </section>
+      <section className="tenant-admin-section">
+        <div>
+          <h2 id="admin-invitations-heading">Invitations</h2>
+          {data.invitations.length > 0 && <p className="secondary">Pour corriger une adresse, annulez son invitation puis créez-en une nouvelle.</p>}
+        </div>
+        {data.invitations.length ? (
+          <AdminTable heading="admin-invitations-heading" className={`tenant-admin-invitations${compactTable ? " tenant-admin-invitations--compact" : ""}`}>
+            <Table.Header>
+              <Table.Column isRowHeader>Adresse e-mail</Table.Column><Table.Column>Droits prévus</Table.Column>
+              {!compactTable && <Table.Column>Lien créé le</Table.Column>}<Table.Column>Expiration</Table.Column><Table.Column>Actions</Table.Column>
+            </Table.Header>
+            <Table.Body>
+              {data.invitations.map(invitation => {
+                const expired = Date.parse(invitation.expiresAt) <= now;
+                const targetId = `admin-invitation-${invitation.id}`;
+                return (
+                  <Table.Row key={invitation.id} id={invitation.id}>
+                    <Table.Cell>
+                      <span id={targetId}>{invitation.email}</span>
+                      {compactTable && <span className="tenant-admin-cell-detail">Lien créé le : <AdminDate value={invitation.sentAt} /></span>}
+                    </Table.Cell>
+                    <Table.Cell><RightsBadges {...invitation} /></Table.Cell>
+                    {!compactTable && <Table.Cell data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></Table.Cell>}
+                    <Table.Cell data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</Table.Cell>
+                    <Table.Cell><div className="tenant-admin-row-actions" onFocus={event => event.stopPropagation()}>
+                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "invitation-rights", target: invitation })}>Modifier les droits</TextActionButton>
+                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "resend", target: invitation })}>Renvoyer</TextActionButton>
+                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "cancel", target: invitation })}>Annuler l’invitation</TextActionButton>
+                    </div></Table.Cell>
+                  </Table.Row>
+                );
+              })}
+            </Table.Body>
+          </AdminTable>
+        ) : <p className="secondary">Aucune invitation n’attend de réponse.</p>}
+      </section>
+      <ActionToast message={action ? undefined : refreshFeedback ?? notice}
+        error={showRefreshError} href={notice ? "/administration?onglet=journal" : undefined} linkLabel="Voir le journal"
+        onDismiss={() => {
+          setNotice(undefined);
+          if (showRefreshError) setRefreshDismissed(true);
+        }} />
+      {action && <UserActionDialog action={action} currentEmail={currentEmail} onChanged={changed} onRefresh={refresh}
+        onAccessLost={denyAccess} onClose={close} />}
     </div>
   );
 }

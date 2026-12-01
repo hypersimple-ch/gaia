@@ -1,24 +1,26 @@
 'use client';
 
 import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { Notice, SubmitButton } from '@gaia/ui';
+import { ActionButton, ActionToast } from '@gaia/ui';
+import { Description, Input, Label, TextField } from '@heroui/react';
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 
 const action = '/api/workspaces';
 const unconfirmed = 'La création n’a pas pu être confirmée. Consultez l’inventaire avant de réessayer.';
 
-function Field({ name, label, help, ...input }: ComponentProps<'input'> & {
+function Field({ name, label, help, type, defaultValue, required, pattern, ...input }: Omit<ComponentProps<typeof Input>, 'defaultValue'> & {
   name: string;
   label: string;
   help?: string;
+  defaultValue?: string;
 }) {
   const id = `workspace-create-${name}`;
   return (
-    <div className="text-field">
-      <label className="label" htmlFor={id}>{label}</label>
-      <input {...input} className="input" id={id} name={name} aria-describedby={help ? `${id}-help` : undefined} />
-      {help && <p className="description" id={`${id}-help`}>{help}</p>}
-    </div>
+    <TextField name={name} type={type} defaultValue={defaultValue} isRequired={required} pattern={pattern} validationBehavior="native">
+      <Label>{label}</Label>
+      <Input {...input} id={id} />
+      {help && <Description>{help}</Description>}
+    </TextField>
   );
 }
 
@@ -26,11 +28,6 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
-  const alert = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (error) alert.current?.focus();
-  }, [error]);
 
   useEffect(() => {
     function restore(event: PageTransitionEvent) {
@@ -86,7 +83,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
 
   return (
     <form className="gaia-form workspace-create-form" aria-labelledby="main-title" action={action} method="post" onSubmit={submit}>
-      {error && <div ref={alert} tabIndex={-1}><Notice error>{error}</Notice></div>}
+      <ActionToast message={error} error />
       <input type="hidden" name="csrf" value={csrf} />
       <fieldset disabled={pending}>
         <legend>Espace</legend>
@@ -107,7 +104,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
           type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
       </fieldset>
       <div className="provider-form-actions">
-        <SubmitButton label="Créer l’espace" pendingLabel="Création en cours…" pending={pending} />
+        <ActionButton type="submit" variant="primary" className="primary-action" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
         <a href="/" className="provider-control">Annuler</a>
       </div>
       <p className="description">Le déploiement peut prendre plusieurs minutes.</p>

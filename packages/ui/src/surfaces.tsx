@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ScreenThemeProvider } from "./screen-theme";
 import { brandingTheme } from "./theme";
 
 export function GaiaScreen({ branding, children }: {
@@ -7,8 +8,9 @@ export function GaiaScreen({ branding, children }: {
   );
   children: ReactNode;
 }) {
+  const theme = branding ? brandingTheme(branding.color) : undefined;
   return (
-    <main className="gaia-screen" style={branding ? brandingTheme(branding.color) : undefined}>
+    <main className="gaia-screen" style={theme}>
       <div className={branding?.kind === "provider" ? "gaia-shell gaia-shell-provider" : "gaia-shell"}>
         {branding && (
           <header className="gaia-brand">
@@ -25,7 +27,7 @@ export function GaiaScreen({ branding, children }: {
             )}
           </header>
         )}
-        {children}
+        <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
       </div>
     </main>
   );

@@ -1,8 +1,17 @@
 "use client";
 
 import { Button, Description, FieldError, Input, Label, Spinner, TextField, type ButtonProps } from "@heroui/react";
-import { useState } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
+
+function FieldFeedback({ description, error }: { description?: string; error?: string }) {
+  return (
+    <div className="gaia-field-feedback">
+      {error ? <FieldError><span role="alert">{error}</span></FieldError>
+        : description && <Description>{description}</Description>}
+    </div>
+  );
+}
 
 export function EmailField({ type = "email", defaultValue, autoFocus, placeholder, error, onChange }: {
   type?: "email" | "text";
@@ -34,7 +43,7 @@ export function EmailField({ type = "email", defaultValue, autoFocus, placeholde
         enterKeyHint="next"
         placeholder={placeholder}
       />
-      {error && <FieldError><span role="alert">{error}</span></FieldError>}
+      <FieldFeedback error={error} />
     </TextField>
   );
 }
@@ -51,9 +60,9 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
       <div className={onModify ? "email-with-modifier" : "locked-email"}>
         <Input id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
         {onModify ? (
-          <Button type="button" variant="ghost" className="modify-email" isDisabled={pending} onPress={onModify}>
+          <TextActionButton className="modify-email" isDisabled={pending} onPress={onModify}>
             Modifier
-          </Button>
+          </TextActionButton>
         ) : <Pictogram name="cadenas" className="auth-pictogram" />}
       </div>
     </TextField>
@@ -132,21 +141,57 @@ export function PasswordField({
           </Pictogram>
         </IconOnlyButton>
       </div>
-      {description && <Description>{description}</Description>}
-      {error && <FieldError><span role="alert">{error}</span></FieldError>}
+      {(autoComplete === "new-password" || description || error) && <FieldFeedback description={description} error={error} />}
     </TextField>
   );
 }
 
-export function SubmitButton({ pending, label, pendingLabel = label }: {
+export function ActionButton({ children, className, isPending, pendingLabel, ...props }: Omit<ButtonProps, "children"> & {
+  children: ReactNode;
+  pendingLabel?: string;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      {...props}
+      className={typeof className === "function"
+        ? state => `gaia-action-button ${className(state) ?? ""}`
+        : `gaia-action-button${className ? ` ${className}` : ""}`}
+      isPending={isPending}
+    >
+      {isPending === undefined && !pendingLabel ? children : (
+        <span className="gaia-action-content">
+          <span className="gaia-action-label" aria-hidden={Boolean(isPending && pendingLabel) || undefined}>{children}</span>
+          {pendingLabel && <span className="gaia-action-label" aria-hidden={!isPending || undefined}>{pendingLabel}</span>}
+          <span className="gaia-action-progress" aria-hidden="true">
+            {isPending && <Spinner size="sm" color="current" />}
+          </span>
+        </span>
+      )}
+    </Button>
+  );
+}
+
+export function TextActionButton({ className, ...props }: Omit<ComponentProps<typeof ActionButton>, "className" | "type" | "variant"> & {
+  className?: string;
+}) {
+  return (
+    <ActionButton
+      {...props}
+      type="button"
+      className={className ? `gaia-text-action ${className}` : "gaia-text-action"}
+    />
+  );
+}
+
+export function SubmitButton({ pending, label, pendingLabel }: {
   pending?: boolean;
   label: string;
   pendingLabel?: string;
 }) {
   return (
-    <Button type="submit" className="primary-action" isPending={pending}>
-      {pending && <Spinner aria-hidden="true" size="sm" color="current" />}
-      {pending ? pendingLabel : label}
-    </Button>
+    <ActionButton type="submit" variant="primary" className="primary-action" isPending={pending} pendingLabel={pendingLabel}>
+      {label}
+    </ActionButton>
   );
 }

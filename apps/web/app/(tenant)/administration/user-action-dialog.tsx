@@ -1,7 +1,9 @@
 "use client";
 
-import { Notice, Pictogram } from "@gaia/ui";
+import { ActionButton, GaiaModal, Pictogram } from "@gaia/ui";
+import { Checkbox, Description, Input, Label, TextField } from "@heroui/react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
 
 export type UserAction =
@@ -48,6 +50,29 @@ const errors: Partial<Record<string, string>> = {
   last_admin: "Nommez d’abord une autre personne administrateur avant de retirer ce droit.",
 };
 
+const invalidEmail = "Saisissez une adresse e-mail valide.";
+const uncertainAction = "L’action n’a pas été confirmée. Vérifiez la liste avant de réessayer.";
+const missingTarget = "Cette invitation ou ce membre n’est plus dans la liste.";
+const selectedLink = "Le lien est sélectionné. Copiez-le avec le raccourci de votre appareil.";
+
+function Feedback({ id, message, reserve, error = false, field = false }: {
+  id?: string;
+  message?: string;
+  reserve: readonly string[];
+  error?: boolean;
+  field?: boolean;
+}) {
+  const className = field || !error ? "secondary" : "notice";
+  return (
+    <div className="tenant-admin-dialog-feedback">
+      {reserve.map(sample => <p className={className} data-error={error || undefined} key={sample} aria-hidden="true">{sample}</p>)}
+      <div id={id} role={field ? "alert" : "status"}>
+        {message && <p className={className} data-error={error || undefined}>{message}</p>}
+      </div>
+    </div>
+  );
+}
+
 function operation(action: UserAction, fields: FormData) {
   const rights: Rights = {
     role: (action.kind === "member-rights" && action.lastAdmin) || fields.has("administrator") ? "admin" : "member",
@@ -70,20 +95,19 @@ function operation(action: UserAction, fields: FormData) {
   }
 }
 
-export function UserActionDialog({ action, currentEmail, onClose, onChanged, onRefresh, focusAfterCancel }: {
+export function UserActionDialog({ action, currentEmail, onClose, onChanged, onRefresh, onAccessLost }: {
   action: UserAction;
   currentEmail: string;
   onClose: () => void;
   onChanged: (message: string) => void;
   onRefresh: () => void;
-  focusAfterCancel: () => void;
+  onAccessLost: (status: 401 | 403) => void;
 }) {
   const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
+  const active = useRef(false);
   const link = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const cancelledInvitation = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; email?: boolean }>();
   const [handoff, setHandoff] = useState<(InvitationLink & { email: string })>();
@@ -94,18 +118,22 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
   const lastAdmin = action.kind === "member-rights" && action.lastAdmin;
 
   useEffect(() => {
-    const element = dialog.current!;
-    if (!element.open) element.showModal();
-    function pageHide() {
+    active.current = true;
+    function stop() {
+      active.current = false;
       request.current?.abort();
-      element.close();
+    }
+    function pageHide() {
+      stop();
+      // Remove the link before the document can be frozen into history.
+      flushSync(onClose);
     }
     window.addEventListener("pagehide", pageHide);
     return () => {
-      request.current?.abort();
+      stop();
       window.removeEventListener("pagehide", pageHide);
     };
-  }, []);
+  }, [onClose]);
 
   useEffect(() => {
     if (handoff) heading.current?.focus();
@@ -113,11 +141,11 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.current) return;
+    if (request.current || !active.current) return;
     const fields = new FormData(event.currentTarget);
     const update = operation(action, fields);
     if (!update) {
-      dialog.current?.close();
+      onClose();
       return;
     }
     const { url, method, body } = update;
@@ -130,18 +158,23 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
         method, cache: "no-store", signal: controller.signal,
         ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
       });
+      if (controller.signal.aborted) return;
+      if (response.status === 401 || response.status === 403) {
+        onAccessLost(response.status);
+        onClose();
+        return;
+      }
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { error?: string } | null;
         const code = payload?.error;
         if (controller.signal.aborted) return;
+        const emailError = action.kind === "create" && (code === "invitation_pending" || code === "member_exists" || code === "invalid_request");
         setError({
-          email: code === "invitation_pending" || code === "member_exists",
-          message: (code && errors[code]) || (response.status === 401 ? "Votre session a expiré. Fermez cette fenêtre pour vous reconnecter."
-            : response.status === 403 ? "Vous n’êtes pas autorisé à effectuer cette action."
-            : response.status === 404 ? "Cette invitation ou ce membre n’est plus dans la liste."
-            : "L’action n’a pas été confirmée. Vérifiez la liste avant de réessayer."),
+          email: emailError,
+          message: (code && errors[code]) || (emailError ? invalidEmail
+            : response.status === 404 ? missingTarget : uncertainAction),
         });
-        if ([401, 403, 404].includes(response.status) || code === "last_admin") onRefresh();
+        if (response.status === 404 || code === "last_admin") onRefresh();
         return;
       }
       if (action.kind === "create" || action.kind === "resend") {
@@ -149,17 +182,15 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
         if (controller.signal.aborted) return;
         setHandoff({ ...data, email: target?.email ?? String(fields.get("email")).trim() });
       } else {
-        if (controller.signal.aborted) return;
         if (action.kind === "member-rights" && action.target.email === currentEmail && body?.role === "member") {
           window.location.replace("/");
           return;
         }
-        cancelledInvitation.current = action.kind === "cancel";
-        dialog.current?.close();
+        onClose();
       }
       onChanged(content.success);
     } catch {
-      if (!controller.signal.aborted) setError({ message: "L’action n’a pas été confirmée. Vérifiez la liste avant de réessayer." });
+      if (!controller.signal.aborted) setError({ message: uncertainAction });
     } finally {
       if (!controller.signal.aborted) setBusy(false);
       request.current = null;
@@ -171,72 +202,85 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     if (!input) return;
     try {
       await navigator.clipboard.writeText(input.value);
-      if (dialog.current?.open) setCopyStatus("Lien copié.");
+      if (active.current) setCopyStatus("Lien copié.");
     } catch {
-      if (!dialog.current?.open) return;
+      if (!active.current) return;
       input.focus();
       input.select();
-      setCopyStatus("Le lien est sélectionné. Copiez-le avec le raccourci de votre appareil.");
+      setCopyStatus(selectedLink);
     }
   }
 
   return (
-    <dialog ref={dialog} className="gaia-modal tenant-admin-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}
-      onCancel={event => { if (request.current) event.preventDefault(); }} onClose={() => {
-        onClose();
-        if (cancelledInvitation.current) focusAfterCancel();
-      }}>
-      <header className="gaia-modal-header">
-        <h1 id={`${id}-title`} ref={heading} tabIndex={-1} className="gaia-modal-title">{handoff ? content.success : content.title}</h1>
-        {(handoff || target) && <p>{handoff?.email ?? target?.email}</p>}
-      </header>
+    <GaiaModal
+      className="tenant-admin-dialog"
+      title={handoff ? content.success : content.title}
+      subject={handoff?.email ?? target?.email}
+      description={handoff ? undefined : content.description}
+      headingRef={heading}
+      closeLabel={handoff ? "Fermer" : action.kind === "cancel" ? "Conserver l’invitation" : "Annuler"}
+      cancelAutoFocus={!editRights && !handoff}
+      isPending={busy}
+      onClose={() => { if (!request.current) onClose(); }}
+      actions={handoff
+        ? <ActionButton type="button" variant="ghost" className="gaia-modal-button gaia-modal-button--primary" onPress={copyLink}>
+          <Pictogram name="copier" /> Copier le lien
+        </ActionButton>
+        : <ActionButton type="submit" form={id} variant="ghost" className="gaia-modal-button gaia-modal-button--primary"
+          isPending={busy} pendingLabel="En cours…">{content.submit}</ActionButton>}
+    >
       {handoff ? (
-        <div className="gaia-form tenant-admin-dialog-content">
-          <p id={`${id}-description`}>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} />.</p>
-          <div className="text-field">
-            <label className="label" htmlFor={`${id}-link`}>Lien d’invitation</label>
-            <input className="input" id={`${id}-link`} ref={link} type="text" readOnly value={handoff.invitationUrl} autoComplete="off" spellCheck={false} />
-          </div>
-          <p className="secondary" role="status">{copyStatus}</p>
-          <div className="tenant-admin-dialog-actions">
-            <button type="button" className="gaia-modal-button" onClick={() => dialog.current?.close()}>Fermer</button>
-            <button type="button" className="gaia-modal-button gaia-modal-button--primary" onClick={copyLink}><Pictogram name="copier" /> Copier le lien</button>
-          </div>
+        <div className="gaia-form">
+          <p>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} />.</p>
+          <TextField isReadOnly value={handoff.invitationUrl}>
+            <Label>Lien d’invitation</Label>
+            <Input ref={link} autoComplete="off" spellCheck={false} />
+          </TextField>
+          <Feedback message={copyStatus} reserve={[selectedLink]} />
         </div>
       ) : (
-        <form className="gaia-form tenant-admin-dialog-content" onSubmit={submit}>
-          <p id={`${id}-description`}>{content.description}</p>
-          {action.kind === "create" && <div className="text-field">
-            <label className="label" htmlFor={`${id}-email`}>Adresse e-mail</label>
-            <input className="input" id={`${id}-email`} name="email" type="email" autoComplete="off" maxLength={254} required autoFocus
-              readOnly={busy} aria-invalid={error?.email || undefined} aria-describedby={error?.email ? `${id}-error` : undefined}
-              onChange={() => { if (error?.email) setError(undefined); }} />
-          </div>}
+        <form id={id} className="gaia-form" onSubmit={submit}>
+          {action.kind === "create" && (
+            <TextField name="email" type="email" isRequired isReadOnly={busy} isInvalid={!!error?.email} autoFocus
+              validationBehavior="native" onChange={() => { if (error?.email) setError(undefined); }}>
+              <Label>Adresse e-mail</Label>
+              <Input autoComplete="off" maxLength={254} spellCheck={false} autoCapitalize="none"
+                aria-describedby={error?.email ? `${id}-email-error` : undefined}
+                onInvalid={event => {
+                  event.preventDefault();
+                  const { validity } = event.currentTarget;
+                  event.currentTarget.focus();
+                  if (validity.typeMismatch || validity.valueMissing) {
+                    setError({ message: invalidEmail, email: true });
+                  }
+                }} />
+              <Feedback field id={`${id}-email-error`} message={error?.email ? error.message : undefined}
+                reserve={[invalidEmail, errors.invitation_pending!, errors.member_exists!]} />
+            </TextField>
+          )}
           {editRights && <fieldset className="tenant-admin-options" disabled={busy}>
             <legend>Droits</legend>
-            <div className="tenant-admin-option">
-              <input id={`${id}-admin`} name="administrator" type="checkbox" defaultChecked={target?.role === "admin"}
-                disabled={lastAdmin} aria-describedby={`${id}-admin-hint`} />
-              <div><label htmlFor={`${id}-admin`}>Administrateur</label>
-                <p id={`${id}-admin-hint`} className="secondary">{lastAdmin ? "C’est le dernier administrateur. Nommez d’abord une autre personne administrateur pour retirer ce droit."
-                  : "Peut gérer les invitations et les droits d’accès."}</p></div>
-            </div>
-            <div className="tenant-admin-option">
-              <input id={`${id}-designer`} name="designer" type="checkbox" defaultChecked={target?.designer} aria-describedby={`${id}-designer-hint`} />
-              <div><label htmlFor={`${id}-designer`}>Designer</label>
-                <p id={`${id}-designer-hint`} className="secondary">Peut modifier la charte et les modèles de documents.</p></div>
-            </div>
+            <Checkbox name="administrator" defaultSelected={target?.role === "admin"} isDisabled={busy || lastAdmin}
+              autoFocus={action.kind !== "create" && !lastAdmin}>
+              <Checkbox.Content>
+                <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                <Label>Administrateur</Label>
+              </Checkbox.Content>
+              <Description className="secondary">{lastAdmin ? "C’est le dernier administrateur. Nommez d’abord une autre personne administrateur pour retirer ce droit."
+                : "Peut gérer les invitations et les droits d’accès."}</Description>
+            </Checkbox>
+            <Checkbox name="designer" defaultSelected={target?.designer} isDisabled={busy} autoFocus={lastAdmin}>
+              <Checkbox.Content>
+                <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                <Label>Designer</Label>
+              </Checkbox.Content>
+              <Description className="secondary">Peut modifier la charte et les modèles de documents.</Description>
+            </Checkbox>
           </fieldset>}
-          {error && <div id={`${id}-error`}><Notice error>{error.message}</Notice></div>}
-          <div className="tenant-admin-dialog-actions">
-            <button type="button" className="gaia-modal-button" autoFocus={!editRights} aria-disabled={busy}
-              onClick={() => { if (!request.current) dialog.current?.close(); }}>{action.kind === "cancel" ? "Conserver l’invitation" : "Annuler"}</button>
-            <button type="submit" className="gaia-modal-button gaia-modal-button--primary" aria-disabled={busy}>
-              {busy ? "En cours…" : content.submit}
-            </button>
-          </div>
+          <Feedback error message={!error?.email ? error?.message : undefined}
+            reserve={action.kind === "member-rights" ? [uncertainAction, missingTarget, errors.last_admin!] : [uncertainAction, missingTarget]} />
         </form>
       )}
-    </dialog>
+    </GaiaModal>
   );
 }

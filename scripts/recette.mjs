@@ -13,6 +13,8 @@ async function replay(page) {
   const violations = [];
   await page.exposeFunction('recordGaiaCspViolation', directive => violations.push(directive));
   await page.addInitScript(() => {
+    // The Admin recipe installs a fake clock; timeOrigin no longer identifies a document.
+    window.gaiaReplayDocument = crypto.randomUUID();
     document.addEventListener('securitypolicyviolation', event => {
       const publicPath = value => {
         const url = URL.parse(value);
@@ -36,9 +38,9 @@ async function replay(page) {
   function equal(actual, expected, subject) {
     if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
   }
-  const documentStartedAt = () => page.evaluate(() => performance.timeOrigin);
+  const documentIdentity = () => page.evaluate(() => window.gaiaReplayDocument);
   async function expectNewDocument(previous, subject) {
-    if (await documentStartedAt() === previous) throw Error(`${subject} doit charger un nouveau document.`);
+    if (await documentIdentity() === previous) throw Error(`${subject} doit charger un nouveau document.`);
   }
   const rendered = (locator, property) => locator.evaluate((element, property) =>
     getComputedStyle(element).getPropertyValue(property), property);
@@ -162,7 +164,7 @@ async function replay(page) {
 
   const signInText = ['h1', 'button[type=submit]'];
   async function assertWarmFonts(origin) {
-    const coldDocument = await documentStartedAt();
+    const coldDocument = await documentIdentity();
     const preloads = await page.locator('link[rel=preload][as=font][type="font/woff2"][crossorigin]')
       .evaluateAll(links => links.map(link => link.href));
     if (new Set(preloads).size !== 2 || preloads.some(url => !url.startsWith(`${origin}/_next/static/media/`) || !url.endsWith('.woff2'))) {
@@ -281,8 +283,46 @@ async function replay(page) {
   await assertProviderSignInBrand({desktop:false});
   await page.setViewportSize(resolution);
 
+  async function dismissSignInError() {
+    const notifications = page.getByRole('region', {name:'Notifications'});
+    const toast = notifications.getByRole('alertdialog');
+    const message = toast.getByText('Adresse e-mail ou mot de passe incorrect.', {exact:true});
+    const close = toast.getByRole('button', {name:'Fermer la notification', exact:true});
+    const pictogram = toast.locator('svg[aria-hidden="true"]:has(use[href$="/icons.svg#alerte"])');
+    await message.waitFor();
+    const viewport = page.viewportSize();
+    await page.setViewportSize({width:320, height:700});
+    try {
+      await pictogram.waitFor();
+      await toast.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+      const target = await close.boundingBox();
+      if (!target || target.width < 44 || target.height < 44) {
+        throw Error('La cible de fermeture de la notification mesure moins de 44 × 44 pixels CSS');
+      }
+      const readable = await message.evaluate((element, {x, y, width, height}) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return document.documentElement.scrollWidth <= innerWidth && x >= 0 && x + width <= innerWidth
+          && [...range.getClientRects()].every(rect =>
+            rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+            && (rect.right <= x || rect.left >= x + width || rect.bottom <= y || rect.top >= y + height));
+      }, target);
+      if (!readable) throw Error('Notification de connexion tronquée ou recouverte à 320 pixels');
+      await page.keyboard.press('F6');
+      for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
+      await waitForFocus(close);
+      if (!await close.evaluate(button => button.matches(':focus-visible'))) {
+        throw Error('Focus clavier absent de la fermeture de la notification');
+      }
+      await page.keyboard.press('Enter');
+      await message.waitFor({state:'hidden'});
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+  }
+
   async function providerSignIn() {
-    const address = page.getByLabel('Adresse e-mail');
+    const address = page.getByLabel('Adresse e-mail', {exact:true});
     const next = page.getByRole('button', {name:'Continuer', exact:true});
     const password = page.getByLabel('Mot de passe', {exact:true});
     const requests = [];
@@ -290,9 +330,12 @@ async function replay(page) {
       if (request.url().startsWith(`${supplier}/api/`)) requests.push(request);
     };
     page.on('request', record);
+    await page.evaluate(() => document.fonts.ready);
+    const stableValidation = await preserveGeometry(next);
     await address.fill('adresse-invalide');
     await address.press('Enter');
     await page.getByRole('region', {name:'Connexion'}).getByRole('alert').waitFor();
+    await stableValidation('Validation de l’adresse de connexion');
     if (await password.count() || !await focused(address)) throw Error('La connexion fournisseur accepte une adresse invalide');
     await address.fill('inconnu@example.invalid');
     await page.keyboard.press('Tab');
@@ -306,15 +349,24 @@ async function replay(page) {
     await page.setViewportSize(resolution);
     page.off('request', record);
 
-    const submit = page.getByRole('button', {name:'Se connecter'});
+    const submit = page.getByRole('button', {name:/^(Se connecter|Connexion…)$/});
     await password.fill('Mot-de-passe-fictif-incorrect!');
     const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
     await reveal.click();
     equal(await password.getAttribute('type'), 'text', 'Mot de passe fournisseur visible sur demande');
     await reveal.click();
     equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
-    await submit.click();
-    await page.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+    const stableSignIn = await preserveGeometry(password, submit);
+    await holdProviderPost(`${supplier}/api/login`, async release => {
+      await submit.click();
+      await page.getByRole('button', {name:'Connexion…', exact:true}).waitFor();
+      await stableSignIn('Connexion en cours');
+      await page.keyboard.press('Enter');
+      release();
+      await page.getByRole('region', {name:'Notifications'}).getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+      await stableSignIn('Échec de connexion');
+    });
+    await dismissSignInError();
     if (await address.isEditable() || await address.inputValue() !== 'inconnu@example.invalid') {
       throw Error('Adresse fournisseur perdue ou déverrouillée après échec');
     }
@@ -329,7 +381,7 @@ async function replay(page) {
     if (requests.length) throw Error('L’étape e-mail du fournisseur a déclenché une requête');
     if (await password.inputValue() || await password.getAttribute('type') !== 'password') throw Error('Mot de passe conservé après Modifier');
     await password.fill(process.env.GAIA_PROVIDER_PASSWORD);
-    const signInDocument = await documentStartedAt();
+    const signInDocument = await documentIdentity();
     await password.press('Enter');
     await page.waitForURL(`${supplier}/`);
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
@@ -365,8 +417,59 @@ async function replay(page) {
     const element = await locator.elementHandle();
     try {
       await page.waitForFunction(element => document.activeElement === element, element);
+    } catch (error) {
+      const current = await locator.page().evaluate(() => {
+        const element = document.activeElement;
+        return [element?.tagName, element?.getAttribute('role'), element?.getAttribute('aria-label')].filter(Boolean).join(' / ');
+      });
+      throw Error(`Focus attendu sur ${locator} ; reçu sur ${current}`, { cause:error });
     } finally {
       await element.dispose();
+    }
+  }
+
+  async function preserveGeometry(...controls) {
+    async function boxes() {
+      return Promise.all(controls.map(async control => {
+        await control.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+        const box = await control.boundingBox();
+        if (!box) throw Error('Une commande a disparu pendant l’action');
+        return box;
+      }));
+    }
+    const before = await boxes();
+    return async subject => {
+      const after = await boxes();
+      after.forEach((box, index) => {
+        for (const key of ['x', 'y', 'width', 'height']) {
+          if (Math.abs(box[key] - before[index][key]) > 0.75) throw Error(`${subject} : déplacement de la commande ${index + 1} (${key})`);
+        }
+      });
+    };
+  }
+
+  async function holdProviderPost(endpoint, run, mockedResponse) {
+    const release = Promise.withResolvers();
+    let requests = 0;
+    let routeError;
+    const hold = async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      requests++;
+      await release.promise;
+      try {
+        await (mockedResponse ? route.fulfill(mockedResponse) : route.continue());
+      } catch (error) {
+        routeError ??= error;
+      }
+    };
+    await page.route(endpoint, hold);
+    try {
+      await run(release.resolve);
+      if (routeError) throw routeError;
+      equal(requests, 1, 'Un seul POST malgré les activations répétées');
+    } finally {
+      release.resolve();
+      await page.unroute(endpoint, hold);
     }
   }
 
@@ -379,7 +482,7 @@ async function replay(page) {
     const correct = menu.getByRole('menuitem', {name:'Corriger l’adresse e-mail…', exact:true});
     const dialog = page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true});
     const cancel = dialog.getByRole('button', {name:'Annuler'});
-    const confirm = dialog.getByRole('button', {name:'Renouveler le lien'});
+    const confirm = dialog.getByRole('button', {name:/^(Renouveler le lien|Opération en cours…)$/});
     const endpoint = `${supplier}/api/workspaces/${slug}/invitation/reissue`;
     const operations = [];
     const recordOperation = request => {
@@ -397,6 +500,36 @@ async function replay(page) {
     await page.keyboard.press('Escape');
     await menu.waitFor({state:'hidden'});
     await waitForFocus(trigger);
+    const nextControl = page.getByRole('link', {name:'Nouvel espace', exact:true});
+    const focusAfterEscape = await nextControl.evaluateHandle(control => ({
+      settled: new Promise(resolve => {
+        function moveAfterEscape(event) {
+          if (event.key !== 'Escape') return;
+          window.removeEventListener('keydown', moveAfterEscape, true);
+          // Move in the first frame after Escape, before the deferred focus repair.
+          requestAnimationFrame(() => {
+            control.focus({ preventScroll:true });
+            const moved = document.activeElement === control;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              resolve(moved && document.activeElement === control);
+            }));
+          });
+        }
+        window.addEventListener('keydown', moveAfterEscape, true);
+      }),
+    }));
+    try {
+      await trigger.press('Enter');
+      await waitForFocus(renew);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({state:'hidden'});
+      if (!await focusAfterEscape.evaluate(({settled}) => settled)) {
+        throw Error('La fermeture du menu reprend le focus déplacé vers Nouvel espace');
+      }
+    } finally {
+      await focusAfterEscape.dispose();
+    }
+    await trigger.focus();
     async function openRenewal() {
       await page.keyboard.press('ArrowDown');
       await waitForFocus(renew);
@@ -430,12 +563,14 @@ async function replay(page) {
       await route.continue();
     };
     await page.route(endpoint, hold);
+    const stable = await preserveGeometry(dialog, confirm, cancel);
     try {
       await Promise.all([
         page.waitForRequest(request => request.url() === endpoint && request.method() === 'POST'),
         confirm.press('Enter'),
       ]);
-      await dialog.getByRole('status').filter({hasText:/^Opération en cours…$/}).waitFor();
+      await dialog.getByRole('button', {name:'Opération en cours…', exact:true}).waitFor();
+      await stable('Renouvellement en cours');
       await page.keyboard.press('Escape');
       if (!await dialog.isVisible()) throw Error('Échap a fermé le renouvellement en cours');
       await page.mouse.click(2, 2);
@@ -560,13 +695,49 @@ async function replay(page) {
           sessionStorage.setItem('replay:recovery-cleared', String(cleared));
         }, {once:true});
       });
-      const [posted] = await Promise.all([
+      const submit = dialog.getByRole('button', {name:/^(Reprendre sur l’instance vérifiée|Reprise en cours…)$/});
+      const cancel = dialog.getByRole('button', {name:'Annuler'});
+      await submit.focus();
+      // Observe the pending state on the original document: Playwright awaits native
+      // navigation before locating controls, even when the browser still shows the form.
+      const controls = await Promise.all([dialog, secret, cancel, submit].map(control => control.elementHandle()));
+      try {
+        await page.evaluate(async controls => {
+          const submit = controls.at(-1);
+          await Promise.allSettled(controls.flatMap(element => element.getAnimations().map(animation => animation.finished)));
+          const boxes = () => controls.map(element => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return [x, y, width, height];
+          });
+          const before = boxes();
+          window.addEventListener('submit', () => {
+            const stable = boxes().every((box, i) => box.every((value, j) => Math.abs(value - before[i][j]) <= 0.75));
+            sessionStorage.setItem('replay:recovery-pending', JSON.stringify({
+              stable, label: submit.innerText.trim(),
+              disabled: submit.getAttribute('aria-disabled') === 'true',
+            }));
+          }, {once:true});
+        }, controls);
+      } finally {
+        await Promise.all(controls.map(control => control.dispose()));
+      }
+      const [response] = await Promise.all([
         page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
-        dialog.getByRole('button', {name:'Reprendre sur l’instance vérifiée'}).click(),
+        page.keyboard.press('Enter'),
       ]);
-      equal(posted.status(), 303, 'Retour à l’inventaire après la reprise');
-      equal(posted.headers().location, `/#espace-${slug}`, 'Destination après la reprise');
+      const request = response.request();
+      if (!request.isNavigationRequest()) throw Error('La reprise n’utilise plus la soumission native');
+      const fields = new URLSearchParams(request.postData());
+      if (!fields.get('csrf') || fields.get('action') !== (fromMenu ? 'secret' : 'recover')) {
+        throw Error('La soumission de reprise perd ses champs cachés');
+      }
+      equal(response.status(), 303, 'Retour à l’inventaire après la reprise');
+      equal(response.headers().location, `/#espace-${slug}`, 'Destination après la reprise');
       await page.waitForURL(`${supplier}/#espace-${slug}`);
+      const pending = await page.evaluate(() => JSON.parse(sessionStorage.getItem('replay:recovery-pending')));
+      if (!pending?.stable || !pending.disabled || pending.label !== 'Reprise en cours…') {
+        throw Error(`Attente instable ou non signalée pour la reprise : ${JSON.stringify(pending)}`);
+      }
       await dialog.waitFor({state:'hidden'});
       equal(requests, 1, 'Demandes de reprise après confirmation');
       if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans l’inventaire');
@@ -602,10 +773,10 @@ async function replay(page) {
   inventorySession.on('Network.requestWillBeSent', ({ type, request }) => {
     if (type === 'Document' || type === 'Font' || new URL(request.url).pathname.endsWith('.woff2')) assetRequests++;
   });
-  const inventoryDocument = await documentStartedAt();
+  const inventoryDocument = await documentIdentity();
   await pendingSpaces.click();
   await expectView(true);
-  equal(await documentStartedAt(), inventoryDocument, 'Le filtre conserve le document');
+  equal(await documentIdentity(), inventoryDocument, 'Le filtre conserve le document');
   await expectInventoryFacesUnchanged('Polices inchangées après filtrage');
   const lastReading = await readTime.getAttribute('datetime');
   const [refresh] = await Promise.all([
@@ -618,13 +789,13 @@ async function replay(page) {
   equal(refresh.headers()['cache-control'], 'no-store', 'Actualisation exclue du cache HTTP');
   await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, lastReading);
   await expectView(true);
-  equal(await documentStartedAt(), inventoryDocument, 'L’actualisation conserve le document');
+  equal(await documentIdentity(), inventoryDocument, 'L’actualisation conserve le document');
   await expectInventoryFacesUnchanged('Polices inchangées après actualisation');
   await page.goBack({waitUntil:'commit'});
   await expectView(false);
   await page.goForward({waitUntil:'commit'});
   await expectView(true);
-  equal(await documentStartedAt(), inventoryDocument, 'Précédent/Suivant conservent le document');
+  equal(await documentIdentity(), inventoryDocument, 'Précédent/Suivant conservent le document');
   await allSpaces.click();
   await expectView(false);
   await expectInventoryFacesUnchanged('Polices de l’inventaire inchangées');
@@ -634,9 +805,9 @@ async function replay(page) {
   await page.goto(`${supplier}/?vue=a-traiter&reprise=etat#espace-${correctionTenant.slug}`);
   const recoveryNotice = page.getByRole('alert').filter({hasText:'Cette reprise'});
   await recoveryNotice.waitFor();
-  const recoveryDocument = await documentStartedAt();
+  const recoveryDocument = await documentIdentity();
   const recoveryReading = await readTime.getAttribute('datetime');
-  const refreshAfterRecovery = page.getByRole('button', {name:'Actualiser le suivi'});
+  const refreshAfterRecovery = page.getByRole('button', {name:/^(Actualiser le suivi|Actualisation…)$/});
   const canonicalView = url => url.origin === supplier && url.pathname === '/' && url.searchParams.get('vue') === 'a-traiter';
   const releaseRefresh = Promise.withResolvers();
   let refreshRequests = 0;
@@ -646,13 +817,15 @@ async function replay(page) {
     await route.continue();
   }
   await page.route(canonicalView, holdRefresh);
+  await refreshAfterRecovery.focus();
+  const stableRefresh = await preserveGeometry(refreshAfterRecovery, filter);
   try {
     await Promise.all([
       page.waitForRequest(request => canonicalView(new URL(request.url()))),
       refreshAfterRecovery.press('Enter'),
     ]);
-    await page.waitForFunction(() => document.querySelector('.inventory-refresh').matches('[aria-disabled=true], :disabled'));
-    equal(await rendered(refreshAfterRecovery, 'opacity'), '0.6', 'Opacité de l’actualisation en attente');
+    await page.getByRole('button', {name:'Actualisation…', exact:true}).waitFor();
+    await stableRefresh('Actualisation en cours');
     await waitForFocus(refreshAfterRecovery);
     await page.keyboard.press('Enter');
     const {x, y, width, height} = await refreshAfterRecovery.boundingBox();
@@ -667,22 +840,32 @@ async function replay(page) {
   equal(page.url(), `${supplier}/?vue=a-traiter`, 'L’actualisation retire la demande de reprise et son ancre');
   await recoveryNotice.waitFor({state:'hidden'});
   await expectView(true);
-  equal(await documentStartedAt(), recoveryDocument, 'L’actualisation après un refus de reprise conserve le document');
-  await page.waitForFunction(() => !document.querySelector('.inventory-refresh').matches('[aria-disabled=true], :disabled'));
+  equal(await documentIdentity(), recoveryDocument, 'L’actualisation après un refus de reprise conserve le document');
+  await page.getByRole('button', {name:'Actualiser le suivi', exact:true}).waitFor();
   console.log('OK : après un refus de reprise, actualisation du suivi sans conserver l’erreur ni quitter le filtre.');
   await page.goto(`${supplier}/#espace-${correctionTenant.slug}`);
-  const anchorDocument = await documentStartedAt();
+  const anchorDocument = await documentIdentity();
   const anchorReading = await readTime.getAttribute('datetime');
   await refreshAfterRecovery.click();
   await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, anchorReading);
   await expectView(false);
-  equal(await documentStartedAt(), anchorDocument, 'L’actualisation depuis une ancre conserve le document');
+  equal(await documentIdentity(), anchorDocument, 'L’actualisation depuis une ancre conserve le document');
   await page.goto(supplier);
   await page.keyboard.press('Tab');
   const skip = page.getByRole('link', {name:'Aller au contenu'});
   if (!await skip.evaluate(link => link.matches(':focus-visible'))) throw Error('Accès direct au contenu absent au clavier');
   await page.keyboard.press('Enter');
   if (!await focused(page.getByRole('heading', {name:'Espaces', exact:true}))) throw Error('Accès direct au contenu sans transfert du focus');
+  for (const width of [390, resolution.width]) {
+    await page.setViewportSize({...resolution, width});
+    const link = page.getByRole('navigation', {name:'Console fournisseur'}).getByRole('link', {name:'Espaces'});
+    await link.hover();
+    equal(await rendered(link, 'text-decoration-line'), 'none', 'Lien de navigation sans soulignement au survol');
+    await page.keyboard.press('Tab');
+    await link.focus();
+    if (!await link.evaluate(element => element.matches(':focus-visible'))) throw Error('Lien Espaces sans focus clavier');
+    equal(await link.getAttribute('aria-current'), 'page', 'Lien Espaces courant');
+  }
   const origins = [];
   let firstRadius;
   for (const {slug, name: baseName, color, password} of tenants) {
@@ -708,18 +891,63 @@ async function replay(page) {
     await form.getByLabel('Adresse e-mail').fill(firstAddress);
     await form.getByLabel('Couleur des actions').fill(color);
     await form.getByLabel('Logo (facultatif)').fill('/gaia.svg');
+    if (!needsCorrection) {
+      const submit = form.getByRole('button', {name:/^(Créer l’espace|Création en cours…)$/});
+      const address = form.getByLabel('Adresse e-mail');
+      const cancel = form.getByRole('link', {name:'Annuler'});
+      const message = 'La création a été refusée. Les valeurs saisies restent disponibles : vérifiez les informations de l’espace et la configuration enregistrée avant de réessayer.';
+      await submit.focus();
+      const stable = await preserveGeometry(address, submit, cancel);
+      await holdProviderPost(`${supplier}/api/workspaces`, async release => {
+        await submit.press('Enter');
+        await form.getByRole('button', {name:'Création en cours…', exact:true}).waitFor();
+        await stable('Création en cours');
+        await page.keyboard.press('Enter');
+        release();
+        const notification = page.getByRole('region', {name:'Notifications'}).getByText(message, {exact:true});
+        await notification.waitFor();
+        await stable('Refus de création');
+        await waitForFocus(submit);
+        equal(await address.inputValue(), firstAddress, 'Adresse conservée après le refus de création');
+        equal(await form.getByLabel('Identifiant de l’espace').inputValue(), slug, 'Identifiant conservé après le refus de création');
+        await page.getByRole('button', {name:'Fermer la notification'}).click();
+        await notification.waitFor({state:'hidden'});
+      }, {status:422, json:{error:message}});
+    }
     await form.getByRole('button', {name:'Créer l’espace'}).click();
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
     await awaitStatus(slug, needsCorrection ? 'Déploiement non confirmé' : 'Invitation non confirmée');
+    if (!needsCorrection) {
+      const storageState = await page.context().storageState();
+      const context = await page.context().browser().newContext({storageState, javaScriptEnabled:false});
+      try {
+        const nativePage = await context.newPage();
+        nativePage.setDefaultTimeout(12_000);
+        const endpoint = `${supplier}/api/workspaces/${slug}/recovery`;
+        await nativePage.route(endpoint, route => route.fulfill({status:303, headers:{location:`/#espace-${slug}`}}));
+        await nativePage.goto(supplier);
+        const [request] = await Promise.all([
+          nativePage.waitForRequest(request => request.url() === endpoint && request.method() === 'POST'),
+          nativePage.getByRole('button', {name:'Reprendre l’invitation'}).click(),
+        ]);
+        const fields = new URLSearchParams(request.postData());
+        if (!request.isNavigationRequest() || !fields.get('csrf') || fields.get('action') !== 'resume') {
+          throw Error('Reprise directe incorrecte sans JavaScript');
+        }
+        await nativePage.waitForURL(`${supplier}/#espace-${slug}`);
+      } finally {
+        await context.close();
+      }
+    }
     const recoveredOrigin = await recoverExisting(slug, name, !needsCorrection);
+    const inventoryGrid = page.getByRole('grid');
+    for (const heading of ['Espace', 'Suivi', 'Actions']) {
+      equal(await inventoryGrid.getByRole('columnheader', {name:heading, exact:true}).count(), 1, `En-tête accessible : ${heading}`);
+    }
     if (!needsCorrection) {
       const row = workspace(slug);
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         throw Error('Défilement horizontal de l’inventaire sur mobile');
-      }
-      const table = page.getByRole('table');
-      for (const name of ['Espace', 'Suivi', 'Actions']) {
-        equal(await table.getByRole('columnheader', {name, exact:true}).count(), 1, `En-tête accessible sur mobile : ${name}`);
       }
       for (const control of [row.getByRole('button', {name:'Afficher le lien'}), moreActions(row)]) {
         const shapeMatches = await control.evaluate(element => {
@@ -830,14 +1058,17 @@ async function replay(page) {
       // Observe pagehide after the application and distinguish restoration from a reload.
       const observed = 'recette-transmission-pagehide';
       const requestCount = handoffRequests.length;
+      const inventoryDocument = await documentIdentity();
       await page.evaluate(handoffIsCleared, {...disclosure, recordOnPageHide:observed});
       await page.goBack({waitUntil:'commit'});
       await form.waitFor();
       equal(handoffRequests.length, requestCount, 'Aucune requête au départ par l’historique');
       // A bfcache restore commits a navigation without firing another load event.
-      const response = await page.goForward({waitUntil:'commit'});
+      await page.goForward({waitUntil:'commit'});
       await showLink.waitFor();
-      if (!response) await page.waitForFunction(key => sessionStorage.getItem(`${key}-restored`) === 'true', observed);
+      if (await documentIdentity() === inventoryDocument) {
+        await page.waitForFunction(key => sessionStorage.getItem(`${key}-restored`) === 'true', observed);
+      }
       const {cleared, restored} = await page.evaluate(key => {
         const result = {cleared:sessionStorage.getItem(key), restored:sessionStorage.getItem(`${key}-restored`)};
         sessionStorage.removeItem(key);
@@ -872,8 +1103,10 @@ async function replay(page) {
         });
       }, panelColor);
       if (!outlined) throw Error('Annuler sans contour lorsqu’il ne détient pas le focus');
+      const stable = await preserveGeometry(handoff, disclosedLink, copy, cancel);
       await page.keyboard.press('Enter');
       await handoff.getByText('Lien copié.', {exact:true}).waitFor();
+      await stable('Confirmation de copie du lien');
       if (await page.evaluate(() => navigator.clipboard.readText()) !== invitation) throw Error('Lien de transmission non copié');
       equal(handoffRequests.join(','), 'handoff', 'La copie ne confirme pas la transmission');
       const invitee = await page.context().newPage();
@@ -955,12 +1188,14 @@ async function replay(page) {
       const submitted = 'direction+retry@example.invalid';
       const correct = correction.getByRole('button', {name:'Corriger et créer un nouveau lien'});
       await address.fill(submitted);
+      const stable = await preserveGeometry(correction, address, correct, correction.getByRole('button', {name:'Annuler'}));
       const [rejected] = await Promise.all([
         page.waitForResponse(response => response.url() === `${invitationEndpoint}/correct-email`),
         correct.click(),
       ]);
       equal(rejected.status(), 400, 'Correction sans inspection du déploiement');
       await correction.getByRole('alert').filter({hasText:'Impossible de vérifier le déploiement enregistré'}).waitFor();
+      await stable('Refus de correction de l’adresse');
       equal(await address.inputValue(), submitted, 'Adresse conservée pour réessayer');
       await address.fill(email);
       await correct.click();
@@ -1007,17 +1242,28 @@ async function replay(page) {
     if (style[0] !== expectedColor) throw Error(`Couleur incorrecte : ${name} (${style[0]})`);
     firstRadius ??= style[1];
     if (style[1] !== firstRadius) throw Error(`Rayon différent entre les espaces : ${style[1]} au lieu de ${firstRadius}`);
+    await page.evaluate(() => document.fonts.ready);
     if (needsCorrection) {
+      const stableConfirmation = await preserveGeometry(confirmation);
       await passwordField.fill('court');
       await confirmation.fill('court');
       await activate.click();
       await page.locator('form').getByRole('alert').waitFor();
+      await stableConfirmation('Mot de passe trop court');
       if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
         throw Error('Mot de passe court non signalé');
       }
+      await passwordField.fill(password);
+      await confirmation.clear();
+      await activate.click();
+      const missing = page.getByRole('alert').filter({hasText:'Confirmez votre mot de passe.'});
+      await missing.waitFor();
+      await passwordField.fill('Un premier mot de passe différent');
+      if (!await missing.isVisible()) throw Error('Modifier le premier mot de passe efface la confirmation manquante');
     }
     await passwordField.fill(password);
-    await confirmation.fill('Confirmation incorrecte');
+    const differentPassword = 'Confirmation incorrecte';
+    await confirmation.fill(differentPassword);
     const revealPassword = page.getByRole('button', {name:'Afficher : choisissez un mot de passe'});
     const revealConfirmation = page.getByRole('button', {name:'Afficher : répétez-le'});
     await revealPassword.click();
@@ -1030,15 +1276,49 @@ async function replay(page) {
       throw Error('Visibilité de la confirmation non indépendante');
     }
     await revealConfirmation.click();
+    const stableActivation = await preserveGeometry(activate);
+    const mismatch = page.getByRole('alert').filter({hasText:'Les deux mots de passe ne correspondent pas.'});
+    async function assertMismatch() {
+      await mismatch.waitFor();
+      if (await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Confirmation différente non signalée');
+    }
+    async function assertMismatchCleared() {
+      await mismatch.waitFor({state:'hidden'});
+      if (await confirmation.getAttribute('aria-invalid') === 'true') {
+        throw Error('Confirmation corrigée encore signalée avant une nouvelle soumission');
+      }
+    }
     await activate.click();
-    await page.locator('form').getByRole('alert').waitFor();
-    if (!await confirmation.evaluate(input => input === document.activeElement)) throw Error('Focus absent du champ invalide');
+    await assertMismatch();
+    await stableActivation('Mots de passe différents');
+    if (!await focused(confirmation)) throw Error('Focus absent du champ invalide');
+    if (needsCorrection) {
+      await passwordField.fill('Un autre mot de passe différent');
+      await assertMismatch();
+      await passwordField.fill(differentPassword);
+      await assertMismatchCleared();
+      await passwordField.fill(password);
+      await activate.click();
+      await assertMismatch();
+      await confirmation.fill('Une autre confirmation incorrecte');
+      await assertMismatch();
+    }
     await confirmation.fill(password);
+    await assertMismatchCleared();
+    if (needsCorrection) {
+      const activationApi = `${origin}/api/invitations/accept`;
+      await page.route(activationApi, route => route.fulfill({ status: 503 }), { times: 1 });
+      await activate.click();
+      const failure = page.getByRole('region', {name:'Notifications'}).getByText('L’activation est momentanément indisponible. Réessayez dans un instant.');
+      await failure.waitFor();
+      await stableActivation('Échec d’activation');
+      equal(await confirmation.inputValue(), password, 'Confirmation conservée après un échec d’activation');
+    }
     await activate.click();
     await page.waitForURL('**/connexion?invitation=acceptee');
     await assertRejectedInvitation(invitation, 'utilisé');
     await page.goto(`${origin}/connexion`);
-    const address = page.getByLabel('Adresse e-mail');
+    const address = page.getByLabel('Adresse e-mail', {exact:true});
     const signInPassword = page.getByLabel('Mot de passe', {exact:true});
     const continueButton = page.getByRole('button', {name:'Continuer', exact:true});
     const modify = page.getByRole('button', {name:'Modifier', exact:true});
@@ -1073,7 +1353,7 @@ async function replay(page) {
       await continueButton.click();
       await signInPassword.fill(password);
       await page.getByRole('button', {name:'Se connecter'}).click();
-      await page.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+      await dismissSignInError();
       if (await address.inputValue() !== unknown || await address.isEditable()) throw Error('Adresse perdue ou déverrouillée après échec');
       await modify.click();
       if (await address.inputValue() !== unknown || !await address.evaluate(input => document.activeElement === input)) {
@@ -1098,7 +1378,7 @@ async function replay(page) {
       throw Error('Mot de passe non affiché ou effacé');
     }
     await reveal.click();
-    const signInDocument = await documentStartedAt();
+    const signInDocument = await documentIdentity();
     await page.getByRole('button', {name:'Se connecter'}).click();
     await page.waitForURL(`${origin}/`);
     await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
@@ -1111,13 +1391,45 @@ async function replay(page) {
       const branding = page.getByRole('form', {name:'Réglages de l’espace'});
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       equal(await branding.getByLabel('Couleur des actions').inputValue(), color, 'Couleur enregistrée dans la console');
+      const preview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'});
+      const verify = page.getByRole('button', {name:/^(Vérifier l’apparence|Vérification de l’apparence…)$/});
+      const save = branding.getByRole('button', {name:/^(Enregistrer l’apparence|Enregistrement…)$/});
+      const title = branding.getByLabel('Nom affiché');
+      const notifications = page.getByRole('region', {name:'Notifications'});
+      const endpoint = `${supplier}/api/workspaces/${slug}/branding`;
+      await verify.focus();
+      const stable = await preserveGeometry(title, preview, verify, save);
+      await holdProviderPost(`${endpoint}/verify`, async release => {
+        await verify.press('Enter');
+        await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
+        await stable('Vérification de l’apparence en cours');
+        await page.keyboard.press('Enter');
+        release();
+        const confirmed = notifications.getByText('L’apparence affichée est confirmée.', {exact:true});
+        await confirmed.waitFor();
+        await stable('Confirmation de l’apparence');
+        await waitForFocus(verify);
+        await confirmed.waitFor({state:'hidden'});
+      });
       await branding.getByLabel('Nom affiché').fill('Atelier du Léman');
       await branding.getByLabel('Adresse du logo').clear();
       await branding.getByLabel('Couleur des actions').fill('#263e6c');
-      await branding.getByRole('button', {name:'Enregistrer l’apparence'}).click();
+      const refusedMessage = 'Impossible d’enregistrer ces réglages : vérifiez le nom, le logo et la couleur, puis réessayez sans quitter l’éditeur.';
+      await save.focus();
+      await holdProviderPost(endpoint, async release => {
+        await save.press('Enter');
+        await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
+        await stable('Enregistrement de l’apparence en cours');
+        await page.keyboard.press('Enter');
+        release();
+        await notifications.getByText(refusedMessage, {exact:true}).waitFor();
+        await stable('Refus d’enregistrement de l’apparence');
+        await waitForFocus(save);
+        equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec d’enregistrement');
+      }, {status:400, body:refusedMessage});
+      await save.click();
       await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
       await rowAction(slug, 'Modifier l’apparence');
-      const preview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'});
       await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
       const sample = preview.getByText('Continuer', {exact:true});
       await assertContrast('Aperçu de l’action de connexion', 4.5, sample, 'color', sample);
@@ -1149,12 +1461,21 @@ async function replay(page) {
   await expectView(true);
   await jura.waitFor({state:'detached'});
 
+  await import('./recette-credit-cycle.mjs');
   await replayAdministration(page, origins);
 
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
-  const tenantDocument = await documentStartedAt();
-  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  const tenantDocument = await documentIdentity();
+  const tenantSignOut = page.getByRole('button', {name:'Se déconnecter'});
+  await tenantSignOut.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const stableSignOut = await preserveGeometry(tenantSignOut);
+  await page.route(`${origins[1]}/api/auth/sign-out`, route => route.fulfill({ status: 503 }), { times: 1 });
+  await tenantSignOut.click();
+  await page.getByRole('region', {name:'Notifications'}).getByText('La déconnexion n’a pas pu être confirmée. Réessayez dans un instant.').waitFor();
+  await stableSignOut('Échec de déconnexion');
+  await tenantSignOut.click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(tenantDocument, 'La déconnexion de l’espace');
   await page.goto(origins[0]);
@@ -1212,7 +1533,7 @@ async function replay(page) {
   await rowAction(correctionTenant.slug, 'Modifier l’apparence');
   const whitePreview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'}).getByText('Continuer', {exact:true});
   await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
-  const providerDocument = await documentStartedAt();
+  const providerDocument = await documentIdentity();
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(providerDocument, 'La déconnexion du fournisseur');
@@ -1233,7 +1554,7 @@ try {
   page.setDefaultTimeout(12_000);
   await replay(page);
 } catch (error) {
-  let message = String(error);
+  let message = error instanceof Error ? error.stack ?? error.message : String(error);
   for (const value of sensitive) if (value) message = message.replaceAll(value, '[masqué]');
   console.error(message.replace(/#token=[\w.-]+/g, '#token=[masqué]'));
   process.exitCode = 1;

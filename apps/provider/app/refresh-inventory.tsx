@@ -1,6 +1,6 @@
 'use client';
 
-import { Pictogram } from '@gaia/ui';
+import { ActionButton, Pictogram } from '@gaia/ui';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
@@ -23,8 +23,9 @@ export function RefreshInventory({ href }: { href: string }) {
   }
 
   return (
-    <button type="button" className="provider-control inventory-refresh" aria-disabled={pending} onClick={refresh}>
+    <ActionButton type="button" variant="ghost" className="provider-control inventory-refresh"
+      isPending={pending} pendingLabel="Actualisation…" onPress={refresh}>
       <Pictogram name="refaire" /> Actualiser le suivi
-    </button>
+    </ActionButton>
   );
 }

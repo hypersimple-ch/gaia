@@ -269,6 +269,21 @@ components:
 
 # Design System: Gaia
 
+## Composants interactifs
+
+Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le HTML
+natif pour la structure et les champs cachés, et les liens pour les destinations. Un
+dialogue ouvert dans un portail reprend les couleurs de l’espace.
+
+Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
+à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
+En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ;
+une erreur reste jusqu’à sa fermeture ou au prochain essai.
+
+Dans la navigation, distinguer page courante et focus sans souligner au survol.
+Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect,
+utiliser `TextActionButton` : il reste un bouton, souligné et sans fond dans tous ses états.
+
 <!-- impeccable:design-map -->
 Name: Gaia — application
 Colors: primary: nuit #263E6C; secondary: rouge #D4574E; neutral: obsidienne #0F1115; primary: nuit-doux #E5E8ED; secondary: rouge-fond #FDF5F4; neutral: blanc #FFFFFF; neutral: gris-texte #5B6270 (+11 more in the sidecar)

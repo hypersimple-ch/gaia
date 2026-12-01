@@ -39,7 +39,6 @@
 }
 .inventory-count { font-variant-numeric: tabular-nums; }
 .inventory-refresh { border: 1px solid var(--field-border); }
-.inventory-refresh[aria-disabled='true'] { opacity: 0.6; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
 .provider-content > :is(.inventory-heading, .inventory-tools, .inventory-table-area, .inventory-empty) {
@@ -76,7 +75,7 @@
   line-height: 1.25;
 }
 
-.inventory-table tbody td:where(:last-child) { padding-block: 0.3125rem; }
+.inventory-table tbody td:last-child { padding-block: 0.3125rem; }
 
 .inventory-workspace-identifiers {
   display: flex;
@@ -84,7 +83,7 @@
   column-gap: 0.75rem;
   font-weight: 400;
 }
-.inventory-table :target { background: var(--auth-neutral-surface); }
+.inventory-table tr:has(.inventory-workspace-name:target) > td { background: var(--auth-neutral-surface); }
 .inventory-mobile-label { display: none; }
 
 .inventory-row-actions { display: flex; align-items: center; gap: 0.25rem; }

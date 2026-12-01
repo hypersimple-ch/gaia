@@ -57,19 +57,18 @@ trap 'exit 130' INT TERM
 NODE_EXTRA_CA_CERTS=$("$GAIA_REPLAY_PROVISION" ca)
 if [[ $mode == --cli ]]; then
   export GAIA_PROVISION_COMMAND="$GAIA_REPLAY_PROVISION"
-  node --input-type=module - "$root/scripts/recette-cli.mjs" "$root/scripts/recette-administration.mjs" "$fixture" >run-code.js <<'EOF'
+  node --input-type=module - "$root/scripts/recette-cli.mjs" "$fixture" >run-code.js <<'EOF'
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const { default: replay } = await import(pathToFileURL(process.argv[2]).href);
-const { default: administration } = await import(pathToFileURL(process.argv[3]).href);
-const tenants = JSON.parse(readFileSync(process.argv[4], 'utf8'));
+const tenants = JSON.parse(readFileSync(process.argv[3], 'utf8'));
 // Allow both provisioning waits (25 min 30 s each) and the browser steps.
 console.log(`async page => {
   let timer;
   try {
     return await Promise.race([
-      (${replay.toString()})(page, ${JSON.stringify(tenants)}, (${administration.toString()})),
+      (${replay.toString()})(page, ${JSON.stringify(tenants)}),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error('Délai maximal de la recette Playwright CLI dépassé.')), 55 * 60_000);
       }),
@@ -131,8 +130,20 @@ if [[ $mode == --cli ]]; then
   playwright_cli press Enter >/dev/null
   playwright_cli fill 'input[name=password]' "$GAIA_PROVIDER_PASSWORD" >/dev/null
   playwright_cli press Enter >/dev/null
-  # The pinned CLI JSON-serializes the return value even with --raw.
-  if ! result=$(playwright_cli --raw run-code --filename="$work/run-code.js") ||
+  # Keep fixture credentials in the local seeder, never in serialized browser code.
+  playwright_cli --raw run-code --filename="$work/run-code.js" >origins.json
+  node "$root/scripts/recette-credit-cycle.mjs"
+  node --input-type=module - "$root" >finish-code.js <<'EOF'
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const scripts = pathToFileURL(`${process.argv[2]}/scripts/`);
+const { finishReplay } = await import(new URL('recette-cli.mjs', scripts));
+const { default: admin } = await import(new URL('recette-administration.mjs', scripts));
+const origins = JSON.parse(readFileSync('origins.json', 'utf8'));
+if (!Array.isArray(origins) || origins.length !== 2) throw Error('Origines de recette absentes.');
+console.log(`page => (${finishReplay})(page, ${JSON.stringify(origins)}, ${JSON.stringify(process.env.GAIA_PROVIDER_ORIGIN)}, (${admin}))`);
+EOF
+  if ! result=$(playwright_cli --raw run-code --filename="$work/finish-code.js") ||
     [[ "$result" != '"GAIA_RECETTE_CLI_OK"' ]]; then
     printf '%s\n' "$result" | sed -E 's/#token=[[:alnum:]_.-]+/#token=[masqué]/g' >&2
     echo 'Échec de la recette Playwright CLI.' >&2

@@ -1,3 +1,4 @@
+import { TableRoot, TableBody, TableCell, TableColumn, TableContent, TableHeader, TableRow } from '@heroui/react';
 import { Pictogram } from '@gaia/ui';
 import Link from 'next/link';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
@@ -29,15 +30,15 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
   return (
-    <tr role="row" id={`espace-${slug}`} tabIndex={-1}>
-      <th role="rowheader" scope="row">
-        <strong>{name}</strong>
+    <TableRow id={slug} textValue={name}>
+      <TableCell>
+        <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
         <span className="inventory-workspace-identifiers inventory-secondary">
           <span>{slug}</span>
           {origin && <span>{origin}</span>}
         </span>
-      </th>
-      <td role="cell">
+      </TableCell>
+      <TableCell>
         <span className="inventory-mobile-label" aria-hidden="true">Suivi</span>
         <span className="inventory-status" data-tone={tone}>
           {tone === 'progress'
@@ -47,8 +48,8 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
         </span>
         <p className="inventory-secondary">{detail}</p>
         {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
-      </td>
-      <td role="cell">
+      </TableCell>
+      <TableCell>
         {primary && (
           <div className="inventory-row-actions">
             <RowAction action={primary} workspace={workspace} csrf={csrf} />
@@ -65,8 +66,8 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
             )}
           </div>
         )}
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -85,17 +86,15 @@ export function WorkspaceInventory({ shown, total, csrf }: { shown: Workspace[];
     </div>
   );
   return (
-    <div className="inventory-table-area">
-      <table className="inventory-table" role="table" aria-labelledby="inventory-summary">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th role="columnheader" scope="col">Espace</th>
-            <th role="columnheader" scope="col">Suivi</th>
-            <th role="columnheader" scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={csrf} />)}</tbody>
-      </table>
-    </div>
+    <TableRoot className="inventory-table-area" variant="secondary">
+      <TableContent className="inventory-table" aria-labelledby="inventory-summary" selectionMode="none">
+        <TableHeader>
+          <TableColumn id="workspace" isRowHeader>Espace</TableColumn>
+          <TableColumn id="status">Suivi</TableColumn>
+          <TableColumn id="actions">Actions</TableColumn>
+        </TableHeader>
+        <TableBody>{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={csrf} />)}</TableBody>
+      </TableContent>
+    </TableRoot>
   );
 }
