@@ -148,8 +148,8 @@ function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
           </div>}
         </div>
         <form method="post" aria-labelledby="credit-budget-heading" aria-describedby="credit-budget-help" onSubmit={save}>
-          <div className="tenant-admin-table-scroll" role="region" aria-labelledby="credit-budget-heading" tabIndex={0}>
-            <table className="tenant-admin-table tenant-credit-table" role="table" aria-labelledby="credit-budget-heading">
+          <div className="gaia-table-scroll" role="region" aria-labelledby="credit-budget-heading" tabIndex={0}>
+            <table className="gaia-table tenant-credit-table" role="table" aria-labelledby="credit-budget-heading">
               <thead role="rowgroup"><tr role="row">
                 <th scope="col" role="columnheader">Membre</th><th scope="col" role="columnheader">Budget</th>
                 <th scope="col" role="columnheader">Consommé</th><th scope="col" role="columnheader">Restant</th>
