@@ -4,11 +4,13 @@ import { Button, Description, FieldError, Input, Label, Spinner, TextField, type
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
 
-export function FieldFeedback({ description, error, messages }: {
+type FieldFeedbackProps = {
   description?: string;
   error?: string;
   messages?: readonly string[];
-}) {
+};
+
+export function FieldFeedback({ description, error, messages }: FieldFeedbackProps) {
   if (!description && !error && !messages?.length) return null;
   return (
     <div className="gaia-field-feedback">
@@ -102,19 +104,16 @@ export function IconOnlyButton({ className, onPressStart, onPressEnd, ...props }
 export function PasswordField({
   name, label, autoComplete, autoFocus, description, error, messages, pending, onChange,
   minLength, maxLength, enterKeyHint = "done",
-}: {
+}: FieldFeedbackProps & {
   name: string;
   label: string;
   autoComplete: "current-password" | "new-password";
   autoFocus?: boolean;
-  description?: string;
-  error?: string;
-  messages?: readonly string[];
   pending?: boolean;
   minLength?: number;
   maxLength?: number;
   enterKeyHint?: "next" | "done";
-  onChange?: () => void;
+  onChange?: (value: string) => void;
 }) {
   const [visible, setVisible] = useState(false);
   return (
@@ -124,6 +123,7 @@ export function PasswordField({
       isRequired
       autoFocus={autoFocus}
       isReadOnly={pending}
+      validationBehavior="aria"
       isInvalid={Boolean(error)}
       onChange={onChange}
     >

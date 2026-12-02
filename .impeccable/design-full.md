@@ -355,6 +355,8 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 ### Secondary
 - **Rouge** (`rouge`) : cadre et pictogramme des erreurs et des signalements. 3,98:1 sur blanc
   (calculé) : suffisant pour un trait ou un pictogramme, pas pour du texte.
+- **Rouge d’erreur** (`--danger`, `#BD493F`) : libellé invalide et message sous un champ,
+  avec un contraste d’au moins 4,5:1 sur blanc.
 - **Rouge fond** (`rouge-fond`) : le fond d'un signalement grave, bloquant ou irréversible.
 
 ### Neutral
@@ -393,7 +395,7 @@ et Tailwind 4. Il utilise `--foreground`, `--muted`, `--surface`, `--border`, `-
 | `--accent` | Couleur principale de l’espace |
 | `--focus`, `--link` | Teinte de la couleur principale avec contraste adapté à la surface, ou texte neutre pour un lien non teinté |
 | `--accent-foreground` | Noir ou blanc selon le contraste du fond |
-| `--danger` | `rouge` |
+| `--danger` | Rouge d’erreur (`#BD493F`), distinct de `rouge` (`#D4574E`) |
 | `--field-border` (1 px) | `gris-champ` |
 | `--radius` | `rounded.surface` (16 px sans angles continus) |
 | `--field-radius` | `rounded.controle` (10 px sans angles continus) |
@@ -413,9 +415,10 @@ seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoiven
 de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la
 fin neutre du fond hors de la teinte.
 
-**La règle « le rouge n'écrit pas ».** Le rouge colore un cadre ou un pictogramme, jamais un
-texte. Le texte d'un signalement reste en obsidienne. Jamais la couleur seule : un signalement a
-toujours un pictogramme et une phrase.
+**La règle « le rouge signale une erreur ».** Le rouge canonique colore un cadre ou un
+pictogramme, jamais un texte. Le rouge d’erreur `--danger` peut colorer le libellé
+invalide et le message sous un champ, sans pictogramme obligatoire. Le texte d’un
+signalement reste en obsidienne, accompagné d’un pictogramme. Jamais la couleur seule.
 
 **La règle « pas de vert, pas d'orange ».** Ni couleur de succès ni couleur d'avertissement. Un
 fait accompli est une coche grise.
@@ -596,9 +599,10 @@ Les dialogues portalisés réutilisent les couleurs de l’espace affiché.
 Dans une navigation, le marqueur de page courante et le focus visible restent distincts ;
 ne pas ajouter de soulignement au survol. Garder les liens dans le texte reconnaissables.
 
-Éviter les sauts de mise en page. Un accordéon ou un message de validation peut
-déplacer les commandes voisines si le changement de hauteur est animé, à l’ouverture
-comme à la fermeture. Avec `prefers-reduced-motion: reduce`, le changement est immédiat.
+Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
+animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris
+pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`,
+un changement de hauteur normalement animé peut être immédiat.
 
 Réserver la place du libellé et de l’indicateur avant l’attente, réutiliser l’aide sous
 un champ pour son erreur et réserver une zone annoncée dans les dialogues. Les messages longs peuvent se replier. Pour un
@@ -675,8 +679,9 @@ le reste.
   Geist 500 14 px, aide en 13 px gris texte.
 - **Plusieurs lignes :** rayon de surface au lieu du rayon de contrôle.
 - **Focus :** anneau nuit de 2 px, décalé de 2 px.
-- **Erreur :** bordure rouge de 1,5 px ; dessous, une indication courte en obsidienne, précédée
-  d'un pictogramme rouge.
+- **Erreur :** bordure en `--danger` ; dessous, une indication courte dans cette même
+  couleur (`#BD493F`), sans pictogramme obligatoire. Le libellé invalide peut aussi
+  prendre cette couleur. `FieldFeedback` réserve la hauteur du plus long message possible.
 - **Bouton intégré à un champ :** texte ou pictogramme, le bouton reste transparent au repos,
   au survol, au focus et à l’appui, même si le pointeur quitte le bouton avant le relâchement.
 - **Adresse e-mail en lecture seule (rappelée ou imposée) :** fond neutre, texte gris texte.
@@ -879,7 +884,7 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
   lecteur d'écran et l'anneau de focus.
 
 ### Don't:
-- **Don't** écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs.
+- **Don't** écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs avec `--danger` (`#BD493F`).
   Ne pas colorer en rouge un bouton d’action destructrice.
 - **Don't** ajouter une couleur de succès ou d'avertissement.
 - **Don't** mettre le logo ou un avatar devant les réponses de Gaia.
@@ -1153,8 +1158,9 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   La barre reste en place au défilement sur grand écran et passe en haut à `60rem` et en dessous.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
   panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
-  Sous le champ e-mail, réserver la hauteur du message de validation, selon le nombre
-  de lignes qu’il occupe. Rapprocher « Continuer » pour garder le formulaire compact.
+  Sous chaque champ, réserver la hauteur du message de validation, selon le nombre
+  de lignes qu’il occupe. Rapprocher « Continuer » du champ e-mail pour compenser
+  l’espace réservé et garder le formulaire compact.
   Aux deux étapes, le logo horizontal Gaia (150 px) apparaît seul au-dessus du panneau
   de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
   le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la

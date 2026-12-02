@@ -8,8 +8,8 @@ const signInPath = "/api/auth/sign-in/email";
 
 const unavailable = "La connexion est momentanément indisponible. Réessayez dans un instant.";
 
-function parseEmail(value: string) {
-  return emailInput.safeParse(value).success ? value.trim() : undefined;
+function isEmailValid(value: string) {
+  return emailInput.safeParse(value).success;
 }
 
 async function submitCredentials({ email, password }: { email: string; password: string }) {
@@ -27,5 +27,5 @@ async function submitCredentials({ email, password }: { email: string; password:
 }
 
 export function SignInForm() {
-  return <TwoStepSignIn action={signInPath} parseEmail={parseEmail} submitCredentials={submitCredentials} />;
+  return <TwoStepSignIn action={signInPath} isEmailValid={isEmailValid} submitCredentials={submitCredentials} />;
 }

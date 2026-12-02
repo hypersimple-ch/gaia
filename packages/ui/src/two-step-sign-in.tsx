@@ -4,14 +4,17 @@ import { useState, type FormEvent } from "react";
 import { EmailField, PasswordField, ReadOnlyEmail, SubmitButton } from "./controls";
 import { ActionToast } from "./action-toast";
 
-export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCredentials }: {
+const passwordMessages = ["Saisissez votre mot de passe."] as const;
+
+export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCredentials }: {
   action: string;
   emailInputType?: "email" | "text";
-  parseEmail: (value: string) => string | undefined;
+  isEmailValid: (value: string) => boolean;
   submitCredentials: (credentials: { email: string; password: string }) => Promise<string | undefined>;
 }) {
   const [email, setEmail] = useState("");
   const [emailInvalid, setEmailInvalid] = useState(false);
+  const [passwordInvalid, setPasswordInvalid] = useState(false);
   const [passwordStep, setPasswordStep] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -19,24 +22,31 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
   function continueToPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const parsed = parseEmail(String(new FormData(form).get("email") ?? ""));
-    if (parsed === undefined) {
+    const value = String(new FormData(form).get("email") ?? "");
+    if (!isEmailValid(value)) {
       setEmailInvalid(true);
       (form.elements.namedItem("email") as HTMLInputElement).focus();
       return;
     }
     setEmailInvalid(false);
-    setEmail(parsed);
+    setEmail(value.trim());
     setPasswordStep(true);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
-    const values = new FormData(event.currentTarget);
-    setPending(true);
+    const form = event.currentTarget;
+    const password = String(new FormData(form).get("password") ?? "");
     setError("");
-    const message = await submitCredentials({ email, password: String(values.get("password") ?? "") });
+    if (!password) {
+      setPasswordInvalid(true);
+      (form.elements.namedItem("password") as HTMLInputElement).focus();
+      return;
+    }
+    setPasswordInvalid(false);
+    setPending(true);
+    const message = await submitCredentials({ email, password });
     if (message !== undefined) {
       setError(message);
       setPending(false);
@@ -53,7 +63,7 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
           placeholder="nom@entreprise.ch"
           invalid={emailInvalid}
           onChange={(value) => {
-            if (emailInvalid && parseEmail(value) !== undefined) setEmailInvalid(false);
+            if (emailInvalid && isEmailValid(value)) setEmailInvalid(false);
           }}
         />
         <SubmitButton label="Continuer" />
@@ -62,10 +72,11 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
   }
 
   return (
-    <form key="password" className="gaia-form" action={action} method="post" onSubmit={submit}>
+    <form key="password" className="gaia-form" action={action} method="post" noValidate onSubmit={submit}>
       <ActionToast message={error} error />
       <ReadOnlyEmail type={emailInputType} email={email} pending={pending} onModify={() => {
         setError("");
+        setPasswordInvalid(false);
         setPasswordStep(false);
       }} />
       <PasswordField
@@ -74,6 +85,11 @@ export function TwoStepSignIn({ action, emailInputType, parseEmail, submitCreden
         autoComplete="current-password"
         autoFocus
         pending={pending}
+        messages={passwordMessages}
+        error={passwordInvalid ? passwordMessages[0] : undefined}
+        onChange={(value) => {
+          if (passwordInvalid && value) setPasswordInvalid(false);
+        }}
       />
       <SubmitButton pending={pending} label="Se connecter" pendingLabel="Connexion…" />
     </form>

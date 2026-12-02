@@ -382,9 +382,9 @@
       "name": "Champ",
       "kind": "input",
       "refersTo": "field",
-      "description": "Champ d'une ligne, en pastille ; en erreur, bordure rouge et indication en noir dessous. Un bouton intégré reste transparent dans tous ses états. Une adresse e-mail en lecture seule reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation ; le survol affiche l’adresse entière. Une adresse imposée (invitation) garde son cadenas, sans bordure. Pour une adresse rappelée, une bordure gris contour réunit l’adresse et « Modifier » ; seul le focus clavier de « Modifier » dessine un contour de 2 px autour de l’ensemble.",
+      "description": "Champ d'une ligne, en pastille ; en erreur, bordure et indication sous le champ en --danger (#BD493F), sans pictogramme obligatoire. Le libellé invalide peut prendre la même couleur. FieldFeedback réserve la hauteur du plus long message possible. Un bouton intégré reste transparent dans tous ses états. Une adresse e-mail en lecture seule reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation ; le survol affiche l’adresse entière. Une adresse imposée (invitation) garde son cadenas, sans bordure. Pour une adresse rappelée, une bordure gris contour réunit l’adresse et « Modifier » ; seul le focus clavier de « Modifier » dessine un contour de 2 px autour de l’ensemble.",
       "html": "<label class=\"ds-field\">Adresse e-mail<input class=\"ds-field-input\" type=\"email\" placeholder=\"prenom.nom@entreprise.ch\"></label>",
-      "css": ".ds-field { display: grid; gap: 6px; font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; color: #0F1115; } .ds-field-input { font-family: Geist, system-ui, sans-serif; font-weight: 400; font-size: 15px; height: 44px; padding: 0 16px; border: 1px solid #8A92A0; border-radius: 12px; background: #FFFFFF; color: #0F1115; } .ds-field-input::placeholder { color: #5B6270; } .ds-field-input:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; } .ds-field-input[aria-invalid=\"true\"] { border: 1.5px solid #D4574E; padding: 0 15.5px; }\n@supports (corner-shape: squircle) { .ds-field-input { border-radius: 999px; corner-shape: squircle; } }"
+      "css": ".ds-field { display: grid; gap: 6px; font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; color: #0F1115; } .ds-field-input { font-family: Geist, system-ui, sans-serif; font-weight: 400; font-size: 15px; height: 44px; padding: 0 16px; border: 1px solid #8A92A0; border-radius: 12px; background: #FFFFFF; color: #0F1115; } .ds-field-input::placeholder { color: #5B6270; } .ds-field-input:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; } .ds-field-input[aria-invalid=\"true\"] { border: 1.5px solid #BD493F; padding: 0 15.5px; }\n@supports (corner-shape: squircle) { .ds-field-input { border-radius: 999px; corner-shape: squircle; } }"
     },
     {
       "name": "Saisie du chat",
@@ -468,8 +468,8 @@
         "section": "colors"
       },
       {
-        "name": "La règle « le rouge n'écrit pas »",
-        "body": "Le rouge colore un cadre ou un pictogramme, jamais un texte. Le texte d'un signalement reste en obsidienne. Jamais la couleur seule : un signalement a toujours un pictogramme et une phrase.",
+        "name": "La règle « le rouge signale une erreur »",
+        "body": "Le rouge canonique (#D4574E) colore un cadre ou un pictogramme, jamais un texte. Le rouge d’erreur --danger (#BD493F) peut colorer le libellé invalide et le message sous un champ, sans pictogramme obligatoire. Le texte d’un signalement reste en obsidienne, accompagné d’un pictogramme. Jamais la couleur seule.",
         "section": "colors"
       },
       {
@@ -484,7 +484,7 @@
       },
       {
         "name": "Attente et résultat d’une action",
-        "body": "Éviter les sauts de mise en page. Un accordéon ou un message de validation peut déplacer les commandes voisines si le changement de hauteur est animé, à l’ouverture comme à la fermeture. Avec `prefers-reduced-motion: reduce`, le changement est immédiat. Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée. En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.",
+        "body": "Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`, un changement de hauteur normalement animé peut être immédiat. Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur à la place de l’aide du champ ; FieldFeedback réserve la hauteur des messages possibles. Rapprocher « Continuer » du champ e-mail pour compenser l’espace réservé. Dans un dialogue, réserver une zone annoncée. En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.",
         "section": "components"
       },
       {
@@ -542,7 +542,7 @@
       "Do donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d'écran et l'anneau de focus."
     ],
     "donts": [
-      "Don't écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs. Ne pas colorer en rouge un bouton d’action destructrice.",
+      "Don't écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs avec --danger (#BD493F). Ne pas colorer en rouge un bouton d’action destructrice.",
       "Don't ajouter une couleur de succès ou d'avertissement.",
       "Don't mettre le logo ou un avatar devant les réponses de Gaia.",
       "Don't poser une ombre sur ce qui ne flotte pas.",

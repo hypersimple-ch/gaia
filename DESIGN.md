@@ -275,9 +275,10 @@ Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le
 natif pour la structure et les champs cachés, et les liens pour les destinations. Un
 dialogue ouvert dans un portail reprend les couleurs de l’espace.
 
-Éviter les sauts de mise en page. Un accordéon ou un message de validation peut
-déplacer les commandes voisines si le changement de hauteur est animé, à l’ouverture
-comme à la fermeture. Avec `prefers-reduced-motion: reduce`, le changement est immédiat.
+Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
+animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris
+pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`,
+un changement de hauteur normalement animé peut être immédiat.
 
 Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
 à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
@@ -289,7 +290,11 @@ Sous un `TextField` HeroUI, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple 
 avec `isInvalid={invalid}` sur le champ. `messages` contient les erreurs possibles :
 leur texte réserve une seule zone, assez haute pour le message qui prend le plus
 de lignes à la largeur disponible. Seule l’erreur active est annoncée et affichée
-en rouge, à la place de l’aide facultative (`description`).
+en `--danger` (`#BD493F`), à la place de l’aide facultative (`description`).
+Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
+Le rouge canonique (`#D4574E`) est réservé aux cadres et pictogrammes, pas au texte.
+La première étape de connexion rapproche « Continuer » du champ e-mail pour
+compenser l’espace réservé au message de validation.
 
 Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect,
@@ -307,7 +312,7 @@ Elevation:
 - Posé au premier plan: 0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)
 - Ligne choisie: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)
 Don't:
-- Don't écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs. Ne pas colorer en rouge un bouton d’action destructrice.
+- Don't écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs avec `--danger` (`#BD493F`). Ne pas colorer en rouge un bouton d’action destructrice.
 - Don't ajouter une couleur de succès ou d'avertissement.
 - Don't mettre le logo ou un avatar devant les réponses de Gaia.
 - Don't poser une ombre sur ce qui ne flotte pas.

@@ -6,8 +6,8 @@ import { isProviderEmail, normalizeProviderEmail } from '../../src/login-email';
 const action = '/api/login';
 const unavailable = 'La connexion est momentanément indisponible. Réessayez dans un instant.';
 
-function parseEmail(value: string) {
-  return isProviderEmail(normalizeProviderEmail(value)) ? value.trim() : undefined;
+function isEmailValid(value: string) {
+  return isProviderEmail(normalizeProviderEmail(value));
 }
 
 async function submitCredentials(credentials: { email: string; password: string }) {
@@ -30,7 +30,7 @@ export function SignInForm() {
     <TwoStepSignIn
       action={action}
       emailInputType="text"
-      parseEmail={parseEmail}
+      isEmailValid={isEmailValid}
       submitCredentials={submitCredentials}
     />
   );
