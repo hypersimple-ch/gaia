@@ -224,6 +224,29 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await users.getByText(replacementAddress, { exact: true }).waitFor();
       await users.getByText(cachedAddress, { exact: true }).waitFor({ state: 'detached' });
     });
+    await delayed(target, creditsApi, { json: { cycle: null, alerts: [] } }, async release => {
+      await selection('Crédits').click();
+      release();
+      await target.getByText(/Aucun cycle de crédits/).waitFor();
+    });
+    await selection('Journal').click();
+    await delayed(target, creditsApi, { status: 502 }, async release => {
+      const request = target.waitForRequest(creditsApi);
+      await selection('Crédits').click();
+      await request;
+      await target.getByText(/Aucun cycle de crédits/).waitFor();
+      await button(target, 'Actualisation…').waitFor();
+      release();
+      await target.getByText(refreshError, { exact: true }).waitFor();
+      await target.getByText(/Aucun cycle de crédits/).waitFor();
+    });
+    await delayed(target, creditsApi, { json: { cycle: null, alerts: [] } }, async release => {
+      await button(target, 'Réessayer').click();
+      release();
+      await target.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
+      await target.getByText(/Aucun cycle de crédits/).waitFor();
+      await button(target, 'Actualisation…').waitFor({ state: 'detached' });
+    });
     await selection('Journal').click();
     for (const [status, message] of accessErrors) {
       // A previous users read must stay invalidated, even if its delayed response arrives after denial in Journal.

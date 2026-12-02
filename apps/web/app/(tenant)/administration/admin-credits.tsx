@@ -34,12 +34,11 @@ const saveErrors: Readonly<Record<string, string>> = {
 };
 
 export function AdminCredits() {
-  const { data, dataVersion, loading, status, reload, denyAccess } =
+  const { data, dataVersion, loading, status, reload, denyAccess, replaceData } =
     useAdminData<CreditSnapshot | { cycle: null; alerts: CreditAlert[] }>("credits");
   const [, setDraft] = useCreditDraft();
   const explicitRefresh = useRef<{ dataVersion: number | undefined } | null>(null);
   useEffect(() => {
-    if (status === 401 || status === 403) setDraft(null);
     if (loading || !explicitRefresh.current) return;
     if (dataVersion !== explicitRefresh.current.dataVersion && status === undefined) setDraft(null);
     explicitRefresh.current = null;
@@ -67,21 +66,20 @@ export function AdminCredits() {
         <CreditCycle initial={data} reload={() => {
           explicitRefresh.current = { dataVersion };
           reload();
-        }} loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} />
+        }} loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} replaceData={replaceData} />
       )}
     </div>
   );
 }
 
-function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
+function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAccess, replaceData }: {
   initial: CreditSnapshot;
   reload: () => void;
   loading: boolean;
   refreshFailed: boolean;
   denyAccess: (status: 401 | 403) => void;
+  replaceData: (data: CreditSnapshot) => void;
 }) {
-  const [savedSnapshot, setSavedSnapshot] = useState<{ before: CreditSnapshot; after: CreditSnapshot }>();
-  const snapshot = savedSnapshot?.before === initial ? savedSnapshot.after : initial;
   const [draft, setDraft] = useCreditDraft();
   const pending = draft?.pending ?? false;
   const reason = draft?.reason ?? "";
@@ -139,7 +137,7 @@ function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
           : saveErrors[body.error] ?? "Impossible d’enregistrer les budgets. Réessayez.");
         return;
       }
-      setSavedSnapshot({ before: initial, after: await response.json() });
+      replaceData(await response.json());
       setDraft(current => current === saving ? null : current);
       setNotice("Budgets enregistrés.");
       requestAnimationFrame(() => launcher.current?.focus({ preventScroll: true }));
