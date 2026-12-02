@@ -93,6 +93,37 @@ function compose(path, project, args, { privateOutput = false, ...config } = {})
   return command('docker', invocation.args, { env: invocation.env, timeout: 240_000, privateOutput });
 }
 
+// Compose down silently ignores a same-named network with foreign labels.
+// Check both canonical names and project labels before deleting local state,
+// including the case where provisioning stopped after the first network.
+async function projectNetworks(project) {
+  const roles = ['application', 'database'];
+  const names = new Map(roles.map((role) => [`${project}_${role}`, role]));
+  const list = (filter) => command('docker', ['network', 'ls', '--quiet', '--no-trunc',
+    '--filter', filter], { privateOutput: true });
+  const ids = [...new Set((await Promise.all([
+    list(`name=^${project}_(application|database)$`),
+    list(`label=com.docker.compose.project=${project}`),
+  ])).flatMap((output) => output.split('\n').filter(Boolean)))];
+  if (!ids.length) return [];
+  const details = '{"id":{{json .Id}},"name":{{json .Name}},"project":'
+    + '{{json (index .Labels "com.docker.compose.project")}},'
+    + '"role":{{json (index .Labels "com.docker.compose.network")}}}';
+  const networks = (await command('docker', ['network', 'inspect', '--format', details, ...ids],
+    { privateOutput: true })).split('\n').map((line) => JSON.parse(line));
+  const seen = new Set();
+  for (const network of networks) {
+    const role = names.get(network.name);
+    if (!role || network.project !== project || network.role !== role || seen.has(role)) {
+      // The name may be foreign-controlled; report the canonical name only
+      // when it matches, otherwise the Docker resource ID.
+      throw new Error(`Propriété réseau ambiguë : ${role ? `${network.name} (${network.id})` : network.id}.`);
+    }
+    seen.add(role);
+  }
+  return networks;
+}
+
 const stateFile = (root, slug) => join(root, slug, 'state.json');
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 
@@ -602,9 +633,21 @@ if (dashboardRuntime) {
     validateTenantPaths(root, slug);
     const path = join(root, slug);
     const state = readState(stateFile(root, slug));
-    if (useLinkedRoot && state) validateTenantIdentity(state, slug);
-    if (state && existsSync(join(path, '.env'))) {
-      await compose(path, state.project, ['down', '--volumes', '--remove-orphans']);
+    if (state) {
+      validateTenantIdentity(state, slug);
+      if (existsSync(join(path, '.env'))) {
+        const before = await projectNetworks(state.project);
+        try {
+          await compose(path, state.project, ['down', '--volumes', '--remove-orphans'], { privateOutput: true });
+        } catch {
+          const resources = before.map((network) => `${network.name} (${network.id})`).join(', ');
+          throw new Error(`Nettoyage impossible pour ${slug} (${state.project})${resources ? ` : ${resources}` : ''}.`);
+        }
+        const remaining = await projectNetworks(state.project);
+        if (remaining.length) {
+          throw new Error(`Réseaux non libérés : ${remaining.map((network) => `${network.name} (${network.id})`).join(', ')}.`);
+        }
+      }
     }
     rmSync(path, { recursive: true, force: true });
   },
