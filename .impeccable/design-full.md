@@ -449,6 +449,8 @@ Si ces polices arrivent après le premier affichage, l’écran garde les police
 - **Lien de texte** : en couleur d'action et souligné, seul ou dans une phrase.
 - **Table header** (Geist 500, 13 px, gris texte) : en-têtes de tableau et de groupe dans la
   barre de gauche. Sans capitales ni interlettrage.
+  Exception pour les tableaux de consultation qui adoptent `GaiaTable` : la référence
+  « Membres » conserve la graisse 600 (voir `DESIGN.md`).
 
 ### Named Rules
 **La règle « tout en rem ».** Les tailles sont données en `rem` : elles doivent suivre le
@@ -499,6 +501,8 @@ dessiné. Petits écrans, tablette et téléphone : pas encore conçus.
   et les actions restent.
 - **Densité :** lignes de liste de 34 px, lignes de tableau de 52 px, boutons de 36 px (32 px en
   petit, 44 px sur l'écran de connexion), champs de 44 px (42 px dans un dialogue).
+  Pour les tableaux de consultation adoptant `GaiaTable`, la hauteur des lignes suit
+  le contenu et les commandes de la référence « Membres » (voir `DESIGN.md`).
 
 Les maquettes n'ont pas d'échelle d'espacement stricte : les valeurs de l'en-tête sont celles
 qui reviennent. Les espacements de la marque sont des multiples de 8 px.

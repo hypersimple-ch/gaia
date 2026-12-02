@@ -275,11 +275,13 @@ Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le
 natif pour la structure et les champs cachés, et les liens pour les destinations. Un
 dialogue ouvert dans un portail reprend les couleurs de l’espace.
 
-Pour un tableau de consultation, utiliser `GaiaTable` et `GaiaTableAction` de
-`@gaia/ui`. Le tableau « Membres » donne la référence visuelle ; seules les
-colonnes, les données et les commandes sont propres à la page. Le repli suit
-la largeur disponible du tableau : 36 rem par défaut, 46 rem dans l’inventaire
-« Espaces ».
+Pour un tableau de consultation adoptant le modèle « Membres », utiliser
+`GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données
+et les commandes sont propres à la page. Le repli suit la largeur disponible
+du tableau : 36 rem par défaut, 46 rem dans l’inventaire « Espaces ».
+Ce composant est une variante explicite de tableau : il conserve les en-têtes
+Geist 600 de 13 px de « Membres » et la hauteur de ligne déterminée par le contenu,
+les marges internes et les commandes, plutôt que la densité générique de 52 px.
 Dans « Espaces », le tableau et les commandes s’alignent sur une largeur de
 1040 px au plus ; les actions directes de ligne sont du texte souligné, sans
 contour au repos, et les commandes secondaires restent dans le menu à droite.
