@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, GaiaModal, GaiaModalTrigger, Pictogram } from '@gaia/ui';
+import { ActionButton, GaiaModal, GaiaTableModalTrigger, Pictogram } from '@gaia/ui';
 import { Input, Label, TextField } from '@heroui/react';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -34,9 +34,9 @@ type InvitationProps = { action: InvitationActionId; slug: string; name: string;
 
 export function InvitationAction({ label, ...invitation }: InvitationProps & { label: string }) {
   return (
-    <GaiaModalTrigger className="provider-control provider-control-outline" label={label}>
+    <GaiaTableModalTrigger label={label} describedBy={`espace-${invitation.slug}`}>
       {onClose => <InvitationDialog {...invitation} onClose={onClose} />}
-    </GaiaModalTrigger>
+    </GaiaTableModalTrigger>
   );
 }
 

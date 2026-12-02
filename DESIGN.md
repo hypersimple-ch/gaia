@@ -280,6 +280,9 @@ Pour un tableau de consultation, utiliser `GaiaTable` et `GaiaTableAction` de
 colonnes, les données et les commandes sont propres à la page. Le repli suit
 la largeur disponible du tableau : 36 rem par défaut, 46 rem dans l’inventaire
 « Espaces ».
+Dans « Espaces », le tableau et les commandes s’alignent sur une largeur de
+1040 px au plus ; les actions directes de ligne sont du texte souligné, sans
+contour au repos, et les commandes secondaires restent dans le menu à droite.
 
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris

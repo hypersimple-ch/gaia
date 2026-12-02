@@ -1145,7 +1145,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   Les rayons continus (et de repli) suivent « Shapes » pour le panneau, les champs, les
   boutons et les signalements. Les champs font au moins 42 px et les boutons de confirmation
   au moins 32 px. « Annuler » reste bordé même hors focus. HeroUI confine et restitue le focus.
-  Hors menu, réutiliser `GaiaModalTrigger` : le bouton garde le focus jusqu’à l’ouverture
+  Hors menu, réutiliser `GaiaTableModalTrigger` : le bouton garde le focus jusqu’à l’ouverture
   et monte le dialogue uniquement pendant son affichage. La page fournit le contenu et les
   actions et garde la main sur les données, les requêtes et les résultats. Si une écriture
   laisse la page ouverte, la page signale l’attente et empêche un nouvel envoi ; le
@@ -1172,20 +1172,19 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   L’heure du dernier relevé et « Actualiser le suivi » (action secondaire) restent groupés,
   y compris en disposition étroite. Les espaces qui attendent l’opérateur passent en tête :
   problème à débloquer, lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
-  Le tableau et ses commandes s’alignent sur une largeur maximale de 1040 px. L’en-tête
-  du tableau mesure environ 33 px et une ligne simple environ 52 px à la taille par défaut :
-  ce sont des repères de densité, pas des hauteurs fixes. L’origine et le suivi peuvent passer
-  sur plusieurs lignes. Sous `46rem` de largeur disponible, les cellules s’empilent sans
-  masquer ces détails ni les actions. Ne pas reprendre le plancher de `900px` des maquettes
+  Le tableau partagé `GaiaTable` reprend le bandeau gris, les lignes et les actions de
+  « Membres ». Il s’aligne avec ses commandes sur une largeur maximale de 1040 px.
+  L’origine et le suivi peuvent passer sur plusieurs lignes. Sous `46rem` de largeur
+  disponible, les cellules s’empilent sans masquer ces détails ni les actions. Ne pas reprendre le plancher de `900px` des maquettes
   de l’espace d’entreprise.
 - **Suivi.** Le libellé de l’état, précédé d’un pictogramme : alerte rouge pour un problème,
   lien pour une invitation à transmettre, anneau qui tourne pour une étape en cours, coche ou
   « i » gris pour un état final. L’explication suit en gris. Le pictogramme et le rouge ne
   remplacent pas le texte. Distinguer le déploiement de la remise de l’invitation.
-- **Actions d’une ligne.** La prochaine action est en clair (bouton de texte) ; les autres
-  sont derrière le bouton de trois points (32 px), aligné à droite à 12 px du bord du tableau
-  sur grand écran. L’inventaire indique quand vérifier l’instance dans l’outil
-  d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
+- **Actions d’une ligne.** La prochaine action est soulignée comme « Modifier les droits »
+  dans « Membres », sans contour au repos ; les autres sont derrière le bouton de trois points
+  (32 px), aligné à droite à 12 px du bord du tableau sur grand écran. L’inventaire indique
+  quand vérifier l’instance dans l’outil d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
   l’espace concerné. Le renouvellement indique que l’adresse ne change pas et que l’ancien lien
   sera invalidé. Si une correction d’adresse est refusée mais reste possible, le dialogue garde
   l’adresse saisie et explique le refus.

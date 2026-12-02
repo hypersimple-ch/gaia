@@ -619,11 +619,20 @@ body {
 }
 
 .gaia-table-action {
+  --gaia-control-height: 3rem;
   block-size: auto;
   min-block-size: 2rem;
   padding-inline: 0.25rem;
   text-align: start;
   white-space: normal;
+}
+
+a.gaia-table-action {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--gaia-control-height);
+  font-size: 1rem;
+  font-weight: 500;
 }
 
 .gaia-table-action:hover { text-decoration-thickness: 2px; }

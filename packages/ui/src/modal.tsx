@@ -4,6 +4,7 @@ import { Modal } from "@heroui/react";
 import { useCallback, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { ActionButton } from "./controls";
 import { useScreenTheme } from "./screen-theme";
+import { GaiaTableAction } from "./table";
 
 export function restoreTriggerFocus(button: HTMLButtonElement | null) {
   if (!button) return;
@@ -18,9 +19,9 @@ export function restoreTriggerFocus(button: HTMLButtonElement | null) {
   }));
 }
 
-export function GaiaModalTrigger({ className, label, children }: {
-  className?: string;
+export function GaiaTableModalTrigger({ label, describedBy, children }: {
   label: string;
+  describedBy: string;
   children: (onClose: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -32,13 +33,13 @@ export function GaiaModalTrigger({ className, label, children }: {
 
   return (
     <>
-      <ActionButton ref={trigger} className={className} type="button" aria-haspopup="dialog" onClick={(event) => {
+      <GaiaTableAction ref={trigger} aria-haspopup="dialog" aria-describedby={describedBy} onPress={() => {
         // Pointer activation doesn't focus buttons in every browser.
-        event.currentTarget.focus({ preventScroll: true });
+        trigger.current?.focus({ preventScroll: true });
         setOpen(true);
       }}>
         {label}
-      </ActionButton>
+      </GaiaTableAction>
       {open && children(close)}
     </>
   );

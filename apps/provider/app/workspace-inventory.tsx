@@ -1,5 +1,5 @@
-import { TableRoot, TableBody, TableCell, TableColumn, TableContent, TableHeader, TableRow } from '@heroui/react';
-import { Pictogram } from '@gaia/ui';
+import { Table } from '@heroui/react';
+import { GaiaTable, Pictogram } from '@gaia/ui';
 import Link from 'next/link';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
 import type { Workspace } from '../src/workspaces';
@@ -30,16 +30,15 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
   return (
-    <TableRow id={slug} textValue={name}>
-      <TableCell>
+    <Table.Row id={slug} textValue={name}>
+      <Table.Cell>
         <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
         <span className="inventory-workspace-identifiers inventory-secondary">
           <span>{slug}</span>
           {origin && <span>{origin}</span>}
         </span>
-      </TableCell>
-      <TableCell>
-        <span className="inventory-mobile-label" aria-hidden="true">Suivi</span>
+      </Table.Cell>
+      <Table.Cell data-label="Suivi">
         <span className="inventory-status" data-tone={tone}>
           {tone === 'progress'
             ? <span className="inventory-spinner" aria-hidden="true" />
@@ -48,8 +47,8 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
         </span>
         <p className="inventory-secondary">{detail}</p>
         {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
-      </TableCell>
-      <TableCell>
+      </Table.Cell>
+      <Table.Cell>
         {primary && (
           <div className="inventory-row-actions">
             <RowAction action={primary} workspace={workspace} csrf={csrf} />
@@ -66,8 +65,8 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
             )}
           </div>
         )}
-      </TableCell>
-    </TableRow>
+      </Table.Cell>
+    </Table.Row>
   );
 }
 
@@ -86,15 +85,15 @@ export function WorkspaceInventory({ shown, total, csrf }: { shown: Workspace[];
     </div>
   );
   return (
-    <TableRoot className="inventory-table-area" variant="secondary">
-      <TableContent className="inventory-table" aria-labelledby="inventory-summary" selectionMode="none">
-        <TableHeader>
-          <TableColumn id="workspace" isRowHeader>Espace</TableColumn>
-          <TableColumn id="status">Suivi</TableColumn>
-          <TableColumn id="actions">Actions</TableColumn>
-        </TableHeader>
-        <TableBody>{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={csrf} />)}</TableBody>
-      </TableContent>
-    </TableRoot>
+    <div className="inventory-table-area">
+      <GaiaTable heading="inventory-summary" className="inventory-table" stackAt="46rem">
+        <Table.Header>
+          <Table.Column id="workspace" isRowHeader>Espace</Table.Column>
+          <Table.Column id="status">Suivi</Table.Column>
+          <Table.Column id="actions">Actions</Table.Column>
+        </Table.Header>
+        <Table.Body>{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={csrf} />)}</Table.Body>
+      </GaiaTable>
+    </div>
   );
 }

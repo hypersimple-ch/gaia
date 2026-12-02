@@ -945,19 +945,8 @@ async function replay(page) {
       equal(await inventoryGrid.getByRole('columnheader', {name:heading, exact:true}).count(), 1, `En-tête accessible : ${heading}`);
     }
     if (!needsCorrection) {
-      const row = workspace(slug);
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         throw Error('Défilement horizontal de l’inventaire sur mobile');
-      }
-      for (const control of [row.getByRole('button', {name:'Afficher le lien'}), moreActions(row)]) {
-        const shapeMatches = await control.evaluate(element => {
-          const css = getComputedStyle(element);
-          if (!CSS.supports('corner-shape', 'squircle')) return css.borderTopLeftRadius === '10px';
-          // Chromium can serialize the named curve as its equivalent superellipse.
-          const shape = css.getPropertyValue('corner-shape');
-          return (shape === 'squircle' || shape === 'superellipse(2)') && css.borderTopLeftRadius === '999px';
-        });
-        if (!shapeMatches) throw Error('Coins incorrects sur une action de l’inventaire mobile');
       }
     }
 

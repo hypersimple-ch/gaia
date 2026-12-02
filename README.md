@@ -82,6 +82,8 @@ Sur le contrôleur, installer les dépendances (`pnpm install --frozen-lockfile`
 
 Se connecter en deux étapes, comme dans les espaces clients, avec les identifiants et la session propres au fournisseur. « Tous » affiche l’inventaire SQLite en plaçant en tête les espaces qui demandent une intervention. « À traiter » n’affiche que ces espaces. Le filtre est inscrit dans l’URL et se retrouve en revenant par l’historique. « Actualiser le suivi » relit l’inventaire sans changer le filtre et efface l’éventuel avis d’erreur de reprise. Ces commandes ne rechargent pas la page. « Nouvel espace » demande l’identifiant, l’apparence et l’adresse e-mail du premier administrateur, puis lance le provisionneur configuré.
 
+L’inventaire reprend le tableau « Membres » : le suivi et les actions figurent sous le nom de chaque espace lorsque la largeur disponible est inférieure à 46 rem. « Afficher le lien » est une action directe ; les commandes secondaires se trouvent dans « Autres actions » à droite de la ligne.
+
 Si le déploiement n’est pas confirmé, vérifier d’abord dans l’outil d’exploitation que l’instance du bon espace existe et répond. Dans l’inventaire, choisir « Renseigner le déploiement vérifié… ». Le dialogue rappelle le nom de l’espace. Y saisir le secret de provisionnement de **cette instance** et, si elle est demandée, son origine HTTPS sans barre oblique finale.
 
 Si l’instance est déjà connue et que l’invitation reste en préparation, choisir « Reprendre l’invitation ». Si le secret enregistré est incorrect, choisir « Corriger le secret de provisionnement… » dans le menu de la ligne : le dialogue ne redemande pas l’origine. Annuler efface la saisie sans modifier le suivi. Ne pas recréer l’espace ni journaliser le secret.
