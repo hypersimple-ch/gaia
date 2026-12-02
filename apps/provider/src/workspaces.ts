@@ -4,6 +4,7 @@ import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
+import { providerLog } from './log.ts';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
@@ -360,7 +361,7 @@ export function openWorkspaces(): WorkspaceStore {
   }
 
   function run(job: Promise<void>) {
-    void job.catch(() => console.error('Impossible d’enregistrer le suivi du provisionnement.')); // Never log command/API output or credentials.
+    void job.catch(() => providerLog('Impossible d’enregistrer le suivi du provisionnement.', 'error')); // Never log command/API output or credentials.
   }
 
   async function inspect(slug: string, origin: string) {
@@ -395,7 +396,7 @@ export function openWorkspaces(): WorkspaceStore {
 
   expire();
   setInterval(() => {
-    try { expire(); } catch { console.error('Impossible de purger les liens d’invitation expirés.'); }
+    try { expire(); } catch { providerLog('Impossible de purger les liens d’invitation expirés.', 'error'); }
   }, 60_000).unref();
 
   return {

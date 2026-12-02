@@ -52,8 +52,10 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
   const workers = new Map();
   const tenantEnv = tenantEnvironment();
   const statusFile = dashboardDir && join(dashboardDir, 'status.json');
-  const providerLogFile = dashboardDir && join(dashboardDir, 'provider.log');
-  const appendProvider = providerLogFile && sessionLog(providerLogFile);
+  const providerBackendFile = dashboardDir && join(dashboardDir, 'provider-backend.log');
+  const providerFrontendFile = dashboardDir && join(dashboardDir, 'provider-frontend.log');
+  const appendBackend = providerBackendFile && sessionLog(providerBackendFile);
+  const appendFrontend = providerFrontendFile && sessionLog(providerFrontendFile);
   let tenants = new Map();
   let observation;
   const publish = (phase) => {
@@ -67,23 +69,24 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
   let providerReady = false;
 
   function launch(binary, args, options, name, kind) {
-    const captureProvider = kind === 'provider' && appendProvider;
+    const captureProvider = kind === 'provider' && appendBackend;
     const labelStandalone = kind === 'standalone' && dashboardDir;
     const stdio = captureProvider || labelStandalone ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'inherit', 'inherit'];
-    // The provider console relays its inventory + listener readiness over a private IPC channel.
+    // The provider launcher has its own output, a separate Next output pipe and readiness IPC.
     const child = spawn(binary, args, { detached: true, ...options,
-      stdio: kind === 'provider' ? [...stdio, 'ipc'] : stdio });
+      stdio: kind === 'provider' ? [...stdio, 'ipc', ...(captureProvider ? ['pipe'] : [])] : stdio });
     if (captureProvider) {
-      const record = (chunk) => {
-        try { appendProvider(chunk); }
+      const record = (append) => (chunk) => {
+        try { append(chunk); }
         catch (error) {
           if (!signal.aborted) console.error(`Impossible d’écrire les journaux de la console : ${error.message}`);
           failed = true;
           stop();
         }
       };
-      child.stdout.on('data', record);
-      child.stderr.on('data', record);
+      child.stdout.on('data', record(appendBackend));
+      child.stderr.on('data', record(appendBackend));
+      child.stdio[4].on('data', record(appendFrontend));
     } else if (labelStandalone) {
       for (const input of [child.stdout, child.stderr]) {
         createInterface({ input }).on('line', (line) => console.log(`[Frontend autonome] ${line}`));
@@ -104,7 +107,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
       }
       if (kind === 'tenant' ? status === 0 : job.stopping) return;
       failed = true;
-      const startupError = captureProvider && lastLogLine(providerLogFile,
+      const startupError = captureProvider && lastLogLine(providerBackendFile,
         (line) => line === 'Error: database is locked' || line.startsWith('Error: listen EADDRINUSE:'));
       if (startupError === 'Error: database is locked') {
         console.error('La console fournisseur ne peut pas démarrer : son inventaire SQLite est verrouillé par une autre console.');
@@ -147,7 +150,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
     const tag = `gaia-tenant:dev-${baseImage.slice(7)}`;
     await command('docker', ['tag', baseImage, tag], { signal });
     if (signal.aborted) return;
-    provider = launch(process.execPath, [join(checkout, 'scripts/console.mjs')], {
+    provider = launch(process.execPath, [join(checkout, 'scripts/console.mjs'), ...(dashboardDir ? ['--split-provider-logs'] : [])], {
       cwd: checkout, env: { ...process.env, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
         GAIA_PROVISION_COMMAND: provisioner },
     }, 'La console fournisseur', 'provider');

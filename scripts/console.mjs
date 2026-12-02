@@ -14,6 +14,7 @@ const envFile = profile?.envFile ?? join(checkout, '.env');
 const envFlag = profile ? '--env-file' : '--env-file-if-exists';
 const env = { ...(profile ? cleanWorktreeEnvironment(process.env) : process.env), NODE_ENV: 'development' };
 const shutdownGrace = 2_000;
+const splitLogs = process.argv.includes('--split-provider-logs');
 
 function signalGroup(pid, signal) {
   if (!pid) return false;
@@ -57,7 +58,7 @@ process.on('SIGTERM', stop);
 try {
   // Next watches UI files. These inputs are also loaded natively by the custom server.
   observe(profile?.directory ?? checkout, [profile ? 'provider.env' : '.env']);
-  observe(provider, ['server.mjs']);
+  observe(provider, ['server.mjs', 'next.config.mjs']);
   observe(join(provider, 'lib'), ['runtime.ts']);
   observe(join(provider, 'src'));
   observe(join(checkout, 'packages/provisioning/src'));
@@ -69,14 +70,18 @@ try {
     // Node reads NODE_EXTRA_CA_CERTS at startup. Don't load provider settings into the launcher.
     if (profile) validateDevWorktree(profile);
     // The server reports inventory + listener readiness over a private IPC channel.
-    const child = spawn(process.execPath, [`${envFlag}=${envFile}`, server], {
+    // In dashboard mode both streams from Next flow through the dedicated frontend pipe.
+    // Provider-owned logs are emitted explicitly over IPC; launcher messages stay on its own streams.
+    const child = spawn(process.execPath, [`${envFlag}=${envFile}`, server, ...(splitLogs ? ['--split-provider-logs'] : [])], {
       cwd: checkout,
       env,
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      stdio: ['ignore', splitLogs ? 4 : 'inherit', splitLogs ? 4 : 'inherit', 'ipc'],
       detached: true,
     });
     child.on('message', (message) => {
-      if (!stopping && message?.type === 'gaia-provider-ready') {
+      if (splitLogs && message?.type === 'gaia-provider-log' && typeof message.text === 'string') {
+        (message.level === 'error' ? process.stderr : process.stdout).write(`${message.text}\n`);
+      } else if (!stopping && message?.type === 'gaia-provider-ready') {
         process.send?.(message, () => {}); // The supervisor may have disconnected.
       }
     });

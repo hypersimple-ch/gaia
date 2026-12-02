@@ -1,4 +1,5 @@
 import { workspaceActions } from '../../../../../src/inventory.ts';
+import { providerLog } from '../../../../../src/log.ts';
 import { protectedForm } from '../../../../../lib/forms.ts';
 import { isRecoveryAction } from '../../../../../lib/recovery.ts';
 
@@ -28,7 +29,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return back();
   } catch (error) {
     if (error instanceof InputError) return back(action);
-    console.error('Impossible d’enregistrer la reprise du provisionnement.');
+    providerLog('Impossible d’enregistrer la reprise du provisionnement.', 'error');
     return new Response(null, { status: 500 });
   }
 }
