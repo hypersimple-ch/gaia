@@ -4,7 +4,7 @@ import { ActionButton, ActionToast, Notice, Pictogram } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
 import { CreditNotices } from "../credit-notice";
-import { AdminDate, AdminLoadError, AdminRefresh, adminRefreshError, useAdminData } from "./admin-data";
+import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData } from "./admin-data";
 
 const units = new Intl.NumberFormat("fr-CH");
 const percent = new Intl.NumberFormat("fr-CH", { style: "percent" });
@@ -35,17 +35,27 @@ const saveErrors: Readonly<Record<string, string>> = {
 export function AdminCredits() {
   const { data, dataVersion, loading, status, reload, denyAccess } =
     useAdminData<CreditSnapshot | { cycle: null; alerts: CreditAlert[] }>("credits");
-  if (!data) return status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
-    : <p className="secondary" role="status">Chargement des crédits…</p>;
-  if (!data.cycle) return (
+  if (!data) return (
     <section className="tenant-admin-section">
       <h2>Enveloppe de crédits IA</h2>
-      <p className="secondary">Aucun cycle de crédits n’est en cours. Contactez Gaia pour configurer votre enveloppe.</p>
-      <CreditNotices alerts={data.alerts} scope="company" />
+      {status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
+        : <AdminSkeleton section="credits" />}
     </section>
   );
-  return <CreditCycle key={dataVersion} initial={data} reload={reload} loading={loading}
-    refreshFailed={status !== undefined} denyAccess={denyAccess} />;
+  return (
+    <div className="tenant-admin-reveal">
+      {!data.cycle ? (
+        <section className="tenant-admin-section">
+          <h2>Enveloppe de crédits IA</h2>
+          <p className="secondary">Aucun cycle de crédits n’est en cours. Contactez Gaia pour configurer votre enveloppe.</p>
+          <CreditNotices alerts={data.alerts} scope="company" />
+        </section>
+      ) : (
+        <CreditCycle key={dataVersion} initial={data} reload={reload} loading={loading}
+          refreshFailed={status !== undefined} denyAccess={denyAccess} />
+      )}
+    </div>
+  );
 }
 
 function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {

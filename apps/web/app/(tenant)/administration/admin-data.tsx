@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionButton, Notice } from "@gaia/ui";
-import { Table } from "@heroui/react";
+import { Skeleton, Table } from "@heroui/react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export type Rights = { role: "admin" | "member"; designer: boolean };
@@ -68,6 +68,52 @@ export function AdminLoadError({ status, retry, loading }: { status: number; ret
         : <ActionButton variant="ghost" className="gaia-modal-button" type="button" onPress={retry}
           isPending={loading} pendingLabel="Nouvel essai…">Réessayer</ActionButton>}
     </div>
+  );
+}
+
+function SkeletonRows({ columns, rows = 4 }: { columns: number; rows?: number }) {
+  return (
+    <div className="tenant-admin-skeleton-table">
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} className="tenant-admin-skeleton-row">
+          {Array.from({ length: columns }, (_, column) => <Skeleton key={column} animationType="pulse" />)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AdminSkeleton({ section }: { section: "users" | "credits" | "journal" }) {
+  const message = {
+    users: "Chargement des membres et des invitations…",
+    credits: "Chargement des crédits…",
+    journal: "Chargement du journal…",
+  }[section];
+  return (
+    <>
+      <span className="tenant-admin-loading-status" role="status">{message}</span>
+      <div className="tenant-admin-skeleton" aria-hidden="true">
+        {section === "credits" && (
+          <>
+            <Skeleton className="tenant-admin-skeleton-summary" animationType="pulse" />
+            <div className="tenant-credit-totals">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div key={index}><Skeleton animationType="pulse" /><Skeleton animationType="pulse" /></div>
+              ))}
+            </div>
+            <h2>Budgets individuels</h2>
+          </>
+        )}
+        {section === "users" && <Skeleton className="tenant-admin-skeleton-summary" animationType="pulse" />}
+        <SkeletonRows columns={section === "users" ? 3 : 4} />
+        {section === "users" && (
+          <>
+            <h2>Invitations</h2>
+            <SkeletonRows columns={5} rows={3} />
+          </>
+        )}
+      </div>
+    </>
   );
 }
 

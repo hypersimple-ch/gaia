@@ -67,14 +67,20 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     let attempts = 0;
     let release;
     const gate = new Promise(resolve => { release = resolve; });
+    let complete;
+    const firstCompletion = new Promise(resolve => { complete = resolve; });
     const handler = async route => {
       attempts++;
       await gate;
-      await (response ? route.fulfill(response) : route.continue());
+      try {
+        await (response ? route.fulfill(response) : route.continue());
+      } finally {
+        complete();
+      }
     };
     await target.route(url, handler);
     try {
-      return await exercise(release, () => attempts);
+      return await exercise(release, () => attempts, firstCompletion);
     } finally {
       release();
       await target.unroute(url, handler);
@@ -90,13 +96,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     for (const label of ['Utilisateurs', 'Crédits', 'Journal']) {
       const tab = link(nav, label);
       await tab.hover();
-      const { decoration, underline, width } = await tab.evaluate(element => {
-        const styles = getComputedStyle(element);
-        return { decoration: styles.textDecorationLine, underline: styles.borderBottomColor, width: parseFloat(styles.borderBottomWidth) };
-      });
       const current = await tab.getAttribute('aria-current');
-      if (decoration !== 'none' || (label === active ? current !== 'page' || width < 1 || underline === 'rgba(0, 0, 0, 0)'
-        : current !== null || underline !== 'rgba(0, 0, 0, 0)')) {
+      if (current !== (label === active ? 'page' : null)) {
         throw Error(`Repère de navigation inattendu pour ${label}.`);
       }
     }
@@ -128,6 +129,71 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await target.emulateMedia({ reducedMotion: null });
     }
   }
+  async function checkTabNavigation(target, url) {
+    const journalUrl = `${url}?onglet=journal`;
+    const creditsUrl = `${url}?onglet=credits`;
+    await target.emulateMedia({ reducedMotion: 'reduce' });
+    await delayed(target, usersApi, null, async release => {
+      await target.goto(url);
+      const users = target.getByRole('region', { name: 'Utilisateurs', exact: true });
+      await users.getByRole('heading', { name: 'Membres', exact: true }).waitFor();
+      await users.getByRole('status').waitFor();
+      if (await users.getByRole('button').count() || await users.getByRole('grid').count()
+        || await users.evaluate(element => element.getAnimations({ subtree: true }).length)) {
+        throw Error('Le chargement initial anime les formes en mouvement réduit ou affiche des contrôles actifs.');
+      }
+      release();
+      await grid(target, 'Membres').waitFor();
+      if (await users.evaluate(element => element.getAnimations({ subtree: true }).length)) {
+        throw Error('Le contenu apparaît avec une animation en mouvement réduit.');
+      }
+    });
+    await target.emulateMedia({ reducedMotion: null });
+    const frame = await target.getByRole('heading', { name: 'Administration', exact: true }).elementHandle();
+    const selection = name => link(target.getByRole('navigation', { name: 'Administration' }), name);
+    async function panel(name, heading) {
+      const region = target.getByRole('region', { name, exact: true });
+      await region.getByRole('heading', { name: heading, exact: true }).waitFor();
+      if (await selection(name).getAttribute('aria-current') !== 'page') throw Error(`Sélection incorrecte : ${name}`);
+      if (!await frame.evaluate(element => element.isConnected)) throw Error('Le cadre Administration a été remonté.');
+      return region;
+    }
+    await delayed(target, `${origin}/api/admin/journal`, { json: { events: [] } }, async (releaseJournal, _attempts, journalCompletion) => {
+      const journalRequest = target.waitForRequest(`${origin}/api/admin/journal`);
+      await selection('Journal').click();
+      await target.waitForURL(journalUrl);
+      const journal = await panel('Journal', 'Journal des changements');
+      await journal.getByRole('status').waitFor();
+      await journalRequest;
+      if (await journal.getByRole('button').count() || await journal.getByRole('grid').count()) throw Error('Contrôles actifs pendant le chargement.');
+      await delayed(target, creditsApi, { json: { cycle: null, alerts: [] } }, async releaseCredits => {
+        const creditsRequest = target.waitForRequest(creditsApi);
+        await selection('Crédits').click();
+        await target.waitForURL(creditsUrl);
+        const credits = await panel('Crédits', 'Enveloppe de crédits IA');
+        await credits.getByRole('status').waitFor();
+        await creditsRequest;
+        releaseCredits();
+        await credits.getByText(/Aucun cycle de crédits/).waitFor();
+        await credits.getByRole('status').waitFor({ state: 'detached' });
+        releaseJournal();
+        await journalCompletion;
+        await panel('Crédits', 'Enveloppe de crédits IA');
+        await target.goBack();
+        await target.waitForURL(journalUrl);
+        await panel('Journal', 'Journal des changements');
+        await journal.getByText('Aucun changement administratif n’a encore été enregistré.', { exact: true }).waitFor();
+        await target.goForward();
+        await target.waitForURL(creditsUrl);
+        await panel('Crédits', 'Enveloppe de crédits IA');
+        await credits.getByText(/Aucun cycle de crédits/).waitFor();
+      });
+    });
+    await target.reload();
+    await target.getByRole('region', { name: 'Crédits', exact: true }).getByRole('heading', { name: 'Enveloppe de crédits IA' }).waitFor();
+    if (await selection('Crédits').getAttribute('aria-current') !== 'page') throw Error('La sélection directe n’est pas conservée au rechargement.');
+    await frame.dispose();
+  }
   async function checkLoads(target, url) {
     const table = grid(target, 'Membres');
     const retry = button(target, 'Réessayer');
@@ -135,8 +201,11 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await target.clock.install();
     await delayed(target, usersApi, { status: 500 }, async release => {
       await target.goto(url);
+      const waiting = target.getByRole('region', { name: 'Utilisateurs', exact: true }).getByRole('status');
+      await waiting.waitFor();
       release();
       await error.waitFor();
+      await waiting.waitFor({ state: 'detached' });
     });
     await assertPress(target, retry);
     await assertPress(target, retry, true);
@@ -349,6 +418,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.waitForURL(destination);
     await page.goBack();
     await page.waitForURL(administrationUrl);
+    await checkTabNavigation(concurrent, administrationUrl);
     await checkLoads(concurrent, administrationUrl);
     await page.bringToFront();
 

@@ -3,7 +3,7 @@
 import { ActionButton, ActionToast, Pictogram, TextActionButton, restoreTriggerFocus } from "@gaia/ui";
 import { Table } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AdminDate, AdminLoadError, AdminRefresh, AdminTable, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
+import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, AdminTable, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
 function RightsBadges({ role, designer }: Rights) {
@@ -64,12 +64,17 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   }
 
   if (!data) {
-    return status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
-      : <p className="secondary" role="status">Chargement des membres et des invitations…</p>;
+    return (
+      <section className="tenant-admin-section">
+        <h2>Membres</h2>
+        {status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
+          : <AdminSkeleton section="users" />}
+      </section>
+    );
   }
 
   return (
-    <div className="tenant-admin-users">
+    <div className="tenant-admin-users tenant-admin-reveal">
       <section className="tenant-admin-section">
         <div className="tenant-admin-section-head">
           <div>
