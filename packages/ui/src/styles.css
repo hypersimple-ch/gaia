@@ -530,3 +530,118 @@ body {
   .spinner * { animation: none; }
   .gaia-action-toast { animation: none; transition: none; }
 }
+
+.gaia-table-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  container: gaia-table / inline-size;
+}
+
+.gaia-table-scroll--wide { container-name: gaia-table-wide; }
+
+.gaia-table-scroll:focus-visible {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: -2px;
+}
+
+.gaia-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: start;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.gaia-table :is(th, td) {
+  padding: 0.625rem 0.75rem;
+  border-block-end: 1px solid var(--border);
+  vertical-align: middle;
+  text-align: start;
+}
+
+.gaia-table thead th {
+  background: var(--auth-neutral-surface, #f1f4f8);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.gaia-table thead th:first-child { border-start-start-radius: var(--field-radius, 10px); }
+.gaia-table thead th:last-child { border-start-end-radius: var(--field-radius, 10px); }
+.gaia-table [role="rowheader"] { font-weight: 600; }
+
+.gaia-table time {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Apply one layout at each consumer's available-width threshold. */
+@utility gaia-table-stacked {
+  display: block;
+  min-inline-size: 0;
+
+  & thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  & tbody,
+  & tbody tr { display: grid; }
+
+  & tbody tr {
+    gap: 0.375rem;
+    padding-block: 0.75rem;
+    border-block-end: 1px solid var(--border);
+  }
+
+  & tbody :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  & [data-label]::before {
+    content: attr(data-label) " : " / "";
+    color: var(--muted);
+  }
+}
+
+@container gaia-table (width < 36rem) {
+  .gaia-table-scroll .gaia-table { @apply gaia-table-stacked; }
+}
+
+@container gaia-table-wide (width < 46rem) {
+  .gaia-table-scroll .gaia-table { @apply gaia-table-stacked; }
+}
+
+.gaia-table-action {
+  --gaia-control-height: 3rem;
+  block-size: auto;
+  min-block-size: 2rem;
+  padding-inline: 0.25rem;
+  text-align: start;
+  white-space: normal;
+}
+
+a.gaia-table-action {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--gaia-control-height);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.gaia-table-action:hover { text-decoration-thickness: 2px; }
+.gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
+
+@media (pointer: coarse) {
+  .gaia-table-action { min-block-size: 2.75rem; }
+}
+
+@media (forced-colors: active) {
+  .gaia-table-scroll:focus-visible { outline-color: Highlight; }
+}

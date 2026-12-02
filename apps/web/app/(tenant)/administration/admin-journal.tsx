@@ -1,8 +1,8 @@
 "use client";
 
-import { ActionToast } from "@gaia/ui";
+import { ActionToast, GaiaTable } from "@gaia/ui";
 import { Table } from "@heroui/react";
-import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, AdminTable, adminRefreshError, useAdminData, useCompactAdminTable } from "./admin-data";
+import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable } from "./admin-data";
 
 const actions = {
   invitation_created: "Invitation créée",
@@ -41,7 +41,7 @@ export function AdminJournal() {
         : !data.events.length ? <p className={`secondary${reveal ? " tenant-admin-reveal" : ""}`}>Aucun changement administratif n’a encore été enregistré.</p>
         : (
           <div className={reveal ? "tenant-admin-reveal" : undefined}>
-          <AdminTable heading="admin-journal-heading" className="tenant-admin-journal">
+          <GaiaTable heading="admin-journal-heading" className="tenant-admin-journal">
             <Table.Header>
               <Table.Column>Date</Table.Column><Table.Column>Par</Table.Column>
               <Table.Column isRowHeader>Changement</Table.Column>{!compactTable && <Table.Column>Adresse concernée</Table.Column>}
@@ -60,7 +60,7 @@ export function AdminJournal() {
                 </Table.Row>
               ))}
             </Table.Body>
-          </AdminTable>
+          </GaiaTable>
           </div>
         )}
       <ActionToast message={!loading && refreshFailed ? adminRefreshError : undefined} error />

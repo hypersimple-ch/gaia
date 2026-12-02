@@ -449,6 +449,8 @@ Si ces polices arrivent après le premier affichage, l’écran garde les police
 - **Lien de texte** : en couleur d'action et souligné, seul ou dans une phrase.
 - **Table header** (Geist 500, 13 px, gris texte) : en-têtes de tableau et de groupe dans la
   barre de gauche. Sans capitales ni interlettrage.
+  Exception pour les tableaux de consultation qui adoptent `GaiaTable` : la référence
+  « Membres » conserve la graisse 600 (voir `DESIGN.md`).
 
 ### Named Rules
 **La règle « tout en rem ».** Les tailles sont données en `rem` : elles doivent suivre le
@@ -499,6 +501,8 @@ dessiné. Petits écrans, tablette et téléphone : pas encore conçus.
   et les actions restent.
 - **Densité :** lignes de liste de 34 px, lignes de tableau de 52 px, boutons de 36 px (32 px en
   petit, 44 px sur l'écran de connexion), champs de 44 px (42 px dans un dialogue).
+  Pour les tableaux de consultation adoptant `GaiaTable`, la hauteur des lignes suit
+  le contenu et les commandes de la référence « Membres » (voir `DESIGN.md`).
 
 Les maquettes n'ont pas d'échelle d'espacement stricte : les valeurs de l'en-tête sont celles
 qui reviennent. Les espacements de la marque sont des multiples de 8 px.
@@ -1159,7 +1163,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   Les rayons continus (et de repli) suivent « Shapes » pour le panneau, les champs, les
   boutons et les signalements. Les champs font au moins 42 px et les boutons de confirmation
   au moins 32 px. « Annuler » reste bordé même hors focus. HeroUI confine et restitue le focus.
-  Hors menu, réutiliser `GaiaModalTrigger` : le bouton garde le focus jusqu’à l’ouverture
+  Hors menu, réutiliser `GaiaTableModalTrigger` : le bouton garde le focus jusqu’à l’ouverture
   et monte le dialogue uniquement pendant son affichage. La page fournit le contenu et les
   actions et garde la main sur les données, les requêtes et les résultats. Si une écriture
   laisse la page ouverte, la page signale l’attente et empêche un nouvel envoi ; le
@@ -1170,6 +1174,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   barre latérale de 280 px, le logo de 132 px et l’en-tête d’au moins 56 px avec un titre
   Outfit de 20 px. Les dimensions en `rem` correspondent à la taille de texte par défaut.
   La barre reste en place au défilement sur grand écran et passe en haut à `60rem` et en dessous.
+  Elle reprend le dégradé du tour 10, de `barre-haut` à `barre-bas` atteint à 60 % de sa hauteur.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
   panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
   Sous chaque champ, réserver la hauteur du message de validation, selon le nombre
@@ -1179,24 +1184,25 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
   le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la
   console reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
-- **Espaces.** Une phrase de compte et « Nouvel espace » (bouton principal) ; dessous, le filtre
-  « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
-  le suivi ». Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
-  lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
-  Le tableau et ses commandes s’alignent sur une largeur maximale de 1040 px. L’en-tête
-  du tableau mesure environ 33 px et une ligne simple environ 52 px à la taille par défaut :
-  ce sont des repères de densité, pas des hauteurs fixes. L’origine et le suivi peuvent passer
-  sur plusieurs lignes. Sous `46rem` de largeur disponible, les cellules s’empilent sans
-  masquer ces détails ni les actions. Ne pas reprendre le plancher de `900px` des maquettes
+- **Espaces.** Une phrase de compte et « Nouvel espace » (seul bouton principal à fond nuit) ;
+  dessous, le filtre « Tous / À traiter » (`/?vue=a-traiter`) conserve ses compteurs. Le filtre
+  courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
+  L’heure du dernier relevé et « Actualiser le suivi » (action secondaire) restent groupés,
+  y compris en disposition étroite. Les espaces qui attendent l’opérateur passent en tête :
+  problème à débloquer, lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
+  Le tableau partagé `GaiaTable` reprend le bandeau gris, les lignes et les actions de
+  « Membres ». Il s’aligne avec ses commandes sur une largeur maximale de 1040 px.
+  L’origine et le suivi peuvent passer sur plusieurs lignes. Sous `46rem` de largeur
+  disponible, les cellules s’empilent sans masquer ces détails ni les actions. Ne pas reprendre le plancher de `900px` des maquettes
   de l’espace d’entreprise.
 - **Suivi.** Le libellé de l’état, précédé d’un pictogramme : alerte rouge pour un problème,
   lien pour une invitation à transmettre, anneau qui tourne pour une étape en cours, coche ou
   « i » gris pour un état final. L’explication suit en gris. Le pictogramme et le rouge ne
   remplacent pas le texte. Distinguer le déploiement de la remise de l’invitation.
-- **Actions d’une ligne.** La prochaine action est en clair (bouton de texte) ; les autres
-  sont derrière le bouton de trois points (32 px), aligné à droite à 12 px du bord du tableau
-  sur grand écran. L’inventaire indique quand vérifier l’instance dans l’outil
-  d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
+- **Actions d’une ligne.** La prochaine action est soulignée comme « Modifier les droits »
+  dans « Membres », sans contour au repos ; les autres sont derrière le bouton de trois points
+  (32 px), aligné à droite à 12 px du bord du tableau sur grand écran. L’inventaire indique
+  quand vérifier l’instance dans l’outil d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
   l’espace concerné. Le renouvellement indique que l’adresse ne change pas et que l’ancien lien
   sera invalidé. Si une correction d’adresse est refusée mais reste possible, le dialogue garde
   l’adresse saisie et explique le refus.
