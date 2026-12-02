@@ -7,6 +7,8 @@ type WorkspaceStatus = { label: string; detail: string; tone: WorkspaceStatusTon
 export const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
   deploying: { label: 'Déploiement en cours', detail: 'Cette étape peut prendre plusieurs minutes.', tone: 'progress' },
   deployment_uncertain: { label: 'Déploiement non confirmé', detail: 'Vérifiez son état dans l’outil d’exploitation avant de reprendre.', tone: 'problem' },
+  subnet_exhausted: { label: 'Sous-réseaux Docker épuisés', detail: 'Docker a refusé la création du réseau de cet espace. Libérez un sous-réseau inutilisé ou augmentez le pool Docker, puis terminez le déploiement dans l’outil d’exploitation avant de reprendre.', tone: 'problem' },
+  provision_failed: { label: 'Échec du déploiement', detail: 'Le provisionneur a signalé une erreur. Vérifiez le déploiement dans l’outil d’exploitation, puis reprenez une fois l’espace prêt.', tone: 'problem' },
   issuing: { label: 'Préparation de l’invitation', detail: 'Cette étape est en cours.', tone: 'progress' },
   invitation_pending: { label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.', tone: 'problem' },
   invitation_blocked: { label: 'Reprise refusée', detail: 'L’instance refuse la reprise : invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.', tone: 'problem' },
@@ -41,7 +43,7 @@ export function workspaceActions(workspace: Workspace) {
   const actions: WorkspaceAction[] = [];
   if (status === 'ready') actions.push('handoff');
   if (status === 'invitation_pending') actions.push('resume');
-  if (status === 'deployment_uncertain') actions.push('recover');
+  if (status === 'deployment_uncertain' || status === 'subnet_exhausted' || status === 'provision_failed') actions.push('recover');
   if (reissuable && blocked) actions.push('reissue');
   if (canEditBranding(workspace)) actions.push('branding');
   if (reissuable && !blocked) actions.push('reissue');

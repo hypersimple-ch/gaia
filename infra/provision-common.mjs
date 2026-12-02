@@ -16,10 +16,18 @@ export const application = ['backend', 'web'];
 export const infrastructure = ['postgres', 'gateway'];
 export const servicesOfInterest = [...infrastructure, ...application];
 
+class SubnetExhausted extends Error {
+  constructor() { super('Docker : aucun sous-réseau disponible dans les pools d’adresses par défaut.'); }
+}
+
 export async function command(binary, args, options = {}) {
   try {
     return (await execute(binary, args, { timeout: 120_000, ...options })).stdout.trim();
   } catch (error) {
+    if (binary === 'docker' && args[0] === 'compose' && args.includes('up') &&
+        typeof error.code === 'number' && /all predefined address pools have been fully subnetted|could not find an available, non-overlapping IPv4 address pool among the defaults/i.test(error.stderr || '')) {
+      throw new SubnetExhausted();
+    }
     const detail = options.privateOutput ? '' : (error.stderr || '').trim().slice(-2000);
     throw new Error(`${binary} failed (${error.code ?? error.signal ?? 'unknown'})${detail ? `: ${detail}` : ''}`);
   }
@@ -210,6 +218,9 @@ export async function run(script, stateDirectory, handlers, {
       process.off('SIGINT', stop);
     }
   } catch (error) {
+    if (process.argv.length === 2 || (process.argv[2] === '--locked' && process.argv[3] === 'provision')) {
+      console.log(JSON.stringify({ error: error instanceof SubnetExhausted ? 'subnet_exhausted' : 'provision_failed' }));
+    }
     console.error(error.message);
     process.exitCode = 1;
   }
