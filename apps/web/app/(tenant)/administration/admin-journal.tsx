@@ -24,7 +24,7 @@ type AdminEvent = {
 };
 
 export function AdminJournal() {
-  const { data, loading, status, reload } = useAdminData<{ events: AdminEvent[] }>("journal");
+  const { data, reveal, loading, status, reload } = useAdminData<{ events: AdminEvent[] }>("journal");
   const compactTable = useCompactAdminTable();
   const refreshFailed = data !== undefined && status !== undefined;
   return (
@@ -38,9 +38,9 @@ export function AdminJournal() {
       </div>
       {!data ? (status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
         : <AdminSkeleton section="journal" />)
-        : !data.events.length ? <p className="secondary tenant-admin-reveal">Aucun changement administratif n’a encore été enregistré.</p>
+        : !data.events.length ? <p className={`secondary${reveal ? " tenant-admin-reveal" : ""}`}>Aucun changement administratif n’a encore été enregistré.</p>
         : (
-          <div className="tenant-admin-reveal">
+          <div className={reveal ? "tenant-admin-reveal" : undefined}>
           <AdminTable heading="admin-journal-heading" className="tenant-admin-journal">
             <Table.Header>
               <Table.Column>Date</Table.Column><Table.Column>Par</Table.Column>

@@ -9,6 +9,7 @@ export type CreditDraft = {
   values: Record<string, string>;
   reason: string;
   pending: boolean;
+  error: string;
 };
 
 const CreditDraftContext = createContext<[CreditDraft | null, Dispatch<SetStateAction<CreditDraft | null>>] | null>(null);

@@ -290,7 +290,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await target.getByText('Chargement des membres et des invitations…', { exact: true }).waitFor();
       if (await users.count()) throw Error('Une nouvelle visite a réutilisé les données précédentes.');
       release();
-      await users.getByText('direction@example.invalid', { exact: true }).waitFor();
+      await users.getByRole('rowheader', { name: /^direction@example\.invalid/ }).waitFor();
     });
     await delayed(target, `${otherOrigin}/api/admin/users`, null, async release => {
       await target.goto(`${otherOrigin}/administration`);
@@ -392,9 +392,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await delayed(page, creditsApi, { status: 500 }, async release => {
       await link(page, 'Crédits').click();
       await page.waitForURL(creditsUrl);
+      const waiting = page.getByText('Chargement des crédits…', { exact: true });
+      await waiting.waitFor();
+      await heading.waitFor();
       release();
       await loadError.waitFor();
-      await heading.waitFor({ state: 'detached' });
+      await waiting.waitFor({ state: 'detached' });
+      await heading.waitFor();
+      await retry.waitFor();
     });
     await delayed(page, creditsApi, null, async release => {
       const before = await geometry(loadError, retry);
@@ -511,6 +516,113 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await conflict.waitFor({ state: 'hidden' });
     });
 
+    // A retry of a failed background read is not a request to discard the draft.
+    await editBudget(page, '130', 'Réessai de lecture ordinaire');
+    await link(page, 'Journal').click();
+    await delayed(page, creditsApi, { status: 502 }, async release => {
+      const reading = page.waitForRequest(creditsApi);
+      await link(page, 'Crédits').click();
+      await reading;
+      release();
+      await page.getByText(refreshError, { exact: true }).waitFor();
+    });
+    await delayed(page, creditsApi, null, async release => {
+      await retry.click();
+      release();
+      await page.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
+      await save(page).and(page.locator(':enabled')).waitFor();
+      if (await budget(page).inputValue() !== '130' || await reasonField(page).inputValue() !== 'Réessai de lecture ordinaire') {
+        throw Error('Le réessai ordinaire a supprimé le brouillon.');
+      }
+    });
+    await button(page, 'Annuler').click();
+
+    // A failed save can finish while Journal is selected; its error belongs to the retained draft.
+    await editBudget(page, '130', 'Échec hors du panneau');
+    await delayed(page, `${creditsApi}/allocations`, { status: 409, json: { error: 'allocation_changed' } }, async release => {
+      const saving = page.waitForRequest(`${creditsApi}/allocations`);
+      await save(page).click();
+      await saving;
+      await link(page, 'Journal').click();
+      await journal.waitFor();
+      release();
+      await link(page, 'Crédits').click();
+      await conflict.waitFor();
+      if (await budget(page).inputValue() !== '130' || await reasonField(page).inputValue() !== 'Échec hors du panneau') {
+        throw Error('La réponse d’enregistrement hors du panneau a perdu le brouillon.');
+      }
+      await refreshBudgets.click();
+      await readBudget('125');
+    });
+
+    // Both orders of a successful PUT and a stale GET on a return to Credits.
+    for (const [amount, staleFirst] of [['130', true], ['125', false]]) {
+      const oldResponse = await page.request.get(creditsApi);
+      if (!oldResponse.ok()) throw Error('Impossible de lire le snapshot de crédits avant l’enregistrement.');
+      const oldSnapshot = await oldResponse.json();
+      const staleMember = oldSnapshot.members.find(member => member.email === email);
+      staleMember.consumed += 1;
+      const staleRemaining = String(staleMember.budget - staleMember.consumed);
+      await editBudget(page, amount, 'Enregistrement pendant la navigation');
+      await delayed(page, `${creditsApi}/allocations`, null, async releaseSave => {
+        const saving = page.waitForRequest(`${creditsApi}/allocations`);
+        await save(page).click();
+        await saving;
+        await link(page, 'Journal').click();
+        await journal.waitFor();
+        await delayed(page, creditsApi, { json: oldSnapshot }, async releaseRead => {
+          const reading = page.waitForRequest(creditsApi);
+          await link(page, 'Crédits').click();
+          await reading;
+          await reasonField(page).waitFor();
+          if (staleFirst) {
+            const response = page.waitForResponse(creditsApi);
+            releaseRead();
+            await response;
+            // Wait until the revalidation is reflected, not merely until bytes arrived.
+            await budgetRow.getByRole('cell').last().filter({ hasText: new RegExp(`^${staleRemaining}$`) }).waitFor();
+          }
+          releaseSave();
+          await reasonField(page).waitFor({ state: 'detached' });
+          await readBudget(amount);
+          if (!staleFirst) {
+            const response = page.waitForResponse(creditsApi);
+            releaseRead();
+            await response;
+            await modify(page).and(page.locator(':enabled')).waitFor();
+            await readBudget(amount);
+          }
+        });
+      });
+    }
+
+    // An untouched member must take its baseline from the snapshot visible at first edit.
+    const otherBudget = target => target.getByRole('spinbutton', {
+      name: 'Budget en crédits pour direction@example.invalid', exact: true,
+    });
+    await concurrent.goto(creditsUrl);
+    await modify(concurrent).click();
+    const previous = await otherBudget(concurrent).inputValue();
+    const changed = String(Number(previous) + 1);
+    await editBudget(page, '130', 'Modification de deux membres');
+    await otherBudget(concurrent).fill(changed);
+    await reasonField(concurrent).fill('Modification concurrente du second membre');
+    await save(concurrent).click();
+    await concurrent.getByText('Budgets enregistrés.', { exact: true }).waitFor();
+    await link(page, 'Journal').click();
+    await link(page, 'Crédits').click();
+    await save(page).and(page.locator(':enabled')).waitFor();
+    if (await otherBudget(page).inputValue() !== changed) throw Error('Le second membre n’a pas été actualisé.');
+    await otherBudget(page).fill(previous);
+    await save(page).click();
+    await readBudget('130');
+    const otherRow = table.getByRole('row').filter({
+      has: page.getByRole('rowheader', { name: 'direction@example.invalid', exact: true }),
+    });
+    await otherRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${previous}$`) }).waitFor();
+    await editBudget(page, '125', 'Rétablissement du budget de recette');
+    await save(page).click();
+    await readBudget('125');
     for (const [status, message] of accessErrors) {
       await editBudget(page, '130', 'Contrôle des droits');
       await delayed(page, `${creditsApi}/allocations`, { status }, async release => {

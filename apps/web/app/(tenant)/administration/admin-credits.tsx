@@ -34,7 +34,7 @@ const saveErrors: Readonly<Record<string, string>> = {
 };
 
 export function AdminCredits() {
-  const { data, dataVersion, loading, status, reload, denyAccess, replaceData } =
+  const { data, dataVersion, reveal, loading, status, reload, denyAccess, replaceData } =
     useAdminData<CreditSnapshot | { cycle: null; alerts: CreditAlert[] }>("credits");
   const [, setDraft] = useCreditDraft();
   const explicitRefresh = useRef<{ dataVersion: number | undefined } | null>(null);
@@ -51,7 +51,7 @@ export function AdminCredits() {
     </section>
   );
   return (
-    <div className="tenant-admin-reveal">
+    <div className={reveal ? "tenant-admin-reveal" : undefined}>
       {!data.cycle ? (
         <section className="tenant-admin-section">
           <div className="tenant-admin-section-head">
@@ -63,18 +63,21 @@ export function AdminCredits() {
           <ActionToast message={!loading && status !== undefined ? adminRefreshError : undefined} error />
         </section>
       ) : (
-        <CreditCycle initial={data} reload={() => {
+        <CreditCycle initial={data} reload={reload} refreshDraft={() => {
           explicitRefresh.current = { dataVersion };
           reload();
-        }} loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} replaceData={replaceData} />
+        }} explicitRefreshing={loading && explicitRefresh.current !== null}
+          loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} replaceData={replaceData} />
       )}
     </div>
   );
 }
 
-function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAccess, replaceData }: {
+function CreditCycle({ initial: snapshot, reload, refreshDraft, explicitRefreshing, loading, refreshFailed, denyAccess, replaceData }: {
   initial: CreditSnapshot;
   reload: () => void;
+  refreshDraft: () => void;
+  explicitRefreshing: boolean;
   loading: boolean;
   refreshFailed: boolean;
   denyAccess: (status: 401 | 403) => void;
@@ -83,7 +86,7 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
   const [draft, setDraft] = useCreditDraft();
   const pending = draft?.pending ?? false;
   const reason = draft?.reason ?? "";
-  const [error, setError] = useState("");
+  const error = draft?.error ?? "";
   const [notice, setNotice] = useState<string>();
   const launcher = useRef<HTMLButtonElement>(null);
   const firstField = useRef<HTMLInputElement>(null);
@@ -103,9 +106,9 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
   useEffect(() => {
     if (editing) firstField.current?.focus();
   }, [editing]);
-  useEffect(() => {
-    if (!editing) setError("");
-  }, [editing]);
+  function setError(error: string) {
+    setDraft(current => current && ({ ...current, error }));
+  }
   useEffect(() => {
     if (error) errorSummary.current?.focus();
   }, [error]);
@@ -117,9 +120,9 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
       setError("Aucun budget n’a été modifié.");
       return;
     }
-    const saving = { ...draft, pending: true };
+    const saving = { ...draft, pending: true, error: "" };
     setDraft(saving);
-    setError("");
+    let failure = "";
     try {
       const response = await fetch("/api/admin/credits/allocations", {
         method: "PUT",
@@ -133,8 +136,8 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
       }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        setError(response.status === 413 ? "Enregistrez moins de budgets à la fois."
-          : saveErrors[body.error] ?? "Impossible d’enregistrer les budgets. Réessayez.");
+        failure = response.status === 413 ? "Enregistrez moins de budgets à la fois."
+          : saveErrors[body.error] ?? "Impossible d’enregistrer les budgets. Réessayez.";
         return;
       }
       replaceData(await response.json());
@@ -142,9 +145,9 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
       setNotice("Budgets enregistrés.");
       requestAnimationFrame(() => launcher.current?.focus({ preventScroll: true }));
     } catch {
-      setError("Impossible de confirmer l’enregistrement. Actualisez les budgets avant de réessayer.");
+      failure = "Impossible de confirmer l’enregistrement. Actualisez les budgets avant de réessayer.";
     } finally {
-      setDraft(current => current === saving ? { ...current, pending: false } : current);
+      setDraft(current => current === saving ? { ...current, pending: false, error: failure } : current);
     }
   }
 
@@ -174,10 +177,11 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
             <button ref={launcher} className="gaia-modal-button" type="button" disabled={loading} onClick={() => {
               setDraft({
                 cycleId: cycle.id,
-                previousBudgets: Object.fromEntries(members.map(({ id, budget }) => [id, budget])),
+                previousBudgets: {},
                 values: {},
                 reason: "",
                 pending: false,
+                error: "",
               });
               setNotice(undefined);
             }}>Modifier les budgets</button>
@@ -208,8 +212,8 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
                                 previousBudgets: id in current.previousBudgets
                                   ? current.previousBudgets : { ...current.previousBudgets, [id]: budget },
                                 values: { ...current.values, [id]: value },
+                                error: "",
                               }));
-                              if (error) setError("");
                             }} />
                         </div>
                       ) : units.format(budget)}
@@ -242,20 +246,19 @@ function CreditCycle({ initial: snapshot, reload, loading, refreshFailed, denyAc
                   required pattern={".*\\S.*"} aria-describedby="budget-reason-help"
                   readOnly={pending} value={reason} onChange={(event) => {
                     const value = event.currentTarget.value;
-                    setDraft(current => current && ({ ...current, reason: value }));
-                    if (error) setError("");
+                    setDraft(current => current && ({ ...current, reason: value, error: "" }));
                   }} />
                 <p className="secondary" id="budget-reason-help">160 caractères au maximum. Indiquez le motif budgétaire sans données privées.</p>
               </div>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
               <div className="tenant-admin-dialog-actions">
-                {(error || loading || refreshFailed) && <ActionButton variant="ghost" className="gaia-modal-button" type="button"
-                  onPress={reload} isDisabled={pending} isPending={loading} pendingLabel="Actualisation…">
+                {refreshFailed && !explicitRefreshing && <AdminRefresh retry={reload} loading={loading} failed />}
+                {(error || explicitRefreshing) && <ActionButton variant="ghost" className="gaia-modal-button" type="button"
+                  onPress={refreshDraft} isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} pendingLabel="Actualisation…">
                   Actualiser les budgets
                 </ActionButton>}
                 <button className="gaia-modal-button" type="button" disabled={pending} onClick={() => {
                   setDraft(null);
-                  setError("");
                   requestAnimationFrame(() => launcher.current?.focus());
                 }}>Annuler</button>
                 <button className="gaia-modal-button gaia-modal-button--primary" type="submit" disabled={pending || loading}>

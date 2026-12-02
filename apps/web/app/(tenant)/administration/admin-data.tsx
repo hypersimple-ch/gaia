@@ -12,10 +12,12 @@ export type InvitationLink = { invitationUrl: string; expiresAt: string };
 
 type AdminSection = "users" | "credits" | "journal";
 type AccessStatus = 401 | 403;
-type ConfirmedData<T> = { data: T; dataVersion: number };
+type ConfirmedData<T> = { data: T; dataVersion: number; mutationVersion: number };
 
 type AdminView = {
   cache: Map<AdminSection, ConfirmedData<unknown>>;
+  subscribe: (listener: () => void) => () => void;
+  publish: (section: AdminSection, confirmed: ConfirmedData<unknown>) => void;
   accessLost: () => boolean;
   denyAccess: (status: AccessStatus) => void;
   accessStatus: AccessStatus | undefined;
@@ -45,6 +47,15 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
 
 function AdminViewState({ children }: { children: ReactNode }) {
   const [cache] = useState(() => new Map<AdminSection, ConfirmedData<unknown>>());
+  const [listeners] = useState(() => new Set<() => void>());
+  const subscribe = useCallback((listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }, [listeners]);
+  const publish = useCallback((section: AdminSection, confirmed: ConfirmedData<unknown>) => {
+    cache.set(section, confirmed);
+    listeners.forEach(listener => listener());
+  }, [cache, listeners]);
   const [accessStatus, setAccessStatus] = useState<AccessStatus>();
   const denied = useRef(false);
   const accessLost = useCallback(() => denied.current, []);
@@ -54,7 +65,7 @@ function AdminViewState({ children }: { children: ReactNode }) {
     cache.clear();
     setAccessStatus(status);
   }, [cache]);
-  return <AdminViewContext.Provider value={{ cache, accessLost, denyAccess, accessStatus }}>{children}</AdminViewContext.Provider>;
+  return <AdminViewContext.Provider value={{ cache, subscribe, publish, accessLost, denyAccess, accessStatus }}>{children}</AdminViewContext.Provider>;
 }
 
 function useAdminView() {
@@ -69,22 +80,23 @@ export function AdminAccessBoundary({ children }: { children: ReactNode }) {
 }
 
 export function useAdminData<T>(section: AdminSection) {
-  const { cache, accessLost, denyAccess } = useAdminView();
-  const [confirmed] = useState(() => cache.get(section) as ConfirmedData<T> | undefined);
-  const [version, setVersion] = useState(() => (confirmed?.dataVersion ?? -1) + 1);
-  const [result, setResult] = useState<{ version: number; data?: T; dataVersion?: number; status?: number }>(
-    () => ({ version: version - 1, ...confirmed }),
-  );
+  const { cache, subscribe, publish, accessLost, denyAccess } = useAdminView();
+  const getConfirmed = useCallback(() => cache.get(section) as ConfirmedData<T> | undefined, [cache, section]);
+  const confirmed = useSyncExternalStore(subscribe, getConfirmed, () => undefined);
+  const [reveal] = useState(() => !getConfirmed());
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState<{ version: number; status?: number }>({ version: -1 });
   const loading = result.version !== version;
 
   useEffect(() => {
     if (accessLost()) return;
     const controller = new AbortController();
+    const mutationVersion = getConfirmed()?.mutationVersion ?? 0;
     function fail(status: number) {
       if (status === 401 || status === 403) {
         denyAccess(status);
       } else if (!controller.signal.aborted && !accessLost()) {
-        setResult(previous => ({ ...previous, version, status }));
+        setResult({ version, status });
       }
     }
 
@@ -97,9 +109,12 @@ export function useAdminData<T>(section: AdminSection) {
         }
         const data: T = await response.json();
         if (!controller.signal.aborted && !accessLost()) {
-          const confirmed = { data, dataVersion: version };
-          cache.set(section, confirmed);
-          setResult({ version, ...confirmed });
+          const previous = getConfirmed();
+          // A GET started before a successful PUT may still contain the old allocations.
+          if ((previous?.mutationVersion ?? 0) === mutationVersion) {
+            publish(section, { data, dataVersion: (previous?.dataVersion ?? -1) + 1, mutationVersion });
+          }
+          setResult({ version });
         }
       } catch {
         fail(0);
@@ -107,20 +122,21 @@ export function useAdminData<T>(section: AdminSection) {
     }
     void load();
     return () => controller.abort();
-  }, [section, version, cache, accessLost, denyAccess]);
+  }, [section, version, getConfirmed, publish, accessLost, denyAccess]);
 
   return {
-    data: result.data,
-    // The last confirmed GET, even while a newer request is pending or has failed.
-    dataVersion: result.dataVersion,
+    data: confirmed?.data,
+    dataVersion: confirmed?.dataVersion,
+    reveal,
     status: result.status,
     loading,
     reload: () => { if (!accessLost()) setVersion(value => value + 1); },
     replaceData: (data: T) => {
-      const dataVersion = result.dataVersion;
-      if (accessLost() || dataVersion === undefined || cache.get(section)?.dataVersion !== dataVersion) return;
-      cache.set(section, { data, dataVersion });
-      setResult(previous => ({ ...previous, data }));
+      const previous = getConfirmed();
+      // GETs may have completed since the mutation began, but another mutation
+      // (or access denial) must never be overwritten by this response.
+      if (accessLost() || !previous || previous.mutationVersion !== confirmed?.mutationVersion) return;
+      publish(section, { data, dataVersion: previous.dataVersion, mutationVersion: previous.mutationVersion + 1 });
     },
     denyAccess,
   };

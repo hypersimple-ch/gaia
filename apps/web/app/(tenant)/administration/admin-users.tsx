@@ -14,7 +14,7 @@ function RightsBadges({ role, designer }: Rights) {
 }
 
 export function AdminUsers({ currentEmail }: { currentEmail: string }) {
-  const { data, status, loading, reload, denyAccess } = useAdminData<{ members: Member[]; invitations: Invitation[] }>("users");
+  const { data, reveal, status, loading, reload, denyAccess } = useAdminData<{ members: Member[]; invitations: Invitation[] }>("users");
   const compactTable = useCompactAdminTable();
   const [action, setAction] = useState<UserAction>();
   const [notice, setNotice] = useState<string>();
@@ -74,7 +74,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   }
 
   return (
-    <div className="tenant-admin-users tenant-admin-reveal">
+    <div className={`tenant-admin-users${reveal ? " tenant-admin-reveal" : ""}`}>
       <section className="tenant-admin-section">
         <div className="tenant-admin-section-head">
           <div>
