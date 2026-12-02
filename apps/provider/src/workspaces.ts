@@ -31,6 +31,9 @@ export type WorkspaceStore = {
 };
 type CommandOutput = { origin?: unknown; provisionSecret?: unknown; error?: unknown } | null;
 const deploymentFailureStatuses = ['subnet_exhausted', 'provision_failed', 'deployment_uncertain'] as const;
+export function canRecoverDeployment(status: Status) {
+  return deploymentFailureStatuses.some(candidate => candidate === status);
+}
 class ProvisionFailure extends Error {
   readonly status: 'subnet_exhausted' | 'provision_failed';
   constructor(status: 'subnet_exhausted' | 'provision_failed') {
@@ -426,7 +429,7 @@ export function openWorkspaces(): WorkspaceStore {
     },
     resume(slug: string, form?: URLSearchParams) {
       const current = workspace(slug);
-      if (!current || (current.status !== 'invitation_pending' && !deploymentFailureStatuses.some(status => status === current.status))) {
+      if (!current || (current.status !== 'invitation_pending' && !canRecoverDeployment(current.status))) {
         throw new InputError('Ce provisionnement ne peut pas être repris dans son état actuel.');
       }
       const pending = load<Pending>(slug, 'pending');

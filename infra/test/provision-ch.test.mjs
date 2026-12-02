@@ -138,7 +138,7 @@ for (const state of [null, {}]) {
     const f = fixture(t, { state });
     const result = f.run([], { GAIA_TENANT_ORIGIN_SUFFIX: 'wrong.example.ch' });
     assert.equal(result.status, 1, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), { error: 'provision_failed' });
+    assert.equal(result.stdout.trim(), '');
     assert.match(result.stderr, /GAIA_CH_ZONE.*GAIA_TENANT_ORIGIN_SUFFIX/);
     assert.deepEqual(f.cloudState().calls, []);
   });

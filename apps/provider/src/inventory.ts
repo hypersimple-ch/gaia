@@ -1,4 +1,4 @@
-import { canEditBranding, reissueStatuses, type Workspace } from './workspaces.ts';
+import { canEditBranding, canRecoverDeployment, reissueStatuses, type Workspace } from './workspaces.ts';
 
 // problem : une action de l'opérateur débloque l'espace ; todo : la suite normale attend l'opérateur.
 export type WorkspaceStatusTone = 'problem' | 'todo' | 'progress' | 'done' | 'info';
@@ -43,7 +43,7 @@ export function workspaceActions(workspace: Workspace) {
   const actions: WorkspaceAction[] = [];
   if (status === 'ready') actions.push('handoff');
   if (status === 'invitation_pending') actions.push('resume');
-  if (status === 'deployment_uncertain' || status === 'subnet_exhausted' || status === 'provision_failed') actions.push('recover');
+  if (canRecoverDeployment(status)) actions.push('recover');
   if (reissuable && blocked) actions.push('reissue');
   if (canEditBranding(workspace)) actions.push('branding');
   if (reissuable && !blocked) actions.push('reissue');

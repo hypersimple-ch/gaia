@@ -2,7 +2,7 @@
 
 Les deux commandes de provisionnement lisent `{"slug":"societe-a"}` sur stdin et, lorsque le web et `/api/branding` répondent via HTTPS, renvoient une seule ligne JSON `{"origin":"https://…","provisionSecret":"…"}` sur stdout. Les diagnostics vont sur stderr. Configurer `GAIA_PROVISION_COMMAND` avec le **chemin absolu de l’exécutable**, sans arguments. La console fournisseur appelle ensuite l’API de l’espace sur cette origine pour régler son apparence et créer son invitation.
 
-En cas de refus de provisionnement, la commande quitte avec le code 1 et renvoie sur stdout `{"error":"subnet_exhausted"}` si Docker/Compose a refusé l’allocation d’un sous-réseau du pool par défaut, ou `{"error":"provision_failed"}` pour une autre erreur. Ce résultat ne contient aucun diagnostic brut ni secret. Une réponse manquante ou non reconnue reste un déploiement non confirmé dans la console ; l’opérateur peut vérifier le déploiement et renseigner sa connexion une fois prêt.
+En cas de refus de provisionnement **local**, la commande quitte avec le code 1 et renvoie sur stdout `{"error":"subnet_exhausted"}` si Docker/Compose a refusé l’allocation d’un sous-réseau du pool par défaut, ou `{"error":"provision_failed"}` pour une autre erreur. Ce résultat ne contient aucun diagnostic brut ni secret. Une réponse manquante ou non reconnue reste un déploiement non confirmé dans la console ; l’opérateur peut vérifier le déploiement et renseigner sa connexion une fois prêt. Le protocole d’erreur Infomaniak reste inchangé.
 
 Un même slug, avec le même répertoire d’état, conserve son origine, sa clé de provisionnement, son secret de session et son mot de passe PostgreSQL. Les répertoires d’état doivent rester sur le contrôleur, avec permissions `0700` et sans partage entre utilisateurs ; ils contiennent des secrets et ne doivent être ni commités ni placés dans des journaux. Utiliser un seul contrôleur et un seul répertoire d’état par environnement.
 
@@ -46,6 +46,8 @@ infra/provision-local.mjs reset societe-b
 
 Après une **réinitialisation volontaire**, effacer aussi les entrées des espaces fictifs dans l’inventaire fournisseur (ou disposer de son état jetable), fermer les sessions du navigateur, retirer la CA du profil, puis supprimer `GAIA_LOCAL_STATE_DIR` si aucun espace ne l’utilise. `reset` n’est pas une étape du lancement unifié ni une procédure de mise à jour qui conserve les données.
 
+`reset` ne supprime que depuis le répertoire propriétaire enregistré ; les conteneurs présents, y compris arrêtés, doivent confirmer ce répertoire par leurs labels Compose. Un état historique sans répertoire enregistré peut être nettoyé si ses conteneurs prouvent cette propriété. Un état ou une configuration manquants interrompent le nettoyage, sauf pour un état de provisionnement non terminé du propriétaire enregistré dont l’inventaire de conteneurs, réseaux et volumes est vide. Un répertoire d’espace absent est un succès sans action.
+
 ### Refus d’allocation de réseau Docker
 
 Si la console ou la recette identifie un espace pour lequel Docker ne peut plus allouer de sous-réseau (`all predefined address pools have been fully subnetted`), le problème concerne la capacité à créer **un nouveau réseau**, pas les adresses disponibles dans le réseau existant. Un espace déjà accessible peut continuer à fonctionner. Un moteur peut être partagé par plusieurs projets et worktrees ; cet incident ne démontre pas une fuite Gaia.
@@ -80,6 +82,23 @@ Ne pas lancer `docker network prune`, `docker system prune`, une suppression par
 5. Relancer la même commande `pnpm replay`, avec une capacité maintenant suffisante. Constater les deux invitations et la sortie de succès ; vérifier à nouveau l’absence des réseaux propres à la recette après son nettoyage et la conservation des témoins. Noter les deux codes de sortie, le motif expurgé, les observations HTTPS et les différences d’inventaire des réseaux, sans journaliser de secrets ni de liens d’invitation.
 
 Le premier essai n’est valide que si Docker a effectivement refusé l’allocation ; un simple délai d’invitation ou un nombre de réseaux observé ne constitue pas cette preuve.
+
+Le script `scripts/qualify-network-lifecycle.mjs` automatise ces contrôles sur le moteur jetable déjà configuré. Exporter `GAIA_QUALIFICATION_DIR` (répertoire privé absolu), `DOCKER_HOST` (socket privé) et laisser `DOCKER_CONTEXT` vide. Depuis la racine du dépôt :
+
+```sh
+node scripts/qualify-network-lifecycle.mjs prepare       # une seule fois
+node scripts/qualify-network-lifecycle.mjs ownership     # copies et inventaires incomplets
+node scripts/qualify-network-lifecycle.mjs ambiguous
+node scripts/qualify-network-lifecycle.mjs blocked
+node scripts/qualify-network-lifecycle.mjs fill           # compte les sous-réseaux libres réels
+node scripts/qualify-network-lifecycle.mjs run-partial    # ou run-partial --cli
+node scripts/qualify-network-lifecycle.mjs assert-partial # exige le refus réel, pas seulement l’inventaire
+node scripts/qualify-network-lifecycle.mjs release
+pnpm replay                                             # ou pnpm replay:cli, doit réussir
+node scripts/qualify-network-lifecycle.mjs assert-complete
+```
+
+`run-partial` exécute la recette normale et conserve uniquement son code de sortie, le diagnostic expurgé et les ID des réservations. `release` retire exclusivement les réservations créées par `fill`.
 
 ## Infomaniak Public Cloud — à exécuter uniquement après autorisation de dépense
 

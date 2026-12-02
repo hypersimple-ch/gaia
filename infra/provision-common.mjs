@@ -166,7 +166,7 @@ export async function withTenantLock(root, slug, action, { session = false } = {
 // flock holds the lock for the actual provisioner process and releases it on exit.
 // Local provisioners also share a root lock when creating the CA, allocating ports or rebuilding a tag.
 export async function run(script, stateDirectory, handlers, {
-  perSlug = false, rootLockedOperations = [], selfLockedOperations = [],
+  perSlug = false, rootLockedOperations = [], selfLockedOperations = [], localFailureProtocol = false,
 } = {}) {
   try {
     process.umask(0o077);
@@ -218,7 +218,7 @@ export async function run(script, stateDirectory, handlers, {
       process.off('SIGINT', stop);
     }
   } catch (error) {
-    if (process.argv.length === 2 || (process.argv[2] === '--locked' && process.argv[3] === 'provision')) {
+    if (localFailureProtocol && (process.argv.length === 2 || (process.argv[2] === '--locked' && process.argv[3] === 'provision'))) {
       console.log(JSON.stringify({ error: error instanceof SubnetExhausted ? 'subnet_exhausted' : 'provision_failed' }));
     }
     console.error(error.message);
