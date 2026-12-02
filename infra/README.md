@@ -46,6 +46,40 @@ infra/provision-local.mjs reset societe-b
 
 Après une **réinitialisation volontaire**, effacer aussi les entrées des espaces fictifs dans l’inventaire fournisseur (ou disposer de son état jetable), fermer les sessions du navigateur, retirer la CA du profil, puis supprimer `GAIA_LOCAL_STATE_DIR` si aucun espace ne l’utilise. `reset` n’est pas une étape du lancement unifié ni une procédure de mise à jour qui conserve les données.
 
+### Refus d’allocation de réseau Docker
+
+Si la console ou la recette identifie un espace pour lequel Docker ne peut plus allouer de sous-réseau (`all predefined address pools have been fully subnetted`), le problème concerne la capacité à créer **un nouveau réseau**, pas les adresses disponibles dans le réseau existant. Un espace déjà accessible peut continuer à fonctionner. Un moteur peut être partagé par plusieurs projets et worktrees ; cet incident ne démontre pas une fuite Gaia.
+
+Sur le moteur concerné, relever le contexte Docker (et vérifier les éventuelles variables `DOCKER_HOST`/`DOCKER_CONTEXT`) puis inventorier les réseaux et leurs projets :
+
+```sh
+docker context show
+docker network ls --no-trunc
+docker network inspect --format '{{.Id}} {{.Name}} {{json .IPAM.Config}} {{index .Labels "com.docker.compose.project"}} {{index .Labels "com.docker.compose.network"}}' <id-reseau>
+docker ps -a --filter network=<id-reseau> --format '{{.ID}} {{.Names}} {{.Status}} {{.Label "com.docker.compose.project"}}'
+```
+
+Remplacer `<id-reseau>` par un ID exact relevé dans l’inventaire. Corréler avec l’inventaire des espaces, le répertoire d’état original (projet Compose dans `state.json`), les worktrees et les propriétaires des autres projets. Ne pas publier les fichiers d’état, `.env`, sorties `inspect` du provisionneur ou les paramètres de conteneurs : ils peuvent contenir des secrets.
+
+Deux remèdes, à choisir après cette vérification :
+
+- **Ressource résiduelle dont l’abandon est prouvé :** vérifier que le propriétaire a bien supprimé le projet ou terminé sa recette, qu’aucune opération de provisionnement/reprise n’est en cours et que l’ID correspond à cette opération. Un nom commençant par `gaia-local-`, des labels Compose ou l’absence de conteneurs actifs ne suffisent pas. Un espace arrêté mais conservé garde volontairement ses réseaux. Si l’état original existe encore et que la suppression volontaire de cet espace est confirmée, effectuer son `reset` avec ce même état ; cette commande détruit également ses volumes. S’il ne reste qu’un réseau abandonné identifié précisément, l’opérateur peut le retirer avec `docker network rm <id-reseau>` après avoir confirmé qu’aucun conteneur (même arrêté) ni projet ne le réclame. Si l’appartenance est incertaine ou si Docker refuse, s’arrêter et enquêter, sans forcer.
+- **Occupation légitime :** demander à l’opérateur Docker d’ajuster les `default-address-pools` dans la configuration de **ce moteur**. Choisir des couples `base` (plage globale CIDR) / `size` (préfixe de chaque sous-réseau attribué) offrant le nombre de réseaux nécessaire et une taille suffisante par réseau ; chaque espace local exige deux réseaux. Tenir compte des sous-réseaux Docker déjà alloués, des interfaces et routes locales, des réseaux d’entreprise, des VPN actuels et de ceux susceptibles d’être connectés ultérieurement. Voir la [configuration officielle de dockerd](https://docs.docker.com/reference/cli/dockerd/#daemon-configuration-file). Prévoir la validation de la configuration et, si nécessaire, une fenêtre de maintenance autorisée pour son application par l’opérateur ; les réseaux existants ne sont pas redimensionnés par ce changement.
+
+Ne pas lancer `docker network prune`, `docker system prune`, une suppression par préfixe, ni modifier ou relancer automatiquement Docker. Une fois la capacité rétablie, relancer la recette avec son inventaire temporaire normal. En cas de nettoyage incomplet, conserver son répertoire d’état pour une reprise ciblée plutôt que l’effacer.
+
+### Qualification de la reprise après saturation
+
+À exécuter **uniquement sur un moteur Docker local, privé et jetable**, dans une VM dédiée ou dans des namespaces réseau et montage distincts, avec son propre socket, sa configuration, son containerd et son stockage. Le lanceur, Chrome et les conteneurs doivent disposer des mêmes loopbacks et résoudre les noms `*.localhost`. Ne jamais connecter cette procédure au moteur de travail ni à un runner partagé. Vérifier que toutes les commandes, y compris les processus enfants de `pnpm replay`, ciblent ce moteur privé. Installer un pool automatique réduit sur une plage libre de toute route ou réseau local ; par exemple `{"default-address-pools":[{"base":"10.178.0.0/24","size":27}]}` avec un bridge par défaut hors de cette plage. Il offre huit sous-réseaux /27, sous réserve des autres allocations et routes. Préparer les images sur ce moteur avant l’essai.
+
+1. Garder un réseau étranger témoin et les deux réseaux d’un espace fictif simplement arrêté. Noter leurs ID et leur configuration IPAM, et les conserver pendant les deux essais.
+2. Réserver des sous-réseaux du pool avec des réseaux de qualification créés explicitement par l’opérateur (`docker network create --label gaia.qualification=reservation qualification-reservation-1`, par exemple ; conserver l’ID retourné). Dimensionner le pool et les réservations pour laisser trois sous-réseaux libres au départ : les deux du premier espace et le premier du second. Ne pas simuler le refus avec un faux provisionneur. Relever les ID des réseaux avant l’essai (`docker network ls --no-trunc --format '{{.ID}}' | sort`).
+3. Lancer `pnpm replay` depuis la racine. Vérifier l’accessibilité HTTPS du premier espace avant le nettoyage normal et le refus réel d’allocation par Docker au second. Le motif et le slug du second espace doivent apparaître dans la console et dans la sortie en erreur de la recette avant l’expiration du délai d’invitation. Après la sortie, comparer les ID des réseaux : aucun réseau des deux projets de recette (même partiellement créés) ne doit subsister ; les témoins et les réservations doivent être inchangés.
+4. Rétablir de la capacité en supprimant **uniquement** une réservation de qualification dont on a conservé l’ID et confirmé l’abandon. Vérifier que les réseaux témoins restent intacts. Aucun changement de configuration ni redémarrage du moteur n’est nécessaire pour cette preuve.
+5. Relancer la même commande `pnpm replay`, avec une capacité maintenant suffisante. Constater les deux invitations et la sortie de succès ; vérifier à nouveau l’absence des réseaux propres à la recette après son nettoyage et la conservation des témoins. Noter les deux codes de sortie, le motif expurgé, les observations HTTPS et les différences d’inventaire des réseaux, sans journaliser de secrets ni de liens d’invitation.
+
+Le premier essai n’est valide que si Docker a effectivement refusé l’allocation ; un simple délai d’invitation ou un nombre de réseaux observé ne constitue pas cette preuve.
+
 ## Infomaniak Public Cloud — à exécuter uniquement après autorisation de dépense
 
 **Aucun déploiement Infomaniak n’a été lancé par ce changement.** Le déploiement local ne constitue pas une preuve de recette en Suisse. Nova/Neutron et Designate sont utilisés dans une région suisse Infomaniak (`dc3-a` ou `dc4-a`) ; un espace correspond à une VM et à sa propre IP flottante, avec Caddy, web, backend et PostgreSQL dédiés. L’origine publique est `https://<slug>.<zone>`. Le web et le backend restent sur cette même origine ; seule la passerelle écoute publiquement, sur 80 (ACME/redirection) et 443. Le stockage de PostgreSQL réside sur le disque de la VM, pas dans la console fournisseur.

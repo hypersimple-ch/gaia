@@ -125,6 +125,8 @@ pnpm replay
 
 `pnpm replay` construit la console fournisseur et la démarre sur loopback avec un inventaire jetable. Pour utiliser une image client dédiée, exporter `GAIA_LOCAL_IMAGE` avant de construire l’image et de lancer la recette. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
 
+Si Docker refuse d’allouer un nouveau sous-réseau, consulter la [procédure de rétablissement de capacité et de qualification de la reprise](infra/README.md#refus-dallocation-de-réseau-docker). Ne pas supprimer les réseaux d’autres projets ou d’espaces simplement arrêtés.
+
 Le scénario crée deux espaces fictifs. Il simule une réponse de déploiement perdue pour l’un et un secret incorrect pour l’autre. Avec `inspect`, il récupère les informations des instances existantes et vérifie les deux reprises depuis l’inventaire, sans redéploiement. Il vérifie le focus initial et son retour au déclencheur, l’annulation sans envoi, l’effacement du secret et la préparation de l’invitation après confirmation.
 
 La recette vérifie aussi l’affichage à la demande, la copie et l’effacement du lien d’invitation au retour par l’historique. Le clavier reste dans le dialogue puis revient au déclencheur ; le renouvellement en cours ne peut pas être fermé ou soumis à nouveau pendant l’attente. Le scénario vérifie aussi la reprise d’une correction refusée, l’invalidation des liens remplacés et la confirmation de la transmission.
