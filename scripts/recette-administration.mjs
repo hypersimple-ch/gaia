@@ -276,11 +276,12 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await target.goto(url);
       await users.waitFor();
       await selection('Journal').click();
+      await target.getByRole('region', { name: 'Journal', exact: true }).getByRole('heading', { name: 'Journal des changements' }).waitFor();
     }
-    await selection('Utilisateurs').click();
-    await button(target, 'Actualiser').waitFor();
     await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async release => {
-      await button(target, 'Actualiser').click();
+      const pending = target.waitForRequest(usersApi);
+      await selection('Utilisateurs').click();
+      await pending;
       release();
       await users.getByText(cachedAddress, { exact: true }).waitFor();
     });
@@ -978,7 +979,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await openInvitation(member, replacement);
     await member.getByLabel('Choisissez un mot de passe', { exact: true }).fill(password);
     await member.locator('input[name=confirmation]').fill(password);
+    const accepted = member.waitForResponse(`${origin}/api/invitations/accept`);
     await button(member, 'Créer mon accès').click();
+    const acceptance = await accepted;
+    if (!acceptance.ok()) throw Error(`L’acceptation de l’invitation a échoué (${acceptance.status()}).`);
     await member.waitForURL(`${origin}/connexion?invitation=acceptee`);
     await rejectLink(replacement);
     await address(member).fill(email);
