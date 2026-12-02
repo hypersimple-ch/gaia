@@ -14,12 +14,16 @@ import { localEnv } from '../provision-common.mjs';
 const services = ['postgres', 'gateway', 'backend', 'web'];
 
 const fakeDocker = [
-  "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
+  "import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';",
   "import { setTimeout as sleep } from 'node:timers/promises';",
   "const file = process.env.GAIA_TEST_DOCKER_STATE;",
   "const args = process.argv.slice(2);",
   "let state = JSON.parse(readFileSync(file, 'utf8'));",
-  "const save = () => writeFileSync(file, JSON.stringify(state));",
+  "const save = () => {",
+  "  const temp = `${file}.${process.pid}.tmp`;",
+  "  writeFileSync(temp, JSON.stringify(state));",
+  "  renameSync(temp, file);",
+  "};",
   "const fail = (message) => { save(); console.error(message); process.exit(1); };",
   // First positional argument after the flags of a compose invocation.
   "let index = 1;",
