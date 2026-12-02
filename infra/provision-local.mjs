@@ -13,7 +13,7 @@ import { acquireDevOwner } from './dev-owner.mjs';
 import { discardResumeEntry, readResumeEntries, recordResumeEntry, servingTenantUrls }
   from './dev-tenants-lifecycle.mjs';
 import {
-  cleanWorktreeEnvironment, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
+  cleanWorktreeEnvironment, initializePrimaryDev, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
   validateDevWorktree, withLocalPortLock,
 } from './dev-worktree.mjs';
 import { application, command, credentials, infrastructure, isLocalTenantState, localEnv, printConnection,
@@ -336,9 +336,9 @@ const useLinkedRoot = linkedProfile && (devAllRequested || process.env.npm_lifec
   || !explicitRoot || explicitRoot === linkedProfile.root);
 const settings = !linkedProfile && (!explicitRoot || devAllRequested) && existsSync(settingsFile)
   ? parseEnv(readFileSync(settingsFile, 'utf8')) : {};
-const localRoot = useLinkedRoot ? linkedProfile.root : explicitRoot || settings.GAIA_LOCAL_STATE_DIR
+let localRoot = useLinkedRoot ? linkedProfile.root : explicitRoot || settings.GAIA_LOCAL_STATE_DIR
   || join(homedir(), '.local', 'state', 'gaia-local');
-const localTenantSuffix = useLinkedRoot ? linkedProfile.suffix : 'localhost';
+let localTenantSuffix = useLinkedRoot ? linkedProfile.suffix : process.env.GAIA_TENANT_ORIGIN_SUFFIX || settings.GAIA_TENANT_ORIGIN_SUFFIX || 'localhost';
 if (useLinkedRoot) validateDevWorktree(linkedProfile);
 
 async function launchManagedDev() {
@@ -371,9 +371,12 @@ async function launchManagedDev() {
       for (const key of Object.keys(process.env)) if (!Object.hasOwn(clean, key)) delete process.env[key];
       Object.assign(context, { origin: session.origin, credentials: profile.envFile, ca: join(profile.root, 'ca.crt') });
     } else {
+      const settings = await initializePrimaryDev(checkout);
+      localRoot = settings.GAIA_LOCAL_STATE_DIR;
+      localTenantSuffix = settings.GAIA_TENANT_ORIGIN_SUFFIX;
       context.credentials = settingsFile;
-      context.origin = process.env.GAIA_PROVIDER_ORIGIN || settings.GAIA_PROVIDER_ORIGIN;
-      context.ca = process.env.NODE_EXTRA_CA_CERTS || settings.NODE_EXTRA_CA_CERTS;
+      context.origin = settings.GAIA_PROVIDER_ORIGIN;
+      context.ca = settings.NODE_EXTRA_CA_CERTS;
     }
     if (context.origin) console.log(`${context.checkout} · Console fournisseur : ${context.origin}`);
     if (context.credentials) console.log(`Identifiants : ${context.credentials}`);
@@ -385,7 +388,7 @@ async function launchManagedDev() {
       if (!controller.signal.aborted) await devAll(localRoot, { tenantSuffix: localTenantSuffix, ...lifecycle });
     }
   } catch (error) {
-    if (error.message) console.error(error.message);
+    if (error.message) console.error(`${context.checkout} · ${error.message}`);
     process.exitCode = error.exitCode ?? 1;
   } finally {
     phase = 'stopping';
