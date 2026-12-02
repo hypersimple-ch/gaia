@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import type { MouseEvent } from "react";
 import { AdminCredits } from "./admin-credits";
+import { CreditDraftProvider } from "./admin-credit-draft";
 import { AdminJournal } from "./admin-journal";
 import { AdminUsers } from "./admin-users";
 
@@ -32,9 +33,11 @@ export function AdminNavigation({ currentEmail }: { currentEmail: string }) {
             aria-current={active.id === tab.id ? "page" : undefined}>{tab.label}</a>
         ))}
       </nav>
-      <section className="tenant-admin-panel" aria-labelledby={`admin-tab-${active.id}`} key={active.id} onClick={navigate}>
-        {active.id === "journal" ? <AdminJournal /> : active.id === "credits" ? <AdminCredits /> : <AdminUsers currentEmail={currentEmail} />}
-      </section>
+      <CreditDraftProvider>
+        <section className="tenant-admin-panel" aria-labelledby={`admin-tab-${active.id}`} key={active.id} onClick={navigate}>
+          {active.id === "journal" ? <AdminJournal /> : active.id === "credits" ? <AdminCredits /> : <AdminUsers currentEmail={currentEmail} />}
+        </section>
+      </CreditDraftProvider>
     </>
   );
 }
