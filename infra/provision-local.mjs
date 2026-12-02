@@ -458,7 +458,7 @@ if (dashboardRuntime) {
       writePrivate(join(path, 'Caddyfile'), template('Caddyfile'));
       writePrivate(join(path, 'local.yaml'), localPorts);
       writePrivate(join(path, '.env'), localEnv(state));
-      await compose(path, state.project, ['up', '-d']);
+      await compose(path, state.project, ['up', '-d'], { privateOutput: true });
       return ca;
     }
     const ca = state?.ready ? await start() : await withLocalPortLock(start);
