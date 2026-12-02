@@ -192,6 +192,90 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await target.reload();
     await target.getByRole('region', { name: 'Crédits', exact: true }).getByRole('heading', { name: 'Enveloppe de crédits IA' }).waitFor();
     if (await selection('Crédits').getAttribute('aria-current') !== 'page') throw Error('La sélection directe n’est pas conservée au rechargement.');
+    const users = grid(target, 'Membres');
+    const cachedAddress = 'recette.cache@example.invalid';
+    const replacementAddress = 'recette.cache-renouvele@example.invalid';
+    const snapshot = email => ({ members: [{ id: email, email, role: 'admin', designer: false, budget: 0 }], invitations: [] });
+    const journalApi = `${origin}/api/admin/journal`;
+    await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async release => {
+      await selection('Utilisateurs').click();
+      release();
+      await users.getByText(cachedAddress, { exact: true }).waitFor();
+    });
+    await selection('Journal').click();
+    await grid(target, 'Journal des changements').or(target.getByText('Aucun changement administratif n’a encore été enregistré.', { exact: true })).waitFor();
+    await delayed(target, usersApi, { status: 502 }, async release => {
+      const pending = target.waitForRequest(usersApi);
+      await selection('Utilisateurs').click();
+      await pending;
+      await users.getByText(cachedAddress, { exact: true }).waitFor();
+      await button(target, 'Actualisation…').waitFor();
+      if (await target.getByText('Chargement des membres et des invitations…', { exact: true }).count()) {
+        throw Error('Le dernier résultat a été remplacé par un squelette.');
+      }
+      release();
+      await target.getByText(refreshError, { exact: true }).waitFor();
+      await users.getByText(cachedAddress, { exact: true }).waitFor();
+    });
+    await delayed(target, usersApi, { json: snapshot(replacementAddress) }, async release => {
+      await button(target, 'Réessayer').click();
+      await users.getByText(cachedAddress, { exact: true }).waitFor();
+      release();
+      await users.getByText(replacementAddress, { exact: true }).waitFor();
+      await users.getByText(cachedAddress, { exact: true }).waitFor({ state: 'detached' });
+    });
+    await selection('Journal').click();
+    for (const [status, message] of accessErrors) {
+      // A previous users read must stay invalidated, even if its delayed response arrives after denial in Journal.
+      await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async (releaseUsers, _attempts, completion) => {
+        const pending = target.waitForRequest(usersApi);
+        await selection('Utilisateurs').click();
+        await pending;
+        await users.waitFor();
+        await delayed(target, journalApi, { status }, async releaseJournal => {
+          const request = target.waitForRequest(journalApi);
+          await selection('Journal').click();
+          await request;
+          releaseJournal();
+          await target.getByText(message, { exact: true }).waitFor();
+          await selection('Utilisateurs').click();
+          releaseUsers();
+          await completion;
+          await target.getByText(message, { exact: true }).waitFor();
+          if (await users.count()) throw Error(`Le résultat protégé a été restauré après ${status}.`);
+          await selection('Crédits').click();
+          await target.getByText(message, { exact: true }).waitFor();
+          if (await target.getByText(/Aucun cycle de crédits/).count() || await target.getByRole('table').count()) {
+            throw Error(`Les crédits sont restés accessibles après ${status}.`);
+          }
+        });
+      });
+      await target.goto(url);
+      await users.waitFor();
+      await selection('Journal').click();
+    }
+    await selection('Utilisateurs').click();
+    await button(target, 'Actualiser').waitFor();
+    await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async release => {
+      await button(target, 'Actualiser').click();
+      release();
+      await users.getByText(cachedAddress, { exact: true }).waitFor();
+    });
+    await link(target, 'Espace de travail').click();
+    await delayed(target, usersApi, null, async release => {
+      await link(target, 'Administration').click();
+      await target.getByText('Chargement des membres et des invitations…', { exact: true }).waitFor();
+      if (await users.count()) throw Error('Une nouvelle visite a réutilisé les données précédentes.');
+      release();
+      await users.getByText('direction@example.invalid', { exact: true }).waitFor();
+    });
+    await delayed(target, `${otherOrigin}/api/admin/users`, null, async release => {
+      await target.goto(`${otherOrigin}/administration`);
+      await target.getByText('Chargement des membres et des invitations…', { exact: true }).waitFor();
+      if (await users.count()) throw Error('Un autre espace a réutilisé le résultat précédent.');
+      release();
+      await users.waitFor();
+    });
     await frame.dispose();
   }
   async function checkLoads(target, url) {
