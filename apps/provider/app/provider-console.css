@@ -17,7 +17,7 @@
   flex-direction: column;
   gap: 1.25rem;
   padding: 1.25rem;
-  background: var(--auth-neutral-surface);
+  background: linear-gradient(180deg, #eef2f6, #f7f9fb 60%);
   border-inline-end: 1px solid var(--border);
 }
 
@@ -77,7 +77,7 @@
 }
 
 @supports (corner-shape: squircle) {
-  .provider-console :is(.provider-control, .inventory-filter, .provider-logout .primary-action) {
+  .provider-console :is(.provider-control, .provider-logout .primary-action) {
     --field-radius: 999px;
     corner-shape: squircle;
   }
@@ -93,7 +93,7 @@
   width: 100%;
 }
 
-.provider-console :is(a, button, [tabindex]):focus-visible {
+.provider-console :is(a, button, [tabindex]):where(:not(.gaia-table-scroll)):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

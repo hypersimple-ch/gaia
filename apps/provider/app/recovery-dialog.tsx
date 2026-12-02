@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, GaiaModal, GaiaModalTrigger } from '@gaia/ui';
+import { ActionButton, GaiaModal, GaiaTableAction, GaiaTableModalTrigger } from '@gaia/ui';
 import { Description, Input, Label, TextField } from '@heroui/react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
@@ -45,18 +45,19 @@ export function RecoveryResume({ slug, csrf, label }: { slug: string; csrf: stri
     <form action={`/api/workspaces/${encodeURIComponent(slug)}/recovery`} method="post" onSubmit={onSubmit}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="action" value="resume" />
-      <ActionButton className="provider-control" type="submit" variant="ghost" isPending={pending} pendingLabel="Reprise en cours…">
+      <GaiaTableAction type="submit" isPending={pending} pendingLabel="Reprise en cours…"
+        aria-describedby={`espace-${slug}`}>
         {label}
-      </ActionButton>
+      </GaiaTableAction>
     </form>
   );
 }
 
 export function RecoveryDialogTrigger({ label, ...recovery }: RecoveryProps & { label: string }) {
   return (
-    <GaiaModalTrigger className="provider-control" label={label}>
+    <GaiaTableModalTrigger label={label} describedBy={`espace-${recovery.slug}`}>
       {onClose => <RecoveryDialog {...recovery} onClose={onClose} />}
-    </GaiaModalTrigger>
+    </GaiaTableModalTrigger>
   );
 }
 

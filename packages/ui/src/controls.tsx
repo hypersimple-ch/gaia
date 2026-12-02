@@ -184,13 +184,13 @@ export function ActionButton({ children, className, isPending, pendingLabel, ...
   );
 }
 
-export function TextActionButton({ className, ...props }: Omit<ComponentProps<typeof ActionButton>, "className" | "type" | "variant"> & {
+export function TextActionButton({ className, type = "button", ...props }: Omit<ComponentProps<typeof ActionButton>, "className" | "variant"> & {
   className?: string;
 }) {
   return (
     <ActionButton
       {...props}
-      type="button"
+      type={type}
       className={className ? `gaia-text-action ${className}` : "gaia-text-action"}
     />
   );

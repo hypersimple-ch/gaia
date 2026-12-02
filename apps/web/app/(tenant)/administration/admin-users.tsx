@@ -1,9 +1,9 @@
 "use client";
 
-import { ActionButton, ActionToast, Pictogram, TextActionButton, restoreTriggerFocus } from "@gaia/ui";
+import { ActionButton, ActionToast, GaiaTable, GaiaTableAction, Pictogram, restoreTriggerFocus } from "@gaia/ui";
 import { Table } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, AdminTable, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
+import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
 function RightsBadges({ role, designer }: Rights) {
@@ -90,7 +90,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           </div>
         </div>
         {data.members.length ? (
-          <AdminTable heading="admin-members-heading" className="tenant-admin-members">
+          <GaiaTable heading="admin-members-heading" className="tenant-admin-members">
             <Table.Header>
               <Table.Column isRowHeader>Adresse e-mail</Table.Column><Table.Column>Droits</Table.Column><Table.Column>Actions</Table.Column>
             </Table.Header>
@@ -99,14 +99,14 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                 <Table.Row key={member.id} id={member.id}>
                   <Table.Cell><span id={`admin-member-${member.id}`}>{member.email}{member.email === currentEmail && <span className="tenant-admin-you">Vous</span>}</span></Table.Cell>
                   <Table.Cell><RightsBadges {...member} /></Table.Cell>
-                  <Table.Cell><TextActionButton onFocus={event => event.stopPropagation()} className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
+                  <Table.Cell><GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
                     aria-describedby={`admin-member-${member.id}`} onPress={event => open(event.target, {
                       kind: "member-rights", target: member, lastAdmin: member.role === "admin" && adminCount === 1,
-                    })}>Modifier les droits</TextActionButton></Table.Cell>
+                    })}>Modifier les droits</GaiaTableAction></Table.Cell>
                 </Table.Row>
               ))}
             </Table.Body>
-          </AdminTable>
+          </GaiaTable>
         ) : <p className="secondary">Aucun membre dans cet espace.</p>}
       </section>
       <section className="tenant-admin-section">
@@ -115,7 +115,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           {data.invitations.length > 0 && <p className="secondary">Pour corriger une adresse, annulez son invitation puis créez-en une nouvelle.</p>}
         </div>
         {data.invitations.length ? (
-          <AdminTable heading="admin-invitations-heading" className={`tenant-admin-invitations${compactTable ? " tenant-admin-invitations--compact" : ""}`}>
+          <GaiaTable heading="admin-invitations-heading" className={`tenant-admin-invitations${compactTable ? " tenant-admin-invitations--compact" : ""}`}>
             <Table.Header>
               <Table.Column isRowHeader>Adresse e-mail</Table.Column><Table.Column>Droits prévus</Table.Column>
               {!compactTable && <Table.Column>Lien créé le</Table.Column>}<Table.Column>Expiration</Table.Column><Table.Column>Actions</Table.Column>
@@ -133,19 +133,19 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                     <Table.Cell><RightsBadges {...invitation} /></Table.Cell>
                     {!compactTable && <Table.Cell data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></Table.Cell>}
                     <Table.Cell data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</Table.Cell>
-                    <Table.Cell><div className="tenant-admin-row-actions" onFocus={event => event.stopPropagation()}>
-                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
-                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "invitation-rights", target: invitation })}>Modifier les droits</TextActionButton>
-                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
-                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "resend", target: invitation })}>Renvoyer</TextActionButton>
-                      <TextActionButton className="tenant-admin-row-action" aria-haspopup="dialog" aria-disabled={loading || undefined}
-                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "cancel", target: invitation })}>Annuler l’invitation</TextActionButton>
+                    <Table.Cell><div className="tenant-admin-row-actions">
+                      <GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "invitation-rights", target: invitation })}>Modifier les droits</GaiaTableAction>
+                      <GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "resend", target: invitation })}>Renvoyer</GaiaTableAction>
+                      <GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
+                        aria-describedby={targetId} onPress={event => open(event.target, { kind: "cancel", target: invitation })}>Annuler l’invitation</GaiaTableAction>
                     </div></Table.Cell>
                   </Table.Row>
                 );
               })}
             </Table.Body>
-          </AdminTable>
+          </GaiaTable>
         ) : <p className="secondary">Aucune invitation n’attend de réponse.</p>}
       </section>
       <ActionToast message={action ? undefined : refreshFeedback ?? notice}

@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionButton, Notice } from "@gaia/ui";
-import { Skeleton, Table } from "@heroui/react";
+import { Skeleton } from "@heroui/react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -206,18 +206,6 @@ export function AdminRefresh({ retry, loading, failed }: { retry: () => void; lo
   return (
     <ActionButton variant="ghost" className="gaia-modal-button tenant-admin-refresh" type="button" onPress={retry}
       isPending={loading} pendingLabel="Actualisation…">{failed ? "Réessayer" : "Actualiser"}</ActionButton>
-  );
-}
-
-export function AdminTable({ heading, className, children }: { heading: string; className: string; children: ReactNode }) {
-  return (
-    <Table variant="secondary">
-      <Table.ScrollContainer className="tenant-admin-table-scroll" role="region" aria-labelledby={heading} tabIndex={0}>
-        <Table.Content className={`tenant-admin-table ${className}`} aria-labelledby={heading}>
-          {children}
-        </Table.Content>
-      </Table.ScrollContainer>
-    </Table>
   );
 }
 
