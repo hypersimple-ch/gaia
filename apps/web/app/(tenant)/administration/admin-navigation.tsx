@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import type { MouseEvent } from "react";
 import { AdminCredits } from "./admin-credits";
 import { AdminAccessBoundary, AdminDataProvider } from "./admin-data";
+import { CreditDraftProvider } from "./admin-credit-draft";
 import { AdminJournal } from "./admin-journal";
 import { AdminUsers } from "./admin-users";
 
@@ -36,7 +37,9 @@ export function AdminNavigation({ currentEmail }: { currentEmail: string }) {
       <AdminDataProvider>
         <section className="tenant-admin-panel" aria-labelledby={`admin-tab-${active.id}`} onClick={navigate}>
           <AdminAccessBoundary>
-            {active.id === "journal" ? <AdminJournal key="journal" /> : active.id === "credits" ? <AdminCredits key="credits" /> : <AdminUsers key="users" currentEmail={currentEmail} />}
+            <CreditDraftProvider>
+              {active.id === "journal" ? <AdminJournal /> : active.id === "credits" ? <AdminCredits /> : <AdminUsers currentEmail={currentEmail} />}
+            </CreditDraftProvider>
           </AdminAccessBoundary>
         </section>
       </AdminDataProvider>

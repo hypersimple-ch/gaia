@@ -431,6 +431,29 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await save(concurrent).click();
     await concurrent.getByText('Budgets enregistrés.', { exact: true }).waitFor();
     await page.bringToFront();
+    let implicitWrites = 0;
+    const countWrites = request => {
+      if (request.url().startsWith(`${origin}/api/admin/`) && !['GET', 'HEAD'].includes(request.method())) implicitWrites++;
+    };
+    page.on('request', countWrites);
+    try {
+      await link(page, 'Journal').click();
+      await page.waitForURL(journalUrl);
+      await journal.waitFor();
+      await delayed(page, creditsApi, null, async (release, attempts) => {
+        await link(page, 'Crédits').click();
+        await page.waitForURL(creditsUrl);
+        release();
+        await budgetRow.getByRole('cell').last().filter({ hasText: /^125$/ }).waitFor();
+        if (attempts() !== 1 || await budget(page).inputValue() !== '140'
+          || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
+          throw Error('Le retour et la relecture des crédits ont perdu le brouillon.');
+        }
+      });
+      if (implicitWrites !== 0) throw Error('La navigation ou la relecture a envoyé une écriture administrative.');
+    } finally {
+      page.off('request', countWrites);
+    }
     await save(page).click();
     const conflict = page.getByText('Un budget a été modifié depuis l’ouverture de cette page. Actualisez les budgets avant de réessayer.', { exact: true });
     await conflict.waitFor();
@@ -469,10 +492,46 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await table.waitFor({ state: 'detached' });
         await reasonField(page).waitFor({ state: 'detached' });
         if (status === 401) await link(page, 'Se reconnecter').waitFor();
+        await link(page, 'Journal').click();
+        await page.getByText(message, { exact: true }).waitFor();
+        await link(page, 'Crédits').click();
+        await page.getByText(message, { exact: true }).waitFor();
+        await reasonField(page).waitFor({ state: 'detached' });
+      });
+      await page.reload();
+      await link(page, 'Crédits').click();
+      await readBudget('125');
+    }
+    for (const [status, message] of accessErrors) {
+      await editBudget(page, '130', 'Brouillon après perte de droits');
+      await delayed(page, `${origin}/api/admin/journal`, { status }, async release => {
+        await link(page, 'Journal').click();
+        release();
+        await page.getByText(message, { exact: true }).waitFor();
+        await link(page, 'Crédits').click();
+        await page.getByText(message, { exact: true }).waitFor();
+        await reasonField(page).waitFor({ state: 'detached' });
       });
       await page.reload();
       await readBudget('125');
     }
+    await editBudget(page, '131', 'Brouillon à abandonner en quittant Administration');
+    await page.goto(origin);
+    await page.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
+    await page.goBack();
+    await page.waitForURL(creditsUrl);
+    await readBudget('125');
+    await reasonField(page).waitFor({ state: 'detached' });
+
+    await editBudget(page, '132', 'Brouillon limité à cet espace');
+    await page.goto(otherOrigin);
+    await link(page, 'Administration').click();
+    await link(page, 'Crédits').click();
+    await page.getByRole('heading', { name: 'Enveloppe de crédits IA', exact: true }).waitFor();
+    await reasonField(page).waitFor({ state: 'detached' });
+    await page.goto(creditsUrl);
+    await readBudget('125');
+    await reasonField(page).waitFor({ state: 'detached' });
     await link(page, 'Utilisateurs').click();
     await page.waitForURL(administrationUrl);
   }
