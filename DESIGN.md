@@ -280,6 +280,14 @@ animer tout changement de hauteur à l’ouverture comme à la fermeture, y comp
 pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`,
 un changement de hauteur normalement animé peut être immédiat.
 
+**Onglets à contenu asynchrone.** Garder le cadre et la navigation en place.
+Sélectionner l’onglet immédiatement ; au premier chargement, afficher son titre et
+un squelette HeroUI qui reprend la forme du contenu, plutôt qu’un texte seul.
+Le soulignement glisse, le squelette pulse doucement et le contenu apparaît en fondu
+de 150 ms. En mouvement réduit, les trois changements sont statiques.
+Au retour, actualiser en arrière-plan sans masquer les données ni écraser un
+brouillon. Ne jamais conserver à l’écran des données dont l’accès a été retiré.
+
 Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
 à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
 En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ;
