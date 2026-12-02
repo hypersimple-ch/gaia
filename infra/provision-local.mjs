@@ -251,8 +251,7 @@ async function developTenant(root, slug, signal) {
         || !existsSync(envFile) || readFileSync(envFile, 'utf8') !== localEnv(currentState)) return false;
       const current = await snapshot();
       if (!running(current, infrastructure)
-        || infrastructure.some((name) => current.get(name).id !== production.get(name).id)
-        || (!partial && !application.some((name) => current.get(name)?.running))) return false;
+        || infrastructure.some((name) => current.get(name).id !== production.get(name).id)) return false;
       // A separate update may have replaced one of the services. Restore only
       // our own containers, or a slot vacated by our interrupted recreation.
       const targets = application.filter((name, index) => {
@@ -265,8 +264,14 @@ async function developTenant(root, slug, signal) {
       if (await command('docker', ['image', 'inspect', '--format', '{{.Id}}', image], { privateOutput: true }) !== base) {
         throw new Error('L’image de production locale a changé pendant la session.');
       }
-      await up(targets);
-      const restoredPair = targets.length === application.length;
+      // A manual stop during dev must not be undone by docker wait. Recreate
+      // stopped slots with the production image, but leave them stopped.
+      const stopped = partial ? [] : targets.filter((name) => !current.get(name)?.running);
+      const active = targets.filter((name) => !stopped.includes(name));
+      if (active.length) await up(active);
+      if (stopped.length) await tenantCompose(['up', '--no-start', '--no-deps', '--no-build',
+        '--pull', 'never', '--force-recreate', ...stopped]);
+      const restoredPair = targets.length === application.length && stopped.length === 0;
       if (restoredPair) await ready();
       return restoredPair;
     };
@@ -588,6 +593,34 @@ if (dashboardRuntime) {
       }
       await discardResumeEntry(root, slug);
       console.log(JSON.stringify({ slug, status: 'resumed', origin: state.origin, services: entry.services }));
+    }, { session: true }))) {
+      console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev' }));
+    }
+  },
+  async 'dev-recover'(root, slug) {
+    const path = join(root, slug);
+    if (!(await withTenantLock(root, slug, async () => {
+      const state = readyWorkspace(root, slug, { allowMissing: true });
+      if (!state) {
+        console.log(JSON.stringify({ slug, status: 'skipped', reason: 'state' }));
+        return;
+      }
+      const tenantCompose = (args) => compose(path, state.project, args, { privateOutput: true });
+      const before = await validatedContainers(tenantCompose, state, path);
+      if (application.some((service) => before.get(service)?.session)) {
+        console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev-containers' }));
+        return;
+      }
+      const missing = startOrder.filter((service) => !before.has(service));
+      if (missing.length) throw new Error(`Conteneurs absents (${missing.join(', ')}).`);
+      const ca = readFileSync(join(root, 'ca.crt'));
+      const stopped = startOrder.filter((service) => !before.get(service).running);
+      if (stopped.length) await tenantCompose(['start', ...stopped]);
+      const after = await validatedContainers(tenantCompose, state, path);
+      const offline = startOrder.filter((service) => !after.get(service)?.running);
+      if (offline.length) throw new Error(`Services arrêtés (${offline.join(', ')}).`);
+      await waitForTenant(state.origin, 90_000, ca);
+      console.log(JSON.stringify({ slug, status: 'ready', origin: state.origin }));
     }, { session: true }))) {
       console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev' }));
     }

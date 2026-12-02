@@ -26,6 +26,10 @@ Pour utiliser un navigateur sans exception HTTPS, importer le certificat désign
 
 Pour développer la console **et** les espaces locaux depuis un checkout, suivre le [lancement unifié `pnpm dev`](../README.md#développement-local--console-web-et-backend). Il prépare la version de référence qui applique les migrations avant le rechargement à chaud ; une sauvegarde préalable est recommandée si la base locale n’est pas jetable.
 
+Au démarrage de `pnpm dev`, après confirmation du démarrage de la console fournisseur, les espaces déjà provisionnés et prêts dans l’inventaire local sont remis en service même si `.gaia-local/dev-resume.json` est vide ou absent. Les conteneurs existants sont redémarrés seulement si leur projet Compose et leur répertoire de travail correspondent à l’espace ; les volumes, origines et identifiants sont conservés. Cela couvre aussi l’arrêt manuel du web et du backend avec la passerelle et PostgreSQL encore actifs. Un espace n’est annoncé accessible que si sa page HTTPS et `/api/branding` répondent normalement avec la CA locale. En cas d’échec, consulter le diagnostic du worktree et de l’espace concerné ; une composition étrangère ou impossible à identifier reste intacte.
+
+La récupération s’effectue une seule fois au lancement, pas en boucle : un composant arrêté manuellement pendant la session reste arrêté jusqu’à une action explicite ou au prochain démarrage de `pnpm dev`. Quitter proprement la session avec Ctrl-C conserve le journal de reprise des services mis en pause.
+
 Pour reconstruire et remplacer **uniquement le web** d’un espace local déjà provisionné :
 
 ```sh
