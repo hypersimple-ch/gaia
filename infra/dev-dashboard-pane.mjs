@@ -87,8 +87,7 @@ function containerLogs(directory, project, service) {
   const file = join(directory, 'status.json');
   let target, key, reader, lastId;
   let disposed = false;
-  const source = service === 'web' ? 'Frontend' : 'Backend';
-  const say = (line) => process.stdout.write(`[${source}] ${line}\n`);
+  const say = (line) => process.stdout.write(`${line}\n`);
 
   function connect() {
     const { container, available } = target;
@@ -151,7 +150,7 @@ function containerLogs(directory, project, service) {
   };
 }
 
-const [directory, view, project] = process.argv.slice(2);
+const [directory, view, project, service] = process.argv.slice(2);
 let dispose;
 // Credentials live only in this transient pane, never in logs or layout files.
 function showCredentials() {
@@ -182,18 +181,16 @@ switch (view) {
   case 'credentials':
     dispose = showCredentials();
     break;
-  case 'tenant': {
-    const backend = containerLogs(directory, project, 'backend');
-    const frontend = containerLogs(directory, project, 'web');
-    dispose = () => { backend(); frontend(); };
+  case 'tenant':
+    dispose = containerLogs(directory, project, service);
     break;
-  }
   case 'overview':
     dispose = overview(directory);
     break;
-  case 'provider':
+  case 'provider-frontend':
+  case 'provider-backend':
     process.stdout.write('En attente des journaux de la console fournisseur…\n');
-    dispose = followSessionLog(join(directory, 'provider.log'), (text) => process.stdout.write(text));
+    dispose = followSessionLog(join(directory, `${view}.log`), (text) => process.stdout.write(text));
     break;
   case 'events':
     process.stdout.write('En attente du superviseur…\n');

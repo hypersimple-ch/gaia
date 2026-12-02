@@ -608,6 +608,20 @@ animer tout changement de hauteur à l’ouverture comme à la fermeture, y comp
 pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`,
 un changement de hauteur normalement animé peut être immédiat.
 
+**Onglets à contenu asynchrone.** Changer de panneau sans recharger la page :
+conserver le cadre, la barre et, pour les onglets adressables, les liens directs et
+l’historique. Marquer la sélection dès l’activation et faire glisser le soulignement.
+Au premier chargement, afficher le titre du panneau et réserver les zones de données
+avec des `Skeleton` HeroUI de même forme (lignes de liste, champs, chiffres).
+Annoncer le chargement aux lecteurs d’écran sans leur faire parcourir ces formes.
+Le squelette pulse doucement ; dès que les données arrivent, les révéler par un
+fondu de 150 ms, sans délai minimal. Avec `prefers-reduced-motion: reduce`, garder
+le squelette statique et remplacer le contenu et le soulignement sans animation.
+Au retour sur un onglet, conserver ses données visibles pendant leur actualisation.
+Garder les brouillons tant que la personne reste dans la vue : changer d’onglet
+ne les enregistre pas et une actualisation ne les écrase pas. Si l’accès est
+refusé ou la session expirée, retirer les données protégées au lieu de les réafficher.
+
 Réserver la place du libellé et de l’indicateur avant l’attente, réutiliser l’aide sous
 un champ pour son erreur et réserver une zone annoncée dans les dialogues. Les messages longs peuvent se replier. Pour un
 résultat de page, utiliser une notification `Toast` en bas de la fenêtre, sans déplacement

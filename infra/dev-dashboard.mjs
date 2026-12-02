@@ -83,7 +83,8 @@ async function watchTenantTabs(directory, action, signal) {
         if (tabs.has(project) || signal.aborted) continue;
         const file = join(directory, 'tenant.kdl');
         writePrivate(file, layout(directory, `tab {
-          ${pane(directory, `${slug} · UI + Backend`, 'tenant', '', [project])}
+          ${pane(directory, 'Frontend', 'tenant', '', [project, 'web'])}
+          ${pane(directory, 'Backend', 'tenant', '', [project, 'backend'])}
         }`));
         const id = await action('new-tab', ...(firstTenant ? [] : ['--no-focus']), '--name', slug, '--layout', file);
         firstTenant = false;
@@ -157,6 +158,27 @@ show_startup_tips false
 show_release_notes false
 show_setup_screen false
 auto_layout false
+theme "gaia"
+themes {
+  gaia {
+    ribbon_selected {
+      base "#FFFFFF"
+      background "#263E6C"
+      emphasis_0 "#E5E8ED"
+      emphasis_1 "#E5E8ED"
+      emphasis_2 "#FFFFFF"
+      emphasis_3 "#FFC2BD"
+    }
+    frame_selected {
+      base "#8EA9DE"
+      background "#0F1115"
+      emphasis_0 255 205 80
+      emphasis_1 70 175 255
+      emphasis_2 255 130 200
+      emphasis_3 255 145 70
+    }
+  }
+}
 keybinds {
   normal {
     bind "Ctrl c" { Quit; }
@@ -176,10 +198,13 @@ keybinds {
   }
 }
 `);
-    writePrivate(overview, layout(directory, `tab name="Vue d’ensemble" {
+    writePrivate(overview, layout(directory, `tab name="Vue d’ensemble" focus=true {
       ${pane(directory, 'État des espaces', 'overview', 'size="58%" focus=true')}
-      ${pane(directory, 'Console fournisseur · UI + API', 'provider')}
-      ${pane(directory, 'Démarrage', 'events', 'size=5')}
+      ${pane(directory, 'Démarrage', 'events')}
+    }
+    tab name="Console fournisseur" {
+      ${pane(directory, 'Frontend · Next.js', 'provider-frontend')}
+      ${pane(directory, 'Backend · serveur', 'provider-backend')}
     }`));
     client = spawn(viewer, ['--config', config, '--config-dir', directory, '--data-dir', directory,
       '--session', name, '--new-session-with-layout', overview], { env: viewerEnv, stdio: 'inherit' });

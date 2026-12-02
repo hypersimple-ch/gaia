@@ -4,7 +4,8 @@ import { ActionButton, ActionToast, Notice, Pictogram } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
 import { CreditNotices } from "../credit-notice";
-import { AdminDate, AdminLoadError, AdminRefresh, adminRefreshError, useAdminData } from "./admin-data";
+import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData } from "./admin-data";
+import { useCreditDraft } from "./admin-credit-draft";
 
 const units = new Intl.NumberFormat("fr-CH");
 const percent = new Intl.NumberFormat("fr-CH", { style: "percent" });
@@ -33,33 +34,59 @@ const saveErrors: Readonly<Record<string, string>> = {
 };
 
 export function AdminCredits() {
-  const { data, dataVersion, loading, status, reload, denyAccess } =
+  const { data, dataVersion, reveal, loading, status, reload, denyAccess, replaceData } =
     useAdminData<CreditSnapshot | { cycle: null; alerts: CreditAlert[] }>("credits");
-  if (!data) return status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
-    : <p className="secondary" role="status">Chargement des crédits…</p>;
-  if (!data.cycle) return (
+  const [, setDraft] = useCreditDraft();
+  const explicitRefresh = useRef<{ dataVersion: number | undefined } | null>(null);
+  useEffect(() => {
+    if (loading || !explicitRefresh.current) return;
+    if (dataVersion !== explicitRefresh.current.dataVersion && status === undefined) setDraft(null);
+    explicitRefresh.current = null;
+  }, [dataVersion, loading, status, setDraft]);
+  if (!data) return (
     <section className="tenant-admin-section">
       <h2>Enveloppe de crédits IA</h2>
-      <p className="secondary">Aucun cycle de crédits n’est en cours. Contactez Gaia pour configurer votre enveloppe.</p>
-      <CreditNotices alerts={data.alerts} scope="company" />
+      {status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
+        : <AdminSkeleton section="credits" />}
     </section>
   );
-  return <CreditCycle key={dataVersion} initial={data} reload={reload} loading={loading}
-    refreshFailed={status !== undefined} denyAccess={denyAccess} />;
+  return (
+    <div className={reveal ? "tenant-admin-reveal" : undefined}>
+      {!data.cycle ? (
+        <section className="tenant-admin-section">
+          <div className="tenant-admin-section-head">
+            <h2>Enveloppe de crédits IA</h2>
+            {(loading || status !== undefined) && <AdminRefresh retry={reload} loading={loading} failed={status !== undefined} />}
+          </div>
+          <p className="secondary">Aucun cycle de crédits n’est en cours. Contactez Gaia pour configurer votre enveloppe.</p>
+          <CreditNotices alerts={data.alerts} scope="company" />
+          <ActionToast message={!loading && status !== undefined ? adminRefreshError : undefined} error />
+        </section>
+      ) : (
+        <CreditCycle initial={data} reload={reload} refreshDraft={() => {
+          explicitRefresh.current = { dataVersion };
+          reload();
+        }} explicitRefreshing={loading && explicitRefresh.current !== null}
+          loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} replaceData={replaceData} />
+      )}
+    </div>
+  );
 }
 
-function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
+function CreditCycle({ initial: snapshot, reload, refreshDraft, explicitRefreshing, loading, refreshFailed, denyAccess, replaceData }: {
   initial: CreditSnapshot;
   reload: () => void;
+  refreshDraft: () => void;
+  explicitRefreshing: boolean;
   loading: boolean;
   refreshFailed: boolean;
   denyAccess: (status: 401 | 403) => void;
+  replaceData: (data: CreditSnapshot) => void;
 }) {
-  const [snapshot, setSnapshot] = useState(initial);
-  const [draft, setDraft] = useState<Record<string, string> | null>(null);
-  const [reason, setReason] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [draft, setDraft] = useCreditDraft();
+  const pending = draft?.pending ?? false;
+  const reason = draft?.reason ?? "";
+  const error = draft?.error ?? "";
   const [notice, setNotice] = useState<string>();
   const launcher = useRef<HTMLButtonElement>(null);
   const firstField = useRef<HTMLInputElement>(null);
@@ -67,53 +94,60 @@ function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
   const editing = draft !== null;
   const showRefreshError = refreshFailed && !loading;
   const { cycle, members, byModel, alerts } = snapshot;
-  const changes = draft ? members.flatMap(({ id, budget }) => {
-    const value = draft[id];
-    return value === undefined || value.trim() === "" || Number(value) === budget
-      ? [] : [{ memberId: id, previousBudget: budget, budget: Number(value) }];
+  // Revalidation updates the displayed snapshot, never the optimistic-concurrency baseline.
+  const changes = draft ? Object.entries(draft.values).flatMap(([memberId, value]) => {
+    const previousBudget = draft.previousBudgets[memberId];
+    return value.trim() === "" || Number(value) === previousBudget
+      ? [] : [{ memberId, previousBudget, budget: Number(value) }];
   }) : [];
-  const unallocated = changes.reduce((balance, { budget, previousBudget }) => balance - budget + previousBudget, cycle.unallocated);
+  const unallocated = changes.reduce((balance, { memberId, budget, previousBudget }) =>
+    balance - budget + (members.find(member => member.id === memberId)?.budget ?? previousBudget), cycle.unallocated);
 
   useEffect(() => {
     if (editing) firstField.current?.focus();
   }, [editing]);
+  function setError(error: string) {
+    setDraft(current => current && ({ ...current, error }));
+  }
   useEffect(() => {
     if (error) errorSummary.current?.focus();
   }, [error]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || loading || !editing) return;
+    if (pending || loading || !draft) return;
     if (!changes.length) {
       setError("Aucun budget n’a été modifié.");
       return;
     }
-    setPending(true);
-    setError("");
+    const saving = { ...draft, pending: true, error: "" };
+    setDraft(saving);
+    let failure = "";
     try {
       const response = await fetch("/api/admin/credits/allocations", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cycleId: cycle.id, allocations: changes, reason: reason.trim() }),
+        body: JSON.stringify({ cycleId: draft.cycleId, allocations: changes, reason: reason.trim() }),
       });
       if (response.status === 401 || response.status === 403) {
+        setDraft(null);
         denyAccess(response.status);
         return;
       }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        setError(response.status === 413 ? "Enregistrez moins de budgets à la fois."
-          : saveErrors[body.error] ?? "Impossible d’enregistrer les budgets. Réessayez.");
+        failure = response.status === 413 ? "Enregistrez moins de budgets à la fois."
+          : saveErrors[body.error] ?? "Impossible d’enregistrer les budgets. Réessayez.";
         return;
       }
-      setSnapshot(await response.json());
-      setDraft(null);
+      replaceData(await response.json());
+      setDraft(current => current === saving ? null : current);
       setNotice("Budgets enregistrés.");
       requestAnimationFrame(() => launcher.current?.focus({ preventScroll: true }));
     } catch {
-      setError("Impossible de confirmer l’enregistrement. Actualisez les budgets avant de réessayer.");
+      failure = "Impossible de confirmer l’enregistrement. Actualisez les budgets avant de réessayer.";
     } finally {
-      setPending(false);
+      setDraft(current => current === saving ? { ...current, pending: false, error: failure } : current);
     }
   }
 
@@ -141,8 +175,14 @@ function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
           {!editing && <div className="tenant-admin-toolbar">
             {(loading || refreshFailed) && <AdminRefresh retry={reload} loading={loading} failed={refreshFailed} />}
             <button ref={launcher} className="gaia-modal-button" type="button" disabled={loading} onClick={() => {
-              setDraft({});
-              setReason("");
+              setDraft({
+                cycleId: cycle.id,
+                previousBudgets: {},
+                values: {},
+                reason: "",
+                pending: false,
+                error: "",
+              });
               setNotice(undefined);
             }}>Modifier les budgets</button>
           </div>}
@@ -165,10 +205,15 @@ function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
                           <label htmlFor={`budget-${id}`}>Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></label>
                           <input ref={index === 0 ? firstField : undefined} id={`budget-${id}`} name={`budget-${id}`}
                             className="input" type="number" inputMode="numeric" min={consumed} max={cycle.envelope} step={1}
-                            required readOnly={pending} value={draft[id] ?? String(budget)} onChange={(event) => {
+                            required readOnly={pending} value={draft.values[id] ?? String(budget)} onChange={(event) => {
                               const value = event.currentTarget.value;
-                              setDraft((current) => ({ ...current, [id]: value }));
-                              if (error) setError("");
+                              setDraft(current => current && ({
+                                ...current,
+                                previousBudgets: id in current.previousBudgets
+                                  ? current.previousBudgets : { ...current.previousBudgets, [id]: budget },
+                                values: { ...current.values, [id]: value },
+                                error: "",
+                              }));
                             }} />
                         </div>
                       ) : units.format(budget)}
@@ -200,20 +245,20 @@ function CreditCycle({ initial, reload, loading, refreshFailed, denyAccess }: {
                 <input id="budget-reason" name="reason" className="input" type="text" maxLength={160}
                   required pattern={".*\\S.*"} aria-describedby="budget-reason-help"
                   readOnly={pending} value={reason} onChange={(event) => {
-                    setReason(event.currentTarget.value);
-                    if (error) setError("");
+                    const value = event.currentTarget.value;
+                    setDraft(current => current && ({ ...current, reason: value, error: "" }));
                   }} />
                 <p className="secondary" id="budget-reason-help">160 caractères au maximum. Indiquez le motif budgétaire sans données privées.</p>
               </div>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
               <div className="tenant-admin-dialog-actions">
-                {(error || loading || refreshFailed) && <ActionButton variant="ghost" className="gaia-modal-button" type="button"
-                  onPress={reload} isDisabled={pending} isPending={loading} pendingLabel="Actualisation…">
+                {refreshFailed && !explicitRefreshing && <AdminRefresh retry={reload} loading={loading} failed />}
+                {(error || explicitRefreshing) && <ActionButton variant="ghost" className="gaia-modal-button" type="button"
+                  onPress={refreshDraft} isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} pendingLabel="Actualisation…">
                   Actualiser les budgets
                 </ActionButton>}
                 <button className="gaia-modal-button" type="button" disabled={pending} onClick={() => {
                   setDraft(null);
-                  setError("");
                   requestAnimationFrame(() => launcher.current?.focus());
                 }}>Annuler</button>
                 <button className="gaia-modal-button gaia-modal-button--primary" type="submit" disabled={pending || loading}>

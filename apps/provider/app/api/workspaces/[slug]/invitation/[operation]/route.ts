@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { slugPattern } from '../../../../../../src/workspaces';
+import { providerLog } from '../../../../../../src/log.ts';
 import { protectedForm } from '../../../../../../lib/forms';
 
 const workspaceSlug = new RegExp(`^${slugPattern}$`);
@@ -40,7 +41,7 @@ export async function POST(request: Request, { params }: {
     return new Response(null, { status: 204, headers });
   } catch (error) {
     if (error instanceof InputError) return Response.json({ error: error.message }, { status: 400, headers });
-    console.error('Erreur interne dans la gestion de la première invitation.');
+    providerLog('Erreur interne dans la gestion de la première invitation.', 'error');
     return new Response(null, { status: 500, headers });
   }
 }
