@@ -149,10 +149,10 @@ export async function servingTenantUrls(root, tenantSuffix, { signal } = {}) {
 // Per-tenant work runs through the provisioner so it reuses its validation, composition
 // access and locks; the child prints one JSON outcome line on stdout. The operation is
 // never interrupted once started.
-async function tenantOperation(operation, slug, root) {
+async function tenantOperation(operation, slug, root, tenantSuffix) {
   const stdout = await command(process.execPath, [provisioner, operation, slug], {
     timeout: operationTimeout,
-    env: { ...process.env, GAIA_LOCAL_STATE_DIR: root },
+    env: { ...process.env, GAIA_LOCAL_STATE_DIR: root, GAIA_TENANT_ORIGIN_SUFFIX: tenantSuffix },
   });
   let outcome;
   try {
@@ -175,7 +175,7 @@ export async function pauseTenants(root, tenantSuffix) {
     .map(([slug]) => slug).sort();
   for (const [slug, state] of candidates) {
     try {
-      const outcome = await tenantOperation('dev-pause', slug, root);
+      const outcome = await tenantOperation('dev-pause', slug, root, tenantSuffix);
       if (outcome.status === 'paused') {
         paused.push({ slug, origin: outcome.origin, services: outcome.services });
       } else if (outcome.status === 'offline' || outcome.status === 'discarded') {
@@ -195,7 +195,7 @@ export async function pauseTenants(root, tenantSuffix) {
   return { paused, offline };
 }
 
-export async function resumeTenants(root, signal) {
+export async function resumeTenants(root, signal, tenantSuffix = 'localhost', recovering) {
   root = resolve(root);
   const entries = readResumeEntries();
   const resumed = [];
@@ -211,15 +211,20 @@ export async function resumeTenants(root, signal) {
       continue;
     }
     try {
-      const outcome = await tenantOperation('dev-resume', entry.slug, root);
+      const outcome = await tenantOperation('dev-resume', entry.slug, root, tenantSuffix);
       if (outcome.status === 'resumed') {
         resumed.push({ slug: entry.slug, origin: outcome.origin, services: outcome.services });
         started.push(entry.slug);
       } else if (outcome.status === 'discarded') {
         discarded.push({ slug: entry.slug, reason: outcome.reason });
       } else if (outcome.status === 'skipped') {
-        // A busy dev session or dev containers left behind: diagnose, never claim success.
-        failures.push(new Error(`${entry.slug} : reprise locale refusée (${outcome.reason}).`));
+        // Full startup recovery can replace verified abandoned hot containers;
+        // a plain resume still refuses to claim success for them.
+        if (outcome.reason === 'dev-containers' && recovering?.has(entry.slug)) {
+          skipped.push({ slug: entry.slug, reason: outcome.reason });
+        } else {
+          failures.push(new Error(`${entry.slug} : reprise locale refusée (${outcome.reason}).`));
+        }
       } else if (outcome.status === 'absent') {
         discarded.push({ slug: entry.slug, reason: 'absent' });
       } else {
@@ -235,7 +240,7 @@ export async function resumeTenants(root, signal) {
   // source of what must come back.
   if (aborted) {
     for (const slug of started) {
-      try { await tenantOperation('dev-pause', slug, root); }
+      try { await tenantOperation('dev-pause', slug, root, tenantSuffix); }
       catch (error) { failures.push(error); }
     }
   }
@@ -252,13 +257,13 @@ export async function recoverTenants(root, tenantSuffix, signal) {
   root = resolve(root);
   readResumeEntries(); // Fail closed before any mutation if the journal is unreadable.
   const { tenants, failures } = scanReadyTenants(root, tenantSuffix);
-  try { await resumeTenants(root, signal); }
+  try { await resumeTenants(root, signal, tenantSuffix, tenants); }
   catch (error) { failures.push(error); }
   const ready = [];
   for (const [slug] of [...tenants].sort(bySlug)) {
     if (signal?.aborted) break;
     try {
-      const outcome = await tenantOperation('dev-recover', slug, root);
+      const outcome = await tenantOperation('dev-recover', slug, root, tenantSuffix);
       if (outcome.status !== 'ready') {
         throw new Error(`${slug} : récupération locale refusée (${outcome.reason ?? outcome.status}).`);
       }

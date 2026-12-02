@@ -28,6 +28,13 @@ const readEnv = (path) => parseEnv(readFileSync(path, 'utf8'));
 
 test('primary initialization fills missing settings without replacing existing credentials or origin', async (t) => {
   const { main } = checkout(t);
+  const home = join(main, 'home');
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = previousHome; });
+  const legacyRoot = join(home, '.local/state/gaia-local');
+  mkdirSync(legacyRoot, { recursive: true, mode: 0o700 });
+  for (const file of ['ca.crt', 'ca.key']) writeFileSync(join(legacyRoot, file), 'legacy CA');
   const file = join(main, '.env');
   const password = 'already-configured-password';
   writeFileSync(file, `GAIA_PROVIDER_PASSWORD=${password}\nPORT=3199\nGAIA_PROVIDER_ORIGIN=http://localhost:3199\n`, { mode: 0o600 });
@@ -37,9 +44,38 @@ test('primary initialization fills missing settings without replacing existing c
   assert.equal(env.GAIA_PROVIDER_ORIGIN, 'http://localhost:3199');
   assert.equal(env.PORT, '3199');
   assert.match(env.GAIA_PROVIDER_STATE_KEY, /^[a-f0-9]{64}$/);
-  assert.equal(env.GAIA_LOCAL_STATE_DIR, join(main, '.gaia-local/tenants'));
+  assert.equal(env.GAIA_LOCAL_STATE_DIR, legacyRoot);
+  assert.equal(readFileSync(env.NODE_EXTRA_CA_CERTS, 'utf8'), 'legacy CA');
   await initializePrimaryDev(main);
   assert.deepEqual(readEnv(file), env);
+});
+
+test('concurrent primary initialization returns the same credentials and persists coherent defaults despite transient shell overrides', async (t) => {
+  const { main } = checkout(t);
+  const root = join(main, 'override-tenants');
+  const overridden = { PORT: '3199', GAIA_LOCAL_STATE_DIR: root };
+  const previous = Object.fromEntries(Object.keys(overridden).map(key => [key, process.env[key]]));
+  const restore = () => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+  t.after(restore);
+  Object.assign(process.env, overridden);
+  const [first, second] = await Promise.all([initializePrimaryDev(main), initializePrimaryDev(main)]);
+  assert.equal(first.GAIA_PROVIDER_PASSWORD, second.GAIA_PROVIDER_PASSWORD);
+  assert.equal(first.GAIA_PROVIDER_STATE_KEY, second.GAIA_PROVIDER_STATE_KEY);
+  assert.equal(first.GAIA_PROVIDER_ORIGIN, 'http://localhost:3199');
+  assert.equal(first.NODE_EXTRA_CA_CERTS, join(root, 'ca.crt'));
+  restore();
+  const normal = await initializePrimaryDev(main);
+  assert.equal(normal.GAIA_PROVIDER_PASSWORD, first.GAIA_PROVIDER_PASSWORD);
+  assert.equal(normal.GAIA_PROVIDER_STATE_KEY, first.GAIA_PROVIDER_STATE_KEY);
+  assert.equal(normal.PORT, '3100');
+  assert.equal(normal.GAIA_PROVIDER_ORIGIN, 'http://localhost:3100');
+  assert.equal(normal.GAIA_LOCAL_STATE_DIR, join(main, '.gaia-local/tenants'));
+  assert.equal(normal.NODE_EXTRA_CA_CERTS, join(normal.GAIA_LOCAL_STATE_DIR, 'ca.crt'));
 });
 
 test('linked profile completes missing credentials without inheriting main identity or replacing its own password', async (t) => {

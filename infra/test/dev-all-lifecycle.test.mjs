@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -208,3 +208,39 @@ test('an aborted parent signal during a resume stops cleanly and still pauses', 
   assert(messages.some(({ type }) => type === 'gaia-dev-stopping'));
 });
 
+
+test('a first provisioning command waits for the cold image without holding its tenant lock', async (t) => {
+  const fixture = mkdtempSync(join(tmpdir(), 'gaia-cold-provision-'));
+  const root = join(fixture, 'tenants');
+  mkdirSync(root, { mode: 0o700 });
+  const rootLock = join(root, '.lock');
+  const holder = spawn('flock', ['-F', rootLock, 'sleep', '60'], { stdio: 'ignore' });
+  const holderDone = once(holder, 'close');
+  t.after(async () => {
+    holder.kill();
+    await holderDone;
+    rmSync(fixture, { recursive: true, force: true });
+  });
+  await until(() => spawnSync('flock', ['-n', rootLock, 'true']).status === 1);
+  const script = join(fixture, 'provision.mjs');
+  write(script, `import { run } from ${JSON.stringify(new URL('../provision-common.mjs', import.meta.url).href)};
+await run(import.meta.url, ${JSON.stringify(root)}, {
+  provision(root, slug) { console.log(JSON.stringify({slug})); }
+}, { perSlug: true, rootLockedOperations: ['provision'], waitForLocalImage: true });
+`);
+  const child = spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const done = once(child, 'close');
+  t.after(async () => { child.kill(); await done; });
+  let output = '', errors = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', chunk => { errors += chunk; });
+  child.stdin.end(JSON.stringify({ slug }));
+  // The old provisioner acquires this lock before blocking on the build's
+  // root lock. The managed first request must leave it available.
+  await sleep(500);
+  assert.equal(spawnSync('flock', ['-n', join(root, `.${slug}.lock`), 'true']).status, 0);
+  assert.equal(output, '');
+  holder.kill();
+  assert.deepEqual(await done, [0, null], errors);
+  assert.deepEqual(JSON.parse(output), { slug });
+});

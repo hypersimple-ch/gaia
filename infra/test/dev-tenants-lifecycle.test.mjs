@@ -54,6 +54,10 @@ const fakeDocker = [
   "  }",
   "} else if (args[0] === 'compose' && cmd === 'stop') {",
   "  for (const container of state.containers.filter(matches)) container.running = false;",
+  "} else if (args[0] === 'compose' && cmd === 'up') {",
+  "  for (const container of state.containers.filter(matches)) {",
+  "    container.id += '-runtime'; container.session = ''; container.running = !names.includes('--no-start');",
+  "  }",
   "} else if (args[0] === 'compose' && cmd === 'start') {",
   "  if (state.waitGate && project.endsWith('-' + state.waitGate)) {",
   "    save();",
@@ -153,16 +157,18 @@ async function holdSessionLock(root, slug) {
   return holder;
 }
 
-async function httpsTenantFixture(t, f) {
+async function httpsTenantFixture(t, f, suffix = 'localhost') {
   const ca = join(f.root, 'ca.crt');
   const key = join(f.root, 'test.key');
   const generated = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
     '-days', '1', '-subj', '/CN=alpha.localhost',
-    '-addext', 'subjectAltName=DNS:alpha.localhost,DNS:beta.localhost,DNS:gamma.localhost,DNS:neighbor.localhost,DNS:broken.localhost,DNS:mixed.localhost',
+    '-addext', `subjectAltName=${['alpha', 'beta', 'gamma', 'neighbor', 'broken', 'mixed', 'login'].map(slug => `DNS:${slug}.${suffix}`).join(',')}`,
     '-keyout', key, '-out', ca], { stdio: 'ignore' });
   assert.equal(generated.status, 0);
   const server = createServer({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
-    res.writeHead(req.headers.host.startsWith('broken.') && req.url === '/api/branding' ? 503 : 200);
+    const host = req.headers.host;
+    res.writeHead(host.startsWith('broken.') && req.url === '/api/branding' ? 503
+      : host.startsWith('login.') && req.url === '/connexion' ? 500 : req.url === '/' ? 302 : 200);
     res.end();
   });
   server.listen(0);
@@ -170,7 +176,7 @@ async function httpsTenantFixture(t, f) {
   t.after(() => new Promise((done) => server.close(done)));
   const port = server.address().port;
   return (slug, options = {}) => f.addTenant(slug, {
-    ...options, state: { port, origin: `https://${slug}.localhost:${port}` },
+    ...options, state: { port, origin: `https://${slug}.${suffix}:${port}`, ...options.state },
   });
 }
 
@@ -188,6 +194,51 @@ test('recoverTenants retrieves fully and partially stopped inventory tenants wit
   assert(docker.containers.every(({ running }) => running));
   assert(!docker.calls.some((call) => call.includes(neighbor.project) && / (start|stop|up) /.test(call)));
   assert.deepEqual(await f.servingTenantUrls(f.root, 'localhost'), [alpha.origin, beta.origin, neighbor.origin]);
+});
+
+test('recovery replaces abandoned hot containers but leaves an active hot session and healthy infrastructure untouched', async (t) => {
+  const f = await fixture(t);
+  const add = await httpsTenantFixture(t, f);
+  const session = 'a'.repeat(32);
+  const alpha = add('alpha', { running: ['postgres', 'gateway', 'backend'], session,
+    state: { image: 'gaia-local-0123456789abcdef-alpha:runtime' } });
+  const beta = add('beta', { session, state: { image: 'gaia-local-0123456789abcdef-beta:runtime' } });
+  const lock = await holdSessionLock(f.root, beta.slug);
+  t.after(() => lock.kill());
+  f.save();
+  f.addRecord(f.entryOf(alpha));
+  const { ready, failures } = await f.recoverTenants(f.root, 'localhost');
+  assert.deepEqual(ready, [{ slug: alpha.slug, origin: alpha.origin }]);
+  assert.equal(failures.length, 1);
+  assert.deepEqual(f.readRecord(), { version: 1, tenants: [] });
+  assert.match(failures[0].message, /beta.*dev/);
+  const containers = f.docker().containers;
+  for (const service of services) {
+    const restored = containers.find(container => container.project === alpha.project && container.service === service);
+    assert.equal(restored.running, true);
+    assert.equal(restored.session, '');
+    assert.equal(restored.id, `id-alpha-${service}${['backend', 'web'].includes(service) ? '-runtime' : ''}`);
+    const active = containers.find(container => container.project === beta.project && container.service === service);
+    assert.equal(active.id, `id-beta-${service}`);
+    assert.equal(active.session, ['backend', 'web'].includes(service) ? session : '');
+  }
+});
+
+test('recovery, pause and resume retain the resolved non-default suffix', async (t) => {
+  const f = await fixture(t);
+  const suffix = 'wt-abcdef012345.localhost';
+  writeFileSync(join(f.checkout, '.env'), `GAIA_TENANT_ORIGIN_SUFFIX=${suffix}\n`);
+  const add = await httpsTenantFixture(t, f, suffix);
+  const alpha = add('alpha', { running: [] });
+  f.save();
+  assert.deepEqual(await f.recoverTenants(f.root, suffix), {
+    ready: [{ slug: alpha.slug, origin: alpha.origin }], failures: [],
+  });
+  assert.equal((await f.pauseTenants(f.root, suffix)).paused[0].origin, alpha.origin);
+  assert.deepEqual(await f.recoverTenants(f.root, suffix), {
+    ready: [{ slug: alpha.slug, origin: alpha.origin }], failures: [],
+  });
+  assert.deepEqual(await f.servingTenantUrls(f.root, suffix), [alpha.origin]);
 });
 
 test('recoverTenants leaves a foreign composition and an active dev session untouched', async (t) => {
@@ -217,6 +268,7 @@ test('servingTenantUrls liste les origines des espaces validés dont la passerel
   add('beta', { workingDir: join(f.root, 'ailleurs') });
   add('gamma', { running: ['postgres', 'backend', 'web'] });
   add('broken');
+  add('login');
   const mixed = add('mixed');
   f.state.containers.find(({ project, service }) => project === mixed.project && service === 'backend').workingDir = join(f.root, 'foreign');
   f.save();

@@ -188,6 +188,7 @@ test('opening an encrypted inventory with the wrong key fails before serving it 
   const env = {
     GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: 'a'.repeat(64),
     GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+    NODE_ENV: 'development',
   };
   const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
   t.after(async () => {
@@ -210,6 +211,16 @@ test('opening an encrypted inventory with the wrong key fails before serving it 
   db.exec('PRAGMA user_version = 2');
   db.close();
   assert.throws(() => openWorkspaces(), /clé d’origine/);
+  // A production startup must keep its original per-workspace failure
+  // boundary. Use a separate process because a successful open owns SQLite.
+  const { spawnSync } = await import('node:child_process');
+  const production = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { openWorkspaces } from ${JSON.stringify(new URL('../src/workspaces.ts', import.meta.url).href)};
+    const store = openWorkspaces();
+    console.log(JSON.stringify(store.list().map(workspace => workspace.status)));
+  `], { env: { ...process.env, NODE_ENV: 'production' }, encoding: 'utf8' });
+  assert.equal(production.status, 0, production.stderr);
+  assert.deepEqual(JSON.parse(production.stdout), ['ready']);
   process.env.GAIA_PROVIDER_STATE_KEY = key.toString('hex');
   assert.deepEqual(openWorkspaces().handoff(slug), handoff);
 });

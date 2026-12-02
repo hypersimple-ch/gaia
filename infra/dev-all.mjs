@@ -152,7 +152,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
       if (signal.aborted) return;
       provider = launch(process.execPath, [join(checkout, 'scripts/console.mjs'), ...(dashboardDir ? ['--split-provider-logs'] : [])], {
         cwd: checkout, env: { ...process.env, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
-          GAIA_PROVISION_COMMAND: provisioner },
+          GAIA_TENANT_ORIGIN_SUFFIX: tenantSuffix, GAIA_DEV_WAIT_LOCAL_IMAGE: '1', GAIA_PROVISION_COMMAND: provisioner },
       }, 'La console fournisseur', 'provider');
       let resolveReady;
       const readiness = new Promise((done) => { resolveReady = done; });
@@ -228,7 +228,8 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
           image = await buildImage(signal, 'tenant-dev');
           continue;
         }
-        const env = { ...tenantEnv, GAIA_LOCAL_STATE_DIR: root, GAIA_DEV_TENANT_IMAGE: image,
+        const env = { ...tenantEnv, GAIA_LOCAL_STATE_DIR: root, GAIA_TENANT_ORIGIN_SUFFIX: tenantSuffix,
+          GAIA_DEV_TENANT_IMAGE: image,
           GAIA_DEV_BASE_IMAGE: baseImage, GAIA_DEV_TENANT_SOURCE: checkout, GAIA_DEV_LOGS_OBSERVED: statusFile ? '1' : '0' };
         for (const [slug, project] of candidates) {
           const worker = launch(process.execPath, [provisioner, 'dev-tenant', slug], { env }, `L’espace ${slug}`, 'tenant');
