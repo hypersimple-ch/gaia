@@ -14,29 +14,47 @@
 }
 .provider-console a.inventory-create:hover { background: var(--gaia-primary-hover); }
 
-.inventory-tools .inventory-refresh { margin-inline-start: auto; }
+.inventory-follow-up {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem 1rem;
+  margin-inline-start: auto;
+}
 
 .inventory-filter {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--field-radius);
+  gap: 0 1.5rem;
+  border-block-end: 1px solid var(--border);
 }
 
-.inventory-filter [aria-current='page'] {
-  background: var(--accent);
-  color: var(--accent-foreground);
+.inventory-filter a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: var(--provider-control-height);
+  padding-inline: 0.125rem;
+  margin-block-end: -1px;
+  border-block-end: 2px solid transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.inventory-filter a:hover { text-decoration: none; color: var(--accent); }
+
+.inventory-filter a[aria-current='page'] {
+  border-block-end-color: var(--accent);
+  color: var(--accent);
 }
 
 @media (forced-colors: active) {
-  .inventory-filter [aria-current='page'] {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-  }
+  .inventory-filter a:not([aria-current='page']) { border-block-end-color: Canvas; }
+  .inventory-filter a[aria-current='page'] { border-block-end-color: LinkText; }
 }
+
 .inventory-count { font-variant-numeric: tabular-nums; }
 .inventory-refresh { border: 1px solid var(--field-border); }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }

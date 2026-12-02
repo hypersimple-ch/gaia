@@ -18,7 +18,7 @@ export default async function ConsolePage({ searchParams }: {
 
   function viewLink(target: InventoryView, label: string, count: number) {
     return (
-      <Link className="provider-control" href={inventoryHref(target)} prefetch={false} scroll={false}
+      <Link href={inventoryHref(target)} prefetch={false} scroll={false}
         aria-current={view === target ? 'page' : undefined}>
         {label} <span className="inventory-count">{count}</span>
       </Link>
@@ -38,8 +38,10 @@ export default async function ConsolePage({ searchParams }: {
           {viewLink('tous', 'Tous', total)}
           {viewLink('a-traiter', 'À traiter', countPending)}
         </nav>
-        <p className="inventory-secondary">Suivi relevé à <time dateTime={now.toISOString()}>{inventoryReadingTime(now)}</time></p>
-        <RefreshInventory href={inventoryHref(view)} />
+        <div className="inventory-follow-up">
+          <p className="inventory-secondary">Suivi relevé à <time dateTime={now.toISOString()}>{inventoryReadingTime(now)}</time></p>
+          <RefreshInventory href={inventoryHref(view)} />
+        </div>
       </div>
       <RecoveryNotice result={reprise} />
       <WorkspaceInventory shown={shown} total={total} csrf={auth.session.csrf} />

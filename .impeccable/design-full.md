@@ -1156,6 +1156,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   barre latérale de 280 px, le logo de 132 px et l’en-tête d’au moins 56 px avec un titre
   Outfit de 20 px. Les dimensions en `rem` correspondent à la taille de texte par défaut.
   La barre reste en place au défilement sur grand écran et passe en haut à `60rem` et en dessous.
+  Elle reprend le dégradé du tour 10, de `barre-haut` à `barre-bas` atteint à 60 % de sa hauteur.
 - **Connexion.** La console partage le formulaire en deux étapes (`TwoStepSignIn`) et son
   panneau avec les espaces clients : d’abord l’adresse e-mail, puis le mot de passe.
   Sous chaque champ, réserver la hauteur du message de validation, selon le nombre
@@ -1165,10 +1166,12 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
   le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la
   console reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
-- **Espaces.** Une phrase de compte et « Nouvel espace » (bouton principal) ; dessous, le filtre
-  « Tous / À traiter » (`/?vue=a-traiter`), l’heure du dernier relevé du suivi et « Actualiser
-  le suivi ». Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
-  lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
+- **Espaces.** Une phrase de compte et « Nouvel espace » (seul bouton principal à fond nuit) ;
+  dessous, le filtre « Tous / À traiter » (`/?vue=a-traiter`) conserve ses compteurs. Le filtre
+  courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
+  L’heure du dernier relevé et « Actualiser le suivi » (action secondaire) restent groupés,
+  y compris en disposition étroite. Les espaces qui attendent l’opérateur passent en tête :
+  problème à débloquer, lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
   Le tableau et ses commandes s’alignent sur une largeur maximale de 1040 px. L’en-tête
   du tableau mesure environ 33 px et une ligne simple environ 52 px à la taille par défaut :
   ce sont des repères de densité, pas des hauteurs fixes. L’origine et le suivi peuvent passer
