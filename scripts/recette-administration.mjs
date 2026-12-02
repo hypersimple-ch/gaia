@@ -357,8 +357,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await page.waitForURL(journalUrl);
       await journal.waitFor();
       await delayed(page, creditsApi, null, async (release, attempts) => {
+        const revalidation = page.waitForRequest(creditsApi);
         await link(page, 'Crédits').click();
         await page.waitForURL(creditsUrl);
+        await revalidation;
+        await reasonField(page).waitFor();
+        if (await budget(page).inputValue() !== '140' || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
+          throw Error('Le brouillon n’est pas immédiatement disponible pendant la relecture.');
+        }
         release();
         await budgetRow.getByRole('cell').last().filter({ hasText: /^125$/ }).waitFor();
         if (attempts() !== 1 || await budget(page).inputValue() !== '140'
@@ -415,7 +421,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await reasonField(page).waitFor({ state: 'detached' });
       });
       await page.reload();
-      await link(page, 'Crédits').click();
+      await page.waitForURL(creditsUrl);
       await readBudget('125');
     }
     for (const [status, message] of accessErrors) {
@@ -432,7 +438,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await readBudget('125');
     }
     await editBudget(page, '131', 'Brouillon à abandonner en quittant Administration');
-    await page.goto(origin);
+    await link(page, 'Espace de travail').click();
     await page.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
     await page.goBack();
     await page.waitForURL(creditsUrl);
