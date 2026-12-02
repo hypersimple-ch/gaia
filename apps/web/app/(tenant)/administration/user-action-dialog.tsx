@@ -158,12 +158,12 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
         method, cache: "no-store", signal: controller.signal,
         ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
       });
-      if (controller.signal.aborted) return;
       if (response.status === 401 || response.status === 403) {
         onAccessLost(response.status);
         onClose();
         return;
       }
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { error?: string } | null;
         const code = payload?.error;
