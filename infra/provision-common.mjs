@@ -166,7 +166,7 @@ export function withLocalRootLock(root, action) {
 // flock holds the lock for the actual provisioner process and releases it on exit.
 // Local provisioners also share a root lock when creating the CA, allocating ports or rebuilding a tag.
 export async function run(script, stateDirectory, handlers, {
-  perSlug = false, rootLockedOperations = [], selfLockedOperations = [],
+  perSlug = false, rootLockedOperations = [], selfLockedOperations = [], waitForLocalImage = false,
 } = {}) {
   try {
     process.umask(0o077);
@@ -196,6 +196,12 @@ export async function run(script, stateDirectory, handlers, {
       return;
     }
     const rootLock = join(root, '.lock');
+    // The managed console can bind before a cold base-image build completes.
+    // Wait for that startup's root lock before taking the ordinary short-lived
+    // tenant and root locks, so no tenant/session lock is held during the build.
+    if (waitForLocalImage && operation === 'provision') {
+      await command('flock', ['-w', '660', rootLock, 'true'], { timeout: 665_000 });
+    }
     const locks = perSlug && slug ? [tenantLock(root, slug)] : [];
     if (!locks.length || rootLockedOperations.includes(operation)) locks.push(rootLock);
     const child = spawn('flock', [
@@ -234,14 +240,18 @@ function probe(url, ca) {
 }
 
 export async function tenantResponds(origin, ca) {
-  const [api, web] = await Promise.all([probe(`${origin}/api/branding`, ca), probe(`${origin}/`, ca)]);
-  return api === 200 && web >= 200 && web < 400;
+  const [api, web] = await Promise.all([probe(`${origin}/api/branding`, ca), probe(`${origin}/connexion`, ca)]);
+  return api === 200 && web === 200;
 }
 
 export async function waitForTenant(origin, timeout, ca) {
   const deadline = Date.now() + timeout;
   do {
-    if (await tenantResponds(origin, ca)) return;
+    // Production provisioning retains its existing root redirect readiness contract.
+    const ready = ca ? await tenantResponds(origin, ca) : await Promise.all([
+      probe(`${origin}/api/branding`, ca), probe(`${origin}/`, ca),
+    ]).then(([api, web]) => api === 200 && web >= 200 && web < 400);
+    if (ready) return;
     await sleep(2000);
   } while (Date.now() < deadline);
   throw new Error(`L’espace ne répond pas sur ${origin} (HTTPS, web et /api/branding attendus).`);

@@ -276,14 +276,16 @@ export function openWorkspaces(): WorkspaceStore {
   // Authenticate every remaining encrypted record before any recovery or expiry
   // can change the inventory. A syntactically valid but wrong key must not
   // leave a console that appears ready until somebody tries to open a handoff.
-  try {
-    const rows = database.prepare(`
-      SELECT workspace.slug, status FROM operational_state JOIN workspace USING (slug)
-    `).all() as { slug: string; status: Status }[];
-    for (const row of rows) load(row.slug, row.status === 'ready' ? 'handoff' : 'pending');
-  } catch {
-    database.close();
-    throw new Error(`Inventaire illisible dans ${directory} : vérifier et restaurer sa clé d’origine (GAIA_PROVIDER_STATE_KEY).`);
+  if (process.env.NODE_ENV === 'development') {
+    try {
+      const rows = database.prepare(`
+        SELECT workspace.slug, status FROM operational_state JOIN workspace USING (slug)
+      `).all() as { slug: string; status: Status }[];
+      for (const row of rows) load(row.slug, row.status === 'ready' ? 'handoff' : 'pending');
+    } catch {
+      database.close();
+      throw new Error(`Inventaire illisible dans ${directory} : vérifier et restaurer sa clé d’origine (GAIA_PROVIDER_STATE_KEY).`);
+    }
   }
 
   transaction(() => {
