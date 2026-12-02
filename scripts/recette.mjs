@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
 import replayAdministration from './recette-administration.mjs';
+import { deploymentRefusal } from './recette-refusal.mjs';
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
@@ -34,6 +35,7 @@ async function replay(page) {
   });
   const email = 'direction@example.invalid';
   const [correctionTenant, renewalTenant] = tenants;
+  const origins = [];
   const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
   function equal(actual, expected, subject) {
     if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
@@ -597,6 +599,8 @@ async function replay(page) {
     const expected = row.getByText(status, {exact:true});
     const deadline = Date.now() + 120_000;
     while (!await expected.isVisible()) {
+      const refusal = await deploymentRefusal(page, row, slug, origins[0]);
+      if (refusal) throw Error(refusal);
       if (Date.now() > deadline) throw Error(`Suivi ${status} indisponible : ${slug}`);
       await page.waitForTimeout(650);
       if (await expected.isVisible()) break;
@@ -866,7 +870,6 @@ async function replay(page) {
     if (!await link.evaluate(element => element.matches(':focus-visible'))) throw Error('Lien Espaces sans focus clavier');
     equal(await link.getAttribute('aria-current'), 'page', 'Lien Espaces courant');
   }
-  const origins = [];
   let firstRadius;
   for (const {slug, name: baseName, color, password} of tenants) {
     const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;

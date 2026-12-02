@@ -1,5 +1,5 @@
 // The launcher serializes this function for `playwright cli run-code`.
-export default async function replayCli(page, tenants) {
+export default async function replayCli(page, tenants, deploymentRefusal) {
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
@@ -37,6 +37,8 @@ export default async function replayCli(page, tenants) {
     const refresh = button('Actualiser le suivi');
     const deadline = Date.now() + provisioningTimeout;
     while (!await showLink.isVisible()) {
+      const refusal = await deploymentRefusal(page, row, slug, origins.values().next().value);
+      if (refusal) return { refusal };
       if (await failed.isVisible()) throw Error(`Invitation indisponible : ${slug} (${await failed.textContent()})`);
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw Error(`Invitation indisponible : ${slug}`);
