@@ -1,20 +1,19 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { lastLogLine, sessionLog } from './dev-dashboard-log.mjs';
 import { dockerObservationFormat, observeContainers, statusSnapshot } from './dev-dashboard-state.mjs';
-import { pauseTenants, resumeTenants } from './dev-tenants-lifecycle.mjs';
-import { command, saveState, scanReadyTenants } from './provision-common.mjs';
+import { pauseTenants, recoverTenants } from './dev-tenants-lifecycle.mjs';
+import { command, saveState, scanReadyTenants, secret, withLocalRootLock } from './provision-common.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provisioner = fileURLToPath(new URL('./provision-local.mjs', import.meta.url));
 
 function readyProjects(root, suffix) {
-  const { tenants, failures } = scanReadyTenants(root, suffix);
-  if (failures.length) throw failures[0];
+  const { tenants } = scanReadyTenants(root, suffix);
   return new Map(Array.from(tenants, ([slug, state]) => [slug, state.project]));
 }
 
@@ -46,6 +45,7 @@ function buildImage(signal, target) {
 
 export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentSignal, onReady, onStopping } = {}) {
   root = resolve(root);
+  const worktree = basename(resolve(checkout));
   const controller = new AbortController();
   const { signal } = controller;
   const notify = (message) => process.send?.(message, () => {}); // Dashboard may have exited.
@@ -67,6 +67,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
   let dockerUnavailable = false;
   let failed = false;
   let providerReady = false;
+  let tenantLifecycleStarted = false;
 
   function launch(binary, args, options, name, kind) {
     const captureProvider = kind === 'provider' && appendBackend;
@@ -102,7 +103,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
     };
     job.done = once(child, 'close').then(([status, exitSignal]) => {
       if (kind === 'tenant' && status === 75) {
-        console.warn(`${name} utilise déjà le mode développement d’un autre processus.`);
+        console.warn(`${worktree} · ${name} utilise déjà le mode développement d’un autre processus.`);
         return;
       }
       if (kind === 'tenant' ? status === 0 : job.stopping) return;
@@ -110,16 +111,16 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
       const startupError = captureProvider && lastLogLine(providerBackendFile,
         (line) => line === 'Error: database is locked' || line.startsWith('Error: listen EADDRINUSE:'));
       if (startupError === 'Error: database is locked') {
-        console.error('La console fournisseur ne peut pas démarrer : son inventaire SQLite est verrouillé par une autre console.');
+        console.error(`${worktree} · La console fournisseur ne peut pas démarrer : son inventaire SQLite est verrouillé par une autre console.`);
       } else if (startupError) {
-        console.error(`${name} n’a pas pu ouvrir son port : ${startupError}`);
+        console.error(`${worktree} · ${name} n’a pas pu ouvrir son port : ${startupError}`);
       } else {
-        console.error(`${name} s’est arrêté (${status ?? exitSignal}).`);
+        console.error(`${worktree} · ${name} s’est arrêté (${status ?? exitSignal}).`);
       }
       if (kind === 'provider') stop();
     }, (error) => {
       failed = true;
-      console.error(`${name} n’a pas démarré : ${error.message}`);
+      console.error(`${worktree} · ${name} n’a pas démarré : ${error.message}`);
       if (kind === 'provider') stop();
     }).finally(() => { job.exited = true; });
     return job;
@@ -143,41 +144,51 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
   try {
     if (signal.aborted) return;
     if (statusFile) tenants = readyProjects(root, tenantSuffix);
-    publish('base-image');
-    console.log('Préparation de l’image locale des espaces…');
-    const baseImage = await buildImage(signal);
-    if (!/^sha256:[0-9a-f]{64}$/.test(baseImage)) throw new Error('Image locale des espaces introuvable.');
-    const tag = `gaia-tenant:dev-${baseImage.slice(7)}`;
-    await command('docker', ['tag', baseImage, tag], { signal });
-    if (signal.aborted) return;
-    provider = launch(process.execPath, [join(checkout, 'scripts/console.mjs'), ...(dashboardDir ? ['--split-provider-logs'] : [])], {
-      cwd: checkout, env: { ...process.env, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
-        GAIA_PROVISION_COMMAND: provisioner },
-    }, 'La console fournisseur', 'provider');
-    let resolveReady;
-    const readiness = new Promise((done) => { resolveReady = done; });
-    provider.child.on('message', (message) => {
-      // The console only signals once its SQLite inventory is held and the port is bound.
-      if (message?.type !== 'gaia-provider-ready' || providerReady || signal.aborted) return;
-      providerReady = true;
-      resolveReady();
-      onReady?.();
-      notify({ type: 'gaia-dev-ready' });
+    const tag = `gaia-tenant:dev-${secret(16)}`;
+    let baseImage;
+    // Hold the provisioner's root lock while the provider starts and the image is
+    // prepared. An early provisioning request cannot use an unbuilt image.
+    await withLocalRootLock(root, async () => {
+      if (signal.aborted) return;
+      provider = launch(process.execPath, [join(checkout, 'scripts/console.mjs'), ...(dashboardDir ? ['--split-provider-logs'] : [])], {
+        cwd: checkout, env: { ...process.env, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
+          GAIA_PROVISION_COMMAND: provisioner },
+      }, 'La console fournisseur', 'provider');
+      let resolveReady;
+      const readiness = new Promise((done) => { resolveReady = done; });
+      provider.child.on('message', (message) => {
+        // The console only signals once its SQLite inventory is held and the port is bound.
+        if (message?.type !== 'gaia-provider-ready' || providerReady || signal.aborted) return;
+        providerReady = true;
+        resolveReady();
+        onReady?.();
+        notify({ type: 'gaia-dev-ready' });
+      });
+      // A duplicate launch must never touch Docker if its console cannot bind.
+      const stopped = new Promise((done) => signal.addEventListener('abort', done, { once: true }));
+      const outcome = await Promise.race([
+        readiness.then(() => 'ready'),
+        provider.done.then(() => 'exited'),
+        stopped.then(() => 'stopped'),
+      ]);
+      if (outcome !== 'ready' || signal.aborted) return;
+      publish('base-image');
+      console.log('Préparation de l’image locale des espaces…');
+      baseImage = await buildImage(signal);
+      if (!/^sha256:[0-9a-f]{64}$/.test(baseImage)) throw new Error('Image locale des espaces introuvable.');
+      await command('docker', ['tag', baseImage, tag], { signal });
     });
-    // Discovery waits for the owned console: a duplicate launch must never let dev workers
-    // mutate the tenants of a console that failed to bind or belongs to another checkout.
-    const stopped = new Promise((done) => signal.addEventListener('abort', done, { once: true }));
-    const outcome = await Promise.race([
-      readiness.then(() => 'ready'),
-      provider.done.then(() => 'exited'),
-      stopped.then(() => 'stopped'),
-    ]);
-    if (outcome !== 'ready') return;
-    console.log('Reprise des espaces mis en pause à la sortie précédente…');
-    try { await resumeTenants(root, signal); }
-    catch (error) {
-      if (signal.aborted) failed = true; // An interrupted resume could not be rolled back.
-      console.error(`Impossible de reprendre les espaces en pause : ${error.message}`);
+    if (!baseImage || signal.aborted) return;
+    tenantLifecycleStarted = true;
+    console.log('Récupération des espaces locaux provisionnés…');
+    try {
+      const { ready, failures } = await recoverTenants(root, tenantSuffix, signal);
+      for (const { slug, origin } of ready) console.log(`${worktree} · ${slug} : espace accessible (${origin})`);
+      for (const error of failures) console.error(`${worktree} · ${error.message}`);
+      if (signal.aborted && failures.length) failed = true;
+    } catch (error) {
+      if (signal.aborted) failed = true;
+      console.error(`${worktree} · Récupération des espaces locaux impossible : ${error.message}`);
     }
     if (signal.aborted) return;
     while (!signal.aborted) {
@@ -192,7 +203,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
         dockerUnavailable = false;
       } catch (error) {
         if (signal.aborted) break;
-        if (!dockerUnavailable) console.error(`Impossible de découvrir les espaces actifs : ${error.message}`);
+        if (!dockerUnavailable) console.error(`${worktree} · Impossible de découvrir les espaces actifs : ${error.message}`);
         dockerUnavailable = true;
         observation = null;
       }
@@ -234,7 +245,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
   } catch (error) {
     if (!signal.aborted) {
       failed = true;
-      console.error(error.message);
+      console.error(`${worktree} · ${error.message}`);
     }
   } finally {
     stop();
@@ -243,11 +254,11 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
     await Promise.all([provider?.done, fallback?.done, ...[...workers.values()].map((worker) => worker.done)]);
     // Tenants pause only after the provider and dev workers are gone; a provider that never
     // bound its listener (another console, failed startup) must leave the tenants alone.
-    if (providerReady) {
+    if (tenantLifecycleStarted) {
       try { await pauseTenants(root, tenantSuffix); }
       catch (error) {
         failed = true;
-        console.error(`Impossible de mettre les espaces en pause : ${error.message}`);
+        console.error(`${worktree} · Impossible de mettre les espaces en pause : ${error.message}`);
       }
     }
     process.off('SIGINT', stop);

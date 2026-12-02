@@ -137,8 +137,7 @@ const tenantLock = (root, slug) => join(root, `.${slug}.lock`);
 const lockTimeout = ['-w', '30', '-E', '75'];
 const busyLock = 'Un provisionnement est déjà en cours pour cet état.';
 
-export async function withTenantLock(root, slug, action, { session = false } = {}) {
-  const lock = session ? join(root, `.${slug}.dev-web.lock`) : tenantLock(root, slug);
+async function withLock(lock, action, session = false) {
   const descriptor = openSync(lock, 'a', 0o600);
   try {
     // flock locks the shared open file description; closing this fd releases it.
@@ -153,6 +152,15 @@ export async function withTenantLock(root, slug, action, { session = false } = {
   } finally {
     closeSync(descriptor);
   }
+}
+
+export function withTenantLock(root, slug, action, { session = false } = {}) {
+  return withLock(session ? join(root, `.${slug}.dev-web.lock`) : tenantLock(root, slug), action, session);
+}
+
+export function withLocalRootLock(root, action) {
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  return withLock(join(root, '.lock'), action);
 }
 
 // flock holds the lock for the actual provisioner process and releases it on exit.
@@ -225,11 +233,15 @@ function probe(url, ca) {
   });
 }
 
+export async function tenantResponds(origin, ca) {
+  const [api, web] = await Promise.all([probe(`${origin}/api/branding`, ca), probe(`${origin}/`, ca)]);
+  return api === 200 && web >= 200 && web < 400;
+}
+
 export async function waitForTenant(origin, timeout, ca) {
   const deadline = Date.now() + timeout;
   do {
-    const [api, web] = await Promise.all([probe(`${origin}/api/branding`, ca), probe(`${origin}/`, ca)]);
-    if (api === 200 && web >= 200 && web < 400) return;
+    if (await tenantResponds(origin, ca)) return;
     await sleep(2000);
   } while (Date.now() < deadline);
   throw new Error(`L’espace ne répond pas sur ${origin} (HTTPS, web et /api/branding attendus).`);

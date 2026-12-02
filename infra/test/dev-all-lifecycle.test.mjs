@@ -40,6 +40,9 @@ function devAllFixture(t, { provider = 'ready', resumeHang = false, preabort = f
     origin: `https://${slug}.${suffix}:41000`,
   }));
   write(join(fixture, 'bin', 'docker'), `#!/usr/bin/env node
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+appendFileSync(join(process.env.GAIA_TEST_FIXTURE, 'trace'), 'docker ' + process.argv[2] + '\\n');
 const args = process.argv.slice(2);
 if (args[0] === 'build') console.log('sha256:' + 'a'.repeat(64));
 else if (args[0] === 'tag') {}
@@ -61,6 +64,11 @@ export async function resumeTenants(root, signal) {
     await new Promise((done) => signal.addEventListener('abort', done, { once: true }));
   }
   trace('resume aborted=' + Boolean(signal?.aborted));
+}
+export async function recoverTenants(root, suffix, signal) {
+  trace('recover ' + suffix);
+  await resumeTenants(root, signal);
+  return { ready: [], failures: [] };
 }
 `);
   write(join(fixture, 'infra', 'provision-local.mjs'), `import { appendFileSync, writeFileSync } from 'node:fs';
@@ -153,6 +161,9 @@ test('a ready provider resumes paused tenants, reports readiness and pauses on q
   const [code, exitSignal] = await closed;
   assert.deepEqual([code, exitSignal], [0, null]);
   const trace = readTrace();
+  assert(trace.indexOf('provider-ready') < trace.indexOf(`recover ${suffix}`));
+  assert(trace.includes(`recover ${suffix}`));
+  assert(trace.indexOf('provider-ready') < trace.indexOf('docker build'));
   assert(trace.indexOf('provider-ready') < trace.indexOf('onReady'));
   assert(trace.indexOf('worker-exit') < trace.indexOf(`pause ${suffix}`),
     'tenants pause only after the dev worker is gone');
@@ -169,6 +180,8 @@ test('a provider that fails to bind leaves the tenants untouched and reports fai
   assert(trace.includes('onStopping'));
   assert(!trace.includes('provider-ready'));
   assert(!trace.includes('resume'));
+  assert(!trace.includes('recover'));
+  assert(!trace.includes('docker '));
   assert(!trace.includes(`pause ${suffix}`));
   assert(!messages.some(({ type }) => type === 'gaia-dev-ready'));
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:https';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,6 +39,7 @@ const fakeDocker = [
   "    if (!container) fail('inspect sans conteneur : ' + id);",
   "    if (format.startsWith('{{json')) {",
   "      console.log(JSON.stringify({ 'com.docker.compose.project': container.project,",
+  "        'com.docker.compose.service': container.service,",
   "        'com.docker.compose.project.working_dir': container.workingDir }));",
   "    } else {",
   "      console.log(JSON.stringify({ id: container.id, image: container.image ?? 'gaia-tenant:local',",
@@ -151,11 +153,72 @@ async function holdSessionLock(root, slug) {
   return holder;
 }
 
+async function httpsTenantFixture(t, f) {
+  const ca = join(f.root, 'ca.crt');
+  const key = join(f.root, 'test.key');
+  const generated = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+    '-days', '1', '-subj', '/CN=alpha.localhost',
+    '-addext', 'subjectAltName=DNS:alpha.localhost,DNS:beta.localhost,DNS:gamma.localhost,DNS:neighbor.localhost,DNS:broken.localhost,DNS:mixed.localhost',
+    '-keyout', key, '-out', ca], { stdio: 'ignore' });
+  assert.equal(generated.status, 0);
+  const server = createServer({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
+    res.writeHead(req.headers.host.startsWith('broken.') && req.url === '/api/branding' ? 503 : 200);
+    res.end();
+  });
+  server.listen(0);
+  await once(server, 'listening');
+  t.after(() => new Promise((done) => server.close(done)));
+  const port = server.address().port;
+  return (slug, options = {}) => f.addTenant(slug, {
+    ...options, state: { port, origin: `https://${slug}.localhost:${port}` },
+  });
+}
+
+test('recoverTenants retrieves fully and partially stopped inventory tenants without a resume record', async (t) => {
+  const f = await fixture(t);
+  const add = await httpsTenantFixture(t, f);
+  const alpha = add('alpha', { running: [] });
+  const beta = add('beta', { running: ['postgres', 'gateway'] });
+  const neighbor = add('neighbor');
+  f.save();
+  const { ready, failures } = await f.recoverTenants(f.root, 'localhost');
+  assert.deepEqual(failures, []);
+  assert.deepEqual(ready, [alpha, beta, neighbor].map(({ slug, origin }) => ({ slug, origin })));
+  const docker = f.docker();
+  assert(docker.containers.every(({ running }) => running));
+  assert(!docker.calls.some((call) => call.includes(neighbor.project) && / (start|stop|up) /.test(call)));
+  assert.deepEqual(await f.servingTenantUrls(f.root, 'localhost'), [alpha.origin, beta.origin, neighbor.origin]);
+});
+
+test('recoverTenants leaves a foreign composition and an active dev session untouched', async (t) => {
+  const f = await fixture(t);
+  const add = await httpsTenantFixture(t, f);
+  const alpha = add('alpha', { running: ['gateway'] });
+  const beta = add('beta', { running: [], workingDir: join(f.root, 'foreign') });
+  const neighbor = add('neighbor');
+  const lock = await holdSessionLock(f.root, alpha.slug);
+  t.after(() => lock.kill());
+  f.save();
+  const { ready, failures } = await f.recoverTenants(f.root, 'localhost');
+  assert.deepEqual(ready, [{ slug: neighbor.slug, origin: neighbor.origin }]);
+  assert.equal(failures.length, 2);
+  assert.match(failures[0].message, /alpha.*dev/);
+  assert.match(failures[1].message, /beta.*composition locale attendue/);
+  const containers = f.docker().containers;
+  assert.deepEqual(containers.filter(({ project, running }) => project === alpha.project && running)
+    .map(({ service }) => service), ['gateway']);
+  assert(!containers.some(({ project, running }) => project === beta.project && running));
+});
+
 test('servingTenantUrls liste les origines des espaces validés dont la passerelle tourne ici', async (t) => {
   const f = await fixture(t);
-  const alpha = f.addTenant('alpha');
-  f.addTenant('beta', { workingDir: join(f.root, 'ailleurs') });
-  f.addTenant('gamma', { running: ['postgres', 'backend', 'web'] });
+  const add = await httpsTenantFixture(t, f);
+  const alpha = add('alpha');
+  add('beta', { workingDir: join(f.root, 'ailleurs') });
+  add('gamma', { running: ['postgres', 'backend', 'web'] });
+  add('broken');
+  const mixed = add('mixed');
+  f.state.containers.find(({ project, service }) => project === mixed.project && service === 'backend').workingDir = join(f.root, 'foreign');
   f.save();
   assert.deepEqual(await f.servingTenantUrls(f.root, 'localhost'), [alpha.origin]);
 });
