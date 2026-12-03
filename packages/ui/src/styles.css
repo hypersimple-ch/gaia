@@ -45,10 +45,18 @@ body {
   color: var(--muted);
   font-weight: 600;
   text-decoration: none;
+  transition: color 150ms ease, border-block-end-color 150ms ease;
 }
 
 .gaia-tab-navigation > a:hover {
   text-decoration: none;
+}
+
+@media (hover: hover) {
+  .gaia-tab-navigation > a:not([aria-current="page"]):hover {
+    color: color-mix(in srgb, var(--muted), var(--auth-modifier-text, var(--accent)));
+    border-block-end-color: color-mix(in srgb, var(--border), var(--accent));
+  }
 }
 
 .gaia-tab-navigation > a[aria-current="page"] {
@@ -64,11 +72,37 @@ body {
 @supports (position-anchor: --gaia-active-tab) {
   .gaia-tab-navigation {
     position: relative;
-    anchor-scope: --gaia-active-tab;
+    anchor-scope: --gaia-active-tab, --gaia-hover-tab;
   }
   .gaia-tab-navigation > a[aria-current="page"] {
     anchor-name: --gaia-active-tab;
     border-block-end-color: transparent;
+  }
+  @media (hover: hover) {
+    .gaia-tab-navigation > a:not([aria-current="page"])[data-gaia-hover-tab] {
+      anchor-name: --gaia-hover-tab;
+    }
+    .gaia-tab-navigation > a:not([aria-current="page"]):hover {
+      border-block-end-color: transparent;
+    }
+    .gaia-tab-navigation::before {
+      content: "";
+      position: absolute;
+      position-anchor: --gaia-active-tab;
+      inset-block-start: calc(anchor(--gaia-hover-tab self-end, anchor(self-end)) - 2px);
+      inset-inline-start: anchor(--gaia-hover-tab self-start, anchor(self-start));
+      inset-inline-end: anchor(--gaia-hover-tab self-end, anchor(self-end));
+      border-block-end: 2px solid color-mix(in srgb, var(--border), var(--accent));
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease;
+    }
+    .gaia-tab-navigation:hover:has(> a:not([aria-current="page"])[data-gaia-hover-tab])::before {
+      opacity: 1;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .gaia-tab-navigation::before { transition: inset 150ms ease, opacity 150ms ease; }
+    }
   }
   .gaia-tab-navigation::after {
     content: "";
@@ -86,6 +120,7 @@ body {
 }
 
 @media (forced-colors: active) {
+  .gaia-tab-navigation::before,
   .gaia-tab-navigation::after { content: none; }
   .gaia-tab-navigation > a:not([aria-current="page"]) { border-block-end-color: Canvas; }
   .gaia-tab-navigation > a[aria-current="page"] { border-block-end-color: LinkText; }

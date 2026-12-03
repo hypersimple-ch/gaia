@@ -307,6 +307,10 @@ n’y proposer « Réessayer » qu’en cas d’échec.
 L’administration et les vues « Tous / À traiter » de la console Espaces utilisent
 la même barre de liens. Dans Espaces, filtrer immédiatement les lignes disponibles ;
 réserver le squelette du tableau à l’attente de données, pas au changement de filtre.
+Au survol d’un onglet inactif, le texte prend progressivement une teinte
+intermédiaire et un second soulignement plus discret glisse vers cet onglet,
+sans déplacer l’indicateur de sélection. Entre deux onglets inactifs, il glisse
+directement de l’un à l’autre. En mouvement réduit, il apparaît sans glisser.
 
 Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
 à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
