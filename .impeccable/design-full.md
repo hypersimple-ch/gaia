@@ -654,13 +654,23 @@ le reste.
   (actions des tableaux d’administration et « Modifier » dans l’adresse e-mail). Le texte reste
   souligné et le fond transparent, même au survol et à l’appui. Le contrôle reste un bouton HTML ;
   pour naviguer vers une URL, utiliser un lien.
-- **À pictogramme seul** (trois points, « + », effacer) : un carré aux coins doux de 32 px au
-  moins, gris texte, sans fond ni bordure, avec un libellé pour les lecteurs d'écran. Sa forme
-  se voit au focus et quand le menu qu'il ouvre est ouvert (fond neutre).
-  Le survol ne change ni la taille du pictogramme, ni le fond, ni la zone cliquable. Seul
-  l’appui tactile réduit le bouton entier à 97 % jusqu’au relâchement, selon l’effet HeroUI.
-  Aucun changement d’échelle si l’utilisateur a demandé moins de mouvement. Dans l’application
-  web, utiliser `IconOnlyButton` avec un SVG en enfant direct.
+- **À pictogramme seul** : utiliser directement `Button` HeroUI avec `isIconOnly`,
+  un nom accessible et sa géométrie carrée adaptée à la taille du bouton.
+  Pour une action discrète, choisir `variant="ghost"`. Garder les états natifs de
+  survol, de focus et d’appui (souris, tactile et clavier), sans agrandir le
+  pictogramme ni recréer un composant enveloppe. En mouvement réduit, supprimer
+  le changement d’échelle à l’appui. Le déclencheur de menu à trois points
+  conserve son composant de menu et le fond neutre de l’état ouvert.
+- **Actualisation manuelle** (application et console fournisseur) : un bouton
+  `ghost` et `isIconOnly` avec le pictogramme `refaire`, sans texte visible.
+  En attente, `isPending` interdit une nouvelle activation ; remplacer le
+  pictogramme par un `Spinner` HeroUI de petite taille, sans changement de
+  dimensions ni de nom accessible. Utiliser « Actualiser le suivi » pour Espaces,
+  « Actualiser » pour Utilisateurs, Crédits et Journal et « Actualiser les budgets »
+  dans le dialogue des budgets. Après un échec d’actualisation en arrière-plan
+  de l’administration, conserver les dernières données, l’avis d’erreur et
+  le même pictogramme avec le nom accessible « Réessayer ». En revanche, si le
+  premier chargement échoue, conserver un bouton avec le libellé visible « Réessayer ».
 - **Destructive :** fond obsidienne, texte blanc (« Retirer définitivement », « Supprimer »).
   Jamais rouge.
 - **Envoyer :** un carré nuit aux coins doux, de 36 px ; à 45 % d'opacité tant qu'il n'y a rien à
@@ -702,6 +712,12 @@ le reste.
   prendre cette couleur. `FieldFeedback` réserve la hauteur du plus long message possible.
 - **Bouton intégré à un champ :** texte ou pictogramme, le bouton reste transparent au repos,
   au survol, au focus et à l’appui, même si le pointeur quitte le bouton avant le relâchement.
+  Dans `PasswordField`, l’œil est un `Button` HeroUI `ghost` avec `isIconOnly`
+  et `data-background="transparent"` : cette option explicite conserve le fond
+  transparent au survol et à l’appui, même si le pointeur quitte le bouton avant
+  le relâchement. Conserver sa position et ses dimensions propres au champ, son
+  nom accessible, son état `aria-pressed` et le focus ainsi que l’appui natifs.
+  Ne pas utiliser cette option pour les boutons d’actualisation.
 - **Adresse e-mail en lecture seule (rappelée ou imposée) :** fond neutre, texte gris texte.
   L’adresse reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre
   de tabulation. Au survol, afficher l’adresse entière. Une adresse imposée, comme celle
@@ -918,7 +934,8 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
 - **Don't** cacher l'action principale d'une ligne derrière trois points.
 - **Don't** étendre la couleur principale à d’autres surfaces que le haut du dégradé et
   l’ombre des panneaux de l’espace. Les titres restent neutres.
-- **Don't** remplir le fond d’un bouton intégré à un champ, quel que soit son état.
+- **Don't** remplir le fond d’un bouton intégré à un champ, quel que soit son état ;
+  pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - **Don't** agrandir un pictogramme de bouton au survol.
 
 ## Écrans et maquettes
@@ -1004,8 +1021,8 @@ Ce que les maquettes supposent du code. Les seuils marqués « proposition » pe
 - **Fenêtre de 900 à 1100 px :** les tableaux replient ou effacent leurs colonnes secondaires
   (voir « Layout »).
 - **Mouvement :** aucune animation décorative. L’indicateur de travail, le curseur d’une
-  réponse en cours et le retour d’appui tactile des boutons à pictogramme respectent le
-  réglage « moins de mouvement ».
+  réponse en cours et le retour d’appui des boutons à pictogramme respectent le
+  réglage « moins de mouvement », quel que soit le mode d’activation.
 
 ## Composants HeroUI
 
@@ -1187,9 +1204,12 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
 - **Espaces.** Une phrase de compte et « Nouvel espace » (seul bouton principal à fond nuit) ;
   dessous, le filtre « Tous / À traiter » (`/?vue=a-traiter`) conserve ses compteurs. Le filtre
   courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
-  L’heure du dernier relevé et « Actualiser le suivi » (action secondaire) restent groupés,
-  y compris en disposition étroite. Les espaces qui attendent l’opérateur passent en tête :
-  problème à débloquer, lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
+  L’heure du dernier relevé et le bouton `ghost` à pictogramme seul `refaire`
+  (nom accessible « Actualiser le suivi », remplacé visuellement par un `Spinner`
+  pendant l’attente) restent groupés, y compris en disposition étroite.
+  L’actualisation conserve le filtre et efface l’éventuel avis d’erreur de reprise.
+  Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
+  lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
   Le tableau partagé `GaiaTable` reprend le bandeau gris, les lignes et les actions de
   « Membres ». Il s’aligne avec ses commandes sur une largeur maximale de 1040 px.
   L’origine et le suivi peuvent passer sur plusieurs lignes. Sous `46rem` de largeur
