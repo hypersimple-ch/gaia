@@ -238,7 +238,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await selection('Crédits').click();
       await request;
       await target.getByText(/Aucun cycle de crédits/).waitFor();
-      await button(target, 'Actualisation…').waitFor();
+      await button(target, 'Actualisation…').waitFor({ state: 'hidden' });
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
       await target.getByText(/Aucun cycle de crédits/).waitFor();

@@ -49,8 +49,7 @@ export function AdminCredits() {
       <section className="tenant-admin-section" aria-labelledby="credit-cycle-heading">
         <div className="tenant-admin-section-head">
           <h2 id="credit-cycle-heading">Enveloppe de crédits IA</h2>
-          {data && !data.cycle && (loading || status !== undefined) &&
-            <AdminRefresh retry={reload} loading={loading} failed={status !== undefined} />}
+          {data && !data.cycle && status !== undefined && <AdminRefresh retry={reload} loading={loading} failed />}
         </div>
         {!data ? (
           status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
