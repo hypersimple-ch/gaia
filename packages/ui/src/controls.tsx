@@ -122,7 +122,7 @@ export function PasswordField({
         />
         <Button
           isIconOnly
-          data-hover-background="none"
+          data-background="transparent"
           type="button"
           variant="ghost"
           className="password-toggle"

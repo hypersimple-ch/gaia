@@ -266,8 +266,8 @@ body {
 .gaia-form .password-entry { position: relative; }
 .gaia-form .password-entry .input { padding-inline-end: 3rem; }
 
-.button--icon-only[data-hover-background="none"]:not(:active, [data-pressed]) {
-  --button-bg-hover: var(--button-bg);
+.button--icon-only[data-background="transparent"] {
+  background-color: transparent;
 }
 
 .gaia-form .password-entry > .password-toggle {
