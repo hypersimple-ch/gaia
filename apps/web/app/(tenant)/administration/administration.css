@@ -342,4 +342,5 @@
 
 @media (pointer: coarse) {
   .tenant-credit-dashboard :is(button, .input) { min-block-size: 3rem; }
+  .tenant-credit-dashboard .button--icon-only { min-inline-size: 3rem; }
 }

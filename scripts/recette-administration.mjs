@@ -63,12 +63,15 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       throw Error(`${subject} s’est déplacé : ${JSON.stringify(before)} → ${JSON.stringify(after)}.`);
     }
   }
-  async function pendingRefresh(refresh) {
-    await refresh.and(refresh.page().locator('[aria-disabled="true"]')).waitFor();
+  async function squareRefresh(refresh, minSize = 0) {
     const [,, width, height] = (await geometry(refresh))[0];
-    if (Math.abs(width - height) > 1 || (await refresh.innerText()).trim()) {
-      throw Error('L’actualisation en cours n’est pas un bouton carré sans texte.');
+    if (Math.abs(width - height) > 1 || width < minSize || height < minSize || (await refresh.innerText()).trim()) {
+      throw Error('L’actualisation n’est pas un bouton carré sans texte, de taille suffisante.');
     }
+  }
+  async function pendingRefresh(refresh, minSize = 0) {
+    await refresh.and(refresh.page().locator('[aria-disabled="true"]')).waitFor();
+    await squareRefresh(refresh, minSize);
   }
   async function delayed(target, url, response, exercise) {
     let attempts = 0;
@@ -76,11 +79,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const gate = new Promise(resolve => { release = resolve; });
     let complete;
     const firstCompletion = new Promise(resolve => { complete = resolve; });
+    const operations = [];
     const handler = async route => {
       attempts++;
-      await gate;
+      const operation = gate.then(() => response ? route.fulfill(response) : route.continue());
+      operations.push(operation);
       try {
-        await (response ? route.fulfill(response) : route.continue());
+        await operation;
       } finally {
         complete();
       }
@@ -90,7 +95,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       return await exercise(release, () => attempts, firstCompletion);
     } finally {
       release();
-      await target.unroute(url, handler);
+      // Disabling interception auto-handles outstanding routes, including aborted
+      // fetches. Finish our own handling before removing the interception.
+      try {
+        for (const operation of operations) await operation;
+      } finally {
+        await target.unroute(url, handler);
+      }
     }
   }
   async function assertColumns(table, names) {
@@ -198,6 +209,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     });
     await target.reload();
     await target.getByRole('region', { name: 'Crédits', exact: true }).getByRole('heading', { name: 'Enveloppe de crédits IA' }).waitFor();
+    // The server-rendered navigation is visible before React hydrates it.
+    await target.getByRole('table', { name: 'Budgets individuels' }).or(target.getByText(/Aucun cycle de crédits/)).waitFor();
     if (await selection('Crédits').getAttribute('aria-current') !== 'page') throw Error('La sélection directe n’est pas conservée au rechargement.');
     const users = grid(target, 'Membres');
     const cachedAddress = 'recette.cache@example.invalid';
@@ -205,7 +218,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const snapshot = email => ({ members: [{ id: email, email, role: 'admin', designer: false, budget: 0 }], invitations: [] });
     const journalApi = `${origin}/api/admin/journal`;
     await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async release => {
+      const request = target.waitForRequest(usersApi);
       await selection('Utilisateurs').click();
+      await request;
       release();
       await users.getByText(cachedAddress, { exact: true }).waitFor();
     });
@@ -242,7 +257,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await selection('Crédits').click();
       await request;
       await target.getByText(/Aucun cycle de crédits/).waitFor();
-      await pendingRefresh(button(target, 'Actualiser'));
+      if (await button(target, 'Actualiser').count() || await button(target, 'Réessayer').count()) {
+        throw Error('La relecture ordinaire modifie l’en-tête sans cycle de crédits.');
+      }
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
       await target.getByText(/Aucun cycle de crédits/).waitFor();
@@ -341,9 +358,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await delayed(target, usersApi, { status: 502 }, async (release, attempts) => {
       const editor = button(target, 'Inviter une personne');
       const before = await geometry(table, editor, refresh);
-      if (Math.abs(before[2][2] - before[2][3]) > 1 || (await refresh.innerText()).trim()) {
-        throw Error('L’actualisation n’est pas un bouton carré sans texte.');
-      }
+      await squareRefresh(refresh);
       await refresh.press('Enter');
       await pendingRefresh(refresh);
       await expectFocus(refresh, 'Actualisation en cours');
@@ -498,6 +513,35 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }
     }
 
+    const touch = await page.context().browser().newContext({
+      ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 1000, height: 900 },
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const target = await touch.newPage();
+      await target.goto(creditsUrl);
+      if (!await target.evaluate(() => matchMedia('(pointer: coarse)').matches)) throw Error('Pointeur tactile attendu.');
+      const refresh = button(target, 'Actualiser');
+      await squareRefresh(refresh, 48);
+      await delayed(target, creditsApi, null, async release => {
+        await refresh.tap();
+        await pendingRefresh(refresh, 48);
+        release();
+        await refresh.and(target.locator(':not([aria-disabled="true"])')).waitFor();
+      });
+      await modify(target).tap();
+      const explicitRefresh = button(target, 'Actualiser les budgets');
+      await squareRefresh(explicitRefresh, 48);
+      await delayed(target, creditsApi, null, async release => {
+        await explicitRefresh.tap();
+        await pendingRefresh(explicitRefresh, 48);
+        release();
+        await explicitRefresh.waitFor({ state: 'detached' });
+      });
+    } finally {
+      await touch.close();
+    }
+
     const refreshBudgets = button(page, 'Actualiser les budgets');
     await editBudget(page, '130', 'Brouillon sans conflit');
     await refreshBudgets.press('Space');
@@ -550,11 +594,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     };
     await delayed(page, creditsApi, { status: 502 }, async (release, attempts) => {
       const before = await geometry(refreshBudgets);
-      if (Math.abs(before[0][2] - before[0][3]) > 1 || (await refreshBudgets.innerText()).trim()) {
-        throw Error('L’actualisation des budgets doit être un bouton carré sans texte visible.');
-      }
+      await squareRefresh(refreshBudgets);
       await refreshBudgets.press('Enter');
-      await refreshBudgets.and(page.locator(':disabled, [aria-disabled="true"]')).waitFor();
+      await pendingRefresh(refreshBudgets);
       await unchanged('L’actualisation explicite des budgets', before, refreshBudgets);
       await refreshBudgets.press('Enter');
       if (attempts() !== 1) throw Error('Une actualisation des budgets est déjà en cours.');
@@ -565,8 +607,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       if (attempts() !== 1) throw Error('Une actualisation concurrente des budgets a été envoyée.');
     });
     await delayed(page, creditsApi, null, async release => {
+      const before = await geometry(refreshBudgets);
       await refreshBudgets.click();
-      await refreshBudgets.and(page.locator(':disabled, [aria-disabled="true"]')).waitFor();
+      await pendingRefresh(refreshBudgets);
+      await unchanged('Le réessai explicite des budgets', before, refreshBudgets);
       await assertDraft();
       release();
       await readBudget('125');

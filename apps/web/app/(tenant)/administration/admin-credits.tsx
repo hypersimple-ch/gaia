@@ -50,7 +50,7 @@ export function AdminCredits() {
       <section className="tenant-admin-section" aria-labelledby="credit-cycle-heading">
         <div className="tenant-admin-section-head">
           <h2 id="credit-cycle-heading">Enveloppe de crédits IA</h2>
-          {data && !data.cycle && (loading || status !== undefined) && <AdminRefresh retry={reload} loading={loading} failed={status !== undefined} />}
+          {data && !data.cycle && status !== undefined && <AdminRefresh retry={reload} loading={loading} failed />}
         </div>
         {!data ? (
           status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
@@ -251,7 +251,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               </div>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
               <div className="tenant-admin-dialog-actions">
-                {refreshFailed && !explicitRefreshing && <AdminRefresh retry={reload} loading={loading} failed />}
+                {refreshFailed && <AdminRefresh retry={reload} loading={loading} failed />}
                 <Button variant="ghost" isIconOnly type="button" aria-label="Actualiser les budgets"
                   onPress={refreshDraft} isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing}>
                   {explicitRefreshing ? <Spinner size="sm" color="current" /> : <Pictogram name="refaire" />}
