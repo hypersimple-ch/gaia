@@ -298,6 +298,8 @@ Le soulignement glisse, le squelette pulse doucement et le contenu apparaît en 
 de 150 ms. En mouvement réduit, les trois changements sont statiques.
 Au retour, actualiser en arrière-plan sans masquer les données ni écraser un
 brouillon. Ne jamais conserver à l’écran des données dont l’accès a été retiré.
+Dans Crédits sans cycle actif, garder l’en-tête inchangé pendant cette actualisation ;
+n’y proposer « Réessayer » qu’en cas d’échec.
 
 L’administration et les vues « Tous / À traiter » de la console Espaces utilisent
 la même barre de liens. Dans Espaces, filtrer immédiatement les lignes disponibles ;
