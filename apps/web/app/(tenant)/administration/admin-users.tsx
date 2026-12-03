@@ -26,9 +26,6 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   const adminCount = data?.members.filter(member => member.role === "admin").length ?? 0;
   const refreshFailed = data !== undefined && status !== undefined;
   const showRefreshError = !loading && !refreshDismissed && refreshFailed;
-  const refreshFeedback = showRefreshError
-    ? (notice ? `${notice} ${adminRefreshError}` : adminRefreshError)
-    : undefined;
 
   const close = useCallback(() => {
     const source = trigger.current;
@@ -148,7 +145,8 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           </GaiaTable>
         ) : <p className="secondary">Aucune invitation n’attend de réponse.</p>}
       </section>
-      <ActionToast message={action ? undefined : refreshFeedback ?? notice}
+      <ActionToast title={action ? undefined : notice ?? (showRefreshError ? adminRefreshError.title : undefined)}
+        description={showRefreshError ? (notice ? "Actualisation impossible. " + adminRefreshError.description : adminRefreshError.description) : undefined}
         error={showRefreshError} href={notice ? "/administration?onglet=journal" : undefined} linkLabel="Voir le journal"
         onDismiss={() => {
           setNotice(undefined);

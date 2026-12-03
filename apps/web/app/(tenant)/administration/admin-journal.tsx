@@ -63,7 +63,7 @@ export function AdminJournal() {
           </GaiaTable>
           </div>
         )}
-      <ActionToast message={!loading && refreshFailed ? adminRefreshError : undefined} error />
+      <ActionToast {...(!loading && refreshFailed ? adminRefreshError : {})} error />
     </section>
   );
 }
