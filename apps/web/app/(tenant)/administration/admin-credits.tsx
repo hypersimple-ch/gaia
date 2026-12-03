@@ -1,6 +1,7 @@
 "use client";
 
-import { ActionButton, ActionToast, Notice, Pictogram } from "@gaia/ui";
+import { Button, Spinner } from "@heroui/react";
+import { ActionToast, Notice, Pictogram } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
 import { CreditNotices } from "../credit-notice";
@@ -251,10 +252,10 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
               <div className="tenant-admin-dialog-actions">
                 {refreshFailed && !explicitRefreshing && <AdminRefresh retry={reload} loading={loading} failed />}
-                {(error || explicitRefreshing) && <ActionButton variant="ghost" className="gaia-modal-button" type="button"
-                  onPress={refreshDraft} isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} pendingLabel="Actualisation…">
-                  Actualiser les budgets
-                </ActionButton>}
+                <Button variant="ghost" isIconOnly type="button" aria-label="Actualiser les budgets"
+                  onPress={refreshDraft} isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing}>
+                  {explicitRefreshing ? <Spinner size="sm" color="current" /> : <Pictogram name="refaire" />}
+                </Button>
                 <button className="gaia-modal-button" type="button" disabled={pending} onClick={() => {
                   setDraft(null);
                   requestAnimationFrame(() => launcher.current?.focus());

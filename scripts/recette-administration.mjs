@@ -498,6 +498,12 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }
     }
 
+    const refreshBudgets = button(page, 'Actualiser les budgets');
+    await editBudget(page, '130', 'Brouillon sans conflit');
+    await refreshBudgets.press('Space');
+    await readBudget('120');
+    await budget(page).waitFor({ state: 'detached' });
+
     await editBudget(page, '140', 'Brouillon à conserver');
     await concurrent.goto(creditsUrl);
     await editBudget(concurrent, '125', 'Répartition concurrente');
@@ -536,24 +542,31 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await save(page).click();
     const conflict = page.getByText('Un budget a été modifié depuis l’ouverture de cette page. Actualisez les budgets avant de réessayer.', { exact: true });
     await conflict.waitFor();
-    const refreshBudgets = button(page, 'Actualiser les budgets');
     const assertDraft = async () => {
       await conflict.waitFor();
       if (await budget(page).inputValue() !== '140' || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
         throw Error('L’actualisation a remplacé un brouillon sans données confirmées.');
       }
     };
-    await delayed(page, creditsApi, { status: 502 }, async release => {
-      await refreshBudgets.click();
-      await button(page, 'Actualisation…').waitFor();
+    await delayed(page, creditsApi, { status: 502 }, async (release, attempts) => {
+      const before = await geometry(refreshBudgets);
+      if (Math.abs(before[0][2] - before[0][3]) > 1 || (await refreshBudgets.innerText()).trim()) {
+        throw Error('L’actualisation des budgets doit être un bouton carré sans texte visible.');
+      }
+      await refreshBudgets.press('Enter');
+      await refreshBudgets.and(page.locator(':disabled, [aria-disabled="true"]')).waitFor();
+      await unchanged('L’actualisation explicite des budgets', before, refreshBudgets);
+      await refreshBudgets.press('Enter');
+      if (attempts() !== 1) throw Error('Une actualisation des budgets est déjà en cours.');
       await assertDraft();
       release();
       await page.getByText(refreshError, { exact: true }).waitFor();
       await assertDraft();
+      if (attempts() !== 1) throw Error('Une actualisation concurrente des budgets a été envoyée.');
     });
     await delayed(page, creditsApi, null, async release => {
       await refreshBudgets.click();
-      await button(page, 'Actualisation…').waitFor();
+      await refreshBudgets.and(page.locator(':disabled, [aria-disabled="true"]')).waitFor();
       await assertDraft();
       release();
       await readBudget('125');
