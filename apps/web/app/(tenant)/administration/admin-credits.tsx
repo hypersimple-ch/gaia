@@ -50,7 +50,7 @@ export function AdminCredits() {
       <section className="tenant-admin-section" aria-labelledby="credit-cycle-heading">
         <div className="tenant-admin-section-head">
           <h2 id="credit-cycle-heading">Enveloppe de crédits IA</h2>
-          {data && !data.cycle && status !== undefined && <AdminRefresh retry={reload} loading={loading} failed />}
+          {data && !data.cycle && (loading || status !== undefined) && <AdminRefresh retry={reload} loading={loading} failed={status !== undefined} />}
         </div>
         {!data ? (
           status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
@@ -172,7 +172,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
             <p className="secondary" id="credit-budget-help">Vous pouvez redistribuer les crédits non consommés. Les crédits déjà consommés restent imputés au même budget.</p>
           </div>
           {!editing && <div className="tenant-admin-toolbar">
-            {(loading || refreshFailed) && <AdminRefresh retry={reload} loading={loading} failed={refreshFailed} />}
+            <AdminRefresh retry={reload} loading={loading} failed={refreshFailed} />
             <button ref={launcher} className="gaia-modal-button" type="button" disabled={loading} onClick={() => {
               setDraft({
                 cycleId: cycle.id,
