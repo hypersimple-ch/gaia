@@ -312,10 +312,13 @@ intermédiaire et un second soulignement plus discret glisse vers cet onglet,
 sans déplacer l’indicateur de sélection. Entre deux onglets inactifs, il glisse
 directement de l’un à l’autre. En mouvement réduit, il apparaît sans glisser.
 
-Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
-à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
-En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ;
-une erreur reste jusqu’à sa fermeture ou au prochain essai.
+Pendant une action, réserver la place du libellé et de l’indicateur. La commande
+en attente reste la cible du pointeur et garde le focus ; un second appui ne
+relance pas la demande. Afficher l’erreur à la place de l’aide du champ ; dans
+un dialogue, lui réserver une zone annoncée. Une erreur de champ reste affichée
+tant que la valeur courante ne satisfait pas la règle, y compris pendant la
+correction. En bas de page, une confirmation disparaît après un délai suspendu
+au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.
 
 Sous un `TextField` HeroUI, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
 `<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,

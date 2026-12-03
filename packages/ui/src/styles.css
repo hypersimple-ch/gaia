@@ -394,7 +394,8 @@ body {
 .gaia-action-label[aria-hidden="true"] { visibility: hidden; }
 .gaia-action-progress { grid-area: 1 / 1; }
 .gaia-action-progress > .spinner { display: block; inline-size: 1rem; block-size: 1rem; }
-.gaia-action-button[data-pending] { cursor: wait; opacity: 0.65; }
+/* Keep the pending control as the pointer target: a second click must not blur it to the page. */
+.gaia-action-button[data-pending] { pointer-events: auto; cursor: wait; opacity: 0.65; }
 
 .gaia-text-action {
   background-color: transparent;

@@ -285,10 +285,10 @@ async function replay(page) {
   await assertProviderSignInBrand({desktop:false});
   await page.setViewportSize(resolution);
 
-  async function dismissSignInError() {
+  async function dismissSignInError(expected = 'Adresse e-mail ou mot de passe incorrect.') {
     const notifications = page.getByRole('region', {name:'Notifications'});
     const toast = notifications.getByRole('alertdialog');
-    const message = toast.getByText('Adresse e-mail ou mot de passe incorrect.', {exact:true});
+    const message = toast.getByText(expected, {exact:true});
     const close = toast.getByRole('button', {name:'Fermer la notification', exact:true});
     const pictogram = toast.locator('svg[aria-hidden="true"]:has(use[href$="/icons.svg#alerte"])');
     await message.waitFor();
@@ -364,16 +364,25 @@ async function replay(page) {
     equal(await password.getAttribute('type'), 'text', 'Mot de passe fournisseur visible sur demande');
     await reveal.click();
     equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
-    const stableSignIn = await preserveGeometry(password, submit);
-    await holdProviderPost(`${supplier}/api/login`, async release => {
-      await submit.click();
-      await page.getByRole('button', {name:'Connexion…', exact:true}).waitFor();
-      await stableSignIn('Connexion en cours');
-      await page.keyboard.press('Enter');
-      release();
-      await page.getByRole('region', {name:'Notifications'}).getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
-      await stableSignIn('Échec de connexion');
-    });
+    await assertPressFeedback(submit);
+    const signInNotifications = page.getByRole('region', {name:'Notifications'});
+    for (const width of [resolution.width, 390]) {
+      await page.setViewportSize({width, height:900});
+      await password.fill('Mot-de-passe-fictif-incorrect!');
+      const stableSignIn = await preserveGeometry(password, submit);
+      await holdProviderPost(`${supplier}/api/login`, async release => {
+        await submit.click();
+        await page.getByRole('button', {name:'Connexion…', exact:true}).waitFor();
+        await stableSignIn('Connexion en cours');
+        await clickAtCenter(submit);
+        await waitForFocus(submit);
+        release();
+        await signInNotifications.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+        await stableSignIn('Échec de connexion');
+        await waitForFocus(submit);
+      });
+    }
+    await page.setViewportSize(resolution);
     await dismissSignInError();
     if (await address.isEditable() || await address.inputValue() !== 'inconnu@example.invalid') {
       throw Error('Adresse fournisseur perdue ou déverrouillée après échec');
@@ -421,6 +430,42 @@ async function replay(page) {
   }
 
   const focused = locator => locator.evaluate(element => element === document.activeElement);
+  async function clickAtCenter(locator) {
+    const box = await locator.boundingBox();
+    if (!box) throw Error('Commande absente du point de clic');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  }
+  async function assertPressFeedback(control) {
+    for (const reduced of [false, true]) {
+      await page.emulateMedia({reducedMotion: reduced ? 'reduce' : 'no-preference'});
+      await control.hover();
+      await page.mouse.down();
+      try {
+        const element = await control.elementHandle();
+        try {
+          await page.waitForFunction(({element, reduced}) => {
+            const css = getComputedStyle(element);
+            const scale = new DOMMatrix(css.transform === 'none' ? undefined : css.transform).a;
+            return reduced ? Math.abs(scale - 1) < 0.001 && css.filter !== 'none' : scale < 0.995;
+          }, {element, reduced}, {timeout:5000});
+        } finally {
+          await element.dispose();
+        }
+      } finally {
+        // Release on the control without submitting; a long drag would scroll the page.
+        await page.evaluate(() => {
+          window.gaiaCancelPress = event => event.preventDefault();
+          document.addEventListener('click', window.gaiaCancelPress, true);
+        });
+        await page.mouse.up();
+        await page.evaluate(() => {
+          document.removeEventListener('click', window.gaiaCancelPress, true);
+          delete window.gaiaCancelPress;
+        });
+        await page.emulateMedia({reducedMotion:null});
+      }
+    }
+  }
   async function waitForFocus(locator) {
     const element = await locator.elementHandle();
     try {
@@ -1228,7 +1273,7 @@ async function replay(page) {
     const lockedAddress = page.getByLabel('Adresse e-mail');
     const passwordField = page.getByLabel('Choisissez un mot de passe', {exact:true});
     const confirmation = page.locator('input[name=confirmation]');
-    const activate = page.getByRole('button', {name:'Créer mon accès'});
+    const activate = page.getByRole('button', {name:/^(Créer mon accès|Activation…)$/});
     await lockedAddress.waitFor();
     if (await lockedAddress.inputValue() !== email || await lockedAddress.isEditable()) throw Error('Adresse invitée absente ou modifiable');
     if (await page.getByRole('button', {name:'Modifier', exact:true}).count()) throw Error('Action Modifier sur l’invitation');
@@ -1252,6 +1297,10 @@ async function replay(page) {
       await stableConfirmation('Mot de passe trop court');
       if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
         throw Error('Mot de passe court non signalé');
+      }
+      await passwordField.fill('court1');
+      if (!await page.getByRole('alert').filter({hasText:'Mot de passe trop court'}).isVisible()) {
+        throw Error('Le message de mot de passe trop court disparaît avant correction');
       }
       await passwordField.fill(password);
       await confirmation.clear();
@@ -1307,12 +1356,20 @@ async function replay(page) {
     await assertMismatchCleared();
     if (needsCorrection) {
       const activationApi = `${origin}/api/invitations/accept`;
-      await page.route(activationApi, route => route.fulfill({ status: 503 }), { times: 1 });
-      await activate.click();
       const failure = page.getByRole('region', {name:'Notifications'}).getByText('L’activation est momentanément indisponible. Réessayez dans un instant.');
-      await failure.waitFor();
-      await stableActivation('Échec d’activation');
-      equal(await confirmation.inputValue(), password, 'Confirmation conservée après un échec d’activation');
+      await assertPressFeedback(activate);
+      await holdProviderPost(activationApi, async release => {
+        await activate.click();
+        await page.getByRole('button', {name:'Activation…', exact:true}).waitFor();
+        await stableActivation('Activation en cours');
+        await clickAtCenter(activate);
+        await waitForFocus(activate);
+        release();
+        await failure.waitFor();
+        await stableActivation('Échec d’activation');
+        await waitForFocus(activate);
+        equal(await confirmation.inputValue(), password, 'Confirmation conservée après un échec d’activation');
+      }, {status:503, body:'{}', contentType:'application/json'});
     }
     await activate.click();
     await page.waitForURL('**/connexion?invitation=acceptee');
@@ -1378,8 +1435,30 @@ async function replay(page) {
       throw Error('Mot de passe non affiché ou effacé');
     }
     await reveal.click();
+    const signInSubmit = page.getByRole('button', {name:/^(Se connecter|Connexion…)$/});
+    await assertPressFeedback(signInSubmit);
+    const unavailableSignIn = 'La connexion est momentanément indisponible. Réessayez dans un instant.';
+    const signInNotifications = page.getByRole('region', {name:'Notifications'});
+    for (const width of [resolution.width, 390]) {
+      await page.setViewportSize({width, height:900});
+      await signInPassword.fill(password);
+      const stableSignIn = await preserveGeometry(signInPassword, signInSubmit);
+      await holdProviderPost(`${origin}/api/auth/sign-in/email`, async release => {
+        await signInSubmit.click();
+        await page.getByRole('button', {name:'Connexion…', exact:true}).waitFor();
+        await stableSignIn('Connexion en cours');
+        await clickAtCenter(signInSubmit);
+        await waitForFocus(signInSubmit);
+        release();
+        await signInNotifications.getByText(unavailableSignIn, {exact:true}).waitFor();
+        await stableSignIn('Échec de connexion');
+        await waitForFocus(signInSubmit);
+      }, {status:503, body:'{}', contentType:'application/json'});
+    }
+    await page.setViewportSize(resolution);
+    await dismissSignInError(unavailableSignIn);
     const signInDocument = await documentIdentity();
-    await page.getByRole('button', {name:'Se connecter'}).click();
+    await signInSubmit.click();
     await page.waitForURL(`${origin}/`);
     await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
     await expectNewDocument(signInDocument, 'La connexion à l’espace');
@@ -1467,14 +1546,57 @@ async function replay(page) {
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
   const tenantDocument = await documentIdentity();
-  const tenantSignOut = page.getByRole('button', {name:'Se déconnecter'});
+  const tenantSignOut = page.getByRole('button', {name:/^(Se déconnecter|Déconnexion…)$/});
   await tenantSignOut.waitFor();
+
+  // A click before hydration must not reach the JSON-only Better Auth endpoint.
+  const browserInstance = page.context().browser();
+  if (!browserInstance) throw Error('Navigateur indisponible pour la déconnexion native');
+  const fallbackContext = await browserInstance.newContext({
+    javaScriptEnabled: false, storageState: await page.context().storageState(),
+  });
+  try {
+    const fallbackPage = await fallbackContext.newPage();
+    const nativeSignOutRequests = [];
+    fallbackPage.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/auth/sign-out') nativeSignOutRequests.push(request.url());
+    });
+    await fallbackPage.goto(origins[1]);
+    const fallbackSignOut = fallbackPage.getByRole('button', {name:'Se déconnecter'});
+    await fallbackSignOut.waitFor();
+    await Promise.all([
+      fallbackPage.waitForNavigation({waitUntil:'domcontentloaded'}),
+      fallbackSignOut.click(),
+    ]);
+    if (new URL(fallbackPage.url()).pathname === '/api/auth/sign-out') {
+      throw Error('La déconnexion native atteint l’API Better Auth');
+    }
+    if (nativeSignOutRequests.length) throw Error('La déconnexion native envoie un formulaire Better Auth');
+    await fallbackPage.goto(origins[1]);
+    await fallbackPage.getByRole('heading', {name:'Espace de travail'}).waitFor();
+  } finally {
+    await fallbackContext.close();
+  }
+
   await page.evaluate(() => document.fonts.ready);
   const stableSignOut = await preserveGeometry(tenantSignOut);
-  await page.route(`${origins[1]}/api/auth/sign-out`, route => route.fulfill({ status: 503 }), { times: 1 });
+  const signOutContentTypes = [];
+  const releaseSignOut = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/auth/sign-out' && url.hostname.endsWith('.localhost'), async route => {
+    signOutContentTypes.push(route.request().headers()['content-type']);
+    await releaseSignOut.promise;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
   await tenantSignOut.click();
+  await page.getByRole('button', {name:'Déconnexion…', exact:true}).waitFor();
+  await clickAtCenter(tenantSignOut);
+  await waitForFocus(tenantSignOut);
+  releaseSignOut.resolve();
   await page.getByRole('region', {name:'Notifications'}).getByText('La déconnexion n’a pas pu être confirmée. Réessayez dans un instant.').waitFor();
   await stableSignOut('Échec de déconnexion');
+  await waitForFocus(tenantSignOut);
+  equal(signOutContentTypes.length, 1, 'Une seule déconnexion envoyée');
+  equal(signOutContentTypes[0], 'application/json', 'Type de contenu de déconnexion Better Auth');
   await tenantSignOut.click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(tenantDocument, 'La déconnexion de l’espace');
