@@ -439,7 +439,9 @@ async function replay(page) {
   async function preserveGeometry(...controls) {
     async function boxes() {
       return Promise.all(controls.map(async control => {
-        await control.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
+        // A cancelled animation (transition replaced by a state change) rejects
+        // `finished` with AbortError; it no longer affects layout.
+        await control.evaluate(element => Promise.allSettled(element.getAnimations().map(animation => animation.finished)));
         const box = await control.boundingBox();
         if (!box) throw Error('Une commande a disparu pendant l’action');
         return box;
@@ -1524,7 +1526,7 @@ async function replay(page) {
     await submit.hover();
     await page.waitForFunction(({button, restingFill}) => getComputedStyle(button).backgroundColor !== restingFill,
       {button: await submit.elementHandle(), restingFill});
-    await submit.evaluate(button => Promise.all(button.getAnimations().map(animation => animation.finished)));
+    await submit.evaluate(button => Promise.allSettled(button.getAnimations().map(animation => animation.finished)));
     await assertContrast(`Libellé du bouton ${color} au survol`, 4.5, submit, 'color', submit);
   }
   await savePrimary(correctionTenant.slug, '#ffffff');
