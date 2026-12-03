@@ -93,6 +93,37 @@ function compose(path, project, args, { privateOutput = false, ...config } = {})
   return command('docker', invocation.args, { env: invocation.env, timeout: 240_000, privateOutput });
 }
 
+// Compose down silently ignores a same-named network with foreign labels.
+// Check both canonical names and project labels before deleting local state,
+// including the case where provisioning stopped after the first network.
+async function projectNetworks(project) {
+  const roles = ['application', 'database'];
+  const names = new Map(roles.map((role) => [`${project}_${role}`, role]));
+  const list = (filter) => command('docker', ['network', 'ls', '--quiet', '--no-trunc',
+    '--filter', filter], { privateOutput: true });
+  const ids = [...new Set((await Promise.all([
+    list(`name=^${project}_(application|database)$`),
+    list(`label=com.docker.compose.project=${project}`),
+  ])).flatMap((output) => output.split('\n').filter(Boolean)))];
+  if (!ids.length) return [];
+  const details = '{"id":{{json .Id}},"name":{{json .Name}},"project":'
+    + '{{json (index .Labels "com.docker.compose.project")}},'
+    + '"role":{{json (index .Labels "com.docker.compose.network")}}}';
+  const networks = (await command('docker', ['network', 'inspect', '--format', details, ...ids],
+    { privateOutput: true })).split('\n').map((line) => JSON.parse(line));
+  const seen = new Set();
+  for (const network of networks) {
+    const role = names.get(network.name);
+    if (!role || network.project !== project || network.role !== role || seen.has(role)) {
+      // The name may be foreign-controlled; report the canonical name only
+      // when it matches, otherwise the Docker resource ID.
+      throw new Error(`Propriété réseau ambiguë : ${role ? `${network.name} (${network.id})` : network.id}.`);
+    }
+    seen.add(role);
+  }
+  return networks;
+}
+
 const stateFile = (root, slug) => join(root, slug, 'state.json');
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 
@@ -402,7 +433,7 @@ if (dashboardRuntime) {
   async provision(root, slug) {
     validateTenantPaths(root, slug);
     const path = join(root, slug);
-    mkdirSync(path, { recursive: true, mode: 0o700 });
+    // Do not leave an empty tenant directory after a failed image inspection.
     const record = stateFile(root, slug);
     let state = readState(record);
     if (useLinkedRoot && state) validateTenantIdentity(state, slug);
@@ -417,9 +448,11 @@ if (dashboardRuntime) {
     }
     async function start() {
       if (!state) {
+        // Choose the port before creating the tenant directory.
         state = { image: process.env.GAIA_LOCAL_IMAGE || 'gaia-tenant:local',
-          project: `gaia-local-${secret(8)}-${slug}`, port: await choosePort(), ...credentials() };
+          project: `gaia-local-${secret(8)}-${slug}`, directory: resolve(path), port: await choosePort(), ...credentials() };
         state.origin = `https://${slug}.${localTenantSuffix}:${state.port}`;
+        mkdirSync(path, { recursive: true, mode: 0o700 });
         saveState(record, state);
       }
       const ca = await writeTls(root, path, new URL(state.origin).hostname);
@@ -427,7 +460,7 @@ if (dashboardRuntime) {
       writePrivate(join(path, 'Caddyfile'), template('Caddyfile'));
       writePrivate(join(path, 'local.yaml'), localPorts);
       writePrivate(join(path, '.env'), localEnv(state));
-      await compose(path, state.project, ['up', '-d']);
+      await compose(path, state.project, ['up', '-d'], { privateOutput: true });
       return ca;
     }
     const ca = state?.ready ? await start() : await withLocalPortLock(start);
@@ -601,11 +634,56 @@ if (dashboardRuntime) {
   async reset(root, slug) {
     validateTenantPaths(root, slug);
     const path = join(root, slug);
+    const directory = lstatSync(path, { throwIfNoEntry: false });
+    if (!directory) return;
+    if (!directory.isDirectory()) throw new Error(`Répertoire local ambigu : ${slug}.`);
     const state = readState(stateFile(root, slug));
-    if (useLinkedRoot && state) validateTenantIdentity(state, slug);
-    if (state && existsSync(join(path, '.env'))) {
-      await compose(path, state.project, ['down', '--volumes', '--remove-orphans']);
+    if (!state) throw new Error(`Inventaire local incomplet : ${slug} (état absent).`);
+    validateTenantIdentity(state, slug);
+    const identity = `${slug} (${state.project})`;
+    if (state.directory !== undefined && state.directory !== resolve(path)) {
+      throw new Error(`Répertoire propriétaire différent : ${identity}.`);
+    }
+    // Include stopped containers and orphans, as down removes both.
+    const ids = (await command('docker', ['ps', '--all', '--quiet', '--no-trunc',
+      '--filter', `label=com.docker.compose.project=${state.project}`], { privateOutput: true })).split('\n').filter(Boolean);
+    if (ids.length) {
+      const details = (await command('docker', ['inspect', '--type', 'container', '--format',
+        containerDetails, ...ids], { privateOutput: true })).split('\n').map(JSON.parse);
+      if (details.length !== ids.length || details.some((container) =>
+        !ids.includes(container.id) || container.project !== state.project || container.directory !== resolve(path))) {
+        throw new Error(`Propriété des conteneurs ambiguë : ${identity}.`);
+      }
+    } else if (state.directory !== resolve(path)) {
+      throw new Error(`Répertoire propriétaire non confirmé : ${identity}.`);
+    }
+    const before = await projectNetworks(state.project);
+    const envFile = join(path, '.env');
+    const complete = existsSync(envFile) && readFileSync(envFile, 'utf8') === localEnv(state)
+      && ['compose.yaml', 'local.yaml'].every((name) => existsSync(join(path, name)));
+    if (!complete) {
+      const volumes = await command('docker', ['volume', 'ls', '--quiet',
+        '--filter', `label=com.docker.compose.project=${state.project}`], { privateOutput: true });
+      // A newly recorded, not-yet-deployed tenant can be removed without Compose
+      // only when its directory and empty resource inventory establish safety.
+      if (state.ready || ids.length || before.length || volumes) {
+        throw new Error(`Inventaire local incomplet : ${identity}.`);
+      }
+    } else {
+      // An older state can establish ownership through its actual containers.
+      // Retain that evidence for a retry if down only removes some resources.
+      if (state.directory === undefined) saveState(stateFile(root, slug), { ...state, directory: resolve(path) });
+      try {
+        await compose(path, state.project, ['down', '--volumes', '--remove-orphans'], { privateOutput: true });
+      } catch {
+        const resources = before.map((network) => `${network.name} (${network.id})`).join(', ');
+        throw new Error(`Nettoyage impossible pour ${identity}${resources ? ` : ${resources}` : ''}.`);
+      }
+      const remaining = await projectNetworks(state.project);
+      if (remaining.length) {
+        throw new Error(`Réseaux non libérés pour ${identity} : ${remaining.map((network) => `${network.name} (${network.id})`).join(', ')}.`);
+      }
     }
     rmSync(path, { recursive: true, force: true });
   },
-}, { perSlug: true, rootLockedOperations: ['provision', 'update-web'], selfLockedOperations: ['dev-tenant'] });
+}, { perSlug: true, rootLockedOperations: ['provision', 'update-web'], selfLockedOperations: ['dev-tenant'], localFailureProtocol: true });

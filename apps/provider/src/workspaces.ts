@@ -11,7 +11,7 @@ const slugRE = new RegExp(`^${slugPattern}$`);
 const secretRE = /^[\x21-\x7e]{16,512}$/;
 const maxOutput = 16 * 1024;
 
-type Status = 'deploying' | 'deployment_uncertain' | 'issuing' | 'invitation_pending' | 'invitation_blocked'
+type Status = 'deploying' | 'deployment_uncertain' | 'subnet_exhausted' | 'provision_failed' | 'issuing' | 'invitation_pending' | 'invitation_blocked'
   | 'ready' | 'complete' | 'expired' | 'reissuing' | 'reissue_uncertain' | 'invitation_closed';
 export type Workspace = { slug: string; name: string; origin: string | null; status: Status; brandingUnconfirmed: number };
 type Pending = { input: ProvisionInput; secret?: string };
@@ -29,7 +29,18 @@ export type WorkspaceStore = {
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
-type CommandOutput = { origin?: unknown; provisionSecret?: unknown } | null;
+type CommandOutput = { origin?: unknown; provisionSecret?: unknown; error?: unknown } | null;
+const deploymentFailureStatuses = ['subnet_exhausted', 'provision_failed', 'deployment_uncertain'] as const;
+export function canRecoverDeployment(status: Status) {
+  return deploymentFailureStatuses.some(candidate => candidate === status);
+}
+class ProvisionFailure extends Error {
+  readonly status: 'subnet_exhausted' | 'provision_failed';
+  constructor(status: 'subnet_exhausted' | 'provision_failed') {
+    super(status);
+    this.status = status;
+  }
+}
 
 export const reissueStatuses: readonly Status[] = ['ready', 'complete', 'expired', 'invitation_blocked', 'reissue_uncertain'];
 export function canEditBranding({ origin, status }: Workspace) {
@@ -103,12 +114,14 @@ function deploymentCommand() {
     child.once('close', (code) => {
       signal.removeEventListener('abort', timedOut);
       clearTimeout(escalation);
-      if (failed || code !== 0) {
-        reject(new Error('Déploiement non confirmé.'));
-        return;
-      }
       try {
-        resolve(JSON.parse(Buffer.concat(chunks, size).toString('utf8')));
+        if (failed) throw new Error('Déploiement non confirmé.');
+        const result: CommandOutput = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+        if (code === 1 && !inspect && (result?.error === 'subnet_exhausted' || result?.error === 'provision_failed')) {
+          throw new ProvisionFailure(result.error);
+        }
+        if (code !== 0) throw new Error('Déploiement non confirmé.');
+        resolve(result);
       } catch (error) {
         reject(error);
       }
@@ -353,8 +366,8 @@ export function openWorkspaces(): WorkspaceStore {
       const result = await provisionCommand(slug, 'provision');
       target = deployment(slug, result?.origin, result?.provisionSecret);
       claimInvitation(slug, target, input);
-    } catch {
-      change(slug, 'deployment_uncertain');
+    } catch (error) {
+      change(slug, error instanceof ProvisionFailure ? error.status : 'deployment_uncertain');
       return;
     }
     await issue(slug, target, { input });
@@ -416,7 +429,7 @@ export function openWorkspaces(): WorkspaceStore {
     },
     resume(slug: string, form?: URLSearchParams) {
       const current = workspace(slug);
-      if (!current || (current.status !== 'invitation_pending' && current.status !== 'deployment_uncertain')) {
+      if (!current || (current.status !== 'invitation_pending' && !canRecoverDeployment(current.status))) {
         throw new InputError('Ce provisionnement ne peut pas être repris dans son état actuel.');
       }
       const pending = load<Pending>(slug, 'pending');
