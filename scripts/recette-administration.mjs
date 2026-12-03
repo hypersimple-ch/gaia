@@ -454,6 +454,12 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }
     }
 
+    const refreshBudgets = button(page, 'Actualiser les budgets');
+    await editBudget(page, '130', 'Brouillon sans conflit');
+    await refreshBudgets.press('Space');
+    await readBudget('120');
+    await budget(page).waitFor({ state: 'detached' });
+
     await editBudget(page, '140', 'Brouillon à conserver');
     await concurrent.goto(creditsUrl);
     await editBudget(concurrent, '125', 'Répartition concurrente');
@@ -492,7 +498,6 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await save(page).click();
     const conflict = page.getByText('Un budget a été modifié depuis l’ouverture de cette page. Actualisez les budgets avant de réessayer.', { exact: true });
     await conflict.waitFor();
-    const refreshBudgets = button(page, 'Actualiser les budgets');
     const assertDraft = async () => {
       await conflict.waitFor();
       if (await budget(page).inputValue() !== '140' || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
@@ -513,6 +518,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await page.getByText(refreshError, { exact: true }).waitFor();
       await assertDraft();
+      if (attempts() !== 1) throw Error('Une actualisation concurrente des budgets a été envoyée.');
     });
     await delayed(page, creditsApi, null, async release => {
       await refreshBudgets.click();
