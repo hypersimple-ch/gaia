@@ -63,6 +63,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       throw Error(`${subject} s’est déplacé : ${JSON.stringify(before)} → ${JSON.stringify(after)}.`);
     }
   }
+  async function pendingRefresh(refresh) {
+    await refresh.and(refresh.page().locator('[aria-disabled="true"]')).waitFor();
+    const [,, width, height] = (await geometry(refresh))[0];
+    if (Math.abs(width - height) > 1 || (await refresh.innerText()).trim()) {
+      throw Error('L’actualisation en cours n’est pas un bouton carré sans texte.');
+    }
+  }
   async function delayed(target, url, response, exercise) {
     let attempts = 0;
     let release;
@@ -209,7 +216,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await selection('Utilisateurs').click();
       await pending;
       await users.getByText(cachedAddress, { exact: true }).waitFor();
-      await button(target, 'Actualisation…').waitFor();
+      await pendingRefresh(button(target, 'Actualiser'));
       if (await target.getByText('Chargement des membres et des invitations…', { exact: true }).count()) {
         throw Error('Le dernier résultat a été remplacé par un squelette.');
       }
@@ -235,7 +242,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await selection('Crédits').click();
       await request;
       await target.getByText(/Aucun cycle de crédits/).waitFor();
-      await button(target, 'Actualisation…').waitFor();
+      await pendingRefresh(button(target, 'Actualiser'));
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
       await target.getByText(/Aucun cycle de crédits/).waitFor();
@@ -245,7 +252,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await target.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       await target.getByText(/Aucun cycle de crédits/).waitFor();
-      await button(target, 'Actualisation…').waitFor({ state: 'detached' });
+      await button(target, 'Réessayer').waitFor({ state: 'detached' });
     });
     await selection('Journal').click();
     for (const [status, message] of accessErrors) {
@@ -305,6 +312,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   async function checkLoads(target, url) {
     const table = grid(target, 'Membres');
     const retry = button(target, 'Réessayer');
+    const refresh = button(target, 'Actualiser');
     const error = target.getByText('Impossible de charger cette page.', { exact: true });
     await target.clock.install();
     await delayed(target, usersApi, { status: 500 }, async release => {
@@ -313,6 +321,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await waiting.waitFor();
       release();
       await error.waitFor();
+      if ((await retry.innerText()).trim() !== 'Réessayer') throw Error('Le réessai initial doit rester libellé.');
       await waiting.waitFor({ state: 'detached' });
     });
     await assertPress(target, retry);
@@ -329,14 +338,20 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await table.waitFor();
       if (attempts() !== 1) throw Error('Le réessai a envoyé plusieurs demandes.');
     });
-    await delayed(target, usersApi, { status: 502 }, async release => {
-      const refresh = button(target, 'Actualiser');
+    await delayed(target, usersApi, { status: 502 }, async (release, attempts) => {
       const editor = button(target, 'Inviter une personne');
       const before = await geometry(table, editor, refresh);
-      await refresh.click();
-      await unchanged('Le tableau pendant l’actualisation', before, table, editor, button(target, 'Actualisation…'));
+      if (Math.abs(before[2][2] - before[2][3]) > 1 || (await refresh.innerText()).trim()) {
+        throw Error('L’actualisation n’est pas un bouton carré sans texte.');
+      }
+      await refresh.press('Enter');
+      await pendingRefresh(refresh);
+      await expectFocus(refresh, 'Actualisation en cours');
+      await refresh.press('Space');
+      await unchanged('Le tableau pendant l’actualisation', before, table, editor, refresh);
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
+      if (attempts() !== 1) throw Error('L’actualisation a envoyé plusieurs demandes.');
       await unchanged('Le tableau lorsque l’actualisation échoue', before, table, editor, retry);
       await target.clock.fastForward(16_000);
       if (!await target.getByText(refreshError, { exact: true }).isVisible()) throw Error('L’échec temporaire disparaît avant une nouvelle tentative.');
@@ -349,6 +364,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     }, async release => {
       await retry.click();
       await originalAdmin.waitFor();
+      await pendingRefresh(retry);
       await target.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       release();
       await table.getByRole('rowheader', { name: refreshedAddress, exact: true }).waitFor();
@@ -430,6 +446,21 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const journal = grid(page, 'Journal des changements');
     const event = journal.getByRole('row').filter({ has: page.getByText(`Motif : ${reason}`, { exact: true }) });
     await event.waitFor();
+    const refresh = button(page, 'Actualiser');
+    const readyRefresh = refresh.and(page.locator(':not([aria-disabled="true"])'));
+    await readyRefresh.waitFor();
+    await delayed(page, `${origin}/api/admin/journal`, null, async (release, attempts) => {
+      const before = await geometry(journal, refresh);
+      await refresh.press('Space');
+      await pendingRefresh(refresh);
+      await event.waitFor();
+      await unchanged('Le journal pendant son actualisation', before, journal, refresh);
+      await refresh.press('Enter');
+      release();
+      await readyRefresh.waitFor();
+      await event.waitFor();
+      if (attempts() !== 1) throw Error('Le journal a envoyé plusieurs demandes.');
+    });
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
       await journal.getByRole('columnheader', { name: 'Adresse concernée', exact: true })
@@ -445,6 +476,19 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await link(page, 'Crédits').click();
     await readBudget('120');
     await assertColumns(table, ['Membre', 'Budget', 'Consommé', 'Restant']);
+    await readyRefresh.waitFor();
+    await delayed(page, creditsApi, null, async (release, attempts) => {
+      const before = await geometry(table, refresh);
+      await refresh.press('Enter');
+      await pendingRefresh(refresh);
+      await readBudget('120');
+      await unchanged('Les budgets pendant leur actualisation', before, table, refresh);
+      await refresh.press('Enter');
+      release();
+      await readyRefresh.waitFor();
+      await readBudget('120');
+      if (attempts() !== 1) throw Error('Les crédits ont envoyé plusieurs demandes.');
+    });
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
       await budgetRow.getByText(/0\s*%/).waitFor();
@@ -1004,7 +1048,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await delayed(page, usersApi, { status: 502 }, async release => {
       await button(dialog, 'Enregistrer').click();
       await dialog.waitFor({ state: 'hidden' });
-      await button(page, 'Actualisation…').waitFor();
+      await pendingRefresh(button(page, 'Actualiser'));
       await oldRole.waitFor();
       await activated.getByText('Designer', { exact: true }).waitFor();
       await page.getByText(mutationNotice, { exact: true }).waitFor();
@@ -1042,7 +1086,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await delayed(page, usersApi, { status: 403 }, async release => {
       await button(dialog, 'Enregistrer').click();
       await dialog.waitFor({ state: 'hidden' });
-      await button(page, 'Actualisation…').waitFor();
+      await pendingRefresh(button(page, 'Actualiser'));
       await activated.getByText('Designer', { exact: true }).waitFor();
       await page.getByText(mutationNotice, { exact: true }).waitFor();
       release();

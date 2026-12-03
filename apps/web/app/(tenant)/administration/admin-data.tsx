@@ -1,7 +1,7 @@
 "use client";
 
-import { ActionButton, Notice } from "@gaia/ui";
-import { Skeleton } from "@heroui/react";
+import { ActionButton, Notice, Pictogram } from "@gaia/ui";
+import { Button, Skeleton, Spinner } from "@heroui/react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -204,8 +204,10 @@ export const adminRefreshError = "Impossible d’actualiser cette page. Les dern
 
 export function AdminRefresh({ retry, loading, failed }: { retry: () => void; loading: boolean; failed: boolean }) {
   return (
-    <ActionButton variant="ghost" className="gaia-modal-button tenant-admin-refresh" type="button" onPress={retry}
-      isPending={loading} pendingLabel="Actualisation…">{failed ? "Réessayer" : "Actualiser"}</ActionButton>
+    <Button variant="ghost" isIconOnly type="button" onPress={retry}
+      aria-label={failed ? "Réessayer" : "Actualiser"} isPending={loading}>
+      {loading ? <Spinner size="sm" color="current" aria-hidden="true" /> : <Pictogram name="refaire" />}
+    </Button>
   );
 }
 
