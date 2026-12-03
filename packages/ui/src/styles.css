@@ -243,7 +243,7 @@ body {
 .member-details dt { color: var(--muted); font-size: 0.875rem; }
 
 .gaia-form .input,
-.gaia-screen .button:not(.button--icon-only) {
+.gaia-screen .button:where(:not(.button--icon-only)) {
   min-height: var(--gaia-control-height, 3rem);
   border-radius: var(--field-radius);
   font-size: 1rem;
