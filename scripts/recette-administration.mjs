@@ -893,6 +893,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await input.fill(email);
     await page.bringToFront();
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    const refreshToast = page.getByRole('alertdialog').filter({ hasText: combinedRefreshDetail });
     const original = await delayed(page, usersApi, { status: 502 }, async release => {
       await submit.click();
       release();
@@ -912,13 +913,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('Le retour de copie', linkStep, invitationLink, copy, close);
       const invitationUrl = await discloseLink();
       await expectFocus(inviteButton, 'Fermeture de la remise du lien');
-      await page.getByText('Invitation créée.', { exact: true }).waitFor();
-      await page.getByText(combinedRefreshDetail, { exact: true }).waitFor();
-      await journalShortcut.waitFor();
+      await refreshToast.getByText('Invitation créée.', { exact: true }).waitFor();
+      await refreshToast.getByText(combinedRefreshDetail, { exact: true }).waitFor();
+      await link(refreshToast, 'Voir le journal').waitFor();
       return invitationUrl;
     });
-    await page.getByText('Invitation créée.', { exact: true }).hover();
-    await button(page, 'Fermer la notification').click();
+    await refreshToast.hover();
+    await button(refreshToast, 'Fermer la notification').click();
     await journalShortcut.waitFor({ state: 'hidden' });
     await modifyAdmin.click();
     await dialog.waitFor();
@@ -1020,20 +1021,21 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await journalShortcut.focus();
       await expectFocus(journalShortcut, 'Lien du journal pendant l’actualisation');
       release();
-      const title = page.getByText(mutationNotice, { exact: true });
-      const detail = page.getByText(combinedRefreshDetail, { exact: true });
+      const title = refreshToast.getByText(mutationNotice, { exact: true });
+      const detail = refreshToast.getByText(combinedRefreshDetail, { exact: true });
+      const shortcut = link(refreshToast, 'Voir le journal');
       await title.waitFor();
       await detail.waitFor();
       await oldRole.waitFor();
-      const closeNotice = button(page, 'Fermer la notification');
+      const closeNotice = button(refreshToast, 'Fermer la notification');
       await title.hover();
-      const boxes = await geometry(title, detail, journalShortcut, closeNotice);
+      const boxes = await geometry(title, detail, shortcut, closeNotice);
       const viewportWidth = page.viewportSize().width;
       if (boxes.some(([x, , width]) => x < 0 || x + width > viewportWidth + 1)
         || !await detail.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
         throw Error('La notification, son lien ou sa cible de fermeture ne tiennent pas sur mobile.');
       }
-      await journalShortcut.press('Enter');
+      await shortcut.press('Enter');
       await page.waitForURL(destination);
     });
     await link(page, 'Utilisateurs').click();
