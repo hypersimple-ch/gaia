@@ -74,6 +74,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await gate;
       try {
         await (response ? route.fulfill(response) : route.continue());
+      } catch (error) {
+        // A tab transition may cancel a request after its simulated response was queued.
+        if (!/Route is already handled/.test(error.message)) throw error;
       } finally {
         complete();
       }
@@ -230,12 +233,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await target.getByText(/Aucun cycle de crédits/).waitFor();
     });
     await selection('Journal').click();
+    await target.waitForURL(journalUrl);
+    await target.getByRole('heading', {name:'Journal des changements', exact:true}).waitFor();
     await delayed(target, creditsApi, { status: 502 }, async release => {
       const request = target.waitForRequest(creditsApi);
       await selection('Crédits').click();
       await request;
       await target.getByText(/Aucun cycle de crédits/).waitFor();
-      await button(target, 'Actualisation…').waitFor();
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
       await target.getByText(/Aucun cycle de crédits/).waitFor();
@@ -248,6 +252,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await button(target, 'Actualisation…').waitFor({ state: 'detached' });
     });
     await selection('Journal').click();
+    await target.waitForURL(journalUrl);
+    await target.getByRole('heading', {name:'Journal des changements', exact:true}).waitFor();
     for (const [status, message] of accessErrors) {
       // A previous users read must stay invalidated, even if its delayed response arrives after denial in Journal.
       await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async (releaseUsers, _attempts, completion) => {
