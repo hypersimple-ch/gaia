@@ -270,6 +270,12 @@ body {
   background-color: transparent;
 }
 
+.gaia-refresh { border-radius: 10px; }
+
+@supports (corner-shape: squircle) {
+  .gaia-refresh { border-radius: 999px; corner-shape: squircle; }
+}
+
 .gaia-form .password-entry > .password-toggle {
   position: absolute;
   inset-block-start: 0;

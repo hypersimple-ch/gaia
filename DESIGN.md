@@ -291,6 +291,9 @@ ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des bud
 l’heure du dernier relevé. Garder les données disponibles pendant l’actualisation
 et afficher l’avis d’échec si la reprise échoue. Si le premier chargement échoue,
 garder le bouton « Réessayer » avec son libellé visible.
+Dans l’édition des budgets, distinguer le réessai de lecture qui conserve le
+brouillon de l’actualisation explicite qui le réinitialise : placer le réessai
+dans son propre contexte d’échec, sans déplacer l’action explicite.
 
 L’œil du champ de mot de passe conserve sa position et son état accessible.
 Il utilise le bouton natif `ghost` avec `isIconOnly` et l’option explicite

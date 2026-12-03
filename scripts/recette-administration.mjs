@@ -71,6 +71,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     if (Math.abs(width - height) > 1 || layoutWidth < minSize || layoutHeight < minSize || text) {
       throw Error(`L’actualisation n’est pas un bouton carré sans texte, de taille suffisante (${width} × ${height}, ${layoutWidth} × ${layoutHeight}, "${text}").`);
     }
+    const softCorners = await refresh.evaluate(element => {
+      const style = getComputedStyle(element);
+      return CSS.supports('corner-shape: squircle')
+        ? ['squircle', 'superellipse(2)'].includes(style.cornerShape) && parseFloat(style.borderTopLeftRadius) >= element.offsetHeight / 2
+        : style.borderTopLeftRadius === '10px';
+    });
+    if (!softCorners) throw Error('L’actualisation ne présente pas les coins doux de Gaia.');
   }
   async function pendingRefresh(refresh, minSize = 0) {
     await refresh.and(refresh.page().locator('[aria-disabled="true"]')).waitFor();
@@ -467,18 +474,22 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const refresh = button(page, 'Actualiser');
     const readyRefresh = refresh.and(page.locator(':not([aria-disabled="true"])'));
     await readyRefresh.waitFor();
-    await delayed(page, `${origin}/api/admin/journal`, null, async (release, attempts) => {
-      const before = await geometry(journal, refresh);
-      await refresh.press('Space');
-      await pendingRefresh(refresh);
-      await event.waitFor();
-      await unchanged('Le journal pendant son actualisation', before, journal, refresh);
-      await refresh.press('Enter');
-      release();
-      await readyRefresh.waitFor();
-      await event.waitFor();
-      if (attempts() !== 1) throw Error('Le journal a envoyé plusieurs demandes.');
-    });
+    async function checkRetainedRefresh(api, content, assertData, key, subject) {
+      await delayed(page, api, null, async (release, attempts) => {
+        const before = await geometry(content, refresh);
+        await refresh.press(key);
+        await pendingRefresh(refresh);
+        await assertData();
+        await unchanged(subject, before, content, refresh);
+        await refresh.press('Enter');
+        release();
+        await readyRefresh.waitFor();
+        await assertData();
+        if (attempts() !== 1) throw Error(`${subject} : plusieurs demandes ont été envoyées.`);
+      });
+    }
+    await checkRetainedRefresh(`${origin}/api/admin/journal`, journal, () => event.waitFor(), 'Space',
+      'Le journal pendant son actualisation');
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
       await journal.getByRole('columnheader', { name: 'Adresse concernée', exact: true })
@@ -495,18 +506,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await readBudget('120');
     await assertColumns(table, ['Membre', 'Budget', 'Consommé', 'Restant']);
     await readyRefresh.waitFor();
-    await delayed(page, creditsApi, null, async (release, attempts) => {
-      const before = await geometry(table, refresh);
-      await refresh.press('Enter');
-      await pendingRefresh(refresh);
-      await readBudget('120');
-      await unchanged('Les budgets pendant leur actualisation', before, table, refresh);
-      await refresh.press('Enter');
-      release();
-      await readyRefresh.waitFor();
-      await readBudget('120');
-      if (attempts() !== 1) throw Error('Les crédits ont envoyé plusieurs demandes.');
-    });
+    await checkRetainedRefresh(creditsApi, table, () => readBudget('120'), 'Enter',
+      'Les budgets pendant leur actualisation');
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
       await budgetRow.getByText(/0\s*%/).waitFor();
@@ -608,6 +609,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await page.getByText(refreshError, { exact: true }).waitFor();
       await assertDraft();
+      await unchanged('La commande explicite après un échec', before, refreshBudgets);
+      await squareRefresh(retry);
+      const cue = page.getByText('Échec de lecture : réessayer sans effacer le brouillon.', { exact: true });
+      const [[, explicitY,, explicitHeight], [, cueY], [, retryY]] = await geometry(refreshBudgets, cue, retry);
+      if (cueY < explicitY + explicitHeight || retryY < explicitY + explicitHeight) {
+        throw Error('Le réessai ordinaire n’est pas séparé des actions de modification.');
+      }
       if (attempts() !== 1) throw Error('Une actualisation concurrente des budgets a été envoyée.');
     });
     await delayed(page, creditsApi, null, async release => {
@@ -633,14 +641,21 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await page.getByText(refreshError, { exact: true }).waitFor();
     });
-    await delayed(page, creditsApi, null, async release => {
-      await retry.click();
+    await delayed(page, creditsApi, null, async (release, attempts) => {
+      await retry.scrollIntoViewIfNeeded();
+      const before = await geometry(refreshBudgets, retry);
+      await retry.press('Space');
+      await pendingRefresh(retry);
+      await expectFocus(retry, 'Réessai ordinaire des budgets en cours');
+      await unchanged('Les commandes de lecture pendant le réessai ordinaire', before, refreshBudgets, retry);
+      await retry.press('Enter');
       release();
       await page.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       await save(page).and(page.locator(':enabled')).waitFor();
       if (await budget(page).inputValue() !== '130' || await reasonField(page).inputValue() !== 'Réessai de lecture ordinaire') {
         throw Error('Le réessai ordinaire a supprimé le brouillon.');
       }
+      if (attempts() !== 1) throw Error('Le réessai ordinaire a envoyé plusieurs demandes.');
     });
     await button(page, 'Annuler').click();
 

@@ -842,6 +842,13 @@ async function replay(page) {
     const {width, height} = await refreshAfterRecovery.boundingBox();
     if (Math.abs(width - height) > 0.75) throw Error('Commande d’actualisation non carrée');
     equal(await refreshAfterRecovery.innerText(), '', 'Commande d’actualisation sans texte visible');
+    const softCorners = await refreshAfterRecovery.evaluate(element => {
+      const style = getComputedStyle(element);
+      return CSS.supports('corner-shape: squircle')
+        ? ['squircle', 'superellipse(2)'].includes(style.cornerShape) && parseFloat(style.borderTopLeftRadius) >= element.offsetHeight / 2
+        : style.borderTopLeftRadius === '10px';
+    });
+    if (!softCorners) throw Error('L’actualisation du suivi ne présente pas les coins doux de Gaia.');
   };
   await assertIconOnly();
   try {

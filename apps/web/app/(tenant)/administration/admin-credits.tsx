@@ -251,8 +251,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               </div>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
               <div className="tenant-admin-dialog-actions">
-                {refreshFailed && <AdminRefresh retry={reload} loading={loading} failed />}
-                <Button variant="ghost" isIconOnly type="button" aria-label="Actualiser les budgets"
+                <Button variant="ghost" isIconOnly type="button" className="gaia-refresh" aria-label="Actualiser les budgets"
                   onPress={refreshDraft} isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing}>
                   {explicitRefreshing ? <Spinner size="sm" color="current" /> : <Pictogram name="refaire" />}
                 </Button>
@@ -264,6 +263,12 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                   {pending ? "Enregistrement…" : "Enregistrer les budgets"}
                 </button>
               </div>
+              {refreshFailed && (
+                <div className="tenant-admin-toolbar">
+                  <p className="secondary">Échec de lecture : réessayer sans effacer le brouillon.</p>
+                  <AdminRefresh retry={reload} loading={loading} failed />
+                </div>
+              )}
             </div>
           )}
         </form>

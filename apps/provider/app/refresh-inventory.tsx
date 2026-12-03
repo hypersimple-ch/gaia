@@ -24,7 +24,7 @@ export function RefreshInventory({ href }: { href: string }) {
   }
 
   return (
-    <Button type="button" variant="ghost" isIconOnly className="inventory-refresh"
+    <Button type="button" variant="ghost" isIconOnly className="gaia-refresh inventory-refresh"
       aria-label="Actualiser le suivi" isPending={pending} onPress={refresh}>
       {pending ? <Spinner size="sm" color="current" aria-hidden="true" /> : <Pictogram name="refaire" />}
     </Button>

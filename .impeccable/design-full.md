@@ -671,6 +671,9 @@ le reste.
   de l’administration, conserver les dernières données, l’avis d’erreur et
   le même pictogramme avec le nom accessible « Réessayer ». En revanche, si le
   premier chargement échoue, conserver un bouton avec le libellé visible « Réessayer ».
+  Dans l’édition des budgets, distinguer le réessai de lecture qui conserve le
+  brouillon de l’actualisation explicite qui le réinitialise : placer le réessai
+  dans son propre contexte d’échec, sans déplacer l’action explicite.
 - **Destructive :** fond obsidienne, texte blanc (« Retirer définitivement », « Supprimer »).
   Jamais rouge.
 - **Envoyer :** un carré nuit aux coins doux, de 36 px ; à 45 % d'opacité tant qu'il n'y a rien à

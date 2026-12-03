@@ -204,7 +204,7 @@ export const adminRefreshError = "Impossible d’actualiser cette page. Les dern
 
 export function AdminRefresh({ retry, loading, failed }: { retry: () => void; loading: boolean; failed: boolean }) {
   return (
-    <Button variant="ghost" isIconOnly type="button" onPress={retry}
+    <Button variant="ghost" isIconOnly type="button" className="gaia-refresh" onPress={retry}
       aria-label={failed ? "Réessayer" : "Actualiser"} isPending={loading}>
       {loading ? <Spinner size="sm" color="current" aria-hidden="true" /> : <Pictogram name="refaire" />}
     </Button>
