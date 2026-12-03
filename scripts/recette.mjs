@@ -360,10 +360,17 @@ async function replay(page) {
     const submit = page.getByRole('button', {name:/^(Se connecter|Connexion…)$/});
     await password.fill('Mot-de-passe-fictif-incorrect!');
     const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
-    await reveal.click();
+    await page.keyboard.press('Tab');
+    if (!await focused(reveal) || !await reveal.evaluate(button => button.matches(':focus-visible'))) {
+      throw Error('Le bouton de visibilité du mot de passe n’est pas accessible au clavier');
+    }
+    await page.keyboard.press('Space');
     equal(await password.getAttribute('type'), 'text', 'Mot de passe fournisseur visible sur demande');
-    await reveal.click();
+    equal(await reveal.getAttribute('aria-pressed'), 'true', 'État accessible du mot de passe visible');
+    await page.keyboard.press('Enter');
     equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
+    equal(await reveal.getAttribute('aria-pressed'), 'false', 'État accessible du mot de passe masqué');
+    equal(await password.inputValue(), 'Mot-de-passe-fictif-incorrect!', 'Mot de passe conservé après affichage');
     const stableSignIn = await preserveGeometry(password, submit);
     await holdProviderPost(`${supplier}/api/login`, async release => {
       await submit.click();
