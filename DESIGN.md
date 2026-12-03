@@ -282,6 +282,9 @@ du tableau : 36 rem par défaut, 46 rem dans l’inventaire « Espaces ».
 Ce composant est une variante explicite de tableau : il conserve les en-têtes
 Geist 600 de 13 px de « Membres » et la hauteur de ligne déterminée par le contenu,
 les marges internes et les commandes, plutôt que la densité générique de 52 px.
+Les lignes et les en-têtes partagent le même arrondi aux extrémités. Les lignes
+de consultation ne changent pas de fond au survol ; seules leurs commandes
+conservent leurs états interactifs.
 Dans « Espaces », le tableau et les commandes s’alignent sur une largeur de
 1040 px au plus ; les actions directes de ligne sont du texte souligné, sans
 contour au repos, et les commandes secondaires restent dans le menu à droite.
