@@ -34,6 +34,11 @@ import { appendFileSync, readFileSync } from 'node:fs';
 appendFileSync(${JSON.stringify(calls)}, 'call\\n');
 const { slug } = JSON.parse(readFileSync(0, 'utf8'));
 if (slug === 't66-recover') process.exit(1);
+if (slug === 't66-subnet' || slug === 't66-failed') {
+  console.error('private diagnostic with secret');
+  console.log(JSON.stringify({ error: slug === 't66-subnet' ? 'subnet_exhausted' : 'provision_failed' }));
+  process.exit(1);
+}
 console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provisionSecret: ${JSON.stringify(previousSecret)} }));
 `, { mode: 0o700 });
   Object.assign(process.env, {
@@ -73,6 +78,12 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
   const recover = create('t66-recover');
   const correct = create('t66-correct');
   const resume = create('t66-resume');
+  const exhausted = create('t66-subnet');
+  const failed = create('t66-failed');
+  const subnet = await awaitStatus(workspaces, exhausted, 'subnet_exhausted');
+  const generic = await awaitStatus(workspaces, failed, 'provision_failed');
+  assert.equal(subnet.origin, null);
+  assert.equal(generic.origin, null);
   await awaitStatus(workspaces, recover, 'deployment_uncertain');
   await awaitStatus(workspaces, correct, 'invitation_pending');
   await awaitStatus(workspaces, resume, 'invitation_pending');
@@ -102,5 +113,5 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
   await awaitStatus(workspaces, resume, 'ready');
 
   assert.deepEqual(attempts.toSorted(), ['t66-correct.localhost', 't66-correct.localhost', 't66-recover.localhost', 't66-resume.localhost', 't66-resume.localhost']);
-  assert.equal(await readFile(calls, 'utf8'), 'call\n'.repeat(3));
+  assert.equal(await readFile(calls, 'utf8'), 'call\n'.repeat(5));
 });

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
 import replayAdministration from './recette-administration.mjs';
+import { deploymentRefusal } from './recette-refusal.mjs';
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
@@ -34,6 +35,7 @@ async function replay(page) {
   });
   const email = 'direction@example.invalid';
   const [correctionTenant, renewalTenant] = tenants;
+  const origins = [];
   const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
   function equal(actual, expected, subject) {
     if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
@@ -294,20 +296,26 @@ async function replay(page) {
     await page.setViewportSize({width:320, height:700});
     try {
       await pictogram.waitFor();
-      await toast.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)));
-      const target = await close.boundingBox();
-      if (!target || target.width < 44 || target.height < 44) {
-        throw Error('La cible de fermeture de la notification mesure moins de 44 × 44 pixels CSS');
+      const [text, button] = await Promise.all([message.elementHandle(), close.elementHandle()]);
+      try {
+        await page.waitForFunction(([text, button]) => {
+          const target = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const lines = [...range.getClientRects()];
+          return target.width >= 44 && target.height >= 44
+            && document.documentElement.scrollWidth <= innerWidth
+            && target.left >= 0 && target.right <= innerWidth && target.top >= 0 && target.bottom <= innerHeight
+            && lines.length > 0 && lines.every(line =>
+              line.left >= 0 && line.right <= innerWidth && line.top >= 0 && line.bottom <= innerHeight
+              && (line.right <= target.left || line.left >= target.right || line.bottom <= target.top || line.top >= target.bottom));
+        }, [text, button], {timeout:3000});
+      } catch (cause) {
+        if (cause.name !== 'TimeoutError') throw cause;
+        throw Error('Notification illisible ou cible de fermeture inaccessible à 320 pixels', {cause});
+      } finally {
+        await Promise.all([text.dispose(), button.dispose()]);
       }
-      const readable = await message.evaluate((element, {x, y, width, height}) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return document.documentElement.scrollWidth <= innerWidth && x >= 0 && x + width <= innerWidth
-          && [...range.getClientRects()].every(rect =>
-            rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
-            && (rect.right <= x || rect.left >= x + width || rect.bottom <= y || rect.top >= y + height));
-      }, target);
-      if (!readable) throw Error('Notification de connexion tronquée ou recouverte à 320 pixels');
       await page.keyboard.press('F6');
       for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
       await waitForFocus(close);
@@ -597,6 +605,8 @@ async function replay(page) {
     const expected = row.getByText(status, {exact:true});
     const deadline = Date.now() + 120_000;
     while (!await expected.isVisible()) {
+      const refusal = await deploymentRefusal(page, row, slug, origins[0]);
+      if (refusal) throw Error(refusal);
       if (Date.now() > deadline) throw Error(`Suivi ${status} indisponible : ${slug}`);
       await page.waitForTimeout(650);
       if (await expected.isVisible()) break;
@@ -866,7 +876,6 @@ async function replay(page) {
     if (!await link.evaluate(element => element.matches(':focus-visible'))) throw Error('Lien Espaces sans focus clavier');
     equal(await link.getAttribute('aria-current'), 'page', 'Lien Espaces courant');
   }
-  const origins = [];
   let firstRadius;
   for (const {slug, name: baseName, color, password} of tenants) {
     const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;

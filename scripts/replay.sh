@@ -44,7 +44,11 @@ cleanup() {
   if [[ -n "$provider" ]]; then kill "$provider" 2>/dev/null || true; wait "$provider" 2>/dev/null || true; fi
   local failed=0 slug
   for slug in "${slugs[@]}"; do "$GAIA_REPLAY_PROVISION" reset "$slug" || failed=1; done
-  if ((failed)); then echo "Nettoyage incomplet : $work" >&2; exit 1; fi
+  if ((failed)); then
+    echo "Nettoyage incomplet : $work" >&2
+    if ((status == 0)); then status=1; fi
+    exit "$status"
+  fi
   rm -rf -- "$work"
   if ((status == 0)) && [[ $mode == --cli ]]; then
     echo 'OK (Playwright CLI) : deux espaces indépendants, invitations, droits et journal administratif.'
@@ -62,13 +66,14 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const { default: replay } = await import(pathToFileURL(process.argv[2]).href);
+const { deploymentRefusal } = await import(new URL('./recette-refusal.mjs', pathToFileURL(process.argv[2])));
 const tenants = JSON.parse(readFileSync(process.argv[3], 'utf8'));
 // Allow both provisioning waits (25 min 30 s each) and the browser steps.
 console.log(`async page => {
   let timer;
   try {
     return await Promise.race([
-      (${replay.toString()})(page, ${JSON.stringify(tenants)}),
+      (${replay.toString()})(page, ${JSON.stringify(tenants)}, (${deploymentRefusal.toString()})),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error('Délai maximal de la recette Playwright CLI dépassé.')), 55 * 60_000);
       }),
@@ -90,17 +95,20 @@ if [[ $# == 0 ]]; then
   slug=$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(0, "utf8")).slug)' <<<"$request")
   if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" || $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
     printf '%s\n' provision >>"${0%/*}/$slug-provisions"
-  fi
-  if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]]; then
-    "$GAIA_REPLAY_PROVISION" <<<"$request" >/dev/null
-    exit 1
-  fi
-  if [[ $slug == "$GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG" ]]; then
-    "$GAIA_REPLAY_PROVISION" <<<"$request" | node -e '
-      const { origin } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-      process.stdout.write(JSON.stringify({ origin, provisionSecret: "invalid-replay-provision-secret" }));
-    '
-    exit
+    # Fault injection applies only to successful provisioning. Preserve known
+    # failures and their original exit status, including the sanitized envelope.
+    if result=$("$GAIA_REPLAY_PROVISION" <<<"$request"); then
+      if [[ $slug == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]]; then exit 1; fi
+      printf '%s\n' "$result" | node -e '
+        const { origin } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        process.stdout.write(JSON.stringify({ origin, provisionSecret: "invalid-replay-provision-secret" }));
+      '
+      exit
+    else
+      status=$?
+      printf '%s\n' "$result"
+      exit "$status"
+    fi
   fi
   exec "$GAIA_REPLAY_PROVISION" <<<"$request"
 fi
@@ -132,6 +140,14 @@ if [[ $mode == --cli ]]; then
   playwright_cli press Enter >/dev/null
   # Keep fixture credentials in the local seeder, never in serialized browser code.
   playwright_cli --raw run-code --filename="$work/run-code.js" >origins.json
+  node --input-type=module - <<'EOF'
+import { readFileSync } from 'node:fs';
+const result = JSON.parse(readFileSync('origins.json', 'utf8'));
+if (typeof result?.refusal === 'string') {
+  console.error(result.refusal);
+  process.exitCode = 1;
+}
+EOF
   node "$root/scripts/recette-credit-cycle.mjs"
   node --input-type=module - "$root" >finish-code.js <<'EOF'
 import { readFileSync } from 'node:fs';
