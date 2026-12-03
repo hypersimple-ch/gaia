@@ -370,7 +370,7 @@ async function replay(page) {
       await stableSignIn('Connexion en cours');
       await page.keyboard.press('Enter');
       release();
-      await page.getByRole('region', {name:'Notifications'}).getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+      await page.getByRole('alertdialog', {name: /mot de passe incorrect/i}).waitFor();
       await stableSignIn('Échec de connexion');
     });
     await dismissSignInError();
