@@ -261,30 +261,10 @@ body {
   box-shadow: none;
 }
 
-.icon-only-button {
-  --button-bg-hover: var(--button-bg);
-}
-
-.icon-only-button > svg {
-  pointer-events: none;
-}
-
-.icon-only-button:is(:active, [data-pressed="true"]) {
-  &:not([data-touch-press]) { transform: none; }
-
-  @media (prefers-reduced-motion: reduce) {
-    transform: none;
-  }
-}
-
 .gaia-form .input[aria-invalid="true"] { border-color: var(--danger); }
 .gaia-form .field-error { color: var(--danger); }
 .gaia-form .password-entry { position: relative; }
 .gaia-form .password-entry .input { padding-inline-end: 3rem; }
-
-.gaia-form .password-entry > .button {
-  background-color: transparent;
-}
 
 .gaia-form .password-entry > .password-toggle {
   position: absolute;

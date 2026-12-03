@@ -360,10 +360,17 @@ async function replay(page) {
     const submit = page.getByRole('button', {name:/^(Se connecter|Connexion…)$/});
     await password.fill('Mot-de-passe-fictif-incorrect!');
     const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
-    await reveal.click();
+    await page.keyboard.press('Tab');
+    if (!await focused(reveal) || !await reveal.evaluate(button => button.matches(':focus-visible'))) {
+      throw Error('Le bouton de visibilité du mot de passe n’est pas accessible au clavier');
+    }
+    await page.keyboard.press('Space');
     equal(await password.getAttribute('type'), 'text', 'Mot de passe fournisseur visible sur demande');
-    await reveal.click();
+    equal(await reveal.getAttribute('aria-pressed'), 'true', 'État accessible du mot de passe visible');
+    await page.keyboard.press('Enter');
     equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
+    equal(await reveal.getAttribute('aria-pressed'), 'false', 'État accessible du mot de passe masqué');
+    equal(await password.inputValue(), 'Mot-de-passe-fictif-incorrect!', 'Mot de passe conservé après affichage');
     const stableSignIn = await preserveGeometry(password, submit);
     await holdProviderPost(`${supplier}/api/login`, async release => {
       await submit.click();
@@ -775,7 +782,7 @@ async function replay(page) {
   }
   await expectView(false);
   const inventorySession = await fontSession(page);
-  const inventoryText = ['#main-title', '.inventory-filter [href="/"]', '.inventory-refresh'];
+  const inventoryText = ['#main-title', '.inventory-filter [href="/"]'];
   const initialFaces = await renderedFaces(inventorySession, inventoryText);
   async function expectInventoryFacesUnchanged(subject) {
     equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), subject);
@@ -819,7 +826,7 @@ async function replay(page) {
   await recoveryNotice.waitFor();
   const recoveryDocument = await documentIdentity();
   const recoveryReading = await readTime.getAttribute('datetime');
-  const refreshAfterRecovery = page.getByRole('button', {name:/^(Actualiser le suivi|Actualisation…)$/});
+  const refreshAfterRecovery = page.getByRole('button', {name:'Actualiser le suivi', exact:true});
   const canonicalView = url => url.origin === supplier && url.pathname === '/' && url.searchParams.get('vue') === 'a-traiter';
   const releaseRefresh = Promise.withResolvers();
   let refreshRequests = 0;
@@ -830,13 +837,20 @@ async function replay(page) {
   }
   await page.route(canonicalView, holdRefresh);
   await refreshAfterRecovery.focus();
-  const stableRefresh = await preserveGeometry(refreshAfterRecovery, filter);
+  const stableRefresh = await preserveGeometry(refreshAfterRecovery, filter, readTime);
+  const assertIconOnly = async () => {
+    const {width, height} = await refreshAfterRecovery.boundingBox();
+    if (Math.abs(width - height) > 0.75) throw Error('Commande d’actualisation non carrée');
+    equal(await refreshAfterRecovery.innerText(), '', 'Commande d’actualisation sans texte visible');
+  };
+  await assertIconOnly();
   try {
     await Promise.all([
       page.waitForRequest(request => canonicalView(new URL(request.url()))),
       refreshAfterRecovery.press('Enter'),
     ]);
-    await page.getByRole('button', {name:'Actualisation…', exact:true}).waitFor();
+    await refreshAfterRecovery.and(page.locator('[aria-disabled="true"]')).waitFor();
+    await assertIconOnly();
     await stableRefresh('Actualisation en cours');
     await waitForFocus(refreshAfterRecovery);
     await page.keyboard.press('Enter');
@@ -870,6 +884,12 @@ async function replay(page) {
   if (!await focused(page.getByRole('heading', {name:'Espaces', exact:true}))) throw Error('Accès direct au contenu sans transfert du focus');
   for (const width of [390, resolution.width]) {
     await page.setViewportSize({...resolution, width});
+    const timestampBox = await readTime.boundingBox();
+    const refreshBox = await refreshAfterRecovery.boundingBox();
+    if (timestampBox.y >= refreshBox.y + refreshBox.height || refreshBox.y >= timestampBox.y + timestampBox.height) {
+      throw Error('Le relevé et son actualisation ne sont pas groupés');
+    }
+    await assertIconOnly();
     const link = page.getByRole('navigation', {name:'Console fournisseur'}).getByRole('link', {name:'Espaces'});
     await link.hover();
     equal(await rendered(link, 'text-decoration-line'), 'none', 'Lien de navigation sans soulignement au survol');

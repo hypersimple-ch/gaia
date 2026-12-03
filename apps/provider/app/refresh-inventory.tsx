@@ -1,6 +1,7 @@
 'use client';
 
-import { ActionButton, Pictogram } from '@gaia/ui';
+import { Button, Spinner } from '@heroui/react';
+import { Pictogram } from '@gaia/ui';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
@@ -23,9 +24,9 @@ export function RefreshInventory({ href }: { href: string }) {
   }
 
   return (
-    <ActionButton type="button" variant="ghost" className="provider-control inventory-refresh"
-      isPending={pending} pendingLabel="Actualisation…" onPress={refresh}>
-      <Pictogram name="refaire" /> Actualiser le suivi
-    </ActionButton>
+    <Button type="button" variant="ghost" isIconOnly className="inventory-refresh"
+      aria-label="Actualiser le suivi" isPending={pending} onPress={refresh}>
+      {pending ? <Spinner size="sm" color="current" aria-hidden="true" /> : <Pictogram name="refaire" />}
+    </Button>
   );
 }

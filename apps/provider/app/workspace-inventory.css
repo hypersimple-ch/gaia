@@ -16,7 +16,6 @@
 
 .inventory-follow-up {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.625rem 1rem;
   margin-inline-start: auto;
@@ -29,7 +28,7 @@
 }
 
 .inventory-count { font-variant-numeric: tabular-nums; }
-.inventory-refresh { border: 1px solid var(--field-border); }
+.inventory-refresh { flex: none; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
 .provider-content > :is(.inventory-heading, .inventory-tools, .inventory-table-area, .inventory-empty) {
