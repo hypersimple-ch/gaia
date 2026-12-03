@@ -1,6 +1,5 @@
 import { Table } from '@heroui/react';
-import { GaiaTable, Pictogram } from '@gaia/ui';
-import Link from 'next/link';
+import { Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
 import type { Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
@@ -8,7 +7,6 @@ import { BrandingAction, workspaceBrandingHref } from './branding-actions';
 import { InvitationAction } from './invitation-dialog';
 import { RecoveryAction } from './recovery-actions';
 import { WorkspaceActionMenu } from './workspace-action-menu';
-import './workspace-inventory.css';
 
 const statusIcons = {
   problem: 'alerte',
@@ -25,7 +23,7 @@ function RowAction(props: { action: WorkspaceAction; workspace: Workspace; csrf:
     label={workspaceActionLabel(action, workspace)} csrf={csrf} />;
 }
 
-function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
+export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
@@ -67,33 +65,5 @@ function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string 
         )}
       </Table.Cell>
     </Table.Row>
-  );
-}
-
-export function WorkspaceInventory({ shown, total, csrf }: { shown: Workspace[]; total: number; csrf: string }) {
-  if (!total) return (
-    <div className="inventory-empty">
-      <strong>Aucun espace pour l’instant.</strong>
-      <p>Les espaces provisionnés apparaîtront ici, avec le suivi de leur déploiement et de leur première invitation.</p>
-    </div>
-  );
-  if (!shown.length) return (
-    <div className="inventory-empty">
-      <strong>Aucun espace à traiter.</strong>
-      <p>Les espaces qui demandent votre intervention apparaîtront ici.</p>
-      <Link href="/" prefetch={false} scroll={false}>Afficher tous les espaces</Link>
-    </div>
-  );
-  return (
-    <div className="inventory-table-area">
-      <GaiaTable heading="inventory-summary" className="inventory-table" stackAt="46rem">
-        <Table.Header>
-          <Table.Column id="workspace" isRowHeader>Espace</Table.Column>
-          <Table.Column id="status">Suivi</Table.Column>
-          <Table.Column id="actions">Actions</Table.Column>
-        </Table.Header>
-        <Table.Body>{shown.map((workspace) => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={csrf} />)}</Table.Body>
-      </GaiaTable>
-    </div>
   );
 }

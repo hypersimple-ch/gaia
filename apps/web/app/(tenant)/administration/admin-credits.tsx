@@ -43,38 +43,49 @@ export function AdminCredits() {
     if (dataVersion !== explicitRefresh.current.dataVersion && status === undefined) setDraft(null);
     explicitRefresh.current = null;
   }, [dataVersion, loading, status, setDraft]);
-  if (!data) return (
-    <section className="tenant-admin-section">
-      <h2>Enveloppe de crédits IA</h2>
-      {status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
-        : <AdminSkeleton section="credits" />}
-    </section>
-  );
+  const revealClass = reveal ? " tenant-admin-reveal" : "";
   return (
-    <div className={reveal ? "tenant-admin-reveal" : undefined}>
-      {!data.cycle ? (
-        <section className="tenant-admin-section">
-          <div className="tenant-admin-section-head">
-            <h2>Enveloppe de crédits IA</h2>
-            {(loading || status !== undefined) && <AdminRefresh retry={reload} loading={loading} failed={status !== undefined} />}
+    <div className="tenant-credit-dashboard">
+      <section className="tenant-admin-section" aria-labelledby="credit-cycle-heading">
+        <div className="tenant-admin-section-head">
+          <h2 id="credit-cycle-heading">Enveloppe de crédits IA</h2>
+          {data && !data.cycle && (loading || status !== undefined) && <AdminRefresh retry={reload} loading={loading} failed={status !== undefined} />}
+        </div>
+        {!data ? (
+          status !== undefined ? <AdminLoadError status={status} retry={reload} loading={loading} />
+            : <AdminSkeleton section="credits" />
+        ) : !data.cycle ? (
+          <div className={`tenant-admin-section${revealClass}`}>
+            <p className="secondary">Aucun cycle de crédits n’est en cours. Contactez Gaia pour configurer votre enveloppe.</p>
+            <CreditNotices alerts={data.alerts} scope="company" />
+            <ActionToast message={!loading && status !== undefined ? adminRefreshError : undefined} error />
           </div>
-          <p className="secondary">Aucun cycle de crédits n’est en cours. Contactez Gaia pour configurer votre enveloppe.</p>
-          <CreditNotices alerts={data.alerts} scope="company" />
-          <ActionToast message={!loading && status !== undefined ? adminRefreshError : undefined} error />
-        </section>
-      ) : (
-        <CreditCycle initial={data} reload={reload} refreshDraft={() => {
-          explicitRefresh.current = { dataVersion };
-          reload();
-        }} explicitRefreshing={loading && explicitRefresh.current !== null}
-          loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} replaceData={replaceData} />
-      )}
+        ) : (
+          <div className={`tenant-admin-section tenant-credit-cycle-details${revealClass}`}>
+            <p className="secondary">Début du cycle : <AdminDate value={data.cycle.startsOn} />.
+              Fin du cycle : <AdminDate value={data.cycle.endsOn} />.</p>
+            <dl className="tenant-credit-totals">
+              <div><dt>Enveloppe du cycle</dt><dd>{units.format(data.cycle.envelope)}</dd></div>
+              <div><dt>Crédits attribués</dt><dd>{units.format(data.cycle.allocated)}</dd></div>
+              <div><dt>Crédits non attribués</dt><dd>{units.format(data.cycle.unallocated)}</dd></div>
+              <div><dt>Crédits consommés</dt><dd>{units.format(data.cycle.consumed)} <small>{data.cycle.envelope ? budgetPercent(data.cycle.consumed, data.cycle.envelope) : "—"}</small></dd></div>
+            </dl>
+            <CreditNotices alerts={data.alerts} scope="company" />
+          </div>
+        )}
+      </section>
+      {data?.cycle && <CreditCycle initial={data} revealClass={revealClass} reload={reload} refreshDraft={() => {
+        explicitRefresh.current = { dataVersion };
+        reload();
+      }} explicitRefreshing={loading && explicitRefresh.current !== null}
+        loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} replaceData={replaceData} />}
     </div>
   );
 }
 
-function CreditCycle({ initial: snapshot, reload, refreshDraft, explicitRefreshing, loading, refreshFailed, denyAccess, replaceData }: {
+function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, explicitRefreshing, loading, refreshFailed, denyAccess, replaceData }: {
   initial: CreditSnapshot;
+  revealClass: string;
   reload: () => void;
   refreshDraft: () => void;
   explicitRefreshing: boolean;
@@ -152,21 +163,8 @@ function CreditCycle({ initial: snapshot, reload, refreshDraft, explicitRefreshi
   }
 
   return (
-    <div className="tenant-credit-dashboard">
-      <section className="tenant-admin-section" aria-labelledby="credit-cycle-heading">
-        <h2 id="credit-cycle-heading">Enveloppe de crédits IA</h2>
-        <p className="secondary">Début du cycle : <AdminDate value={cycle.startsOn} />.
-          Fin du cycle : <AdminDate value={cycle.endsOn} />.</p>
-        <dl className="tenant-credit-totals">
-          <div><dt>Enveloppe du cycle</dt><dd>{units.format(cycle.envelope)}</dd></div>
-          <div><dt>Crédits attribués</dt><dd>{units.format(cycle.allocated)}</dd></div>
-          <div><dt>Crédits non attribués</dt><dd>{units.format(cycle.unallocated)}</dd></div>
-          <div><dt>Crédits consommés</dt><dd>{units.format(cycle.consumed)} <small>{cycle.envelope ? budgetPercent(cycle.consumed, cycle.envelope) : "—"}</small></dd></div>
-        </dl>
-        <CreditNotices alerts={alerts} scope="company" />
-      </section>
-
-      <section className="tenant-admin-section" aria-labelledby="credit-budget-heading">
+    <>
+      <section className={`tenant-admin-section${revealClass}`} aria-labelledby="credit-budget-heading">
         <div className="tenant-admin-section-head">
           <div>
             <h2 id="credit-budget-heading">Budgets individuels</h2>
@@ -270,7 +268,7 @@ function CreditCycle({ initial: snapshot, reload, refreshDraft, explicitRefreshi
         </form>
       </section>
 
-      <section className="tenant-admin-section" aria-labelledby="credit-model-heading">
+      <section className={`tenant-admin-section${revealClass}`} aria-labelledby="credit-model-heading">
         <h2 id="credit-model-heading">Consommation par modèle</h2>
         {!byModel.length ? <p className="secondary">Aucun crédit consommé pour ce cycle.</p> : (
           <dl className="tenant-credit-models">
@@ -284,6 +282,6 @@ function CreditCycle({ initial: snapshot, reload, refreshDraft, explicitRefreshi
       <ActionToast message={showRefreshError ? (notice ? `${notice} ${adminRefreshError}` : adminRefreshError) : notice}
         error={showRefreshError} href={notice ? "/administration?onglet=journal" : undefined} linkLabel="Voir le journal"
         onDismiss={() => setNotice(undefined)} />
-    </div>
+    </>
   );
 }

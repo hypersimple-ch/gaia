@@ -1,4 +1,5 @@
 import { canEditBranding, canRecoverDeployment, reissueStatuses, type Workspace } from './workspaces.ts';
+import type { InventoryView } from './inventory-view.ts';
 
 // problem : une action de l'opérateur débloque l'espace ; todo : la suite normale attend l'opérateur.
 export type WorkspaceStatusTone = 'problem' | 'todo' | 'progress' | 'done' | 'info';
@@ -52,15 +53,6 @@ export function workspaceActions(workspace: Workspace) {
   return actions;
 }
 
-export type InventoryView = 'tous' | 'a-traiter';
-
-export function inventoryView(value: unknown): InventoryView {
-  return value === 'a-traiter' ? 'a-traiter' : 'tous';
-}
-
-export function inventoryHref(view: InventoryView) {
-  return view === 'a-traiter' ? '/?vue=a-traiter' : '/';
-}
 
 export function workspaceInventory(workspaces: Workspace[], view: InventoryView) {
   const pending: Workspace[] = [];

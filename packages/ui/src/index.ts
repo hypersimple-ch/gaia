@@ -5,5 +5,6 @@ export { GaiaModal, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaPanel, GaiaScreen } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";
+export { GaiaTabNavigation } from "./tab-navigation";
 export { brandingTheme } from "./theme";
 export { TwoStepSignIn } from "./two-step-sign-in";

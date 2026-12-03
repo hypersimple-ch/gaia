@@ -299,6 +299,10 @@ de 150 ms. En mouvement réduit, les trois changements sont statiques.
 Au retour, actualiser en arrière-plan sans masquer les données ni écraser un
 brouillon. Ne jamais conserver à l’écran des données dont l’accès a été retiré.
 
+L’administration et les vues « Tous / À traiter » de la console Espaces utilisent
+la même barre de liens. Dans Espaces, filtrer immédiatement les lignes disponibles ;
+réserver le squelette du tableau à l’attente de données, pas au changement de filtre.
+
 Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
 à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
 En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ;

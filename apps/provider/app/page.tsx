@@ -1,29 +1,18 @@
 import { Pictogram } from '@gaia/ui';
-import Link from 'next/link';
-import { inventoryHref, inventoryReadingTime, inventoryView, workspaceInventory, type InventoryView } from '../src/inventory';
+import { inventoryReadingTime, workspaceInventory } from '../src/inventory';
 import { requireProviderSession } from '../lib/session';
 import { ProviderConsole } from './provider-console';
-import { RefreshInventory } from './refresh-inventory';
+import { InventoryViewPanel } from './inventory-view-panel';
 import { RecoveryNotice } from './recovery-actions';
-import { WorkspaceInventory } from './workspace-inventory';
+import { WorkspaceRow } from './workspace-inventory';
 
 export default async function ConsolePage({ searchParams }: {
   searchParams: Promise<{ vue?: string | string[]; reprise?: string | string[] }>;
 }) {
-  const { vue, reprise } = await searchParams;
-  const view = inventoryView(Array.isArray(vue) ? vue[0] : vue);
+  const { reprise } = await searchParams;
   const { auth, runtime } = await requireProviderSession();
-  const { shown, total, countPending, summary } = workspaceInventory(runtime.workspaces.list(), view);
+  const { shown, total, countPending, summary } = workspaceInventory(runtime.workspaces.list(), 'tous');
   const now = new Date();
-
-  function viewLink(target: InventoryView, label: string, count: number) {
-    return (
-      <Link href={inventoryHref(target)} prefetch={false} scroll={false}
-        aria-current={view === target ? 'page' : undefined}>
-        {label} <span className="inventory-count">{count}</span>
-      </Link>
-    );
-  }
 
   return (
     <ProviderConsole title="Espaces" csrf={auth.session.csrf} home>
@@ -33,18 +22,9 @@ export default async function ConsolePage({ searchParams }: {
           <Pictogram name="plus" /> Nouvel espace
         </a>
       </header>
-      <div className="inventory-tools">
-        <nav className="inventory-filter" aria-label="Espaces affichés">
-          {viewLink('tous', 'Tous', total)}
-          {viewLink('a-traiter', 'À traiter', countPending)}
-        </nav>
-        <div className="inventory-follow-up">
-          <p className="inventory-secondary">Suivi relevé à <time dateTime={now.toISOString()}>{inventoryReadingTime(now)}</time></p>
-          <RefreshInventory href={inventoryHref(view)} />
-        </div>
-      </div>
-      <RecoveryNotice result={reprise} />
-      <WorkspaceInventory shown={shown} total={total} csrf={auth.session.csrf} />
+      <InventoryViewPanel total={total} countPending={countPending} readingTime={inventoryReadingTime(now)}
+        readAt={now.toISOString()} recoveryNotice={<RecoveryNotice result={reprise} />}
+        rows={shown.map(workspace => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={auth.session.csrf} />)} />
     </ProviderConsole>
   );
 }

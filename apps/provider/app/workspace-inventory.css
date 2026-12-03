@@ -22,37 +22,10 @@
   margin-inline-start: auto;
 }
 
-.inventory-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.5rem;
-  border-block-end: 1px solid var(--border);
-}
-
-.inventory-filter a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
+.inventory-filter > a {
   min-block-size: var(--provider-control-height);
-  padding-inline: 0.125rem;
-  margin-block-end: -1px;
-  border-block-end: 2px solid transparent;
-  color: var(--muted);
+  padding-block: 0;
   font-size: 0.875rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.inventory-filter a:hover { text-decoration: none; color: var(--accent); }
-
-.inventory-filter a[aria-current='page'] {
-  border-block-end-color: var(--accent);
-  color: var(--accent);
-}
-
-@media (forced-colors: active) {
-  .inventory-filter a:not([aria-current='page']) { border-block-end-color: Canvas; }
-  .inventory-filter a[aria-current='page'] { border-block-end-color: LinkText; }
 }
 
 .inventory-count { font-variant-numeric: tabular-nums; }

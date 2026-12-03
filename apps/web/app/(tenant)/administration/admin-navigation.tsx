@@ -1,5 +1,6 @@
 "use client";
 
+import { GaiaTabNavigation } from "@gaia/ui";
 import { useSearchParams } from "next/navigation";
 import type { MouseEvent } from "react";
 import { AdminCredits } from "./admin-credits";
@@ -28,12 +29,12 @@ export function AdminNavigation({ currentEmail }: { currentEmail: string }) {
   const active = (requested.length === 1 && tabs.find(tab => tab.id === requested[0])) || tabs[0];
   return (
     <>
-      <nav className="tenant-admin-tabs" aria-label="Administration" onClick={navigate}>
+      <GaiaTabNavigation aria-label="Administration" onClick={navigate}>
         {tabs.map(tab => (
           <a key={tab.id} id={`admin-tab-${tab.id}`} href={tab.href}
             aria-current={active.id === tab.id ? "page" : undefined}>{tab.label}</a>
         ))}
-      </nav>
+      </GaiaTabNavigation>
       <AdminDataProvider>
         <section className="tenant-admin-panel" aria-labelledby={`admin-tab-${active.id}`} onClick={navigate}>
           <AdminAccessBoundary>
