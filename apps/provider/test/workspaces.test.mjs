@@ -181,3 +181,46 @@ test('tenant origins allow dynamic HTTPS ports for the exact worktree suffix onl
     });
   }
 });
+
+test('opening an encrypted inventory with the wrong key fails before serving it and preserves the original handoff', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gaia-provider-key-'));
+  const command = join(directory, 'provision.mjs');
+  const env = {
+    GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: 'a'.repeat(64),
+    GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+    NODE_ENV: 'development',
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  await writeFile(command, '#!/usr/bin/env node\n', { mode: 0o700 });
+  legacyInventory(directory);
+  const handoff = { email: provision.email, invitationUrl: `${origin}/invitation#token=original` };
+  const db = new DatabaseSync(join(directory, 'provider.sqlite'));
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(Buffer.from(`${slug}:handoff`));
+  const blob = Buffer.concat([cipher.update(JSON.stringify(handoff)), cipher.final()]);
+  db.prepare("UPDATE workspace SET status = 'ready', handoff_until = ?").run(Date.now() + 60_000);
+  db.prepare('UPDATE operational_state SET payload = ?').run(Buffer.concat([nonce, cipher.getAuthTag(), blob]));
+  db.exec('PRAGMA user_version = 2');
+  db.close();
+  assert.throws(() => openWorkspaces(), /clé d’origine/);
+  // A production startup must keep its original per-workspace failure
+  // boundary. Use a separate process because a successful open owns SQLite.
+  const { spawnSync } = await import('node:child_process');
+  const production = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { openWorkspaces } from ${JSON.stringify(new URL('../src/workspaces.ts', import.meta.url).href)};
+    const store = openWorkspaces();
+    console.log(JSON.stringify(store.list().map(workspace => workspace.status)));
+  `], { env: { ...process.env, NODE_ENV: 'production' }, encoding: 'utf8' });
+  assert.equal(production.status, 0, production.stderr);
+  assert.deepEqual(JSON.parse(production.stdout), ['ready']);
+  process.env.GAIA_PROVIDER_STATE_KEY = key.toString('hex');
+  assert.deepEqual(openWorkspaces().handoff(slug), handoff);
+});

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync,
   realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { command, writePrivate } from './provision-common.mjs';
@@ -145,26 +146,28 @@ function providerSettings({ checkout, provider, tenants, suffix, port }) {
   };
 }
 
-function loadCredentials(envFile, provider, primaryCheckout) {
-  let env;
-  try { env = parseEnv(readFileSync(envFile, 'utf8')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const directory = primaryCheckout && env?.GAIA_PROVIDER_STATE_DIR
-    ? resolve(primaryCheckout, env.GAIA_PROVIDER_STATE_DIR) : provider;
-  if (!/^[0-9a-f]{64}$/i.test(env?.GAIA_PROVIDER_STATE_KEY ?? '')) {
-    if (statIfPresent(join(directory, 'provider.sqlite')) ||
-        (directory !== provider && statIfPresent(join(provider, 'provider.sqlite')))) {
-      throw new Error(`Inventaire existant : restaurer ${envFile} avec sa clé d’origine au lieu de générer une nouvelle clé.`);
-    }
+function readCredentials(envFile) {
+  try { return parseEnv(readFileSync(envFile, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return undefined; }
+}
+
+function checkInventoryKey(envFile, directory, key) {
+  if (!/^[0-9a-f]{64}$/i.test(key ?? '') && statIfPresent(join(directory, 'provider.sqlite'))) {
+    throw new Error(`Inventaire existant : restaurer ${envFile} avec sa clé d’origine au lieu de générer une nouvelle clé.`);
   }
+}
+
+function loadCredentials(envFile, provider) {
+  const env = readCredentials(envFile);
+  checkInventoryKey(envFile, provider, env?.GAIA_PROVIDER_STATE_KEY);
   return env;
 }
 
-function newCredentials() {
-  return {
-    GAIA_PROVIDER_PASSWORD: randomBytes(32).toString('base64url'),
-    GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex'),
-  };
+function completeCredentials(settings, existing) {
+  settings.GAIA_PROVIDER_EMAIL = existing?.GAIA_PROVIDER_EMAIL || settings.GAIA_PROVIDER_EMAIL;
+  settings.GAIA_PROVIDER_PASSWORD = existing?.GAIA_PROVIDER_PASSWORD || randomBytes(32).toString('base64url');
+  settings.GAIA_PROVIDER_STATE_KEY = existing?.GAIA_PROVIDER_STATE_KEY || randomBytes(32).toString('hex');
+  return settings;
 }
 
 async function initializeCa(settings, env) {
@@ -177,15 +180,58 @@ async function initializeCa(settings, env) {
 export async function initializePrimaryDev(checkout) {
   const envFile = join(checkout, '.env');
   const provider = join(checkout, '.gaia-local', 'provider');
-  const settings = providerSettings({ checkout, provider, tenants: join(checkout, '.gaia-local', 'tenants'),
-    suffix: 'localhost', port: 3100 });
-  const example = join(checkout, '.env.example');
-  if (!statIfPresent(example)) writeFileSync(example, envContents(settings), { flag: 'wx', mode: 0o600 });
-  if (loadCredentials(envFile, provider, checkout)) return;
-  await initializeCa(settings, process.env);
-  writeFileSync(envFile, envContents({ ...settings, ...newCredentials() }), { flag: 'wx', mode: 0o600 });
+  const paths = devOwnerPaths(checkout);
+  return withLock(`${paths.owner}.init`, async () => {
+    const existing = readCredentials(envFile);
+    const freshRoot = join(checkout, '.gaia-local', 'tenants');
+    const legacyRoot = join(homedir(), '.local', 'state', 'gaia-local');
+    const exampleSettings = providerSettings({ checkout, provider, tenants: freshRoot,
+      suffix: 'localhost', port: 3100 });
+    const example = join(checkout, '.env.example');
+    if (!statIfPresent(example)) writeFileSync(example, envContents(exampleSettings), { flag: 'wx', mode: 0o600 });
+
+    const persistedRoot = existing?.GAIA_LOCAL_STATE_DIR || (existing ? legacyRoot : freshRoot);
+    const persistedProvider = resolve(checkout, existing?.GAIA_PROVIDER_STATE_DIR || provider);
+    checkInventoryKey(envFile, persistedProvider, existing?.GAIA_PROVIDER_STATE_KEY);
+    if (persistedProvider !== provider) checkInventoryKey(envFile, provider, existing?.GAIA_PROVIDER_STATE_KEY);
+    const defaults = completeCredentials(providerSettings({ checkout, provider, tenants: persistedRoot,
+      suffix: existing?.GAIA_TENANT_ORIGIN_SUFFIX || 'localhost', port: existing?.PORT || 3100 }), existing);
+    const persisted = Object.fromEntries(Object.entries(defaults).map(([name, value]) => [name, existing?.[name] || value]));
+    const overrides = Object.fromEntries(Object.keys(defaults).filter(name => process.env[name])
+      .map(name => [name, process.env[name]]));
+    const resolved = { ...persisted, ...overrides };
+    const runtimeDefaults = providerSettings({ checkout, provider, tenants: resolved.GAIA_LOCAL_STATE_DIR,
+      suffix: resolved.GAIA_TENANT_ORIGIN_SUFFIX, port: resolved.PORT });
+    if (!overrides.GAIA_PROVIDER_ORIGIN && (overrides.PORT || overrides.GAIA_TENANT_ORIGIN_SUFFIX)) {
+      resolved.GAIA_PROVIDER_ORIGIN = runtimeDefaults.GAIA_PROVIDER_ORIGIN;
+    }
+    if (!overrides.NODE_EXTRA_CA_CERTS && overrides.GAIA_LOCAL_STATE_DIR) {
+      resolved.NODE_EXTRA_CA_CERTS = runtimeDefaults.NODE_EXTRA_CA_CERTS;
+    }
+    const runtimeProvider = resolve(checkout, resolved.GAIA_PROVIDER_STATE_DIR);
+    checkInventoryKey(envFile, runtimeProvider, overrides.GAIA_PROVIDER_STATE_KEY || existing?.GAIA_PROVIDER_STATE_KEY);
+
+    for (const settings of [persisted, resolved]) {
+      if (settings.NODE_EXTRA_CA_CERTS !== join(settings.GAIA_LOCAL_STATE_DIR, 'ca.crt')) continue;
+      const hasCert = !!statIfPresent(settings.NODE_EXTRA_CA_CERTS);
+      const hasKey = !!statIfPresent(join(settings.GAIA_LOCAL_STATE_DIR, 'ca.key'));
+      if (hasCert !== hasKey) throw new Error(`Autorité de certification locale incomplète : ${settings.GAIA_LOCAL_STATE_DIR}.`);
+      if (!hasCert) await initializeCa({ ...settings, GAIA_PROVISION_COMMAND: defaults.GAIA_PROVISION_COMMAND }, process.env);
+    }
+    const missing = Object.fromEntries(Object.entries(persisted).filter(([name]) => !existing?.[name]));
+    if (Object.keys(missing).length || !existing) {
+      const contents = existing ? readFileSync(envFile, 'utf8') + '\n' : '';
+      writePrivate(envFile, contents + envContents(missing));
+    }
+    return resolved;
+  });
 }
 
+function selectedPort(profile, existing) {
+  const saved = Number(existing?.PORT);
+  return Number.isInteger(saved) && saved >= firstPort && saved < firstPort + portCount
+    ? saved : profile.preferredPort;
+}
 function linkedSettings(profile, port) {
   return providerSettings({ checkout: profile.checkout, provider: providerDirectory(profile), tenants: profile.root,
     suffix: profile.suffix, port });
@@ -205,12 +251,15 @@ export async function prepareDevWorktree(checkout) {
     ensureDirectory(providerDirectory(profile));
     ensureDirectory(profile.root);
     const existing = loadCredentials(profile.envFile, providerDirectory(profile));
-    const settings = linkedSettings(profile, profile.preferredPort);
+    const settings = completeCredentials(linkedSettings(profile, selectedPort(profile, existing)), existing);
     const hasCert = checkLocalPath(settings.NODE_EXTRA_CA_CERTS);
     const hasKey = checkLocalPath(join(profile.root, 'ca.key'));
     if (hasCert !== hasKey) throw new Error(`Autorité de certification locale incomplète : ${profile.root}.`);
     if (!hasCert) await initializeCa(settings, cleanWorktreeEnvironment(process.env));
-    if (!existing) writePrivate(profile.envFile, envContents({ ...settings, ...newCredentials() }));
+    if (!existing || Object.keys(settings).length !== Object.keys(existing).length ||
+        Object.entries(settings).some(([key, value]) => existing[key] !== value)) {
+      writePrivate(profile.envFile, envContents(settings));
+    }
   });
   return profile;
 }
@@ -232,19 +281,14 @@ export async function startDevWorktree(profile) {
     const origin = await initLock(profile, async () => {
       const existing = loadCredentials(profile.envFile, providerDirectory(profile));
       if (!existing) throw new Error(`Profil de développement absent : ${profile.envFile}.`);
-      const saved = Number(existing.PORT);
-      const start = Number.isInteger(saved) && saved >= firstPort && saved < firstPort + portCount
-        ? saved : profile.preferredPort;
+      const start = selectedPort(profile, existing);
       ensureDirectory(runtimeDirectory);
       for (let i = 0; i < portCount; i++) {
         const port = firstPort + (start - firstPort + i) % portCount;
         unlockPort = await acquireLock(join(runtimeDirectory, `provider-${port}.lock`), true);
         if (!unlockPort) continue;
         if (await availableOnLoopback(port)) {
-          const settings = linkedSettings(profile, port);
-          for (const key of ['GAIA_PROVIDER_EMAIL', 'GAIA_PROVIDER_PASSWORD', 'GAIA_PROVIDER_STATE_KEY']) {
-            if (Object.hasOwn(existing, key)) settings[key] = existing[key];
-          }
+          const settings = completeCredentials(linkedSettings(profile, port), existing);
           if (Object.keys(settings).length !== Object.keys(existing).length ||
               Object.entries(settings).some(([key, value]) => existing[key] !== value)) {
             writePrivate(profile.envFile, envContents(settings));

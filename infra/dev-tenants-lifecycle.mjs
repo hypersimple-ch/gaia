@@ -2,8 +2,8 @@
 //
 // Public interface (all throw on failure, never print secrets):
 // - servingTenantUrls(root, tenantSuffix, { signal } = {}) → string[] (origins, by slug)
-//   Validated ready tenants of this root whose gateway is really running for this
-//   checkout: the container’s Compose project AND working-directory labels must match.
+//   Validated ready tenants with all running services belonging to this checkout,
+//   whose web and branding API respond over trusted HTTPS.
 // - pauseTenants(root, tenantSuffix) → { paused: [{ slug, origin, services }], offline: [slug] }
 //   Records the running service subset of each serving tenant in the checkout-local
 //   `.gaia-local/dev-resume.json` before stopping it. Tenants that cannot be paused
@@ -19,11 +19,11 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkLocalPath } from './dev-worktree.mjs';
 import { command, isLocalProject, saveState, scanReadyTenants, servicesOfInterest,
-  withTenantLock } from './provision-common.mjs';
+  tenantResponds, withTenantLock } from './provision-common.mjs';
 
 export const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provisioner = fileURLToPath(new URL('./provision-local.mjs', import.meta.url));
-const statusTimeout = 4_000;
+const statusTimeout = 2_000;
 const discoveryTimeout = 30_000;
 const operationTimeout = 300_000;
 const composeProjectLabel = 'com.docker.compose.project';
@@ -119,34 +119,40 @@ export async function servingTenantUrls(root, tenantSuffix, { signal } = {}) {
   const serving = [];
   if (!candidates.length) return serving;
   const running = await runningContainers(signal, statusTimeout);
-  const gateways = new Map();
-  for (const { id, project, service } of running) {
-    if (service !== 'gateway' || gateways.has(project)) continue;
-    if (candidates.some(({ state }) => state.project === project)) gateways.set(project, id);
-  }
-  if (!gateways.size) return serving;
+  const active = candidates.filter(({ state }) => {
+    const rows = running.filter(({ project, service }) =>
+      project === state.project && servicesOfInterest.includes(service));
+    return rows.length === servicesOfInterest.length
+      && servicesOfInterest.every((service) => rows.some((row) => row.service === service));
+  });
+  if (!active.length) return serving;
+  const projects = new Set(active.map(({ state }) => state.project));
+  const ids = running.filter(({ project, service }) =>
+    projects.has(project) && servicesOfInterest.includes(service)).map(({ id }) => id);
   const output = await command('docker', ['inspect', '--type', 'container', '--format',
-    '{{json .Config.Labels}}', ...gateways.values()], { signal, timeout: statusTimeout });
+    '{{json .Config.Labels}}', ...ids], { signal, timeout: statusTimeout });
   const directories = new Map();
   for (const line of output.split('\n').filter(Boolean)) {
-    // One JSON object of labels per line: paths with spaces stay intact.
     const labels = JSON.parse(line);
-    directories.set(labels[composeProjectLabel], labels[composeDirectoryLabel]);
+    directories.set(`${labels[composeProjectLabel]} ${labels[composeServiceLabel]}`, labels[composeDirectoryLabel]);
   }
-  for (const { state, directory } of candidates) {
-    const observed = directories.get(state.project);
-    if (typeof observed === 'string' && resolve(observed) === directory) serving.push(state.origin);
-  }
-  return serving;
+  const owned = active.filter(({ state, directory }) => servicesOfInterest.every((service) => {
+    const observed = directories.get(`${state.project} ${service}`);
+    return typeof observed === 'string' && resolve(observed) === directory;
+  }));
+  if (!owned.length) return serving;
+  const ca = readFileSync(join(root, 'ca.crt'));
+  const responding = await Promise.all(owned.map(({ state }) => tenantResponds(state.origin, ca)));
+  return owned.filter((_, index) => responding[index]).map(({ state }) => state.origin);
 }
 
 // Per-tenant work runs through the provisioner so it reuses its validation, composition
 // access and locks; the child prints one JSON outcome line on stdout. The operation is
 // never interrupted once started.
-async function tenantOperation(operation, slug, root) {
+async function tenantOperation(operation, slug, root, tenantSuffix) {
   const stdout = await command(process.execPath, [provisioner, operation, slug], {
     timeout: operationTimeout,
-    env: { ...process.env, GAIA_LOCAL_STATE_DIR: root },
+    env: { ...process.env, GAIA_LOCAL_STATE_DIR: root, GAIA_TENANT_ORIGIN_SUFFIX: tenantSuffix },
   });
   let outcome;
   try {
@@ -169,7 +175,7 @@ export async function pauseTenants(root, tenantSuffix) {
     .map(([slug]) => slug).sort();
   for (const [slug, state] of candidates) {
     try {
-      const outcome = await tenantOperation('dev-pause', slug, root);
+      const outcome = await tenantOperation('dev-pause', slug, root, tenantSuffix);
       if (outcome.status === 'paused') {
         paused.push({ slug, origin: outcome.origin, services: outcome.services });
       } else if (outcome.status === 'offline' || outcome.status === 'discarded') {
@@ -189,7 +195,7 @@ export async function pauseTenants(root, tenantSuffix) {
   return { paused, offline };
 }
 
-export async function resumeTenants(root, signal) {
+export async function resumeTenants(root, signal, tenantSuffix = 'localhost', recovering) {
   root = resolve(root);
   const entries = readResumeEntries();
   const resumed = [];
@@ -205,15 +211,20 @@ export async function resumeTenants(root, signal) {
       continue;
     }
     try {
-      const outcome = await tenantOperation('dev-resume', entry.slug, root);
+      const outcome = await tenantOperation('dev-resume', entry.slug, root, tenantSuffix);
       if (outcome.status === 'resumed') {
         resumed.push({ slug: entry.slug, origin: outcome.origin, services: outcome.services });
         started.push(entry.slug);
       } else if (outcome.status === 'discarded') {
         discarded.push({ slug: entry.slug, reason: outcome.reason });
       } else if (outcome.status === 'skipped') {
-        // A busy dev session or dev containers left behind: diagnose, never claim success.
-        failures.push(new Error(`${entry.slug} : reprise locale refusée (${outcome.reason}).`));
+        // Full startup recovery can replace verified abandoned hot containers;
+        // a plain resume still refuses to claim success for them.
+        if (outcome.reason === 'dev-containers' && recovering?.has(entry.slug)) {
+          skipped.push({ slug: entry.slug, reason: outcome.reason });
+        } else {
+          failures.push(new Error(`${entry.slug} : reprise locale refusée (${outcome.reason}).`));
+        }
       } else if (outcome.status === 'absent') {
         discarded.push({ slug: entry.slug, reason: 'absent' });
       } else {
@@ -229,7 +240,7 @@ export async function resumeTenants(root, signal) {
   // source of what must come back.
   if (aborted) {
     for (const slug of started) {
-      try { await tenantOperation('dev-pause', slug, root); }
+      try { await tenantOperation('dev-pause', slug, root, tenantSuffix); }
       catch (error) { failures.push(error); }
     }
   }
@@ -238,4 +249,28 @@ export async function resumeTenants(root, signal) {
       ...failures.map((error) => error.message)].join('\n'));
   }
   return { resumed, discarded, skipped, aborted };
+}
+
+// One startup pass, not a watcher. The resume journal still describes pauses,
+// but the inventory also contains manually stopped (or partially stopped) spaces.
+export async function recoverTenants(root, tenantSuffix, signal) {
+  root = resolve(root);
+  readResumeEntries(); // Fail closed before any mutation if the journal is unreadable.
+  const { tenants, failures } = scanReadyTenants(root, tenantSuffix);
+  try { await resumeTenants(root, signal, tenantSuffix, tenants); }
+  catch (error) { failures.push(error); }
+  const ready = [];
+  for (const [slug] of [...tenants].sort(bySlug)) {
+    if (signal?.aborted) break;
+    try {
+      const outcome = await tenantOperation('dev-recover', slug, root, tenantSuffix);
+      if (outcome.status !== 'ready') {
+        throw new Error(`${slug} : récupération locale refusée (${outcome.reason ?? outcome.status}).`);
+      }
+      ready.push({ slug, origin: outcome.origin });
+    } catch (error) {
+      failures.push(new Error(`${slug} : ${error.message}`));
+    }
+  }
+  return { ready, failures };
 }

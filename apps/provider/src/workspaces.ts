@@ -251,9 +251,6 @@ export function openWorkspaces(): WorkspaceStore {
     CREATE TABLE IF NOT EXISTS branding_intent (
       slug TEXT PRIMARY KEY REFERENCES workspace(slug), requested TEXT NOT NULL
     ) STRICT;
-    UPDATE workspace SET status = 'deployment_uncertain' WHERE status = 'deploying';
-    UPDATE workspace SET status = 'invitation_pending' WHERE status = 'issuing';
-    UPDATE workspace SET status = 'reissue_uncertain' WHERE status = 'reissuing';
     COMMIT;
   `);
 
@@ -288,6 +285,29 @@ export function openWorkspaces(): WorkspaceStore {
       .setAAD(Buffer.from(`${slug}:${kind}`)).setAuthTag(blob.subarray(12, 28));
     return JSON.parse(Buffer.concat([decipher.update(blob.subarray(28)), decipher.final()]).toString('utf8')) as T;
   }
+
+  // Authenticate every remaining encrypted record before any recovery or expiry
+  // can change the inventory. A syntactically valid but wrong key must not
+  // leave a console that appears ready until somebody tries to open a handoff.
+  if (process.env.NODE_ENV === 'development') {
+    try {
+      const rows = database.prepare(`
+        SELECT workspace.slug, status FROM operational_state JOIN workspace USING (slug)
+      `).all() as { slug: string; status: Status }[];
+      for (const row of rows) load(row.slug, row.status === 'ready' ? 'handoff' : 'pending');
+    } catch {
+      database.close();
+      throw new Error(`Inventaire illisible dans ${directory} : vérifier et restaurer sa clé d’origine (GAIA_PROVIDER_STATE_KEY).`);
+    }
+  }
+
+  transaction(() => {
+    database.exec(`
+      UPDATE workspace SET status = 'deployment_uncertain' WHERE status = 'deploying';
+      UPDATE workspace SET status = 'invitation_pending' WHERE status = 'issuing';
+      UPDATE workspace SET status = 'reissue_uncertain' WHERE status = 'reissuing';
+    `);
+  });
 
   function clear(slug: string) {
     database.prepare('DELETE FROM operational_state WHERE slug = ?').run(slug);

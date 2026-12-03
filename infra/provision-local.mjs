@@ -13,7 +13,7 @@ import { acquireDevOwner } from './dev-owner.mjs';
 import { discardResumeEntry, readResumeEntries, recordResumeEntry, servingTenantUrls }
   from './dev-tenants-lifecycle.mjs';
 import {
-  cleanWorktreeEnvironment, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
+  cleanWorktreeEnvironment, initializePrimaryDev, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
   validateDevWorktree, withLocalPortLock,
 } from './dev-worktree.mjs';
 import { application, command, credentials, infrastructure, isLocalTenantState, localEnv, printConnection,
@@ -282,8 +282,7 @@ async function developTenant(root, slug, signal) {
         || !existsSync(envFile) || readFileSync(envFile, 'utf8') !== localEnv(currentState)) return false;
       const current = await snapshot();
       if (!running(current, infrastructure)
-        || infrastructure.some((name) => current.get(name).id !== production.get(name).id)
-        || (!partial && !application.some((name) => current.get(name)?.running))) return false;
+        || infrastructure.some((name) => current.get(name).id !== production.get(name).id)) return false;
       // A separate update may have replaced one of the services. Restore only
       // our own containers, or a slot vacated by our interrupted recreation.
       const targets = application.filter((name, index) => {
@@ -296,8 +295,14 @@ async function developTenant(root, slug, signal) {
       if (await command('docker', ['image', 'inspect', '--format', '{{.Id}}', image], { privateOutput: true }) !== base) {
         throw new Error('L’image de production locale a changé pendant la session.');
       }
-      await up(targets);
-      const restoredPair = targets.length === application.length;
+      // A manual stop during dev must not be undone by docker wait. Recreate
+      // stopped slots with the production image, but leave them stopped.
+      const stopped = partial ? [] : targets.filter((name) => !current.get(name)?.running);
+      const active = targets.filter((name) => !stopped.includes(name));
+      if (active.length) await up(active);
+      if (stopped.length) await tenantCompose(['up', '--no-start', '--no-deps', '--no-build',
+        '--pull', 'never', '--force-recreate', ...stopped]);
+      const restoredPair = targets.length === application.length && stopped.length === 0;
       if (restoredPair) await ready();
       return restoredPair;
     };
@@ -362,9 +367,9 @@ const useLinkedRoot = linkedProfile && (devAllRequested || process.env.npm_lifec
   || !explicitRoot || explicitRoot === linkedProfile.root);
 const settings = !linkedProfile && (!explicitRoot || devAllRequested) && existsSync(settingsFile)
   ? parseEnv(readFileSync(settingsFile, 'utf8')) : {};
-const localRoot = useLinkedRoot ? linkedProfile.root : explicitRoot || settings.GAIA_LOCAL_STATE_DIR
+let localRoot = useLinkedRoot ? linkedProfile.root : explicitRoot || settings.GAIA_LOCAL_STATE_DIR
   || join(homedir(), '.local', 'state', 'gaia-local');
-const localTenantSuffix = useLinkedRoot ? linkedProfile.suffix : 'localhost';
+let localTenantSuffix = useLinkedRoot ? linkedProfile.suffix : process.env.GAIA_TENANT_ORIGIN_SUFFIX || settings.GAIA_TENANT_ORIGIN_SUFFIX || 'localhost';
 if (useLinkedRoot) validateDevWorktree(linkedProfile);
 
 async function launchManagedDev() {
@@ -397,9 +402,14 @@ async function launchManagedDev() {
       for (const key of Object.keys(process.env)) if (!Object.hasOwn(clean, key)) delete process.env[key];
       Object.assign(context, { origin: session.origin, credentials: profile.envFile, ca: join(profile.root, 'ca.crt') });
     } else {
+      const settings = await initializePrimaryDev(checkout);
+      localRoot = settings.GAIA_LOCAL_STATE_DIR;
+      localTenantSuffix = settings.GAIA_TENANT_ORIGIN_SUFFIX;
       context.credentials = settingsFile;
-      context.origin = process.env.GAIA_PROVIDER_ORIGIN || settings.GAIA_PROVIDER_ORIGIN;
-      context.ca = process.env.NODE_EXTRA_CA_CERTS || settings.NODE_EXTRA_CA_CERTS;
+      context.origin = settings.GAIA_PROVIDER_ORIGIN;
+      context.ca = settings.NODE_EXTRA_CA_CERTS;
+      if (process.env.PORT || process.env.GAIA_TENANT_ORIGIN_SUFFIX) process.env.GAIA_PROVIDER_ORIGIN = context.origin;
+      if (process.env.GAIA_LOCAL_STATE_DIR) process.env.NODE_EXTRA_CA_CERTS = context.ca;
     }
     if (context.origin) console.log(`${context.checkout} · Console fournisseur : ${context.origin}`);
     if (context.credentials) console.log(`Identifiants : ${context.credentials}`);
@@ -411,7 +421,7 @@ async function launchManagedDev() {
       if (!controller.signal.aborted) await devAll(localRoot, { tenantSuffix: localTenantSuffix, ...lifecycle });
     }
   } catch (error) {
-    if (error.message) console.error(error.message);
+    if (error.message) console.error(`${context.checkout} · ${error.message}`);
     process.exitCode = error.exitCode ?? 1;
   } finally {
     phase = 'stopping';
@@ -625,6 +635,44 @@ if (dashboardRuntime) {
       console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev' }));
     }
   },
+  async 'dev-recover'(root, slug) {
+    const path = join(root, slug);
+    if (!(await withTenantLock(root, slug, async () => {
+      const state = readyWorkspace(root, slug, { allowMissing: true });
+      if (!state) {
+        console.log(JSON.stringify({ slug, status: 'skipped', reason: 'state' }));
+        return;
+      }
+      const tenantCompose = (args) => compose(path, state.project, args, { privateOutput: true });
+      const before = await validatedContainers(tenantCompose, state, path);
+      const abandoned = application.filter((service) => before.get(service)?.session);
+      if (abandoned.length && (state.image !== productionTag(state.project)
+        || abandoned.some((service) => !/^[a-f0-9]{32}$/.test(before.get(service).session)))) {
+        throw new Error('Conteneurs de développement non reconnus dans cette composition locale.');
+      }
+      const missing = startOrder.filter((service) => !before.has(service));
+      if (missing.length) throw new Error(`Conteneurs absents (${missing.join(', ')}).`);
+      const ca = readFileSync(join(root, 'ca.crt'));
+      // The session lock is held and every container belongs to this directory.
+      // Restore only abandoned hot slots to the recorded runtime image; never
+      // restart their obsolete source mounts or recreate healthy neighbors.
+      if (abandoned.length) await tenantCompose(['up', '--no-start', '--no-deps', '--no-build',
+        '--pull', 'never', '--force-recreate', ...abandoned]);
+      const stopped = startOrder.filter((service) => !before.get(service).running || abandoned.includes(service));
+      if (stopped.length) await tenantCompose(['start', ...stopped]);
+      const after = await validatedContainers(tenantCompose, state, path);
+      const offline = startOrder.filter((service) => !after.get(service)?.running);
+      if (application.some((service) => after.get(service)?.session)) {
+        throw new Error('Des conteneurs de développement sont encore présents après récupération.');
+      }
+      if (offline.length) throw new Error(`Services arrêtés (${offline.join(', ')}).`);
+      await waitForTenant(state.origin, 90_000, ca);
+      if (abandoned.length) await discardResumeEntry(root, slug);
+      console.log(JSON.stringify({ slug, status: 'ready', origin: state.origin }));
+    }, { session: true }))) {
+      console.log(JSON.stringify({ slug, status: 'skipped', reason: 'dev' }));
+    }
+  },
   inspect(root, slug) {
     validateTenantPaths(root, slug);
     const state = readState(stateFile(root, slug));
@@ -686,4 +734,5 @@ if (dashboardRuntime) {
     }
     rmSync(path, { recursive: true, force: true });
   },
-}, { perSlug: true, rootLockedOperations: ['provision', 'update-web'], selfLockedOperations: ['dev-tenant'], localFailureProtocol: true });
+}, { perSlug: true, rootLockedOperations: ['provision', 'update-web'], selfLockedOperations: ['dev-tenant'],
+  waitForLocalImage: process.env.GAIA_DEV_WAIT_LOCAL_IMAGE === '1', localFailureProtocol: true });

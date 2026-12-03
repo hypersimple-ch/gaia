@@ -145,8 +145,7 @@ const tenantLock = (root, slug) => join(root, `.${slug}.lock`);
 const lockTimeout = ['-w', '30', '-E', '75'];
 const busyLock = 'Un provisionnement est déjà en cours pour cet état.';
 
-export async function withTenantLock(root, slug, action, { session = false } = {}) {
-  const lock = session ? join(root, `.${slug}.dev-web.lock`) : tenantLock(root, slug);
+async function withLock(lock, action, session = false) {
   const descriptor = openSync(lock, 'a', 0o600);
   try {
     // flock locks the shared open file description; closing this fd releases it.
@@ -163,10 +162,20 @@ export async function withTenantLock(root, slug, action, { session = false } = {
   }
 }
 
+export function withTenantLock(root, slug, action, { session = false } = {}) {
+  return withLock(session ? join(root, `.${slug}.dev-web.lock`) : tenantLock(root, slug), action, session);
+}
+
+export function withLocalRootLock(root, action) {
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  return withLock(join(root, '.lock'), action);
+}
+
 // flock holds the lock for the actual provisioner process and releases it on exit.
 // Local provisioners also share a root lock when creating the CA, allocating ports or rebuilding a tag.
 export async function run(script, stateDirectory, handlers, {
-  perSlug = false, rootLockedOperations = [], selfLockedOperations = [], localFailureProtocol = false,
+  perSlug = false, rootLockedOperations = [], selfLockedOperations = [], waitForLocalImage = false,
+  localFailureProtocol = false,
 } = {}) {
   try {
     process.umask(0o077);
@@ -196,6 +205,12 @@ export async function run(script, stateDirectory, handlers, {
       return;
     }
     const rootLock = join(root, '.lock');
+    // The managed console can bind before a cold base-image build completes.
+    // Wait for that startup's root lock before taking the ordinary short-lived
+    // tenant and root locks, so no tenant/session lock is held during the build.
+    if (waitForLocalImage && operation === 'provision') {
+      await command('flock', ['-w', '660', rootLock, 'true'], { timeout: 665_000 });
+    }
     const locks = perSlug && slug ? [tenantLock(root, slug)] : [];
     if (!locks.length || rootLockedOperations.includes(operation)) locks.push(rootLock);
     const child = spawn('flock', [
@@ -236,11 +251,19 @@ function probe(url, ca) {
   });
 }
 
+export async function tenantResponds(origin, ca) {
+  const [api, web] = await Promise.all([probe(`${origin}/api/branding`, ca), probe(`${origin}/connexion`, ca)]);
+  return api === 200 && web === 200;
+}
+
 export async function waitForTenant(origin, timeout, ca) {
   const deadline = Date.now() + timeout;
   do {
-    const [api, web] = await Promise.all([probe(`${origin}/api/branding`, ca), probe(`${origin}/`, ca)]);
-    if (api === 200 && web >= 200 && web < 400) return;
+    // Production provisioning retains its existing root redirect readiness contract.
+    const ready = ca ? await tenantResponds(origin, ca) : await Promise.all([
+      probe(`${origin}/api/branding`, ca), probe(`${origin}/`, ca),
+    ]).then(([api, web]) => api === 200 && web >= 200 && web < 400);
+    if (ready) return;
     await sleep(2000);
   } while (Date.now() < deadline);
   throw new Error(`L’espace ne répond pas sur ${origin} (HTTPS, web et /api/branding attendus).`);

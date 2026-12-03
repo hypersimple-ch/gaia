@@ -10,6 +10,7 @@
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test && node --test infra/test/*.test.mjs",
+    "test:dev-docker": "node --test infra/test/dev-docker.integration.mjs",
     "replay": "bash scripts/replay.sh",
     "replay:cli": "bash scripts/replay.sh --cli"
   },

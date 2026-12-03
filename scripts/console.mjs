@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { watch } from 'node:fs';
+import { readFileSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { cleanWorktreeEnvironment, localWorktreeProfile, validateDevWorktree } from '../infra/dev-worktree.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
@@ -67,14 +68,20 @@ try {
   while (!stopping) {
     reload = new AbortController();
     const { signal } = reload;
-    // Node reads NODE_EXTRA_CA_CERTS at startup. Don't load provider settings into the launcher.
+    // Node reads NODE_EXTRA_CA_CERTS before loading --env-file. Pass only the
+    // selected profile's CA at process creation; keep all other settings in the file.
     if (profile) validateDevWorktree(profile);
+    let ca = env.NODE_EXTRA_CA_CERTS;
+    if (ca === undefined) {
+      try { ca = parseEnv(readFileSync(envFile, 'utf8')).NODE_EXTRA_CA_CERTS; }
+      catch (error) { if (profile || error.code !== 'ENOENT') throw error; }
+    }
     // The server reports inventory + listener readiness over a private IPC channel.
     // In dashboard mode both streams from Next flow through the dedicated frontend pipe.
     // Provider-owned logs are emitted explicitly over IPC; launcher messages stay on its own streams.
     const child = spawn(process.execPath, [`${envFlag}=${envFile}`, server, ...(splitLogs ? ['--split-provider-logs'] : [])], {
       cwd: checkout,
-      env,
+      env: ca === undefined ? env : { ...env, NODE_EXTRA_CA_CERTS: ca },
       stdio: ['ignore', splitLogs ? 4 : 'inherit', splitLogs ? 4 : 'inherit', 'ipc'],
       detached: true,
     });
