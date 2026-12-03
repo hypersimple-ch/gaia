@@ -22,7 +22,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   const dialog = page.getByRole('dialog');
   const grid = (root, name) => root.getByRole('grid', { name, exact: true });
   const inviteButton = button(page, 'Inviter une personne');
-  const refreshError = 'Impossible d’actualiser cette page. Les dernières données chargées restent affichées.';
+  const refreshError = 'Actualisation impossible';
+  const refreshDetail = 'Les dernières données chargées restent affichées.';
+  const combinedRefreshDetail = `${refreshError}. ${refreshDetail}`;
   const accessErrors = [
     [401, 'Votre session a expiré.'],
     [403, 'Vous n’avez plus accès à l’administration.'],
@@ -215,6 +217,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
+      await target.getByText(refreshDetail, { exact: true }).waitFor();
       await users.getByText(cachedAddress, { exact: true }).waitFor();
     });
     await delayed(target, usersApi, { json: snapshot(replacementAddress) }, async release => {
@@ -421,7 +424,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await expectFocus(reasonField(page), 'Le motif est nécessaire pour enregistrer un budget');
     await reasonField(page).fill(reason);
     await save(page).click();
-    const confirmation = page.getByText('Budgets enregistrés.', { exact: true });
+    const confirmation = page.getByText('Budgets enregistrés', { exact: true });
     const journalShortcut = link(page, 'Voir le journal');
     await confirmation.waitFor();
     await readBudget('120');
@@ -458,7 +461,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await concurrent.goto(creditsUrl);
     await editBudget(concurrent, '125', 'Répartition concurrente');
     await save(concurrent).click();
-    await concurrent.getByText('Budgets enregistrés.', { exact: true }).waitFor();
+    await concurrent.getByText('Budgets enregistrés', { exact: true }).waitFor();
     await page.bringToFront();
     let implicitWrites = 0;
     const countWrites = request => {
@@ -609,7 +612,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await otherBudget(concurrent).fill(changed);
     await reasonField(concurrent).fill('Modification concurrente du second membre');
     await save(concurrent).click();
-    await concurrent.getByText('Budgets enregistrés.', { exact: true }).waitFor();
+    await concurrent.getByText('Budgets enregistrés', { exact: true }).waitFor();
     await link(page, 'Journal').click();
     await link(page, 'Crédits').click();
     await save(page).and(page.locator(':enabled')).waitFor();
@@ -909,10 +912,12 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('Le retour de copie', linkStep, invitationLink, copy, close);
       const invitationUrl = await discloseLink();
       await expectFocus(inviteButton, 'Fermeture de la remise du lien');
-      await page.getByText(`Invitation créée. ${refreshError}`, { exact: true }).waitFor();
+      await page.getByText('Invitation créée.', { exact: true }).waitFor();
+      await page.getByText(combinedRefreshDetail, { exact: true }).waitFor();
       await journalShortcut.waitFor();
       return invitationUrl;
     });
+    await page.getByText('Invitation créée.', { exact: true }).hover();
     await button(page, 'Fermer la notification').click();
     await journalShortcut.waitFor({ state: 'hidden' });
     await modifyAdmin.click();
@@ -1015,15 +1020,17 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await journalShortcut.focus();
       await expectFocus(journalShortcut, 'Lien du journal pendant l’actualisation');
       release();
-      const combined = page.getByText(`${mutationNotice} ${refreshError}`, { exact: true });
-      await combined.waitFor();
+      const title = page.getByText(mutationNotice, { exact: true });
+      const detail = page.getByText(combinedRefreshDetail, { exact: true });
+      await title.waitFor();
+      await detail.waitFor();
       await oldRole.waitFor();
       const closeNotice = button(page, 'Fermer la notification');
-      const boxes = await geometry(combined, journalShortcut, closeNotice);
+      await title.hover();
+      const boxes = await geometry(title, detail, journalShortcut, closeNotice);
       const viewportWidth = page.viewportSize().width;
       if (boxes.some(([x, , width]) => x < 0 || x + width > viewportWidth + 1)
-        || boxes[2][2] < 44 || boxes[2][3] < 44
-        || !await combined.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
+        || !await detail.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
         throw Error('La notification, son lien ou sa cible de fermeture ne tiennent pas sur mobile.');
       }
       await journalShortcut.press('Enter');

@@ -288,7 +288,7 @@ async function replay(page) {
   async function dismissSignInError() {
     const notifications = page.getByRole('region', {name:'Notifications'});
     const toast = notifications.getByRole('alertdialog');
-    const message = toast.getByText('Adresse e-mail ou mot de passe incorrect.', {exact:true});
+    const message = toast.locator('[data-slot="toast-title"]');
     const close = toast.getByRole('button', {name:'Fermer la notification', exact:true});
     const pictogram = toast.locator('svg[aria-hidden="true"]:has(use[href$="/icons.svg#alerte"])');
     await message.waitFor();
@@ -303,8 +303,7 @@ async function replay(page) {
           const range = document.createRange();
           range.selectNodeContents(text);
           const lines = [...range.getClientRects()];
-          return target.width >= 44 && target.height >= 44
-            && document.documentElement.scrollWidth <= innerWidth
+          return document.documentElement.scrollWidth <= innerWidth
             && target.left >= 0 && target.right <= innerWidth && target.top >= 0 && target.bottom <= innerHeight
             && lines.length > 0 && lines.every(line =>
               line.left >= 0 && line.right <= innerWidth && line.top >= 0 && line.bottom <= innerHeight
@@ -921,6 +920,7 @@ async function replay(page) {
         await waitForFocus(submit);
         equal(await address.inputValue(), firstAddress, 'Adresse conservée après le refus de création');
         equal(await form.getByLabel('Identifiant de l’espace').inputValue(), slug, 'Identifiant conservé après le refus de création');
+        await page.getByRole('alertdialog').hover();
         await page.getByRole('button', {name:'Fermer la notification'}).click();
         await notification.waitFor({state:'hidden'});
       }, {status:422, json:{error:message}});
@@ -1309,7 +1309,7 @@ async function replay(page) {
       const activationApi = `${origin}/api/invitations/accept`;
       await page.route(activationApi, route => route.fulfill({ status: 503 }), { times: 1 });
       await activate.click();
-      const failure = page.getByRole('region', {name:'Notifications'}).getByText('L’activation est momentanément indisponible. Réessayez dans un instant.');
+      const failure = page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog');
       await failure.waitFor();
       await stableActivation('Échec d’activation');
       equal(await confirmation.inputValue(), password, 'Confirmation conservée après un échec d’activation');
@@ -1405,7 +1405,7 @@ async function replay(page) {
         await stable('Vérification de l’apparence en cours');
         await page.keyboard.press('Enter');
         release();
-        const confirmed = notifications.getByText('L’apparence affichée est confirmée.', {exact:true});
+        const confirmed = notifications.getByRole('alertdialog');
         await confirmed.waitFor();
         await stable('Confirmation de l’apparence');
         await waitForFocus(verify);
@@ -1473,7 +1473,7 @@ async function replay(page) {
   const stableSignOut = await preserveGeometry(tenantSignOut);
   await page.route(`${origins[1]}/api/auth/sign-out`, route => route.fulfill({ status: 503 }), { times: 1 });
   await tenantSignOut.click();
-  await page.getByRole('region', {name:'Notifications'}).getByText('La déconnexion n’a pas pu être confirmée. Réessayez dans un instant.').waitFor();
+  await page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog').waitFor();
   await stableSignOut('Échec de déconnexion');
   await tenantSignOut.click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();

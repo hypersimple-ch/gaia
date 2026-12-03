@@ -6,7 +6,7 @@ import { Description, Input, Label, TextField } from '@heroui/react';
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 
 const action = '/api/workspaces';
-const unconfirmed = 'La création n’a pas pu être confirmée. Consultez l’inventaire avant de réessayer.';
+const unconfirmed = { title: 'Création non confirmée', description: 'Consultez l’inventaire avant de réessayer.' };
 
 function Field({ name, label, help, type, defaultValue, required, pattern, ...input }: Omit<ComponentProps<typeof Input>, 'defaultValue'> & {
   name: string;
@@ -26,7 +26,7 @@ function Field({ name, label, help, type, defaultValue, required, pattern, ...in
 
 export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPattern: string }) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ title: string; description?: string }>();
   const submitting = useRef(false);
 
   useEffect(() => {
@@ -48,7 +48,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
     for (const [name, value] of new FormData(form)) {
       if (typeof value === 'string') body.append(name, value);
     }
-    setError('');
+    setError(undefined);
     setPending(true);
     let navigating = false;
     try {
@@ -59,15 +59,15 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
         navigating = true;
       } else if (response.status === 422) {
         const result = await response.json() as { error: string };
-        setError(result.error);
+        setError({ title: 'Création impossible', description: result.error });
       } else if (response.status === 400) {
         form.reset();
-        setError('Le formulaire était trop volumineux ou illisible. Saisissez de nouveau les informations.');
+        setError({ title: 'Formulaire trop volumineux ou illisible', description: 'Saisissez de nouveau les informations.' });
       } else if (response.status === 401) {
         window.location.assign('/connexion');
         navigating = true;
       } else if (response.status === 403) {
-        setError('La création a été refusée. Revenez à l’inventaire et ouvrez de nouveau le formulaire.');
+        setError({ title: 'Création refusée', description: 'Revenez à l’inventaire et ouvrez de nouveau le formulaire.' });
       } else {
         setError(unconfirmed);
       }
@@ -83,7 +83,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
 
   return (
     <form className="gaia-form workspace-create-form" aria-labelledby="main-title" action={action} method="post" onSubmit={submit}>
-      <ActionToast message={error} error />
+      <ActionToast {...error} error />
       <input type="hidden" name="csrf" value={csrf} />
       <fieldset disabled={pending}>
         <legend>Espace</legend>

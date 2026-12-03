@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 type BrandingResult = { branding: Branding; confirmed: boolean };
 
 type Operation = 'load' | 'verify' | 'save';
-type Feedback = { message: string; error?: boolean };
+type Feedback = { title: string; description?: string; error?: boolean };
 
 async function post(action: string, body: URLSearchParams, fallback: string) {
   const response = await fetch(action, { method: 'POST', body }).catch(() => { throw new Error(fallback); });
@@ -23,13 +23,17 @@ async function post(action: string, body: URLSearchParams, fallback: string) {
   throw new Error(fallback);
 }
 
-const readError = 'Impossible de charger l’apparence de l’espace. Réessayez dans quelques instants.';
-const saveError = 'Impossible de confirmer l’enregistrement. Vérifiez l’apparence avant de réessayer.';
-const confirmation = 'L’apparence affichée est confirmée.';
-const unconfirmed = 'La dernière modification n’est pas confirmée. L’aperçu montre les valeurs renvoyées par l’espace.';
+const readError = { title: 'Chargement de l’apparence impossible', description: 'Réessayez dans quelques instants.', error: true };
+const saveError = { title: 'Enregistrement non confirmé', description: 'Vérifiez l’apparence avant de réessayer.', error: true };
+const confirmation = { title: 'Apparence confirmée' };
+const unconfirmed = { title: 'Modification non confirmée', description: 'L’aperçu montre les valeurs renvoyées par l’espace.', error: true };
+
+function failureFeedback(failure: unknown, fallback: Feedback): Feedback {
+  return { ...fallback, description: failure instanceof Error ? failure.message : fallback.description };
+}
 
 async function readSaved(action: string, csrf: string): Promise<BrandingResult> {
-  const response = await post(`${action}/verify`, new URLSearchParams({ csrf }), readError);
+  const response = await post(`${action}/verify`, new URLSearchParams({ csrf }), readError.description);
   return response.json();
 }
 
@@ -68,11 +72,11 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     void result.then((value) => {
       if (active) {
         setSaved(value);
-        if (!value.confirmed) setFeedback({ message: unconfirmed, error: true });
-        else if (verifying) setFeedback({ message: confirmation });
+        if (!value.confirmed) setFeedback(unconfirmed);
+        else if (verifying) setFeedback(confirmation);
       }
     }, (failure: unknown) => {
-      if (active) setFeedback({ message: failure instanceof Error ? failure.message : readError, error: true });
+      if (active) setFeedback(failureFeedback(failure, readError));
     }).finally(() => {
       if (active) setPending(null);
     });
@@ -99,9 +103,9 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
       const value = await readSaved(action, csrf);
       setSaved(value);
       setRevision((previous) => previous + 1);
-      setFeedback(value.confirmed ? { message: confirmation } : { message: unconfirmed, error: true });
+      setFeedback(value.confirmed ? confirmation : unconfirmed);
     } catch (failure) {
-      setFeedback({ message: failure instanceof Error ? failure.message : readError, error: true });
+      setFeedback(failureFeedback(failure, readError));
     } finally {
       submitting.current = false;
       setPending(null);
@@ -122,13 +126,13 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     setPending('save');
     setFeedback(undefined);
     try {
-      await post(action, body, saveError);
+      await post(action, body, saveError.description);
       navigating.current = true;
       window.location.assign(back);
     } catch (failure) {
       navigating.current = false;
       submitting.current = false;
-      setFeedback({ message: failure instanceof Error ? failure.message : saveError, error: true });
+      setFeedback(failureFeedback(failure, saveError));
       setPending(null);
     }
   }
