@@ -65,8 +65,11 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   }
   async function squareRefresh(refresh, minSize = 0) {
     const [,, width, height] = (await geometry(refresh))[0];
-    if (Math.abs(width - height) > 1 || width < minSize || height < minSize || (await refresh.innerText()).trim()) {
-      throw Error('L’actualisation n’est pas un bouton carré sans texte, de taille suffisante.');
+    const text = (await refresh.innerText()).trim();
+    // Layout size is unaffected by the button's transient pressed transform.
+    const [layoutWidth, layoutHeight] = await refresh.evaluate(element => [element.offsetWidth, element.offsetHeight]);
+    if (Math.abs(width - height) > 1 || layoutWidth < minSize || layoutHeight < minSize || text) {
+      throw Error(`L’actualisation n’est pas un bouton carré sans texte, de taille suffisante (${width} × ${height}, ${layoutWidth} × ${layoutHeight}, "${text}").`);
     }
   }
   async function pendingRefresh(refresh, minSize = 0) {
@@ -593,6 +596,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }
     };
     await delayed(page, creditsApi, { status: 502 }, async (release, attempts) => {
+      await refreshBudgets.scrollIntoViewIfNeeded();
       const before = await geometry(refreshBudgets);
       await squareRefresh(refreshBudgets);
       await refreshBudgets.press('Enter');
@@ -607,6 +611,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       if (attempts() !== 1) throw Error('Une actualisation concurrente des budgets a été envoyée.');
     });
     await delayed(page, creditsApi, null, async release => {
+      await refreshBudgets.scrollIntoViewIfNeeded();
       const before = await geometry(refreshBudgets);
       await refreshBudgets.click();
       await pendingRefresh(refreshBudgets);
@@ -1089,7 +1094,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await address(member).fill(email);
     await button(member, 'Continuer').click();
     await member.getByLabel('Mot de passe', { exact: true }).fill(password);
+    const signedIn = member.waitForResponse(`${origin}/api/auth/sign-in/email`);
     await button(member, 'Se connecter').click();
+    const signInResponse = await signedIn;
+    if (!signInResponse.ok()) throw Error(`Connexion du membre refusée (${signInResponse.status()}).`);
     await member.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
     if (await link(member, 'Administration').count()) throw Error('L’autorisation designer donne accès à l’administration.');
     await page.reload();
