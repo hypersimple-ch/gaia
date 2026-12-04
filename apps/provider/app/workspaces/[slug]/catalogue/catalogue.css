@@ -1,0 +1,10 @@
+.provider-catalogue-form { display: grid; gap: 1rem; max-inline-size: 46rem; }
+.provider-catalogue-entry { min-inline-size: 0; display: grid; gap: .75rem; padding: 1rem; border: 1px solid currentColor; border-radius: .75rem; }
+.provider-catalogue-entry .react-aria-Select { display: grid; gap: .5rem; min-inline-size: 0; }
+.provider-catalogue-entry .react-aria-SelectValue { overflow-wrap: anywhere; }
+.provider-catalogue-form .react-aria-RadioGroup { display: grid; gap: .5rem; }
+.provider-catalogue-form .react-aria-Radio, .provider-catalogue-form .react-aria-Checkbox { min-block-size: 24px; overflow-wrap: anywhere; }
+.provider-catalogue-popover { background: Canvas; color: CanvasText; border: 1px solid currentColor; border-radius: .5rem; padding: .25rem; inline-size: min(32rem, calc(100vw - 2rem)); max-block-size: 50vh; overflow: auto; }
+.provider-catalogue-popover .react-aria-ListBoxItem { padding: .6rem; overflow-wrap: anywhere; }
+.provider-catalogue-popover .react-aria-ListBoxItem[data-selected] { background: Highlight; color: HighlightText; }
+.provider-catalogue-popover .react-aria-ListBoxItem[data-focused] { outline: 2px solid currentColor; outline-offset: -2px; }
