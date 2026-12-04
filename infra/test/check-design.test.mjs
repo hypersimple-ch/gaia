@@ -17,6 +17,8 @@ colors:
   gris-filet: "#E2E7ED"
 rounded:
   controle: "999px"
+  surface: "26px"
+  surface-repli: "1rem"
 typography:
   body:
     fontSize: "0.9375rem"
@@ -435,4 +437,59 @@ test('reports a literal nuit in a component as in a stylesheet', (t) => {
   });
 
   assert.deepEqual(check(root).findings, [{ file: 'packages/ui/src/mark.tsx', line: 2, rule: 'accent' }]);
+});
+
+test('reports a radius outside rounded, including through a custom property and in each part of a multi-value radius', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.button { border-radius: 1.5rem; }',
+      '.toast { --toast-radius: 1.5rem; border-radius: var(--toast-radius); }',
+      '.bubble { border-radius: 26px 26px 6px 26px; }',
+      '.corner { border-start-end-radius: 12px; border-radius: 26px / 999px; }',
+      '.fallback { border-radius: var(--field-radius, 13px); }',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'packages/ui/src/styles.css', line: 1, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 2, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 3, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 4, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'rayon' },
+  ]);
+});
+
+test('accepts rounded tokens, their fallbacks, 0, 50%, keywords, references and values it cannot resolve', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.css': [
+      '.page {',
+      '  border-radius: 999px;',
+      '  border-radius: 26px 1rem;',
+      '  border-radius: 16px / 1rem;',
+      '  --field-radius: 16px;',
+      '  border-radius: 0;',
+      '  border-radius: 50%;',
+      '  border-radius: inherit;',
+      '  border-radius: var(--radius);',
+      '  border-radius: var(--field-radius, 26px);',
+      '  border-radius: calc(var(--radius) - 4px);',
+      '  border-radius: 2em;',
+      '  padding: 12px;',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('fails in every mode when a DESIGN.md radius is not a length', (t) => {
+  const root = fixture(t, { 'DESIGN.md': '---\nrounded:\n  controle: "rond"\n---\n' });
+
+  for (const strict of [false, true]) {
+    const result = check(root, { strict });
+    assert.notEqual(result.status, 0, `strict: ${strict}`);
+    assert.match(result.stderr, /rounded\.controle/);
+  }
 });

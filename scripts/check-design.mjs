@@ -5,6 +5,7 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { colourLiterals, hexToRgb, isHexColour } from './check-design/colours.mjs';
+import { lengthLiterals, pixels } from './check-design/lengths.mjs';
 import { styleObjects, styleValues } from './check-design/tsx.mjs';
 
 // Interface source the check reads, relative to the inspected root.
@@ -150,7 +151,44 @@ function inlineStyleRule({ text, path }) {
     }));
 }
 
-const rules = [importRule, colourRule, inlineStyleRule];
+// The values of a DESIGN.md token group as lengths, e.g. rounded or each typography style's fontSize.
+function lengthTokens(group, entries) {
+  return entries.map(([name, value]) => {
+    const px = pixels(value);
+    if (px === null) fail(`${group}.${name}, dans DESIGN.md, doit être une longueur en px ou rem, reçu « ${value} ».`);
+    return { name, value: String(value), px };
+  });
+}
+
+const nearestLength = (tokens, px) => tokens.toSorted((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px))[0];
+const isRadiusProperty = (property) => /^border(?:-[a-z]+)*-radius$/.test(property) || (property.startsWith('--') && property.includes('radius'));
+
+// Every radius belongs to rounded, its fallbacks included. 0 and 50% need no token; a var() reference is
+// checked where its property is defined; a length that depends on rendering is not reported.
+function radiusRule({ text, path, design: { radii } }) {
+  if (!path.endsWith('.css')) return [];
+  const findings = [];
+  for (const { property, value, index } of cssDeclarations(text)) {
+    if (!isRadiusProperty(property)) continue;
+    for (const literal of lengthLiterals(value)) {
+      const percent = literal.text.endsWith('%');
+      const px = percent ? null : pixels(literal.text);
+      if (Number.parseFloat(literal.text) === 0 || literal.text === '50%') continue;
+      if (!percent && (px === null || radii.some((radius) => Math.abs(radius.px - px) < 0.01))) continue;
+      const nearest = percent ? null : nearestLength(radii, px);
+      const hint = nearest ? ` (le plus proche : ${nearest.name} ${nearest.value})` : '';
+      findings.push({
+        line: lineAt(text, index + literal.offset),
+        rule: 'rayon',
+        value: literal.text,
+        message: `rayon hors de rounded « ${literal.text} » ; autorisé : un rayon de rounded dans DESIGN.md, 0 ou 50 %${hint}.`,
+      });
+    }
+  }
+  return findings;
+}
+
+const rules = [importRule, colourRule, inlineStyleRule, radiusRule];
 
 // The DESIGN.md front matter is the only source of allowed values.
 function readTokens(root) {
@@ -200,7 +238,11 @@ if (roots.length > 1) fail(`une seule racine à inspecter, reçu ${roots.join(',
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
 
 const tokens = readTokens(root);
-const findings = check(root, { tokens, colours: palette(tokens) });
+const findings = check(root, {
+  tokens,
+  colours: palette(tokens),
+  radii: lengthTokens('rounded', Object.entries(tokens.rounded ?? {})),
+});
 // Workflow commands escape their data and, more strictly, their properties.
 const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 const escapeProperty = (value) => escapeData(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
