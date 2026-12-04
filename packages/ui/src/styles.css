@@ -717,15 +717,17 @@ body {
   margin-inline: auto;
   width: min(24rem, calc(100% - 2rem));
   z-index: 100;
-  border-radius: 12px;
+  --toast-radius: 1.5rem;
+  border-radius: var(--toast-radius);
 }
 
 .gaia-action-toast {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  border-radius: 12px;
-  padding: 0.75rem;
+  border-radius: var(--toast-radius);
+  padding: 0.75rem 1.75rem 0.75rem 1rem;
   font-size: 0.875rem;
   box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
   border: 1px solid var(--field-border);
@@ -746,23 +748,40 @@ body {
 .gaia-action-toast[data-error] .gaia-action-toast-indicator { color: var(--danger); }
 
 .gaia-action-toast-close {
+  --close-size: 2rem;
+  position: absolute;
+  inset-block-start: calc(0.375rem - var(--close-size) / 2);
+  inset-inline-end: calc(0.375rem - var(--close-size) / 2);
   display: inline-grid;
-  flex: none;
+  inline-size: var(--close-size);
+  block-size: var(--close-size);
   place-items: center;
-  min-width: 2rem;
-  min-height: 2rem;
   border-radius: 999px;
   cursor: pointer;
   color: var(--muted);
 }
 
 body:has(.auth-panel) .gaia-action-toast-close {
-  min-inline-size: 2.75rem;
-  min-block-size: 2.75rem;
+  --close-size: 2.75rem;
 }
 
-.gaia-action-toast-close[data-hovered],
-.gaia-action-toast-close[data-pressed] { background: var(--border); }
+.gaia-action-toast-close svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--field-border);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .gaia-action-toast-region:not(:hover, :focus-within) .gaia-action-toast-close {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.gaia-action-toast-close:is([data-hovered], [data-pressed]) svg { background: var(--border); }
 
 .gaia-action-toast a {
   display: inline-flex;
