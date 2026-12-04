@@ -555,3 +555,26 @@ test('fails in every mode when a DESIGN.md font size is not a length', (t) => {
     assert.match(result.stderr, /typography\.body/);
   }
 });
+
+test('reports a shadow outside the shared UI package and accepts none', (t) => {
+  const root = fixture(t, {
+    'apps/provider/app/branding.css': [
+      '.sample { box-shadow: 0 0.75rem 2rem var(--gaia-panel-shadow); }',
+      '.title { text-shadow: 0 1px 0 #fff; }',
+      '.logo { filter: grayscale(1) drop-shadow(0 2px 4px rgb(15 17 21 / 20%)); }',
+      '.flat { box-shadow: none; text-shadow: none; filter: none; --gaia-panel-shadow: #0f1115; }',
+      '',
+    ].join('\n'),
+    'apps/web/app/page.css': '.panel { box-shadow: inherit; }\n.card {\n  box-shadow: 0 1px 2px #0f1115;\n}\n',
+    'packages/ui/src/styles.css': '.menu { box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px #abcdef; }\n',
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/branding.css', line: 1, rule: 'ombre' },
+    { file: 'apps/provider/app/branding.css', line: 2, rule: 'ombre' },
+    { file: 'apps/provider/app/branding.css', line: 3, rule: 'ombre' },
+    { file: 'apps/web/app/page.css', line: 3, rule: 'ombre' },
+    // The shared UI package may define shadows; their colours are still checked.
+    { file: 'packages/ui/src/styles.css', line: 1, rule: 'couleur' },
+  ]);
+});
