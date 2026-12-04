@@ -157,7 +157,8 @@ const { finishReplay } = await import(new URL('recette-cli.mjs', scripts));
 const { default: admin } = await import(new URL('recette-administration.mjs', scripts));
 const origins = JSON.parse(readFileSync('origins.json', 'utf8'));
 if (!Array.isArray(origins) || origins.length !== 2) throw Error('Origines de recette absentes.');
-console.log(`page => (${finishReplay})(page, ${JSON.stringify(origins)}, ${JSON.stringify(process.env.GAIA_PROVIDER_ORIGIN)}, (${admin}))`);
+const administration = process.env.GAIA_REPLAY_CREDITS_ONLY === '1' ? 'undefined' : `(${admin})`;
+console.log(`page => (${finishReplay})(page, ${JSON.stringify(origins)}, ${JSON.stringify(process.env.GAIA_PROVIDER_ORIGIN)}, ${administration})`);
 EOF
   if ! result=$(playwright_cli --raw run-code --filename="$work/finish-code.js") ||
     [[ "$result" != '"GAIA_RECETTE_CLI_OK"' ]]; then
