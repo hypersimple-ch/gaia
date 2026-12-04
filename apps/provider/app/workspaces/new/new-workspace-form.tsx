@@ -1,25 +1,38 @@
 'use client';
 
 import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { ActionButton, ActionToast } from '@gaia/ui';
-import { Description, Input, Label, TextField } from '@heroui/react';
+import { ActionButton, ActionToast, FieldFeedback } from '@gaia/ui';
+import { Input, Label, TextField } from '@heroui/react';
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 
 const action = '/api/workspaces';
 const unconfirmed = { title: 'Création non confirmée', description: 'Consultez l’inventaire avant de réessayer.' };
 
-function Field({ name, label, help, type, defaultValue, required, pattern, ...input }: Omit<ComponentProps<typeof Input>, 'defaultValue'> & {
+function Field({ name, label, help, invalidMessage, type, defaultValue, required, pattern, ...input }: Omit<ComponentProps<typeof Input>, 'defaultValue'> & {
   name: string;
   label: string;
   help?: string;
+  invalidMessage: string;
   defaultValue?: string;
 }) {
   const id = `workspace-create-${name}`;
+  const [invalid, setInvalid] = useState(false);
   return (
-    <TextField name={name} type={type} defaultValue={defaultValue} isRequired={required} pattern={pattern} validationBehavior="native">
+    <TextField name={name} type={type} defaultValue={defaultValue} isRequired={required} pattern={pattern}
+      validationBehavior="aria" isInvalid={invalid}>
       <Label>{label}</Label>
-      <Input {...input} id={id} />
-      {help && <Description>{help}</Description>}
+      <Input {...input} id={id} required={required}
+        onInvalid={event => {
+          event.preventDefault();
+          setInvalid(true);
+          const control = event.currentTarget;
+          if (control.form?.querySelector('input:invalid') === control) control.focus();
+        }}
+        onInput={event => {
+          if (event.currentTarget.validity.valid) setInvalid(false);
+        }} />
+      <FieldFeedback description={help} messages={[invalidMessage]}
+        error={invalid ? invalidMessage : undefined} />
     </TextField>
   );
 }
@@ -88,19 +101,21 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
       <fieldset disabled={pending}>
         <legend>Espace</legend>
         <Field name="slug" label="Identifiant de l’espace" help="1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre."
+          invalidMessage="Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre."
           pattern={slugPattern} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
       </fieldset>
       <fieldset disabled={pending}>
         <legend>Apparence</legend>
-        <Field name="name" label="Nom de l’entreprise" maxLength={100} required />
+        <Field name="name" label="Nom de l’entreprise" maxLength={100} required invalidMessage="Saisissez le nom de l’entreprise." />
         <Field name="logoUrl" label="Logo (facultatif)" help="Une URL HTTPS ou un chemin de l’espace, par exemple /gaia.svg."
-          maxLength={2048} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          invalidMessage="Le logo est limité à 2 048 caractères." maxLength={2048} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         <Field name="color" label="Couleur des actions" help="Format #RRGGBB." defaultValue={gaiaNavy} size={10}
-          pattern="#[0-9A-Fa-f]{6}" maxLength={7} spellCheck={false} required />
+          invalidMessage="Utilisez le format #RRGGBB." pattern="#[0-9A-Fa-f]{6}" maxLength={7} spellCheck={false} required />
       </fieldset>
       <fieldset disabled={pending}>
         <legend>Premier administrateur</legend>
         <Field name="email" label="Adresse e-mail" help="Vous lui transmettrez le lien d’invitation après le déploiement."
+          invalidMessage="Saisissez une adresse e-mail valide."
           type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
       </fieldset>
       <div className="provider-form-actions">
