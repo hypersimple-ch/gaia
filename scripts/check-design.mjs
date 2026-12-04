@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { colourLiterals, hexToRgb } from './check-design/colours.mjs';
 
 // Interface source the check reads, relative to the inspected root.
 const sources = [
@@ -62,13 +63,6 @@ function* cssDeclarations(text) {
   }
 }
 
-// A colour as red, green and blue from 0 to 255; alpha is not part of the comparison.
-function hexToRgb(hex) {
-  let digits = hex.replace(/^#/, '');
-  if (digits.length <= 4) digits = [...digits].map((digit) => digit + digit).join('');
-  return [0, 2, 4].map((start) => Number.parseInt(digits.slice(start, start + 2), 16));
-}
-
 function palette(tokens) {
   return Object.entries(tokens.colors ?? {}).map(([name, value]) => ({ name, value: String(value), rgb: hexToRgb(String(value)) }));
 }
@@ -76,12 +70,8 @@ function palette(tokens) {
 const sameRgb = (a, b) => a.every((channel, index) => Math.abs(channel - b[index]) <= 1);
 const distance = (a, b) => Math.hypot(...a.map((channel, index) => channel - b[index]));
 
-// Literal colours in a CSS value, with their offset in it.
-function* colourLiterals(value) {
-  for (const match of value.matchAll(/(?<![\w#-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi)) {
-    yield { text: match[0], offset: match.index, rgb: hexToRgb(match[0]) };
-  }
-}
+// Properties whose words are names (fonts, animations, grid areas…), never colours.
+const namedProperties = /^(?:font(?:-family|-palette|-feature-settings)?|animation(?:-name)?|transition(?:-property)?|will-change|grid(?:-.+)?|content|counter-.+|list-style(?:-type)?|view-transition-.+|anchor-name|anchor-scope|position-anchor|container(?:-name)?|timeline-scope|scroll-timeline(?:-name)?|view-timeline(?:-name)?)$/;
 
 function colourFinding(text, offset, literal, colours) {
   if (colours.some((colour) => sameRgb(colour.rgb, literal.rgb))) return [];
@@ -100,8 +90,9 @@ function colourRule({ text, path, tokens }) {
   if (!path.endsWith('.css')) return [];
   const colours = palette(tokens);
   const findings = [];
-  for (const { value, index } of cssDeclarations(text)) {
-    for (const literal of colourLiterals(value)) findings.push(...colourFinding(text, index + literal.offset, literal, colours));
+  for (const { property, value, index } of cssDeclarations(text)) {
+    const named = !namedProperties.test(property);
+    for (const literal of colourLiterals(value, { named })) findings.push(...colourFinding(text, index + literal.offset, literal, colours));
   }
   return findings;
 }

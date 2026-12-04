@@ -204,3 +204,52 @@ test('reports an off-palette colour in a CSS declaration and a custom-property d
     { file: 'packages/ui/src/styles.css', line: 5, rule: 'couleur' },
   ]);
 });
+
+test('reports an off-palette colour in a var() fallback and inside a colour function', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.screen {',
+      '  --accent: var(--gaia-accent, #315c49);',
+      '  --focus: color-mix(in srgb, var(--accent), black 48%);',
+      '  border-color: rgb(49 92 73 / 50%);',
+      '  outline-color: hsl(150deg 30% 28%);',
+      '  background: linear-gradient(var(--gaia-gradient-top, #e2e7ed), tomato 65%);',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'packages/ui/src/styles.css', line: 2, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 3, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 4, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'couleur' },
+  ]);
+});
+
+test('accepts a palette colour in any notation and with any alpha', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.notations {',
+      '  color: #263E6C;',
+      '  color: #263e6c80;',
+      '  color: #FFF;',
+      '  color: #fff8;',
+      '  color: White;',
+      '  color: rgb(38, 62, 108);',
+      '  color: rgba(38 62 108 / 0.4);',
+      '  color: rgb(100% 100% 100% / 50%);',
+      '  box-shadow: 0 18px 40px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);',
+      '  color: hsl(219.5 47.9% 28.6%);',
+      '  color: hsla(0, 0%, 100%, 0.2);',
+      '  color: hwb(0 100% 0%);',
+      '  color: oklch(100% 0 0);',
+      '  color: color(srgb 1 1 1 / 0.5);',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
