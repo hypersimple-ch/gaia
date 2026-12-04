@@ -12,7 +12,7 @@ export function useModelCatalogue() {
   const [selection, setSelection] = useState<string>();
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  async function refresh() {
+  async function refresh(resetDefault = false) {
     setFailed(false);
     try {
       const response = await fetch('/api/chat/models');
@@ -20,13 +20,13 @@ export function useModelCatalogue() {
       const next: CatalogueModel[] = (await response.json()).models;
       setModels(next);
       // Never choose a different engine on behalf of a collaborator whose prior choice was withdrawn.
-      setSelection(current => current ?? next.find(model => model.default)?.id);
+      setSelection(current => resetDefault ? next.find(model => model.default)?.id : current ?? next.find(model => model.default)?.id);
     } catch { setFailed(true); }
     finally { setLoaded(true); }
   }
   useEffect(() => { void refresh(); }, []);
   function restorePreference(id?: string) { setSelection(id ?? models.find(model => model.default)?.id); }
-  return { models, selection, setSelection, restorePreference, loaded, failed, refresh, available: models.some(model => model.id === selection) && !failed };
+  return { models, selection, setSelection, restorePreference, loaded, failed, refresh: () => refresh(), resetDefault: () => refresh(true), available: models.some(model => model.id === selection) && !failed };
 }
 
 export function ModelPicker({ models, selection, onSelection, loaded, failed, disabled, onRefresh }: {

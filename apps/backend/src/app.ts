@@ -241,7 +241,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return context.json({ error: 'invalid_request' }, 400);
     const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message, options);
     if (result === 'accepted') return context.json({ status: 'running' }, 202);
-    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' ? 503 : result === 'invalid_request' ? 400 : 409);
+    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' || result === 'context_incompatible' ? 503 : result === 'invalid_request' ? 400 : 409);
   });
   app.post('/api/agent-controller/gaia-chat/sessions/:id/abort', async context => {
     return await chat!.stop(context.get('chatUserId'), context.req.param('id'))

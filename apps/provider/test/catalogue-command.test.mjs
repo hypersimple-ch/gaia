@@ -35,7 +35,7 @@ test('only an authenticated supplier with a valid form and explicit approval can
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));
   const cookie = setCookie.split(';')[0];
   const { session: { csrf } } = runtime.access.sessionFor(cookie);
-  const body = new URLSearchParams({ csrf, approve: 'yes', revision: 'existing-revision', defaultName: '', models: '[]', actor: 'spoof@example.test' });
+  const body = new URLSearchParams({ csrf, approve: 'yes', revision: 'existing-revision', defaultName: 'Fiction', models: '[{"name":"Fiction"}]', fallbackNames: '["Fiction"]', condensationFingerprint: 'a'.repeat(64), actor: 'spoof@example.test' });
   const submit = (body, headers = { cookie, origin: providerOrigin }) => POST(new Request(`${providerOrigin}/api/workspaces/${slug}/catalogue`, { method: 'POST', headers, body }), { params: Promise.resolve({ slug }) });
   assert.equal((await submit(body, { origin: providerOrigin })).status, 401);
   assert.equal((await submit(body, { cookie, origin: 'https://untrusted.example.test' })).status, 403);
@@ -45,4 +45,6 @@ test('only an authenticated supplier with a valid form and explicit approval can
   assert.equal((await submit(body)).status, 204);
   assert.equal(approved.actor, credentials.email, 'the authenticated supplier, not a user-supplied actor, approves the change');
   assert.equal(approved.approve, true);
+  assert.deepEqual(approved.fallbackNames, ['Fiction']);
+  assert.equal(approved.condensationFingerprint, 'a'.repeat(64));
 });

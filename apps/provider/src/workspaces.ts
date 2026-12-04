@@ -610,12 +610,14 @@ export function openWorkspaces(): WorkspaceStore {
     },
     async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
       if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');
-      let models: unknown;
-      try { models = JSON.parse(field(form, 'models')); }
-      catch { throw new InputError('Catalogue invalide.'); }
+      let models: unknown, fallbackNames: unknown;
+      try {
+        models = JSON.parse(field(form, 'models'));
+        if (form.has('fallbackNames')) fallbackNames = JSON.parse(field(form, 'fallbackNames'));
+      } catch { throw new InputError('Catalogue invalide.'); }
       const target = await inspect(slug, brandingWorkspace(slug));
       try {
-        await requestCatalogue(target, { approve: true, expectedRevision: field(form, 'revision'), defaultName: field(form, 'defaultName'), models, actor });
+        await requestCatalogue(target, { approve: true, expectedRevision: field(form, 'revision'), defaultName: field(form, 'defaultName'), models, actor, ...(fallbackNames !== undefined ? { fallbackNames } : {}), ...(form.get('condensationFingerprint') ? { condensationFingerprint: field(form, 'condensationFingerprint') } : {}) });
       } catch (error) {
         if (error instanceof InputError) throw error;
         throw new InputError('Approbation non confirmée. Actualisez le catalogue avant toute nouvelle demande.');

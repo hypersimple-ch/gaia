@@ -10,6 +10,8 @@ export function CatalogueEditor({ slug, csrf, catalogue }: { slug: string; csrf:
   const router = useRouter();
   const [models, setModels] = useState(catalogue.models);
   const [defaultId, setDefaultId] = useState(catalogue.models.find(model => model.name === catalogue.defaultName)?.id ?? '');
+  const [fallbackIds, setFallbackIds] = useState((catalogue.fallbackNames ?? []).flatMap(name => catalogue.models.find(model => model.name === name)?.id ?? []));
+  const [condensation, setCondensation] = useState(Boolean(catalogue.condensationRoute && catalogue.condensationFingerprint === catalogue.condensationRoute.fingerprint));
   const [approve, setApprove] = useState(false);
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -36,6 +38,7 @@ export function CatalogueEditor({ slug, csrf, catalogue }: { slug: string; csrf:
   function remove(id: string) {
     const remaining = models.filter(model => model.id !== id);
     setModels(remaining);
+    setFallbackIds(ids => ids.filter(candidate => candidate !== id));
     if (id === defaultId) setDefaultId(remaining[0]?.id ?? '');
     setApprove(false);
   }
@@ -43,7 +46,9 @@ export function CatalogueEditor({ slug, csrf, catalogue }: { slug: string; csrf:
     event.preventDefault();
     if (disabled || !approve || !canApprove) return;
     const body = new URLSearchParams({ csrf, revision: catalogue.revision, defaultName: defaultModel?.name.trim() ?? '', approve: 'yes',
-      models: JSON.stringify(models.map(({ name, description, routeId, fingerprint }) => ({ name: name.trim(), description: description.trim(), routeId, fingerprint }))) });
+      models: JSON.stringify(models.map(({ name, description, routeId, fingerprint }) => ({ name: name.trim(), description: description.trim(), routeId, fingerprint }))),
+      fallbackNames: JSON.stringify(fallbackIds.map(id => models.find(model => model.id === id)!.name.trim())),
+      condensationFingerprint: condensation ? catalogue.condensationRoute!.fingerprint : '' });
     setPending(true);
     setMessage('');
     try {
@@ -73,7 +78,7 @@ export function CatalogueEditor({ slug, csrf, catalogue }: { slug: string; csrf:
           <Button className="provider-control provider-control-outline"><SelectValue>{route?.model ?? 'Route inactive ou épingle obsolète'}</SelectValue><span aria-hidden="true"> ▾</span></Button>
           <Popover className="provider-catalogue-popover"><ListBox items={routes}>{item => <ListBoxItem id={item.id} textValue={item.model}>{item.model} — {item.gateway}/{item.provider}</ListBoxItem>}</ListBox></Popover>
         </Select>
-        {route && <p className="branding-note">{route.gateway}/{route.provider} · Coût relatif : {route.inputCredits} / {route.outputCredits} crédits par jeton (entrée / sortie)</p>}
+        {route && <p className="branding-note">{route.gateway}/{route.provider} · Coût relatif : {route.inputCredits} / {route.outputCredits} crédits par jeton (entrée / sortie) · Limite de texte Gaia : {Math.round(route.contextBytes / 1024)} Kio</p>}
         {!route && <p>Cette route ne peut pas être utilisée. Retirez ce modèle ou choisissez une nouvelle route qualifiée.</p>}
         <Button className="provider-control provider-control-outline" onPress={() => remove(model.id)} isDisabled={disabled}>Retirer le modèle {index + 1}</Button>
       </fieldset>;
@@ -83,6 +88,19 @@ export function CatalogueEditor({ slug, csrf, catalogue }: { slug: string; csrf:
       <Label className="gaia-label">Modèle par défaut</Label>
       {models.map((model, index) => <Radio key={model.id} value={model.id}>{model.name.trim() || `Modèle ${index + 1}`}</Radio>)}
     </RadioGroup>}
+    <fieldset className="provider-catalogue-entry" disabled={disabled}>
+      <legend>Secours conversationnel (ordre de priorité)</legend>
+      <p>Une seule tentative sur une route distincte compatible, avant appel ou sur refus certain avant inférence. Sans secours admissible, le brouillon reste disponible.</p>
+      {models.map((model, index) => <Checkbox key={model.id} isDisabled={disabled} isSelected={fallbackIds.includes(model.id)} onChange={checked => {
+        setFallbackIds(ids => checked ? [...ids, model.id] : ids.filter(id => id !== model.id)); setApprove(false);
+      }}>{model.name.trim() || `Modèle ${index + 1}`}</Checkbox>)}
+      <ol>{fallbackIds.map((id, index) => <li key={id}>{models.find(model => model.id === id)?.name || 'Modèle sans nom'} <Button type="button" className="provider-control provider-control-outline" isDisabled={disabled || index === 0} aria-label={`Remonter le secours ${index + 1}`} onPress={() => {
+        setFallbackIds(ids => { const next = [...ids]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; }); setApprove(false);
+      }}>↑</Button></li>)}</ol>
+    </fieldset>
+    {catalogue.condensationRoute && <Checkbox isSelected={condensation} onChange={checked => { setCondensation(checked); setApprove(false); }} isDisabled={disabled}>
+      Approuver la condensation Mastra : {catalogue.condensationRoute.model} · {catalogue.condensationRoute.provider} · {catalogue.condensationRoute.inputCredits} / {catalogue.condensationRoute.outputCredits} crédits par jeton, sans secours automatique.
+    </Checkbox>}
     <Checkbox isSelected={approve} onChange={setApprove} isDisabled={disabled || !canApprove}>J’approuve explicitement ces noms, leurs routes et leurs tarifs, y compris les réattributions de noms existants.</Checkbox>
     <ActionButton className="provider-control provider-control-primary" type="submit" isPending={pending} isDisabled={uncertain || !approve || !canApprove} pendingLabel="Approbation…">Approuver le catalogue</ActionButton>
     {message && <div role="status"><Notice>{message}</Notice></div>}
