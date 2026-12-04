@@ -10,8 +10,12 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.98",
     "@gaia/provisioning": "workspace:*",
     "@hono/node-server": "^2.1.11",
+    "@mastra/core": "1.87.0",
+    "@mastra/memory": "1.42.0",
+    "@mastra/pg": "1.39.0",
     "better-auth": "^1.7.28",
     "google-auth-library": "^11.3.4",
     "hono": "^4.13.21",

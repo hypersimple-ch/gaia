@@ -3,9 +3,11 @@ import { brandingInput, provisionInput } from '@gaia/provisioning';
 import { betterAuth } from 'better-auth';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { streamSSE } from 'hono/streaming';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
+import type { PrivateChat } from './chat.js';
 import { creditsStore } from './credits.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
 import {
@@ -32,7 +34,7 @@ function adminResponse(context: Context, result: object | string | undefined, st
   return context.json(result, status);
 }
 
-export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string, google?: GoogleLogin) {
+export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string, google?: GoogleLogin, chat?: PrivateChat) {
   const store = tenantStore(database, origin, authSecret);
   const auth = betterAuth({
     ...authOptions(database, origin, authSecret),
@@ -41,7 +43,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   const credits = creditsStore(database);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
-  const app = new Hono<{ Variables: { adminId: string } }>();
+  const app = new Hono<{ Variables: { adminId: string; chatUserId: string } }>();
 
   async function getSession(context: Context) {
     return auth.api.getSession({
@@ -162,6 +164,50 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const result = await credits.acknowledge(session.user.id, id.data, input.data.scope);
     if (result === 'unauthorized') return context.json({ error: result }, 401);
     return adminResponse(context, result);
+  });
+
+  const requireChatMember = createMiddleware<{ Variables: { chatUserId: string } }>(async (context, next) => {
+    const session = await getSession(context);
+    if (!session || !await store.rightsFor(session.user.id)) return context.json({ error: 'unauthorized' }, 401);
+    if (!chat) return context.json({ error: 'unavailable' }, 503);
+    context.set('chatUserId', session.user.id);
+    await next();
+  });
+  app.use('/api/chat/*', requireSameOrigin, requireChatMember);
+  app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
+  app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'))));
+  app.post('/api/chat/threads', async context => context.json(await chat!.create(context.get('chatUserId')), 201));
+  app.get('/api/chat/threads/:id', async context => {
+    const thread = await chat!.read(context.get('chatUserId'), context.req.param('id'));
+    return thread ? context.json(thread) : context.json({ error: 'not_found' }, 404);
+  });
+  app.get('/api/chat/threads/:id/events', async context => {
+    const userId = context.get('chatUserId');
+    const id = context.req.param('id');
+    let view = await chat!.read(userId, id);
+    if (!view) return context.json({ error: 'not_found' }, 404);
+    return streamSSE(context, async stream => {
+      while (view && !stream.aborted) {
+        await stream.writeSSE({ event: 'snapshot', data: JSON.stringify(view) });
+        if (view.status !== 'running') break;
+        await stream.sleep(200);
+        const session = await getSession(context);
+        if (session?.user.id !== userId || !await store.rightsFor(userId)) break;
+        view = await chat!.read(userId, id);
+      }
+    });
+  });
+  app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', bodyLimit({ maxSize: 128 * 1024 }), async context => {
+    const input = await jsonBody(context);
+    if (!input || typeof input !== 'object' || !('message' in input) || typeof input.message !== 'string' ||
+      !input.message.trim() || input.message.length > 100_000) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message);
+    if (result === 'accepted') return context.json({ status: 'running' }, 202);
+    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' ? 503 : 409);
+  });
+  app.post('/api/agent-controller/gaia-chat/sessions/:id/abort', async context => {
+    return await chat!.stop(context.get('chatUserId'), context.req.param('id'))
+      ? context.body(null, 204) : context.json({ error: 'not_found' }, 404);
   });
 
   app.use('/api/admin/*', requireSameOrigin, async (context, next) => {
