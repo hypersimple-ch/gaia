@@ -7,7 +7,7 @@ export function workspaceBrandingHref(slug: string) {
 
 export function BrandingAction({ action, workspace }: { action: WorkspaceAction; workspace: Workspace; csrf: string }) {
   if (action !== 'branding') return null;
-  return <a className="gaia-text-action gaia-table-action" href={workspaceBrandingHref(workspace.slug)}
+  return <a className="gaia-table-action" href={workspaceBrandingHref(workspace.slug)}
     aria-describedby={`espace-${workspace.slug}`}>
     {workspaceActionLabel(action, workspace)}
   </a>;
