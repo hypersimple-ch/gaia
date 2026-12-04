@@ -9,7 +9,8 @@ import { ChatHistory, HistoryActions, type HistoryAction } from './chat-history'
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 
 type Thread = { id: string; title?: string };
-type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel }[]; variantId: string; variants: Thread[] };
+type ContextStage = { id: string; summary: string; model: AnswerModel };
+type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string };
 
 export function PrivateChat({ email, admin, initialPercent, children }: { email: string; admin: boolean; initialPercent: number | null; children: ReactNode }) {
   const router = useRouter();
@@ -84,6 +85,8 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       setSnapshot(next);
       setConnectionLost(false);
       if (next.status === 'running') observedRun = true;
+      if (next.status !== 'running' && !pending && next.draft) setDraft(current => current || next.draft || '');
+      if (!pending && (next.status === 'unavailable' || next.status === 'context_incompatible')) void catalogue.resetDefault();
       if (next.status !== 'running') {
         source.close();
         if (observedRun) router.refresh();
@@ -119,8 +122,8 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       });
       if (!response.ok) {
         const body = await response.json().catch(() => undefined);
-        if (body?.error === 'unavailable') void catalogue.refresh();
-        setError(body?.error === 'limited' ? 'Limites atteintes' : 'Génération indisponible. Votre brouillon est conservé.');
+        if (body?.error === 'unavailable' || body?.error === 'context_incompatible') { request.current = undefined; void catalogue.resetDefault(); }
+        setError(body?.error === 'limited' ? 'Limites atteintes' : body?.error === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.' : 'Génération indisponible. Votre brouillon est conservé.');
         return;
       }
       request.current = undefined;
@@ -154,7 +157,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     onCancel: stop,
   });
   function submitDraft() { if (draft.trim() && !pending && !running && catalogue.available && !restoreOnRead.current) runtime.thread.append(draft.trim()); }
-  const status = snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? 'Gaia rédige…' : '';
+  const status = snapshot?.status === 'context_incompatible' ? 'Contexte incompatible avec les routes approuvées. Votre brouillon est conservé.' : snapshot?.status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.' : snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? snapshot?.fallbackModel ? `Secours conversationnel : ${snapshot.fallbackModel.name}…` : snapshot?.context ? 'Contexte condensé. Gaia rédige…' : 'Gaia rédige…' : '';
 
   return <div className="private-chat">
     <aside className="chat-sidebar" aria-label="Navigation principale">
@@ -182,9 +185,13 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         {snapshot?.messages.filter(message => message.role === 'user' || message.role === 'assistant').map(message => <article key={message.id} className={`chat-message chat-${message.role}`}>
           <strong>{message.role === 'user' ? 'Vous' : 'Gaia'}</strong><p>{message.text}</p>
           {message.role === 'assistant' && message.model && <AnswerModelLabel model={message.model} />}
+          {message.fallback && <p role="status">Secours conversationnel utilisé : votre préférence de modèle est conservée.</p>}
+          {message.context && <details><summary>Contexte condensé par Mastra</summary><p>{message.context.summary}</p><AnswerModelLabel model={message.context.model} /></details>}
           {message.role === 'assistant' && message.text && <div className="chat-copy-feedback"><Button type="button" className="chat-copy" onPress={async () => { try { await navigator.clipboard.writeText(message.text); setCopied(message.id); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(undefined), 2000); } catch { setError('Copie impossible.'); } }}>Copier</Button><span role="status">{copied === message.id ? 'Copié' : ''}</span></div>}
           {message.role === 'user' ? <Button className="chat-copy" isDisabled={pending || running} onPress={() => { setEditingId(message.id); setDraft(message.text); }}>Modifier</Button> : <Button className="chat-copy" isDisabled={pending || running || !catalogue.available} onPress={() => send('', { regenerateId: message.id })}>Régénérer</Button>}
         </article>)}
+        {snapshot?.unattachedContexts.filter(stage => !snapshot.messages.some(message => message.context?.id === stage.id)).map(stage => <details key={stage.id}><summary>Contexte condensé par Mastra</summary><p>{stage.summary}</p><AnswerModelLabel model={stage.model} /></details>)}
+        {snapshot?.fallbackModel && !snapshot.messages.at(-1)?.fallback && <p role="status">Secours conversationnel : {snapshot.fallbackModel.name}</p>}
         <div ref={end} />
       </div>
       <form className="chat-composer" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
