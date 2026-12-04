@@ -131,6 +131,8 @@ Le scénario crée deux espaces fictifs. Il simule une réponse de déploiement 
 
 La recette vérifie aussi l’affichage à la demande, la copie et l’effacement du lien d’invitation au retour par l’historique. Le clavier reste dans le dialogue puis revient au déclencheur ; le renouvellement en cours ne peut pas être fermé ou soumis à nouveau pendant l’attente. Le scénario vérifie aussi la reprise d’une correction refusée, l’invalidation des liens remplacés et la confirmation de la transmission.
 
+Dans le tableau Membres, Échap ferme le dialogue « Modifier les droits » et rend le focus au bouton du membre concerné, pas à sa ligne.
+
 Dans l’onglet Crédits sans cycle actif, la recette retarde une réponse `502` et vérifie que les dernières données restent visibles. Elle utilise « Réessayer » après l’erreur ; elle n’attend pas de bouton d’actualisation pendant le rechargement automatique.
 
 À 320 pixels de large, la recette laisse la notification d’erreur de connexion entrer à l’écran. Elle exige que le texte et le bouton de fermeture soient visibles sans se recouvrir, avec une cible d’au moins 44 × 44 pixels.

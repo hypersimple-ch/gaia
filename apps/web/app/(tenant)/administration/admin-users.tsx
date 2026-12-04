@@ -3,6 +3,7 @@
 import { ActionButton, ActionToast, GaiaTable, GaiaTableAction, Pictogram, restoreTriggerFocus } from "@gaia/ui";
 import { Table } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
@@ -32,9 +33,13 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
 
   const close = useCallback(() => {
     const source = trigger.current;
-    setAction(undefined);
-    // HeroUI can return focus to the grid row instead of the action that opened the dialog.
-    restoreTriggerFocus(source);
+    // Unmount the focus scope (including its inert background) before restoring focus.
+    flushSync(() => setAction(undefined));
+    if (!source?.isConnected || source.ownerDocument.hidden) return;
+    const active = source.ownerDocument.activeElement;
+    if (active === source.ownerDocument.body || (active?.contains(source) && active.matches('[role="row"], [role="gridcell"]'))) {
+      source.focus({ preventScroll: true });
+    }
   }, []);
 
   // A successful refresh can remove the trigger after the dialog has closed.
