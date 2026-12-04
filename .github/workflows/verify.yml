@@ -7,53 +7,69 @@ permissions:
 
 jobs:
   checks:
-    name: Types, build et tests
+    name: Types, infrastructure et journal
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: ci_only
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-      - run: corepack enable && pnpm install --frozen-lockfile
+      - uses: ./.github/actions/install
       - run: pnpm typecheck
-      - run: pnpm build
-      - run: pnpm test
-        env:
-          TEST_DATABASE_URL: postgresql://postgres:ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
-      - name: Purge du journal PostgreSQL et exclusion des exports
-        run: node --test infra/test/journal-retention.integration.mjs
+      # Replay builds the provider and tenant web app. Journal retention needs
+      # its own host backend binary and a disposable PostgreSQL image.
+      - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/web' -r run build
+      - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/backend' -r --if-present run test
+      - run: node --test infra/test/*.test.mjs
+      - run: docker pull postgres:17-alpine && node --test infra/test/journal-retention.integration.mjs
+
+  backend:
+    name: Backend et lanceur PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: ./.github/actions/install
+      # Also runs the complete backend suite through `pnpm test:backend`.
+      - run: pnpm test:backend-command
 
   replay:
     name: Recette navigateur
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - *checkout
+      - uses: ./.github/actions/install
+      - uses: ./.github/actions/tenant-image
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-      - run: corepack enable && pnpm install --frozen-lockfile
-      - name: Résoudre les deux espaces de recette sur loopback
-        run: echo '127.0.0.1 recette-alpe.localhost recette-jura.localhost' | sudo tee -a /etc/hosts
-      - run: google-chrome --version
-      - run: docker build -f infra/Dockerfile -t gaia-tenant:ci-replay .
+          image: gaia-tenant:ci-replay
+      - run: echo '127.0.0.1 recette-alpe.localhost recette-jura.localhost' | sudo tee -a /etc/hosts
       - run: pnpm replay
         env:
           GAIA_LOCAL_IMAGE: gaia-tenant:ci-replay
+      # Exercise the production build replay just created, not a second build.
+      - run: pnpm --filter @gaia/provider test
+
+  preview:
+    name: Aperçus isolés (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - uses: ./.github/actions/install
+      - uses: ./.github/actions/tenant-image
+        with:
+          # One writer per PR. Keep cache upload off the full replay path.
+          export-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Shard files, not interactions: both simultaneous tenants in an isolation
+      # test still share the same Docker daemon and browser on the same runner.
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/4 infra/test/preview-*.integration.mjs

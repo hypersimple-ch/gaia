@@ -1,0 +1,19 @@
+name: Install Gaia dependencies
+description: Restore the pnpm content-addressed store and install the locked workspace.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: '24'
+    - id: pnpm
+      shell: bash
+      run: |
+        corepack enable
+        echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ steps.pnpm.outputs.store }}
+        key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+    - shell: bash
+      run: pnpm install --frozen-lockfile --prefer-offline
