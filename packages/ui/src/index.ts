@@ -1,7 +1,7 @@
 export { ActionToast } from "./action-toast";
-export { ActionButton, EmailField, FieldFeedback, GaiaSkeleton, GaiaSpinner, PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton, TextActionButton } from "./controls";
+export { ActionButton, EmailField, FieldFeedback, GaiaSkeleton, GaiaSpinner, PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton } from "./controls";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
-export { GaiaModal, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
+export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaPanel, GaiaScreen } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";

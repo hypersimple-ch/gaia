@@ -1,6 +1,6 @@
 "use client";
 
-import { Notice, Pictogram } from "@gaia/ui";
+import { ActionButton, Notice, Pictogram } from "@gaia/ui";
 import { useState } from "react";
 import type { CreditAlert } from "../../lib/backend";
 import "./credit-notice.css";
@@ -46,9 +46,9 @@ function CreditNotice({ alert: { id, startsOn, endsOn }, scope }: { alert: Credi
           : "Vous avez atteint 80 % de votre budget de crédits IA."}{" "}
           Cycle ouvert le <time dateTime={startsOn}>{cycleDate.format(new Date(startsOn))}</time>,
           fin le <time dateTime={endsOn}>{cycleDate.format(new Date(endsOn))}</time>.</p>
-        <button type="button" className="gaia-modal-button" disabled={pending} onClick={acknowledge}>
+        <ActionButton type="button" variant="secondary" size="md" isDisabled={pending} onPress={acknowledge}>
           {pending ? "Enregistrement…" : "Marquer comme lue"}
-        </button>
+        </ActionButton>
       </div>
       {failed && <Notice error>Impossible de marquer cette alerte comme lue. Réessayez.</Notice>}
     </div>
