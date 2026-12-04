@@ -175,7 +175,9 @@ pnpm build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
-Chaque pull request lance en parallèle les [vérifications GitHub Actions](.github/workflows/verify.yml) : types, infrastructure et purge du journal ; lanceur `pnpm test:backend` et suite HTTP complète ; recette navigateur complète et tests de la console ; aperçus jetables répartis sur quatre runners. Chaque scénario d’isolation garde ses deux espaces sur le même runner. Seuls les dépendances et les artefacts de compilation sont réutilisés, jamais les données des espaces ni leurs sessions. Aucun accès à Infomaniak n’est nécessaire.
+**Vérification du design.** `pnpm check:design` compare le code d’interface du paquet `@gaia/ui`, de l’application et de la console fournisseur avec l’en-tête de `DESIGN.md`, sans compilation, navigateur, base ni réseau. Chaque écart est une ligne « fichier:ligne [règle] » suivie du nombre d’écarts par règle. La commande signale pour l’instant tout import direct de `react-aria-components` hors de `@gaia/ui`. Elle avertit sans échouer ; `--strict` la fait échouer dès le premier écart. Elle accepte la racine à inspecter (par défaut, celle du dépôt).
+
+Chaque pull request lance en parallèle les [vérifications GitHub Actions](.github/workflows/verify.yml) : types, vérification du design (en avertissement sur les lignes concernées), infrastructure et purge du journal ; lanceur `pnpm test:backend` et suite HTTP complète ; recette navigateur complète et tests de la console ; aperçus jetables répartis sur quatre runners. Chaque scénario d’isolation garde ses deux espaces sur le même runner. Seuls les dépendances et les artefacts de compilation sont réutilisés, jamais les données des espaces ni leurs sessions. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 
