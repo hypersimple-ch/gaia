@@ -1,0 +1,31 @@
+name: Cache de la branche principale
+
+# Pull-request caches cannot be restored by other PRs. Publish only the
+# dependency and image-layer caches from main; do not repeat its test suites.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/actions/**'
+      - '.github/workflows/warm-cache.yml'
+      - 'package.json'
+      - 'pnpm-*.yaml'
+      - 'apps/**'
+      - 'packages/**'
+      - 'infra/Dockerfile*'
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install
+      - uses: ./.github/actions/tenant-image
+        with:
+          export-cache: 'true'

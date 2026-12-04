@@ -243,7 +243,12 @@ export async function run(script, stateDirectory, handlers, {
 
 function probe(url, ca) {
   return new Promise((resolve) => {
-    const request = get(url, { ca, rejectUnauthorized: true, signal: AbortSignal.timeout(5_000) }, (response) => {
+    // Local preview hostnames are generated dynamically; preserve hostname/SNI
+    // for TLS verification but do not depend on the resolver for *.localhost.
+    const local = ca && new URL(url).hostname.endsWith('.localhost');
+    const request = get(url, { ca, rejectUnauthorized: true, signal: AbortSignal.timeout(5_000),
+      ...(local && { family: 4, lookup: (_host, _options, callback) => callback(null, '127.0.0.1', 4) }),
+    }, (response) => {
       response.resume();
       resolve(response.statusCode);
     });
