@@ -5,6 +5,7 @@ import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
 import { Button, Label, TextArea, TextField } from 'react-aria-components';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChatHistory, HistoryActions, type HistoryAction } from './chat-history';
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 
 type Thread = { id: string; title?: string };
@@ -16,6 +17,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   const restoreOnRead = useRef(false);
   const [ready, setReady] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [historyAction, setHistoryAction] = useState<HistoryAction>();
   const [selected, setSelected] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [draft, setDraft] = useState('');
@@ -55,6 +57,17 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     else localStorage.removeItem(selectionKey);
     setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
     setError(''); setConnectionLost(false); request.current = undefined;
+  }
+  async function createThread() {
+    setPending(true);
+    try {
+      const response = await fetch('/api/chat/threads', { method: 'POST' });
+      if (!response.ok) throw new Error();
+      const { id } = await response.json() as Thread;
+      navigate(id);
+      await refreshThreads();
+    } catch { setError('Impossible de créer la conversation.'); }
+    finally { setPending(false); }
   }
   useEffect(() => {
     if (!selected) return;
@@ -145,9 +158,10 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
 
   return <div className="private-chat">
     <aside className="chat-sidebar" aria-label="Navigation principale">
-      <Button className="chat-new" onPress={() => navigate()} isDisabled={!ready || pending}>＋ Nouvelle conversation</Button>
-      <h2>Conversations</h2>
-      <nav className="chat-history" aria-label="Historique privé">{threads.map((thread, index) => <Button key={thread.id} aria-current={selected === thread.id ? 'page' : undefined} onPress={() => navigate(thread.id)} isDisabled={!ready || pending}>{thread.title || `Conversation ${threads.length - index}`}</Button>)}</nav>
+      <Button className="chat-new" onPress={createThread} isDisabled={!ready || pending}>＋ Nouvelle conversation</Button>
+      <ChatHistory threads={threads} selected={selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
+        onRename={(id, title) => { setThreads(previous => previous.map(thread => thread.id === id ? { ...thread, title } : thread)); setSnapshot(previous => previous?.id === id ? { ...previous, title } : previous); }}
+        onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
       <div className="chat-account">
         {admin && <a href="/administration">Administration</a>}
         <span>{email}</span>
@@ -156,7 +170,8 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       </div>
     </aside>
     <section className="chat-workspace" aria-label="Chat privé">
-      <header className="chat-header"><h1>Conversation privée</h1>
+      <header className="chat-header"><h1>{snapshot?.title || 'Conversation privée'}</h1>
+        {snapshot && <HistoryActions thread={snapshot} onAction={setHistoryAction} disabled={pending} />}
         {snapshot && snapshot.variants.length > 1 && <nav aria-label="Variantes de conversation">
           {snapshot.variants.map((variant, index) => <Button className="chat-copy" key={variant.id} aria-current={snapshot.variantId === variant.id ? 'page' : undefined} isDisabled={pending || running || snapshot.variantId === variant.id} onPress={() => selectVariant(variant.id)}>Variante {index + 1}</Button>)}
         </nav>}

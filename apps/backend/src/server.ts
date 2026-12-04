@@ -51,6 +51,7 @@ try {
 }
 
 const chat = privateChat(database, required('DATABASE_URL'));
+await chat.start();
 const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat);
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) => {
   console.log(`Gaia backend listening on port ${address.port}`);

@@ -185,8 +185,22 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
   app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
   app.get('/api/chat/models', async context => context.json(await catalogue.view()));
-  app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'))));
+  app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
   app.post('/api/chat/threads', async context => context.json(await chat!.create(context.get('chatUserId')), 201));
+  app.delete('/api/chat/threads', async context => {
+    await chat!.remove(context.get('chatUserId'));
+    return context.body(null, 204);
+  });
+  app.delete('/api/chat/threads/:id', async context =>
+    await chat!.remove(context.get('chatUserId'), context.req.param('id')) ? context.body(null, 204) : context.json({ error: 'not_found' }, 404));
+  app.patch('/api/chat/threads/:id', limit, async context => {
+    const input = await jsonBody(context);
+    if (!input || typeof input !== 'object' || !('title' in input) || typeof input.title !== 'string' || !input.title.trim() || input.title.trim().length > 160) {
+      return context.json({ error: 'invalid_request' }, 400);
+    }
+    const result = await chat!.rename(context.get('chatUserId'), context.req.param('id'), input.title.trim());
+    return result === 'accepted' ? context.body(null, 204) : context.json({ error: result }, result === 'not_found' ? 404 : 409);
+  });
   app.get('/api/chat/threads/:id', async context => {
     const thread = await chat!.read(context.get('chatUserId'), context.req.param('id'));
     return thread ? context.json(thread) : context.json({ error: 'not_found' }, 404);
