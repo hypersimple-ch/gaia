@@ -1,3 +1,5 @@
+'use client';
+
 import { GaiaTabNavigation } from '@gaia/ui';
 import type { MouseEventHandler } from 'react';
 import { inventoryHref, type InventoryView } from '../src/inventory-view';
@@ -14,9 +16,12 @@ export function WorkspaceNavigation({ view, total, countPending, onClick }: {
     <GaiaTabNavigation className="inventory-filter" aria-label="Espaces affichés" onClick={onClick}>
       {viewLink('tous', 'Tous', total)}
       {viewLink('a-traiter', 'À traiter', countPending)}
-      <a href={view === 'new' ? undefined : '/workspaces/new'}
-        role={view === 'new' ? 'link' : undefined}
-        tabIndex={view === 'new' ? 0 : undefined}
+      <a href="/workspaces/new"
+        onClick={event => {
+          if (view === 'new' && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+            event.preventDefault();
+          }
+        }}
         aria-current={view === 'new' ? 'page' : undefined}>Nouvel espace</a>
     </GaiaTabNavigation>
   );

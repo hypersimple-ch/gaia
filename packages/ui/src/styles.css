@@ -298,9 +298,9 @@ body {
 }
 
 .gaia-action-button[data-variant="secondary"] {
-  border-color: var(--field-border);
+  border-color: var(--muted);
   background: var(--surface);
-  color: var(--auth-modifier-text, var(--accent));
+  color: var(--foreground);
 }
 .gaia-action-button[data-variant="secondary"]:where([data-hovered]:not([data-pending])) {
   background: var(--auth-neutral-surface, #f1f4f8);
@@ -971,6 +971,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 a.gaia-table-action {
+  color: var(--auth-modifier-text, var(--accent));
   block-size: auto;
   padding-inline: 0.25rem;
   text-align: start;
