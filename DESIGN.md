@@ -340,20 +340,22 @@ directement de l’un à l’autre. En mouvement réduit, il apparaît sans glis
 
 Pendant une action, réserver la place du libellé et de l’indicateur. La commande
 en attente reste la cible du pointeur et garde le focus ; un second appui ne
-relance pas la demande. Afficher l’erreur à la place de l’aide du champ ; dans
-un dialogue, lui réserver une zone annoncée. Une erreur de champ reste affichée
-tant que la valeur courante ne satisfait pas la règle, y compris pendant la
-correction. Pour un résultat de page, afficher la notification centrée en haut
-de la fenêtre, sans déplacer le focus. Une confirmation disparaît après un délai
+relance pas la demande. Dans tout formulaire, y compris dans un dialogue, afficher
+l’erreur directement sous le champ concerné et l’associer à ce champ. Réutiliser
+la place de l’aide ; sans aide, réserver une seule ligne de texte, jamais plusieurs
+lignes vides pour anticiper le message le plus long. Si l’erreur affichée dépasse
+une ligne, la laisser revenir à la ligne sans la tronquer. Elle reste visible
+jusqu’à ce que la valeur soit valide. Une erreur non liée à un champ peut utiliser
+une notification flottante (toast), sans y répéter une erreur de champ.
+Pour un résultat de page, centrer la notification en haut de la fenêtre sans
+déplacer le focus. Une confirmation disparaît après un délai
 suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain
 essai.
 
 Sous un `TextField` HeroUI, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
 `<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,
-avec `isInvalid={invalid}` sur le champ. `messages` contient les erreurs possibles :
-leur texte réserve une seule zone, assez haute pour le message qui prend le plus
-de lignes à la largeur disponible. Seule l’erreur active est annoncée et affichée
-en `--danger` (`#BD493F`), à la place de l’aide facultative (`description`).
+avec `isInvalid={invalid}` sur le champ. Seule l’erreur active est annoncée et
+affichée en `--danger` (`#BD493F`), à la place de l’aide facultative (`description`).
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
 Le rouge canonique (`#D4574E`) est réservé aux cadres et pictogrammes, pas au texte.
 La première étape de connexion rapproche « Continuer » du champ e-mail pour
