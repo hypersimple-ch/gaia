@@ -23,6 +23,6 @@ export function RefreshInventory({ href }: { href: string }) {
   }
 
   return (
-    <RefreshButton className="inventory-refresh" aria-label="Actualiser le suivi" isPending={pending} onPress={refresh} />
+    <RefreshButton aria-label="Actualiser le suivi" isPending={pending} onPress={refresh} />
   );
 }

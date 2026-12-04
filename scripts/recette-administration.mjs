@@ -501,6 +501,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         .waitFor({ state: width === 1000 ? 'detached' : 'attached' });
       const change = event.getByRole('rowheader', { name: /^Budget individuel modifié(?:\s|$)/ });
       await change.waitFor();
+      const cells = event.getByRole('gridcell');
+      const date = await cells.first().boundingBox();
+      const actor = await cells.nth(1).boundingBox();
+      if (width === 390 ? actor.y < date.y + date.height - 1 : actor.x < date.x + date.width - 1) {
+        throw Error(`La date et l’auteur du changement ne suivent plus la largeur disponible à ${width} px.`);
+      }
+      if (width === 1000) await change.getByText(email, { exact: true }).waitFor();
+      else if (await cells.last().innerText() !== email) throw Error(`Adresse concernée absente à ${width} px.`);
       const explanation = change.getByText(`Motif : ${reason}`, { exact: true });
       await explanation.waitFor();
       if (!await explanation.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
