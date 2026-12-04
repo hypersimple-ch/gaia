@@ -9,19 +9,15 @@ import { PostgresStore } from '@mastra/pg';
 import type { Kysely } from 'kysely';
 import { creditsStore } from './credits.js';
 import type { TenantDatabase } from './store.js';
+import { developmentRoute, modelCatalogue, recordModelAttempt, recordModelReceipt, type ModelTrace, type SelectedModel } from './model-catalogue.js';
 
-const modelId = 'deepseek/deepseek-v4.1-flash-20260910';
-const providerId = 'deepinfra/fp8';
-const modelLabel = `openrouter/${modelId}@${providerId}`;
-
-// The temporary development tariff charges one unit per input token and two per output token.
 // Completion tokens include reasoning tokens when the provider includes them in its usage.
-function weightedUsage(input: unknown, output: unknown) {
+function weightedUsage(input: unknown, output: unknown, model: ModelTrace) {
   return typeof input === 'number' && typeof output === 'number' && Number.isSafeInteger(input) &&
-    Number.isSafeInteger(output) && input >= 0 && output >= 0 ? input + 2 * output : 0;
+    Number.isSafeInteger(output) && input >= 0 && output >= 0 ? model.inputCredits * input + model.outputCredits * output : 0;
 }
 
-type InferenceReceipt = { attempted?: boolean; generationId?: string; weighted?: number; };
+type InferenceReceipt = { selection: SelectedModel; record: () => Promise<void>; attempted?: boolean; generationId?: string; weighted?: number; substituted?: boolean };
 const inferenceReceipt = new AsyncLocalStorage<InferenceReceipt>();
 
 // Cancellation can interrupt the SDK before its final usage event reaches AgentController.
@@ -31,6 +27,7 @@ const meteredFetch: typeof fetch = async (input, init) => {
   // Controller/SDK retries are not new authorized steps. Never call a provider twice for this turn.
   if (!receipt || receipt.attempted) throw new Error('Inference is not authorized for another attempt');
   receipt.attempted = true;
+  await receipt.record();
   const response = await fetch(input, init);
   if (!receipt || !response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return response;
   const decoder = new TextDecoder();
@@ -42,11 +39,14 @@ const meteredFetch: typeof fetch = async (input, init) => {
       pending = lines.pop() ?? '';
       for (const line of lines) {
         if (!line.startsWith('data:')) continue;
-        try {
-          const event = JSON.parse(line.slice(5));
-          if (typeof event.id === 'string') receipt.generationId ??= event.id;
-          if (event.usage) receipt.weighted = weightedUsage(event.usage.prompt_tokens, event.usage.completion_tokens);
-        } catch { /* SSE terminal marker or non-JSON provider metadata */ }
+        let event;
+        try { event = JSON.parse(line.slice(5)); } catch { continue; /* SSE terminal marker */ }
+        if (typeof event.id === 'string') receipt.generationId ??= event.id;
+        if (typeof event.model === 'string' && event.model !== receipt.selection.trace.model) {
+          receipt.substituted = true;
+          throw new Error('Provider returned an unapproved model');
+        }
+        if (event.usage) receipt.weighted = weightedUsage(event.usage.prompt_tokens, event.usage.completion_tokens, receipt.selection.trace);
       }
       output.enqueue(chunk);
     },
@@ -67,16 +67,17 @@ async function cancelledUsage(receipt: InferenceReceipt, key: string | undefined
       if (!response.ok) continue;
       const { data } = await response.json();
       if (data?.native_tokens_prompt != null && data?.native_tokens_completion != null) {
-        return weightedUsage(data.native_tokens_prompt, data.native_tokens_completion);
+        return weightedUsage(data.native_tokens_prompt, data.native_tokens_completion, receipt.selection.trace);
       }
     } catch { /* Unknown usage remains Gaia's responsibility; never guess a customer charge. */ }
   }
   return 0;
 }
 
-type ChatMessage = { id: string; role: string; text: string };
+type ChatMessage = { id: string; role: string; text: string; model?: ModelTrace };
 function project(message: MastraDBMessage): ChatMessage {
-  return { id: message.id, role: message.role, text: message.content.parts.flatMap(part =>
+  const model = message.content.metadata?.gaiaModel as ModelTrace | undefined;
+  return { id: message.id, role: message.role, model, text: message.content.parts.flatMap(part =>
     part.type === 'text' ? [part.text] : []).join('') };
 }
 
@@ -84,8 +85,8 @@ type Status = 'running' | 'complete' | 'stopped' | 'error' | 'limited';
 export interface PrivateChat {
   list(userId: string): Promise<{ id: string; title?: string }[]>;
   create(userId: string): Promise<{ id: string }>;
-  read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; messages: ChatMessage[] } | undefined>;
-  send(userId: string, id: string, content: string): Promise<'not_found' | 'busy' | 'limited' | 'unavailable' | 'accepted'>;
+  read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[] } | undefined>;
+  send(userId: string, id: string, content: string, options?: { model?: string }): Promise<'not_found' | 'busy' | 'limited' | 'unavailable' | 'accepted'>;
   stop(userId: string, id: string): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -95,14 +96,19 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   const key = process.env.GAIA_DEV_OPENROUTER_KEY;
   const testUrl = process.env.NODE_ENV === 'test' ? process.env.GAIA_TEST_INFERENCE_URL : undefined;
   if (testUrl && new URL(testUrl).hostname !== '127.0.0.1') throw new Error('Test inference must be loopback');
-  const enabled = Boolean(key && process.env.NODE_ENV === 'development' || testUrl);
+  const catalogue = modelCatalogue(database);
   const model = createOpenAICompatible({
     name: 'gaia-development', baseURL: testUrl ?? 'https://openrouter.ai/api/v1', apiKey: testUrl ? undefined : key,
     includeUsage: true, fetch: meteredFetch,
-    transformRequestBody: body => ({ ...body, temperature: 0, seed: 42, max_tokens: 512,
-      reasoning: { enabled: false }, provider: { only: [providerId], order: [providerId],
-        allow_fallbacks: false, require_parameters: true, max_price: { prompt: 1, completion: 2 } } }),
-  }).chatModel(modelId);
+    transformRequestBody: body => {
+      const selection = inferenceReceipt.getStore()?.selection;
+      if (!selection) throw new Error('No authorized model');
+      const { route } = selection;
+      return { ...body, model: route.model, temperature: 0, seed: 42, max_tokens: 512,
+        reasoning: { enabled: false }, provider: { only: [route.provider], order: [route.provider],
+          allow_fallbacks: false, require_parameters: true, max_price: route.maxPrice } };
+    },
+  }).chatModel(developmentRoute.model);
   const storage = new PostgresStore({ id: 'gaia-chat', connectionString: databaseUrl, schemaName: 'gaia_chat' });
   const memory = new Memory({ storage, options: { lastMessages: 20, semanticRecall: false, observationalMemory: false, generateTitle: false } });
   const controller = new AgentController({ id: 'gaia-chat', storage, memory,
@@ -142,17 +148,20 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const current = await session(userId, id);
       const messages = (await current.thread.listActiveMessages()).filter(message => message.role === 'user' || message.role === 'assistant').map(project);
       const priorStatus = await current.thread.getSetting({ key: 'gaiaRunStatus' });
+      const preferred = await current.thread.getSetting({ key: 'gaiaPreferredModel' });
       const storedStatus: Status = priorStatus === 'running' ? 'error' : priorStatus === 'stopped' || priorStatus === 'limited' || priorStatus === 'error' ? priorStatus : 'complete';
       const status = active?.status ?? storedStatus;
-      return { id, title: thread.title, status, messages: active?.status === 'running' ? active.messages : messages };
+      return { id, title: thread.title, status, preferredModel: typeof preferred === 'string' ? preferred : undefined, messages: active?.status === 'running' ? active.messages : messages };
     },
-    async send(userId: string, id: string, content: string) {
+    async send(userId: string, id: string, content: string, options?: { model?: string }) {
       if (!await own(userId, id)) return 'not_found';
       if (runs.get(id)?.status === 'running') return 'busy';
       const step = await credits.startStep(userId);
       if (!step) return 'limited';
-      if (!enabled) return 'unavailable';
       const current = await session(userId, id);
+      const preferred = await current.thread.getSetting({ key: 'gaiaPreferredModel' });
+      const selection = await catalogue.select(options?.model ?? (typeof preferred === 'string' ? preferred : undefined));
+      if (!selection) return 'unavailable';
       if (runs.get(id)?.status === 'running') return 'busy';
       const run: Run = { userId, limited: false, stopRequested: false, status: 'running', messages: (await current.thread.listActiveMessages()).filter(message => message.role === 'user' || message.role === 'assistant').map(project), stop: () => { run.stopRequested = true; current.abort(); } };
       if (runs.get(id)?.status === 'running') return 'busy';
@@ -162,6 +171,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
           await current.thread.rename({ title, pin: false });
         }
+        await current.thread.setSetting({ key: 'gaiaPreferredModel', value: selection.trace.id });
         await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'running' });
       }
       catch (error) { runs.delete(id); throw error; }
@@ -170,6 +180,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const unsubscribe = current.subscribe(event => {
         if (event.type === 'message_start' && (event.message.role === 'user' || event.message.role === 'assistant')) {
           const message = project(event.message);
+          if (message.role === 'assistant') message.model = selection.trace;
           if (!run.messages.some(prior => prior.id === message.id)) run.messages.push(message);
         }
         if (event.type === 'message_update' && event.event.type === 'text-delta') {
@@ -177,30 +188,34 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           if (message) message.text += event.event.delta;
         }
         if (event.type === 'error' && !run.stopRequested) outcome.technicalFailure = true;
-        if (event.type === 'usage_update') weighted = weightedUsage(event.usage.promptTokens, event.usage.completionTokens);
+        if (event.type === 'usage_update') weighted = weightedUsage(event.usage.promptTokens, event.usage.completionTokens, selection.trace);
         if (event.type === 'agent_end') outcome.reason = event.reason === 'complete' ? 'complete' : event.reason === 'aborted' ? 'stopped' : 'error';
       });
       const originalIds = new Set(run.messages.map(message => message.id));
       const eventId = randomUUID();
-      const receipt: InferenceReceipt = {};
+      const receipt: InferenceReceipt = { selection, record: () => recordModelAttempt(database, eventId, selection.trace) };
       void (async () => {
         try {
           const authorized = await credits.startStep(userId);
           if (!authorized) { outcome.reason = 'limited'; return; }
           if (run.stopRequested) { outcome.reason = 'stopped'; return; }
           try { await inferenceReceipt.run(receipt, () => current.sendMessage({ content, untilIdle: true })); }
-          catch { if (!run.stopRequested) throw new Error('Generation failed'); }
+          catch { if (!run.stopRequested) outcome.reason = 'error'; }
+          if (receipt.substituted) { outcome.reason = 'error'; return; }
           if (run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete') {
             outcome.reason = 'stopped';
             if (!weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
           }
-          if (outcome.reason === 'complete') {
-            const persisted = await current.thread.listActiveMessages();
-            if (!persisted.some(message => message.role === 'assistant' && !originalIds.has(message.id))) outcome.reason = 'error';
-          }
+          const persisted = await current.thread.listActiveMessages();
+          const answers = persisted.filter(message => message.role === 'assistant' && !originalIds.has(message.id));
+          if (outcome.reason === 'complete' && !answers.length) outcome.reason = 'error';
+          if (receipt.attempted && answers.length) await memory.updateMessages({ messages: answers.map(message => ({
+            id: message.id, content: { ...message.content, metadata: { ...message.content.metadata, gaiaModel: { ...selection.trace, generationId: receipt.generationId } } },
+          })) });
           if (receipt.generationId) await current.thread.setSetting({ key: 'gaiaLastGenerationId', value: receipt.generationId });
           if (weighted > 0 && (outcome.reason === 'complete' || outcome.reason === 'stopped')) {
-            const settlement = await credits.recordUsage(authorized, { id: eventId, model: modelLabel, weightedCredits: weighted });
+            const { gateway, provider, model: version } = selection.trace;
+            const settlement = await credits.recordUsage(authorized, { id: eventId, model: `${gateway}/${version}@${provider}`, weightedCredits: weighted });
             if (settlement.exhausted) {
               outcome.reason = 'limited';
               for (const [threadId, other] of runs) {
@@ -214,6 +229,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         } catch { outcome.reason = 'error'; }
         finally {
           unsubscribe();
+          if (receipt.generationId) await recordModelReceipt(database, eventId, receipt.generationId).catch(() => {});
           const status = run.limited ? 'limited' : outcome.reason;
           try { await current.thread.setSetting({ key: 'gaiaRunStatus', value: status }); }
           finally { run.status = status; if (runs.get(id) === run) runs.delete(id); }

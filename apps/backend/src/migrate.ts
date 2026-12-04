@@ -2,6 +2,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import type { TenantDatabase } from './store.js';
+import { migrateModelCatalogue } from './model-catalogue.js';
 
 const adminEventActionCheck = sql`check (action in (
   'invitation_created', 'invitation_resent', 'invitation_cancelled',
@@ -134,5 +135,6 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
       await sql`alter table gaia_member add column google_subject text unique`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 7 }).execute();
     }
+    await migrateModelCatalogue(transaction);
   });
 }

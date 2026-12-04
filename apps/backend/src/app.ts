@@ -10,6 +10,7 @@ import { authOptions } from './auth.js';
 import type { PrivateChat } from './chat.js';
 import { creditsStore } from './credits.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
+import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
   creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput,
@@ -41,6 +42,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     plugins: google ? [googleLoginPlugin(store, origin, authSecret, google)] : [],
   });
   const credits = creditsStore(database);
+  const catalogue = modelCatalogue(database);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
   const app = new Hono<{ Variables: { adminId: string; chatUserId: string } }>();
@@ -88,6 +90,13 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     const result = await credits.initialize(input.data);
     if (result === 'invalid_cycle') return context.json({ error: result }, 400);
+    return adminResponse(context, result);
+  });
+
+  app.get('/api/models/catalogue', requireProvisionBearer, async context => context.json(await catalogue.providerView()));
+  app.put('/api/models/catalogue', requireProvisionBearer, limit, async context => {
+    const result = await catalogue.approve(await jsonBody(context));
+    if (result === 'invalid_request') return context.json({ error: result }, 400);
     return adminResponse(context, result);
   });
 
@@ -166,6 +175,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   });
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
   app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
+  app.get('/api/chat/models', async context => context.json(await catalogue.view()));
   app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'))));
   app.post('/api/chat/threads', async context => context.json(await chat!.create(context.get('chatUserId')), 201));
   app.get('/api/chat/threads/:id', async context => {
@@ -191,8 +201,9 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', bodyLimit({ maxSize: 128 * 1024 }), async context => {
     const input = await jsonBody(context);
     if (!input || typeof input !== 'object' || !('message' in input) || typeof input.message !== 'string' ||
-      !input.message.trim() || input.message.length > 100_000) return context.json({ error: 'invalid_request' }, 400);
-    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message);
+      !input.message.trim() || input.message.length > 100_000 ||
+      ('model' in input && (typeof input.model !== 'string' || input.model.length > 120 || !input.model))) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message, { model: 'model' in input ? input.model as string : undefined });
     if (result === 'accepted') return context.json({ status: 'running' }, 202);
     return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' ? 503 : 409);
   });
