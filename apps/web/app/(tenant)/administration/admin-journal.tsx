@@ -12,6 +12,8 @@ const actions = {
   invitation_accepted: "Invitation acceptée",
   member_rights_changed: "Droits du membre modifiés",
   member_budget_changed: "Budget individuel modifié",
+  credit_envelope_changed: "Enveloppe de crédits ajustée par Gaia",
+  next_budget_changed: "Budget du prochain cycle modifié",
 };
 
 type AdminEvent = {

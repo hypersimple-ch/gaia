@@ -23,6 +23,9 @@ type CreditSnapshot = {
   members: { id: string; email: string; budget: number; consumed: number }[];
   byModel: { model: string; consumed: number }[];
   alerts: CreditAlert[];
+  recurring?: number; supplement?: number;
+  next?: { startsOn: string; endsOn: string; envelope: number; allocated: number;
+    members: { id: string; email: string; budget: number }[] };
 };
 
 const saveErrors: Readonly<Record<string, string>> = {
@@ -71,6 +74,15 @@ export function AdminCredits() {
               <div><dt>Crédits consommés</dt><dd>{units.format(data.cycle.consumed)} <small>{data.cycle.envelope ? budgetPercent(data.cycle.consumed, data.cycle.envelope) : "—"}</small></dd></div>
             </dl>
             <CreditNotices alerts={data.alerts} scope="company" />
+            {data.next && <p className="secondary">
+              Niveau récurrent : {units.format(data.recurring ?? data.cycle.envelope)} crédits.
+              {(data.supplement ?? 0) > 0 && <> Supplément ponctuel : {units.format(data.supplement!)} crédits, expirant au renouvellement.</>}
+              {" "}Pour un achat ponctuel, contactez Gaia.
+            </p>}
+            {data.next && data.next.envelope < (data.recurring ?? data.cycle.envelope) && <Notice>
+              L’enveloppe récurrente passera à {units.format(data.next.envelope)} crédits le <AdminDate value={data.next.startsOn} />.
+              Vous pouvez ajuster les budgets prévus dans « Prochain cycle ».
+            </Notice>}
           </div>
         )}
       </section>
@@ -79,6 +91,8 @@ export function AdminCredits() {
         reload();
       }} explicitRefreshing={loading && explicitRefresh.current !== null}
         loading={loading} refreshFailed={status !== undefined} denyAccess={denyAccess} replaceData={replaceData} />}
+      {data?.cycle && data.next && <NextCreditCycle key={data.cycle.id} snapshot={data}
+        denyAccess={denyAccess} replaceData={replaceData} reload={reload} loading={loading} />}
     </div>
   );
 }
@@ -289,4 +303,109 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
         onDismiss={() => setNotice(undefined)} />
     </>
   );
+}
+
+function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }: {
+  snapshot: CreditSnapshot;
+  denyAccess: (status: 401 | 403) => void;
+  replaceData: (data: CreditSnapshot) => void;
+  reload: () => void;
+  loading: boolean;
+}) {
+  const next = snapshot.next!;
+  const [draft, setDraft] = useState<Record<string, { previousBudget: number; value: string }> | null>(null);
+  const [reason, setReason] = useState("");
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false);
+  const changes = draft ? Object.entries(draft).flatMap(([memberId, { previousBudget, value }]) =>
+    value.trim() && Number(value) !== previousBudget ? [{ memberId, previousBudget, budget: Number(value) }] : []) : [];
+  const remaining = changes.reduce((total, change) => total - change.budget +
+    (next.members.find(member => member.id === change.memberId)?.budget ?? change.previousBudget), next.envelope - next.allocated);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || loading || !changes.length) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/credits/next-allocations", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cycleId: snapshot.cycle.id, allocations: changes, reason: reason.trim() }),
+      });
+      if (response.status === 401 || response.status === 403) {
+        denyAccess(response.status);
+        return;
+      }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        setFailed(true);
+        setMessage(saveErrors[body.error] ?? "Impossible d’enregistrer les budgets du prochain cycle.");
+        return;
+      }
+      replaceData(await response.json());
+      setDraft(null);
+      setReason("");
+      setFailed(false);
+      setMessage("Budgets du prochain cycle enregistrés.");
+    } catch {
+      setFailed(true);
+      setMessage("Enregistrement non confirmé. Actualisez les budgets avant de réessayer.");
+    } finally { setPending(false); }
+  }
+
+  return <section className="tenant-admin-section" aria-labelledby="next-credit-heading">
+    <div className="tenant-admin-section-head">
+      <div>
+        <h2 id="next-credit-heading">Prochain cycle</h2>
+        <p className="secondary">Du <AdminDate value={next.startsOn} /> au <AdminDate value={next.endsOn} />.
+          Les crédits non consommés et les suppléments ponctuels ne sont pas reportés.</p>
+      </div>
+      {!draft && <ActionButton className="gaia-modal-button" isDisabled={loading} onPress={() => {
+        setDraft({}); setMessage(""); setFailed(false);
+      }}>Modifier les budgets du prochain cycle</ActionButton>}
+    </div>
+    <dl className="tenant-credit-totals">
+      <div><dt>Enveloppe au renouvellement</dt><dd>{units.format(next.envelope)}</dd></div>
+      <div><dt>Budgets prévus</dt><dd>{units.format(next.allocated)}</dd></div>
+      <div><dt>Crédits à répartir</dt><dd>{units.format(next.envelope - next.allocated)}</dd></div>
+    </dl>
+    <form action="/api/admin/credits/next-allocations" method="post" aria-labelledby="next-credit-heading" onSubmit={save}>
+      <div className="gaia-table-scroll" role="region" aria-label="Tableau des budgets au renouvellement" tabIndex={0}>
+        <table className="gaia-table tenant-credit-table" aria-labelledby="next-credit-heading">
+          <thead><tr><th scope="col">Membre</th><th scope="col">Budget au renouvellement</th></tr></thead>
+          <tbody>{next.members.map(({ id, email, budget }) => <tr key={id}>
+            <th scope="row">{email}</th>
+            <td data-label="Budget au renouvellement">{draft ? <div className="tenant-credit-field">
+              <label htmlFor={`next-budget-${id}`}>Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></label>
+              <input id={`next-budget-${id}`} name={`next-budget-${id}`} className="gaia-input" type="number" inputMode="numeric"
+                min={0} max={next.envelope} step={1} required readOnly={pending} value={draft[id]?.value ?? String(budget)}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setDraft(current => current && ({ ...current, [id]: { previousBudget: current[id]?.previousBudget ?? budget, value } }));
+                }} />
+            </div> : units.format(budget)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {draft && <div className="tenant-credit-edit">
+        <p className="secondary">{remaining < 0
+          ? `Crédits à libérer dans le prochain cycle : ${units.format(-remaining)}.`
+          : `Crédits non attribués après modification : ${units.format(remaining)}.`}</p>
+        <div className="tenant-credit-field tenant-credit-reason">
+          <label htmlFor="next-budget-reason">Motif de la modification (obligatoire)</label>
+          <input id="next-budget-reason" name="reason" className="gaia-input" required maxLength={160}
+            readOnly={pending} value={reason} onChange={event => setReason(event.currentTarget.value)} />
+        </div>
+        <div className="tenant-admin-dialog-actions">
+          <ActionButton className="gaia-modal-button" isDisabled={pending} onPress={() => {
+            setDraft(null); setReason(""); setMessage(""); reload();
+          }}>Annuler</ActionButton>
+          <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit" isPending={pending}
+            isDisabled={loading || !changes.length} pendingLabel="Enregistrement…">Enregistrer les budgets du prochain cycle</ActionButton>
+        </div>
+      </div>}
+    </form>
+    {message && <div role="status"><Notice error={failed}>{message}</Notice></div>}
+  </section>;
 }
