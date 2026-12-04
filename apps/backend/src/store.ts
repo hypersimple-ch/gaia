@@ -185,7 +185,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
         (await pendingFirstInvitation(database, token))?.admin_email;
     },
 
-    async accept(token: string, credential: string | { email: string; subject: string }): Promise<string | false> {
+    async accept(token: string, ...[credential, revision]: [string] | [{ email: string; subject: string }, number]): Promise<string | false> {
       if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
       const hash = tokenHash(token);
       const company = await pendingCompanyInvitation(database, hash);
@@ -195,6 +195,10 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       return database.transaction().setIsolationLevel('read committed').execute(async (transaction) => {
         await lockWorkspace(transaction, true);
         if (typeof credential !== 'string') {
+          if (revision === undefined) return false;
+          const setting = await transaction.selectFrom('gaia_workspace').select('singleton')
+            .where('google_login_enabled', '=', true).where('google_login_revision', '=', revision).executeTakeFirst();
+          if (!setting) return false;
           const nominatedEmail = (await pendingFirstInvitation(transaction, token))?.admin_email ??
             (await pendingCompanyInvitation(transaction, hash))?.email;
           if (nominatedEmail !== credential.email) return false;
@@ -231,10 +235,16 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       });
     },
 
-    async googleMember(subject: string) {
-      const member = await database.selectFrom('gaia_member').select('user_id')
-        .where('google_subject', '=', subject).executeTakeFirst();
-      return member?.user_id;
+    async googleMember(subject: string, revision: number) {
+      return database.transaction().setIsolationLevel('read committed').execute(async (transaction) => {
+        await lockWorkspace(transaction, false);
+        const setting = await transaction.selectFrom('gaia_workspace').select('singleton')
+          .where('google_login_enabled', '=', true).where('google_login_revision', '=', revision).executeTakeFirst();
+        if (!setting) return undefined;
+        const member = await transaction.selectFrom('gaia_member').select('user_id')
+          .where('google_subject', '=', subject).executeTakeFirst();
+        return member?.user_id;
+      });
     },
 
     rightsFor(userId: string) {

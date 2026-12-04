@@ -11,9 +11,8 @@ const google = {
   identity: async () => ({ email: 'ada@example.test', subject: 'google-ada' }),
 };
 const authenticate = async (origin, authorization) => authorization === `Bearer ${origin}` && [alpine, leman].includes(origin);
-
-function harness() {
-  const broker = createGoogleBroker(provider, google, authenticate);
+function harness(now = Date.now) {
+  const broker = createGoogleBroker(provider, google, authenticate, now);
   const get = (path, cookie) => broker(new Request(`${provider}${path}`, { headers: cookie ? { cookie } : {} }));
   const post = (path, origin, payload, authorization = `Bearer ${origin}`) => broker(new Request(`${provider}${path}`, {
     method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ origin, ...payload }),
@@ -43,4 +42,26 @@ test('shared callback returns a one-use handoff only redeemable by the initiatin
   assert.deepEqual(await exchange.json(), { email: 'ada@example.test', subject: 'google-ada' });
   assert.equal((await post('/api/google/redeem', alpine, { proof, handoff, state })).status, 400);
   assert.equal((await get(`/api/google/callback?code=valid&state=${state}`, browser)).status, 400);
+});
+
+test('expired Google attempts and expired handoffs cannot be exchanged', async () => {
+  let time = 1_000_000;
+  const { get, post } = harness(() => time);
+  async function start() {
+    const response = await post('/api/google/start', alpine, { proof });
+    const entry = new URL((await response.json()).url);
+    const authorize = await get(entry.pathname + entry.search);
+    return {
+      state: new URL(authorize.headers.get('location')).searchParams.get('state'),
+      browser: authorize.headers.get('set-cookie').split(';')[0],
+    };
+  }
+  const old = await start();
+  time += 600_001;
+  assert.equal((await get(`/api/google/callback?code=valid&state=${old.state}`, old.browser)).status, 400);
+  const current = await start();
+  const returned = await get(`/api/google/callback?code=valid&state=${current.state}`, current.browser);
+  const handoff = new URL(returned.headers.get('location')).searchParams.get('handoff');
+  time += 60_001;
+  assert.equal((await post('/api/google/redeem', alpine, { proof, state: current.state, handoff })).status, 400);
 });

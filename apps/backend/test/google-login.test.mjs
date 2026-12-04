@@ -7,7 +7,6 @@ import { tenantApp } from '../dist/app.js';
 import { googleLoginBroker } from '../dist/google-login.js';
 import { googleLogin } from '../../provider/src/google-login.ts';
 import { createGoogleBroker } from '../../provider/src/google-broker.ts';
-import { tenantStore } from '../dist/store.js';
 import { migrate } from '../dist/migrate.js';
 
 const secret = 'regression-only-auth-secret-shared-deliberately';
@@ -60,7 +59,11 @@ async function tenant(t, origin, enabled) {
   await migrate(db, origin, secret);
   registered.add(origin);
   t.after(() => registered.delete(origin));
-  const client = googleLoginBroker(gaiaOrigin, origin, provisionSecret, (url, init) => broker(new Request(url, init)));
+  let brokerAvailable = true;
+  const client = googleLoginBroker(gaiaOrigin, origin, provisionSecret, (url, init) => {
+    if (!brokerAvailable) throw new Error('Broker unavailable');
+    return broker(new Request(url, init));
+  });
   const app = tenantApp(db, origin, secret, provisionSecret, client);
   const request = (path, body, cookie, authorization) => app.request(`${origin}${path}`, {
     method: body === undefined ? 'GET' : 'POST',
@@ -69,10 +72,10 @@ async function tenant(t, origin, enabled) {
   });
   const provision = await request('/api/provision', branding, undefined, `Bearer ${provisionSecret}`);
   assert.equal(provision.status, 200);
-  if (enabled) await tenantStore(db, origin, secret).setGoogleLoginSetting(true);
+  if (enabled) await db.updateTable('gaia_workspace').set({ google_login_enabled: true }).execute();
   const { invitationUrl } = await provision.json();
   const token = new URLSearchParams(new URL(invitationUrl).hash.slice(1)).get('token');
-  return { request, token, origin };
+  return { request, token, origin, stopBroker: () => { brokerAvailable = false; } };
 }
 
 const cookies = (response) => response.headers.getSetCookie().map((cookie) => cookie.split(';', 1)[0]).join('; ');
@@ -90,7 +93,9 @@ test('Google admission is invitation-bound and returning login uses only the sta
   const leman = await tenant(t, 'https://leman.test', false);
   assert.deepEqual(await (await alpine.request('/api/auth/methods')).json(), { google: true });
   assert.deepEqual(await (await leman.request('/api/auth/methods')).json(), { google: false });
-  assert.equal((await leman.request('/api/auth/google/start', { token: leman.token })).status, 404);
+  const disabled = await leman.request('/api/auth/google/start', { token: leman.token });
+  assert.equal(disabled.status, 404);
+  assert.equal((await disabled.json()).code, 'google_login_disabled');
   for (const [code, token] of [['valid', undefined], ['wrong-email', alpine.token], ['unverified', alpine.token]]) {
     const refused = await signIn(alpine, code, token);
     assert.equal(refused.headers.get('location'), token
@@ -130,6 +135,28 @@ test('Google admission is invitation-bound and returning login uses only the sta
   const passwordLogin = await leman.request('/api/auth/sign-in/email', { email, password });
   assert.equal(passwordLogin.status, 200);
   assert.deepEqual(await (await leman.request('/api/me', undefined, cookies(passwordLogin))).json(), { email, role: 'admin', designer: false });
+  alpine.stopBroker();
+  assert.equal((await alpine.request('/api/auth/google/start', {})).status, 503);
+  assert.equal((await alpine.request('/api/me', undefined, session)).status, 200);
+  leman.stopBroker();
+  assert.equal((await leman.request('/api/auth/sign-in/email', { email, password })).status, 200);
+});
+
+test('a transfer cannot open a tenant session in another browser, another space, or a second time', async (t) => {
+  const alpine = await tenant(t, 'https://alpine-replay.test', true);
+  const leman = await tenant(t, 'https://leman-replay.test', true);
+  const start = await alpine.request('/api/auth/google/start', { token: alpine.token });
+  assert.equal(start.status, 200);
+  const callback = await brokerCallback((await start.json()).url, 'valid');
+  for (const [space, cookie] of [[alpine, undefined], [leman, cookies(start)]]) {
+    const refused = await space.request(callback, undefined, cookie);
+    assert.equal((await space.request('/api/me', undefined, cookies(refused))).status, 401);
+  }
+  const accepted = await alpine.request(callback, undefined, cookies(start));
+  assert.equal((await alpine.request('/api/me', undefined, cookies(accepted))).status, 200);
+  const replayed = await alpine.request(callback, undefined, cookies(start));
+  assert.equal((await alpine.request('/api/me', undefined, cookies(replayed))).status, 401);
+  assert.equal((await leman.request('/api/invitations/preview', { token: leman.token })).status, 200);
 });
 
 test('password admission never becomes a Google login through a matching email', async (t) => {

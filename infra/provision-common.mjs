@@ -57,7 +57,7 @@ export function googleLoginBrokerOrigin() {
   if (!value) return undefined;
   const broker = new URL(value);
   if (broker.origin !== value || (broker.protocol !== 'https:' && !(broker.protocol === 'http:' &&
-    (broker.hostname === 'localhost' || broker.hostname === '127.0.0.1' || broker.hostname.endsWith('.localhost'))))) {
+    (['localhost', '127.0.0.1', '[::1]'].includes(broker.hostname) || broker.hostname.endsWith('.localhost'))))) {
     throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN doit être une origine HTTPS exacte (HTTP local uniquement).');
   }
   return value;

@@ -5,6 +5,7 @@ export type GoogleLogin = {
   authorizationUrl(input: { state: string; nonce: string; challenge: string }): string;
   identity(input: { code: string; verifier: string; nonce: string }): Promise<GoogleLoginIdentity>;
 };
+export type GoogleBroker = (request: Request) => Promise<Response>;
 
 const random = () => randomBytes(32).toString('base64url');
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -15,7 +16,7 @@ type Attempt = { origin: string; proofHash: Buffer; expires: number; browser?: s
 type Handoff = { origin: string; proofHash: Buffer; expires: number; state: string; identity: GoogleLoginIdentity };
 
 export function createGoogleBroker(origin: string, google: GoogleLogin,
-  authenticate: (spaceOrigin: string, authorization: string) => Promise<boolean>, now = Date.now) {
+  authenticate: (spaceOrigin: string, authorization: string) => Promise<boolean>, now = Date.now): GoogleBroker {
   const attempts = new Map<string, Attempt>();
   const handoffs = new Map<string, Handoff>();
   const cookieName = (state: string) => `${origin.startsWith('https:') ? '__Host-' : ''}gaia-google-${state}`;
@@ -29,6 +30,7 @@ export function createGoogleBroker(origin: string, google: GoogleLogin,
     for (const [key, value] of attempts) if (value.expires <= time) attempts.delete(key);
     for (const [key, value] of handoffs) if (value.expires <= time) handoffs.delete(key);
   }
+  setInterval(prune, 60_000).unref();
   return async (request: Request): Promise<Response> => {
     prune();
     const url = new URL(request.url);

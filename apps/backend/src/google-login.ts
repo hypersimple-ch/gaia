@@ -14,7 +14,8 @@ const identitySchema = z.object({ email: z.string().email(), subject: z.string()
 
 export function googleLoginBroker(brokerOrigin: string, origin: string, provisionSecret: string, request = fetch): GoogleLogin {
   const broker = new URL(brokerOrigin);
-  if (broker.origin !== brokerOrigin || (broker.protocol !== 'https:' && !(broker.protocol === 'http:' && (broker.hostname === 'localhost' || broker.hostname === '127.0.0.1' || broker.hostname.endsWith('.localhost'))))) {
+  if (broker.origin !== brokerOrigin || (broker.protocol !== 'https:' && !(broker.protocol === 'http:' &&
+    (['localhost', '127.0.0.1', '[::1]'].includes(broker.hostname) || broker.hostname.endsWith('.localhost'))))) {
     throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN must be an exact HTTPS origin (HTTP only for local development)');
   }
   async function exchange(operation: 'start' | 'redeem', body: object) {
@@ -57,14 +58,14 @@ export function googleLoginPlugin(store: {
         method: 'POST', body: z.object({ token: opaque.optional() }),
       }, async (ctx) => {
         const setting = await store.googleLoginSetting();
-        if (!setting.google) return ctx.json({ error: 'google_login_disabled' }, { status: 404 });
+        if (!setting.google) throw ctx.error(404, { code: 'google_login_disabled' });
         if (ctx.body.token && !await store.previewInvitation(ctx.body.token)) {
-          return ctx.json({ error: 'invalid_invitation' }, { status: 404 });
+          throw ctx.error(404, { code: 'invalid_invitation' });
         }
         const proof = randomBytes(32).toString('base64url');
         let attempt;
         try { attempt = await broker.start(proof); }
-        catch { return ctx.json({ error: 'google_login_unavailable' }, { status: 503 }); }
+        catch { throw ctx.error(503, { code: 'google_login_unavailable' }); }
         await ctx.setSignedCookie(cookieName, JSON.stringify({
           state: attempt.state, proof, token: ctx.body.token, revision: setting.revision, expiresAt: Date.now() + cookieOptions.maxAge * 1000,
         }), cookieSecret, cookieOptions);
