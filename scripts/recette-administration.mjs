@@ -461,7 +461,17 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     });
 
     const reason = `Répartition pour la recette : ${'référence'.repeat(12)}`;
+    await page.setViewportSize({ width: 1366, height: 900 });
     await editBudget(page, '120', '');
+    const [refreshBox, cancelBox, saveBox] = await Promise.all([
+      button(page, 'Actualiser les budgets'), button(page, 'Annuler'), save(page),
+    ].map(action => action.boundingBox()));
+    if (Math.abs(cancelBox.y - saveBox.y) > 1
+      || Math.abs(cancelBox.y + cancelBox.height - saveBox.y - saveBox.height) > 1
+      || Math.abs(refreshBox.y + refreshBox.height / 2 - cancelBox.y - cancelBox.height / 2) > 1
+      || refreshBox.x + refreshBox.width >= cancelBox.x || cancelBox.x + cancelBox.width >= saveBox.x) {
+      throw Error('Les actions d’édition des budgets ne sont pas alignées et espacées sur une ligne.');
+    }
     await save(page).click();
     await expectFocus(reasonField(page), 'Le motif est nécessaire pour enregistrer un budget');
     await reasonField(page).fill(reason);
@@ -882,6 +892,28 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await expectFocus(modifyAdmin, 'Échap après ouverture clavier des droits du membre');
+    let dismissalWrites = 0;
+    const countDismissalWrites = request => {
+      if (request.url().startsWith(`${origin}/api/admin/`) && !['GET', 'HEAD'].includes(request.method())) dismissalWrites++;
+    };
+    page.on('request', countDismissalWrites);
+    try {
+      await modifyAdmin.press('Enter');
+      await dialog.waitFor();
+      // Change a draft to make accidental submission on dismissal observable.
+      await setCheckbox(designer, !await designer.isChecked());
+      const box = await dialog.boundingBox();
+      const { width, height } = page.viewportSize();
+      const outside = [[2, 2], [width - 2, 2], [2, height - 2], [width - 2, height - 2]]
+        .find(([x, y]) => x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height);
+      if (!outside) throw Error('Aucun point du fond hors du dialogue des droits.');
+      await page.mouse.click(...outside);
+      await dialog.waitFor({ state: 'hidden' });
+      await expectFocus(modifyAdmin, 'Clic extérieur après ouverture des droits du membre');
+      if (dismissalWrites) throw Error('La fermeture extérieure du dialogue des droits a envoyé une mutation.');
+    } finally {
+      page.off('request', countDismissalWrites);
+    }
     const journalNav = link(page, 'Journal');
     await modifyAdmin.press('Enter');
     await dialog.waitFor();
@@ -1072,6 +1104,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await copy.click();
       const copyResult = dialog.getByRole('status').getByText('Lien copié.', { exact: true });
       await copyResult.waitFor();
+      if (!await dialog.isVisible()) throw Error('Copier a fermé la remise du lien.');
       if (await invitationLink.isEditable()
         || await dialog.getByRole('alert').filter({ hasText: 'Lien copié.' }).count()
         || !await invitationLink.evaluate(async element => await navigator.clipboard.readText() === element.value)) {

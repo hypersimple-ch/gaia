@@ -1,6 +1,6 @@
 'use client';
 
-import { Cell, Row } from 'react-aria-components';
+import { Cell, Row } from '@gaia/ui';
 import type { ComponentProps, ReactNode } from 'react';
 import { restoreInventoryMenuFocus } from './inventory-focus';
 

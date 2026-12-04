@@ -1,8 +1,7 @@
 "use client";
 
-import { ActionButton, ActionToast, FieldFeedback, Notice, Pictogram, RefreshButton } from "@gaia/ui";
+import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Pictogram, RefreshButton, TextField } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Input, Label, TextField } from "react-aria-components";
 import type { CreditAlert } from "../../../lib/backend";
 import { CreditNotices } from "../credit-notice";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData } from "./admin-data";
@@ -182,7 +181,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
           </div>
           {!editing && <div className="tenant-admin-toolbar">
             <AdminRefresh retry={reload} loading={loading} failed={refreshFailed} />
-            <ActionButton ref={launcher} className="gaia-modal-button" type="button" isDisabled={loading} onPress={() => {
+            <ActionButton ref={launcher} variant="secondary" size="md" type="button" isDisabled={loading} onPress={() => {
               setDraft({
                 cycleId: cycle.id,
                 previousBudgets: {},
@@ -260,14 +259,14 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                 <FieldFeedback error={invalidReason ? "Indiquez un motif." : undefined} description="160 caractères au maximum. Indiquez le motif budgétaire sans données privées." />
               </TextField>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
-              <div className="tenant-admin-dialog-actions">
+              <div className="tenant-admin-toolbar">
                 <RefreshButton aria-label="Actualiser les budgets" onPress={refreshDraft}
                   isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} />
-                <ActionButton className="gaia-modal-button" type="button" isDisabled={pending} onPress={() => {
+                <ActionButton variant="secondary" size="md" type="button" isDisabled={pending} onPress={() => {
                   setDraft(null);
                   requestAnimationFrame(() => launcher.current?.focus());
                 }}>Annuler</ActionButton>
-                <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit"
+                <ActionButton variant="primary" size="md" type="submit"
                   isDisabled={loading && !pending} isPending={pending} pendingLabel="Enregistrement…">
                   Enregistrer les budgets
                 </ActionButton>
@@ -361,7 +360,7 @@ function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }:
         <p className="secondary">Du <AdminDate value={next.startsOn} /> au <AdminDate value={next.endsOn} />.
           Les crédits non consommés et les suppléments ponctuels ne sont pas reportés.</p>
       </div>
-      {!draft && <ActionButton className="gaia-modal-button" isDisabled={loading} onPress={() => {
+      {!draft && <ActionButton variant="secondary" size="md" isDisabled={loading} onPress={() => {
         setDraft({ cycleId: snapshot.cycle.id, previousBudgets: {}, values: {}, reason: "", pending: false, error: "" }); setMessage("");
       }}>Modifier les budgets du prochain cycle</ActionButton>}
     </div>
@@ -404,10 +403,10 @@ function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }:
         </TextField>
         {draft.error && <Notice error>{draft.error}</Notice>}
         <div className="tenant-admin-dialog-actions">
-          <ActionButton className="gaia-modal-button" isDisabled={pending} onPress={() => {
+          <ActionButton variant="secondary" size="md" isDisabled={pending} onPress={() => {
             setDraft(null); setMessage(""); reload();
           }}>Annuler</ActionButton>
-          <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit" isPending={pending}
+          <ActionButton variant="primary" size="md" type="submit" isPending={pending}
             isDisabled={loading || !changes.length} pendingLabel="Enregistrement…">Enregistrer les budgets du prochain cycle</ActionButton>
         </div>
       </div>}

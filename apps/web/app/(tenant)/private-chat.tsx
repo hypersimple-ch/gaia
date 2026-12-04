@@ -3,8 +3,7 @@
 import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
-import { GaiaSpinner, Pictogram } from '@gaia/ui';
-import { Button, Label, TextArea, TextField, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { Button, GaiaSpinner, Label, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChatHistory, ChatSearch, HistoryActions, HistoryRename, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';

@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const command = fileURLToPath(new URL('../../scripts/check-design.mjs', import.meta.url));
+
+const design = `---
+name: Gaia — essai
+colors:
+  nuit: "#263E6C"
+rounded:
+  controle: "999px"
+typography:
+  body:
+    fontSize: "0.9375rem"
+---
+
+# Gaia — essai
+`;
+
+// Builds a disposable checkout holding only the files the test names.
+function fixture(t, files) {
+  const root = mkdtempSync(join(tmpdir(), 'gaia check-design-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [path, content] of Object.entries({ 'DESIGN.md': design, ...files })) {
+    if (content === undefined) continue;
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+function check(root, { strict = false, env = {} } = {}) {
+  const { GITHUB_ACTIONS: _, ...base } = process.env;
+  const result = spawnSync(process.execPath, [command, ...(strict ? ['--strict'] : []), root],
+    { encoding: 'utf8', env: { ...base, ...env } });
+  // A finding starts with « file:line [rule] »; everything else is prose.
+  const findings = result.stdout.split('\n').flatMap((line) => {
+    const match = /^(\S+):(\d+) \[([a-z-]+)\]/.exec(line);
+    return match ? [{ file: match[1], line: Number(match[2]), rule: match[3] }] : [];
+  });
+  return { status: result.status, findings, stdout: result.stdout, stderr: result.stderr };
+}
+
+const sorted = (findings) => [...findings].sort((a, b) =>
+  a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
+
+test('reports a direct React Aria import in the application and the console fournisseur', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.tsx': "import { useState } from 'react';\nimport { Input } from \"react-aria-components\";\n",
+    'apps/provider/app/form.tsx': "\n\nimport { Label, TextField } from 'react-aria-components';\n",
+  });
+
+  const result = check(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/provider/app/form.tsx', line: 3, rule: 'import' },
+    { file: 'apps/web/app/page.tsx', line: 2, rule: 'import' },
+  ]);
+});
+
+test('reports type-only, subpath, multi-line and dynamic React Aria imports', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/types.tsx': "import type { CheckboxProps } from 'react-aria-components';\n",
+    'apps/web/app/subpath.tsx': "import { Button } from 'react-aria-components/Button';\n",
+    'apps/web/app/lazy.tsx': "const aria = await import('react-aria-components');\nconst old = require(\"react-aria-components\");\n",
+    'apps/provider/app/multi.tsx': [
+      "import { Card } from '@gaia/ui';",
+      'import {',
+      '  Cell,',
+      '  Row,',
+      "} from 'react-aria-components';",
+      "export { Column } from 'react-aria-components';",
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root);
+
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/provider/app/multi.tsx', line: 2, rule: 'import' },
+    { file: 'apps/provider/app/multi.tsx', line: 6, rule: 'import' },
+    { file: 'apps/web/app/lazy.tsx', line: 1, rule: 'import' },
+    { file: 'apps/web/app/lazy.tsx', line: 2, rule: 'import' },
+    { file: 'apps/web/app/subpath.tsx', line: 1, rule: 'import' },
+    { file: 'apps/web/app/types.tsx', line: 1, rule: 'import' },
+  ]);
+});
+
+test('lets the shared UI package import React Aria', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/controls.tsx': "import { Button } from 'react-aria-components';\n",
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('does not read tests, build output, dependencies, design handoffs or the backend', (t) => {
+  const direct = "import { Input } from 'react-aria-components';\n";
+  const root = fixture(t, {
+    'apps/web/app/page.test.tsx': direct,
+    'apps/web/app/page.spec.tsx': direct,
+    'apps/web/test/helpers.tsx': direct,
+    'apps/provider/app/__tests__/form.tsx': direct,
+    'apps/web/.next/server/app/page.tsx': direct,
+    'apps/provider/dist/form.tsx': direct,
+    'apps/web/node_modules/some-package/index.tsx': direct,
+    'apps/backend/src/view.tsx': direct,
+    'docs/design/gaia-2026-11-24/screen.tsx': direct,
+    // Only the test folder at the root of an application holds tests; deeper ones are routes.
+    'apps/web/app/test/page.tsx': direct,
+    'apps/provider/app/out/page.tsx': direct,
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/out/page.tsx', line: 1, rule: 'import' },
+    { file: 'apps/web/app/test/page.tsx', line: 1, rule: 'import' },
+  ]);
+});
+
+test('--strict fails when any finding exists and passes on clean code', (t) => {
+  const drift = fixture(t, { 'apps/web/app/page.tsx': "import { Input } from 'react-aria-components';\n" });
+  const clean = fixture(t, { 'apps/web/app/page.tsx': "import { TextInput } from '@gaia/ui';\n" });
+
+  assert.equal(check(drift).status, 0);
+  assert.notEqual(check(drift, { strict: true }).status, 0);
+  assert.equal(check(clean, { strict: true }).status, 0);
+});
+
+test('fails in every mode when the DESIGN.md front matter is missing or unparsable', (t) => {
+  const page = { 'apps/web/app/page.tsx': "import { TextInput } from '@gaia/ui';\n" };
+  const broken = {
+    missing: fixture(t, { ...page, 'DESIGN.md': undefined }),
+    'without front matter': fixture(t, { ...page, 'DESIGN.md': '# Gaia\n\ncolors:\n  nuit: "#263E6C"\n' }),
+    unclosed: fixture(t, { ...page, 'DESIGN.md': '---\ncolors:\n  nuit: "#263E6C"\n' }),
+    unparsable: fixture(t, { ...page, 'DESIGN.md': '---\ncolors: [nuit\n  rouge: "#D4574E"\n---\n' }),
+    'not a mapping': fixture(t, { ...page, 'DESIGN.md': '---\n- nuit\n---\n' }),
+  };
+
+  for (const [name, root] of Object.entries(broken)) {
+    for (const strict of [false, true]) {
+      const result = check(root, { strict });
+      assert.notEqual(result.status, 0, `${name}, strict: ${strict}`);
+      assert.notEqual(result.stderr.trim(), '', `${name}, strict: ${strict}`);
+    }
+  }
+});
+
+test('emits a GitHub Actions warning annotation for each finding', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/(tenant)/page.tsx': "\nimport { Input } from 'react-aria-components';\n",
+  });
+
+  const annotations = (env) => check(root, { env }).stdout.split('\n').filter((line) => line.startsWith('::warning '));
+
+  assert.deepEqual(annotations({}), []);
+  const [annotation, ...others] = annotations({ GITHUB_ACTIONS: 'true' });
+  assert.deepEqual(others, []);
+  const properties = Object.fromEntries(/^::warning (.*?)::/.exec(annotation)[1].split(',')
+    .map((property) => property.split('=')));
+  assert.equal(properties.file, 'apps/web/app/(tenant)/page.tsx');
+  assert.equal(properties.line, '2');
+  assert.match(properties.title, /import/);
+});
+
+test('does not mistake a string or a comment naming React Aria for an import', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/help.tsx': [
+      "export const library = 'react-aria-components';",
+      '// export from react-aria-components "x"',
+      "import { Card } from '@gaia/ui';",
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});

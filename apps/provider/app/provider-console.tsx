@@ -22,7 +22,7 @@ export function ProviderConsole({ title, csrf, home, children }: {
         </nav>
         <form className="provider-logout" action="/api/logout" method="post">
           <input type="hidden" name="csrf" value={csrf} />
-          <ActionButton type="submit" className="provider-control provider-control-outline">Se déconnecter</ActionButton>
+          <ActionButton type="submit" size="sm">Se déconnecter</ActionButton>
         </form>
       </aside>
       <main className="provider-main">

@@ -3,8 +3,6 @@
   overflow-y: auto;
 }
 
-.invitation-copy { justify-self: start; }
-
 .invitation-feedback {
   /* Keep the retry and cancel targets still when the tenant refuses the operation. */
   min-block-size: 4lh;

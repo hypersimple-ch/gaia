@@ -1,7 +1,6 @@
 "use client";
 
-import { ActionToast, GaiaTable } from "@gaia/ui";
-import { TableHeader, Column, TableBody, Row, Cell } from "react-aria-components";
+import { ActionToast, Cell, Column, GaiaTable, Row, TableBody, TableHeader } from "@gaia/ui";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable } from "./admin-data";
 
 const actions = {

@@ -99,9 +99,9 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
       <div className={onModify ? "email-with-modifier" : "locked-email"}>
         <Input className="gaia-input" id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
         {onModify ? (
-          <TextActionButton className="modify-email" isDisabled={pending} onPress={onModify}>
+          <ActionButton type="button" className="modify-email" variant="ghost" size="sm" isDisabled={pending} onPress={onModify}>
             Modifier
-          </TextActionButton>
+          </ActionButton>
         ) : <Pictogram name="cadenas" className="auth-pictogram" />}
       </div>
     </TextField>
@@ -109,9 +109,9 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
 }
 
 export function PasswordField({
-  name, label, autoComplete, autoFocus, description, error, pending, onChange,
+  name, label, autoComplete, autoFocus, description, error, messages, reserveLine = !messages?.length, pending, onChange,
   minLength, maxLength, placeholder, enterKeyHint = "done",
-}: Pick<FieldFeedbackProps, "description" | "error"> & {
+}: FieldFeedbackProps & {
   name: string;
   label: string;
   autoComplete: "current-password" | "new-password";
@@ -163,7 +163,7 @@ export function PasswordField({
           </Pictogram>
         </Button>
       </div>
-      <FieldFeedback reserveLine description={description} error={error} />
+      <FieldFeedback reserveLine={reserveLine} description={description} error={error} messages={messages} />
     </TextField>
   );
 }
@@ -188,13 +188,23 @@ export function RefreshButton({ className, isPending, ...props }: Omit<Component
   );
 }
 
-export function ActionButton({ children, className, isPending, pendingLabel, ...props }: Omit<ComponentProps<typeof Button>, "children"> & {
+type ButtonSize = "sm" | "md" | "lg";
+
+export function ActionButton({
+  children, className, isPending, pendingLabel, size = "md", variant = "secondary", fullWidth = false, ...props
+}: Omit<ComponentProps<typeof Button>, "children"> & {
+  size?: ButtonSize;
+  variant?: "primary" | "secondary" | "ghost";
+  fullWidth?: boolean;
   children: ReactNode;
   pendingLabel?: string;
 }) {
   return (
     <Button
       {...props}
+      data-size={size}
+      data-variant={variant}
+      data-full-width={fullWidth}
       className={typeof className === "function"
         ? state => `gaia-button gaia-action-button ${className(state) ?? ""}`
         : `gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
@@ -213,25 +223,15 @@ export function ActionButton({ children, className, isPending, pendingLabel, ...
   );
 }
 
-export function TextActionButton({ className, type = "button", ...props }: Omit<ComponentProps<typeof ActionButton>, "className"> & {
-  className?: string;
-}) {
-  return (
-    <ActionButton
-      {...props}
-      type={type}
-      className={className ? `gaia-text-action ${className}` : "gaia-text-action"}
-    />
-  );
-}
-
-export function SubmitButton({ pending, label, pendingLabel }: {
+export function SubmitButton({ pending, label, pendingLabel, size, fullWidth }: {
+  size?: ButtonSize;
+  fullWidth?: boolean;
   pending?: boolean;
   label: string;
   pendingLabel?: string;
 }) {
   return (
-    <ActionButton type="submit" className="primary-action" isPending={pending} pendingLabel={pendingLabel}>
+    <ActionButton type="submit" variant="primary" size={size} fullWidth={fullWidth} isPending={pending} pendingLabel={pendingLabel}>
       {label}
     </ActionButton>
   );

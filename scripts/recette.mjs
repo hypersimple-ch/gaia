@@ -428,7 +428,19 @@ async function replay(page) {
     if (await address.isEditable() || await address.inputValue() !== 'inconnu@example.invalid') {
       throw Error('Adresse fournisseur perdue ou déverrouillée après échec');
     }
-    await page.getByRole('button', {name:'Modifier', exact:true}).click();
+    const modify = page.getByRole('button', {name:'Modifier', exact:true});
+    const modifierStyle = () => modify.evaluate(element => {
+      const css = getComputedStyle(element);
+      return [css.fontWeight, css.textDecorationThickness, css.textDecorationLine];
+    });
+    await page.mouse.move(0, 0);
+    const rest = await modifierStyle();
+    await modify.hover();
+    const hovered = await modifierStyle();
+    if (!rest[2].includes('underline') || hovered.some((value, i) => value !== rest[i])) {
+      throw Error('Le survol de Modifier change la graisse ou le soulignement de l’adresse.');
+    }
+    await modify.click();
     if (!await focused(address)) throw Error('Modifier ne rend pas le focus à l’adresse fournisseur');
     requests.length = 0;
     page.on('request', record);
@@ -532,7 +544,7 @@ async function replay(page) {
     } catch (error) {
       const current = await locator.page().evaluate(() => {
         const element = document.activeElement;
-        return [element?.tagName, element?.getAttribute('role'), element?.getAttribute('aria-label')].filter(Boolean).join(' / ');
+        return [element?.tagName, element?.getAttribute('role'), element?.getAttribute('aria-label') ?? element?.textContent?.trim().slice(0, 80)].filter(Boolean).join(' / ');
       });
       throw Error(`Focus attendu sur ${locator} ; reçu sur ${current}`, { cause:error });
     } finally {
@@ -560,6 +572,15 @@ async function replay(page) {
         }
       });
     };
+  }
+
+  async function clickOutside(dialog) {
+    const box = await dialog.boundingBox();
+    const {width, height} = page.viewportSize();
+    const point = [[2, 2], [width - 2, 2], [2, height - 2], [width - 2, height - 2]]
+      .find(([x, y]) => x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height);
+    if (!point) throw Error('Aucun point du fond hors du dialogue');
+    await page.mouse.click(...point);
   }
 
   async function holdProviderPost(endpoint, run, mockedResponse) {
@@ -680,6 +701,13 @@ async function replay(page) {
     await dialog.waitFor({state:'hidden'});
     await waitForFocus(trigger);
     await openRenewal();
+    await dialog.getByRole('heading').click();
+    if (!await dialog.isVisible()) throw Error('Un clic dans le dialogue a fermé le renouvellement');
+    await clickOutside(dialog);
+    await dialog.waitFor({state:'hidden'});
+    await waitForFocus(trigger);
+    equal(operations.length, 0, 'Aucun POST après fermeture extérieure du renouvellement');
+    await openRenewal();
     equal(operations.length, 0, 'Opérations avant confirmation du renouvellement');
     const release = Promise.withResolvers();
     const hold = async route => {
@@ -697,7 +725,7 @@ async function replay(page) {
       await stable('Renouvellement en cours');
       await page.keyboard.press('Escape');
       if (!await dialog.isVisible()) throw Error('Échap a fermé le renouvellement en cours');
-      await page.mouse.click(2, 2);
+      await clickOutside(dialog);
       if (!await dialog.isVisible()) throw Error('Un clic hors du dialogue a fermé le renouvellement en cours');
       await cancel.click({force:true});
       if (!await dialog.isVisible()) throw Error('Annuler a fermé le renouvellement en cours');
@@ -782,6 +810,24 @@ async function replay(page) {
           const rect = title?.getBoundingClientRect();
           return rect && title.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         });
+        for (const size of [{width:390, height:844}, {width:320, height:568}]) {
+          await page.setViewportSize(size);
+          const [first, last] = await Promise.all([cancel.boundingBox(), confirm.boundingBox()]);
+          const {left, right, fits} = await dialog.evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            const css = getComputedStyle(element);
+            return {
+              left:rect.left + parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft),
+              right:rect.right - parseFloat(css.borderRightWidth) - parseFloat(css.paddingRight),
+              fits:rect.left >= 0 && rect.right <= innerWidth && element.scrollWidth <= element.clientWidth
+                && document.documentElement.scrollWidth <= innerWidth,
+            };
+          });
+          if (!fits || last.y <= first.y + first.height || [first, last].some(box =>
+            box.height < 44 || Math.abs(box.x - left) > 1 || Math.abs(box.x + box.width - right) > 1)) {
+            throw Error(`Actions de reprise non empilées, trop petites ou hors des bords intérieurs à ${size.width} px`);
+          }
+        }
         await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});
         await waitForFocus(trigger);
@@ -1033,6 +1079,11 @@ async function replay(page) {
     if (needsCorrection) {
       const slugField = form.getByLabel('Identifiant de l’espace');
       const nameField = form.getByLabel('Nom de l’entreprise');
+      await nameField.fill(baseName);
+      const activeTab = page.getByRole('navigation', {name:'Espaces affichés'}).getByRole('link', {name:'Nouvel espace', exact:true});
+      equal(await activeTab.getAttribute('aria-current'), 'page', 'L’onglet de création est actif');
+      await activeTab.click();
+      equal(await nameField.inputValue(), baseName, 'L’onglet de création actif conserve le brouillon');
       const colorField = form.getByLabel('Couleur des actions');
       const address = form.getByLabel('Adresse e-mail');
       const submit = form.getByRole('button', {name:'Créer l’espace'});
@@ -1302,6 +1353,49 @@ async function replay(page) {
         return ['squircle', 'superellipse(2)'].includes(css.getPropertyValue('corner-shape'));
       });
       if (!rounded) throw Error('Coins du dialogue non arrondis ou non continus');
+      const viewport = page.viewportSize();
+      const cancel = handoff.getByRole('button', {name:'Annuler', exact:true});
+      const confirm = handoff.getByRole('button', {name:'Confirmer la transmission', exact:true});
+      try {
+        await page.setViewportSize(resolution);
+        const [cancelBox, confirmBox] = await Promise.all([cancel.boundingBox(), confirm.boundingBox()]);
+        if (Math.abs(cancelBox.height - confirmBox.height) > 0.75 || confirmBox.width <= cancelBox.width) {
+          throw Error('Les actions de transmission doivent avoir la même hauteur et une largeur naturelle');
+        }
+        const edges = await handoff.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          const css = getComputedStyle(element);
+          return [rect.left + parseFloat(css.paddingLeft) + parseFloat(css.borderLeftWidth),
+            rect.right - parseFloat(css.paddingRight) - parseFloat(css.borderRightWidth)];
+        });
+        if (Math.abs(cancelBox.y - confirmBox.y) > 1 || cancelBox.x <= edges[0] + 1
+          || confirmBox.x <= cancelBox.x + cancelBox.width || Math.abs(confirmBox.x + confirmBox.width - edges[1]) > 1) {
+          throw Error('Actions de transmission étirées ou non alignées à droite sur bureau');
+        }
+        for (const button of [cancel, confirm]) {
+          if (!await button.evaluate(element => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            for (let node; (node = walker.nextNode());) {
+              if (!node.textContent.trim() || node.parentElement.closest('[aria-hidden="true"]')) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              if (range.getClientRects().length !== 1) return false;
+            }
+            return true;
+          })) throw Error('Libellé de transmission sur plusieurs lignes en grand écran');
+        }
+        await page.setViewportSize({width:390, height:844});
+        const panel = await handoff.boundingBox();
+        for (const button of [cancel, confirm]) {
+          const box = await button.boundingBox();
+          if (box.x < panel.x || box.y < panel.y || box.x + box.width > panel.x + panel.width
+            || box.y + box.height > panel.y + panel.height) {
+            throw Error('Action de transmission hors du dialogue à 390 px');
+          }
+        }
+      } finally {
+        await page.setViewportSize(viewport);
+      }
     }
 
     function handoffIsCleared({invitation, recipient, recordOnPageHide}) {
@@ -1452,6 +1546,29 @@ async function replay(page) {
       await waitForFocus(address);
       const submitted = 'direction+retry@example.invalid';
       const correct = correction.getByRole('button', {name:'Corriger et créer un nouveau lien'});
+      const trigger = moreActions(workspace(slug));
+      const correctionPosts = [];
+      const recordCorrection = request => {
+        if (request.method() === 'POST' && request.url() === `${invitationEndpoint}/correct-email`) correctionPosts.push(request);
+      };
+      page.on('request', recordCorrection);
+      try {
+        await address.fill(submitted);
+        await clickOutside(correction);
+        await correction.waitFor({state:'hidden'});
+        await waitForFocus(trigger);
+        equal(correctionPosts.length, 0, 'Aucun POST après fermeture extérieure du brouillon de correction');
+        await rowAction(slug, 'Corriger l’adresse e-mail…');
+        await waitForFocus(address);
+        await address.fill('adresse-invalide');
+        await correct.click();
+        if (!await correction.isVisible() || await address.evaluate(input => input.validity.valid)) {
+          throw Error('La soumission invalide doit conserver le dialogue de correction ouvert');
+        }
+        equal(correctionPosts.length, 0, 'Aucun POST après soumission invalide de la correction');
+      } finally {
+        page.off('request', recordCorrection);
+      }
       await address.fill(submitted);
       const stable = await preserveGeometry(correction, address, correct, correction.getByRole('button', {name:'Annuler'}));
       const [rejected] = await Promise.all([

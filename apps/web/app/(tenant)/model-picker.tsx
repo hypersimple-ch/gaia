@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { Button, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } from 'react-aria-components';
-import { ActionButton, Pictogram, RefreshButton } from '@gaia/ui';
+import { ActionButton, Button, Label, ListBox, ListBoxItem, Pictogram, Popover, RefreshButton, Select, SelectValue } from '@gaia/ui';
 import './model-picker.css';
 
 type CatalogueModel = { id: string; name: string; description: string; default: boolean; relativeCost: string };

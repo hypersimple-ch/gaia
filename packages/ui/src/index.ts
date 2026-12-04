@@ -1,10 +1,16 @@
 export { ActionToast } from "./action-toast";
-export { ActionButton, EmailField, FieldFeedback, GaiaSkeleton, GaiaSpinner, PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton, TextActionButton } from "./controls";
+export { ActionButton, EmailField, FieldFeedback, GaiaSkeleton, GaiaSpinner, PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton } from "./controls";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
-export { GaiaModal, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
+export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaPanel, GaiaScreen } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";
 export { GaiaTabNavigation } from "./tab-navigation";
 export { brandingTheme } from "./theme";
 export { TwoStepSignIn } from "./two-step-sign-in";
+export {
+  Button, Cell, Checkbox, Column, Input, Label, ListBox, ListBoxItem,
+  Menu, MenuItem, MenuTrigger, Popover, Radio, RadioGroup, Row, SearchField,
+  Select, SelectValue, TableBody, TableHeader, Text, TextArea, TextField,
+  Tooltip, TooltipTrigger, type CheckboxProps,
+} from "react-aria-components";

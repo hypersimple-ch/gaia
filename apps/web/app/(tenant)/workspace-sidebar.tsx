@@ -1,8 +1,7 @@
 "use client";
 
-import { Pictogram } from '@gaia/ui';
+import { Button, Pictogram } from '@gaia/ui';
 import { useId, useState, type ReactNode } from 'react';
-import { Button } from 'react-aria-components';
 import { SignOutForm } from './sign-out-form';
 import './workspace-sidebar.css';
 

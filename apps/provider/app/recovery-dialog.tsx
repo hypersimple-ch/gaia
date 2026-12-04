@@ -1,7 +1,6 @@
 'use client';
 
-import { ActionButton, FieldFeedback, GaiaModal, GaiaTableAction, GaiaTableModalTrigger } from '@gaia/ui';
-import { Input, Label, TextField } from 'react-aria-components';
+import { FieldFeedback, GaiaModal, GaiaTableAction, GaiaTableModalTrigger, Input, Label, TextField } from '@gaia/ui';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -36,7 +35,7 @@ function useRecoverySubmission() {
     submitting.current = true;
     setPending(true);
   }
-  return { pending, onSubmit };
+  return { pending, onSubmit, submitting };
 }
 
 export function RecoveryResume({ slug, csrf, label }: { slug: string; csrf: string; label: string }) {
@@ -63,7 +62,7 @@ export function RecoveryDialogTrigger({ label, ...recovery }: RecoveryProps & { 
 
 export function RecoveryDialog({ action, slug, name, originKnown, csrf, onClose }: RecoveryProps & { onClose: () => void }) {
   const formId = useId();
-  const { pending, onSubmit } = useRecoverySubmission();
+  const { pending, onSubmit, submitting } = useRecoverySubmission();
   const [originInvalid, setOriginInvalid] = useState(false);
   const [secretInvalid, setSecretInvalid] = useState(false);
   const recover = action === 'recover';
@@ -80,14 +79,17 @@ export function RecoveryDialog({ action, slug, name, originKnown, csrf, onClose 
     return () => window.removeEventListener('pagehide', clear);
   }, [onClose]);
 
+  function cancel() {
+    if (!submitting.current) onClose();
+  }
+
   return (
-    <GaiaModal title={title} subject={name} description={instructions} onClose={onClose} cancelAutoFocus={false} isPending={pending}
-      actions={(
-        <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId}
-          isPending={pending} pendingLabel="Reprise en cours…">
-          Reprendre sur l’instance vérifiée
-        </ActionButton>
-      )}>
+    <GaiaModal title={title} subject={name} description={instructions} onClose={cancel} isPending={pending}
+      actions={[
+        { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: cancel },
+        { id: 'submit', label: 'Reprendre sur l’instance vérifiée', variant: 'primary', form: formId,
+          isPending: pending, pendingLabel: 'Reprise en cours…' },
+      ]}>
       <form id={formId} className="gaia-form" action={`/api/workspaces/${encodeURIComponent(slug)}/recovery`}
         method="post" autoComplete="off" onSubmit={onSubmit}
         onFocus={event => {

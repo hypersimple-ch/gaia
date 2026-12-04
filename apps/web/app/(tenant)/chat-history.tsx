@@ -1,7 +1,6 @@
 "use client";
 
-import { ActionButton, ActionToast, GaiaModal, GaiaSpinner, Pictogram } from '@gaia/ui';
-import { Button, Input, Label, Menu, MenuItem, MenuTrigger, Popover, SearchField, TextField } from 'react-aria-components';
+import { ActionButton, ActionToast, Button, GaiaModal, GaiaSpinner, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, TextField } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
 
 import { groupHistory, historyDate, type HistoryThread } from './history-groups';
@@ -88,8 +87,8 @@ export function HistoryRename({ thread, onClose, onRename }: { thread: HistoryTh
     <TextField className="chat-rename-field" value={title} onChange={setTitle} isReadOnly={busy}>
       <Label className="chat-visually-hidden">Titre</Label><Input autoFocus maxLength={160} />
     </TextField>
-    <Button className="chat-rename-cancel" type="button" onPress={onClose} isDisabled={busy}>Annuler</Button>
-    <ActionButton className="chat-rename-save" type="submit" isPending={busy} pendingLabel="En cours…">Enregistrer</ActionButton>
+    <ActionButton variant="secondary" size="sm" type="button" onPress={onClose} isDisabled={busy}>Annuler</ActionButton>
+    <ActionButton variant="primary" size="sm" type="submit" isPending={busy} pendingLabel="En cours…">Enregistrer</ActionButton>
     {error && <p role="alert">{error}</p>}
   </form>;
 }
@@ -137,8 +136,11 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
     {action && action.kind !== 'rename' && <GaiaModal title={action.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
       subject={action.kind === 'all' ? undefined : action.thread.title || 'Sans titre'}
       description="Les conversations concernées, leurs variantes et leurs pièces jointes disparaissent tout de suite. C’est définitif. Votre mémoire personnelle et vos documents externes ne sont pas touchés. Purge des données actives sous 30 jours maximum. Les exports locaux excluent les conversations."
-      closeLabel="Annuler" cancelAutoFocus isPending={busy} onClose={() => setAction(undefined)}
-      actions={<ActionButton type="submit" form="chat-history-action" className="gaia-modal-button chat-destructive" isPending={busy} pendingLabel="En cours…">Supprimer</ActionButton>}>
+      isPending={busy} onClose={() => setAction(undefined)}
+      actions={[
+        { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => setAction(undefined) },
+        { id: 'delete', label: 'Supprimer', variant: 'primary', form: 'chat-history-action', isPending: busy, pendingLabel: 'En cours…' },
+      ]}>
       <form id="chat-history-action" onSubmit={event => { event.preventDefault(); void apply(); }}>
         {error && <p role="alert">{error}</p>}
       </form>

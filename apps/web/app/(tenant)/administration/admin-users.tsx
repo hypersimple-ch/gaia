@@ -1,7 +1,6 @@
 "use client";
 
-import { ActionButton, ActionToast, GaiaTable, GaiaTableAction, Pictogram, restoreTriggerFocus } from "@gaia/ui";
-import { TableHeader, Column, TableBody, Row, Cell } from "react-aria-components";
+import { ActionButton, ActionToast, Cell, Column, GaiaTable, GaiaTableAction, Pictogram, Row, TableBody, TableHeader, restoreTriggerFocus } from "@gaia/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
@@ -85,7 +84,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           </div>
           <div className="tenant-admin-toolbar">
             <AdminRefresh retry={refresh} loading={loading} failed={refreshFailed} />
-            <ActionButton type="button" className="gaia-modal-button gaia-modal-button--primary" aria-haspopup="dialog"
+            <ActionButton type="button" variant="primary" size="md" aria-haspopup="dialog"
               ref={inviteButton} aria-disabled={loading || undefined} onPress={event => open(event.target, { kind: "create" })}>
               <Pictogram name="plus" /> Inviter une personne
             </ActionButton>

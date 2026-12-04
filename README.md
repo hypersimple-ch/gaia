@@ -131,6 +131,7 @@ Sur le contrôleur, installer les dépendances (`pnpm install --frozen-lockfile`
 | `NODE_EXTRA_CA_CERTS` | Si le provisionneur utilise une CA privée, chemin du certificat de cette CA, défini avant le démarrage de Node. |
 
 Se connecter en deux étapes, comme dans les espaces clients, avec les identifiants et la session propres au fournisseur. « Tous » affiche l’inventaire SQLite en plaçant en tête les espaces qui demandent une intervention. « À traiter » n’affiche que ces espaces. Le filtre est inscrit dans l’URL et se retrouve en revenant par l’historique. À côté de l’heure du dernier relevé, le bouton à flèche circulaire (nom accessible « Actualiser le suivi ») relit l’inventaire sans changer le filtre et efface l’éventuel avis d’erreur de reprise. Pendant l’attente, un indicateur de chargement remplace la flèche sans déplacer le bouton, dont l’activation est bloquée. Ces commandes ne rechargent pas la page. « Nouvel espace » demande l’identifiant, l’apparence et l’adresse e-mail du premier administrateur, puis lance le provisionneur configuré.
+Resélectionner l’onglet courant « Nouvel espace » conserve le brouillon ; le lien reste ouvrable dans un autre onglet.
 
 L’inventaire reprend le tableau « Membres » : le suivi et les actions figurent sous le nom de chaque espace lorsque la largeur disponible est inférieure à 46 rem. « Afficher le lien » est une action directe ; les commandes secondaires se trouvent dans « Autres actions » à droite de la ligne.
 
@@ -227,7 +228,9 @@ pnpm build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
-Chaque pull request lance en parallèle les [vérifications GitHub Actions](.github/workflows/verify.yml) : types, infrastructure et purge du journal ; lanceur `pnpm test:backend` et suite HTTP complète ; recette navigateur complète et tests de la console ; aperçus jetables répartis sur quatre runners. Chaque scénario d’isolation garde ses deux espaces sur le même runner. Seuls les dépendances et les artefacts de compilation sont réutilisés, jamais les données des espaces ni leurs sessions. Aucun accès à Infomaniak n’est nécessaire.
+**Vérification du design.** `pnpm check:design` compare le code d’interface du paquet `@gaia/ui`, de l’application et de la console fournisseur avec l’en-tête de `DESIGN.md`, sans compilation, navigateur, base ni réseau. Chaque écart est une ligne « fichier:ligne [règle] » suivie du nombre d’écarts par règle. La commande signale pour l’instant tout import direct de `react-aria-components` hors de `@gaia/ui`. Elle avertit sans échouer ; `--strict` la fait échouer dès le premier écart. Elle accepte la racine à inspecter (par défaut, celle du dépôt).
+
+Chaque pull request lance en parallèle les [vérifications GitHub Actions](.github/workflows/verify.yml) : types, vérification du design (en avertissement sur les lignes concernées), infrastructure et purge du journal ; lanceur `pnpm test:backend` et suite HTTP complète ; recette navigateur complète et tests de la console ; aperçus jetables répartis sur quatre runners. Chaque scénario d’isolation garde ses deux espaces sur le même runner. Seuls les dépendances et les artefacts de compilation sont réutilisés, jamais les données des espaces ni leurs sessions. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 

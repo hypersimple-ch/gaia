@@ -1,7 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, Notice, Pictogram, RefreshButton } from '@gaia/ui';
-import { Button, Checkbox, Input, Label, ListBox, ListBoxItem, Popover, Radio, RadioGroup, Select, SelectValue, TextArea, TextField } from 'react-aria-components';
+import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCatalogue, CatalogueEntry } from '../../../../src/model-catalogue';
@@ -23,7 +22,7 @@ export function CatalogueEditor({ slug, csrf, catalogue }: { slug: string; csrf:
       {!catalogue && <div className="provider-read-failure"><Notice error>Impossible d’actualiser le catalogue. Les dernières données disponibles sont affichées.</Notice></div>}
       <CatalogueForm key={`${available.revision}:${refreshVersion}`} slug={slug} csrf={csrf}
         catalogue={available} readFailed={!catalogue} refreshing={refreshing} refresh={refresh} onSuccess={() => { setNotice('Catalogue approuvé.'); refresh(); }} />
-    </> : <div className="provider-read-failure"><Notice error>Catalogue indisponible.</Notice><ActionButton className="provider-control provider-control-outline" isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
+    </> : <div className="provider-read-failure"><Notice error>Catalogue indisponible.</Notice><ActionButton size="sm" isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
     <ActionToast title={notice} onDismiss={() => setNotice(undefined)} />
   </>;
 }
@@ -103,10 +102,10 @@ function CatalogueForm({ slug, csrf, catalogue, readFailed, refreshing, refresh,
         </Select>
         {route && <p className="branding-note">{route.gateway}/{route.provider} · Coût relatif : {route.inputCredits} / {route.outputCredits} crédits par jeton (entrée / sortie) · Limite de texte Gaia : {Math.round(route.contextBytes / 1024)} Kio</p>}
         {!route && <p>Cette route ne peut pas être utilisée. Retirez ce modèle ou choisissez une nouvelle route qualifiée.</p>}
-        <ActionButton type="button" className="provider-control provider-control-outline catalogue-entry-remove" onPress={() => remove(model.id)} isDisabled={disabled}>Retirer le modèle {index + 1}</ActionButton>
+        <ActionButton type="button" size="sm" className="catalogue-entry-remove" onPress={() => remove(model.id)} isDisabled={disabled}>Retirer le modèle {index + 1}</ActionButton>
       </fieldset>;
     })}
-    <ActionButton type="button" className="provider-control provider-control-outline catalogue-add" onPress={add} isDisabled={disabled || !routes.length || models.length >= 20}><Pictogram name="plus" />Ajouter un modèle</ActionButton>
+    <ActionButton type="button" size="sm" className="catalogue-add" onPress={add} isDisabled={disabled || !routes.length || models.length >= 20}><Pictogram name="plus" />Ajouter un modèle</ActionButton>
     {!!models.length && <RadioGroup value={defaultId} onChange={id => { setDefaultId(id); setApprove(false); }} isDisabled={disabled}>
       <Label className="gaia-label">Modèle par défaut</Label>
       {models.map((model, index) => <Radio key={model.id} value={model.id}>{model.name.trim() || `Modèle ${index + 1}`}</Radio>)}
@@ -127,7 +126,7 @@ function CatalogueForm({ slug, csrf, catalogue, readFailed, refreshing, refresh,
     </Checkbox>}
     <Checkbox className="gaia-checkbox" isSelected={approve} onChange={setApprove} isDisabled={disabled || !canApprove}><span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span><span>J’approuve explicitement ces noms, leurs routes et leurs tarifs, y compris les réattributions de noms existants.</span></Checkbox>
     <div className="provider-form-actions">
-      <ActionButton className="primary-action" type="submit" isPending={pending} isDisabled={uncertain || !approve || !canApprove || refreshing || readFailed} pendingLabel="Approbation…">Approuver le catalogue</ActionButton>
+      <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || !approve || !canApprove || refreshing || readFailed} pendingLabel="Approbation…">Approuver le catalogue</ActionButton>
       <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser le catalogue'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
     </div>
     {message && <Notice error>{message}</Notice>}

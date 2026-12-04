@@ -1,8 +1,7 @@
 'use client';
 
 import { brandingInput, type Branding } from '@gaia/provisioning';
-import { ActionButton, ActionToast, FieldFeedback, brandingTheme } from '@gaia/ui';
-import { Input, Label, TextField } from 'react-aria-components';
+import { ActionButton, ActionToast, FieldFeedback, Input, Label, TextField, brandingTheme } from '@gaia/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -211,7 +210,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
               </TextField>
             </fieldset>
             <div className="provider-form-actions">
-              <ActionButton type="submit" className="primary-action" isDisabled={pending === 'verify'}
+              <ActionButton type="submit" variant="primary" size="md" isDisabled={pending === 'verify'}
                 isPending={pending === 'save'} pendingLabel="Enregistrement…">Enregistrer l’apparence</ActionButton>
             </div>
           </form>
@@ -219,7 +218,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
         </div>
       )}
       <div className="branding-verify">
-        <ActionButton type="button" className="provider-control provider-control-outline"
+        <ActionButton type="button" variant="secondary" size="md"
           isDisabled={pending === 'save'} isPending={pending === 'load' || pending === 'verify'}
           pendingLabel={pending === 'load' ? 'Chargement de l’apparence…' : 'Vérification de l’apparence…'} onPress={verify}>
           {saved ? 'Vérifier l’apparence' : 'Recharger l’apparence'}

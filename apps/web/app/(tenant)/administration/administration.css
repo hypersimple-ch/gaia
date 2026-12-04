@@ -149,7 +149,6 @@
   gap: 0.5rem;
 }
 
-.tenant-admin-toolbar > .gaia-modal-button:where(:not(.gaia-modal-button--primary)) { min-block-size: 2.5rem; }
 .tenant-admin-load-error { display: grid; justify-items: start; gap: 0.5rem; }
 
 .tenant-admin-members { min-inline-size: 24rem; }
@@ -415,5 +414,5 @@
 }
 
 @media (pointer: coarse) {
-  .tenant-credit-dashboard :is(button, .gaia-input) { min-block-size: 3rem; }
+  .tenant-credit-dashboard .gaia-input { min-block-size: 3rem; }
 }

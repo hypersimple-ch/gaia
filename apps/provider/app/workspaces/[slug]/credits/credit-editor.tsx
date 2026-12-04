@@ -1,7 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, Notice, RefreshButton } from '@gaia/ui';
-import { Input, Label, Radio, RadioGroup, TextField } from 'react-aria-components';
+import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Radio, RadioGroup, RefreshButton, TextField } from '@gaia/ui';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCredits } from '../../../../src/workspaces';
@@ -24,7 +23,7 @@ export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: stri
       {!credits && <div className="provider-read-failure"><Notice error>Impossible d’actualiser les crédits. Les dernières données disponibles sont affichées.</Notice></div>}
       <CreditForm key={`${JSON.stringify(available)}:${refreshVersion}`} slug={slug} csrf={csrf} credits={available}
         readFailed={!credits} refreshing={refreshing} refresh={refresh} onSuccess={() => { setNotice('Modification enregistrée.'); refresh(); }} />
-    </> : <div className="provider-read-failure"><Notice error>Impossible de charger les crédits de cet espace.</Notice><ActionButton className="provider-control provider-control-outline" isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
+    </> : <div className="provider-read-failure"><Notice error>Impossible de charger les crédits de cet espace.</Notice><ActionButton size="sm" isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
     <ActionToast title={notice} onDismiss={() => setNotice(undefined)} />
   </>;
 }
@@ -131,7 +130,7 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
         </dl>
       </>}
       <div className="provider-form-actions">
-        <ActionButton className="primary-action" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">{cycle ? 'Appliquer l’ajustement' : 'Configurer le cycle'}</ActionButton>
+        <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">{cycle ? 'Appliquer l’ajustement' : 'Configurer le cycle'}</ActionButton>
         <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser l’enveloppe'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
       </div>
       {message && <Notice error>{message}</Notice>}

@@ -2,8 +2,7 @@
 
 import { provisionInput, type ProvisionInput } from '@gaia/provisioning';
 import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { ActionButton, ActionToast, FieldFeedback } from '@gaia/ui';
-import { Input, Label, TextField } from 'react-aria-components';
+import { ActionButton, ActionToast, FieldFeedback, Input, Label, TextField } from '@gaia/ui';
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -158,7 +157,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
           type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
       </fieldset>
       <div className="provider-form-actions">
-        <ActionButton type="submit" className="primary-action" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
+        <ActionButton type="submit" variant="primary" size="md" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
         <a href="/" className="provider-control">Annuler</a>
       </div>
       <p className="gaia-description">Le déploiement peut prendre plusieurs minutes.</p>

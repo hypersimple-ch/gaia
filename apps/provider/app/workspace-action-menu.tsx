@@ -2,6 +2,7 @@
 
 import { GaiaDropdown, Pictogram, type GaiaDropdownItem } from '@gaia/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { WorkspaceAction } from '../src/inventory';
 import { InvitationDialog } from './invitation-dialog';
 import { RecoveryDialog } from './recovery-dialog';
@@ -17,7 +18,8 @@ export function WorkspaceActionMenu({ name, slug, originKnown, csrf, items }: {
   const returnFocus = useRef<() => void>(null);
   const menuIcon = useRef<HTMLSpanElement>(null);
   const close = useCallback(() => {
-    setAction(null);
+    // Remove the dialog's focus scope before returning to the menu trigger.
+    flushSync(() => setAction(null));
     returnFocus.current?.();
     const trigger = menuIcon.current?.closest('button');
     if (trigger) restoreInventoryMenuFocus(trigger);
