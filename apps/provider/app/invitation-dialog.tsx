@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, GaiaModal, GaiaTableModalTrigger, Pictogram } from '@gaia/ui';
+import { ActionButton, GaiaModal, GaiaTableModalTrigger, Pictogram, type GaiaModalAction } from '@gaia/ui';
 import { Input, Label, TextField } from 'react-aria-components';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -44,6 +44,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
   const formId = useId();
   const invitationInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
+  const mutating = useRef(false);
   const copying = useRef(false);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,6 +58,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
+    mutating.current = !disclose;
     setBusy(true);
     setError('');
     setCopyStatus('');
@@ -87,6 +89,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
     } finally {
       if (!navigating && request.current === controller) {
         request.current = null;
+        mutating.current = false;
         setBusy(false);
       }
     }
@@ -137,13 +140,19 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
 
   // Disclosure can be cancelled safely. Once a change is submitted, wait for its result.
   const changing = busy && (action !== 'handoff' || handoff !== null);
+  function cancel() {
+    if (!mutating.current) onClose();
+  }
+  const actions: GaiaModalAction[] = [
+    { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: action !== 'email', onPress: cancel },
+  ];
+  if (action !== 'handoff' || handoff) {
+    actions.push({ id: 'submit', label: submit, variant: 'primary', form: formId,
+      isPending: changing, pendingLabel: 'Opération en cours…' });
+  }
   return (
-    <GaiaModal className="invitation-dialog" title={title} subject={name} description={instructions} onClose={onClose}
-      isPending={changing} cancelAutoFocus={action !== 'email'}
-      actions={(action !== 'handoff' || handoff) && (
-        <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId}
-          isPending={changing} pendingLabel="Opération en cours…">{submit}</ActionButton>
-      )}>
+    <GaiaModal className="invitation-dialog" title={title} subject={name} description={instructions} onClose={cancel}
+      isPending={changing} actions={actions}>
       <form id={formId} className="gaia-form invitation-form" action={`${endpoint}/${operation}`} method="post" onSubmit={submitOperation}>
         <input type="hidden" name="csrf" value={csrf} />
         {action === 'email' && (
@@ -159,7 +168,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
               <Label className="gaia-label">Lien d’invitation</Label>
               <Input className="gaia-input" ref={invitationInput} autoComplete="off" />
             </TextField>
-            <ActionButton className="gaia-modal-button invitation-copy" type="button" onPress={copy} isDisabled={changing}>
+            <ActionButton size="sm" variant="secondary" type="button" onPress={copy} isDisabled={changing}>
               <Pictogram name="copier" /> Copier le lien
             </ActionButton>
           </>
