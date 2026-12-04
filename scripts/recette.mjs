@@ -966,6 +966,56 @@ async function replay(page) {
     await page.getByRole('link', {name:'Nouvel espace'}).click();
     const form = page.getByRole('form', {name:'Nouvel espace'});
     if (await form.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable à la création');
+    if (needsCorrection) {
+      const slugField = form.getByLabel('Identifiant de l’espace');
+      const nameField = form.getByLabel('Nom de l’entreprise');
+      const colorField = form.getByLabel('Couleur des actions');
+      const address = form.getByLabel('Adresse e-mail');
+      const submit = form.getByRole('button', {name:'Créer l’espace'});
+      const cancel = form.getByRole('link', {name:'Annuler'});
+      const fields = [
+        [slugField, 'INVALIDE', slug, 'Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.'],
+        [nameField, '', name, 'Saisissez le nom de l’entreprise.'],
+        [colorField, 'rouge', color, 'Utilisez le format #RRGGBB.'],
+        [address, 'invalide', email, 'Saisissez une adresse e-mail valide.'],
+      ];
+      let submissions = 0;
+      const recordCreation = request => {
+        if (request.method() === 'POST' && request.url() === `${supplier}/api/workspaces`) submissions++;
+      };
+      page.on('request', recordCreation);
+      try {
+        for (const width of [390, resolution.width]) {
+          await page.setViewportSize({...resolution, width});
+          for (const [field, invalid] of fields) await field.fill(invalid);
+          equal(await form.getByRole('alert').count(), 0, 'Pas d’erreur avant la tentative de création');
+          await submit.focus();
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const stable = await preserveGeometry(form, ...fields.map(([field]) => field), form.getByLabel('Logo (facultatif)'), submit, cancel);
+          await submit.press('Enter');
+          await waitForFocus(slugField);
+          for (const [field, , , message] of fields) {
+            await form.getByRole('alert').filter({hasText:message}).waitFor();
+            equal(await field.getAttribute('aria-invalid'), 'true', `Champ invalide : ${message}`);
+            const described = await field.evaluate(element => (element.getAttribute('aria-describedby') ?? '')
+              .split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' '));
+            if (!described.includes(message)) throw Error(`Erreur non associée au champ : ${message}`);
+          }
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await stable('Erreurs de création');
+          for (const [field, , valid, message] of fields) {
+            await field.fill(valid);
+            await form.getByRole('alert').filter({hasText:message}).waitFor({state:'hidden'});
+            if (await field.getAttribute('aria-invalid') === 'true') throw Error(`Champ corrigé encore invalide : ${message}`);
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await stable('Correction des erreurs de création');
+          }
+        }
+        equal(submissions, 0, 'Aucune création avec des champs invalides');
+      } finally {
+        page.off('request', recordCreation);
+      }
+    }
     await form.getByLabel('Identifiant de l’espace').fill(slug);
     await form.getByLabel('Nom de l’entreprise').fill(name);
     const firstAddress = needsCorrection ? 'direction-erronee@example.invalid' : email;
