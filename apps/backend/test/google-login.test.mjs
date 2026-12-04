@@ -120,6 +120,42 @@ test('password admission never becomes a Google login through a matching email',
   assert.equal((await space.request('/api/auth/sign-in/email', { email, password })).status, 200);
 });
 
+// One browser cookie jar for a space: every response updates it, as two tabs would share it.
+function browser() {
+  const jar = new Map();
+  return {
+    header: () => [...jar].filter(([, value]) => value).map(([name, value]) => `${name}=${value}`).join('; '),
+    absorb(response) {
+      for (const cookie of response.headers.getSetCookie()) {
+        const [pair] = cookie.split(';', 1);
+        jar.set(pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1));
+      }
+    },
+  };
+}
+
+test('a stale callback from an earlier sign-in does not cancel the sign-in that replaced it', async (t) => {
+  const space = await tenant(t, 'https://overlapping.test', true);
+  const tabs = browser();
+  const send = async (path, body) => {
+    const response = await space.request(path, body, tabs.header());
+    tabs.absorb(response);
+    return response;
+  };
+  const stateOf = async (start) => new URL((await start.json()).url).searchParams.get('state');
+  const callbackOf = (state) => `/api/auth/google/callback?code=valid&state=${state}`;
+  // Two tabs share one challenge cookie; the second start replaces the first challenge.
+  const older = await send('/api/auth/google/start', { token: space.token });
+  const newer = await send('/api/auth/google/start', { token: space.token });
+  const stale = await send(callbackOf(await stateOf(older)));
+  assert.equal(stale.headers.get('location'), `${space.origin}/connexion?google=refused`);
+  assert.equal((await send('/api/me')).status, 401);
+
+  const accepted = await send(callbackOf(await stateOf(newer)));
+  assert.equal(accepted.headers.get('location'), space.origin);
+  assert.deepEqual(await (await send('/api/me')).json(), { email, role: 'admin', designer: false });
+});
+
 test('Google login client requests identity scopes only', () => {
   const login = googleLogin('https://example.test', 'google-login-client', 'google-login-secret');
   const url = new URL(login.authorizationUrl({ state: 'state', nonce: 'nonce', challenge: 'challenge' }));

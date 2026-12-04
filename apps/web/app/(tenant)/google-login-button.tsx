@@ -3,13 +3,15 @@
 import { ActionButton, ActionToast } from "@gaia/ui";
 import { useState } from "react";
 import { postAuth } from "../../lib/auth";
+import { clearGoogleRefusal } from "./google-refusal";
 
-export function GoogleLoginButton({ token }: { token?: string }) {
+export function GoogleLoginButton({ token, onInvalid }: { token?: string; onInvalid?: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
 
   async function start() {
     if (pending) return;
+    clearGoogleRefusal();
     setPending(true);
     setError(false);
     try {
@@ -17,6 +19,11 @@ export function GoogleLoginButton({ token }: { token?: string }) {
       if (response.ok) {
         const { url } = await response.json() as { url: string };
         window.location.assign(url);
+        return;
+      }
+      // An invitation that expired or was reissued after preview invalidates this link.
+      if (response.status === 404 && onInvalid) {
+        onInvalid();
         return;
       }
     } catch { /* Display the same recovery for network failure. */ }

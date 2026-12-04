@@ -68,7 +68,6 @@ export function googleLoginPlugin(store: {
         method: 'GET', query: z.object({ code: z.string().optional(), state: z.string().optional(), error: z.string().optional() }),
       }, async (ctx) => {
         const raw = await ctx.getSignedCookie(cookieName, cookieSecret);
-        ctx.setCookie(cookieName, '', { ...cookieOptions, maxAge: 0 });
         let challenge: z.infer<typeof challengeSchema> | undefined;
         if (raw) {
           try { challenge = challengeSchema.parse(JSON.parse(raw)); } catch { /* invalid challenge */ }
@@ -77,6 +76,9 @@ export function googleLoginPlugin(store: {
         if (!challenge || challenge.expiresAt <= Date.now() || ctx.query.state !== challenge.state) {
           throw ctx.redirect(failure);
         }
+        // Only a callback matching the stored state consumes the challenge: a stale callback
+        // from another tab must not cancel the sign-in that replaced it.
+        ctx.setCookie(cookieName, '', { ...cookieOptions, maxAge: 0 });
         const refused = challenge.token
           ? `${origin}/invitation?google=refused#token=${challenge.token}`
           : failure;

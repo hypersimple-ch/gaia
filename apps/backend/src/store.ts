@@ -101,8 +101,8 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
     return current;
   }
 
-  function pendingCompanyInvitation(hash: string) {
-    return database.selectFrom('gaia_invitation').select('email').where('token_hash', '=', hash)
+  function pendingCompanyInvitation(executor: Kysely<TenantDatabase>, hash: string) {
+    return executor.selectFrom('gaia_invitation').select('email').where('token_hash', '=', hash)
       .where('expires_at', '>', now).executeTakeFirst();
   }
 
@@ -172,14 +172,14 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
 
     async previewInvitation(token: string): Promise<string | undefined> {
       if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
-      return (await pendingCompanyInvitation(tokenHash(token)))?.email ??
+      return (await pendingCompanyInvitation(database, tokenHash(token)))?.email ??
         (await pendingFirstInvitation(database, token))?.admin_email;
     },
 
     async accept(token: string, credential: string | { email: string; subject: string }): Promise<string | false> {
       if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
       const hash = tokenHash(token);
-      const company = await pendingCompanyInvitation(hash);
+      const company = await pendingCompanyInvitation(database, hash);
       const first = company ? undefined : await pendingFirstInvitation(database, token);
       if (!company && !first) return false;
 
@@ -187,8 +187,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
         await lockWorkspace(transaction, true);
         if (typeof credential !== 'string') {
           const nominatedEmail = (await pendingFirstInvitation(transaction, token))?.admin_email ??
-            (await transaction.selectFrom('gaia_invitation').select('email')
-              .where('token_hash', '=', hash).where('expires_at', '>', now).executeTakeFirst())?.email;
+            (await pendingCompanyInvitation(transaction, hash))?.email;
           if (nominatedEmail !== credential.email) return false;
           const existing = await transaction.selectFrom('gaia_member').select('user_id')
             .where('google_subject', '=', credential.subject).executeTakeFirst();

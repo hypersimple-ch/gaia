@@ -5,6 +5,7 @@ import { ActionToast, Notice, PasswordField, ReadOnlyEmail, SubmitButton } from 
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { postAuth } from "../../../lib/auth";
 import { GoogleLoginButton } from "../google-login-button";
+import { clearGoogleRefusal } from "../google-refusal";
 
 const invitationPath = "/api/invitations/accept";
 const previewPath = "/api/invitations/preview";
@@ -114,6 +115,7 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
     const data = new FormData(form);
     const password = String(data.get("password"));
     const confirmation = String(data.get("confirmation"));
+    clearGoogleRefusal();
     setError(undefined);
     setFieldError(undefined);
     const issue = validateFields(password, confirmation);
@@ -171,7 +173,7 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
       />
       <SubmitButton pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
     </form>
-    {googleEnabled && <GoogleLoginButton token={token} />}
+    {googleEnabled && <GoogleLoginButton token={token} onInvalid={() => setRejected(true)} />}
     </>
   );
 }

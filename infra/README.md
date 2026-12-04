@@ -10,7 +10,7 @@ En cas de réponse perdue, vérifier dans l’outil d’exploitation que l’ins
 
 ## Connexion Google facultative (#39)
 
-Le fournisseur active la connexion Google **sur chaque instance**, après déploiement de cette version. Modifier son fichier `.env` privé (`/opt/gaia/.env` sur la VM Infomaniak, le `.env` du répertoire de l’espace en local) : `GOOGLE_LOGIN_ENABLED=true`, `GOOGLE_LOGIN_CLIENT_ID` et `GOOGLE_LOGIN_CLIENT_SECRET`. Par défaut (`false`), la connexion Google est absente de l’interface et ses routes ne sont pas exposées.
+Le fournisseur active la connexion Google **sur chaque instance**, après déploiement de cette version, avec `GOOGLE_LOGIN_ENABLED=true`, `GOOGLE_LOGIN_CLIENT_ID` et `GOOGLE_LOGIN_CLIENT_SECRET`. Par défaut (`false`), la connexion Google est absente de l’interface et ses routes ne sont pas exposées. Sur une VM Infomaniak, régler ces variables dans le `.env` privé de l’instance (`/opt/gaia/.env`). En local, ne pas modifier le `.env` généré de l’espace : le provisionneur le compare à l’état enregistré et le réécrit à chaque provisionnement. Créer à côté de lui un fichier `google-login.env` (répertoire `<GAIA_LOCAL_STATE_DIR>/<slug>`, propriétaire du compte, mode `600`) ne contenant que ces trois variables. Provisionnement, `local:update-web`, reprise et récupération le conservent et le transmettent à Compose ; absent, la connexion Google reste désactivée. Les variables `GOOGLE_LOGIN_*` exportées dans le shell du contrôleur sont ignorées : chaque espace ne lit que son propre fichier.
 
 Pour appliquer une modification sur une VM existante, depuis un accès opérateur autorisé à **cette VM uniquement**, recréer son backend :
 
@@ -19,7 +19,7 @@ docker compose --project-name gaia --project-directory /opt/gaia --env-file /opt
   -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml up -d --no-deps --force-recreate backend
 ```
 
-Pour un espace local, utiliser son projet et ses fichiers Compose habituels avec le même `up -d --no-deps --force-recreate backend`. Ne pas réinitialiser l’espace : les membres, invitations et volumes PostgreSQL restent intacts ; les autres espaces ne changent pas. Vérifier `/api/auth/methods` sur l’origine publique de cet espace (`{"google":true}` ou `{"google":false}`). Pour désactiver, remettre `GOOGLE_LOGIN_ENABLED=false` puis appliquer la même commande.
+Pour un espace local, relancer le provisionnement du même slug avec le même répertoire d’état (`echo '{"slug":"societe-a"}' | infra/provision-local.mjs`) : `up -d` recrée le backend avec les réglages de `google-login.env`, sans toucher au reste. Ne pas réinitialiser l’espace : les membres, invitations et volumes PostgreSQL restent intacts ; les autres espaces ne changent pas. Vérifier `/api/auth/methods` sur l’origine publique de cet espace (`{"google":true}` ou `{"google":false}`). Pour désactiver, remettre `GOOGLE_LOGIN_ENABLED=false` puis appliquer la même opération.
 
 Configurer un client OAuth Google de type application Web **réservé à la connexion**, distinct de celui des outils. Déclarer comme URI de redirection exacte `https://<origine-de-l’espace>/api/auth/google/callback` (une URI par espace, avec son port le cas échéant). Ne pas utiliser ce client pour autoriser Drive, Gmail ou Sheets ; seuls `openid` et `email` sont demandés. Les jetons retournés pendant la connexion ne sont pas conservés.
 
