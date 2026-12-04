@@ -155,16 +155,17 @@ function* mismatches(expected, { style, width, height }) {
 }
 
 // The component entries of a header are read once, however many pages are inspected with it.
-const read = new WeakMap();
+const componentsByHeader = new WeakMap();
 export function componentsOf(header) {
-  if (!read.has(header)) read.set(header, readComponents(header));
-  return read.get(header);
+  if (!componentsByHeader.has(header)) componentsByHeader.set(header, readComponents(header));
+  return componentsByHeader.get(header);
 }
 
 // The findings of one page open in Chromium, given the DESIGN.md header (as `readHeader` returns it) and the
 // apparence de l'espace the page is rendered with. Each finding names its component, the selector and the
 // element, the rule, the value found and the value DESIGN.md expects. Height, width and size are those of
-// the element's border box. An unreadable `selecteurs` key is a DesignError, not a finding.
+// the element's border box as it is drawn: a transform still running would change them, so a page is
+// inspected at rest. An unreadable `selecteurs` key is a DesignError, not a finding.
 export async function inspectPage(page, header, apparence) {
   const components = componentsOf(header).filter((component) => !component.planned);
   const matched = await page.evaluate(collect, { components: components.map(({ selectors }) => ({ selectors })), properties });

@@ -87,7 +87,8 @@ export async function withDisposableTenant(use) {
       try { await action(); }
       catch (error) { cleanupFailed = true; console.error(`Échec (nettoyage ${label}) : ${error.message}`); }
     }
-    for (const [label, action] of closers) await cleanup(label, action);
+    // What was opened last depends on what was opened before it: close in reverse.
+    for (const [label, action] of closers.toReversed()) await cleanup(label, action);
     if (provisionAttempted) await cleanup('espace', () => provision(['reset', slug]));
     await cleanup('image', async () => {
       const found = await run('docker', ['image', 'ls', '--filter', `reference=${image}`, '--format', '{{.Repository}}:{{.Tag}}'], { capture: true });

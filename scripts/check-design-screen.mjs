@@ -44,7 +44,7 @@ async function setApparence(page, { origin, provisionSecret }, apparence) {
     body: { name: apparence.entreprise, logoUrl: apparence.logo, color: apparence.couleurPrimaire, email: 'admin@example.test' },
     authorization: `Bearer ${provisionSecret}`,
   });
-  if (status !== 200 && status !== 201) throw Error(`l’apparence « ${apparence.nom} » n’a pas pu être réglée (/api/provision : HTTP ${status}).`);
+  if (status !== 200) throw Error(`l’apparence « ${apparence.nom} » n’a pas pu être réglée (/api/provision : HTTP ${status}).`);
 }
 
 // Opens a screen in its state at one width, and returns its findings. A screen that cannot be reached, or
@@ -98,6 +98,8 @@ try {
     const found = [];
     for (const screen of screens) {
       for (const viewport of viewports) {
+        // An interruption stops the check here, instead of opening the screens that remain.
+        tenant.signal.throwIfAborted();
         tenant.stage(`écran ${screen.nom}, ${screen.etat}, ${gaiaParDefaut.nom}, ${viewport.width} px`);
         found.push(...await inspectScreen(browser, tenant, header, screen, gaiaParDefaut, viewport));
       }

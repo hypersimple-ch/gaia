@@ -24,8 +24,7 @@ jobs:
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/web' -r run build
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/backend' -r --if-present run test
       # The page inspection of the rendered design check (#179) loads static pages in Chromium.
-      - &chromium
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -97,7 +96,10 @@ jobs:
         with:
           # One writer per PR. Keep cache upload off the full replay path.
           export-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
-      - *chromium
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       # Shard files, not interactions: both simultaneous tenants in an isolation
       # test still share the same Docker daemon and browser on the same runner.
       - run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/4 infra/test/preview-*.integration.mjs
