@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionButton, ActionToast, GaiaTable, GaiaTableAction, Pictogram, restoreTriggerFocus } from "@gaia/ui";
-import { Table } from "@heroui/react";
+import { TableHeader, Column, TableBody, Row, Cell } from "react-aria-components";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
@@ -93,21 +93,21 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
         </div>
         {data.members.length ? (
           <GaiaTable heading="admin-members-heading" className="tenant-admin-members">
-            <Table.Header>
-              <Table.Column isRowHeader>Adresse e-mail</Table.Column><Table.Column>Droits</Table.Column><Table.Column>Actions</Table.Column>
-            </Table.Header>
-            <Table.Body>
+            <TableHeader>
+              <Column isRowHeader>Adresse e-mail</Column><Column>Droits</Column><Column>Actions</Column>
+            </TableHeader>
+            <TableBody>
               {data.members.map(member => (
-                <Table.Row key={member.id} id={member.id}>
-                  <Table.Cell><span id={`admin-member-${member.id}`}>{member.email}{member.email === currentEmail && <span className="tenant-admin-you">Vous</span>}</span></Table.Cell>
-                  <Table.Cell><RightsBadges {...member} /></Table.Cell>
-                  <Table.Cell><GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
+                <Row key={member.id} id={member.id}>
+                  <Cell><span id={`admin-member-${member.id}`}>{member.email}{member.email === currentEmail && <span className="tenant-admin-you">Vous</span>}</span></Cell>
+                  <Cell><RightsBadges {...member} /></Cell>
+                  <Cell><GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
                     aria-describedby={`admin-member-${member.id}`} onPress={event => open(event.target, {
                       kind: "member-rights", target: member, lastAdmin: member.role === "admin" && adminCount === 1,
-                    })}>Modifier les droits</GaiaTableAction></Table.Cell>
-                </Table.Row>
+                    })}>Modifier les droits</GaiaTableAction></Cell>
+                </Row>
               ))}
-            </Table.Body>
+            </TableBody>
           </GaiaTable>
         ) : <p className="secondary">Aucun membre dans cet espace.</p>}
       </section>
@@ -118,35 +118,35 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
         </div>
         {data.invitations.length ? (
           <GaiaTable heading="admin-invitations-heading" className={`tenant-admin-invitations${compactTable ? " tenant-admin-invitations--compact" : ""}`}>
-            <Table.Header>
-              <Table.Column isRowHeader>Adresse e-mail</Table.Column><Table.Column>Droits prévus</Table.Column>
-              {!compactTable && <Table.Column>Lien créé le</Table.Column>}<Table.Column>Expiration</Table.Column><Table.Column>Actions</Table.Column>
-            </Table.Header>
-            <Table.Body>
+            <TableHeader>
+              <Column isRowHeader>Adresse e-mail</Column><Column>Droits prévus</Column>
+              {!compactTable && <Column>Lien créé le</Column>}<Column>Expiration</Column><Column>Actions</Column>
+            </TableHeader>
+            <TableBody>
               {data.invitations.map(invitation => {
                 const expired = Date.parse(invitation.expiresAt) <= now;
                 const targetId = `admin-invitation-${invitation.id}`;
                 return (
-                  <Table.Row key={invitation.id} id={invitation.id}>
-                    <Table.Cell>
+                  <Row key={invitation.id} id={invitation.id}>
+                    <Cell>
                       <span id={targetId}>{invitation.email}</span>
                       {compactTable && <span className="tenant-admin-cell-detail">Lien créé le : <AdminDate value={invitation.sentAt} /></span>}
-                    </Table.Cell>
-                    <Table.Cell><RightsBadges {...invitation} /></Table.Cell>
-                    {!compactTable && <Table.Cell data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></Table.Cell>}
-                    <Table.Cell data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</Table.Cell>
-                    <Table.Cell><div className="tenant-admin-row-actions">
+                    </Cell>
+                    <Cell><RightsBadges {...invitation} /></Cell>
+                    {!compactTable && <Cell data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></Cell>}
+                    <Cell data-label="Expiration"><AdminDate value={invitation.expiresAt} />{expired && <div className="secondary">Lien expiré</div>}</Cell>
+                    <Cell><div className="tenant-admin-row-actions">
                       <GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
                         aria-describedby={targetId} onPress={event => open(event.target, { kind: "invitation-rights", target: invitation })}>Modifier les droits</GaiaTableAction>
                       <GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
                         aria-describedby={targetId} onPress={event => open(event.target, { kind: "resend", target: invitation })}>Renvoyer</GaiaTableAction>
                       <GaiaTableAction aria-haspopup="dialog" aria-disabled={loading || undefined}
                         aria-describedby={targetId} onPress={event => open(event.target, { kind: "cancel", target: invitation })}>Annuler l’invitation</GaiaTableAction>
-                    </div></Table.Cell>
-                  </Table.Row>
+                    </div></Cell>
+                  </Row>
                 );
               })}
-            </Table.Body>
+            </TableBody>
           </GaiaTable>
         ) : <p className="secondary">Aucune invitation n’attend de réponse.</p>}
       </section>

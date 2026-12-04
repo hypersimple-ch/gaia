@@ -1,4 +1,4 @@
-import { Table } from '@heroui/react';
+import { Row, Cell } from 'react-aria-components';
 import { Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
 import type { Workspace } from '../src/workspaces';
@@ -28,15 +28,15 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
   return (
-    <Table.Row id={slug} textValue={name}>
-      <Table.Cell>
+    <Row id={slug} textValue={name}>
+      <Cell>
         <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
         <span className="inventory-workspace-identifiers inventory-secondary">
           <span>{slug}</span>
           {origin && <span>{origin}</span>}
         </span>
-      </Table.Cell>
-      <Table.Cell data-label="Suivi">
+      </Cell>
+      <Cell data-label="Suivi">
         <span className="inventory-status" data-tone={tone}>
           {tone === 'progress'
             ? <span className="inventory-spinner" aria-hidden="true" />
@@ -45,8 +45,8 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
         </span>
         <p className="inventory-secondary">{detail}</p>
         {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
-      </Table.Cell>
-      <Table.Cell>
+      </Cell>
+      <Cell>
         {primary && (
           <div className="inventory-row-actions">
             <RowAction action={primary} workspace={workspace} csrf={csrf} />
@@ -63,7 +63,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
             )}
           </div>
         )}
-      </Table.Cell>
-    </Table.Row>
+      </Cell>
+    </Row>
   );
 }

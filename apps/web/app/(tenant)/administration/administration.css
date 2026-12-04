@@ -201,16 +201,7 @@
   font-weight: 600;
 }
 
-.tenant-admin-options .checkbox {
-  --accent-hover: var(--gaia-primary-hover, var(--accent));
-}
-
-.tenant-admin-options .checkbox[data-disabled="true"],
-.tenant-admin-options .checkbox[data-disabled="true"] .description { opacity: 1; }
-.tenant-admin-options .checkbox[data-disabled="true"] .checkbox__control { opacity: 0.55; }
-.tenant-admin-options .checkbox[data-disabled="true"] .label { color: var(--muted); }
-
-.tenant-admin-options .description { margin-inline-start: 1.625rem; }
+.tenant-admin-options .gaia-checkbox-description { margin-inline-start: 1.625rem; }
 
 .tenant-admin-dialog .secondary {
   color: var(--muted);

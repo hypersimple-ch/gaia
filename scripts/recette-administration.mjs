@@ -837,6 +837,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await modifyAdmin.press('Enter');
     const onlyAdmin = dialog.getByRole('checkbox', { name: 'Administrateur', exact: true });
     if (await onlyAdmin.isEnabled() || !await onlyAdmin.isChecked()) throw Error('Le dernier administrateur n’est pas protégé.');
+    const designer = dialog.getByRole('checkbox', { name: 'Designer', exact: true });
+    await expectFocus(designer, 'Ouverture des droits du dernier administrateur');
+    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      if (!await dialog.evaluate(element => element.contains(document.activeElement))) {
+        throw Error('Le focus clavier sort du dialogue des droits.');
+      }
+    }
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await expectFocus(modifyAdmin, 'Échap après ouverture clavier des droits du membre');
@@ -992,6 +1000,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('La demande d’invitation en cours', before, input, pendingSubmit, dismiss);
       await page.keyboard.press('Escape');
       await expectFocus(pendingSubmit, 'Échap bloqué pendant l’envoi');
+      await page.mouse.click(1, 1);
+      if (!await dialog.isVisible()) throw Error('Un clic extérieur ferme le dialogue pendant l’envoi.');
+      await pendingSubmit.focus();
       await page.keyboard.press('Enter');
       release();
       const duplicateEmail = 'Une invitation est déjà en attente pour cette adresse. Vous pouvez la renvoyer depuis la liste.';
