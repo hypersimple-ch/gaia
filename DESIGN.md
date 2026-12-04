@@ -274,6 +274,10 @@ components:
     rounded: "{rounded.controle}"
     height: "48px"
     padding: "6px 8px 6px 6px"
+exceptions:
+  - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
+    valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
+    raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
 ---
 
 # Design System: Gaia

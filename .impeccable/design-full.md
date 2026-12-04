@@ -274,6 +274,10 @@ components:
     rounded: "{rounded.controle}"
     height: "48px"
     padding: "6px 8px 6px 6px"
+exceptions:
+  - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
+    valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
+    raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
 ---
 
 # Design System: Gaia
@@ -430,6 +434,11 @@ signalement reste en obsidienne, accompagné d’un pictogramme. Jamais la coule
 
 **La règle « pas de vert, pas d'orange ».** Ni couleur de succès ni couleur d'avertissement. Un
 fait accompli est une coche grise.
+
+**La règle « une exception s'écrit dans DESIGN.md ».** Une valeur hors des jetons admise pour
+une bonne raison (les couleurs de marque du logo Google) s'inscrit dans la liste `exceptions`
+de l'en-tête de `DESIGN.md` : `fichier`, `valeurs`, `raison`. `pnpm check:design` n'accepte
+aucun autre moyen de taire un écart, et signale une exception qui ne couvre plus rien.
 
 ## Typography
 
