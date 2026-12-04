@@ -13,7 +13,10 @@ _Avoid_ : Compte entreprise lorsque le terme peut être confondu avec un compte 
 
 **Départ définitif** : Retrait de l’accès d’un utilisateur à l’entreprise, entraînant la suppression de ses données personnelles sans transfert au responsable. Il est distinct d’une suspension réversible, non proposée au pilote.
 
-**Apparence de l’espace** : Identité visuelle de l’interface d’une entreprise : nom affiché, logo et couleur principale, dont sont issues les nuances de marque. Les couleurs de statut et les arrondis relèvent du thème Gaia ; la charte documentaire est distincte.
+**Apparence de l’espace** : Identité visuelle de l’interface d’une entreprise : nom affiché, logo et couleur primaire, dont sont issues les nuances de marque. Les couleurs de statut et les arrondis relèvent du thème Gaia ; la charte documentaire est distincte.
+
+**Couleur primaire** : Couleur de marque propre à l’espace d’entreprise, utilisée pour les actions principales, les liens et les nuances de marque. Dans la console fournisseur, elle est le bleu nuit Gaia.
+_Avoid_ : Couleur d’action, couleur principale.
 
 **Rôle** : Ensemble de droits d’un utilisateur dans un périmètre donné. Il est distinct du niveau d’usage et du mode de déploiement.
 _Avoid_ : Niveau de compte.

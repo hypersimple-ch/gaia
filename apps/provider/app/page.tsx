@@ -1,4 +1,3 @@
-import { Pictogram } from '@gaia/ui';
 import { inventoryReadingTime, workspaceInventory } from '../src/inventory';
 import { requireProviderSession } from '../lib/session';
 import { ProviderConsole } from './provider-console';
@@ -11,17 +10,11 @@ export default async function ConsolePage({ searchParams }: {
 }) {
   const { reprise } = await searchParams;
   const { auth, runtime } = await requireProviderSession();
-  const { shown, total, countPending, summary } = workspaceInventory(runtime.workspaces.list(), 'tous');
+  const { shown, total, countPending } = workspaceInventory(runtime.workspaces.list(), 'tous');
   const now = new Date();
 
   return (
     <ProviderConsole title="Espaces" csrf={auth.session.csrf} home>
-      <header className="inventory-heading">
-        <p id="inventory-summary">{summary}</p>
-        <a className="gaia-button primary-action" href="/workspaces/new">
-          <Pictogram name="plus" /> Nouvel espace
-        </a>
-      </header>
       <InventoryViewPanel total={total} countPending={countPending} readingTime={inventoryReadingTime(now)}
         readAt={now.toISOString()} recoveryNotice={<RecoveryNotice result={reprise} />}
         rows={shown.map(workspace => <WorkspaceRow key={workspace.slug} workspace={workspace} csrf={auth.session.csrf} />)} />

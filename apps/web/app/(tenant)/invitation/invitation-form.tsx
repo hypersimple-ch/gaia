@@ -171,7 +171,7 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
         error={fieldError?.field === "confirmation" ? fieldError.message : undefined}
         pending={pending}
       />
-      <SubmitButton pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
+      <SubmitButton size="lg" fullWidth pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
     </form>
     {googleEnabled && <GoogleLoginButton token={token} onInvalid={() => setRejected(true)} />}
     </>

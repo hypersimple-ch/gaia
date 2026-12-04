@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionButton, GaiaModal, Pictogram } from "@gaia/ui";
+import { GaiaModal, Pictogram } from "@gaia/ui";
 import { Checkbox, Input, Label, TextField, type CheckboxProps } from "react-aria-components";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
@@ -227,6 +227,10 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     }
   }
 
+  function cancel() {
+    if (!request.current) onClose();
+  }
+
   return (
     <GaiaModal
       className="tenant-admin-dialog"
@@ -234,16 +238,15 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
       subject={handoff?.email ?? target?.email}
       description={handoff ? undefined : content.description}
       headingRef={heading}
-      closeLabel={handoff ? "Fermer" : action.kind === "cancel" ? "Conserver l’invitation" : "Annuler"}
-      cancelAutoFocus={!editRights && !handoff}
       isPending={busy}
-      onClose={() => { if (!request.current) onClose(); }}
-      actions={handoff
-        ? <ActionButton type="button" className="gaia-modal-button gaia-modal-button--primary" onPress={copyLink}>
-          <Pictogram name="copier" /> Copier le lien
-        </ActionButton>
-        : <ActionButton type="submit" form={id} className="gaia-modal-button gaia-modal-button--primary"
-          isPending={busy} pendingLabel="En cours…">{content.submit}</ActionButton>}
+      onClose={cancel}
+      actions={[
+        { id: "cancel", label: handoff ? "Fermer" : action.kind === "cancel" ? "Conserver l’invitation" : "Annuler",
+          variant: "secondary", autoFocus: !editRights && !handoff, onPress: cancel },
+        handoff
+          ? { id: "copy", label: "Copier le lien", variant: "primary", icon: <Pictogram name="copier" />, onPress: copyLink }
+          : { id: "submit", label: content.submit, variant: "primary", form: id, isPending: busy, pendingLabel: "En cours…" },
+      ]}
     >
       {handoff ? (
         <div className="gaia-form">
