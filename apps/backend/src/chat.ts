@@ -174,16 +174,22 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     async read(userId: string, id: string) {
       const thread = await own(userId, id);
       if (!thread) return;
-      const active = runs.get(id);
       const { root, state } = await selected(userId, id);
+      const preferred = await root.thread.getSetting({ key: 'gaiaPreferredModel' });
+      const preferredModel = typeof preferred === 'string' ? preferred : undefined;
       const { variantId } = state;
       const current = await session(userId, variantId);
-      const messages = (await current.thread.listActiveMessages()).filter(visibleMessage).map(project);
+      const availableVariants = await variants(userId, state);
+      const live = runs.get(id);
+      if (live?.status === 'running') {
+        return { id, title: thread.title, preferredModel, status: live.status, variantId, variants: availableVariants, messages: live.messages };
+      }
+      // A terminal status is published after Mastra persists the response. Read in
+      // that order so a settlement cannot pair a terminal state with older messages.
       const priorStatus = await current.thread.getSetting({ key: 'gaiaRunStatus' });
-      const preferred = await root.thread.getSetting({ key: 'gaiaPreferredModel' });
       const storedStatus: Status = priorStatus === 'running' ? 'error' : priorStatus === 'stopped' || priorStatus === 'limited' || priorStatus === 'error' ? priorStatus : 'complete';
-      const status = active?.status ?? storedStatus;
-      return { id, title: thread.title, status, preferredModel: typeof preferred === 'string' ? preferred : undefined, variantId, variants: await variants(userId, state), messages: active?.status === 'running' ? active.messages : messages };
+      const messages = (await current.thread.listActiveMessages()).filter(visibleMessage).map(project);
+      return { id, title: thread.title, preferredModel, status: storedStatus, variantId, variants: availableVariants, messages };
     },
     async selectVariant(userId, id, variantId) {
       if (!await own(userId, id)) return 'not_found';
@@ -282,6 +288,19 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           if (receipt.substituted) { outcome.reason = 'error'; return; }
           if (run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete') {
             outcome.reason = 'stopped';
+            // abort() can release sendMessage before Mastra flushes the partial.
+            // Stream IDs differ from storage IDs: do not manufacture a second message.
+            const partial = run.messages.find(message => message.role === 'assistant' && !originalIds.has(message.id))?.text;
+            if (partial) {
+              const deadline = Date.now() + 10_000;
+              for (let pause = 10; ; pause = Math.min(pause * 2, 250)) {
+                const history = await current.thread.listActiveMessages();
+                if (history.some(message => message.role === 'assistant' && !originalIds.has(message.id) &&
+                  project(message).text.startsWith(partial))) break;
+                if (Date.now() >= deadline) throw new Error('Interrupted response was not persisted');
+                await delay(pause);
+              }
+            }
             if (!weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
           }
           const persisted = await current.thread.listActiveMessages();
