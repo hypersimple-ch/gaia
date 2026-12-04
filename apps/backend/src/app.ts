@@ -172,6 +172,10 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const thread = await chat!.read(context.get('chatUserId'), context.req.param('id'));
     return thread ? context.json(thread) : context.json({ error: 'not_found' }, 404);
   });
+  app.post('/api/chat/threads/:id/variants/:variantId/select', async context => {
+    const result = await chat!.selectVariant(context.get('chatUserId'), context.req.param('id'), context.req.param('variantId'));
+    return result === 'accepted' ? context.body(null, 204) : context.json({ error: result }, result === 'not_found' ? 404 : 409);
+  });
   app.get('/api/chat/threads/:id/events', async context => {
     const userId = context.get('chatUserId');
     const id = context.req.param('id');
@@ -191,10 +195,19 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', bodyLimit({ maxSize: 128 * 1024 }), async context => {
     const input = await jsonBody(context);
     if (!input || typeof input !== 'object' || !('message' in input) || typeof input.message !== 'string' ||
-      !input.message.trim() || input.message.length > 100_000) return context.json({ error: 'invalid_request' }, 400);
-    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message);
+      input.message.length > 100_000) return context.json({ error: 'invalid_request' }, 400);
+    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string } = {};
+    for (const key of ['requestId', 'variantId', 'editId', 'regenerateId'] as const) {
+      if (key in input) {
+        const value = (input as Record<string, unknown>)[key];
+        if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(value)) return context.json({ error: 'invalid_request' }, 400);
+        options[key] = value;
+      }
+    }
+    if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message, options);
     if (result === 'accepted') return context.json({ status: 'running' }, 202);
-    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' ? 503 : 409);
+    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' ? 503 : result === 'invalid_request' ? 400 : 409);
   });
   app.post('/api/agent-controller/gaia-chat/sessions/:id/abort', async context => {
     return await chat!.stop(context.get('chatUserId'), context.req.param('id'))
