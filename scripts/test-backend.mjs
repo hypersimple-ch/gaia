@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
+import { constants } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,7 @@ let created = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     interrupted ??= signal;
-    if (active) {
+    if (active?.pid) {
       try { process.kill(-active.pid, signal); }
       catch (error) { if (error.code !== 'ESRCH') throw error; }
     }
@@ -32,10 +33,13 @@ function run(command, args, { cwd = root, capture = false, cancellable = false, 
     if (cancellable) active = child;
     let output = '';
     child.stdout?.on('data', chunk => { output += chunk; });
-    child.once('error', reject);
+    child.once('error', error => {
+      if (active === child) active = undefined;
+      reject(error);
+    });
     child.once('close', (code, signal) => {
       if (active === child) active = undefined;
-      resolve({ code: code ?? (signal === 'SIGINT' ? 130 : 143), output: output.trim() });
+      resolve({ code: code ?? 128 + constants.signals[signal], output: output.trim() });
     });
   });
 }

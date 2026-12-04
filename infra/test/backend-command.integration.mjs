@@ -23,9 +23,11 @@ test('disposable database', async () => {
   try {
     const { rows } = await pool.query('SHOW server_version_num');
     assert.match(rows[0].server_version_num, /^17/);
+    const mode = process.env.PROBE_MODE;
+    writeFileSync(new URL('probe-port-' + mode, import.meta.url), url.port);
+    while (!existsSync(new URL('probe-release-' + mode, import.meta.url))) await sleep(100);
+    await pool.query('SELECT 1');
   } finally { await pool.end(); }
-  writeFileSync(new URL('probe-port', import.meta.url), url.port);
-  while (!existsSync(new URL('probe-release', import.meta.url))) await sleep(100);
   if (process.env.PROBE_MODE === 'fail') assert.fail('intentional failure');
 });`;
 
@@ -55,15 +57,15 @@ test('public backend command discovers suites and disposes its PostgreSQL server
   command(source, 'git', ['clone', '--quiet', '--no-hardlinks', source, checkout]);
   command(checkout, 'pnpm', ['install', '--frozen-lockfile']);
   const suite = join(checkout, 'apps/backend/test');
-  const portFile = join(suite, 'probe-port');
-  const releaseFile = join(suite, 'probe-release');
   const otherFile = join(suite, 'other-ran');
   writeFileSync(join(suite, 'probe.test.mjs'), fixture);
   writeFileSync(join(suite, 'other.test.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(new URL('other-ran', import.meta.url), 'yes');\n`);
   assert.ok(!existsSync(join(checkout, 'apps/backend/dist')));
   assert.ok(!existsSync(join(checkout, '.env')));
 
-  async function run(args, mode, expected, interrupt = false) {
+  async function run(args, mode, expected, { interrupt = false, whileRunning } = {}) {
+    const portFile = join(suite, `probe-port-${mode}`);
+    const releaseFile = join(suite, `probe-release-${mode}`);
     rmSync(portFile, { force: true });
     rmSync(releaseFile, { force: true });
     const child = spawn('pnpm', ['test:backend', ...args], { cwd: checkout, env: { ...env, PROBE_MODE: mode }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -86,6 +88,7 @@ test('public backend command discovers suites and disposes its PostgreSQL server
         assert.ok(container, `No PostgreSQL container publishing loopback port ${port}`);
         const [owned] = JSON.parse(command(checkout, 'docker', ['inspect', container]));
         volumes = owned.Mounts.filter(mount => mount.Type === 'volume').map(mount => mount.Name);
+        if (whileRunning) await whileRunning();
         if (interrupt) process.kill(-child.pid, 'SIGINT');
         else writeFileSync(releaseFile, '');
       }
@@ -115,5 +118,7 @@ test('public backend command discovers suites and disposes its PostgreSQL server
   assert.match(await run(['nonexistent-suite'], 'unknown', 1), /nonexistent-suite/);
   await run(['pro'], 'unknown', 1);
   assert.match(await run(['probe'], 'fail', 1), /intentional failure/);
-  await run(['probe'], 'interrupt', 1, true);
+  await run(['probe'], 'sibling', 0, {
+    whileRunning: () => run(['probe'], 'interrupt', 1, { interrupt: true }),
+  });
 });
