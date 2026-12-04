@@ -19,7 +19,7 @@ function* interfaceFiles(root, directory) {
   let entries;
   try { entries = readdirSync(join(root, directory), { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  for (const entry of entries) {
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) { if (!skippedDirectories.has(entry.name)) yield* interfaceFiles(root, path); }
     else if (entry.isFile() && isInterfaceFile(entry.name)) yield path;
@@ -59,7 +59,27 @@ function check(root) {
   return findings;
 }
 
-const args = process.argv.slice(2);
-const root = resolve(args.find((arg) => !arg.startsWith('--')) ?? fileURLToPath(new URL('../', import.meta.url)));
+function fail(message) {
+  console.error(`Vérification du design impossible : ${message}`);
+  process.exit(2);
+}
+
+const options = process.argv.slice(2);
+const strict = options.includes('--strict');
+const unknown = options.filter((option) => option.startsWith('-') && option !== '--strict');
+if (unknown.length) fail(`option inconnue ${unknown.join(', ')}. Usage : pnpm check:design [--strict] [racine]`);
+const roots = options.filter((option) => !option.startsWith('-'));
+if (roots.length > 1) fail(`une seule racine à inspecter, reçu ${roots.join(', ')}.`);
+const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
+
 const findings = check(root);
 for (const { file, line, rule, message } of findings) console.log(`${file}:${line} [${rule}] ${message}`);
+
+if (findings.length === 0) {
+  console.log('Vérification du design : aucun écart.');
+} else {
+  const counts = Map.groupBy(findings, (finding) => finding.rule);
+  console.log(`\nVérification du design : ${findings.length} écart${findings.length > 1 ? 's' : ''}.`);
+  for (const [rule, list] of counts) console.log(`  ${rule} : ${list.length}`);
+}
+if (strict && findings.length) process.exitCode = 1;

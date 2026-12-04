@@ -113,3 +113,12 @@ test('does not read tests, build output, dependencies, design handoffs or the ba
 
   assert.deepEqual(check(root).findings, []);
 });
+
+test('--strict fails when any finding exists and passes on clean code', (t) => {
+  const drift = fixture(t, { 'apps/web/app/page.tsx': "import { Input } from 'react-aria-components';\n" });
+  const clean = fixture(t, { 'apps/web/app/page.tsx': "import { TextInput } from '@gaia/ui';\n" });
+
+  assert.equal(check(drift).status, 0);
+  assert.notEqual(check(drift, { strict: true }).status, 0);
+  assert.equal(check(clean, { strict: true }).status, 0);
+});
