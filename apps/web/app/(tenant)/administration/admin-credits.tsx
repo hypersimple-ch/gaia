@@ -249,7 +249,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                 <p className="secondary" id="budget-reason-help">160 caractères au maximum. Indiquez le motif budgétaire sans données privées.</p>
               </div>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
-              <div className="tenant-admin-dialog-actions">
+              <div className="tenant-admin-toolbar">
                 <RefreshButton aria-label="Actualiser les budgets" onPress={refreshDraft}
                   isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} />
                 <ActionButton variant="secondary" size="md" type="button" isDisabled={pending} onPress={() => {

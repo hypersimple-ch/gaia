@@ -312,7 +312,7 @@ body {
   text-decoration: underline;
   text-underline-offset: 0.16em;
 }
-.gaia-action-button[data-variant="ghost"]:where([data-hovered]:not([data-pending])) {
+.gaia-action-button[data-variant="ghost"]:where(:not(.modify-email)):where([data-hovered]:not([data-pending])) {
   text-decoration-thickness: 2px;
 }
 
@@ -625,6 +625,10 @@ body {
 .gaia-modal-container { inline-size: min(32.5rem, 100%); min-inline-size: 0; margin: auto; }
 @media (width < 40rem) {
   .gaia-modal-container { margin-block-end: 0; }
+  .gaia-modal-footer > .gaia-action-button {
+    min-block-size: 2.75rem;
+    font-size: 0.9375rem;
+  }
 }
 
 .gaia-modal {
@@ -666,10 +670,15 @@ body {
 .gaia-modal-footer {
   display: flex;
   flex-wrap: wrap;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  justify-self: end;
   justify-content: flex-end;
   align-items: center;
   gap: 0.5rem;
 }
+.gaia-modal-footer > .gaia-action-button { flex: 1 1 auto; }
 
 .gaia-checkbox-option { display: grid; gap: 0.25rem; }
 .gaia-checkbox {

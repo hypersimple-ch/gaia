@@ -428,7 +428,19 @@ async function replay(page) {
     if (await address.isEditable() || await address.inputValue() !== 'inconnu@example.invalid') {
       throw Error('Adresse fournisseur perdue ou déverrouillée après échec');
     }
-    await page.getByRole('button', {name:'Modifier', exact:true}).click();
+    const modify = page.getByRole('button', {name:'Modifier', exact:true});
+    const modifierStyle = () => modify.evaluate(element => {
+      const css = getComputedStyle(element);
+      return [css.fontWeight, css.textDecorationThickness, css.textDecorationLine];
+    });
+    await page.mouse.move(0, 0);
+    const rest = await modifierStyle();
+    await modify.hover();
+    const hovered = await modifierStyle();
+    if (!rest[2].includes('underline') || hovered.some((value, i) => value !== rest[i])) {
+      throw Error('Le survol de Modifier change la graisse ou le soulignement de l’adresse.');
+    }
+    await modify.click();
     if (!await focused(address)) throw Error('Modifier ne rend pas le focus à l’adresse fournisseur');
     requests.length = 0;
     page.on('request', record);
@@ -798,6 +810,24 @@ async function replay(page) {
           const rect = title?.getBoundingClientRect();
           return rect && title.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         });
+        for (const size of [{width:390, height:844}, {width:320, height:568}]) {
+          await page.setViewportSize(size);
+          const [first, last] = await Promise.all([cancel.boundingBox(), confirm.boundingBox()]);
+          const {left, right, fits} = await dialog.evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            const css = getComputedStyle(element);
+            return {
+              left:rect.left + parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft),
+              right:rect.right - parseFloat(css.borderRightWidth) - parseFloat(css.paddingRight),
+              fits:rect.left >= 0 && rect.right <= innerWidth && element.scrollWidth <= element.clientWidth
+                && document.documentElement.scrollWidth <= innerWidth,
+            };
+          });
+          if (!fits || last.y <= first.y + first.height || [first, last].some(box =>
+            box.height < 44 || Math.abs(box.x - left) > 1 || Math.abs(box.x + box.width - right) > 1)) {
+            throw Error(`Actions de reprise non empilées, trop petites ou hors des bords intérieurs à ${size.width} px`);
+          }
+        }
         await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});
         await waitForFocus(trigger);
@@ -1326,6 +1356,16 @@ async function replay(page) {
         const [cancelBox, confirmBox] = await Promise.all([cancel.boundingBox(), confirm.boundingBox()]);
         if (Math.abs(cancelBox.height - confirmBox.height) > 0.75 || confirmBox.width <= cancelBox.width) {
           throw Error('Les actions de transmission doivent avoir la même hauteur et une largeur naturelle');
+        }
+        const edges = await handoff.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          const css = getComputedStyle(element);
+          return [rect.left + parseFloat(css.paddingLeft) + parseFloat(css.borderLeftWidth),
+            rect.right - parseFloat(css.paddingRight) - parseFloat(css.borderRightWidth)];
+        });
+        if (Math.abs(cancelBox.y - confirmBox.y) > 1 || cancelBox.x <= edges[0] + 1
+          || confirmBox.x <= cancelBox.x + cancelBox.width || Math.abs(confirmBox.x + confirmBox.width - edges[1]) > 1) {
+          throw Error('Actions de transmission étirées ou non alignées à droite sur bureau');
         }
         for (const button of [cancel, confirm]) {
           if (!await button.evaluate(element => {

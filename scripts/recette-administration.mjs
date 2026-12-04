@@ -461,7 +461,17 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     });
 
     const reason = `Répartition pour la recette : ${'référence'.repeat(12)}`;
+    await page.setViewportSize({ width: 1366, height: 900 });
     await editBudget(page, '120', '');
+    const [refreshBox, cancelBox, saveBox] = await Promise.all([
+      button(page, 'Actualiser les budgets'), button(page, 'Annuler'), save(page),
+    ].map(action => action.boundingBox()));
+    if (Math.abs(cancelBox.y - saveBox.y) > 1
+      || Math.abs(cancelBox.y + cancelBox.height - saveBox.y - saveBox.height) > 1
+      || Math.abs(refreshBox.y + refreshBox.height / 2 - cancelBox.y - cancelBox.height / 2) > 1
+      || refreshBox.x + refreshBox.width >= cancelBox.x || cancelBox.x + cancelBox.width >= saveBox.x) {
+      throw Error('Les actions d’édition des budgets ne sont pas alignées et espacées sur une ligne.');
+    }
     await save(page).click();
     await expectFocus(reasonField(page), 'Le motif est nécessaire pour enregistrer un budget');
     await reasonField(page).fill(reason);

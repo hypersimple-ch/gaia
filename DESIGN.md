@@ -281,6 +281,9 @@ Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
 elles sont toutes `sm`. Une action associée à un formulaire le soumet avec sa
 validation native ; une action de copie laisse le dialogue ouvert. Annuler,
 Échap et le clic extérieur ferment sans soumettre, sauf pendant une mutation.
+Sur grand écran, grouper ces actions à droite, à leur largeur naturelle. Si une
+action passe seule sur une ligne, elle en occupe toute la largeur. Sous `40rem`,
+les actions du pied utilisent un texte de 15 px et une hauteur minimale de 44 px.
 
 Pour un bouton à pictogramme seul, donner au `Button` RAC un nom accessible
 et une cible carrée. Conserver les dimensions et les états de
