@@ -11,6 +11,8 @@
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test && node --test infra/test/*.test.mjs",
+    "test:backend": "node scripts/test-backend.mjs",
+    "test:backend-command": "node --test infra/test/backend-command.integration.mjs",
     "test:dev-docker": "node --test infra/test/dev-docker.integration.mjs",
     "test:preview-docker": "node --test infra/test/preview-tenant.integration.mjs",
     "replay": "bash scripts/replay.sh",

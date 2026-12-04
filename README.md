@@ -162,6 +162,8 @@ La recette retient également les premières réponses des onglets Administratio
 
 Pour lancer uniquement Next.js, sans surveiller ni modifier les espaces locaux, utiliser `pnpm --filter @gaia/web dev` depuis la racine. Configurer `BACKEND_URL` pour joindre le backend voulu.
 
+**Tests backend isolés.** Après `pnpm install --frozen-lockfile`, avec Docker local démarré, `pnpm test:backend` construit les sources et leurs dépendances puis exécute toutes les suites backend sur PostgreSQL 17 jetable. `pnpm test:backend admission` ou `pnpm test:backend google-login` sélectionne exactement une suite. Aucune configuration `.env` ni base de développement n'est nécessaire ; le conteneur et son volume sont supprimés à la fin, y compris après échec ou interruption. `pnpm test:backend-command` vérifie ce contrat dans un clone temporaire du commit courant.
+
 Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué par `TEST_DATABASE_URL` doit pouvoir créer des bases ; la suite crée puis supprime ses propres bases de test.
 
 ```sh
