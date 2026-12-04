@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 
 // Interface source the check reads, relative to the inspected root.
 const sources = [
@@ -45,14 +46,34 @@ function importRule({ text, shared }) {
 
 const rules = [importRule];
 
-function check(root) {
+// The DESIGN.md front matter is the only source of allowed values.
+function readTokens(root) {
+  let text;
+  try { text = readFileSync(join(root, 'DESIGN.md'), 'utf8'); }
+  catch (error) {
+    if (error.code === 'ENOENT') fail(`DESIGN.md introuvable dans ${root}.`);
+    throw error;
+  }
+  const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!header) fail('DESIGN.md doit commencer par un en-tête YAML entre deux lignes « --- ».');
+  let tokens;
+  // The leading newline stands for the opening « --- », so error lines match DESIGN.md.
+  try { tokens = parse(`\n${header[1]}`); }
+  catch (error) { fail(`en-tête YAML de DESIGN.md illisible : ${error.message}`); }
+  if (tokens === null || typeof tokens !== 'object' || Array.isArray(tokens)) {
+    fail('l’en-tête YAML de DESIGN.md doit être une table de clés (colors, rounded, typography…).');
+  }
+  return tokens;
+}
+
+function check(root, tokens) {
   const findings = [];
   for (const { directory, shared } of sources) {
     for (const path of interfaceFiles(root, directory)) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
       for (const rule of rules) {
-        for (const finding of rule({ file, text, shared })) findings.push({ file, ...finding });
+        for (const finding of rule({ file, text, shared, tokens })) findings.push({ file, ...finding });
       }
     }
   }
@@ -72,7 +93,8 @@ const roots = options.filter((option) => !option.startsWith('-'));
 if (roots.length > 1) fail(`une seule racine à inspecter, reçu ${roots.join(', ')}.`);
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
 
-const findings = check(root);
+const tokens = readTokens(root);
+const findings = check(root, tokens);
 for (const { file, line, rule, message } of findings) console.log(`${file}:${line} [${rule}] ${message}`);
 
 if (findings.length === 0) {

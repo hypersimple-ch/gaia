@@ -122,3 +122,22 @@ test('--strict fails when any finding exists and passes on clean code', (t) => {
   assert.notEqual(check(drift, { strict: true }).status, 0);
   assert.equal(check(clean, { strict: true }).status, 0);
 });
+
+test('fails in every mode when the DESIGN.md front matter is missing or unparsable', (t) => {
+  const page = { 'apps/web/app/page.tsx': "import { TextInput } from '@gaia/ui';\n" };
+  const broken = {
+    missing: fixture(t, { ...page, 'DESIGN.md': undefined }),
+    'without front matter': fixture(t, { ...page, 'DESIGN.md': '# Gaia\n\ncolors:\n  nuit: "#263E6C"\n' }),
+    unclosed: fixture(t, { ...page, 'DESIGN.md': '---\ncolors:\n  nuit: "#263E6C"\n' }),
+    unparsable: fixture(t, { ...page, 'DESIGN.md': '---\ncolors: [nuit\n  rouge: "#D4574E"\n---\n' }),
+    'not a mapping': fixture(t, { ...page, 'DESIGN.md': '---\n- nuit\n---\n' }),
+  };
+
+  for (const [name, root] of Object.entries(broken)) {
+    for (const strict of [false, true]) {
+      const result = check(root, { strict });
+      assert.notEqual(result.status, 0, `${name}, strict: ${strict}`);
+      assert.notEqual(result.stderr.trim(), '', `${name}, strict: ${strict}`);
+    }
+  }
+});
