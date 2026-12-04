@@ -2,6 +2,7 @@
 
 import { emailInput } from "@gaia/provisioning";
 import { TwoStepSignIn } from "@gaia/ui";
+import type { ReactNode } from "react";
 import { postAuth } from "../../../lib/auth";
 import { clearGoogleRefusal } from "../google-refusal";
 
@@ -28,6 +29,6 @@ async function submitCredentials({ email, password }: { email: string; password:
   }
 }
 
-export function SignInForm() {
-  return <TwoStepSignIn action={signInPath} isEmailValid={isEmailValid} submitCredentials={submitCredentials} />;
+export function SignInForm({ addressStepContent }: { addressStepContent: ReactNode }) {
+  return <TwoStepSignIn action={signInPath} isEmailValid={isEmailValid} submitCredentials={submitCredentials} addressStepContent={addressStepContent} />;
 }

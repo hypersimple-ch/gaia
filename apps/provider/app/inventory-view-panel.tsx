@@ -1,7 +1,6 @@
 'use client';
 
-import { TableHeader, Column, TableBody } from 'react-aria-components';
-import { GaiaTable } from '@gaia/ui';
+import { Column, GaiaTable, TableBody, TableHeader } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import type { MouseEvent, ReactNode } from 'react';
 import { inventoryHref, inventoryView } from '../src/inventory-view';

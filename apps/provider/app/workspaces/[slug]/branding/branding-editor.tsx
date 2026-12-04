@@ -1,8 +1,7 @@
 'use client';
 
 import { brandingInput, type Branding } from '@gaia/provisioning';
-import { ActionButton, ActionToast, FieldFeedback, brandingTheme } from '@gaia/ui';
-import { Input, Label, TextField } from 'react-aria-components';
+import { ActionButton, ActionToast, FieldFeedback, Input, Label, TextField, brandingTheme } from '@gaia/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 

@@ -4,7 +4,7 @@ import { isProviderEmail, normalizeProviderEmail } from './login-email.ts';
 const sessionLifetime = 8 * 60 * 60;
 const loginWindow = 5 * 60_000;
 type Session = Readonly<{ csrf: string; until: number }>;
-type Auth = { id: string; session: Session };
+type Auth = { id: string; session: Session; email: string };
 type LoginResult = { status: 204; cookie: string } | { status: 401 } | { status: 429; retryAfter: number };
 
 export type ProviderAccess = {
@@ -64,7 +64,7 @@ export function openProviderAccess(): ProviderAccess {
       sessions.delete(id);
       return;
     }
-    return { id, session };
+    return { id, session, email: configuredEmail };
   }
 
   function signIn(credentials: URLSearchParams) {

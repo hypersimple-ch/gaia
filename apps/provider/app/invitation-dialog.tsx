@@ -1,7 +1,6 @@
 'use client';
 
-import { ActionButton, GaiaModal, GaiaTableModalTrigger, Pictogram, type GaiaModalAction } from '@gaia/ui';
-import { Input, Label, TextField } from 'react-aria-components';
+import { ActionButton, FieldFeedback, GaiaModal, GaiaTableModalTrigger, Input, Label, Pictogram, TextField, type GaiaModalAction } from '@gaia/ui';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
@@ -50,6 +49,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
+  const [emailError, setEmailError] = useState(false);
   const { title, instructions, submit, operation } = details[action];
   const endpoint = `/api/workspaces/${slug}/invitation`;
 
@@ -156,9 +156,14 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
       <form id={formId} className="gaia-form invitation-form" action={`${endpoint}/${operation}`} method="post" onSubmit={submitOperation}>
         <input type="hidden" name="csrf" value={csrf} />
         {action === 'email' && (
-          <TextField className="gaia-text-field" type="email" name="email" isRequired autoFocus isReadOnly={changing} validationBehavior="native">
+          <TextField className="gaia-text-field" type="email" name="email" isRequired autoFocus isReadOnly={changing} validationBehavior="aria" isInvalid={emailError}>
             <Label className="gaia-label">Nouvelle adresse e-mail</Label>
-            <Input className="gaia-input" autoComplete="off" maxLength={254} />
+            <Input className="gaia-input" autoComplete="off" maxLength={254} required onInvalid={event => {
+              event.preventDefault();
+              setEmailError(true);
+              event.currentTarget.focus();
+            }} onInput={event => { if (emailError) setEmailError(!event.currentTarget.validity.valid); }} />
+            <FieldFeedback reserveLine error={emailError ? 'Saisissez une adresse e-mail valide.' : undefined} />
           </TextField>
         )}
         {handoff && (
@@ -173,7 +178,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
             </ActionButton>
           </>
         )}
-        <div className="invitation-feedback" tabIndex={error || copyStatus ? 0 : undefined}>
+        <div className="invitation-feedback">
           <p role="alert">{error}</p>
           <p className="inventory-secondary" role="status">
             {busy && !changing ? 'Chargement de l’invitation…' : copyStatus}

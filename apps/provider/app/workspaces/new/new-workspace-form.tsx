@@ -2,8 +2,7 @@
 
 import { provisionInput, type ProvisionInput } from '@gaia/provisioning';
 import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { ActionButton, ActionToast, FieldFeedback } from '@gaia/ui';
-import { Input, Label, TextField } from 'react-aria-components';
+import { ActionButton, ActionToast, FieldFeedback, Input, Label, TextField } from '@gaia/ui';
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 

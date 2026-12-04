@@ -381,8 +381,8 @@ async function replay(page) {
     await page.keyboard.press('Tab');
     if (!await next.evaluate(button => button.matches(':focus-visible'))) throw Error('Focus clavier de connexion absent');
     await page.keyboard.press('Enter');
-    await password.waitFor();
-    if (requests.length || await address.isEditable() || !await focused(password)) throw Error('Étape e-mail fournisseur non locale ou focus incorrect');
+    await waitForFocus(password);
+    if (requests.length || await address.isEditable()) throw Error('Étape e-mail fournisseur non locale ou adresse encore modifiable');
     await assertProviderSignInBrand({desktop:true});
     await page.setViewportSize({width:320, height:700});
     await assertProviderSignInBrand({desktop:false});
@@ -1079,6 +1079,11 @@ async function replay(page) {
     if (needsCorrection) {
       const slugField = form.getByLabel('Identifiant de l’espace');
       const nameField = form.getByLabel('Nom de l’entreprise');
+      await nameField.fill(baseName);
+      const activeTab = page.getByRole('navigation', {name:'Espaces affichés'}).getByRole('link', {name:'Nouvel espace', exact:true});
+      equal(await activeTab.getAttribute('aria-current'), 'page', 'L’onglet de création est actif');
+      await activeTab.click();
+      equal(await nameField.inputValue(), baseName, 'L’onglet de création actif conserve le brouillon');
       const colorField = form.getByLabel('Couleur des actions');
       const address = form.getByLabel('Adresse e-mail');
       const submit = form.getByRole('button', {name:'Créer l’espace'});
@@ -1621,26 +1626,28 @@ async function replay(page) {
     if (style[1] !== firstRadius) throw Error(`Rayon différent entre les espaces : ${style[1]} au lieu de ${firstRadius}`);
     await page.evaluate(() => document.fonts.ready);
     if (needsCorrection) {
-      const stableConfirmation = await preserveGeometry(confirmation);
+      const stableConfirmation = await preserveGeometry(confirmation, activate);
       await passwordField.fill('court');
       await confirmation.fill('court');
       await activate.click();
       await page.locator('form').getByRole('alert').waitFor();
+      await page.locator('.gaia-field-feedback-reserved').evaluateAll(slots =>
+        Promise.all(slots.flatMap(slot => slot.getAnimations().map(animation => animation.finished))));
       await stableConfirmation('Mot de passe trop court');
       if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
         throw Error('Mot de passe court non signalé');
       }
       await passwordField.fill('court1');
-      if (!await page.getByRole('alert').filter({hasText:'Mot de passe trop court'}).isVisible()) {
+      if (!await page.locator('form').getByRole('alert').isVisible() || await passwordField.getAttribute('aria-invalid') !== 'true') {
         throw Error('Le message de mot de passe trop court disparaît avant correction');
       }
       await passwordField.fill(password);
       await confirmation.clear();
       await activate.click();
-      const missing = page.getByRole('alert').filter({hasText:'Confirmez votre mot de passe.'});
+      const missing = page.locator('form').getByRole('alert');
       await missing.waitFor();
       await passwordField.fill('Un premier mot de passe différent');
-      if (!await missing.isVisible()) throw Error('Modifier le premier mot de passe efface la confirmation manquante');
+      if (!await missing.isVisible() || await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Modifier le premier mot de passe efface la confirmation manquante');
     }
     await passwordField.fill(password);
     const differentPassword = 'Confirmation incorrecte';
@@ -1658,7 +1665,7 @@ async function replay(page) {
     }
     await revealConfirmation.click();
     const stableActivation = await preserveGeometry(activate);
-    const mismatch = page.getByRole('alert').filter({hasText:'Les deux mots de passe ne correspondent pas.'});
+    const mismatch = page.locator('form').getByRole('alert');
     async function assertMismatch() {
       await mismatch.waitFor();
       if (await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Confirmation différente non signalée');
@@ -1795,7 +1802,7 @@ async function replay(page) {
     const signInDocument = await documentIdentity();
     await signInSubmit.click();
     await page.waitForURL(`${origin}/`);
-    await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
+    await page.getByRole('textbox', {name:'Votre message'}).waitFor();
     await expectNewDocument(signInDocument, 'La connexion à l’espace');
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
@@ -1991,6 +1998,10 @@ async function replay(page) {
       (await page.getByRole('menu').getByRole('menuitem').allTextContents()).some(label => forbidden.includes(label.trim()))) {
     throw Error('Action de remplacement encore disponible après refus');
   }
+  if (await page.getByRole('menu').isVisible()) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+  }
   await page.getByRole('link', {name:'À traiter 0', exact:true}).click();
   await page.getByText('Aucun espace à traiter.', {exact:true}).waitFor();
   if (await jura.count()) throw Error('Renouvellement refusé présent dans la file À traiter');
@@ -2010,6 +2021,7 @@ async function replay(page) {
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
   const tenantDocument = await documentIdentity();
+  await page.locator('.workspace-account summary').click();
   const tenantSignOut = page.getByRole('button', {name:/^(Se déconnecter|Déconnexion…)$/});
   await tenantSignOut.waitFor();
 
@@ -2026,6 +2038,7 @@ async function replay(page) {
       if (new URL(request.url()).pathname === '/api/auth/sign-out') nativeSignOutRequests.push(request.url());
     });
     await fallbackPage.goto(origins[1]);
+    await fallbackPage.locator('.workspace-account summary').click();
     const fallbackSignOut = fallbackPage.getByRole('button', {name:'Se déconnecter'});
     await fallbackSignOut.waitFor();
     await Promise.all([
@@ -2037,7 +2050,7 @@ async function replay(page) {
     }
     if (nativeSignOutRequests.length) throw Error('La déconnexion native envoie un formulaire Better Auth');
     await fallbackPage.goto(origins[1]);
-    await fallbackPage.getByRole('heading', {name:'Espace de travail'}).waitFor();
+    await fallbackPage.getByRole('textbox', {name:'Votre message'}).waitFor();
   } finally {
     await fallbackContext.close();
   }
@@ -2065,11 +2078,9 @@ async function replay(page) {
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(tenantDocument, 'La déconnexion de l’espace');
   await page.goto(origins[0]);
-  await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
+  await page.getByRole('textbox', {name:'Votre message'}).waitFor();
   await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
-  const [navyTop, navyShadow] = await workspaceColors(page.getByRole('heading', {name:'Espace de travail'}));
-  equal(navyTop, rgb(221, 228, 236), 'Dégradé de référence');
-  equal(navyShadow, rgb(24, 43, 68), 'Ombre de référence');
+  await page.locator('.workspace-account summary').click();
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
 

@@ -1,7 +1,6 @@
 "use client";
 
-import { GaiaModal, Pictogram } from "@gaia/ui";
-import { Checkbox, Input, Label, TextField, type CheckboxProps } from "react-aria-components";
+import { Checkbox, GaiaModal, Input, Label, Pictogram, TextField, type CheckboxProps } from "@gaia/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
@@ -273,7 +272,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
                     setError({ message: invalidEmail, email: true });
                   }
                 }} />
-              <Feedback field id={`${id}-email-error`} message={error?.email ? error.message : undefined}
+              <Feedback field error id={`${id}-email-error`} message={error?.email ? error.message : undefined}
                 reserve={[invalidEmail, errors.invitation_pending!, errors.member_exists!]} />
             </TextField>
           )}

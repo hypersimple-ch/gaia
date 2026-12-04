@@ -33,6 +33,8 @@
   .inventory-table thead th:nth-child(2) { width: 40%; }
 }
 
+.inventory-workspace-name { font-weight: 600; }
+
 .inventory-workspace-identifiers {
   display: flex;
   flex-wrap: wrap;
@@ -50,6 +52,7 @@
   padding: 0;
 }
 .inventory-more[aria-expanded="true"] { background: var(--auth-neutral-surface); }
+.inventory-menu-icon { display: inline-flex; }
 
 .inventory-status {
   display: flex;
@@ -59,7 +62,7 @@
 }
 
 .inventory-status svg { flex: none; color: var(--muted); }
-.inventory-status[data-tone="problem"] svg { color: var(--danger); }
+.inventory-status[data-tone="problem"] svg { color: #d4574e; }
 .inventory-status[data-tone="todo"] svg { color: var(--accent); }
 .inventory-spinner {
   flex: none;
@@ -86,3 +89,7 @@
 
 .inventory-empty p { color: var(--muted); }
 .inventory-empty a { width: fit-content; color: var(--accent); }
+
+@supports (corner-shape: squircle) {
+  .inventory-empty { border-radius: 26px; corner-shape: squircle; }
+}

@@ -1,0 +1,15 @@
+.provider-credit-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 2rem;
+  max-inline-size: 58rem;
+  align-items: start;
+}
+.provider-credit-form, .provider-credit-layout section { display: grid; gap: 1rem; min-inline-size: 0; }
+.provider-credit-form:only-child { max-inline-size: 28rem; }
+.provider-credit-form { --gaia-control-height: 2.75rem; }
+.provider-credit-layout h3 { font: 600 1.1875rem/1.3 var(--font-display); }
+.provider-credit-totals { display: grid; gap: .75rem; }
+.provider-credit-totals > div { display: grid; gap: .25rem; padding-block-end: .75rem; border-block-end: 1px solid var(--border); }
+.provider-credit-totals dt { color: var(--muted); font-size: .875rem; }
+.provider-credit-totals dd { font: 600 1.375rem/1.3 var(--font-display); font-variant-numeric: tabular-nums; }

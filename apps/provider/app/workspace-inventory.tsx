@@ -1,6 +1,6 @@
-import { Pictogram } from '@gaia/ui';
+import { Pictogram, type GaiaDropdownItem } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
-import type { Workspace } from '../src/workspaces';
+import { canEditBranding, type Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
 import { BrandingAction, workspaceBrandingHref } from './branding-actions';
 import { InventoryRow } from './inventory-row';
@@ -27,6 +27,14 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
+  const items = secondary.map<GaiaDropdownItem<WorkspaceAction>>(action => {
+    const label = workspaceActionLabel(action, workspace);
+    return action === 'branding' ? { label, href: workspaceBrandingHref(slug) } : { label, command: action };
+  });
+  if (canEditBranding(workspace)) {
+    const base = `/workspaces/${encodeURIComponent(slug)}`;
+    items.push({ label: 'Crédits IA', href: `${base}/credits` }, { label: 'Catalogue IA', href: `${base}/catalogue` });
+  }
   return (
     <InventoryRow slug={slug} name={name}
       space={
@@ -53,15 +61,10 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
       actions={primary && (
         <div className="inventory-row-actions">
           <RowAction action={primary} workspace={workspace} csrf={csrf} />
-          {secondary.length > 0 && (
+          {items.length > 0 && (
             <WorkspaceActionMenu
               name={name} slug={slug} originKnown={Boolean(origin)} csrf={csrf}
-              items={secondary.map((action) => {
-                const label = workspaceActionLabel(action, workspace);
-                return action === 'branding'
-                  ? { label, href: workspaceBrandingHref(slug) }
-                  : { label, command: action };
-              })}
+              items={items}
             />
           )}
         </div>

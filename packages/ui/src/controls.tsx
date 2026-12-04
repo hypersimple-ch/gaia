@@ -50,8 +50,6 @@ export function FieldFeedback({ description, error, messages, reserveLine }: Fie
   ) : <div className="gaia-field-feedback">{feedback}</div>;
 }
 
-const emailMessages = ["Saisissez une adresse e-mail valide."] as const;
-
 export function EmailField({ type = "email", defaultValue, autoFocus, placeholder, invalid, onChange }: {
   type?: "email" | "text";
   defaultValue?: string;
@@ -84,7 +82,7 @@ export function EmailField({ type = "email", defaultValue, autoFocus, placeholde
         enterKeyHint="next"
         placeholder={placeholder}
       />
-      <FieldFeedback messages={emailMessages} error={invalid ? emailMessages[0] : undefined} />
+      <FieldFeedback reserveLine error={invalid ? "Saisissez une adresse e-mail valide." : undefined} />
     </TextField>
   );
 }
@@ -111,8 +109,8 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
 }
 
 export function PasswordField({
-  name, label, autoComplete, autoFocus, description, error, messages, pending, onChange,
-  minLength, maxLength, enterKeyHint = "done",
+  name, label, autoComplete, autoFocus, description, error, messages, reserveLine = !messages?.length, pending, onChange,
+  minLength, maxLength, placeholder, enterKeyHint = "done",
 }: FieldFeedbackProps & {
   name: string;
   label: string;
@@ -121,6 +119,7 @@ export function PasswordField({
   pending?: boolean;
   minLength?: number;
   maxLength?: number;
+  placeholder?: string;
   enterKeyHint?: "next" | "done";
   onChange?: (value: string) => void;
 }) {
@@ -149,6 +148,7 @@ export function PasswordField({
           enterKeyHint={enterKeyHint}
           minLength={minLength}
           maxLength={maxLength}
+          placeholder={placeholder}
         />
         <Button
           type="button"
@@ -163,7 +163,7 @@ export function PasswordField({
           </Pictogram>
         </Button>
       </div>
-      <FieldFeedback description={description} error={error} messages={messages} />
+      <FieldFeedback reserveLine={reserveLine} description={description} error={error} messages={messages} />
     </TextField>
   );
 }

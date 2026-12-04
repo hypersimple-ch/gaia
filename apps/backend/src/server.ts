@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import { privateChat } from './chat.js';
 import { tenantApp } from './app.js';
 import { googleLogin } from './google-login.js';
 import { purgeExpiredAdminEvents } from './journal-retention.js';
@@ -49,7 +50,9 @@ try {
   throw error;
 }
 
-const app = tenantApp(database, origin, authSecret, provisionSecret, google);
+const chat = privateChat(database, required('DATABASE_URL'));
+await chat.start();
+const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat);
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) => {
   console.log(`Gaia backend listening on port ${address.port}`);
 });
@@ -74,7 +77,8 @@ function stop() {
   stopping = true;
   clearTimeout(journalTimer);
   server.close(async () => {
-    await database.destroy();
+    try { await chat.close(); }
+    finally { await database.destroy(); }
   });
 }
 process.once('SIGTERM', stop);

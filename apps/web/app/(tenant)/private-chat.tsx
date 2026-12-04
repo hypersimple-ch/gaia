@@ -1,0 +1,249 @@
+"use client";
+
+import { MastraClient } from '@mastra/client-js';
+import { useExternalStoreRuntime } from '@assistant-ui/react';
+import { useRouter } from 'next/navigation';
+import { Button, GaiaSpinner, Label, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChatHistory, ChatSearch, HistoryActions, HistoryRename, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
+import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
+import { WorkspaceSidebar } from './workspace-sidebar';
+
+type ContextStage = { id: string; summary: string; model: AnswerModel };
+type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string };
+
+export function PrivateChat({ email, admin, initialPercent, children }: { email: string; admin: boolean; initialPercent: number | null; children: ReactNode }) {
+  const router = useRouter();
+  const catalogue = useModelCatalogue();
+  const restoreOnRead = useRef(false);
+  const [ready, setReady] = useState(false);
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [historyAction, setHistoryAction] = useState<HistoryAction>();
+  const [selected, setSelected] = useState<string>();
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [search, setSearch] = useState(false);
+  const [query, setQuery] = useState('');
+  const [draft, setDraft] = useState('');
+  const [editingId, setEditingId] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<{ key: string; id: string; variantId: string }>(undefined);
+  const [connectionLost, setConnectionLost] = useState(false);
+  const [percent, setPercent] = useState(initialPercent);
+  const [copied, setCopied] = useState<string>();
+  const end = useRef<HTMLDivElement>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  useEffect(() => setPercent(initialPercent), [initialPercent]);
+  const running = snapshot?.status === 'running';
+  const budgetExhausted = percent !== null && percent >= 100;
+  const visibleMessages = (snapshot?.messages ?? []).filter(message => message.role === 'user' || message.role === 'assistant');
+  const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
+
+  async function refreshThreads() {
+    const response = await fetch('/api/chat/threads');
+    if (!response.ok) throw new Error();
+    setThreads(await response.json());
+  }
+  const selectionKey = `gaia-chat-selection:${email}`;
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setSearch(params.has('search'));
+    void (async () => {
+      const response = await fetch('/api/chat/threads');
+      if (!response.ok) throw new Error();
+      const history: Thread[] = await response.json();
+      setThreads(history);
+      const remembered = params.has('new') ? null : params.get('thread') ?? localStorage.getItem(selectionKey);
+      if (history.some(thread => thread.id === remembered)) {
+        restoreOnRead.current = true;
+        setSelected(remembered!);
+        localStorage.setItem(selectionKey, remembered!);
+      }
+    })().catch(() => setError('Historique indisponible.')).finally(() => setReady(true));
+  }, [selectionKey]);
+  function openSearch() {
+    if (search) return;
+    setSearch(true);
+    window.history.replaceState(window.history.state, '', selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
+  }
+  function closeSearch() {
+    setSearch(false); setQuery('');
+    window.history.replaceState(window.history.state, '', selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
+  }
+  function handleHistoryAction(action?: HistoryAction) {
+    if (action?.kind === 'rename') navigate(action.thread.id);
+    setHistoryAction(action);
+  }
+  function navigate(id?: string) {
+    setSearch(false); setQuery('');
+    window.history.replaceState(window.history.state, '', id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
+    if (id && id === selected) return;
+    restoreOnRead.current = Boolean(id);
+    if (!id) catalogue.restorePreference();
+    if (id) localStorage.setItem(selectionKey, id);
+    else localStorage.removeItem(selectionKey);
+    setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
+    setError(''); setConnectionLost(false); request.current = undefined;
+  }
+  async function createThread() {
+    setPending(true);
+    try {
+      const response = await fetch('/api/chat/threads', { method: 'POST' });
+      if (!response.ok) throw new Error();
+      const { id } = await response.json() as Thread;
+      navigate(id);
+      await refreshThreads();
+    } catch { setError('Impossible de créer la conversation.'); }
+    finally { setPending(false); }
+  }
+  useEffect(() => {
+    if (!selected) return;
+    let disposed = false;
+    let observedRun = false;
+    const source = new EventSource(`/api/chat/threads/${selected}/events`);
+    source.addEventListener('snapshot', async event => {
+      if (disposed) return;
+      const next: Snapshot = JSON.parse(event.data);
+      if (restoreOnRead.current) {
+        catalogue.restorePreference(next.preferredModel);
+        restoreOnRead.current = false;
+      }
+      setSnapshot(next);
+      setConnectionLost(false);
+      if (next.status === 'running') observedRun = true;
+      if (next.status !== 'running' && !pending && next.draft) setDraft(current => current || next.draft || '');
+      if (!pending && (next.status === 'unavailable' || next.status === 'context_incompatible')) void catalogue.resetDefault();
+      if (next.status !== 'running') {
+        source.close();
+        if (observedRun) { router.refresh(); void refreshThreads().catch(() => setError('Historique indisponible.')); }
+        try {
+          const balance = await fetch('/api/credits/me');
+          if (!disposed && balance.ok) setPercent((await balance.json()).percentUsed);
+        } catch { /* Keep the last known balance */ }
+      }
+    });
+    source.onerror = () => { if (!disposed) setConnectionLost(true); };
+    return () => { disposed = true; source.close(); };
+  }, [selected, pending, router]);
+  useEffect(() => { if (running) end.current?.scrollIntoView({ block: 'end' }); }, [snapshot, running]);
+
+  async function send(content: string, action: { editId?: string; regenerateId?: string } = {}) {
+    if ((!content && !action.regenerateId) || pending || running || budgetExhausted || selected && !snapshot || !catalogue.available || restoreOnRead.current) return;
+    setPending(true); setError('');
+    try {
+      let id = selected;
+      if (!id) {
+        const response = await fetch('/api/chat/threads', { method: 'POST' });
+        if (!response.ok) throw new Error();
+        id = (await response.json()).id as string;
+        localStorage.setItem(selectionKey, id);
+        window.history.replaceState(window.history.state, '', `/?thread=${encodeURIComponent(id)}`);
+        setSelected(id);
+        await refreshThreads();
+      }
+      const key = JSON.stringify([id, content, action, catalogue.selection]);
+      if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? id };
+      const response = await fetch(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => undefined);
+        if (body?.error === 'unavailable' || body?.error === 'context_incompatible') { request.current = undefined; void catalogue.resetDefault(); }
+        setError(body?.error === 'limited' ? 'Limites atteintes' : body?.error === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.' : 'Génération indisponible. Votre brouillon est conservé.');
+        return;
+      }
+      request.current = undefined;
+      setDraft(''); setEditingId(undefined);
+      void refreshThreads().catch(() => setError('Historique indisponible.'));
+    } catch { setError('Génération indisponible. Votre brouillon est conservé.'); }
+    finally { setPending(false); }
+  }
+  async function selectVariant(id: string) {
+    if (!selected || pending || running) return;
+    setPending(true); setError('');
+    try {
+      const response = await fetch(`/api/chat/threads/${selected}/variants/${id}/select`, { method: 'POST' });
+      if (!response.ok) throw new Error();
+      setDraft(''); setEditingId(undefined); request.current = undefined;
+    } catch { setError('Variante indisponible.'); }
+    finally { setPending(false); }
+  }
+  async function stop() {
+    if (!selected) return;
+    try {
+      const client = new MastraClient({ baseUrl: window.location.origin, credentials: 'same-origin', retries: 0 });
+      await client.getAgentController('gaia-chat').session(selected).abort();
+    } catch { setError('Arrêt non confirmé.'); }
+  }
+  const runtime = useExternalStoreRuntime({
+    messages: visibleMessages,
+    convertMessage: message => ({ id: message.id, role: message.role === 'user' ? 'user' : 'assistant', content: message.text }),
+    isRunning: running,
+    onNew: async message => send(message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join(''), editingId ? { editId: editingId } : {}),
+    onCancel: stop,
+  });
+  function submitDraft() { if (draft.trim() && !pending && !running && !budgetExhausted && catalogue.available && !restoreOnRead.current) runtime.thread.append(draft.trim()); }
+  const status = snapshot?.status === 'context_incompatible' ? 'Contexte incompatible avec les routes approuvées. Votre brouillon est conservé.' : snapshot?.status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.' : snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? snapshot?.fallbackModel ? `Secours conversationnel : ${snapshot.fallbackModel.name}…` : snapshot?.context ? 'Contexte condensé. Gaia rédige…' : 'Gaia rédige…' : '';
+
+  const empty = !selected && !snapshot || Boolean(snapshot && !snapshot.messages.length && !status);
+  const activeVariant = snapshot?.variants.findIndex(variant => variant.id === snapshot.variantId) ?? -1;
+  const composerStatus = error || (connectionLost ? 'Connexion à la conversation interrompue.' : running ? '' : budgetExhausted ? 'Limites atteintes' : status);
+  const statusError = Boolean(error || connectionLost || snapshot?.status === 'error' || snapshot?.status === 'limited' || snapshot?.status === 'unavailable' || snapshot?.status === 'context_incompatible' || budgetExhausted);
+  const composer = <form className="chat-composer" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
+    <div className="chat-credit-notices">{children}</div>
+    <div className="chat-composer-status" data-error={statusError || undefined} role="status">{composerStatus && <>{statusError && <Pictogram name="alerte" />}<span>{composerStatus === 'Limites atteintes' ? <strong>{composerStatus}</strong> : composerStatus}{budgetExhausted && composerStatus === 'Limites atteintes' && <small>Votre budget de crédits IA est épuisé.</small>}</span></>}</div>
+    {editingId && <p className="chat-editing">Modification d’un message <Button type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</Button></p>}
+    <div className="chat-composer-box">
+      <TextField isDisabled={!ready} isReadOnly={budgetExhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); submitDraft(); } }} /></TextField>
+      <div className="chat-actions">
+        <ModelPicker models={catalogue.models} selection={catalogue.selection} onSelection={catalogue.setSelection} loaded={catalogue.loaded} failed={catalogue.failed} refreshing={catalogue.refreshing} disabled={pending || running || budgetExhausted || restoreOnRead.current || Boolean(selected && !snapshot)} onRefresh={catalogue.refresh} />
+        {running ? <TooltipTrigger><Button type="button" className="chat-send" aria-label="Arrêter" onPress={() => runtime.thread.cancelRun()}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg></Button><Tooltip className="chat-tooltip">Arrêter</Tooltip></TooltipTrigger> : <TooltipTrigger><Button className="chat-send" type="submit" aria-label={pending ? 'Envoi…' : editingId ? 'Envoyer la modification' : 'Envoyer'} isPending={pending} isDisabled={!ready || !draft.trim() || budgetExhausted || !catalogue.available || restoreOnRead.current || Boolean(selected && !snapshot)}>{pending ? <GaiaSpinner /> : <Pictogram name="haut" />}</Button><Tooltip className="chat-tooltip">{editingId ? 'Envoyer la modification' : 'Envoyer'}</Tooltip></TooltipTrigger>}
+      </div>
+    </div>
+  </form>;
+  return <div className="private-chat">
+    <WorkspaceSidebar email={email} admin={admin} creditLabel={percent === null ? 'Aucun budget individuel' : `${percent} % de crédits consommés`}>
+      <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} disabled={historyAction?.kind === 'rename'} />
+      <Button className="chat-new" onPress={createThread} isDisabled={!ready || pending || historyAction?.kind === 'rename'}><Pictogram name="plus" />Nouvelle conversation</Button>
+      <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending || historyAction?.kind === 'rename'} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={handleHistoryAction}
+        onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
+    </WorkspaceSidebar>
+    <section className={`chat-workspace${empty && !search && historyAction?.kind !== 'rename' ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
+      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={closeSearch} inline /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty && historyAction?.kind !== 'rename' ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || budgetExhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
+      <header className="chat-header">
+        {historyAction?.kind === 'rename' ? <HistoryRename key={historyAction.thread.id} thread={historyAction.thread} onClose={() => setHistoryAction(undefined)} onRename={(id, title) => { setThreads(previous => previous.map(thread => thread.id === id ? { ...thread, title } : thread)); setSnapshot(previous => previous?.id === id ? { ...previous, title } : previous); void refreshThreads().catch(() => setError('Historique indisponible.')); }} /> : <><h1>{snapshot?.title || 'Conversation privée'}</h1>
+        {snapshot && <HistoryActions thread={snapshot} onAction={handleHistoryAction} disabled={pending} />}</>}
+      </header>
+      <div className="chat-messages" role="log" aria-live="off">
+        {visibleMessages.map((message, index) => {
+          const isWriting = writing && index === visibleMessages.length - 1;
+          return <article key={message.id} className={`chat-message chat-${message.role}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>
+            <p className="chat-message-text">{message.text}{isWriting && <span className="chat-writing-cursor" aria-hidden="true" />}</p>
+            {message.fallback && <p role="status">Secours conversationnel utilisé : votre préférence de modèle est conservée.</p>}
+            {message.context && <details><summary>Contexte condensé par Mastra</summary><p>{message.context.summary}</p><AnswerModelLabel model={message.context.model} /></details>}
+            <div className="chat-message-toolbar">
+              <div className="chat-message-controls">
+              {message.role === 'assistant' && message.text && <><span role="status">{copied === message.id ? 'Copié' : ''}</span><TooltipTrigger><Button type="button" className="chat-copy" aria-label="Copier" onPress={async () => { try { await navigator.clipboard.writeText(message.text); setCopied(message.id); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(undefined), 2000); } catch { setError('Copie impossible.'); } }}><Pictogram name="copier" /></Button><Tooltip className="chat-tooltip">Copier</Tooltip></TooltipTrigger></>}
+              {message.role === 'user' ? <TooltipTrigger><Button className="chat-copy" aria-label="Modifier" isDisabled={pending || running || budgetExhausted} onPress={() => { setEditingId(message.id); setDraft(message.text); }}><Pictogram name="crayon" /></Button><Tooltip className="chat-tooltip">Modifier</Tooltip></TooltipTrigger> : <TooltipTrigger><Button className="chat-copy" aria-label="Régénérer" isDisabled={pending || running || budgetExhausted || !catalogue.available} onPress={() => send('', { regenerateId: message.id })}><Pictogram name="refaire" /></Button><Tooltip className="chat-tooltip">Refaire la réponse</Tooltip></TooltipTrigger>}
+              </div>
+              {message.role === 'assistant' && message.model && <AnswerModelLabel model={message.model} />}
+            </div>
+          </article>;
+        })}
+        {snapshot?.unattachedContexts.filter(stage => !snapshot.messages.some(message => message.context?.id === stage.id)).map(stage => <details className="chat-context" key={stage.id}><summary>Contexte condensé par Mastra</summary><p>{stage.summary}</p><AnswerModelLabel model={stage.model} /></details>)}
+        {running && <p className={writing && !snapshot?.fallbackModel && !snapshot?.context ? 'chat-visually-hidden' : 'chat-generation'} role="status">{!writing && <span className="chat-thinking" aria-hidden="true" />}{status}</p>}
+        {snapshot?.fallbackModel && !running && !snapshot.messages.at(-1)?.fallback && <p role="status">Secours conversationnel : {snapshot.fallbackModel.name}</p>}
+        {snapshot && snapshot.variants.length > 1 && <nav className="chat-variants" aria-label="Variantes de conversation">
+          <Button className="chat-copy" aria-label="Variante précédente" isDisabled={pending || running || activeVariant < 1} onPress={() => selectVariant(snapshot.variants[activeVariant - 1].id)}><Pictogram name="gauche" /></Button>
+          <span>{activeVariant + 1} / {snapshot.variants.length}</span>
+          <Button className="chat-copy" aria-label="Variante suivante" isDisabled={pending || running || activeVariant < 0 || activeVariant >= snapshot.variants.length - 1} onPress={() => selectVariant(snapshot.variants[activeVariant + 1].id)}><Pictogram name="droite" /></Button>
+        </nav>}
+        <div ref={end} />
+      </div>
+      {composer}
+      </>}
+    </section>
+  </div>;
+}

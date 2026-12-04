@@ -268,8 +268,9 @@ components:
 ## Composants interactifs
 
 Utiliser React Aria Components (RAC) pour les boutons, champs, cases, menus,
-dialogues et tableaux interactifs. Gaia définit leur apparence en CSS. Garder
-le HTML natif pour la structure, les champs cachés et les liens de destination.
+dialogues et tableaux interactifs. L’application et la console les importent
+depuis `@gaia/ui`, qui fournit les contrôles Gaia et les primitives RAC de
+composition. Garder le HTML natif pour la structure, les champs cachés et les liens de destination.
 Les menus et dialogues ouverts dans un portail reprennent le thème de l’espace.
 
 `ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`) de la taille.

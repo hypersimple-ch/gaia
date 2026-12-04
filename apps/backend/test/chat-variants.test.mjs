@@ -1,0 +1,337 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+const secret = 'regression-only-provisioning-secret';
+const email = 'variants@example.test';
+const password = 'Variant-regression-passphrase';
+
+async function fixture(t, { origin = 'https://variants.test' } = {}) {
+  assert.ok(process.env.TEST_DATABASE_URL, 'Set TEST_DATABASE_URL to disposable PostgreSQL');
+  const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const name = `gaia_variants_${randomUUID().replaceAll('-', '')}`;
+  await pool.query(`CREATE DATABASE ${name}`);
+  const connection = new URL(process.env.TEST_DATABASE_URL);
+  connection.pathname = `/${name}`;
+  const prompts = [];
+  const inference = createServer(async (req, res) => {
+    let contents = '';
+    for await (const chunk of req) contents += chunk;
+    const input = JSON.parse(contents);
+    prompts.push(input.messages);
+    const message = input.messages.filter(message => message.role === 'user').at(-1).content;
+    const interrupted = JSON.stringify(message).includes('interrompre');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `synthetic-${prompts.length}`, object: 'chat.completion.chunk', created: 1, model: 'deepseek/deepseek-v4.1-flash-20260910', choices, ...(usage ? { usage } : {}) })}\n\n`);
+    chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse fictive ${prompts.length}` }, finish_reason: null }]);
+    if (interrupted) return;
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 });
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
+  let child, port, closed;
+  async function start() {
+    child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
+      stdio: ['ignore', 'pipe', 'pipe'], env: {
+        ...process.env, PORT: '0', NODE_ENV: 'test', PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href,
+        BETTER_AUTH_SECRET: 'regression-only-auth-secret-shared-deliberately', PROVISION_SECRET: secret,
+        GAIA_TEST_INFERENCE_URL: `http://127.0.0.1:${inference.address().port}/v1`,
+      },
+    });
+    closed = new Promise(resolve => child.once('close', resolve));
+    port = await new Promise((resolve, reject) => {
+      let logs = '';
+      child.stderr.on('data', chunk => { logs += chunk; });
+      child.stdout.on('data', chunk => {
+        logs += chunk;
+        const match = /Gaia backend listening on port (\d+)/.exec(logs);
+        if (match) resolve(Number(match[1]));
+      });
+      child.once('error', reject);
+      child.once('close', code => reject(new Error(`Backend exited (${code}): ${logs}`)));
+    });
+  }
+  async function stop(signal = 'SIGTERM') { if (child && child.exitCode === null && child.signalCode === null) child.kill(signal); await closed; }
+  t.after(async () => {
+    try { await stop(); } finally {
+      inference.closeAllConnections(); inference.close();
+      await pool.query(`DROP DATABASE ${name} WITH (FORCE)`); await pool.end();
+    }
+  });
+  await start();
+  let cookie;
+  async function request(path, body, method = body === undefined ? 'GET' : 'POST', extraHeaders = {}) {
+    return fetch(`http://127.0.0.1:${port}${path}`, { method, signal: AbortSignal.timeout(10_000),
+      headers: { origin, ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...extraHeaders },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  }
+  const provision = await request('/api/provision', { name: 'Variants', logoUrl: '', color: '#315c49', email }, 'POST', { authorization: `Bearer ${secret}` });
+  assert.ok(provision.ok, await provision.clone().text());
+  const token = new URLSearchParams(new URL((await provision.json()).invitationUrl).hash.slice(1)).get('token');
+  assert.equal((await request('/api/invitations/accept', { token, password })).status, 204);
+  const session = await request('/api/auth/sign-in/email', { email, password });
+  assert.equal(session.status, 200);
+  cookie = session.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+  const { members } = await (await request('/api/admin/users')).json();
+  const startsOn = new Date().toISOString().slice(0, 10);
+  const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
+  const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
+  assert.equal(initialized.status, 200);
+  const { cycleId } = await initialized.json();
+  assert.equal((await request('/api/admin/credits/allocations', { cycleId, reason: 'Budget fictif', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] }, 'PUT')).status, 200);
+  const { id } = await (await request('/api/chat/threads', {})).json();
+  const path = `/api/chat/threads/${id}`;
+  const send = (message, options = {}) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { message, requestId: randomUUID(), ...options });
+  const read = async () => (await request(path)).json();
+  async function until(predicate) {
+    for (let i = 0; i < 100; i++) { const snapshot = await read(); if (predicate(snapshot)) return snapshot; await delay(100); }
+    assert.fail(`Expected chat transition: ${JSON.stringify(await read())}`);
+  }
+  async function complete(message, options) {
+    const result = await send(message, options);
+    assert.equal(result.status, 202, await result.clone().text());
+    return until(snapshot => snapshot.status !== 'running');
+  }
+  async function select(variantId) { assert.equal((await request(`${path}/variants/${variantId}/select`, {}, 'POST')).status, 204); return read(); }
+  async function consumed() { return (await (await request('/api/admin/credits')).json()).cycle.consumed; }
+  return { id, path, prompts, request, send, read, until, complete, select, consumed, restart: async () => { await stop('SIGKILL'); await start(); }, get port() { return port; }, origin, cookie };
+}
+
+const texts = snapshot => snapshot.messages.map(message => message.text);
+
+test('private history supports title search, rename and durable deletion', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request(f.path, { title: 'Projet Fictif' }, 'PATCH')).status, 204);
+  const [titleMatch] = await (await f.request('/api/chat/threads?q=fictif')).json();
+  assert.equal(titleMatch.id, f.id);
+  assert.equal(titleMatch.title, 'Projet Fictif');
+  assert.ok(Number.isFinite(Date.parse(titleMatch.updatedAt)));
+  assert.equal(titleMatch.snippet, undefined);
+  assert.equal((await f.complete('Première demande fictive')).title, 'Projet Fictif');
+  assert.equal((await f.request('/api/chat/threads?q=fictif', undefined, 'GET', { cookie: '' })).status, 401);
+  assert.equal((await f.request(f.path, undefined, 'DELETE')).status, 204);
+  assert.equal((await f.request(f.path)).status, 404);
+  assert.equal((await f.send('Conversation supprimée')).status, 404);
+  await f.restart();
+  assert.deepEqual(await (await f.request('/api/chat/threads?q=fictif')).json(), []);
+  assert.equal((await f.request(f.path)).status, 404);
+});
+
+test('history searches nonselected variants and deletion during generation cannot resurrect a private chat', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const original = await f.complete('Secret branche originale');
+  const branch = await f.complete('Autre variante', { editId: original.messages[0].id });
+  const longNeedle = 'motfictif'.repeat(40);
+  await f.complete(`${'avant '.repeat(50)}${longNeedle}${' après'.repeat(100)}`);
+  await f.select(original.variantId);
+  const search = async (word, headers = {}) => (await (await f.request(`/api/chat/threads?q=${encodeURIComponent(word)}`, undefined, 'GET', headers)).json()).map(thread => thread.id);
+  assert.deepEqual(await search('autre VARIANTE'), [f.id]);
+  assert.deepEqual(await search('Réponse fictive 2'), [f.id]);
+  const [branchMatch] = await (await f.request('/api/chat/threads?q=autre%20VARIANTE')).json();
+  assert.equal(branchMatch.snippet, 'Autre variante');
+  const [longMatch] = await (await f.request(`/api/chat/threads?q=${encodeURIComponent(longNeedle)}`)).json();
+  assert.equal(longMatch.id, f.id);
+  assert.match(longMatch.snippet, /motfictif/);
+  assert.ok(longMatch.snippet.length <= 243, 'search excerpts are bounded independently of query length');
+  assert.equal((await (await f.request('/api/chat/threads')).json())[0].snippet, undefined);
+  const secondEmail = 'other-history@example.test';
+  const invited = await f.request('/api/admin/invitations', { email: secondEmail, role: 'member', designer: false });
+  assert.ok(invited.ok, await invited.clone().text());
+  const token = new URLSearchParams(new URL((await invited.json()).invitationUrl).hash.slice(1)).get('token');
+  assert.equal((await f.request('/api/invitations/accept', { token, password })).status, 204);
+  const session = await f.request('/api/auth/sign-in/email', { email: secondEmail, password });
+  assert.equal(session.status, 200);
+  const headers = { cookie: session.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') };
+  assert.deepEqual(await search('Secret', headers), []);
+  assert.equal((await f.request(f.path, undefined, 'GET', headers)).status, 404);
+  assert.equal((await f.request(f.path, { title: 'intrusion' }, 'PATCH', headers)).status, 404);
+  assert.equal((await f.request(f.path, undefined, 'DELETE', headers)).status, 404);
+  assert.equal((await f.request(`/api/agent-controller/gaia-chat/sessions/${f.id}/messages`, { message: 'Autre membre' }, 'POST', headers)).status, 404);
+  const { id: otherId } = await (await f.request('/api/chat/threads', {}, 'POST', headers)).json();
+  assert.equal((await f.request(`/api/chat/threads/${otherId}`, { title: 'Secret autre membre' }, 'PATCH', headers)).status, 204);
+  assert.deepEqual(await search('Secret autre membre'), []);
+  const charged = await f.consumed();
+  assert.equal((await f.send('interrompre cette génération')).status, 202);
+  await f.until(snapshot => snapshot.status === 'running' && snapshot.messages.some(message => message.text.includes('interrompre')));
+  assert.equal((await f.request(f.path, undefined, 'DELETE')).status, 204);
+  for (const path of [f.path, `${f.path}/events`, `/api/chat/threads/${branch.variantId}`]) assert.equal((await f.request(path)).status, 404);
+  assert.equal((await f.send('Ne pas ressusciter')).status, 404);
+  assert.equal((await f.request(`${f.path}/variants/${original.variantId}/select`, {})).status, 404);
+  assert.deepEqual(await search('Secret'), []);
+  await f.request('/api/chat/threads', {});
+  await f.request('/api/chat/threads', {});
+  assert.equal((await f.request('/api/chat/threads', undefined, 'DELETE')).status, 204);
+  await f.restart();
+  assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
+  assert.deepEqual(await search('Secret', headers), [otherId]);
+  assert.equal((await f.request(f.path)).status, 404);
+  assert.equal(await f.consumed(), charged);
+});
+
+test('editing and regenerating preserve earlier paths; selection changes only canonical context', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  await f.complete('Premier message');
+  const original = await f.complete('Deuxième message');
+  assert.equal(original.status, 'complete');
+  assert.deepEqual(texts(original), ['Premier message', 'Réponse fictive 1', 'Deuxième message', 'Réponse fictive 2']);
+  const edit = await f.complete('Message modifié', { editId: original.messages[2].id });
+  assert.equal(edit.status, 'complete');
+  assert.deepEqual(texts(edit), ['Premier message', 'Réponse fictive 1', 'Message modifié', 'Réponse fictive 3']);
+  assert.equal(edit.variants.length, 2);
+  assert.deepEqual(texts(await f.select(f.id)), texts(original));
+  assert.equal((await f.send('Chemin obsolète', { variantId: edit.variantId })).status, 409);
+  assert.equal(await f.consumed(), 9);
+  const regen = await f.complete('', { regenerateId: original.messages[3].id });
+  assert.deepEqual(texts(regen), ['Premier message', 'Réponse fictive 1', 'Deuxième message', 'Réponse fictive 4']);
+  assert.equal(regen.variants.length, 3);
+  await f.select(edit.variantId);
+  const continued = await f.complete('Continuer ici');
+  assert.deepEqual(texts(continued), ['Premier message', 'Réponse fictive 1', 'Message modifié', 'Réponse fictive 3', 'Continuer ici', 'Réponse fictive 5']);
+  const providerContext = JSON.stringify(f.prompts.at(-1));
+  assert.match(providerContext, /Message modifié/);
+  assert.doesNotMatch(providerContext, /Deuxième message|Réponse fictive 2|Réponse fictive 4/);
+  assert.equal(await f.consumed(), 15);
+  assert.deepEqual(texts(await f.select(f.id)), texts(original));
+  assert.equal(f.prompts.length, 5);
+  assert.equal(await f.consumed(), 15);
+  assert.deepEqual((await (await f.request('/api/chat/threads')).json()).map(thread => thread.id), [f.id]);
+});
+
+test('disconnect, duplicate admission and hard backend death never replay an interrupted run or charge twice', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const firstId = randomUUID();
+  await f.complete('Message durable', { requestId: firstId });
+  const duplicate = await f.send('Message durable', { requestId: firstId });
+  assert.equal(duplicate.status, 202);
+  assert.equal(await f.consumed(), 3);
+  const requestId = randomUUID();
+  const responses = await Promise.all([f.send('interrompre', { requestId }), f.send('interrompre', { requestId })]);
+  assert.ok(responses.some(response => response.status === 202));
+  assert.ok(responses.every(response => [202, 409].includes(response.status)));
+  const active = await f.until(snapshot => snapshot.status === 'running' && texts(snapshot).includes('Réponse fictive 2'));
+  const stream = await f.request(`${f.path}/events`);
+  assert.equal(stream.status, 200);
+  const reader = stream.body.getReader();
+  assert.match(new TextDecoder().decode((await reader.read()).value), /running/);
+  await reader.cancel();
+  assert.equal((await f.read()).variantId, active.variantId);
+  await f.restart();
+  const recovered = await f.read();
+  assert.equal(recovered.status, 'error');
+  assert.deepEqual(texts(recovered).slice(0, 3), ['Message durable', 'Réponse fictive 1', 'interrompre']);
+  assert.equal((await f.send('interrompre', { requestId })).status, 202);
+  await delay(500);
+  assert.equal((await f.read()).status, 'error');
+  assert.equal(f.prompts.length, 2);
+  assert.equal(await f.consumed(), 3);
+  assert.equal((await f.complete('Reprendre manuellement')).status, 'complete');
+  assert.equal(f.prompts.length, 3);
+  const resumedContext = JSON.stringify(f.prompts.at(-1));
+  assert.equal(resumedContext.match(/interrompre/g)?.length, 1);
+  assert.match(resumedContext, /Message durable/);
+  assert.equal(await f.consumed(), 6);
+});
+
+test('web: navigation replaces the chat and restores the selected conversation variant', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const probe = createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const origin = `http://localhost:${port}`;
+  const f = await fixture(t, { origin });
+  const original = await f.complete('Message original');
+  const branch = await f.complete('Message modifié', { editId: original.messages[0].id });
+  assert.equal(branch.status, 'complete');
+  assert.deepEqual(texts(branch), ['Message modifié', 'Réponse fictive 2']);
+  const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(port)], {
+    cwd: fileURLToPath(new URL('../../../', import.meta.url)), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${f.port}` },
+  });
+  let logs = '';
+  web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
+  t.after(() => { try { process.kill(-web.pid, 'SIGTERM'); } catch {} });
+  for (let i = 0; i < 300; i++) {
+    if ((await fetch(origin).catch(() => undefined))?.ok) break;
+    if (web.exitCode !== null) assert.fail(logs);
+    await delay(100);
+  }
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addCookies(f.cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  await page.goto(origin);
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button').first().click();
+  const history = page.getByRole('log');
+  await history.getByText('Message modifié', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Variante précédente', exact: true }).click();
+  await history.getByText('Message original', { exact: true }).waitFor();
+  assert.equal(await history.getByText('Message modifié', { exact: true }).count(), 0);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Chat privé' }).count(), 0);
+  await page.getByRole('link', { name: /Espace de travail/ }).click();
+  await history.getByText('Message original', { exact: true }).waitFor();
+  await page.reload();
+  await history.getByText('Message original', { exact: true }).waitFor();
+  await page.goto(`${origin}/?new=1`);
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal((await (await f.request('/api/chat/threads')).json()).length, 1, 'GET new does not create a conversation');
+  await page.goto(`${origin}/?thread=${f.id}`);
+  await history.getByText('Message original', { exact: true }).waitFor();
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${origin}/?search=1`);
+  const mobileSearch = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
+  await mobileSearch.fill('Message original');
+  assert.equal(await mobileSearch.count(), 1);
+  await page.locator('.chat-search-results').getByRole('button', { name: /^Message original/ }).click();
+  await history.getByText('Message original', { exact: true }).waitFor();
+  await page.setViewportSize(desktop);
+  await page.getByRole('button', { name: 'Modifier', exact: true }).first().click();
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Nouvelle variante');
+  await page.getByRole('button', { name: 'Envoyer la modification' }).click();
+  await history.getByText('Nouvelle variante', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Régénérer', exact: true }).click();
+  await history.getByText('Réponse fictive 4', { exact: true }).waitFor();
+  assert.equal(f.prompts.length, 4);
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).fill('Message original');
+  await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
+  await page.getByText(/1 conversation contient/).waitFor();
+  await page.locator('.chat-search-results').getByRole('button', { name: /^Message original/ }).click();
+  await history.getByText('Nouvelle variante', { exact: true }).waitFor();
+  const privateHistory = page.getByRole('navigation', { name: 'Historique privé' });
+  await privateHistory.getByRole('button', { name: 'Message original', exact: true }).waitFor();
+  const menuTrigger = privateHistory.getByRole('button', { name: 'Actions sur Message original' });
+  await menuTrigger.focus();
+  await menuTrigger.press('ArrowDown');
+  const rename = page.getByRole('menuitem', { name: 'Renommer' });
+  await rename.waitFor();
+  assert.equal(await rename.evaluate(element => document.activeElement === element), true);
+  await rename.press('Enter');
+  await page.getByRole('textbox', { name: 'Titre' }).fill('Historique renommé');
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await privateHistory.getByRole('button', { name: 'Historique renommé', exact: true }).waitFor();
+  await privateHistory.getByRole('button', { name: 'Actions sur Historique renommé' }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.getByText(/Votre mémoire personnelle et vos documents externes ne sont pas touchés/).waitFor();
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await page.getByText(/Conversation supprimée/).waitFor();
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).fill('Message original');
+  await page.getByText('Aucune conversation trouvée.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Effacer la recherche' }).click();
+  await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
+  await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await page.getByText(/Conversations supprimées/).waitFor();
+});

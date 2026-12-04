@@ -3,14 +3,17 @@ import { brandingInput, provisionInput } from '@gaia/provisioning';
 import { betterAuth } from 'better-auth';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { streamSSE } from 'hono/streaming';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
+import type { PrivateChat } from './chat.js';
 import { creditsStore } from './credits.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
+import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
-  creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput,
+  creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput, creditAdjustmentInput,
 } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
@@ -32,16 +35,17 @@ function adminResponse(context: Context, result: object | string | undefined, st
   return context.json(result, status);
 }
 
-export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string, google?: GoogleLogin) {
+export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string, google?: GoogleLogin, chat?: PrivateChat) {
   const store = tenantStore(database, origin, authSecret);
   const auth = betterAuth({
     ...authOptions(database, origin, authSecret),
     plugins: google ? [googleLoginPlugin(store, origin, authSecret, google)] : [],
   });
   const credits = creditsStore(database);
+  const catalogue = modelCatalogue(database);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
-  const app = new Hono<{ Variables: { adminId: string } }>();
+  const app = new Hono<{ Variables: { adminId: string; chatUserId: string } }>();
 
   async function getSession(context: Context) {
     return auth.api.getSession({
@@ -87,6 +91,22 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const result = await credits.initialize(input.data);
     if (result === 'invalid_cycle') return context.json({ error: result }, 400);
     return adminResponse(context, result);
+  });
+
+  app.get('/api/models/catalogue', requireProvisionBearer, async context => context.json(await catalogue.providerView()));
+  app.put('/api/models/catalogue', requireProvisionBearer, limit, async context => {
+    const result = await catalogue.approve(await jsonBody(context));
+    if (result === 'invalid_request') return context.json({ error: result }, 400);
+    return adminResponse(context, result);
+  });
+
+  app.get('/api/credits/provider', requireProvisionBearer, async (context) =>
+    context.json(await credits.providerView()));
+
+  app.post('/api/credits/adjust', requireProvisionBearer, limit, async (context) => {
+    const input = creditAdjustmentInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await credits.adjust(input.data));
   });
 
   app.post('/api/invitations/first/reissue', requireProvisionBearer, limit, async (context) => {
@@ -155,6 +175,79 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     return adminResponse(context, result);
   });
 
+  const requireChatMember = createMiddleware<{ Variables: { chatUserId: string } }>(async (context, next) => {
+    const session = await getSession(context);
+    if (!session || !await store.rightsFor(session.user.id)) return context.json({ error: 'unauthorized' }, 401);
+    if (!chat) return context.json({ error: 'unavailable' }, 503);
+    context.set('chatUserId', session.user.id);
+    await next();
+  });
+  app.use('/api/chat/*', requireSameOrigin, requireChatMember);
+  app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
+  app.get('/api/chat/models', async context => context.json(await catalogue.view()));
+  app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
+  app.post('/api/chat/threads', async context => context.json(await chat!.create(context.get('chatUserId')), 201));
+  app.delete('/api/chat/threads', async context => {
+    await chat!.remove(context.get('chatUserId'));
+    return context.body(null, 204);
+  });
+  app.delete('/api/chat/threads/:id', async context =>
+    await chat!.remove(context.get('chatUserId'), context.req.param('id')) ? context.body(null, 204) : context.json({ error: 'not_found' }, 404));
+  app.patch('/api/chat/threads/:id', limit, async context => {
+    const input = await jsonBody(context);
+    if (!input || typeof input !== 'object' || !('title' in input) || typeof input.title !== 'string' || !input.title.trim() || input.title.trim().length > 160) {
+      return context.json({ error: 'invalid_request' }, 400);
+    }
+    const result = await chat!.rename(context.get('chatUserId'), context.req.param('id'), input.title.trim());
+    return result === 'accepted' ? context.body(null, 204) : context.json({ error: result }, result === 'not_found' ? 404 : 409);
+  });
+  app.get('/api/chat/threads/:id', async context => {
+    const thread = await chat!.read(context.get('chatUserId'), context.req.param('id'));
+    return thread ? context.json(thread) : context.json({ error: 'not_found' }, 404);
+  });
+  app.post('/api/chat/threads/:id/variants/:variantId/select', async context => {
+    const result = await chat!.selectVariant(context.get('chatUserId'), context.req.param('id'), context.req.param('variantId'));
+    return result === 'accepted' ? context.body(null, 204) : context.json({ error: result }, result === 'not_found' ? 404 : 409);
+  });
+  app.get('/api/chat/threads/:id/events', async context => {
+    const userId = context.get('chatUserId');
+    const id = context.req.param('id');
+    let view = await chat!.read(userId, id);
+    if (!view) return context.json({ error: 'not_found' }, 404);
+    return streamSSE(context, async stream => {
+      while (view && !stream.aborted) {
+        await stream.writeSSE({ event: 'snapshot', data: JSON.stringify(view) });
+        if (view.status !== 'running') break;
+        await stream.sleep(200);
+        const session = await getSession(context);
+        if (session?.user.id !== userId || !await store.rightsFor(userId)) break;
+        view = await chat!.read(userId, id);
+      }
+    });
+  });
+  app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', bodyLimit({ maxSize: 128 * 1024 }), async context => {
+    const input = await jsonBody(context);
+    if (!input || typeof input !== 'object' || !('message' in input) || typeof input.message !== 'string' ||
+      input.message.length > 100_000 || ('model' in input && (typeof input.model !== 'string' || input.model.length > 120 || !input.model))) return context.json({ error: 'invalid_request' }, 400);
+    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string } = {};
+    if ('model' in input) options.model = input.model as string;
+    for (const key of ['requestId', 'variantId', 'editId', 'regenerateId'] as const) {
+      if (key in input) {
+        const value = (input as Record<string, unknown>)[key];
+        if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(value)) return context.json({ error: 'invalid_request' }, 400);
+        options[key] = value;
+      }
+    }
+    if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message, options);
+    if (result === 'accepted') return context.json({ status: 'running' }, 202);
+    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' || result === 'context_incompatible' ? 503 : result === 'invalid_request' ? 400 : 409);
+  });
+  app.post('/api/agent-controller/gaia-chat/sessions/:id/abort', async context => {
+    return await chat!.stop(context.get('chatUserId'), context.req.param('id'))
+      ? context.body(null, 204) : context.json({ error: 'not_found' }, 404);
+  });
+
   app.use('/api/admin/*', requireSameOrigin, async (context, next) => {
     const session = await getSession(context);
     if (!session) return context.json({ error: 'unauthorized' }, 401);
@@ -209,6 +302,12 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const input = creditAllocationsInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     return adminResponse(context, await credits.allocate(context.get('adminId'), input.data));
+  });
+
+  app.put('/api/admin/credits/next-allocations', limit, async (context) => {
+    const input = creditAllocationsInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await credits.allocateNext(context.get('adminId'), input.data));
   });
 
   app.get('/api/admin/journal', async (context) =>

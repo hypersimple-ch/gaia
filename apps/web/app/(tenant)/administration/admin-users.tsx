@@ -1,7 +1,6 @@
 "use client";
 
-import { ActionButton, ActionToast, GaiaTable, GaiaTableAction, Pictogram, restoreTriggerFocus } from "@gaia/ui";
-import { TableHeader, Column, TableBody, Row, Cell } from "react-aria-components";
+import { ActionButton, ActionToast, Cell, Column, GaiaTable, GaiaTableAction, Pictogram, Row, TableBody, TableHeader, restoreTriggerFocus } from "@gaia/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";

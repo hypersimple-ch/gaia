@@ -1,0 +1,24 @@
+.chat-model-picker { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100% - 44px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chat-model-picker .react-aria-Select { min-inline-size: 0; max-inline-size: 100%; }
+.chat-model-trigger { max-inline-size: 100%; min-inline-size: 0; display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 8px; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; }
+.chat-model-trigger > span:first-child, .chat-model-trigger svg { flex: none; }
+.chat-model-trigger .react-aria-SelectValue { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.chat-model-trigger[data-hovered] { background: #f1f4f8; }
+.chat-model-trigger[data-disabled] { opacity: .5; }
+.chat-model-trigger:focus-visible, .chat-model-popover .react-aria-ListBoxItem[data-focus-visible] { outline: 2px solid var(--accent, #263e6c); outline-offset: -2px; }
+.chat-model-popover { background: var(--surface, #fff); color: var(--foreground, #0f1115); border: 1px solid var(--border, #e2e7ed); border-radius: 16px; inline-size: min(360px, calc(100vw - 2rem)); max-block-size: 50vh; overflow: auto; padding: 6px; box-shadow: 0 14px 34px #0f11151c, 0 2px 6px #0f11150d; }
+.chat-model-popover .react-aria-ListBoxItem { display: grid; grid-template-columns: minmax(0, 1fr) 18px; gap: 0 10px; padding: 9px 10px; border-radius: 10px; cursor: default; overflow-wrap: anywhere; }
+.chat-model-popover .react-aria-ListBoxItem strong { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 500; }
+.chat-model-popover .react-aria-ListBoxItem small { grid-column: 1; color: var(--muted, #5b6270); font-size: 13px; line-height: 1.45; }
+.chat-model-check { opacity: 0; color: var(--accent, #263e6c); }
+.chat-model-default { font-size: 12px; font-weight: 500; line-height: 1; border: 1px solid #c3ccd7; border-radius: 7px; padding: 3px 7px; color: var(--muted, #5b6270); }
+.chat-model-popover .react-aria-ListBoxItem[data-selected], .chat-model-popover .react-aria-ListBoxItem[data-hovered] { background: #f1f4f8; }
+.chat-model-popover > p { border-top: 1px solid var(--border, #e2e7ed); color: var(--muted, #5b6270); margin-top: 6px; padding: 9px 10px 6px; line-height: 1.45; font-size: 13px; }
+.chat-model-popover .react-aria-ListBoxItem[data-selected] .chat-model-check { opacity: 1; }
+.chat-answer-model { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: 13.5px; }
+.chat-model-picker > [role="status"] { font-size: 13px; color: var(--muted); }
+@supports (corner-shape: squircle) {
+  .chat-model-trigger, .chat-model-default { corner-shape: squircle; border-radius: 999px; }
+  .chat-model-popover { corner-shape: squircle; border-radius: 26px; }
+  .chat-model-popover .react-aria-ListBoxItem { corner-shape: squircle; border-radius: 16px; }
+}

@@ -1,7 +1,6 @@
 "use client";
 
-import { ActionToast, GaiaTable } from "@gaia/ui";
-import { TableHeader, Column, TableBody, Row, Cell } from "react-aria-components";
+import { ActionToast, Cell, Column, GaiaTable, Row, TableBody, TableHeader } from "@gaia/ui";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable } from "./admin-data";
 
 const actions = {
@@ -12,6 +11,8 @@ const actions = {
   invitation_accepted: "Invitation acceptée",
   member_rights_changed: "Droits du membre modifiés",
   member_budget_changed: "Budget individuel modifié",
+  credit_envelope_changed: "Enveloppe de crédits ajustée par Gaia",
+  next_budget_changed: "Budget du prochain cycle modifié",
 };
 
 type AdminEvent = {
@@ -32,7 +33,7 @@ export function AdminJournal() {
       <div className="tenant-admin-section-head">
         <div>
           <h2 id="admin-journal-heading">Journal des changements</h2>
-          <p className="secondary">Changements administratifs des 90 derniers jours. Les dates sont affichées à l’heure suisse.</p>
+          <p className="secondary">Changements administratifs des 90 derniers jours. Les dates sont affichées à l’heure suisse. Le journal ne montre aucune conversation ni aucun document.</p>
         </div>
         {data && <AdminRefresh retry={reload} loading={loading} failed={refreshFailed} />}
       </div>
@@ -61,6 +62,9 @@ export function AdminJournal() {
               ))}
             </TableBody>
           </GaiaTable>
+          <p className="tenant-admin-journal-summary secondary">
+            {data.events.length === 1 ? "1 changement" : `${data.events.length} changements`}. Les plus anciens s’effacent après 90 jours.
+          </p>
           </div>
         )}
       <ActionToast {...(!loading && refreshFailed ? adminRefreshError : {})} error />

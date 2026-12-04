@@ -172,6 +172,13 @@ La migration v4 déplace les événements de `public` vers `gaia_journal` sans p
 
 Ne pas utiliser de dump global, de snapshot de VM ou de volume, de sauvegarde physique PostgreSQL, ni d’archivage WAL/PITR : ils contourneraient cette exclusion. Si une version de revue antérieure a créé un espace fictif local avec une sauvegarde automatique, le réinitialiser avec son ancien état Compose (avant reprovisionnement) et supprimer les copies d’archives éventuellement exportées. Ne pas conserver d’archives contenant `gaia_admin_event`.
 
+## Suppression des conversations privées (#35)
+
+Une suppression durable rend immédiatement indisponibles la conversation et toutes ses variantes, y compris si une génération est en cours. Le backend arrête la génération, attend que les écritures en cours se terminent, puis supprime les sessions et les fils Mastra canoniques, leurs messages et métadonnées. En cas d’échec, la demande de purge persiste et le backend réessaie chaque minute et au démarrage suivant. La limite contractuelle de purge active est de 30 jours ; un service arrêté ou défaillant doit être remis en service avant cette échéance. Les écritures comptables sans contenu, la mémoire personnelle et les fichiers externes restent inchangés. Les futurs dérivés et pièces jointes propres à une conversation devront participer à cette même purge.
+Le stockage composite Mastra ne rend durable que le domaine mémoire du chat. Les domaines indépendants de notifications, scores, observabilité et tâches ne sont pas activés sur ce parcours ; les suppressions passent uniquement par les API publiques de session et de mémoire. Toute activation future d’un domaine contenant des données privées exige au préalable une suppression ciblée prise en charge.
+
+Le seul export local pris en charge sélectionne `public` : il exclut intégralement `gaia_chat`, qui contient les conversations, les variantes et les demandes de purge. Les nouvelles archives locales ne contiennent donc aucune copie privée à conserver jusqu’à l’échéance de 90 jours. Ne pas conserver d’anciennes archives locales contenant `gaia_chat`, ni utiliser de snapshots ou dumps globaux. La politique de sauvegarde hébergée (expiration au plus tard à 90 jours et prévention de la réapparition après restauration) reste à mettre en œuvre et à vérifier dans [#32](https://github.com/hypersimple-ch/gaia/issues/32).
+
 ### Preuve locale, données fictives
 
 Sur un espace local déjà provisionné avec la version courante, sélectionner explicitement le projet source. Depuis la racine du dépôt, dans Bash, avec le même `GAIA_LOCAL_STATE_DIR` :

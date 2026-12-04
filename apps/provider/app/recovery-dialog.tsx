@@ -1,7 +1,6 @@
 'use client';
 
-import { GaiaModal, GaiaTableAction, GaiaTableModalTrigger } from '@gaia/ui';
-import { Input, Label, Text, TextField } from 'react-aria-components';
+import { FieldFeedback, GaiaModal, GaiaTableAction, GaiaTableModalTrigger, Input, Label, TextField } from '@gaia/ui';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -64,6 +63,8 @@ export function RecoveryDialogTrigger({ label, ...recovery }: RecoveryProps & { 
 export function RecoveryDialog({ action, slug, name, originKnown, csrf, onClose }: RecoveryProps & { onClose: () => void }) {
   const formId = useId();
   const { pending, onSubmit, submitting } = useRecoverySubmission();
+  const [originInvalid, setOriginInvalid] = useState(false);
+  const [secretInvalid, setSecretInvalid] = useState(false);
   const recover = action === 'recover';
   const askOrigin = recover && !originKnown;
   const title = recover ? 'Renseigner le déploiement vérifié' : 'Corriger le secret de provisionnement';
@@ -98,15 +99,24 @@ export function RecoveryDialog({ action, slug, name, originKnown, csrf, onClose 
         <input type="hidden" name="csrf" value={csrf} />
         <input type="hidden" name="action" value={action} />
         {askOrigin && (
-          <TextField className="gaia-text-field" name="origin" type="url" isRequired autoFocus validationBehavior="native">
+          <TextField className="gaia-text-field" name="origin" type="url" isRequired autoFocus validationBehavior="aria" isInvalid={originInvalid}>
             <Label className="gaia-label">Origine HTTPS confirmée</Label>
-            <Input className="gaia-input" maxLength={512} />
-            <Text slot="description" className="gaia-description">Sans barre oblique finale.</Text>
+            <Input className="gaia-input" maxLength={512} required onInvalid={event => {
+              event.preventDefault();
+              setOriginInvalid(true);
+              event.currentTarget.focus();
+            }} onInput={event => { if (originInvalid) setOriginInvalid(!event.currentTarget.validity.valid); }} />
+            <FieldFeedback reserveLine description="Sans barre oblique finale." error={originInvalid ? 'Saisissez une origine HTTPS valide.' : undefined} />
           </TextField>
         )}
-        <TextField className="gaia-text-field" name="provisionSecret" type="password" isRequired autoFocus={!askOrigin} validationBehavior="native">
+        <TextField className="gaia-text-field" name="provisionSecret" type="password" isRequired autoFocus={!askOrigin} validationBehavior="aria" isInvalid={secretInvalid}>
           <Label className="gaia-label">Secret de provisionnement</Label>
-          <Input className="gaia-input" maxLength={512} />
+          <Input className="gaia-input" maxLength={512} required onInvalid={event => {
+            event.preventDefault();
+            setSecretInvalid(true);
+            if (event.currentTarget.form?.querySelector('input:invalid') === event.currentTarget) event.currentTarget.focus();
+          }} onInput={event => { if (secretInvalid) setSecretInvalid(!event.currentTarget.validity.valid); }} />
+          <FieldFeedback reserveLine error={secretInvalid ? 'Saisissez le secret de provisionnement.' : undefined} />
         </TextField>
       </form>
     </GaiaModal>
