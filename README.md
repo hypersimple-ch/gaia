@@ -117,6 +117,8 @@ Le serveur vérifie l’origine publique, les identifiants et la configuration S
 
 Après `pnpm install --frozen-lockfile`, lancer `pnpm preview:tenant` avec Docker en marche. La commande construit l’espace à partir du checkout courant, modifications non commitées comprises, sans `.env` ni console fournisseur. Elle affiche l’URL HTTPS de connexion lorsqu’elle est prête et, dans un terminal graphique, l’ouvre dans un nouveau Chrome sans profil personnel. Pour un appel non interactif, utiliser l’URL et l’option Chrome de confiance affichées (limitée à la clé du certificat de cet aperçu), dans un contexte navigateur vierge ; la CA locale est également indiquée.
 
+Pour accéder à une invitation en attente, lancer `pnpm preview:tenant --fixture pending-invitation`. L’aperçu fournit le véritable lien d’invitation à une identité fictive (`ada@example.test`), sans accès actif avant acceptation ni envoi d’e-mail.
+
 Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker` (Chrome installé).
 
 `pnpm preview:tenant --fixture signed-in-admin` prépare une entreprise fictive et ouvre directement `/administration` avec `admin@example.test`, sans activation manuelle. En mode non interactif, la commande indique le chemin d’un état de session Playwright privé : lancer Chromium avec l’option de confiance affichée, créer un contexte avec `browser.newContext({ storageState: cheminIndiqué })`, puis ouvrir l’URL annoncée. Ne pas partager ce fichier ; il est supprimé avec l’aperçu.
