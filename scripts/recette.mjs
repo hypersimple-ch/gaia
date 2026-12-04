@@ -1145,6 +1145,35 @@ async function replay(page) {
 
     const handoff = page.getByRole('dialog', {name:'Transmettre la première invitation', exact:true});
     const showLink = workspace(slug).getByRole('button', {name:'Afficher le lien'});
+    const readyRow = workspace(slug);
+    const space = await readyRow.getByRole('rowheader').boundingBox();
+    const statusCell = readyRow.getByRole('gridcell').filter({hasText:'Invitation prête'});
+    const statusBox = await statusCell.boundingBox();
+    if (needsCorrection ? statusBox.x < space.x + space.width - 1 : statusBox.y < space.y + space.height - 1) {
+      throw Error('Les cellules de l’inventaire ne suivent plus la largeur disponible.');
+    }
+    await readyRow.focus();
+    for (let i = 0; i < 4 && !await focused(showLink); i++) await page.keyboard.press('ArrowRight');
+    if (!await showLink.evaluate(control => control === document.activeElement && control.matches(':focus-visible')
+      && getComputedStyle(control).outlineStyle !== 'none')) throw Error('Action de ligne sans focus clavier visible.');
+
+    if (!needsCorrection) {
+      const retained = await readyRow.innerText();
+      const gate = Promise.withResolvers();
+      const inventoryRequest = url => url.origin === supplier && url.pathname === '/';
+      const hold = async route => { await gate.promise; await route.continue(); };
+      await page.route(inventoryRequest, hold);
+      try {
+        await refreshAfterRecovery.press('Enter');
+        await refreshAfterRecovery.and(page.locator('[aria-disabled="true"]')).waitFor();
+        equal(await readyRow.innerText(), retained, 'L’espace, son suivi et ses actions restent disponibles pendant la lecture');
+        await assertSpinnerMotion(refreshAfterRecovery);
+      } finally {
+        gate.resolve();
+        await refreshAfterRecovery.and(page.locator(':not([aria-disabled="true"])')).waitFor();
+        await page.unroute(inventoryRequest, hold);
+      }
+    }
     const disclosedLink = handoff.getByLabel('Lien d’invitation');
     async function readInvitation(recipient) {
       await awaitStatus(slug, 'Invitation prête');

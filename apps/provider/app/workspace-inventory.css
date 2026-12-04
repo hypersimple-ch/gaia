@@ -28,7 +28,6 @@
 }
 
 .inventory-count { font-variant-numeric: tabular-nums; }
-.inventory-refresh { flex: none; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
 .provider-content > :is(.inventory-heading, .inventory-tools, .inventory-table-area, .inventory-empty) {
