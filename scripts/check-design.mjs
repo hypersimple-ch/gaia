@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { colourLiterals, hexToRgb, isHexColour } from './check-design/colours.mjs';
 import { lengthLiterals, pixels } from './check-design/lengths.mjs';
-import { styleObjects, styleValues } from './check-design/tsx.mjs';
+import { componentStyle } from './check-design/tsx.mjs';
 
 // Interface source the check reads, relative to the inspected root.
 const sources = [
@@ -119,9 +119,9 @@ function colourFinding(literal, valuePrefix, colours) {
 }
 
 // Every literal colour of a stylesheet, or of a component's style, belongs to the DESIGN.md palette.
-function colourRule({ text, path, design: { colours } }) {
+function colourRule({ text, component, design: { colours } }) {
   const findings = [];
-  const declarations = path.endsWith('.css') ? cssDeclarations(text) : styleValues(text);
+  const declarations = component ? component.values : cssDeclarations(text);
   for (const { property, value, index } of declarations) {
     const names = namedColoursIn(property, value);
     for (const literal of colourLiterals(value, { names })) {
@@ -139,9 +139,9 @@ const themeProperties = new Set(['--gaia-accent', '--gaia-accent-text', '--gaia-
 
 // Styling belongs to CSS and @gaia/ui. A component may only pass the theme of the apparence de l'espace,
 // computed (`style={theme}`) or spread and completed with theme properties.
-function inlineStyleRule({ text, path }) {
-  if (!path.endsWith('.tsx')) return [];
-  return [...styleObjects(text)]
+function inlineStyleRule({ text, component }) {
+  if (!component) return [];
+  return component.objects
     .filter(({ entries }) => entries.some((entry) => !entry.spread && !themeProperties.has(entry.key)))
     .map(({ index }) => ({
       line: lineAt(text, index),
@@ -216,8 +216,10 @@ function check(root, design) {
     for (const path of interfaceFiles(root, directory)) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
+      // A component's style contexts, read once for every rule.
+      const component = file.endsWith('.tsx') ? componentStyle(text) : null;
       for (const rule of rules) {
-        for (const finding of rule({ text, path: file, shared, design })) findings.push({ file, ...finding });
+        for (const finding of rule({ text, path: file, component, shared, design })) findings.push({ file, ...finding });
       }
     }
   }
