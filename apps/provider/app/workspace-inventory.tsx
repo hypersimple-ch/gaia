@@ -1,6 +1,6 @@
 import { Pictogram, type GaiaDropdownItem } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
-import { canEditBranding, type Workspace } from '../src/workspaces';
+import { canEditWorkspaceSettings, type Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
 import { BrandingAction, workspaceBrandingHref } from './branding-actions';
 import { InventoryRow } from './inventory-row';
@@ -31,7 +31,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
     const label = workspaceActionLabel(action, workspace);
     return action === 'branding' ? { label, href: workspaceBrandingHref(slug) } : { label, command: action };
   });
-  if (canEditBranding(workspace)) {
+  if (canEditWorkspaceSettings(workspace)) {
     const base = `/workspaces/${encodeURIComponent(slug)}`;
     items.push({ label: 'Crédits IA', href: `${base}/credits` }, { label: 'Catalogue IA', href: `${base}/catalogue` });
     items.push({ label: 'Connexion Google', href: `${base}/google-login` });

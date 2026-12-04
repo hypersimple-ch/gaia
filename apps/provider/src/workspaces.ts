@@ -58,7 +58,7 @@ class ProvisionFailure extends Error {
 }
 
 export const reissueStatuses: readonly Status[] = ['ready', 'complete', 'expired', 'invitation_blocked', 'reissue_uncertain'];
-export function canEditBranding({ origin, status }: Workspace) {
+export function canEditWorkspaceSettings({ origin, status }: Workspace) {
   return !!origin && (reissueStatuses.includes(status) || status === 'reissuing' || status === 'invitation_closed');
 }
 
@@ -485,10 +485,10 @@ export function openWorkspaces(): WorkspaceStore {
     if (current?.origin && reissueStatuses.includes(current.status) && !inspecting.has(slug)) return current;
   }
 
-  function brandingWorkspace(slug: string) {
+  function editableWorkspaceOrigin(slug: string) {
     const current = workspace(slug);
-    if (!current?.origin || !canEditBranding(current) || inspecting.has(slug)) {
-      throw new InputError('L’apparence de cet espace ne peut pas être modifiée dans son état actuel.');
+    if (!current?.origin || !canEditWorkspaceSettings(current) || inspecting.has(slug)) {
+      throw new InputError('Cet espace ne peut pas être modifié dans son état actuel.');
     }
     return current.origin;
   }
@@ -511,7 +511,7 @@ export function openWorkspaces(): WorkspaceStore {
   return {
     async authenticateGoogleSpace(origin, authorization) {
       const registered = database.prepare(`${workspaceSelection} WHERE workspace.origin = ?`).get(origin) as Workspace | undefined;
-      if (!registered || !canEditBranding(registered)) return false;
+      if (!registered || !canEditWorkspaceSettings(registered)) return false;
       const target = await inspect(registered.slug, origin);
       return timingSafeEqual(createHash('sha256').update(authorization).digest(), createHash('sha256').update(`Bearer ${target.provisionSecret}`).digest());
     },
@@ -571,7 +571,7 @@ export function openWorkspaces(): WorkspaceStore {
       }
     },
     async readBranding(slug: string) {
-      const origin = brandingWorkspace(slug);
+      const origin = editableWorkspaceOrigin(slug);
       inspecting.add(slug);
       try {
         const branding = await requestBranding(origin);
@@ -586,7 +586,7 @@ export function openWorkspaces(): WorkspaceStore {
       const parsed = brandingInput.safeParse(brandingFields(form));
       if (!parsed.success) throw new InputError(parsed.error.issues[0].message);
       const branding = parsed.data;
-      const origin = brandingWorkspace(slug);
+      const origin = editableWorkspaceOrigin(slug);
       inspecting.add(slug);
       try {
         let target: Deployment;
@@ -616,12 +616,12 @@ export function openWorkspaces(): WorkspaceStore {
       }
     },
     async readCredits(slug: string) {
-      const origin = brandingWorkspace(slug);
+      const origin = editableWorkspaceOrigin(slug);
       const target = await inspect(slug, origin);
       return await requestCredits(target, 'provider') as ProviderCredits;
     },
     async updateCredits(slug: string, form: URLSearchParams, actor: string) {
-      const origin = brandingWorkspace(slug);
+      const origin = editableWorkspaceOrigin(slug);
       const kind = field(form, 'kind');
       const raw = field(form, 'amount');
       const amount = Number(raw);
@@ -641,15 +641,15 @@ export function openWorkspaces(): WorkspaceStore {
       }
     },
     async readCatalogue(slug: string) {
-      const target = await inspect(slug, brandingWorkspace(slug));
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
       return await requestCatalogue(target) as ProviderCatalogue;
     },
     async readGoogleLoginSetting(slug: string) {
-      const target = await inspect(slug, brandingWorkspace(slug));
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
       return requestGoogleLoginSetting(target);
     },
     async updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting) {
-      const target = await inspect(slug, brandingWorkspace(slug));
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
       try {
         return await requestGoogleLoginSetting(target, change);
       } catch {
@@ -663,7 +663,7 @@ export function openWorkspaces(): WorkspaceStore {
         models = JSON.parse(field(form, 'models'));
         if (form.has('fallbackNames')) fallbackNames = JSON.parse(field(form, 'fallbackNames'));
       } catch { throw new InputError('Catalogue invalide.'); }
-      const target = await inspect(slug, brandingWorkspace(slug));
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
       try {
         await requestCatalogue(target, { approve: true, expectedRevision: field(form, 'revision'), defaultName: field(form, 'defaultName'), models, actor, ...(fallbackNames !== undefined ? { fallbackNames } : {}), ...(form.get('condensationFingerprint') ? { condensationFingerprint: field(form, 'condensationFingerprint') } : {}) });
       } catch (error) {

@@ -1,11 +1,14 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { isGoogleLoginBrokerOrigin } from '@gaia/provisioning/broker-origin';
 import { createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { z } from 'zod';
+import type { GoogleSession } from './auth.js';
 
 export type GoogleLoginIdentity = { email: string; subject: string };
 export type GoogleLogin = {
   start(proof: string): Promise<{ url: string; state: string }>;
+  authorize(proof: string, state: string, browser: string): string;
   redeem(proof: string, state: string, handoff: string): Promise<GoogleLoginIdentity>;
 };
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -13,9 +16,7 @@ const startSchema = z.object({ url: z.string().url(), state: opaque });
 const identitySchema = z.object({ email: z.string().email(), subject: z.string().min(1) });
 
 export function googleLoginBroker(brokerOrigin: string, origin: string, provisionSecret: string, request = fetch): GoogleLogin {
-  const broker = new URL(brokerOrigin);
-  if (broker.origin !== brokerOrigin || (broker.protocol !== 'https:' && !(broker.protocol === 'http:' &&
-    (['localhost', '127.0.0.1', '[::1]'].includes(broker.hostname) || broker.hostname.endsWith('.localhost'))))) {
+  if (!isGoogleLoginBrokerOrigin(brokerOrigin)) {
     throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN must be an exact HTTPS origin (HTTP only for local development)');
   }
   async function exchange(operation: 'start' | 'redeem', body: object) {
@@ -32,6 +33,11 @@ export function googleLoginBroker(brokerOrigin: string, origin: string, provisio
       if (start.url !== `${brokerOrigin}/api/google/authorize?state=${start.state}`) throw new Error('Invalid Google login broker URL');
       return start;
     },
+    authorize(proof, state, browser) {
+      const signature = createHmac('sha256', createHash('sha256').update(proof).digest())
+        .update(state).update('\0').update(browser).digest('base64url');
+      return `${brokerOrigin}/api/google/authorize?state=${state}&signature=${signature}`;
+    },
     async redeem(proof, state, handoff) {
       return identitySchema.parse(await exchange('redeem', { proof, state, handoff }));
     },
@@ -45,8 +51,7 @@ const challengeSchema = z.object({
 export function googleLoginPlugin(store: {
   googleLoginSetting(): Promise<{ google: boolean; revision: number }>;
   previewInvitation(token: string): Promise<string | undefined>;
-  accept(token: string, identity: GoogleLoginIdentity, revision: number): Promise<string | false>;
-  googleMember(subject: string, revision: number): Promise<string | undefined>;
+  googleSession(identity: GoogleLoginIdentity, revision: number, token?: string): Promise<GoogleSession | undefined>;
 }, origin: string, secret: string, broker: GoogleLogin) {
   const cookieName = `${origin.startsWith('https:') ? '__Secure-' : ''}gaia-${createHash('sha256').update(origin).digest('hex').slice(0, 16)}-google-challenge`;
   const cookieSecret = createHmac('sha256', secret).update(`gaia-google-challenge\0${origin}`).digest('hex');
@@ -71,6 +76,22 @@ export function googleLoginPlugin(store: {
         }), cookieSecret, cookieOptions);
         return ctx.json({ url: attempt.url });
       }),
+      googleAuthorize: createAuthEndpoint('/google/authorize', {
+        method: 'GET', query: z.object({ state: opaque, browser: opaque }),
+      }, async (ctx) => {
+        ctx.setHeader('Referrer-Policy', 'no-referrer');
+        const raw = await ctx.getSignedCookie(cookieName, cookieSecret);
+        let challenge: z.infer<typeof challengeSchema> | undefined;
+        if (raw) {
+          try { challenge = challengeSchema.parse(JSON.parse(raw)); } catch { /* invalid challenge */ }
+        }
+        const setting = await store.googleLoginSetting();
+        if (!challenge || challenge.expiresAt <= Date.now() ||
+          challenge.state !== ctx.query.state || !setting.google || setting.revision !== challenge.revision) {
+          throw ctx.redirect(`${origin}/connexion?google=refused`);
+        }
+        throw ctx.redirect(broker.authorize(challenge.proof, challenge.state, ctx.query.browser));
+      }),
       googleCallback: createAuthEndpoint('/google/callback', {
         method: 'GET', query: z.object({ handoff: opaque.optional(), state: opaque.optional() }),
       }, async (ctx) => {
@@ -92,13 +113,9 @@ export function googleLoginPlugin(store: {
         let identity: GoogleLoginIdentity;
         try { identity = await broker.redeem(challenge.proof, challenge.state, ctx.query.handoff); }
         catch { throw ctx.redirect(refused); }
-        const id = challenge.token ? await store.accept(challenge.token, identity, challenge.revision) : await store.googleMember(identity.subject, challenge.revision);
-        if (!id) throw ctx.redirect(refused);
-        const user = await ctx.context.internalAdapter.findUserById(id);
-        if (!user) throw ctx.redirect(failure);
-        const session = await ctx.context.internalAdapter.createSession(id);
-        if (!session) throw ctx.redirect(failure);
-        await setSessionCookie(ctx, { session, user });
+        const authenticated = await store.googleSession(identity, challenge.revision, challenge.token);
+        if (!authenticated) throw ctx.redirect(refused);
+        await setSessionCookie(ctx, authenticated);
         throw ctx.redirect(origin);
       }),
     },

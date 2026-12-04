@@ -20,10 +20,16 @@ const registered = new Set();
 const broker = createGoogleBroker(gaiaOrigin, googleIdentityFixture(), async (origin, authorization) =>
   registered.has(origin) && authorization === `Bearer ${provisionSecret}`);
 
-async function brokerCallback(url, code) {
+async function brokerCallback(space, start, code) {
+  const url = (await start.json()).url;
   const authorize = await broker(new Request(url));
   assert.equal(authorize.status, 302);
-  const state = new URL(authorize.headers.get('location')).searchParams.get('state');
+  const target = new URL(authorize.headers.get('location'));
+  const proof = await space.request(target.pathname + target.search, undefined, cookies(start));
+  assert.equal(proof.status, 302);
+  const google = await broker(new Request(proof.headers.get('location'), { headers: { cookie: cookies(authorize) } }));
+  assert.equal(google.status, 302);
+  const state = new URL(google.headers.get('location')).searchParams.get('state');
   const callback = await broker(new Request(`${gaiaOrigin}/api/google/callback?code=${code}&state=${state}`, { headers: { cookie: cookies(authorize) } }));
   assert.equal(callback.status, 302);
   const result = new URL(callback.headers.get('location'));
@@ -70,8 +76,7 @@ const cookies = (response) => response.headers.getSetCookie().map((cookie) => co
 async function signIn(space, code, token) {
   const start = await space.request('/api/auth/google/start', token ? { token } : {});
   assert.equal(start.status, 200, await start.clone().text());
-  const url = (await start.json()).url;
-  const callback = await brokerCallback(url, code);
+  const callback = await brokerCallback(space, start, code);
   return space.request(callback, undefined, cookies(start));
 }
 
@@ -168,7 +173,12 @@ test('a transfer cannot open a tenant session in another browser, another space,
   const leman = await tenant(t, 'https://leman-replay.test', true);
   const start = await alpine.request('/api/auth/google/start', { token: alpine.token });
   assert.equal(start.status, 200);
-  const callback = await brokerCallback((await start.json()).url, 'valid');
+  const stolenUrl = (await start.clone().json()).url;
+  const otherBrowser = await broker(new Request(stolenUrl));
+  const challenge = new URL(otherBrowser.headers.get('location'));
+  const refusal = await alpine.request(challenge.pathname + challenge.search);
+  assert.equal(refusal.headers.get('location'), `${alpine.origin}/connexion?google=refused`);
+  const callback = await brokerCallback(alpine, start, 'valid');
   for (const [space, cookie] of [[alpine, undefined], [leman, cookies(start)]]) {
     const refused = await space.request(callback, undefined, cookie);
     assert.equal((await space.request('/api/me', undefined, cookies(refused))).status, 401);
@@ -178,6 +188,23 @@ test('a transfer cannot open a tenant session in another browser, another space,
   const replayed = await alpine.request(callback, undefined, cookies(start));
   assert.equal((await alpine.request('/api/me', undefined, cookies(replayed))).status, 401);
   assert.equal((await leman.request('/api/invitations/preview', { token: leman.token })).status, 200);
+});
+
+test('closing and reopening a space invalidates attempts already authorized by Google without consuming their invitation', async (t) => {
+  const space = await tenant(t, 'https://interrupted.test', true);
+  const start = await space.request('/api/auth/google/start', { token: space.token });
+  assert.equal(start.status, 200);
+  const callback = await brokerCallback(space, start, 'valid');
+  const setting = '/api/auth/google/setting';
+  const authorization = `Bearer ${provisionSecret}`;
+  assert.equal((await space.request(setting, { google: false, revision: 1 }, undefined, authorization)).status, 200);
+  assert.equal((await space.request(setting, { google: true, revision: 2 }, undefined, authorization)).status, 200);
+  const refused = await space.request(callback, undefined, cookies(start));
+  assert.equal(refused.headers.get('location'), `${space.origin}/invitation?google=refused`);
+  assert.equal((await space.request('/api/me', undefined, cookies(refused))).status, 401);
+  assert.equal((await space.request('/api/invitations/preview', { token: space.token })).status, 200);
+  const accepted = await signIn(space, 'valid', space.token);
+  assert.equal((await space.request('/api/me', undefined, cookies(accepted))).status, 200);
 });
 
 test('password admission never becomes a Google login through a matching email', async (t) => {
@@ -211,15 +238,15 @@ test('a stale callback from an earlier sign-in does not cancel the sign-in that 
     tabs.absorb(response);
     return response;
   };
-  const callbackOf = async (start) => brokerCallback((await start.json()).url, 'valid');
-  // Two tabs share one challenge cookie; the second start replaces the first challenge.
   const older = await send('/api/auth/google/start', { token: space.token });
+  const earlierCallback = await brokerCallback(space, older, 'valid');
+  // Two tabs share one challenge cookie; the second start replaces the first challenge.
   const newer = await send('/api/auth/google/start', { token: space.token });
-  const stale = await send(await callbackOf(older));
+  const stale = await send(earlierCallback);
   assert.equal(stale.headers.get('location'), `${space.origin}/connexion?google=refused`);
   assert.equal((await send('/api/me')).status, 401);
 
-  const accepted = await send(await callbackOf(newer));
+  const accepted = await send(await brokerCallback(space, newer, 'valid'));
   assert.equal(accepted.headers.get('location'), space.origin);
   assert.deepEqual(await (await send('/api/me')).json(), { email, role: 'admin', designer: false });
 });

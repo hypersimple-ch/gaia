@@ -33,6 +33,9 @@ async function fixture(t) {
       copyFileSync(new URL(name, source), join(infra, name));
     }
   }
+  const shared = join(checkout, 'packages/provisioning/src');
+  mkdirSync(shared, { recursive: true });
+  copyFileSync(new URL('../../packages/provisioning/src/broker-origin.js', import.meta.url), join(shared, 'broker-origin.js'));
   const root = join(checkout, 'tenants');
   mkdirSync(root, { mode: 0o700 });
   const bin = join(checkout, 'bin');

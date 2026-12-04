@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export type GoogleLoginIdentity = { email: string; subject: string };
 export type GoogleLogin = {
@@ -76,13 +76,24 @@ export function createGoogleBroker(origin: string, google: GoogleLogin,
     if (!opaque(state)) return response(400);
     const attempt = attempts.get(state);
     if (!attempt) return response(400);
+    const browser = request.headers.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(`${cookieName(state)}=`))?.slice(cookieName(state).length + 1);
     if (url.pathname === '/api/google/authorize') {
       if (attempt.browser) return response(400);
-      attempt.browser = random();
-      return redirect(google.authorizationUrl({ state, nonce: attempt.nonce, challenge: digest(attempt.verifier).toString('base64url') }), cookie(state, attempt.browser, 600));
+      const signature = url.searchParams.get('signature');
+      if (!signature) {
+        const challenge = random();
+        const target = new URL('/api/auth/google/authorize', attempt.origin);
+        target.searchParams.set('state', state);
+        target.searchParams.set('browser', challenge);
+        return redirect(target.href, cookie(state, challenge, 600));
+      }
+      if (!opaque(browser) || !opaque(signature)) return response(400);
+      const expected = createHmac('sha256', attempt.proofHash).update(state).update('\0').update(browser).digest();
+      if (!timingSafeEqual(expected, Buffer.from(signature, 'base64url'))) return response(400);
+      attempt.browser = browser;
+      return redirect(google.authorizationUrl({ state, nonce: attempt.nonce, challenge: digest(attempt.verifier).toString('base64url') }));
     }
     if (url.pathname !== '/api/google/callback') return response(404);
-    const browser = request.headers.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(`${cookieName(state)}=`))?.slice(cookieName(state).length + 1);
     if (!attempt.browser || !opaque(browser) || !timingSafeEqual(digest(browser), digest(attempt.browser))) return response(400);
     // Claim before awaiting Google, preventing concurrent callbacks and replays.
     attempts.delete(state);

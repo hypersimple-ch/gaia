@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { canEditBranding } from '../../../../src/workspaces';
+import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import { requireProviderSession } from '../../../../lib/session';
 import { ProviderConsole } from '../../../provider-console';
 import { GoogleLoginEditor } from './google-login-editor';
@@ -9,7 +9,7 @@ export default async function GoogleLoginPage({ params }: { params: Promise<{ sl
   const { auth, runtime } = await requireProviderSession();
   const { slug } = await params;
   const workspace = runtime.workspaces.list().find(entry => entry.slug === slug);
-  if (!workspace || !canEditBranding(workspace)) notFound();
+  if (!workspace || !canEditWorkspaceSettings(workspace)) notFound();
   const back = `/#espace-${encodeURIComponent(slug)}`;
   let setting;
   try { setting = await runtime.workspaces.readGoogleLoginSetting(slug); } catch { /* The instance may be temporarily unavailable. */ }

@@ -162,6 +162,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     context.json({ google: !!google && (await store.googleLoginSetting()).google }));
   if (google) {
     app.post('/api/auth/google/start', limit, requireSameOrigin, (context) => auth.handler(context.req.raw));
+    app.get('/api/auth/google/authorize', limit, (context) => auth.handler(context.req.raw));
     app.get('/api/auth/google/callback', (context) => auth.handler(context.req.raw));
   }
 

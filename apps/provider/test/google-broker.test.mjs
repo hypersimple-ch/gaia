@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash, createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { createGoogleBroker } from '../src/google-broker.ts';
 
@@ -20,6 +21,18 @@ function harness(now = Date.now) {
   return { get, post };
 }
 
+async function authorizeBrowser(get, entry) {
+  const first = await get(entry.pathname + entry.search);
+  const browser = first.headers.get('set-cookie').split(';')[0];
+  const challenge = new URL(first.headers.get('location'));
+  const state = challenge.searchParams.get('state');
+  const signature = createHmac('sha256', createHash('sha256').update(proof).digest())
+    .update(state).update('\0').update(challenge.searchParams.get('browser')).digest('base64url');
+  const authorized = await get(`/api/google/authorize?state=${state}&signature=${signature}`, browser);
+  assert.equal(new URL(authorized.headers.get('location')).origin, 'https://accounts.google.com');
+  return { state, browser };
+}
+
 test('shared callback returns a one-use handoff only redeemable by the initiating space and browser', async () => {
   const { get, post } = harness();
   assert.equal((await post('/api/google/start', 'https://unknown.test', { proof })).status, 401);
@@ -27,9 +40,7 @@ test('shared callback returns a one-use handoff only redeemable by the initiatin
   assert.equal(start.status, 200);
   const entry = new URL((await start.json()).url);
   assert.equal(entry.origin, provider);
-  const authorize = await get(entry.pathname + entry.search);
-  const browser = authorize.headers.get('set-cookie').split(';')[0];
-  const state = new URL(authorize.headers.get('location')).searchParams.get('state');
+  const { state, browser } = await authorizeBrowser(get, entry);
   assert.equal((await get(`/api/google/callback?code=valid&state=${state}`)).status, 400);
   const callback = await get(`/api/google/callback?code=valid&state=${state}`, browser);
   const target = new URL(callback.headers.get('location'));
@@ -50,11 +61,7 @@ test('expired Google attempts and expired handoffs cannot be exchanged', async (
   async function start() {
     const response = await post('/api/google/start', alpine, { proof });
     const entry = new URL((await response.json()).url);
-    const authorize = await get(entry.pathname + entry.search);
-    return {
-      state: new URL(authorize.headers.get('location')).searchParams.get('state'),
-      browser: authorize.headers.get('set-cookie').split(';')[0],
-    };
+    return authorizeBrowser(get, entry);
   }
   const old = await start();
   time += 600_001;

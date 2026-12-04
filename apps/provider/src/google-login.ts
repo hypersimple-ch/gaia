@@ -1,9 +1,9 @@
-import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
+import { CodeChallengeMethod, OAuth2Client, type OAuth2ClientOptions } from 'google-auth-library';
 import type { GoogleLogin } from './google-broker.ts';
 
-export function googleLogin(origin: string, clientId: string, clientSecret: string): GoogleLogin {
+export function googleLogin(origin: string, clientId: string, clientSecret: string, transport?: OAuth2ClientOptions['transporterOptions']): GoogleLogin {
   const redirectUri = `${origin}/api/google/callback`;
-  const client = new OAuth2Client(clientId, clientSecret, redirectUri);
+  const client = new OAuth2Client({ clientId, clientSecret, redirectUri, transporterOptions: transport });
   return {
     authorizationUrl({ state, nonce, challenge }) {
       const url = new URL(client.generateAuthUrl({

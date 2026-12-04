@@ -32,6 +32,16 @@ Le provisionneur appelé depuis la console HTTPS transmet automatiquement son or
 
 Avant la mise à niveau initiale des instances existantes, inventorier les espaces ayant l’ancien `GOOGLE_LOGIN_ENABLED=true`, conserver leurs bases et les identités déjà liées, retirer les anciens secrets OAuth et `google-login.env`, et configurer une fois le nouveau `GAIA_GOOGLE_LOGIN_BROKER_ORIGIN` dans le `.env` privé de la VM (en local, reprovisionner le même slug avec cette variable). Appliquer la nouvelle version du backend ; les espaces commencent désactivés. Réactiver depuis la console uniquement les espaces dont l’état effectif a été vérifié. Ne jamais réinitialiser les espaces.
 
+Sur une VM existante, remplacer `/opt/gaia/compose.yaml` par la version de `infra/tenant.compose.yaml` correspondant à l'image mise à niveau (conserver `/opt/gaia/public.yaml`, le projet Compose, ses volumes et son `.env`). Vérifier que le service `backend` transmet `GAIA_GOOGLE_LOGIN_BROKER_ORIGIN` depuis `/opt/gaia/.env` et ne référence plus l'ancien fichier d'environnement Google. Après avoir mis à jour `GAIA_TENANT_IMAGE` et récupéré l'image, recréer uniquement le backend avec la même définition de projet :
+
+```sh
+docker compose --project-name gaia --project-directory /opt/gaia \
+  --env-file /opt/gaia/.env -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml \
+  up -d --no-deps backend
+```
+
+Une simple modification du `.env` sans mise à jour du Compose installé ne suffit pas. Vérifier ensuite la découverte HTTP puis procéder à la réconciliation ci-dessous.
+
 Un invité peut choisir Google au moment de l’acceptation de son invitation : le backend vérifie l’adresse certifiée et conserve uniquement le sujet Google stable comme identité de connexion. Chaque acceptation est nominative, à usage unique ; un utilisateur ayant choisi le mot de passe ne peut pas rattacher Google ultérieurement. Les sessions restent locales à l’instance. Une panne du retour commun empêche une nouvelle connexion Google mais n’affecte ni la connexion par mot de passe ni les sessions existantes. Avant ouverture pilote, vérifier avec de véritables comptes fictifs l’acceptation, la reconnexion et la séparation de deux espaces ; les tests automatisés ne prouvent pas la configuration Google réelle.
 
 ### Réconciliation et feu vert pilote (#175)
@@ -45,9 +55,9 @@ node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite \
 
 Conserver le rapport initial et le rapport de réconciliation ; un code non nul bloque la décision. La comparaison exige les mêmes slugs, origines et réglages effectivement observés, même lorsqu'ils sont désactivés. Examiner tout espace absent, nouveau, déplacé ou non vérifié avec l'inventaire de déploiement avant de poursuivre. Ne pas modifier directement les bases ni effacer les comptes Google lors d'une divergence : corriger depuis la console puis refaire la comparaison. Pour chaque espace déjà activé, conserver sa base, sa clé de session et son sujet Google stable ; vérifier avec un membre déjà lié que sa reconnexion retrouve la même adhésion (sans nouvelle invitation). Ne pas consigner les jetons, les secrets, les liens d'invitation ni les identifiants de session dans les rapports.
 
-**Recette automatisée locale :** depuis la racine, avec les dépendances installées, Docker local, OpenSSL, Chrome et les noms `recette-alpe.localhost` / `recette-jura.localhost` résolvant en loopback, lancer `pnpm replay:google`. Elle construit la console et le web, démarre deux vrais backends et deux bases PostgreSQL jetables, et exécute le parcours navigateur avec le retour commun réel. Seule l'autorisation/identité Google externe est fictive. Le test d'inventaire se lance avec `node --test infra/test/google-login-inventory.test.mjs`.
+**Recette automatisée locale :** depuis la racine, avec les dépendances installées, Docker local, OpenSSL, Chrome et les noms `recette-alpe.localhost` / `recette-jura.localhost` résolvant en loopback, lancer `pnpm replay:google`. Elle construit l'image et la console, puis le provisionneur local crée réellement deux compositions et deux bases PostgreSQL jetables. Le navigateur utilise le retour commun réel ; seuls les points d'accès Google externes (autorisation, échange du code, certificats) sont substitués par une fixture locale, avec des jetons signés vérifiés par le vérificateur de production. Le test d'inventaire se lance avec `node --test infra/test/google-login-inventory.test.mjs`.
 
-Relevé local du 4 décembre 2026 : `pnpm replay:google` (1 scénario navigateur réussi, réconciliation A activé / B fermé comprise), `pnpm test:backend google-login` (6 tests HTTP réussis), `node --test infra/test/google-login-inventory.test.mjs` (2 tests réussis). Aucune configuration Google Cloud ni instance en service n'a été vérifiée.
+Relevé local du 4 décembre 2026 : `pnpm replay:google` (1 scénario navigateur réussi avec le provisionneur réel, réconciliation A activé / B fermé, refus d'une adresse incorrecte, d'un e-mail non vérifié et de claims nonce/audience incompatibles, récupération d'un réglage concurrent non confirmé). Aucune configuration Google Cloud ni instance en service n'a été vérifiée.
 
 **Feu vert opérationnel : EN ATTENTE.** Aucun espace pilote, compte Google réel ni relevé de production n'a été fourni. L'opérateur autorisé doit compléter et conserver les preuves suivantes avant ouverture :
 

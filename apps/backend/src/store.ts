@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { type Kysely, type Selectable, type Generated, type Transaction, sql } from 'kysely';
-import { createInvitedGoogleUser, createInvitedUser } from './auth.js';
+import { createGoogleSession, createInvitedGoogleUser, createInvitedUser } from './auth.js';
 import { adminJournalCutoff } from './journal-retention.js';
 import { currentCreditCycle, renewExpiredCycles, type CreditTables } from './credits.js';
 import { lockWorkspace } from './workspace-lock.js';
@@ -123,6 +123,44 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
     });
   }
 
+  async function acceptInvitation(transaction: Transaction<TenantDatabase>, token: string, credential: string | { email: string; subject: string }) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    const hash = tokenHash(token);
+    const company = await pendingCompanyInvitation(transaction, hash);
+    const first = company ? undefined : await pendingFirstInvitation(transaction, token);
+    if (!company && !first) return false;
+    if (typeof credential !== 'string') {
+      if ((company?.email ?? first?.admin_email) !== credential.email) return false;
+      const existing = await transaction.selectFrom('gaia_member').select('user_id')
+        .where('google_subject', '=', credential.subject).executeTakeFirst();
+      if (existing) return false;
+    }
+    let invitation: Invitation | undefined;
+    if (first) {
+      const claimed = await transaction.updateTable('gaia_workspace')
+        .set({ invitation_consumed_at: sql<Date>`clock_timestamp()` })
+        .where('invitation_nonce', '=', first.invitation_nonce)
+        .where('invitation_consumed_at', 'is', null)
+        .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`)
+        .returning('admin_email').executeTakeFirst();
+      if (claimed) invitation = { email: claimed.admin_email, role: 'admin', designer: false };
+    } else {
+      invitation = await transaction.deleteFrom('gaia_invitation')
+        .where('token_hash', '=', hash).where('expires_at', '>', now)
+        .returning(['email', 'role', 'designer']).executeTakeFirst();
+    }
+    if (!invitation) return false;
+    const { email, role, designer } = invitation;
+    const userId = typeof credential === 'string'
+      ? await createInvitedUser(transaction, origin, authSecret, email, credential)
+      : await createInvitedGoogleUser(transaction, origin, authSecret, email);
+    await transaction.insertInto('gaia_member').values({
+      user_id: userId, role, designer, google_subject: typeof credential === 'string' ? null : credential.subject,
+    }).execute();
+    await recordEvent(transaction, 'invitation_accepted', email, email);
+    return userId;
+  }
+
   return {
     async googleLoginSetting(): Promise<{ google: boolean; revision: number }> {
       return await database.selectFrom('gaia_workspace')
@@ -199,65 +237,24 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
         (await pendingFirstInvitation(database, token))?.admin_email;
     },
 
-    async accept(token: string, ...[credential, revision]: [string] | [{ email: string; subject: string }, number]): Promise<string | false> {
-      if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
-      const hash = tokenHash(token);
-      const company = await pendingCompanyInvitation(database, hash);
-      const first = company ? undefined : await pendingFirstInvitation(database, token);
-      if (!company && !first) return false;
-
-      return database.transaction().setIsolationLevel('read committed').execute(async (transaction) => {
+    async accept(token: string, password: string) {
+      return database.transaction().setIsolationLevel('read committed').execute(async transaction => {
         await lockWorkspace(transaction, true);
-        if (typeof credential !== 'string') {
-          if (revision === undefined) return false;
-          const setting = await transaction.selectFrom('gaia_workspace').select('singleton')
-            .where('google_login_enabled', '=', true).where('google_login_revision', '=', revision).executeTakeFirst();
-          if (!setting) return false;
-          const nominatedEmail = (await pendingFirstInvitation(transaction, token))?.admin_email ??
-            (await pendingCompanyInvitation(transaction, hash))?.email;
-          if (nominatedEmail !== credential.email) return false;
-          const existing = await transaction.selectFrom('gaia_member').select('user_id')
-            .where('google_subject', '=', credential.subject).executeTakeFirst();
-          if (existing) return false;
-        }
-        // Claim with a fresh predicate under the lock. Claim, credentials, rights and event commit together.
-        let invitation: Invitation | undefined;
-        if (first) {
-          const claimed = await transaction.updateTable('gaia_workspace')
-            .set({ invitation_consumed_at: sql<Date>`clock_timestamp()` })
-            .where('invitation_nonce', '=', first.invitation_nonce)
-            .where('invitation_consumed_at', 'is', null)
-            .where('invitation_expires_at', '>', sql<Date>`clock_timestamp()`)
-            .returning('admin_email').executeTakeFirst();
-          if (claimed) invitation = { email: claimed.admin_email, role: 'admin', designer: false };
-        } else {
-          invitation = await transaction.deleteFrom('gaia_invitation')
-            .where('token_hash', '=', hash).where('expires_at', '>', now)
-            .returning(['email', 'role', 'designer']).executeTakeFirst();
-        }
-        if (!invitation) return false;
-
-        const { email, role, designer } = invitation;
-        const userId = typeof credential === 'string'
-          ? await createInvitedUser(transaction, origin, authSecret, email, credential)
-          : await createInvitedGoogleUser(transaction, origin, authSecret, email);
-        await transaction.insertInto('gaia_member').values({
-          user_id: userId, role, designer, google_subject: typeof credential === 'string' ? null : credential.subject,
-        }).execute();
-        await recordEvent(transaction, 'invitation_accepted', email, email);
-        return userId;
+        return acceptInvitation(transaction, token, password);
       });
     },
 
-    async googleMember(subject: string, revision: number) {
-      return database.transaction().setIsolationLevel('read committed').execute(async (transaction) => {
-        await lockWorkspace(transaction, false);
+    async googleSession(identity: { email: string; subject: string }, revision: number, token?: string) {
+      return database.transaction().setIsolationLevel('read committed').execute(async transaction => {
+        await lockWorkspace(transaction, true);
         const setting = await transaction.selectFrom('gaia_workspace').select('singleton')
           .where('google_login_enabled', '=', true).where('google_login_revision', '=', revision).executeTakeFirst();
         if (!setting) return undefined;
-        const member = await transaction.selectFrom('gaia_member').select('user_id')
-          .where('google_subject', '=', subject).executeTakeFirst();
-        return member?.user_id;
+        const id = token ? await acceptInvitation(transaction, token, identity) :
+          (await transaction.selectFrom('gaia_member').select('user_id')
+            .where('google_subject', '=', identity.subject).executeTakeFirst())?.user_id;
+        if (!id) return undefined;
+        return createGoogleSession(transaction, origin, authSecret, id);
       });
     },
 

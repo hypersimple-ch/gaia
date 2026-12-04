@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
+import { isGoogleLoginBrokerOrigin } from '../packages/provisioning/src/broker-origin.js';
 
 const execute = promisify(execFile);
 export const infra = fileURLToPath(new URL('.', import.meta.url));
@@ -55,9 +56,7 @@ export function saveState(file, state) {
 export function googleLoginBrokerOrigin() {
   const value = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
   if (!value) return undefined;
-  const broker = new URL(value);
-  if (broker.origin !== value || (broker.protocol !== 'https:' && !(broker.protocol === 'http:' &&
-    (['localhost', '127.0.0.1', '[::1]'].includes(broker.hostname) || broker.hostname.endsWith('.localhost'))))) {
+  if (!isGoogleLoginBrokerOrigin(value)) {
     throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN doit être une origine HTTPS exacte (HTTP local uniquement).');
   }
   return value;

@@ -15,6 +15,10 @@
     "./password": {
       "types": "./src/password.d.ts",
       "default": "./src/password.js"
+    },
+    "./broker-origin": {
+      "types": "./src/broker-origin.d.ts",
+      "default": "./src/broker-origin.js"
     }
   },
   "dependencies": {

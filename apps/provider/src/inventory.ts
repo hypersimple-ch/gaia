@@ -1,4 +1,4 @@
-import { canEditBranding, canRecoverDeployment, reissueStatuses, type Workspace } from './workspaces.ts';
+import { canEditWorkspaceSettings, canRecoverDeployment, reissueStatuses, type Workspace } from './workspaces.ts';
 import type { InventoryView } from './inventory-view.ts';
 
 // problem : une action de l'opérateur débloque l'espace ; todo : la suite normale attend l'opérateur.
@@ -46,7 +46,7 @@ export function workspaceActions(workspace: Workspace) {
   if (status === 'invitation_pending') actions.push('resume');
   if (canRecoverDeployment(status)) actions.push('recover');
   if (reissuable && blocked) actions.push('reissue');
-  if (canEditBranding(workspace)) actions.push('branding');
+  if (canEditWorkspaceSettings(workspace)) actions.push('branding');
   if (reissuable && !blocked) actions.push('reissue');
   if (reissuable) actions.push('email');
   if (status === 'invitation_pending') actions.push('secret');

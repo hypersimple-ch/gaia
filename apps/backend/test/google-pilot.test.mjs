@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, randomBytes, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
@@ -11,7 +11,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import pg from 'pg';
 import { chromium } from 'playwright';
 import { email } from '../../provider/test/google-identity-fixture.mjs';
 import tenants from '../../../scripts/recette-tenants.json' with { type: 'json' };
@@ -53,91 +52,112 @@ async function eventually(check, service) {
   assert.fail(`Service indisponible : ${service?.logs() ?? ''}`);
 }
 
-// Same browser/HTTP fixture pattern as recette.mjs and admission.test.mjs: real
-// processes, separate PostgreSQL databases and loopback HTTPS tenant origins.
-async function launchTenant(cleanup, admin, fixture, supplier, tlsOptions) {
-  const databaseName = `gaia_test_${randomUUID().replaceAll('-', '')}`;
-  await admin.query(`CREATE DATABASE ${databaseName}`);
-  cleanup.push(() => admin.query(`DROP DATABASE ${databaseName} WITH (FORCE)`));
-  const connection = new URL(process.env.TEST_DATABASE_URL);
-  connection.pathname = `/${databaseName}`;
-  const webPort = await freePort();
-  const gateway = createTlsServer(tlsOptions, (req, res) => {
-    // A transport-only loopback reverse proxy; the actual Next routes render and proxy the API.
-    const upstream = request({ hostname: '127.0.0.1', port: webPort, path: req.url, method: req.method, headers: req.headers }, response => {
-      res.writeHead(response.statusCode, response.headers);
-      response.pipe(res);
-    });
-    upstream.on('error', () => res.writeHead(502).end());
-    req.pipe(upstream);
-  });
-  const port = await listen(gateway, '::1');
-  cleanup.push(() => new Promise(resolve => { gateway.closeAllConnections(); gateway.close(resolve); }));
-  const origin = `https://${fixture.slug}.localhost:${port}`;
-  const provisionSecret = randomBytes(32).toString('hex');
-  const backend = launch(cleanup, ['dist/server.js'], join(root, 'apps/backend'), {
-    PORT: '0', NODE_ENV: 'test', PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href,
-    BETTER_AUTH_SECRET: randomBytes(32).toString('hex'), PROVISION_SECRET: provisionSecret,
-    GAIA_GOOGLE_LOGIN_BROKER_ORIGIN: supplier,
-  });
-  const backendPort = await eventually(() => /^Gaia backend listening on port (\d+)$/m.exec(backend.logs())?.[1], backend);
-  const web = launch(cleanup, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(webPort)], join(root, 'apps/web'), {
-    BACKEND_URL: `http://127.0.0.1:${backendPort}`,
-  });
-  await eventually(async () => (await fetch(`http://127.0.0.1:${webPort}/api/auth/methods`).catch(() => undefined))?.ok, web);
-  return { ...fixture, origin, provisionSecret };
+const provisioner = join(root, 'infra/provision-local.mjs');
+const execute = promisify(execFile);
+const clientId = 'gaia-local-pilot';
+const clientSecret = 'local-google-fixture-secret';
+
+function googleFixture(supplier, selectedCode) {
+  const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...keys.publicKey.export({ format: 'jwk' }), kid: 'local-pilot', alg: 'RS256', use: 'sig' };
+  const pem = keys.publicKey.export({ type: 'spki', format: 'pem' });
+  const grants = new Map();
+  let visits = 0;
+  const json = (res, body) => res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'max-age=60' }).end(JSON.stringify(body));
+  const handler = async (req, res) => {
+    const url = new URL(req.url, 'http://google.localhost');
+    if (url.pathname === '/o/oauth2/v2/auth') {
+      const params = url.searchParams;
+      if (params.get('client_id') !== clientId || params.get('redirect_uri') !== `${supplier}/api/google/callback` ||
+        params.get('scope') !== 'openid email' || params.get('code_challenge_method') !== 'S256') return res.writeHead(400).end();
+      visits += 1;
+      const code = randomUUID();
+      grants.set(code, { nonce: params.get('nonce'), challenge: params.get('code_challenge'), identity: selectedCode() });
+      const target = new URL(params.get('redirect_uri'));
+      target.searchParams.set('state', params.get('state'));
+      target.searchParams.set('code', code);
+      return res.writeHead(302, { location: target.href }).end();
+    }
+    if (url.pathname === '/oauth2/v1/certs') return json(res, { 'local-pilot': pem });
+    if (url.pathname === '/oauth2/v3/certs') return json(res, { keys: [jwk] });
+    if (url.pathname !== '/token' || req.method !== 'POST') return res.writeHead(404).end();
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const params = new URLSearchParams(Buffer.concat(chunks).toString());
+    const grant = grants.get(params.get('code'));
+    if (!grant || params.get('client_id') !== clientId || params.get('client_secret') !== clientSecret ||
+      params.get('redirect_uri') !== `${supplier}/api/google/callback` ||
+      createHash('sha256').update(params.get('code_verifier') ?? '').digest('base64url') !== grant.challenge) return res.writeHead(400).end();
+    grants.delete(params.get('code'));
+    const iat = Math.floor(Date.now() / 1000);
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const token = `${encode({ alg: 'RS256', kid: 'local-pilot', typ: 'JWT' })}.${encode({
+      iss: 'https://accounts.google.com', aud: grant.identity === 'wrong-audience' ? 'other-client' : clientId,
+      iat, exp: iat + 300, nonce: grant.identity === 'wrong-nonce' ? 'wrong-nonce' : grant.nonce,
+      sub: 'google-ada', email_verified: grant.identity !== 'unverified',
+      email: ['wrong-email', 'renamed'].includes(grant.identity) ? 'other@example.test' : email,
+    })}`;
+    return json(res, { id_token: `${token}.${sign('RSA-SHA256', Buffer.from(token), keys.privateKey).toString('base64url')}` });
+  };
+  return { handler, visits: () => visits };
 }
 
+
 test('browser pilot: one space, invitation refusal and retry, returning member and disable/re-enable isolation', {
-  timeout: 180_000, skip: process.env.GAIA_GOOGLE_WEB_RECIPE !== 'yes',
+  timeout: 900_000, skip: process.env.GAIA_GOOGLE_WEB_RECIPE !== 'yes',
 }, async () => {
-  assert.ok(process.env.TEST_DATABASE_URL, 'Use pnpm replay:google (disposable PostgreSQL)');
   const work = await mkdtemp(join(tmpdir(), 'gaia-google-pilot-'));
   const cleanup = [() => rm(work, { recursive: true, force: true })];
   try {
-    const cert = join(work, 'ca.crt');
+    const host = execFileSync('docker', ['network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}'], { encoding: 'utf8' }).trim();
+    const cert = join(work, 'broker.crt');
     const key = join(work, 'key.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=Gaia local pilot',
-      '-addext', `subjectAltName=${tenants.map(tenant => `DNS:${tenant.slug}.localhost`).join(',')}`, '-keyout', key, '-out', cert], { stdio: 'ignore' });
+      '-addext', `subjectAltName=IP:${host},DNS:accounts.google.com`, '-keyout', key, '-out', cert], { stdio: 'ignore' });
     const tlsOptions = { cert: await readFile(cert), key: await readFile(key) };
-    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
-    cleanup.push(() => admin.end());
     const providerPort = await freePort();
-    const supplier = `http://127.0.0.1:${providerPort}`;
-    let code = 'wrong-email';
-    let googleVisits = 0;
-    // A local authorization endpoint stands for the external Google screen.
-    // Every redirect after that endpoint uses the real provider callback.
-    const google = createServer((req, res) => {
-      const authorization = new URL(req.url, 'http://google.localhost');
-      if (authorization.pathname !== '/o/oauth2/v2/auth') return res.writeHead(404).end();
-      googleVisits += 1;
-      const target = new URL(`${supplier}/api/google/callback`);
-      target.searchParams.set('state', authorization.searchParams.get('state'));
-      target.searchParams.set('code', code);
-      res.writeHead(302, { location: target.href }).end();
+    const gateway = createTlsServer(tlsOptions, (req, res) => {
+      const upstream = request({ hostname: '127.0.0.1', port: providerPort, path: req.url, method: req.method, headers: req.headers }, response => {
+        res.writeHead(response.statusCode, response.headers);
+        response.pipe(res);
+      });
+      upstream.on('error', () => res.writeHead(502).end());
+      req.pipe(upstream);
     });
-    const googlePort = await listen(google, '::1');
-    cleanup.push(() => new Promise(resolve => { google.closeAllConnections(); google.close(resolve); }));
-    const a = await launchTenant(cleanup, admin, tenants[0], supplier, tlsOptions);
-    const b = await launchTenant(cleanup, admin, tenants[1], supplier, tlsOptions);
-    // The provision command enumerates the two genuinely deployed fixture processes.
-    // Console provisioning, invitation issuance, secret inspection and all tenant APIs are real.
-    const deployments = join(work, 'deployments.json');
-    await writeFile(deployments, JSON.stringify(Object.fromEntries([a, b].map(({ slug, origin, provisionSecret }) => [slug, { origin, provisionSecret }]))), { mode: 0o600 });
-    const command = join(work, 'provision');
-    await writeFile(command, `#!${process.execPath}\nconst fs = require('node:fs');\nconst deployed = JSON.parse(fs.readFileSync(${JSON.stringify(deployments)}, 'utf8'));\nconst slug = process.argv[2] === 'inspect' ? process.argv[3] : JSON.parse(fs.readFileSync(0,'utf8')).slug;\nif (!Object.hasOwn(deployed, slug)) process.exit(1);\nconsole.log(JSON.stringify(deployed[slug]));\n`, { mode: 0o700 });
+    const port = await listen(gateway, host);
+    cleanup.push(() => new Promise(resolve => { gateway.closeAllConnections(); gateway.close(resolve); }));
+    const supplier = `https://${host}:${port}`;
+    let code = 'wrong-email';
+    const google = googleFixture(supplier, () => code);
+    const tokenEndpoint = createServer(google.handler);
+    const googlePort = await listen(tokenEndpoint, '::1');
+    cleanup.push(() => new Promise(resolve => { tokenEndpoint.closeAllConnections(); tokenEndpoint.close(resolve); }));
+    const authorizationEndpoint = createTlsServer(tlsOptions, google.handler);
+    const authorizationPort = await listen(authorizationEndpoint, '127.0.0.1');
+    cleanup.push(() => new Promise(resolve => { authorizationEndpoint.closeAllConnections(); authorizationEndpoint.close(resolve); }));
+    const googleOrigin = `http://google.localhost:${googlePort}`;
+    const baseImage = `gaia-tenant:google-pilot-${randomUUID()}`;
+    const image = `${baseImage}-trusted`;
+    cleanup.push(async () => { await execute('docker', ['image', 'rm', image, baseImage]).catch(() => undefined); });
+    await execute('docker', ['build', '--quiet', '-f', 'infra/Dockerfile', '-t', baseImage, '.'], { cwd: root, timeout: 600_000 });
+    // Only this disposable derivative image trusts the local broker TLS certificate.
+    await writeFile(join(work, 'Dockerfile'), `FROM ${baseImage}\nCOPY broker.crt /tmp/gaia-pilot-ca.crt\nENV NODE_EXTRA_CA_CERTS=/tmp/gaia-pilot-ca.crt\n`);
+    await execute('docker', ['build', '--quiet', '-t', image, work], { timeout: 120_000 });
+    const provisionEnv = { ...localEnv, GAIA_LOCAL_STATE_DIR: join(work, 'tenants'), GAIA_LOCAL_IMAGE: image,
+      GAIA_TENANT_ORIGIN_SUFFIX: 'localhost', GAIA_GOOGLE_LOGIN_BROKER_ORIGIN: supplier };
+    const ca = (await execute(provisioner, ['ca'], { env: provisionEnv })).stdout.trim();
+    for (const tenant of tenants) cleanup.push(() => execute(provisioner, ['reset', tenant.slug], { env: provisionEnv, timeout: 120_000 }));
     const stateDir = join(work, 'provider');
     const consoleEnv = {
-      NODE_EXTRA_CA_CERTS: cert, GAIA_PROVIDER_STATE_DIR: stateDir, GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex'),
+      ...provisionEnv, NODE_EXTRA_CA_CERTS: ca, GAIA_PROVIDER_STATE_DIR: stateDir, GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex'),
       GAIA_PROVIDER_ORIGIN: supplier, GAIA_PROVIDER_HOST: '127.0.0.1', PORT: String(providerPort),
       GAIA_PROVIDER_EMAIL: providerEmail, GAIA_PROVIDER_PASSWORD: providerPassword,
-      GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
-      GAIA_TEST_GOOGLE_ORIGIN: `http://google.localhost:${googlePort}`,
+      GAIA_PROVISION_COMMAND: provisioner, GAIA_TEST_GOOGLE_ORIGIN: googleOrigin,
+      GOOGLE_LOGIN_CLIENT_ID: clientId, GOOGLE_LOGIN_CLIENT_SECRET: clientSecret,
     };
     async function startProvider() {
       const service = launch(cleanup, ['test/google-pilot-console.mjs'], join(root, 'apps/provider'), consoleEnv);
-      await eventually(async () => (await fetch(`${supplier}/connexion`).catch(() => undefined))?.ok, service);
+      await eventually(async () => (await fetch(`http://127.0.0.1:${providerPort}/connexion`).catch(() => undefined))?.ok, service);
       return service;
     }
     let provider = await startProvider();
@@ -146,11 +166,15 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       const args = [join(root, 'infra/google-login-inventory.mjs'), join(stateDir, 'provider.sqlite')];
       if (reconcile) args.push('--reconcile', baselineFile);
       const { stdout } = await promisify(execFile)(process.execPath, args, {
-        env: { ...localEnv, NODE_EXTRA_CA_CERTS: cert, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost' },
+        env: { ...localEnv, NODE_EXTRA_CA_CERTS: ca, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost' },
       });
       return JSON.parse(stdout);
     }
-    const browser = await chromium.launch({ channel: 'chrome', args: ['--allow-insecure-localhost'] });
+    // Map the external authorization host to a local TLS endpoint, even across redirects.
+    const browser = await chromium.launch({ channel: 'chrome', args: [
+      '--allow-insecure-localhost', '--no-proxy-server',
+      `--host-resolver-rules=MAP accounts.google.com 127.0.0.1:${authorizationPort}`,
+    ] });
     cleanup.push(() => browser.close());
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const operator = await context.newPage();
@@ -170,13 +194,15 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     }
     await signInOperator();
     const invitations = new Map();
-    for (const space of [a, b]) {
-      const { origin, invitation, refusal } = await createWorkspaceInvitation(operator, supplier, space, email, '/icons.svg',
-        deploymentRefusal, invitations.size ? a.origin : undefined, 30_000);
+    const spaces = [];
+    for (const tenant of tenants) {
+      const { origin, invitation, refusal } = await createWorkspaceInvitation(operator, supplier, tenant, email, '/icons.svg',
+        deploymentRefusal, spaces[0]?.origin, 180_000);
       assert.equal(refusal, undefined);
-      assert.equal(origin, space.origin);
-      invitations.set(space.slug, invitation);
+      spaces.push({ ...tenant, origin });
+      invitations.set(tenant.slug, invitation);
     }
+    const [a, b] = spaces;
     const setting = async (space, enabled) => {
       await operator.goto(`${supplier}/workspaces/${space.slug}/google-login`);
       await operator.getByRole('region', { name: 'Réglage de la connexion Google' }).getByText(enabled ? 'Activée' : 'Désactivée', { exact: true }).waitFor();
@@ -186,8 +212,18 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await setting(a, false);
     await setting(b, false);
     await setting(a, false);
+    const staleEditor = await context.newPage();
+    await staleEditor.goto(`${supplier}/workspaces/${a.slug}/google-login`);
+    await staleEditor.getByText('Désactivée', { exact: true }).waitFor();
     await button(operator, 'Activer la connexion Google').click();
     await operator.getByText('Activée', { exact: true }).waitFor();
+    // A concurrent operator's outdated revision cannot report a successful change.
+    await button(staleEditor, 'Activer la connexion Google').click();
+    await staleEditor.getByText('État indisponible', { exact: true }).waitFor();
+    await staleEditor.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Fermer la notification' }).waitFor();
+    await button(staleEditor, 'Actualiser la connexion Google').click();
+    await staleEditor.getByText('Activée', { exact: true }).waitFor();
+    await staleEditor.close();
     await operator.reload();
     await operator.getByText('Activée', { exact: true }).waitFor();
     await setting(b, false);
@@ -208,10 +244,15 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     assert.equal(await invitationButton(page).count(), 0);
     await page.goto(invitations.get(a.slug));
     await heading(page, 'Bienvenue').waitFor();
-    await invitationButton(page).click();
-    await page.getByText('Connexion Google refusée', { exact: true }).waitFor();
-    assert.equal((await me(page, a)).status(), 401);
-    assert.equal(await page.getByLabel('Adresse e-mail', { exact: true }).inputValue(), email);
+    for (const refusal of ['wrong-email', 'unverified', 'wrong-nonce', 'wrong-audience']) {
+      code = refusal;
+      const returned = page.waitForResponse(response => response.url().startsWith(`${supplier}/api/google/callback?`) && response.status() === 302);
+      await invitationButton(page).click();
+      await returned;
+      await page.getByText('Connexion Google refusée', { exact: true }).waitFor();
+      assert.equal((await me(page, a)).status(), 401);
+      assert.equal(await page.getByLabel('Adresse e-mail', { exact: true }).inputValue(), email);
+    }
     code = 'valid';
     await invitationButton(page).click();
     const initialUsers = await assertMember(page);
@@ -278,7 +319,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     assert.equal(reconciliation.cutoverBlocked, false);
     assert.deepEqual(reconciliation.records.map(({ slug, effectiveGoogle, reason }) => [slug, effectiveGoogle, reason]),
       [[a.slug, true, null], [b.slug, false, null]]);
-    assert.equal(googleVisits, 4); // refusal, retry, returning member, re-enabled member; no disabled attempt reached Google
+    assert.equal(google.visits(), 7); // four refusals, retry, returning member, re-enabled member
     console.log('Google pilot local: A activé, B fermé, invitation refusée puis acceptée, reconnexion, session conservée, fermeture et réactivation confirmées.');
   } finally {
     for (const dispose of cleanup.reverse()) await dispose();

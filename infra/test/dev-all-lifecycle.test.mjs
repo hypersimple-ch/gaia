@@ -35,6 +35,9 @@ function devAllFixture(t, { provider = 'ready', resumeHang = false, preabort = f
   for (const file of ['dev-all.mjs', 'dev-dashboard-log.mjs', 'dev-dashboard-state.mjs', 'provision-common.mjs']) {
     copyFileSync(new URL(`../${file}`, import.meta.url), join(fixture, 'infra', file));
   }
+  const shared = join(fixture, 'packages/provisioning/src');
+  mkdirSync(shared, { recursive: true });
+  copyFileSync(new URL('../../packages/provisioning/src/broker-origin.js', import.meta.url), join(shared, 'broker-origin.js'));
   write(join(root, slug, 'state.json'), JSON.stringify({
     ready: true, image: 'gaia-tenant:local', project, port: 41000,
     origin: `https://${slug}.${suffix}:41000`,
