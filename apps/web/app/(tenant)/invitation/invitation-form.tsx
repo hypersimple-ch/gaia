@@ -16,12 +16,12 @@ const unavailableFeedback = {
 };
 const passwordLength = `Utilisez entre ${PASSWORD_MIN_LENGTH} et ${PASSWORD_MAX_LENGTH} caractères.`;
 const passwordErrors = {
-  short: `Mot de passe trop court : saisissez au moins ${PASSWORD_MIN_LENGTH} caractères.`,
-  long: `Mot de passe trop long : utilisez au maximum ${PASSWORD_MAX_LENGTH} caractères.`,
+  short: `Minimum : ${PASSWORD_MIN_LENGTH} caractères.`,
+  long: `Maximum : ${PASSWORD_MAX_LENGTH} caractères.`,
 };
 const confirmationErrors = {
   missing: "Confirmez votre mot de passe.",
-  mismatch: "Les deux mots de passe ne correspondent pas.",
+  mismatch: "Mots de passe différents.",
 };
 
 function subscribeToFragment(callback: () => void) {

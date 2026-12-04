@@ -1509,26 +1509,28 @@ async function replay(page) {
     if (style[1] !== firstRadius) throw Error(`Rayon différent entre les espaces : ${style[1]} au lieu de ${firstRadius}`);
     await page.evaluate(() => document.fonts.ready);
     if (needsCorrection) {
-      const stableConfirmation = await preserveGeometry(confirmation);
+      const stableConfirmation = await preserveGeometry(confirmation, activate);
       await passwordField.fill('court');
       await confirmation.fill('court');
       await activate.click();
       await page.locator('form').getByRole('alert').waitFor();
+      await page.locator('.gaia-field-feedback-reserved').evaluateAll(slots =>
+        Promise.all(slots.flatMap(slot => slot.getAnimations().map(animation => animation.finished))));
       await stableConfirmation('Mot de passe trop court');
       if (!await passwordField.evaluate(input => input === document.activeElement && input.getAttribute('aria-invalid') === 'true')) {
         throw Error('Mot de passe court non signalé');
       }
       await passwordField.fill('court1');
-      if (!await page.getByRole('alert').filter({hasText:'Mot de passe trop court'}).isVisible()) {
+      if (!await page.locator('form').getByRole('alert').isVisible() || await passwordField.getAttribute('aria-invalid') !== 'true') {
         throw Error('Le message de mot de passe trop court disparaît avant correction');
       }
       await passwordField.fill(password);
       await confirmation.clear();
       await activate.click();
-      const missing = page.getByRole('alert').filter({hasText:'Confirmez votre mot de passe.'});
+      const missing = page.locator('form').getByRole('alert');
       await missing.waitFor();
       await passwordField.fill('Un premier mot de passe différent');
-      if (!await missing.isVisible()) throw Error('Modifier le premier mot de passe efface la confirmation manquante');
+      if (!await missing.isVisible() || await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Modifier le premier mot de passe efface la confirmation manquante');
     }
     await passwordField.fill(password);
     const differentPassword = 'Confirmation incorrecte';
@@ -1546,7 +1548,7 @@ async function replay(page) {
     }
     await revealConfirmation.click();
     const stableActivation = await preserveGeometry(activate);
-    const mismatch = page.getByRole('alert').filter({hasText:'Les deux mots de passe ne correspondent pas.'});
+    const mismatch = page.locator('form').getByRole('alert');
     async function assertMismatch() {
       await mismatch.waitFor();
       if (await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Confirmation différente non signalée');
