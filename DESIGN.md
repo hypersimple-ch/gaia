@@ -271,20 +271,21 @@ components:
 
 ## Composants interactifs
 
-Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le HTML
-natif pour la structure et les champs cachés, et les liens pour les destinations. Un
-dialogue ouvert dans un portail reprend les couleurs de l’espace.
+Utiliser React Aria Components (RAC) pour les boutons, champs, cases, menus,
+dialogues et tableaux interactifs. Gaia définit leur apparence en CSS. Garder
+le HTML natif pour la structure, les champs cachés et les liens de destination.
+Les menus et dialogues ouverts dans un portail reprennent le thème de l’espace.
 
-Pour un bouton à pictogramme seul, utiliser directement `Button` HeroUI avec
-`isIconOnly` et un nom accessible. Conserver les dimensions et les états de
+Pour un bouton à pictogramme seul, donner au `Button` RAC un nom accessible
+et une cible carrée. Conserver les dimensions et les états de
 survol, de focus et d’appui natifs, y compris à la souris et au clavier ; respecter
 le mouvement réduit. Ne pas recréer de composant enveloppe. Le déclencheur de
 menu à trois points reste un composant de menu.
 
 Dans l’application et la console fournisseur, toute actualisation manuelle
-utilise un bouton `ghost` à pictogramme seul (`refaire`), sans libellé visible.
-Pendant l’attente, `isPending` bloque les activations répétées et un `Spinner`
-HeroUI remplace le pictogramme sans modifier les dimensions ni le nom accessible.
+utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible.
+Pendant l’attente, `isPending` bloque les activations répétées et l’indicateur
+CSS de Gaia remplace le pictogramme sans modifier les dimensions ni le nom accessible.
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
 ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des budgets,
 « Actualiser les budgets » ; dans Espaces, « Actualiser le suivi », à côté de
@@ -296,10 +297,8 @@ brouillon de l’actualisation explicite qui le réinitialise : placer le réess
 dans son propre contexte d’échec, sans déplacer l’action explicite.
 
 L’œil du champ de mot de passe conserve sa position et son état accessible.
-Il utilise le bouton natif `ghost` avec `isIconOnly` et l’option explicite
-`data-background="transparent"` pour rester sans fond au survol et à l’appui,
-sans supprimer le focus ni le retour d’appui natifs. Ne pas appliquer cette option
-aux boutons d’actualisation.
+Son bouton RAC reste transparent même au survol et à l’appui, sans supprimer
+le focus ni le retour d’appui. Le bouton d’actualisation garde son fond de survol.
 
 Pour un tableau de consultation adoptant le modèle « Membres », utiliser
 `GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données
@@ -322,7 +321,7 @@ un changement de hauteur normalement animé peut être immédiat.
 
 **Onglets à contenu asynchrone.** Garder le cadre et la navigation en place.
 Sélectionner l’onglet immédiatement ; au premier chargement, afficher son titre et
-un squelette HeroUI qui reprend la forme du contenu, plutôt qu’un texte seul.
+un squelette CSS Gaia qui reprend la forme du contenu, plutôt qu’un texte seul.
 Le soulignement glisse, le squelette pulse doucement et le contenu apparaît en fondu
 de 150 ms. En mouvement réduit, les trois changements sont statiques.
 Au retour, actualiser en arrière-plan sans masquer les données ni écraser un
@@ -347,12 +346,12 @@ lignes vides pour anticiper le message le plus long. Si l’erreur affichée dé
 une ligne, la laisser revenir à la ligne sans la tronquer. Elle reste visible
 jusqu’à ce que la valeur soit valide. Une erreur non liée à un champ peut utiliser
 une notification flottante (toast), sans y répéter une erreur de champ.
-Pour un résultat de page, centrer la notification en haut de la fenêtre sans
-déplacer le focus. Une confirmation disparaît après un délai
-suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain
-essai.
+Pour un résultat de page, utiliser `ActionToast` : Gaia y isole la file et les
+notifications RAC. La notification apparaît en haut au centre sans déplacer le
+focus. Une confirmation disparaît après un délai suspendu au focus clavier ;
+une erreur reste jusqu’à sa fermeture ou au prochain essai.
 
-Sous un `TextField` HeroUI, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
+Sous un `TextField` RAC, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
 `<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,
 avec `isInvalid={invalid}` sur le champ. Seule l’erreur active est annoncée et
 affichée en `--danger` (`#BD493F`), à la place de l’aide facultative (`description`).

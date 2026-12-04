@@ -379,21 +379,20 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
   hauteur), séparé de la zone blanche par un filet `barre-filet`.
 - **Connexion de l’espace** : voir le dégradé à deux arrêts dans « Personnalisation par client ».
 
-### Correspondance avec les variables de HeroUI
+### Variables de thème Gaia
 
-Le thème partagé [`@gaia/ui/styles.css`](../packages/ui/src/styles.css) s’appuie sur HeroUI 3.2.8
-et Tailwind 4. Il utilise `--foreground`, `--muted`, `--surface`, `--border`, `--accent`,
-`--accent-foreground`, `--focus`, `--danger`, `--radius` et les variables `--field-*`.
+Le thème partagé [`@gaia/ui/styles.css`](../packages/ui/src/styles.css) définit
+les surfaces et les contrôles des deux applications. Les couleurs dérivées de
+l’espace sont également transmises aux dialogues et aux menus portalisés.
 
-| Variable HeroUI | Jeton |
+| Variable Gaia | Jeton |
 |---|---|
-| `--background`, `--surface`, `--overlay` | `blanc` |
-| `--foreground`, `--default-foreground` | `obsidienne` |
-| `--default` | `fond-neutre` |
-| `--muted`, `--field-placeholder` | `gris-texte` |
-| `--border`, `--separator` | `gris-filet` |
+| `--surface` | `blanc` |
+| `--foreground` | `obsidienne` |
+| `--muted` | `gris-texte`, également utilisé pour le texte indicatif des champs |
+| `--border` | `gris-filet` |
 | `--accent` | Couleur principale de l’espace |
-| `--focus`, `--link` | Teinte de la couleur principale avec contraste adapté à la surface, ou texte neutre pour un lien non teinté |
+| `--focus` | Teinte de la couleur principale avec contraste adapté à la surface |
 | `--accent-foreground` | Noir ou blanc selon le contraste du fond |
 | `--danger` | Rouge d’erreur (`#BD493F`), distinct de `rouge` (`#D4574E`) |
 | `--field-border` (1 px) | `gris-champ` |
@@ -594,12 +593,11 @@ contrôles, même s'il n'a qu'un pictogramme.
 
 ## Components
 
-Choisir HeroUI par défaut quand le composant convient : `Button` pour les actions,
-`TextField` et `Input` pour les champs, `Checkbox` pour les cases, `Modal` pour les
-dialogues et `Table` pour les données tabulaires. Appliquer les variantes Gaia avec
-les variables ci-dessus. Garder les ancres et `Link` de Next.js pour les destinations,
-les éléments HTML de structure et les champs cachés natifs (`csrf`, `action`).
-Les dialogues portalisés réutilisent les couleurs de l’espace affiché.
+Utiliser React Aria Components (RAC) pour les contrôles interactifs. Gaia possède
+les styles, y compris le survol, l’appui, le focus visible et les états de validation.
+Garder les ancres et `Link` de Next.js pour les destinations, les éléments HTML de
+structure et les champs cachés natifs (`csrf`, `action`). Les menus et dialogues
+portalisés reprennent le thème de l’espace affiché.
 Dans une navigation, le marqueur de page courante et le focus visible restent distincts ;
 ne pas ajouter de soulignement au survol. Garder les liens dans le texte reconnaissables.
 
@@ -612,7 +610,7 @@ un changement de hauteur normalement animé peut être immédiat.
 conserver le cadre, la barre et, pour les onglets adressables, les liens directs et
 l’historique. Marquer la sélection dès l’activation et faire glisser le soulignement.
 Au premier chargement, afficher le titre du panneau et réserver les zones de données
-avec des `Skeleton` HeroUI de même forme (lignes de liste, champs, chiffres).
+avec des squelettes CSS Gaia de même forme (lignes de liste, champs, chiffres).
 Annoncer le chargement aux lecteurs d’écran sans leur faire parcourir ces formes.
 Le squelette pulse doucement ; dès que les données arrivent, les révéler par un
 fondu de 150 ms, sans délai minimal. Avec `prefers-reduced-motion: reduce`, garder
@@ -628,7 +626,8 @@ résultat de page, utiliser une notification `Toast` centrée en haut de la fen�
 du focus : titre court pour le résultat, description facultative pour le détail ou la prochaine
 action. Une confirmation est temporaire (pause au focus), une erreur reste jusqu’à fermeture ou nouvel
 essai. La notification disparaît en fondu, sauf si la réduction des animations est activée.
-Conserver le bouton de fermeture natif de HeroUI, sans l’agrandir ni lui réserver une colonne.
+`ActionToast` isole la file et les notifications RAC. Garder une cible de fermeture
+accessible au clavier et au toucher, sans masquer le texte sur petit écran.
 Cette règle ne fige pas les hauteurs lors d’une navigation, d’un filtre ou d’un
 changement d’étape.
 
@@ -657,17 +656,17 @@ le reste.
   (actions des tableaux d’administration et « Modifier » dans l’adresse e-mail). Le texte reste
   souligné et le fond transparent, même au survol et à l’appui. Le contrôle reste un bouton HTML ;
   pour naviguer vers une URL, utiliser un lien.
-- **À pictogramme seul** : utiliser directement `Button` HeroUI avec `isIconOnly`,
-  un nom accessible et sa géométrie carrée adaptée à la taille du bouton.
-  Pour une action discrète, choisir `variant="ghost"`. Garder les états natifs de
+- **À pictogramme seul** : donner au `Button` RAC un nom accessible et une cible
+  carrée adaptée à la taille du bouton. Pour une action discrète, garder le fond
+  transparent au repos. Conserver les états de
   survol, de focus et d’appui (souris, tactile et clavier), sans agrandir le
   pictogramme ni recréer un composant enveloppe. En mouvement réduit, supprimer
   le changement d’échelle à l’appui. Le déclencheur de menu à trois points
   conserve son composant de menu et le fond neutre de l’état ouvert.
 - **Actualisation manuelle** (application et console fournisseur) : un bouton
-  `ghost` et `isIconOnly` avec le pictogramme `refaire`, sans texte visible.
+  discret avec le pictogramme `refaire`, sans texte visible.
   En attente, `isPending` interdit une nouvelle activation ; remplacer le
-  pictogramme par un `Spinner` HeroUI de petite taille, sans changement de
+  pictogramme par l’indicateur CSS Gaia de petite taille, sans changement de
   dimensions ni de nom accessible. Utiliser « Actualiser le suivi » pour Espaces,
   « Actualiser » pour Utilisateurs, Crédits et Journal et « Actualiser les budgets »
   dans le dialogue des budgets. Après un échec d’actualisation en arrière-plan
@@ -718,12 +717,9 @@ le reste.
   prendre cette couleur. `FieldFeedback` réserve la hauteur du plus long message possible.
 - **Bouton intégré à un champ :** texte ou pictogramme, le bouton reste transparent au repos,
   au survol, au focus et à l’appui, même si le pointeur quitte le bouton avant le relâchement.
-  Dans `PasswordField`, l’œil est un `Button` HeroUI `ghost` avec `isIconOnly`
-  et `data-background="transparent"` : cette option explicite conserve le fond
-  transparent au survol et à l’appui, même si le pointeur quitte le bouton avant
-  le relâchement. Conserver sa position et ses dimensions propres au champ, son
-  nom accessible, son état `aria-pressed` et le focus ainsi que l’appui natifs.
-  Ne pas utiliser cette option pour les boutons d’actualisation.
+  Dans `PasswordField`, le bouton RAC de l’œil conserve sa position et sa taille,
+  son nom accessible, son état `aria-pressed`, son retour d’appui et son focus visible.
+  Le bouton d’actualisation conserve, lui, son fond de survol.
 - **Adresse e-mail en lecture seule (rappelée ou imposée) :** fond neutre, texte gris texte.
   L’adresse reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre
   de tabulation. Au survol, afficher l’adresse entière. Une adresse imposée, comme celle
@@ -1030,31 +1026,19 @@ Ce que les maquettes supposent du code. Les seuils marqués « proposition » pe
   réponse en cours et le retour d’appui des boutons à pictogramme respectent le
   réglage « moins de mouvement », quel que soit le mode d’activation.
 
-## Composants HeroUI
+## Primitives de l’interface
 
-Correspondance proposée par Claude, à ajuster par Mateo. Noms vérifiés dans la documentation de
-HeroUI v3 le 25.11.2026, sauf ceux marqués « à vérifier ».
-
-| Dans ce fichier | Composant HeroUI |
+| Usage | Choix |
 |---|---|
-| Boutons | `Button` |
-| Champ, étiquette, aide, erreur | `TextField`, `Input`, `TextArea`, `Label`, `Description`, `FieldError` |
-| Interrupteur | `Switch` |
-| Case à cocher, bouton radio | `Checkbox`, `RadioGroup` |
-| Contrôle à segments | `ToggleButtonGroup` |
-| Onglets | `Tabs` |
-| Menus, choix du modèle | `Dropdown`, `ListBox` |
-| Liste de toutes les sources | `Popover` |
-| Dialogues | `Modal`, via `GaiaModal` dans `@gaia/ui` |
-| Bulle d'aide | `Tooltip` |
-| Étiquettes, sources | `Chip` |
-| Initiales | `Avatar` |
-| Tableaux | `Table` |
-| Signalements | `Alert` |
-| Bouton en attente | `Spinner` dans le `Button` |
-| Champ « Rechercher », recherche dans la mémoire | champ de recherche de HeroUI (nom à vérifier) ou `TextField` |
-| Filtre d'une liste, menu du compte | `Dropdown` |
-| Confirmation d'une action réussie | notification de HeroUI (nom à vérifier), habillée comme le signalement « fait accompli » |
+| Actions | `Button` RAC ; `ActionButton` pour réserver la place de l’indicateur d’attente |
+| Saisie, libellé, aide, erreur | `TextField`, `Input`, `Label`, `Text slot="description"` et `FieldError` RAC ; `FieldFeedback` pour réserver l’espace |
+| Choix multiples | `Checkbox` RAC avec indicateur Gaia et état sélectionné distinct en couleurs forcées |
+| Menu de commandes et de destinations | `GaiaDropdown` : `MenuTrigger`, `Popover`, `Menu`, `MenuItem` RAC ; conserver les URL des destinations |
+| Dialogue | `GaiaModal` : `ModalOverlay`, `Modal` et `Dialog` RAC |
+| Tableau interactif | `GaiaTable` et les éléments de collection RAC ; conserver en-têtes, cellules et accès aux actions en disposition empilée |
+| Chargement | Indicateur et squelette en HTML/CSS Gaia ; état annoncé par le contrôle ou la région concernée, formes décoratives masquées aux lecteurs d’écran |
+| Résultat d’une action | `ActionToast` de Gaia, seul point de contact avec la file et les API de notification instables de RAC |
+| Structures et éléments purement visuels | HTML sémantique et CSS Gaia |
 
 Propres à Gaia, à construire : la saisie du chat, la bulle de l'utilisateur, la ligne « ce que
 Gaia a fait », la carte de confirmation, la jauge, la ligne de réglage, le bloc de
@@ -1075,11 +1059,10 @@ Objectifs de conception, pas une conformité déclarée.
   ni en `gris-contour` sur fond blanc.
 - Une erreur de champ est annoncée (`role="alert"`) et reliée à son champ ; elle dit le problème
   et quoi faire.
-- Cibles de 32 px au moins ; 44 px sur l'écran de connexion. Dans les maquettes, la croix
-  d'une recherche et les trois points d'une ligne font 32 px. Exception : la fermeture des toasts
-  conserve la taille et le comportement natifs de HeroUI, y compris sur l’écran de connexion.
-- La confirmation d'une action s'annonce sans prendre le focus (`role="status"`). Un
-  interrupteur figé le dit (`aria-disabled`) et la phrase voisine explique pourquoi.
+- Cibles de 32 px au moins ; 44 px sur l’écran de connexion. La fermeture d’une
+  notification reste accessible sans chevaucher le message à 320 px de large.
+- La confirmation d’une action s’annonce sans prendre le focus. Un interrupteur
+  figé le dit (`aria-disabled`) et la phrase voisine explique pourquoi.
 - Un menu ouvert par un bouton l'annonce (`aria-haspopup`, `aria-expanded`).
 
 ## Textes de l'interface
@@ -1173,7 +1156,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
 « Shapes »). Proposition de Gilbert du 27.11.2026, à valider par Mateo.
 
 - **Menus et dialogues.** Le `GaiaDropdown` partagé remplace le popover natif des actions de
-  ligne. HeroUI ancre le menu aux trois points et le repositionne au bord de la fenêtre.
+  ligne. RAC ancre le menu aux trois points et le repositionne au bord de la fenêtre.
   L’action principale reste en clair ; le menu présente ses liens et commandes en lignes
   plates, non soulignées et sans bordure individuelle, avec un focus clavier visible.
   Le menu se ferme avant l’ouverture d’un dialogue. À la fermeture, le focus revient
@@ -1186,7 +1169,7 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   nom de l’espace, les champs et les actions restent accessibles. Le titre Outfit fait 20 px.
   Les rayons continus (et de repli) suivent « Shapes » pour le panneau, les champs, les
   boutons et les signalements. Les champs font au moins 42 px et les boutons de confirmation
-  au moins 32 px. « Annuler » reste bordé même hors focus. HeroUI confine et restitue le focus.
+  au moins 32 px. « Annuler » reste bordé même hors focus. RAC confine et restitue le focus.
   Hors menu, réutiliser `GaiaTableModalTrigger` : le bouton garde le focus jusqu’à l’ouverture
   et monte le dialogue uniquement pendant son affichage. La page fournit le contenu et les
   actions et garde la main sur les données, les requêtes et les résultats. Si une écriture
@@ -1211,8 +1194,8 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
 - **Espaces.** Une phrase de compte et « Nouvel espace » (seul bouton principal à fond nuit) ;
   dessous, le filtre « Tous / À traiter » (`/?vue=a-traiter`) conserve ses compteurs. Le filtre
   courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
-  L’heure du dernier relevé et le bouton `ghost` à pictogramme seul `refaire`
-  (nom accessible « Actualiser le suivi », remplacé visuellement par un `Spinner`
+  L’heure du dernier relevé et le bouton discret à pictogramme seul `refaire`
+  (nom accessible « Actualiser le suivi », remplacé visuellement par un indicateur CSS
   pendant l’attente) restent groupés, y compris en disposition étroite.
   L’actualisation conserve le filtre et efface l’éventuel avis d’erreur de reprise.
   Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,

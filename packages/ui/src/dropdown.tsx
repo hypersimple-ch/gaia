@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
-import { useRef, useState, type ReactNode } from "react";
+import { Button, Menu, MenuItem, MenuTrigger, Popover, TableStateContext } from "react-aria-components";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { restoreTriggerFocus } from "./modal";
 import { useScreenTheme } from "./screen-theme";
@@ -19,6 +19,7 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const theme = useScreenTheme();
+  const table = useContext(TableStateContext);
   const [open, setOpen] = useState(false);
 
   function runCommand(command: Command) {
@@ -35,7 +36,12 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
       if (!next) restoreTriggerFocus(triggerRef.current);
     }}>
       <Button ref={triggerRef} className={triggerClassName} aria-label={label}
-        onFocus={event => event.stopPropagation()}>{trigger}</Button>
+        onFocus={event => {
+          event.stopPropagation();
+          // In a grid cell, let the menu button handle Up/Down instead of moving rows.
+          table?.setKeyboardNavigationDisabled(true);
+        }}
+        onBlur={() => table?.setKeyboardNavigationDisabled(false)}>{trigger}</Button>
       <Popover placement="bottom end" offset={4} className="gaia-dropdown" style={theme}>
         <Menu className="gaia-dropdown-menu">
           {items.map(({ command, href, label }) => command === undefined ? (

@@ -825,6 +825,21 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const members = grid(page, 'Membres');
     await assertColumns(members, ['Adresse e-mail', 'Droits', 'Actions']);
     await assertNavigation(page, 'Utilisateurs');
+    await page.emulateMedia({ forcedColors: 'active' });
+    try {
+      await assertNavigation(page, 'Utilisateurs');
+      const nav = page.getByRole('navigation', { name: 'Administration' });
+      const marker = item => item.evaluate(element => {
+        const style = getComputedStyle(element);
+        return parseFloat(style.borderBottomWidth) && style.borderBottomStyle !== 'none' ? style.borderBottomColor : '';
+      });
+      const current = await marker(link(nav, 'Utilisateurs'));
+      if (!current || current === await marker(link(nav, 'Crédits'))) {
+        throw Error('La page courante ne se distingue plus en couleurs forcées.');
+      }
+    } finally {
+      await page.emulateMedia({ forcedColors: null });
+    }
     const destination = `${administrationUrl}?onglet=journal`;
     const newTab = page.context().waitForEvent('page');
     await link(page, 'Journal').click({ modifiers: ['ControlOrMeta'] });
@@ -844,11 +859,17 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
 
     const admin = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /^direction@example\.invalid/ }) });
     const modifyAdmin = button(admin, 'Modifier les droits');
+    await page.mouse.move(0, 0);
+    const actionColor = control => control.evaluate(element => getComputedStyle(element).backgroundColor);
+    const workspaceActionColor = await actionColor(inviteButton);
     await modifyAdmin.press('Enter');
     const onlyAdmin = dialog.getByRole('checkbox', { name: 'Administrateur', exact: true });
     if (await onlyAdmin.isEnabled() || !await onlyAdmin.isChecked()) throw Error('Le dernier administrateur n’est pas protégé.');
     const designer = dialog.getByRole('checkbox', { name: 'Designer', exact: true });
     await expectFocus(designer, 'Ouverture des droits du dernier administrateur');
+    if (await actionColor(button(dialog, 'Enregistrer')) !== workspaceActionColor) {
+      throw Error('L’action principale du dialogue a perdu la couleur de l’espace.');
+    }
     for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
       await page.keyboard.press(key);
       if (!await dialog.evaluate(element => element.contains(document.activeElement))) {

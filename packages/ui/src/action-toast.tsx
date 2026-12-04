@@ -7,13 +7,25 @@ import {
   UNSTABLE_ToastQueue as ToastQueue,
   UNSTABLE_ToastRegion as ToastRegion,
 } from "react-aria-components";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pictogram } from "./notice";
 
 type ActionResult = { title?: string; description?: string; error?: boolean; href?: string; linkLabel?: string };
 
 export function ActionToast({ title, description, error, href, linkLabel, onDismiss }: ActionResult & { onDismiss?: () => void }) {
-  const [queue] = useState(() => new ToastQueue<ActionResult>({ maxVisibleToasts: 1 }));
+  const visible = useRef<HTMLDivElement>(null);
+  const [queue] = useState(() => new ToastQueue<ActionResult>({
+    maxVisibleToasts: 1,
+    wrapUpdate(notify, action) {
+      const toast = visible.current;
+      if (action !== "remove" || !toast || !matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        notify();
+        return;
+      }
+      // Notify even if a newer result replaces this element during its fade.
+      void toast.animate([{ opacity: 1 }, { opacity: 0 }], 150).finished.then(notify, notify);
+    },
+  }));
 
   useEffect(() => {
     if (!title) return;
@@ -24,7 +36,7 @@ export function ActionToast({ title, description, error, href, linkLabel, onDism
   return (
     <ToastRegion queue={queue} className="gaia-action-toast-region" aria-label="Notifications">
       {({ toast }) => (
-        <Toast toast={toast} className="gaia-action-toast" data-error={toast.content.error || undefined}>
+        <Toast ref={visible} toast={toast} className="gaia-action-toast" data-error={toast.content.error || undefined}>
           <Pictogram className="gaia-action-toast-indicator" name={toast.content.error ? "alerte" : "coche"} />
           <div className="gaia-action-toast-message">
             <ToastContent>

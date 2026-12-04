@@ -10,8 +10,6 @@
   },
   "dependencies": {
     "@gaia/provisioning": "workspace:*",
-    "@heroui/react": "^3.2.8",
-    "@heroui/styles": "^3.2.8",
     "react-aria-components": "1.22.1",
     "tailwindcss": "^4.3.0"
   },

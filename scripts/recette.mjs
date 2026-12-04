@@ -1691,11 +1691,21 @@ async function replay(page) {
               document.getElementById(id)?.textContent.includes(message)), {ids:description, message})) {
               throw Error('Erreur non associée au champ');
             }
-            if (!await error.evaluate(element => {
-              const feedback = element.closest('.gaia-field-feedback');
-              const slot = feedback.parentElement;
-              return Promise.allSettled(slot.getAnimations().map(animation => animation.finished)).then(() =>
-                feedback.scrollHeight <= slot.clientHeight + 1 && feedback.scrollWidth <= slot.clientWidth + 1);
+            if (!await error.evaluate(async element => {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              for (let parent = element; parent; parent = parent.parentElement) {
+                const style = getComputedStyle(parent);
+                const clipsX = ['hidden', 'clip'].includes(style.overflowX);
+                const clipsY = ['hidden', 'clip'].includes(style.overflowY);
+                if (!clipsX && !clipsY) continue;
+                await Promise.allSettled(parent.getAnimations().map(animation => animation.finished));
+                const box = parent.getBoundingClientRect();
+                if ([...range.getClientRects()].some(line =>
+                  (clipsX && (line.left < box.left - 1 || line.right > box.right + 1))
+                  || (clipsY && (line.top < box.top - 1 || line.bottom > box.bottom + 1)))) return false;
+              }
+              return true;
             })) throw Error('Message de champ tronqué');
             await page.evaluate(() => window.scrollTo(0, 0));
             await stable(`Erreur visible : ${message}`);
@@ -1707,23 +1717,32 @@ async function replay(page) {
             await stable('Champ corrigé');
           }
           if (width === 390) {
+            const logoTop = await logo.evaluate(input => input.getBoundingClientRect().top + scrollY);
             await title.fill(' ');
             await save.press('Enter');
             const alert = branding.getByRole('alert');
             await alert.waitFor();
-            const compactHeight = await alert.evaluate(element => element.closest('.gaia-field-feedback').clientHeight);
+            const textHeight = () => alert.evaluate(element => {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              return range.getBoundingClientRect().height;
+            });
+            const compactHeight = await textHeight();
             await title.fill('A\u0007B');
             await branding.getByText('Saisissez un nom de 1 à 100 caractères, sans caractères de contrôle.', {exact:true}).waitFor();
             equal(await alert.count(), 1, 'Une seule annonce pour le nom encore invalide');
-            if (await alert.evaluate(element => element.closest('.gaia-field-feedback').clientHeight) <= compactHeight) {
+            if (await textHeight() <= compactHeight) {
               throw Error('Message long non remis à la ligne');
             }
             await title.fill('Atelier du Léman');
             await alert.waitFor({state:'hidden'});
-            await page.waitForFunction(() => {
-              const slot = document.querySelector('.branding-editor .gaia-field-feedback-reserved');
-              return slot.clientHeight === slot.firstElementChild.clientHeight;
-            });
+            const logoInput = await logo.elementHandle();
+            try {
+              await page.waitForFunction(({input, top}) =>
+                Math.abs(input.getBoundingClientRect().top + scrollY - top) <= 0.75, {input:logoInput, top:logoTop});
+            } finally {
+              await logoInput.dispose();
+            }
             await save.focus();
             await page.evaluate(() => window.scrollTo(0, 0));
             await stable('Correction du message sur plusieurs lignes');
