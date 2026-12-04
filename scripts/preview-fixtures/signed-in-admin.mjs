@@ -36,8 +36,9 @@ export async function signedInAdmin({ origin, provisionSecret, work, browserArgs
     await post('/api/invitations/accept', { token, password }, 204);
     await post('/api/auth/sign-in/email', { email, password }, 200);
     const url = `${origin}/administration`;
+    // This server-rendered protected route redirects guests and non-admins.
+    // A successful navigation to the intended URL is independent of UI copy.
     if (!(await page.goto(url))?.ok() || page.url() !== url) throw Error('Administration inaccessible.');
-    await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
     const storageState = join(work, 'session.json');
     writeFileSync(storageState, JSON.stringify(await context.storageState()), { mode: 0o600, flag: 'wx' });
     return { url, storageState };

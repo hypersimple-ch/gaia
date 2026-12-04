@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 import { disposableCheckout, launch, previewImages, ready, stop } from './preview-harness.mjs';

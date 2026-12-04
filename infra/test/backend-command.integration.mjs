@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
@@ -50,6 +50,32 @@ function listening(port) {
     socket.once('error', () => resolve(false));
   });
 }
+
+test('disposable commands reject remote Docker targets before any daemon operation', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'gaia-remote-docker-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const log = join(directory, 'calls');
+  // The CLI boundary records operations without ever connecting to a daemon.
+  writeFileSync(join(directory, 'docker'), `#!/bin/sh
+printf '%s\\n' "$*" >> "$DOCKER_PROBE_LOG"
+if [ "$1" = context ] && [ "$2" = inspect ]; then
+  printf '%s\\n' 'ssh://remote.invalid'
+  exit 0
+fi
+exit 99
+`, { mode: 0o700 });
+  for (const command of ['preview:tenant', 'test:backend']) {
+    for (const target of [{ DOCKER_HOST: 'tcp://remote.invalid:2375', DOCKER_CONTEXT: '' }, { DOCKER_HOST: '', DOCKER_CONTEXT: 'remote' }]) {
+      rmSync(log, { force: true });
+      const result = spawnSync('pnpm', [command], { cwd: source, encoding: 'utf8', timeout: 30_000,
+        env: { ...env, ...target, PATH: `${directory}:${env.PATH}`, DOCKER_PROBE_LOG: log } });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
+      if (target.DOCKER_CONTEXT) assert.deepEqual(calls.map(call => call.split(' ').slice(0, 2)), [['context', 'inspect']]);
+      else assert.deepEqual(calls, []);
+    }
+  }
+});
 
 test('public backend command discovers suites and disposes its PostgreSQL server', { timeout: 600_000 }, async t => {
   const checkout = mkdtempSync(join(tmpdir(), 'gaia-backend-command-'));

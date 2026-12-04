@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
-import { source, launch, ready, stop } from './preview-harness.mjs';
+import { disposableCheckout, source, launch, ready, stop } from './preview-harness.mjs';
 
 const admin = 'admin@example.test';
-
 
 async function api(page, path, body) {
   return page.evaluate(async ({ path, body }) => {
@@ -19,19 +20,22 @@ async function api(page, path, body) {
 async function adminPage(context, entry) {
   const page = await context.newPage();
   assert.equal((await page.goto(entry.url)).status(), 200);
-  await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/administration');
   assert.deepEqual(await api(page, '/api/me'), { status: 200, data: { email: admin, role: 'admin', designer: false } });
   return page;
 }
 
 test('signed-in admin handoffs enter protected pages and isolate sessions and company data', { timeout: 1_500_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'gaia-admin-preview-test-'));
   const sessions = [];
   let browser;
   try {
     const first = launch(source, 'signed-in-admin'); sessions.push(first);
     const a = await ready(first, '/administration', { storageState: true });
-    const second = launch(source, 'signed-in-admin'); sessions.push(second);
+    const edited = disposableCheckout(root, 'edited');
+    const page = join(edited, 'apps/web/app/(tenant)/administration/page.tsx');
+    writeFileSync(page, readFileSync(page, 'utf8').replace('title="Administration"', 'title="Espace de gestion révisé"'));
+    const second = launch(edited, 'signed-in-admin'); sessions.push(second);
     const b = await ready(second, '/administration', { storageState: true });
     assert.notEqual(new URL(a.url).hostname, new URL(b.url).hostname);
     assert.notEqual(new URL(a.url).origin, new URL(b.url).origin);
@@ -64,5 +68,6 @@ test('signed-in admin handoffs enter protected pages and isolate sessions and co
   } finally {
     await browser?.close();
     await Promise.all(sessions.map(stop));
+    rmSync(root, { recursive: true, force: true });
   }
 });

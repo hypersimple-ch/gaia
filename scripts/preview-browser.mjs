@@ -1,14 +1,32 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 
-const execute = promisify(execFile);
+async function installBrowser(signal) {
+  const timeout = AbortSignal.timeout(300_000);
+  const stopped = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  stopped.throwIfAborted();
+  const child = spawn('pnpm', ['exec', 'playwright', 'install', 'chromium'], { detached: true, stdio: 'inherit' });
+  const cancel = () => {
+    if (!child.pid) return;
+    try { process.kill(-child.pid, 'SIGTERM'); }
+    catch (error) { if (error.code !== 'ESRCH') throw error; }
+  };
+  stopped.addEventListener('abort', cancel, { once: true });
+  try {
+    const [code, termination] = await once(child, 'close');
+    stopped.throwIfAborted();
+    if (code !== 0) throw Error(`Installation de Chromium : arrêt ${code ?? termination}`);
+  } finally {
+    stopped.removeEventListener('abort', cancel);
+  }
+}
 
 export async function launchPreviewBrowser({ headless = true, args, signal } = {}) {
   signal?.throwIfAborted();
   if (!existsSync(chromium.executablePath())) {
-    await execute('pnpm', ['exec', 'playwright', 'install', 'chromium'], { signal, timeout: 300_000 });
+    await installBrowser(signal);
   }
   signal?.throwIfAborted();
   const browser = await chromium.launch({ headless, channel: 'chromium', args, timeout: 30_000,
