@@ -102,12 +102,17 @@ test('Google admission is invitation-bound and returning login uses only the sta
       ? `${alpine.origin}/invitation?google=refused`
       : `${alpine.origin}/connexion?google=refused`);
     assert.equal((await alpine.request('/api/me', undefined, cookies(refused))).status, 401);
+    assert.deepEqual(await (await alpine.request('/api/invitations/preview', { token: alpine.token })).json(), { email });
   }
   const accepted = await signIn(alpine, 'valid', alpine.token);
   assert.equal(accepted.headers.get('location'), alpine.origin);
   const session = cookies(accepted);
   assert.deepEqual(await (await alpine.request('/api/me', undefined, session)).json(), { email, role: 'admin', designer: false });
   assert.equal((await alpine.request('/api/invitations/preview', { token: alpine.token })).status, 404);
+  const consumed = await alpine.request('/api/auth/google/start', { token: alpine.token });
+  assert.equal(consumed.status, 404);
+  assert.equal((await consumed.json()).code, 'invalid_invitation');
+  assert.notEqual((await alpine.request('/api/auth/sign-in/email', { email, password })).status, 200);
   assert.equal((await leman.request('/api/me', undefined, session)).status, 401);
   const returning = await signIn(alpine, 'renamed');
   assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(returning))).json(), { email, role: 'admin', designer: false });
@@ -140,6 +145,24 @@ test('Google admission is invitation-bound and returning login uses only the sta
   assert.equal((await alpine.request('/api/me', undefined, session)).status, 200);
   leman.stopBroker();
   assert.equal((await leman.request('/api/auth/sign-in/email', { email, password })).status, 200);
+});
+
+test('two simultaneous admissions of the same pending invitation create only one Google-bound member', async (t) => {
+  const space = await tenant(t, 'https://admission-race.test', true);
+  const results = await Promise.all([
+    signIn(space, 'valid', space.token),
+    signIn(space, 'valid', space.token),
+  ]);
+  const accepted = results.filter(response => response.headers.get('location') === space.origin);
+  assert.equal(accepted.length, 1);
+  const refused = results.find(response => response !== accepted[0]);
+  assert.equal(refused.headers.get('location'), `${space.origin}/invitation?google=refused`);
+  assert.equal((await space.request('/api/me', undefined, cookies(refused))).status, 401);
+  const session = cookies(accepted[0]);
+  assert.deepEqual(await (await space.request('/api/me', undefined, session)).json(), { email, role: 'admin', designer: false });
+  assert.equal((await space.request('/api/invitations/preview', { token: space.token })).status, 404);
+  const returning = await signIn(space, 'renamed');
+  assert.deepEqual(await (await space.request('/api/me', undefined, cookies(returning))).json(), { email, role: 'admin', designer: false });
 });
 
 test('a transfer cannot open a tenant session in another browser, another space, or a second time', async (t) => {
