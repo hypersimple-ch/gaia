@@ -538,18 +538,19 @@ de `border-radius`. Choix de Gilbert du 25.11.2026, après un essai comparatif.
 À rayon égal, un angle continu paraît plus carré qu'un arc de cercle : il a à peu près la
 rondeur d'un arc de cercle d'un rayon moitié moindre (0,54 fois, calculé). Les rayons sont donc
 plus grands qu'au tour 9, et la dernière colonne donne le rayon à employer quand le navigateur
-ne dessine pas les angles continus.
+ne dessine pas les angles continus. Ces rayons de repli sont des jetons de `rounded` (suffixe
+`-repli`) dans l'en-tête de `DESIGN.md`, que `pnpm check:design` accepte.
 
 | Quoi | Rayon, angle continu | Repli, arc de cercle |
 |---|---|---|
-| Contrôles sur une ligne : boutons à texte, champs, recherche, lignes de la barre de gauche, bloc de l'utilisateur, suggestions, contrôle à segments | la moitié de la hauteur (`rounded.controle`) | 10 px ; 12 px de 42 à 48 px de haut |
-| Boutons à pictogramme seul : envoyer, arrêter, « + », trois points, effacer une recherche | la moitié de la hauteur (`rounded.controle`) : un carré aux coins doux | 10 px |
-| Petites étiquettes : sources, étiquette de droit, « À confirmer », « Par défaut », réponse incomplète | la moitié de la hauteur (`rounded.controle`) | 7 px |
-| La saisie du chat | 34 px (`rounded.saisie`) | 22 px |
-| Surfaces : carte de connexion, dialogues, menus, carte de confirmation, bande des crédits, zones de texte de plusieurs lignes | 26 px (`rounded.surface`) | 16 px |
-| Petits encadrés dans une surface : signalements, confirmation d'une action, fichiers joints, souvenirs transmis, effets d'un changement | 19 px (`rounded.encadre`) | 12 px |
-| Éléments de menu, bulle d'aide | 16 px (`rounded.element-de-menu`) | 10 px |
-| Bulle de l'utilisateur | 28 px (`rounded.bulle`), 6 px en bas à droite | 18 px, 6 px en bas à droite |
+| Contrôles sur une ligne : boutons à texte, champs, recherche, lignes de la barre de gauche, bloc de l'utilisateur, suggestions, contrôle à segments | la moitié de la hauteur (`rounded.controle`) | 10 px (`rounded.controle-repli`) ; 12 px de 42 à 48 px de haut (`rounded.controle-haut-repli`) |
+| Boutons à pictogramme seul : envoyer, arrêter, « + », trois points, effacer une recherche | la moitié de la hauteur (`rounded.controle`) : un carré aux coins doux | 10 px (`rounded.controle-repli`) |
+| Petites étiquettes : sources, étiquette de droit, « À confirmer », « Par défaut », réponse incomplète | la moitié de la hauteur (`rounded.controle`) | 7 px (`rounded.etiquette-repli`) |
+| La saisie du chat | 34 px (`rounded.saisie`) | 22 px (`rounded.saisie-repli`) |
+| Surfaces : carte de connexion, dialogues, menus, carte de confirmation, bande des crédits, zones de texte de plusieurs lignes | 26 px (`rounded.surface`) | 16 px (`rounded.surface-repli`) |
+| Petits encadrés dans une surface : signalements, confirmation d'une action, fichiers joints, souvenirs transmis, effets d'un changement | 19 px (`rounded.encadre`) | 12 px (`rounded.encadre-repli`) |
+| Éléments de menu, bulle d'aide | 16 px (`rounded.element-de-menu`) | 10 px (`rounded.element-de-menu-repli`) |
+| Bulle de l'utilisateur | 28 px (`rounded.bulle`), 6 px en bas à droite (`rounded.bulle-coin`) | 18 px (`rounded.bulle-repli`), 6 px en bas à droite (`rounded.bulle-coin`) |
 | Ce qui est un cercle sans être un bouton : initiales, interrupteur, bouton radio, numéro de source, jauge, indicateur de travail, pictogramme d'une connexion | cercle (`rounded.cercle`), en arc de cercle | cercle |
 
 Les actions principales de l’application et de la console fournisseur suivent le bouton
