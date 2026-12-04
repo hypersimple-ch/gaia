@@ -436,3 +436,28 @@ test('reports a literal nuit in a component as in a stylesheet', (t) => {
 
   assert.deepEqual(check(root).findings, [{ file: 'packages/ui/src/mark.tsx', line: 2, rule: 'accent' }]);
 });
+
+test('reads paint attributes after a > in the same tag, in conditional values and after a URL in text', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/icon.tsx': [
+      'export const Icon = ({ a, b, ok, tone }) => (',
+      '  <svg>',
+      '    <path d={a > b ? "M0" : "M1"} fill="#aa0001" />',
+      '    <path title="a > b" fill="#aa0002" />',
+      '    <path fill={ok ? "currentColor" : "#aa0003"} />',
+      "    <p>Voir l'aide sur http://gaia.example/aide</p><path fill=\"#aa0004\" />",
+      "    <div style={{ color: tone === 'red' ? 'var(--x)' : 'var(--y)' }} className=\"a\" />",
+      '  </svg>',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/web/app/icon.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 5, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 6, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 7, rule: 'style' },
+  ]);
+});
