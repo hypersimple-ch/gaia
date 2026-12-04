@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Description, FieldError, Input, Label, Spinner, TextField, type ButtonProps } from "@heroui/react";
+import { Button, FieldError, Input, Label, Text, TextField } from "react-aria-components";
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
 
@@ -36,11 +36,11 @@ export function FieldFeedback({ description, error, messages, reserveLine }: Fie
   const feedback = (
     <>
       {messages?.map(message => (
-        <span key={message} className="field-error" data-visible="true" aria-hidden="true">{message}</span>
+        <span key={message} className="gaia-field-error" aria-hidden="true">{message}</span>
       ))}
-      {description && error && <span className="description" aria-hidden="true">{description}</span>}
-      {error ? <FieldError><span role="alert">{error}</span></FieldError>
-        : description && <Description>{description}</Description>}
+      {description && error && <span className="gaia-description" aria-hidden="true">{description}</span>}
+      {error ? <FieldError className="gaia-field-error"><span role="alert">{error}</span></FieldError>
+        : description && <Text className="gaia-description" slot="description">{description}</Text>}
     </>
   );
   return reserveLine ? (
@@ -62,6 +62,7 @@ export function EmailField({ type = "email", defaultValue, autoFocus, placeholde
 }) {
   return (
     <TextField
+      className="gaia-text-field"
       name="email"
       type={type}
       isRequired
@@ -71,8 +72,9 @@ export function EmailField({ type = "email", defaultValue, autoFocus, placeholde
       isInvalid={invalid}
       onChange={onChange}
     >
-      <Label>Adresse e-mail</Label>
+      <Label className="gaia-label">Adresse e-mail</Label>
       <Input
+        className="gaia-input"
         id="email"
         autoComplete="username"
         inputMode="email"
@@ -94,10 +96,10 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
   pending?: boolean;
 }) {
   return (
-    <TextField name="email" type={type} isReadOnly>
-      <Label>Adresse e-mail</Label>
+    <TextField className="gaia-text-field" name="email" type={type} isReadOnly>
+      <Label className="gaia-label">Adresse e-mail</Label>
       <div className={onModify ? "email-with-modifier" : "locked-email"}>
-        <Input id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
+        <Input className="gaia-input" id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
         {onModify ? (
           <TextActionButton className="modify-email" isDisabled={pending} onPress={onModify}>
             Modifier
@@ -125,6 +127,7 @@ export function PasswordField({
   const [visible, setVisible] = useState(false);
   return (
     <TextField
+      className="gaia-text-field"
       name={name}
       type={visible ? "text" : "password"}
       isRequired
@@ -134,9 +137,10 @@ export function PasswordField({
       isInvalid={Boolean(error)}
       onChange={onChange}
     >
-      <Label>{label}</Label>
+      <Label className="gaia-label">{label}</Label>
       <div className="password-entry">
         <Input
+          className="gaia-input"
           id={name}
           autoComplete={autoComplete}
           spellCheck={false}
@@ -147,11 +151,8 @@ export function PasswordField({
           maxLength={maxLength}
         />
         <Button
-          isIconOnly
-          data-background="transparent"
           type="button"
-          variant="ghost"
-          className="password-toggle"
+          className="gaia-button gaia-icon-button password-toggle"
           aria-label={`Afficher : ${label.toLowerCase()}`}
           aria-controls={name}
           aria-pressed={visible}
@@ -167,17 +168,20 @@ export function PasswordField({
   );
 }
 
-export function ActionButton({ children, className, isPending, pendingLabel, ...props }: Omit<ButtonProps, "children"> & {
+export function GaiaSpinner({ className }: { className?: string }) {
+  return <span className={`gaia-spinner${className ? ` ${className}` : ""}`} aria-hidden="true" />;
+}
+
+export function ActionButton({ children, className, isPending, pendingLabel, ...props }: Omit<ComponentProps<typeof Button>, "children"> & {
   children: ReactNode;
   pendingLabel?: string;
 }) {
   return (
     <Button
-      variant="ghost"
       {...props}
       className={typeof className === "function"
-        ? state => `gaia-action-button ${className(state) ?? ""}`
-        : `gaia-action-button${className ? ` ${className}` : ""}`}
+        ? state => `gaia-button gaia-action-button ${className(state) ?? ""}`
+        : `gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
       isPending={isPending}
     >
       {isPending === undefined && !pendingLabel ? children : (
@@ -185,7 +189,7 @@ export function ActionButton({ children, className, isPending, pendingLabel, ...
           <span className="gaia-action-label" aria-hidden={Boolean(isPending && pendingLabel) || undefined}>{children}</span>
           {pendingLabel && <span className="gaia-action-label" aria-hidden={!isPending || undefined}>{pendingLabel}</span>}
           <span className="gaia-action-progress" aria-hidden="true">
-            {isPending && <Spinner size="sm" color="current" />}
+            {isPending && <GaiaSpinner />}
           </span>
         </span>
       )}
@@ -193,7 +197,7 @@ export function ActionButton({ children, className, isPending, pendingLabel, ...
   );
 }
 
-export function TextActionButton({ className, type = "button", ...props }: Omit<ComponentProps<typeof ActionButton>, "className" | "variant"> & {
+export function TextActionButton({ className, type = "button", ...props }: Omit<ComponentProps<typeof ActionButton>, "className"> & {
   className?: string;
 }) {
   return (
@@ -211,7 +215,7 @@ export function SubmitButton({ pending, label, pendingLabel }: {
   pendingLabel?: string;
 }) {
   return (
-    <ActionButton type="submit" variant="primary" className="primary-action" isPending={pending} pendingLabel={pendingLabel}>
+    <ActionButton type="submit" className="primary-action" isPending={pending} pendingLabel={pendingLabel}>
       {label}
     </ActionButton>
   );

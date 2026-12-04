@@ -16,6 +16,7 @@
     "@heroui/react": "^3.2.8",
     "next": "^16.4.6",
     "react": "^19.2.0",
+    "react-aria-components": "1.22.1",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {

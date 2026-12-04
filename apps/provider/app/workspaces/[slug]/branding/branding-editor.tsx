@@ -211,7 +211,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
               </TextField>
             </fieldset>
             <div className="provider-form-actions">
-              <ActionButton type="submit" variant="primary" className="primary-action" isDisabled={pending === 'verify'}
+              <ActionButton type="submit" className="primary-action" isDisabled={pending === 'verify'}
                 isPending={pending === 'save'} pendingLabel="Enregistrement…">Enregistrer l’apparence</ActionButton>
             </div>
           </form>
@@ -219,7 +219,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
         </div>
       )}
       <div className="branding-verify">
-        <ActionButton type="button" variant="ghost" className="provider-control provider-control-outline"
+        <ActionButton type="button" className="provider-control provider-control-outline"
           isDisabled={pending === 'save'} isPending={pending === 'load' || pending === 'verify'}
           pendingLabel={pending === 'load' ? 'Chargement de l’apparence…' : 'Vérification de l’apparence…'} onPress={verify}>
           {saved ? 'Vérifier l’apparence' : 'Recharger l’apparence'}

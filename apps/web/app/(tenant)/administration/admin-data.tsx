@@ -148,7 +148,7 @@ export function AdminLoadError({ status, retry, loading }: { status: number; ret
       <Notice error>{status === 401 ? "Votre session a expiré." : status === 403
         ? "Vous n’avez plus accès à l’administration." : "Impossible de charger cette page."}</Notice>
       {status === 401 ? <a href="/connexion">Se reconnecter</a> : status === 403 ? null
-        : <ActionButton variant="ghost" className="gaia-modal-button" type="button" onPress={retry}
+        : <ActionButton className="gaia-modal-button" type="button" onPress={retry}
           isPending={loading} pendingLabel="Nouvel essai…">Réessayer</ActionButton>}
     </div>
   );

@@ -366,10 +366,12 @@ async function replay(page) {
     await page.keyboard.press('Space');
     equal(await password.getAttribute('type'), 'text', 'Mot de passe fournisseur visible sur demande');
     equal(await reveal.getAttribute('aria-pressed'), 'true', 'État accessible du mot de passe visible');
+    if (!await focused(reveal)) throw Error('Le focus quitte la commande de visibilité');
     await page.keyboard.press('Enter');
     equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
     equal(await reveal.getAttribute('aria-pressed'), 'false', 'État accessible du mot de passe masqué');
     equal(await password.inputValue(), 'Mot-de-passe-fictif-incorrect!', 'Mot de passe conservé après affichage');
+    if (!await focused(reveal)) throw Error('Le focus quitte la commande après masquage');
     await assertPressFeedback(submit);
     for (const width of [resolution.width, 390]) {
       await page.setViewportSize({width, height:900});
@@ -379,6 +381,7 @@ async function replay(page) {
         await submit.click();
         await page.getByRole('button', {name:'Connexion…', exact:true}).waitFor();
         await stableSignIn('Connexion en cours');
+        await assertSpinnerMotion(submit);
         await clickAtCenter(submit);
         await waitForFocus(submit);
         release();
@@ -469,6 +472,22 @@ async function replay(page) {
         });
         await page.emulateMedia({reducedMotion:null});
       }
+    }
+  }
+  async function assertSpinnerMotion(control) {
+    try {
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await control.evaluate(element => {
+        if (!element.getAnimations({subtree:true}).some(animation => animation.effect?.getTiming().iterations === Infinity)) {
+          throw Error('Le chargement ne présente pas de mouvement continu');
+        }
+      });
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.waitForFunction(element => !element.getAnimations({subtree:true}).some(
+        animation => animation.effect?.getTiming().iterations === Infinity
+      ), await control.elementHandle());
+    } finally {
+      await page.emulateMedia({reducedMotion:null});
     }
   }
   async function waitForFocus(locator) {
@@ -1440,6 +1459,9 @@ async function replay(page) {
     async function assertMismatch() {
       await mismatch.waitFor();
       if (await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Confirmation différente non signalée');
+      const describedBy = (await confirmation.getAttribute('aria-describedby'))?.split(/\s+/) ?? [];
+      const errorId = await mismatch.evaluate(element => element.closest('[id]')?.id);
+      if (!errorId || !describedBy.includes(errorId)) throw Error('Erreur de confirmation non associée au champ');
     }
     async function assertMismatchCleared() {
       await mismatch.waitFor({state:'hidden'});

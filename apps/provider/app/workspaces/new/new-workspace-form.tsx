@@ -158,7 +158,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
           type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
       </fieldset>
       <div className="provider-form-actions">
-        <ActionButton type="submit" variant="primary" className="primary-action" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
+        <ActionButton type="submit" className="primary-action" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
         <a href="/" className="provider-control">Annuler</a>
       </div>
       <p className="description">Le déploiement peut prendre plusieurs minutes.</p>

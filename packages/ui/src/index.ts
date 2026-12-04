@@ -1,5 +1,5 @@
 export { ActionToast } from "./action-toast";
-export { ActionButton, EmailField, FieldFeedback, PasswordField, ReadOnlyEmail, SubmitButton, TextActionButton } from "./controls";
+export { ActionButton, EmailField, FieldFeedback, GaiaSpinner, PasswordField, ReadOnlyEmail, SubmitButton, TextActionButton } from "./controls";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaModal, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";

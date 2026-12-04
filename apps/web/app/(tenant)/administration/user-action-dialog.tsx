@@ -223,10 +223,10 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
       isPending={busy}
       onClose={() => { if (!request.current) onClose(); }}
       actions={handoff
-        ? <ActionButton type="button" variant="ghost" className="gaia-modal-button gaia-modal-button--primary" onPress={copyLink}>
+        ? <ActionButton type="button" className="gaia-modal-button gaia-modal-button--primary" onPress={copyLink}>
           <Pictogram name="copier" /> Copier le lien
         </ActionButton>
-        : <ActionButton type="submit" form={id} variant="ghost" className="gaia-modal-button gaia-modal-button--primary"
+        : <ActionButton type="submit" form={id} className="gaia-modal-button gaia-modal-button--primary"
           isPending={busy} pendingLabel="En cours…">{content.submit}</ActionButton>}
     >
       {handoff ? (

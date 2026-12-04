@@ -85,7 +85,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           </div>
           <div className="tenant-admin-toolbar">
             <AdminRefresh retry={refresh} loading={loading} failed={refreshFailed} />
-            <ActionButton type="button" variant="ghost" className="gaia-modal-button gaia-modal-button--primary" aria-haspopup="dialog"
+            <ActionButton type="button" className="gaia-modal-button gaia-modal-button--primary" aria-haspopup="dialog"
               ref={inviteButton} aria-disabled={loading || undefined} onPress={event => open(event.target, { kind: "create" })}>
               <Pictogram name="plus" /> Inviter une personne
             </ActionButton>

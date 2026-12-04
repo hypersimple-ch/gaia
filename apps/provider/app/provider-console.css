@@ -49,9 +49,9 @@
 
 .provider-control-outline { border: 1px solid var(--field-border); }
 
-.provider-console .gaia-form .input { padding-inline: var(--provider-field-padding, 0.875rem); }
+.provider-console .gaia-form :is(.input, .gaia-input) { padding-inline: var(--provider-field-padding, 0.875rem); }
 
-.provider-console .gaia-form .description {
+.provider-console .gaia-form :is(.description, .gaia-description) {
   font-size: 0.875rem;
   line-height: inherit;
 }
@@ -64,7 +64,7 @@
 }
 
 .provider-console .provider-form-actions .primary-action { inline-size: auto; }
-.provider-form-actions .button.primary-action { padding-inline: 1rem; }
+.provider-form-actions .gaia-button.primary-action { padding-inline: 1rem; }
 
 .provider-console .provider-logout .primary-action {
   width: auto;
