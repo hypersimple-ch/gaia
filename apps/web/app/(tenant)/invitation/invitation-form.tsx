@@ -23,8 +23,6 @@ const confirmationErrors = {
   missing: "Confirmez votre mot de passe.",
   mismatch: "Les deux mots de passe ne correspondent pas.",
 };
-const passwordMessages = Object.values(passwordErrors);
-const confirmationMessages = Object.values(confirmationErrors);
 
 function subscribeToFragment(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -146,7 +144,7 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
 
   return (
     <>
-    <form className="gaia-form" action={invitationPath} method="post" noValidate onSubmit={submit} onChange={revalidate}>
+    <form className="gaia-form gaia-invitation-form" action={invitationPath} method="post" noValidate onSubmit={submit} onChange={revalidate}>
       <ActionToast {...error} error />
       <ReadOnlyEmail email={preview.email} />
       <PasswordField
@@ -157,7 +155,6 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
         minLength={PASSWORD_MIN_LENGTH}
         maxLength={PASSWORD_MAX_LENGTH}
         description={passwordLength}
-        messages={passwordMessages}
         error={fieldError?.field === "password" ? fieldError.message : undefined}
         pending={pending}
       />
@@ -167,7 +164,6 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
         autoComplete="new-password"
         minLength={PASSWORD_MIN_LENGTH}
         maxLength={PASSWORD_MAX_LENGTH}
-        messages={confirmationMessages}
         error={fieldError?.field === "confirmation" ? fieldError.message : undefined}
         pending={pending}
       />

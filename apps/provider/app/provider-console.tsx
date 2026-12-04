@@ -1,4 +1,4 @@
-import { Pictogram, SubmitButton } from '@gaia/ui';
+import { ActionButton, Pictogram } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import './provider-console.css';
 
@@ -22,7 +22,7 @@ export function ProviderConsole({ title, csrf, home, children }: {
         </nav>
         <form className="provider-logout" action="/api/logout" method="post">
           <input type="hidden" name="csrf" value={csrf} />
-          <SubmitButton label="Se déconnecter" />
+          <ActionButton type="submit" className="provider-control provider-control-outline">Se déconnecter</ActionButton>
         </form>
       </aside>
       <main className="provider-main">

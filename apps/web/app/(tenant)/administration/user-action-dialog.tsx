@@ -270,7 +270,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
                     setError({ message: invalidEmail, email: true });
                   }
                 }} />
-              <Feedback field id={`${id}-email-error`} message={error?.email ? error.message : undefined}
+              <Feedback field error id={`${id}-email-error`} message={error?.email ? error.message : undefined}
                 reserve={[invalidEmail, errors.invitation_pending!, errors.member_exists!]} />
             </TextField>
           )}

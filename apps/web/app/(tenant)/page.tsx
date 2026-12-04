@@ -4,7 +4,6 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCreditStatus, getMember } from "../../lib/backend";
 import { CreditNotices } from "./credit-notice";
-import { SignOutForm } from "./sign-out-form";
 
 export default async function WorkspacePage() {
   const cookie = (await headers()).get("cookie");
@@ -18,7 +17,6 @@ export default async function WorkspacePage() {
     <PrivateChat email={member.email} admin={admin} initialPercent={personal?.percentUsed ?? null}>
       {personal && <CreditNotices alerts={personal.alerts} scope="individual" />}
       {company && <CreditNotices alerts={company.alerts} scope="company" />}
-      <SignOutForm />
     </PrivateChat>
   );
 }

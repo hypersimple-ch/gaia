@@ -2,11 +2,21 @@
 
 import { Cell, Row } from 'react-aria-components';
 import type { ComponentProps, ReactNode } from 'react';
+import { restoreInventoryMenuFocus } from './inventory-focus';
 
 function renderActionsCell(props: ComponentProps<'td'> | ComponentProps<'div'>) {
   // The inventory is a native (non-virtualized) table.
   const { onKeyDownCapture, ...cell } = props as ComponentProps<'td'>;
   return <td {...cell} onKeyDownCapture={event => {
+    // Portalled menus/dialogues still bubble through this React cell; let their
+    // own keyboard handlers close them without the grid moving focus to a row action.
+    if (event.target instanceof Element && !event.currentTarget.contains(event.target)) {
+      if (event.key === 'Escape' && event.target.closest('[role="menu"]')) {
+        const trigger = event.currentTarget.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"][aria-expanded="true"]');
+        if (trigger) restoreInventoryMenuFocus(trigger);
+      }
+      return;
+    }
     // Give the menu its native first/last-item shortcuts. All other keys,
     // including Left/Right between actions, remain grid navigation.
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown')

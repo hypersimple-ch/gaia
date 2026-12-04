@@ -119,6 +119,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
   const errorSummary = useRef<HTMLDivElement>(null);
   const editing = draft !== null;
   const showRefreshError = refreshFailed && !loading;
+  const invalidReason = Boolean(reason && !reason.trim());
   const { cycle, members, byModel, alerts } = snapshot;
   // Revalidation updates the displayed snapshot, never the optimistic-concurrency baseline.
   const { changes, remaining: unallocated } = creditDraftDelta(draft, members, cycle.unallocated);
@@ -181,7 +182,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
           </div>
           {!editing && <div className="tenant-admin-toolbar">
             <AdminRefresh retry={reload} loading={loading} failed={refreshFailed} />
-            <button ref={launcher} className="gaia-modal-button" type="button" disabled={loading} onClick={() => {
+            <ActionButton ref={launcher} className="gaia-modal-button" type="button" isDisabled={loading} onPress={() => {
               setDraft({
                 cycleId: cycle.id,
                 previousBudgets: {},
@@ -191,7 +192,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                 error: "",
               });
               setNotice(undefined);
-            }}>Modifier les budgets</button>
+            }}>Modifier les budgets</ActionButton>
           </div>}
         </div>
         <form method="post" aria-labelledby="credit-budget-heading" aria-describedby="credit-budget-help" onSubmit={save}>
@@ -204,25 +205,28 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               <tbody role="rowgroup">
                 {members.map(({ id, email, budget, consumed }, index) => {
                   const atThreshold = budget > 0 && 5 * consumed >= 4 * budget;
+                  const value = draft?.values[id];
+                  const invalidBudget = value !== undefined && (!value.trim() || !Number.isInteger(Number(value))
+                    || Number(value) < consumed || Number(value) > cycle.envelope);
                   return <tr key={id} role="row">
                     <th scope="row" role="rowheader">{email}</th>
                     <td role="cell" data-label={editing ? undefined : "Budget"}>
                       {editing ? (
-                        <div className="tenant-credit-field">
-                          <label htmlFor={`budget-${id}`}>Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></label>
-                          <input ref={index === 0 ? firstField : undefined} id={`budget-${id}`} name={`budget-${id}`}
-                            className="gaia-input" type="number" inputMode="numeric" min={consumed} max={cycle.envelope} step={1}
-                            required readOnly={pending} value={draft.values[id] ?? String(budget)} onChange={(event) => {
-                              const value = event.currentTarget.value;
-                              setDraft(current => current && ({
-                                ...current,
-                                previousBudgets: id in current.previousBudgets
-                                  ? current.previousBudgets : { ...current.previousBudgets, [id]: budget },
-                                values: { ...current.values, [id]: value },
-                                error: "",
-                              }));
-                            }} />
-                        </div>
+                        <TextField className="gaia-text-field tenant-credit-field" name={`budget-${id}`} type="number"
+                          isRequired isReadOnly={pending} isInvalid={invalidBudget} value={value ?? String(budget)} onChange={value => {
+                            setDraft(current => current && ({
+                              ...current,
+                              previousBudgets: id in current.previousBudgets
+                                ? current.previousBudgets : { ...current.previousBudgets, [id]: budget },
+                              values: { ...current.values, [id]: value },
+                              error: "",
+                            }));
+                          }}>
+                          <Label className="gaia-label">Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></Label>
+                          <Input ref={index === 0 ? firstField : undefined} className="gaia-input"
+                            inputMode="numeric" min={consumed} max={cycle.envelope} step={1} required />
+                          <FieldFeedback error={invalidBudget ? `Saisissez un nombre entier entre ${units.format(consumed)} et ${units.format(cycle.envelope)}.` : undefined} />
+                        </TextField>
                       ) : units.format(budget)}
                     </td>
                     <td role="cell" data-label="Consommé">
@@ -247,24 +251,22 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               <p className="secondary">{unallocated < 0
                 ? `Crédits à libérer avant de pouvoir répartir ces budgets : ${units.format(-unallocated)}.`
                 : `Crédits non attribués après modification : ${units.format(unallocated)}.`}</p>
-              <div className="tenant-credit-field tenant-credit-reason">
-                <label htmlFor="budget-reason">Motif de la modification (obligatoire)</label>
-                <input id="budget-reason" name="reason" className="gaia-input" type="text" maxLength={160}
-                  required pattern={".*\\S.*"} aria-describedby="budget-reason-help"
-                  readOnly={pending} value={reason} onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setDraft(current => current && ({ ...current, reason: value, error: "" }));
-                  }} />
-                <p className="secondary" id="budget-reason-help">160 caractères au maximum. Indiquez le motif budgétaire sans données privées.</p>
-              </div>
+              <TextField className="gaia-text-field tenant-credit-field tenant-credit-reason" name="reason"
+                isRequired isReadOnly={pending} isInvalid={invalidReason} value={reason} onChange={value => {
+                  setDraft(current => current && ({ ...current, reason: value, error: "" }));
+                }}>
+                <Label className="gaia-label">Motif de la modification (obligatoire)</Label>
+                <Input className="gaia-input" required maxLength={160} pattern={".*\\S.*"} />
+                <FieldFeedback error={invalidReason ? "Indiquez un motif." : undefined} description="160 caractères au maximum. Indiquez le motif budgétaire sans données privées." />
+              </TextField>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
               <div className="tenant-admin-dialog-actions">
                 <RefreshButton aria-label="Actualiser les budgets" onPress={refreshDraft}
                   isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} />
-                <button className="gaia-modal-button" type="button" disabled={pending} onClick={() => {
+                <ActionButton className="gaia-modal-button" type="button" isDisabled={pending} onPress={() => {
                   setDraft(null);
                   requestAnimationFrame(() => launcher.current?.focus());
-                }}>Annuler</button>
+                }}>Annuler</ActionButton>
                 <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit"
                   isDisabled={loading && !pending} isPending={pending} pendingLabel="Enregistrement…">
                   Enregistrer les budgets
@@ -286,8 +288,10 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
         {!byModel.length ? <p className="secondary">Aucun crédit consommé pour ce cycle.</p> : (
           <dl className="tenant-credit-models">
             {byModel.map(({ model, consumed }) => (
-              <div key={model}><dt title={model}>{model}</dt><dd>{units.format(consumed)} {consumed === 1 ? "crédit" : "crédits"}
-                <small>{percent.format(consumed / cycle.consumed)}</small></dd></div>
+              <div key={model}><dt title={model}>{model}</dt><dd>
+                <meter aria-hidden="true" max={cycle.consumed || 1} value={consumed} />
+                <span>{percent.format(cycle.consumed ? consumed / cycle.consumed : 0)}</span>
+                <small>{units.format(consumed)} {consumed === 1 ? "crédit" : "crédits"}</small></dd></div>
             ))}
           </dl>
         )}
@@ -372,7 +376,7 @@ function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }:
           <thead><tr><th scope="col">Membre</th><th scope="col">Budget au renouvellement</th></tr></thead>
           <tbody>{next.members.map(({ id, email, budget }) => <tr key={id}>
             <th scope="row">{email}</th>
-            <td data-label="Budget au renouvellement">{draft ? <TextField className="tenant-credit-field" name={`next-budget-${id}`} type="number" isRequired isReadOnly={pending}
+            <td data-label={draft ? undefined : "Budget au renouvellement"}>{draft ? <TextField className="gaia-text-field tenant-credit-field" name={`next-budget-${id}`} type="number" isRequired isReadOnly={pending}
               value={draft.values[id] ?? String(budget)} isInvalid={id in draft.values && invalidBudget(draft.values[id])} onChange={value => {
                 setDraft(current => current && ({
                   ...current,
@@ -381,7 +385,7 @@ function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }:
                   error: "",
                 }));
               }}>
-              <Label>Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></Label>
+              <Label className="gaia-label">Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></Label>
               <Input className="gaia-input" inputMode="numeric" min={0} max={next.envelope} step={1} required />
               <FieldFeedback error={id in draft.values && invalidBudget(draft.values[id]) ? `Saisissez un nombre entier entre 0 et ${units.format(next.envelope)}.` : undefined} />
             </TextField> : units.format(budget)}</td>
@@ -392,9 +396,9 @@ function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }:
         <p className="secondary">{remaining < 0
           ? `Crédits à libérer dans le prochain cycle : ${units.format(-remaining)}.`
           : `Crédits non attribués après modification : ${units.format(remaining)}.`}</p>
-        <TextField className="tenant-credit-field tenant-credit-reason" name="reason" value={reason} isRequired isReadOnly={pending} isInvalid={invalidReason}
+        <TextField className="gaia-text-field tenant-credit-field tenant-credit-reason" name="reason" value={reason} isRequired isReadOnly={pending} isInvalid={invalidReason}
           onChange={value => setDraft(current => current && ({ ...current, reason: value, error: "" }))}>
-          <Label>Motif de la modification (obligatoire)</Label>
+          <Label className="gaia-label">Motif de la modification (obligatoire)</Label>
           <Input className="gaia-input" required maxLength={160} pattern={".*\\S.*"} />
           <FieldFeedback error={invalidReason ? "Indiquez un motif." : undefined} description="160 caractères au maximum. Indiquez le motif budgétaire sans données privées." />
         </TextField>

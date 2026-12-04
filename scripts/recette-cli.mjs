@@ -139,7 +139,7 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await next.getByRole('spinbutton', { name: `Budget en crédits pour ${address}`, exact: true }).fill('120');
   await next.getByLabel('Motif de la modification (obligatoire)', { exact: true }).fill('Répartition future fictive');
   await next.getByRole('button', { name: 'Enregistrer les budgets du prochain cycle', exact: true }).click();
-  await next.getByText('Budgets du prochain cycle enregistrés.', { exact: true }).waitFor();
+  await next.getByRole('row').filter({ hasText: address }).getByRole('cell', { name: '120', exact: true }).waitFor();
   const summary = await (await page.request.get(`${origins[0]}/api/admin/credits`)).json();
   if (summary.cycle.envelope !== 1100 || summary.next.envelope !== 800 ||
       summary.members.find(member => member.email === address).budget !== 125 ||
@@ -152,6 +152,7 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   const futureBudget = page.getByRole('row').filter({ hasText: 'Répartition future fictive' });
   await futureBudget.getByText('Budget du prochain cycle modifié', { exact: false }).waitFor();
   await page.goto(origins[1]);
+  await page.locator('.workspace-account summary').click();
 
   await button('Se déconnecter').click();
   await heading('Connexion').waitFor();

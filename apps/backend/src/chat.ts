@@ -294,18 +294,29 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       try {
         const { threads } = await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false });
         const needle = query.trim().toLocaleLowerCase();
-        const result: { id: string; title?: string }[] = [];
+        const result: { id: string; title?: string; updatedAt: string; snippet?: string }[] = [];
         for (const thread of threads.filter(t => !t.metadata?.gaiaConversationId)) {
           if (deleted.has(thread.id)) continue;
           let match = !needle || (thread.title ?? '').toLocaleLowerCase().includes(needle);
-          if (!match) {
+          let snippet: string | undefined;
+          if (needle) {
             for (const variant of threads.filter(t => t.id === thread.id || t.metadata?.gaiaConversationId === thread.id)) {
-              if ((variant.title ?? '').toLocaleLowerCase().includes(needle)) { match = true; break; }
+              if ((variant.title ?? '').toLocaleLowerCase().includes(needle)) match = true;
               const { messages } = await memory.recall({ threadId: variant.id, resourceId: userId, perPage: false, hideSignals: false });
-              if (messages.filter(visibleMessage).some(m => project(m).text.toLocaleLowerCase().includes(needle))) { match = true; break; }
+              for (const message of messages.filter(visibleMessage)) {
+                const text = project(message).text;
+                const index = text.toLocaleLowerCase().indexOf(needle);
+                if (index < 0) continue;
+                match = true;
+                const start = Math.max(0, index - 80);
+                const end = Math.min(text.length, index + needle.length + 120, start + 240);
+                snippet = `${start ? '… ' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+                break;
+              }
+              if (snippet) break;
             }
           }
-          if (match && !deleted.has(thread.id)) result.push({ id: thread.id, title: thread.title });
+          if (match && !deleted.has(thread.id)) result.push({ id: thread.id, title: thread.title, updatedAt: thread.updatedAt.toISOString(), ...(snippet ? { snippet } : {}) });
         }
         return result.filter(thread => !deleted.has(thread.id));
       } finally { activeLists--; if (deleted.size) schedulePurge(); }

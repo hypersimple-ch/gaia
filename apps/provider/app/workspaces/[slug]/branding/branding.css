@@ -3,7 +3,7 @@
 
 .branding-editor {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   align-items: start;
   gap: 2rem;
   max-inline-size: 58rem;
@@ -17,7 +17,7 @@
 .branding-verify { gap: 0.375rem; }
 .branding-note { color: var(--muted); font-size: 0.875rem; }
 
-.branding-editor .gaia-text-field { --gaia-control-height: 3rem; }
+.branding-editor .gaia-text-field { --gaia-control-height: 2.75rem; }
 .branding-editor .gaia-input:disabled { opacity: 0.65; }
 
 .branding-sample {
@@ -38,9 +38,9 @@
   padding: 1rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 16px;
   box-shadow: 0 0.75rem 2rem var(--gaia-panel-shadow);
-  font-weight: 600;
+  font: 600 1.25rem/1.2 var(--font-display);
 }
 
 .branding-sample-action {
@@ -50,8 +50,10 @@
   background: var(--gaia-accent);
   color: var(--gaia-accent-text);
   text-align: center;
+  font: 500 0.9375rem/1.25 var(--font-sans);
 }
 
-@media (width < 48rem) {
-  .branding-editor { grid-template-columns: minmax(0, 1fr); }
+@supports (corner-shape: squircle) {
+  .branding-sample, .branding-sample-panel { border-radius: 26px; corner-shape: squircle; }
+  .branding-sample-action { border-radius: 999px; corner-shape: squircle; }
 }

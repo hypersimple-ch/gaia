@@ -554,6 +554,10 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await page.reload();
   await history.getByText(`${longName} · fixture/alternate-20261204`, { exact: false }).waitFor();
   assert.match(await picker.innerText(), new RegExp(longName));
+  const sendBounds = await send.boundingBox();
+  assert.ok(sendBounds && sendBounds.x >= 0 && sendBounds.x + sendBounds.width <= page.viewportSize().width,
+    'an approved long model name keeps the send control within the mobile viewport');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the conversation does not overflow horizontally');
   assert.deepEqual(calls.map(call => call.model), ['deepseek/deepseek-v4.1-flash-20260910', 'fixture/alternate-20261204']);
   const { id } = (await (await request('/api/chat/threads', { cookie })).json())[0];
   const defaultModel = (await (await request('/api/chat/models', { cookie })).json()).models.find(model => model.default);
@@ -584,6 +588,8 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.equal(calls.length, 17, 'auxiliary usage exhausted the budget before another conversational call');
   assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 3);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 100);
+  await page.waitForFunction(() => document.querySelector('textarea')?.readOnly === true);
+  assert.equal(await send.isDisabled(), true, 'a confirmed exhausted individual budget stops another generation without discarding the draft');
 
   // The next-cycle draft belongs to the administration navigation, not its tab.
   await page.goto(`${publicOrigin}/administration?onglet=credits`);
@@ -615,7 +621,8 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
     defaultName: catalogue.defaultName, models: catalogue.models.filter(model => model.id !== alternateId).map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
     fallbackNames: [catalogue.defaultName], condensationFingerprint: catalogue.condensationFingerprint } })).status, 200);
   await page.goto(publicOrigin);
-  await page.getByText('Choix avant retrait', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Choix avant retrait', exact: true }).click();
   await history.getByText('Choix avant retrait', { exact: true }).waitFor();
   assert.match(await picker.innerText(), /Préférence retirée/);
   await input.fill('Demande avec préférence retirée');

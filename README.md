@@ -43,6 +43,9 @@ Les dates `AAAA-MM-JJ` délimitent le cycle à minuit UTC : début inclus, fin e
 
 ### Chat privé — recette de développement
 
+Le chat et l’administration partagent la navigation de l’espace : **Rechercher**, **Nouvelle conversation**, puis l’historique privé du membre connecté. Sur petit écran, ouvrir **Navigation** pour retrouver ces commandes. La déconnexion se trouve sous l’adresse du compte, en bas de la navigation.
+Les liens `/?new=1`, `/?search=1` et `/?thread=<id>` ouvrent respectivement un brouillon vide, la recherche ou une conversation du membre, sans créer de conversation à la lecture. L’historique regroupe les fils par date de modification (Europe/Zurich). Une recherche non vide peut afficher un extrait du message correspondant, y compris dans une autre variante ; la liste sans recherche n’affiche pas de contenu de message.
+
 Le backend propriétaire d’AgentController stocke l’historique canonique dans PostgreSQL (`gaia_chat`, schéma géré par Mastra), isolé par membre. Le web reçoit des projections de cet historique en SSE ; fermer la page n’arrête pas la génération. L’arrêt explicite conserve les messages enregistrés et décompte l’usage attesté par le fournisseur. Si le fournisseur ne confirme pas l’usage d’un arrêt, Gaia ne facture pas une estimation. Le tarif de développement provisoire est d’un crédit par token d’entrée et deux par token de sortie. Un échec technique sans résultat terminé ne débite pas l’utilisateur.
 Seul le domaine mémoire de Mastra est durable sur ce parcours sans outils, score, notifications ni observabilité. La suppression de l’historique et de ses variantes passe par les API de session et de mémoire Mastra, sans requête SQL dans leurs tables. Lors de l’arrêt, une réponse partielle doit être retrouvée dans le stockage canonique avant de publier le statut d’arrêt réussi ; l’usage confirmé reste imputé même si cette persistance échoue.
 

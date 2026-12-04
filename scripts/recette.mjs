@@ -1902,6 +1902,7 @@ async function replay(page) {
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
   const tenantDocument = await documentIdentity();
+  await page.locator('.workspace-account summary').click();
   const tenantSignOut = page.getByRole('button', {name:/^(Se déconnecter|Déconnexion…)$/});
   await tenantSignOut.waitFor();
 
@@ -1918,6 +1919,7 @@ async function replay(page) {
       if (new URL(request.url()).pathname === '/api/auth/sign-out') nativeSignOutRequests.push(request.url());
     });
     await fallbackPage.goto(origins[1]);
+    await fallbackPage.locator('.workspace-account summary').click();
     const fallbackSignOut = fallbackPage.getByRole('button', {name:'Se déconnecter'});
     await fallbackSignOut.waitFor();
     await Promise.all([
@@ -1959,6 +1961,7 @@ async function replay(page) {
   await page.goto(origins[0]);
   await page.getByRole('textbox', {name:'Votre message'}).waitFor();
   await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
+  await page.locator('.workspace-account summary').click();
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
 

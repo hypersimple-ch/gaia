@@ -1,5 +1,5 @@
 .gaia-screen.provider-console {
-  --provider-control-height: 2.5rem;
+  --provider-control-height: 2.25rem;
   --gaia-control-height: var(--provider-control-height);
   display: grid;
   grid-template-columns: 17.5rem minmax(0, 1fr);
@@ -51,6 +51,8 @@
 
 .provider-console .gaia-form .gaia-input { padding-inline: var(--provider-field-padding, 0.875rem); }
 
+.provider-console .gaia-form input.gaia-input { border-radius: 12px; }
+
 .provider-console .gaia-form .gaia-description {
   font-size: 0.875rem;
   line-height: inherit;
@@ -65,13 +67,14 @@
 
 .provider-console .provider-form-actions .primary-action { inline-size: auto; }
 
-.provider-console .provider-logout button.primary-action { width: auto; }
+.provider-console .provider-logout button { width: auto; }
 
 @supports (corner-shape: squircle) {
   .provider-console .provider-control {
     --field-radius: 999px;
     corner-shape: squircle;
   }
+  .provider-console .gaia-form input.gaia-input { border-radius: 999px; corner-shape: squircle; }
 }
 
 .provider-control:hover { background: var(--auth-neutral-surface); }
@@ -118,6 +121,46 @@
   display: grid;
   gap: 1rem;
   padding: 1.25rem clamp(1rem, 3vw, 2rem) 2rem;
+}
+
+.provider-content > h2 {
+  font: 600 1.25rem/1.2 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.provider-read-failure {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  max-inline-size: 46rem;
+}
+
+.provider-console .react-aria-RadioGroup { display: grid; gap: 0.5rem; }
+.provider-console .react-aria-Radio {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.provider-console .react-aria-Radio::before {
+  content: '';
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1px solid var(--field-border);
+  border-radius: 50%;
+}
+.provider-console .react-aria-Radio[data-selected]::before { border: 0.35rem solid var(--accent); }
+.provider-console .react-aria-Radio[data-hovered]:not([data-disabled])::before { border-color: var(--accent); }
+.provider-console .react-aria-Radio[data-focus-visible]::before { outline: 2px solid var(--focus); outline-offset: 2px; }
+.provider-console .react-aria-Radio[data-disabled] { color: var(--muted); cursor: default; }
+
+@media (forced-colors: active) {
+  .provider-console .react-aria-Radio[data-selected]::before { border-color: Highlight; }
+  .provider-console .react-aria-Radio[data-focus-visible]::before { outline-color: Highlight; }
+  .provider-console .react-aria-Radio[data-disabled]::before { border-color: GrayText; }
 }
 
 @media (width <= 60rem) {

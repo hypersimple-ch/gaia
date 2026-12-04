@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } from 'react-aria-components';
-import { ActionButton, RefreshButton } from '@gaia/ui';
+import { ActionButton, Pictogram, RefreshButton } from '@gaia/ui';
 import './model-picker.css';
 
 type CatalogueModel = { id: string; name: string; description: string; default: boolean; relativeCost: string };
@@ -44,14 +44,16 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
   const active = models.find(model => model.id === selection);
   return <div className="chat-model-picker">
     <Select value={active?.id ?? null} onChange={id => { if (id != null) onSelection(String(id)); }} isDisabled={disabled || refreshing || !models.length || failed} placeholder="Choisir un modèle">
-      <Label>Modèle</Label>
-      <Button className="chat-model-trigger"><SelectValue>{active?.name ?? (selection ? 'Préférence retirée' : 'Choisir un modèle')}</SelectValue><span aria-hidden="true"> ▾</span></Button>
-      <Popover className="chat-model-popover">
+      <Label className="chat-visually-hidden">Modèle</Label>
+      <Button className="chat-model-trigger"><span>Modèle :</span><SelectValue>{active?.name ?? (selection ? 'Préférence retirée' : 'Choisir un modèle')}</SelectValue><Pictogram name="chevron" /></Button>
+      <Popover className="chat-model-popover" placement="top start" offset={8}>
         <ListBox items={models}>{model => <ListBoxItem id={model.id} textValue={model.name}>
-          <strong>{model.name}{model.default && ' · Par défaut'}</strong>
+          <strong>{model.name}{model.default && <span className="chat-model-default">Par défaut</span>}</strong>
+          <Pictogram name="coche" className="chat-model-check" />
           <small>{model.description}</small>
           <small>Coût relatif : {model.relativeCost} crédits par jeton (entrée / sortie)</small>
         </ListBoxItem>}</ListBox>
+        <p>Le choix vaut pour vos prochains messages. Les réponses déjà données gardent leur modèle.</p>
       </Popover>
     </Select>
     {loaded && (failed || !active) && <span role="status">{failed ? 'Catalogue indisponible.' : selection ? 'Préférence retirée. Un secours approuvé peut être utilisé.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} {failed ? <ActionButton isPending={refreshing} isDisabled={disabled} onPress={onRefresh}>Réessayer</ActionButton> : <RefreshButton aria-label="Actualiser le catalogue" isPending={refreshing} isDisabled={disabled} onPress={onRefresh} />}</span>}

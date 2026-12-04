@@ -17,7 +17,7 @@
 .credit-notice-content svg { flex: none; }
 .credit-notice-content p { flex: 1 1 14rem; }
 
-.credit-notice-content button:disabled {
+.credit-notice-content button[data-pending] {
   cursor: wait;
   opacity: 0.65;
 }

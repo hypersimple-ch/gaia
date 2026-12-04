@@ -1,16 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { EmailField, PasswordField, ReadOnlyEmail, SubmitButton } from "./controls";
 import { ActionToast } from "./action-toast";
 
-const passwordMessages = ["Saisissez votre mot de passe."] as const;
-
-export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCredentials }: {
+export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCredentials, addressStepContent }: {
   action: string;
   emailInputType?: "email" | "text";
   isEmailValid: (value: string) => boolean;
   submitCredentials: (credentials: { email: string; password: string }) => Promise<{ title: string; description?: string } | undefined>;
+  addressStepContent?: ReactNode;
 }) {
   const [email, setEmail] = useState("");
   const [emailInvalid, setEmailInvalid] = useState(false);
@@ -55,24 +54,27 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
 
   if (!passwordStep) {
     return (
-      <form key="email" className="gaia-form gaia-email-form" method="post" noValidate onSubmit={continueToPassword}>
-        <EmailField
-          type={emailInputType}
-          defaultValue={email}
-          autoFocus={Boolean(email)}
-          placeholder="nom@entreprise.ch"
-          invalid={emailInvalid}
-          onChange={(value) => {
-            if (emailInvalid && isEmailValid(value)) setEmailInvalid(false);
-          }}
-        />
-        <SubmitButton label="Continuer" />
-      </form>
+      <>
+        <form key="email" className="gaia-form gaia-email-form" method="post" noValidate onSubmit={continueToPassword}>
+          <EmailField
+            type={emailInputType}
+            defaultValue={email}
+            autoFocus={Boolean(email)}
+            placeholder="nom@entreprise.ch"
+            invalid={emailInvalid}
+            onChange={(value) => {
+              if (emailInvalid && isEmailValid(value)) setEmailInvalid(false);
+            }}
+          />
+          <SubmitButton label="Continuer" />
+        </form>
+        {addressStepContent}
+      </>
     );
   }
 
   return (
-    <form key="password" className="gaia-form" action={action} method="post" noValidate onSubmit={submit}>
+    <form key="password" className="gaia-form gaia-password-form" action={action} method="post" noValidate onSubmit={submit}>
       <ActionToast {...error} error />
       <ReadOnlyEmail type={emailInputType} email={email} pending={pending} onModify={() => {
         setError(undefined);
@@ -85,8 +87,8 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
         autoComplete="current-password"
         autoFocus
         pending={pending}
-        messages={passwordMessages}
-        error={passwordInvalid ? passwordMessages[0] : undefined}
+        placeholder="Votre mot de passe"
+        error={passwordInvalid ? "Saisissez votre mot de passe." : undefined}
         onChange={(value) => {
           if (passwordInvalid && value) setPasswordInvalid(false);
         }}
