@@ -64,7 +64,14 @@ function* cssDeclarations(text) {
 }
 
 function palette(tokens) {
-  return Object.entries(tokens.colors ?? {}).map(([name, value]) => ({ name, value: String(value), rgb: hexToRgb(String(value)) }));
+  const colors = tokens.colors ?? {};
+  if (typeof colors !== 'object' || Array.isArray(colors)) fail('colors, dans DESIGN.md, doit être une table nom : couleur.');
+  return Object.entries(colors).map(([name, value]) => {
+    if (typeof value !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) {
+      fail(`la couleur ${name} de DESIGN.md doit s’écrire en hexadécimal (#RRGGBB), reçu « ${value} ».`);
+    }
+    return { name, value, rgb: hexToRgb(value) };
+  });
 }
 
 const sameRgb = (a, b) => a.every((channel, index) => Math.abs(channel - b[index]) <= 1);
@@ -86,9 +93,8 @@ function colourFinding(text, offset, literal, colours) {
 }
 
 // Every literal colour of a stylesheet belongs to the DESIGN.md palette.
-function colourRule({ text, path, tokens }) {
+function colourRule({ text, path, design: { colours } }) {
   if (!path.endsWith('.css')) return [];
-  const colours = palette(tokens);
   const findings = [];
   for (const { property, value, index } of cssDeclarations(text)) {
     const named = !namedProperties.test(property);
@@ -119,14 +125,14 @@ function readTokens(root) {
   return tokens;
 }
 
-function check(root, tokens) {
+function check(root, design) {
   const findings = [];
   for (const { directory, shared } of sources) {
     for (const path of interfaceFiles(root, directory)) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
       for (const rule of rules) {
-        for (const finding of rule({ text, path: file, shared, tokens })) findings.push({ file, ...finding });
+        for (const finding of rule({ text, path: file, shared, design })) findings.push({ file, ...finding });
       }
     }
   }
@@ -147,7 +153,7 @@ if (roots.length > 1) fail(`une seule racine à inspecter, reçu ${roots.join(',
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
 
 const tokens = readTokens(root);
-const findings = check(root, tokens);
+const findings = check(root, { tokens, colours: palette(tokens) });
 // Workflow commands escape their data and, more strictly, their properties.
 const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 const escapeProperty = (value) => escapeData(value).replaceAll(':', '%3A').replaceAll(',', '%2C');

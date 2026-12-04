@@ -253,3 +253,45 @@ test('accepts a palette colour in any notation and with any alpha', (t) => {
 
   assert.deepEqual(check(root).findings, []);
 });
+
+test('accepts keywords, system colours, theme references and values it cannot resolve', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.css': [
+      '.page {',
+      '  color: currentColor;',
+      '  background: transparent;',
+      '  border-color: inherit;',
+      '  outline-color: revert-layer;',
+      '  color: var(--gaia-accent);',
+      '  color: var(--auth-modifier-text, var(--accent));',
+      '  background: rgb(var(--shade) / 40%);',
+      '  border-color: color-mix(in srgb, var(--border), var(--gaia-accent));',
+      '  font-family: Tan, Linen, sans-serif;',
+      '  animation: gold 2s ease;',
+      '  background-image: url(#tomato), url("data:image/svg+xml;fill=%23315c49");',
+      '  /* color: #315c49; */',
+      '  content: "#315c49 red";',
+      '}',
+      '@media (forced-colors: active) {',
+      '  .page { color: CanvasText; border-color: ButtonBorder; outline-color: Highlight; }',
+      '  .page a[aria-current="page"] { border-block-end-color: LinkText; }',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('fails in every mode when a DESIGN.md colour is not a hexadecimal colour', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': '---\ncolors:\n  nuit: "bleu nuit"\n---\n',
+    'packages/ui/src/styles.css': '.a { color: #fff; }\n',
+  });
+
+  for (const strict of [false, true]) {
+    const result = check(root, { strict });
+    assert.notEqual(result.status, 0, `strict: ${strict}`);
+    assert.match(result.stderr, /nuit/);
+  }
+});
