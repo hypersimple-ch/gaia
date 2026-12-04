@@ -1,12 +1,12 @@
 'use client';
 
 import { TableHeader, Column, TableBody } from 'react-aria-components';
-import { GaiaTabNavigation, GaiaTable } from '@gaia/ui';
+import { GaiaTable } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import type { MouseEvent, ReactNode } from 'react';
-import { inventoryHref, inventoryView, type InventoryView } from '../src/inventory-view';
+import { inventoryHref, inventoryView } from '../src/inventory-view';
 import { RefreshInventory } from './refresh-inventory';
-import './workspace-inventory.css';
+import { WorkspaceNavigation } from './workspace-navigation';
 
 function navigate(event: MouseEvent<HTMLElement>) {
   if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -29,21 +29,10 @@ export function InventoryViewPanel({ total, countPending, readAt, readingTime, r
   // The server orders actionable rows first; only display the corresponding prefix.
   const shown = view === 'a-traiter' ? rows.slice(0, countPending) : rows;
 
-  function viewLink(target: InventoryView, label: string, count: number) {
-    return (
-      <a href={inventoryHref(target)} aria-current={view === target ? 'page' : undefined}>
-        {label} <span className="inventory-count">{count}</span>
-      </a>
-    );
-  }
-
   return (
     <>
       <div className="inventory-tools">
-        <GaiaTabNavigation className="inventory-filter" aria-label="Espaces affichés" onClick={navigate}>
-          {viewLink('tous', 'Tous', total)}
-          {viewLink('a-traiter', 'À traiter', countPending)}
-        </GaiaTabNavigation>
+        <WorkspaceNavigation view={view} total={total} countPending={countPending} onClick={navigate} />
         <div className="inventory-follow-up">
           <p className="inventory-secondary">Suivi relevé à <time dateTime={readAt}>{readingTime}</time></p>
           <RefreshInventory href={inventoryHref(view)} />
@@ -63,7 +52,7 @@ export function InventoryViewPanel({ total, countPending, readAt, readingTime, r
         </div>
       ) : (
         <div className="inventory-table-area">
-          <GaiaTable heading="inventory-summary" className="inventory-table" stackAt="46rem">
+          <GaiaTable heading="main-title" className="inventory-table" stackAt="46rem">
             <TableHeader>
               <Column id="workspace" isRowHeader>Espace</Column>
               <Column id="status">Suivi</Column>

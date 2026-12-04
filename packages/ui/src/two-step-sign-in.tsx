@@ -66,7 +66,7 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
             if (emailInvalid && isEmailValid(value)) setEmailInvalid(false);
           }}
         />
-        <SubmitButton label="Continuer" />
+        <SubmitButton size="lg" fullWidth label="Continuer" />
       </form>
     );
   }
@@ -91,7 +91,7 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
           if (passwordInvalid && value) setPasswordInvalid(false);
         }}
       />
-      <SubmitButton pending={pending} label="Se connecter" pendingLabel="Connexion…" />
+      <SubmitButton size="lg" fullWidth pending={pending} label="Se connecter" pendingLabel="Connexion…" />
     </form>
   );
 }
