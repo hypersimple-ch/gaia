@@ -1025,6 +1025,8 @@ async function replay(page) {
           for (const [field, , , message] of fields) {
             await form.getByRole('alert').filter({hasText:message}).waitFor();
             equal(await field.getAttribute('aria-invalid'), 'true', `Champ invalide : ${message}`);
+            equal(await field.evaluate(input => getComputedStyle(input.labels[0]).color),
+              rgb(189, 73, 63), 'Le libellé signale également le champ invalide');
             const described = await field.evaluate(element => (element.getAttribute('aria-describedby') ?? '')
               .split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' '));
             if (!described.includes(message)) throw Error(`Erreur non associée au champ : ${message}`);
@@ -1206,11 +1208,21 @@ async function replay(page) {
 
     async function assertHandoffPresentation() {
       if (needsCorrection) equal(await rendered(handoff, 'width'), '520px', 'Largeur du dialogue sur grand écran');
-      else if (!await handoff.evaluate(element => {
-        const {top, right, bottom, left} = element.getBoundingClientRect();
-        return left > 0 && right < innerWidth && top >= 0 && bottom <= innerHeight
-          && element.scrollWidth <= element.clientWidth;
-      })) throw Error('Dialogue de transmission hors de la fenêtre sur mobile');
+      else {
+        const viewport = page.viewportSize();
+        try {
+          for (const size of [viewport, {width:320, height:568}]) {
+            await page.setViewportSize(size);
+            if (!await handoff.evaluate(element => {
+              const {top, right, bottom, left} = element.getBoundingClientRect();
+              return left > 0 && right < innerWidth && top >= 0 && bottom <= innerHeight
+                && element.scrollWidth <= element.clientWidth;
+            })) throw Error(`Dialogue de transmission hors de la fenêtre à ${size.width} px`);
+          }
+        } finally {
+          await page.setViewportSize(viewport);
+        }
+      }
       equal(await rendered(handoff.getByRole('heading', {level:1}), 'font-size'), '20px', 'Taille du titre du dialogue');
       const rounded = await handoff.evaluate(element => {
         const css = getComputedStyle(element);

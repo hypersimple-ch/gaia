@@ -2,7 +2,7 @@
 
 import { brandingInput, type Branding } from '@gaia/provisioning';
 import { ActionButton, ActionToast, FieldFeedback, brandingTheme } from '@gaia/ui';
-import { Input, Label, TextField } from '@heroui/react';
+import { Input, Label, TextField } from 'react-aria-components';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -194,19 +194,19 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
             <input type="hidden" name="csrf" value={csrf} />
             <fieldset disabled={Boolean(pending)}>
               <legend className="sr-only">Nom, logo et couleur</legend>
-              <TextField name="name" defaultValue={saved.branding.name} isRequired validationBehavior="aria" isInvalid={Boolean(fieldErrors.name)}>
-                <Label>Nom affiché</Label>
-                <Input maxLength={100} />
+              <TextField className="gaia-text-field" name="name" defaultValue={saved.branding.name} isRequired validationBehavior="aria" isInvalid={Boolean(fieldErrors.name)}>
+                <Label className="gaia-label">Nom affiché</Label>
+                <Input className="gaia-input" maxLength={100} />
                 <FieldFeedback reserveLine error={fieldErrors.name} />
               </TextField>
-              <TextField name="logoUrl" defaultValue={saved.branding.logoUrl} validationBehavior="aria" isInvalid={Boolean(fieldErrors.logoUrl)}>
-                <Label>Adresse du logo <span className="branding-note">(facultatif)</span></Label>
-                <Input maxLength={2048} inputMode="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+              <TextField className="gaia-text-field" name="logoUrl" defaultValue={saved.branding.logoUrl} validationBehavior="aria" isInvalid={Boolean(fieldErrors.logoUrl)}>
+                <Label className="gaia-label">Adresse du logo <span className="branding-note">(facultatif)</span></Label>
+                <Input className="gaia-input" maxLength={2048} inputMode="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
                 <FieldFeedback reserveLine description="Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg." error={fieldErrors.logoUrl} />
               </TextField>
-              <TextField name="color" defaultValue={saved.branding.color} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
-                <Label>Couleur des actions</Label>
-                <Input maxLength={7} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+              <TextField className="gaia-text-field" name="color" defaultValue={saved.branding.color} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
+                <Label className="gaia-label">Couleur des actions</Label>
+                <Input className="gaia-input" maxLength={7} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
                 <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
               </TextField>
             </fieldset>
