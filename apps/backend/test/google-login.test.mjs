@@ -4,7 +4,10 @@ import { test } from 'node:test';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { tenantApp } from '../dist/app.js';
-import { googleLogin } from '../dist/google-login.js';
+import { googleLoginBroker } from '../dist/google-login.js';
+import { googleLogin } from '../../provider/src/google-login.ts';
+import { createGoogleBroker } from '../../provider/src/google-broker.ts';
+import { tenantStore } from '../dist/store.js';
 import { migrate } from '../dist/migrate.js';
 
 const secret = 'regression-only-auth-secret-shared-deliberately';
@@ -26,6 +29,21 @@ function provider() {
   };
 }
 
+const gaiaOrigin = 'https://gaia.test';
+const registered = new Set();
+const broker = createGoogleBroker(gaiaOrigin, provider(), async (origin, authorization) =>
+  registered.has(origin) && authorization === `Bearer ${provisionSecret}`);
+
+async function brokerCallback(url, code) {
+  const authorize = await broker(new Request(url));
+  assert.equal(authorize.status, 302);
+  const state = new URL(authorize.headers.get('location')).searchParams.get('state');
+  const callback = await broker(new Request(`${gaiaOrigin}/api/google/callback?code=${code}&state=${state}`, { headers: { cookie: cookies(authorize) } }));
+  assert.equal(callback.status, 302);
+  const result = new URL(callback.headers.get('location'));
+  return result.pathname + result.search;
+}
+
 async function tenant(t, origin, enabled) {
   assert.ok(process.env.TEST_DATABASE_URL, 'Set TEST_DATABASE_URL to a disposable PostgreSQL server/role with CREATEDB');
   const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -40,7 +58,10 @@ async function tenant(t, origin, enabled) {
     await admin.end();
   });
   await migrate(db, origin, secret);
-  const app = tenantApp(db, origin, secret, provisionSecret, enabled ? provider() : undefined);
+  registered.add(origin);
+  t.after(() => registered.delete(origin));
+  const client = googleLoginBroker(gaiaOrigin, origin, provisionSecret, (url, init) => broker(new Request(url, init)));
+  const app = tenantApp(db, origin, secret, provisionSecret, client);
   const request = (path, body, cookie, authorization) => app.request(`${origin}${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { origin, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(cookie ? { cookie } : {}), ...(authorization ? { authorization } : {}) },
@@ -48,6 +69,7 @@ async function tenant(t, origin, enabled) {
   });
   const provision = await request('/api/provision', branding, undefined, `Bearer ${provisionSecret}`);
   assert.equal(provision.status, 200);
+  if (enabled) await tenantStore(db, origin, secret).setGoogleLoginSetting(true);
   const { invitationUrl } = await provision.json();
   const token = new URLSearchParams(new URL(invitationUrl).hash.slice(1)).get('token');
   return { request, token, origin };
@@ -58,9 +80,8 @@ const cookies = (response) => response.headers.getSetCookie().map((cookie) => co
 async function signIn(space, code, token) {
   const start = await space.request('/api/auth/google/start', token ? { token } : {});
   assert.equal(start.status, 200, await start.clone().text());
-  const url = new URL((await start.json()).url);
-  const state = url.searchParams.get('state');
-  const callback = `/api/auth/google/callback?code=${code}&state=${state}`;
+  const url = (await start.json()).url;
+  const callback = await brokerCallback(url, code);
   return space.request(callback, undefined, cookies(start));
 }
 
@@ -73,7 +94,7 @@ test('Google admission is invitation-bound and returning login uses only the sta
   for (const [code, token] of [['valid', undefined], ['wrong-email', alpine.token], ['unverified', alpine.token]]) {
     const refused = await signIn(alpine, code, token);
     assert.equal(refused.headers.get('location'), token
-      ? `${alpine.origin}/invitation?google=refused#token=${token}`
+      ? `${alpine.origin}/invitation?google=refused`
       : `${alpine.origin}/connexion?google=refused`);
     assert.equal((await alpine.request('/api/me', undefined, cookies(refused))).status, 401);
   }
@@ -92,7 +113,7 @@ test('Google admission is invitation-bound and returning login uses only the sta
   assert.equal(duplicate.status, 201);
   const secondToken = new URLSearchParams(new URL((await duplicate.json()).invitationUrl).hash.slice(1)).get('token');
   const reusedSubject = await signIn(alpine, 'renamed', secondToken);
-  assert.equal(reusedSubject.headers.get('location'), `${alpine.origin}/invitation?google=refused#token=${secondToken}`);
+  assert.equal(reusedSubject.headers.get('location'), `${alpine.origin}/invitation?google=refused`);
   assert.deepEqual(await (await alpine.request('/api/invitations/preview', { token: secondToken })).json(), { email: 'other@example.test' });
   const invitedMember = await signIn(alpine, 'other-valid', secondToken);
   assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(invitedMember))).json(),
@@ -142,16 +163,15 @@ test('a stale callback from an earlier sign-in does not cancel the sign-in that 
     tabs.absorb(response);
     return response;
   };
-  const stateOf = async (start) => new URL((await start.json()).url).searchParams.get('state');
-  const callbackOf = (state) => `/api/auth/google/callback?code=valid&state=${state}`;
+  const callbackOf = async (start) => brokerCallback((await start.json()).url, 'valid');
   // Two tabs share one challenge cookie; the second start replaces the first challenge.
   const older = await send('/api/auth/google/start', { token: space.token });
   const newer = await send('/api/auth/google/start', { token: space.token });
-  const stale = await send(callbackOf(await stateOf(older)));
+  const stale = await send(await callbackOf(older));
   assert.equal(stale.headers.get('location'), `${space.origin}/connexion?google=refused`);
   assert.equal((await send('/api/me')).status, 401);
 
-  const accepted = await send(callbackOf(await stateOf(newer)));
+  const accepted = await send(await callbackOf(newer));
   assert.equal(accepted.headers.get('location'), space.origin);
   assert.deepEqual(await (await send('/api/me')).json(), { email, role: 'admin', designer: false });
 });
@@ -161,5 +181,5 @@ test('Google login client requests identity scopes only', () => {
   const url = new URL(login.authorizationUrl({ state: 'state', nonce: 'nonce', challenge: 'challenge' }));
   assert.deepEqual(url.searchParams.get('scope').split(' ').sort(), ['email', 'openid']);
   assert.equal(url.searchParams.get('client_id'), 'google-login-client');
-  assert.equal(url.searchParams.get('redirect_uri'), 'https://example.test/api/auth/google/callback');
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://example.test/api/google/callback');
 });
