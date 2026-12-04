@@ -71,22 +71,31 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const gate = new Promise(resolve => { release = resolve; });
     let complete;
     const firstCompletion = new Promise(resolve => { complete = resolve; });
-    const handler = async route => {
+    const pending = new Set();
+    let routeError;
+    const handler = route => {
       attempts++;
-      await gate;
-      try {
-        await (response ? route.fulfill(response) : route.continue());
-      } finally {
-        complete();
-      }
+      const task = gate.then(() => response ? route.fulfill(response) : route.continue())
+        .catch(error => { routeError ??= error; })
+        .finally(() => {
+          pending.delete(task);
+          complete();
+        });
+      pending.add(task);
+      return task;
     };
     await target.route(url, handler);
+    let result;
     try {
-      return await exercise(release, () => attempts, firstCompletion);
+      result = await exercise(release, () => attempts, firstCompletion);
     } finally {
       release();
+      // Removing an active Playwright route can forward it before its handler replies.
+      while (pending.size) await Promise.all(pending);
       await target.unroute(url, handler);
     }
+    if (routeError) throw routeError;
+    return result;
   }
   async function assertColumns(table, names) {
     await table.waitFor();
@@ -248,7 +257,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await target.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       await target.getByText(/Aucun cycle de crédits/).waitFor();
-      await button(target, 'Actualisation…').waitFor({ state: 'detached' });
+      await button(target, 'Réessayer').waitFor({ state: 'detached' });
     });
     await selection('Journal').click();
     for (const [status, message] of accessErrors) {
