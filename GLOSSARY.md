@@ -34,9 +34,11 @@ _Avoid_ : Rôle, niveau de permission.
 
 **Nom de modèle affiché** : Nom choisi par le fournisseur Gaia pour présenter un modèle sélectionnable dans le chat, à la place de son nom officiel. Il désigne un moteur du même assistant généraliste, pas un assistant spécialisé ni un ensemble de droits différent.
 
-**Connexion d’inférence** : Accès enregistré par le fournisseur Gaia à un service IA externe, avec ses identifiants d’accès. Chaque espace d’entreprise sélectionne une seule connexion, qui peut être commune à plusieurs espaces sans mutualiser leurs données métier.
+**Connexion d’inférence** : Accès nommé à un service IA au moyen d’une clé. Un service peut avoir plusieurs connexions, et une même connexion peut servir plusieurs espaces d’entreprise.
 
-**Route IA** : Association d’un modèle précisément identifié à une connexion d’inférence, à un usage autorisé et à un tarif. Elle est distincte du nom de modèle affiché et sa configuration ne constitue pas une qualification pour le pilote.
+**Modèle préenregistré** : Modèle que le fournisseur Gaia retient parmi ceux qu’un service IA déclare disponibles pour une connexion donnée. Le même identifiant de modèle accessible par deux connexions constitue deux choix distincts.
+
+**Route IA** : Affectation, dans un espace d’entreprise, d’un modèle préenregistré précis à un usage : chat, condensation du contexte ou mémoire persistante. Son nom local et ses tarifs d’entrée et de sortie sont propres à l’affectation ; sa configuration ne vaut pas qualification pour le pilote.
 
 **Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
 _Avoid_ : Token comme unité affichée à l’utilisateur ; crédit comme compteur de tous les frais techniques.
