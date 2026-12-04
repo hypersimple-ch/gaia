@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionToast, GaiaTable } from "@gaia/ui";
-import { Table } from "@heroui/react";
+import { TableHeader, Column, TableBody, Row, Cell } from "react-aria-components";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable } from "./admin-data";
 
 const actions = {
@@ -42,24 +42,24 @@ export function AdminJournal() {
         : (
           <div className={reveal ? "tenant-admin-reveal" : undefined}>
           <GaiaTable heading="admin-journal-heading" className="tenant-admin-journal">
-            <Table.Header>
-              <Table.Column>Date</Table.Column><Table.Column>Par</Table.Column>
-              <Table.Column isRowHeader>Changement</Table.Column>{!compactTable && <Table.Column>Adresse concernée</Table.Column>}
-            </Table.Header>
-            <Table.Body>
+            <TableHeader>
+              <Column>Date</Column><Column>Par</Column>
+              <Column isRowHeader>Changement</Column>{!compactTable && <Column>Adresse concernée</Column>}
+            </TableHeader>
+            <TableBody>
               {data.events.map(event => (
-                <Table.Row key={event.id} id={event.id}>
-                  <Table.Cell><AdminDate value={event.occurredAt} journal /></Table.Cell>
-                  <Table.Cell data-label="Par">{event.actorEmail}</Table.Cell>
-                  <Table.Cell>
+                <Row key={event.id} id={event.id}>
+                  <Cell><AdminDate value={event.occurredAt} journal /></Cell>
+                  <Cell data-label="Par">{event.actorEmail}</Cell>
+                  <Cell>
                     {actions[event.action]}
                     {compactTable && <span className="tenant-admin-cell-detail">{event.targetEmail}</span>}
                     {event.reason && <span className="tenant-admin-journal-reason">Motif : {event.reason}</span>}
-                  </Table.Cell>
-                  {!compactTable && <Table.Cell data-label="Adresse concernée">{event.targetEmail}</Table.Cell>}
-                </Table.Row>
+                  </Cell>
+                  {!compactTable && <Cell data-label="Adresse concernée">{event.targetEmail}</Cell>}
+                </Row>
               ))}
-            </Table.Body>
+            </TableBody>
           </GaiaTable>
           </div>
         )}

@@ -8,12 +8,6 @@
 
 .inventory-heading { justify-content: space-between; }
 
-.provider-console a.inventory-create {
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-.provider-console a.inventory-create:hover { background: var(--gaia-primary-hover); }
-
 .inventory-follow-up {
   display: flex;
   align-items: center;
@@ -28,7 +22,6 @@
 }
 
 .inventory-count { font-variant-numeric: tabular-nums; }
-.inventory-refresh { flex: none; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
 .provider-content > :is(.inventory-heading, .inventory-tools, .inventory-table-area, .inventory-empty) {

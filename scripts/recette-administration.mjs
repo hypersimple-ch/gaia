@@ -485,6 +485,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await pendingRefresh(refresh);
         await assertData();
         await unchanged(subject, before, content, refresh);
+        await expectFocus(refresh, `${subject} : la commande en cours conserve le focus`);
         await refresh.press('Enter');
         release();
         await readyRefresh.waitFor();
@@ -500,6 +501,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         .waitFor({ state: width === 1000 ? 'detached' : 'attached' });
       const change = event.getByRole('rowheader', { name: /^Budget individuel modifié(?:\s|$)/ });
       await change.waitFor();
+      const cells = event.getByRole('gridcell');
+      const date = await cells.first().boundingBox();
+      const actor = await cells.nth(1).boundingBox();
+      if (width === 390 ? actor.y < date.y + date.height - 1 : actor.x < date.x + date.width - 1) {
+        throw Error(`La date et l’auteur du changement ne suivent plus la largeur disponible à ${width} px.`);
+      }
+      if (width === 1000) await change.getByText(email, { exact: true }).waitFor();
+      else if (await cells.last().innerText() !== email) throw Error(`Adresse concernée absente à ${width} px.`);
       const explanation = change.getByText(`Motif : ${reason}`, { exact: true });
       await explanation.waitFor();
       if (!await explanation.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
@@ -606,6 +615,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await squareRefresh(refreshBudgets);
       await refreshBudgets.press('Enter');
       await pendingRefresh(refreshBudgets);
+      await expectFocus(refreshBudgets, 'L’actualisation explicite des budgets en cours');
       await unchanged('L’actualisation explicite des budgets', before, refreshBudgets);
       await refreshBudgets.press('Enter');
       if (attempts() !== 1) throw Error('Une actualisation des budgets est déjà en cours.');
@@ -815,6 +825,21 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const members = grid(page, 'Membres');
     await assertColumns(members, ['Adresse e-mail', 'Droits', 'Actions']);
     await assertNavigation(page, 'Utilisateurs');
+    await page.emulateMedia({ forcedColors: 'active' });
+    try {
+      await assertNavigation(page, 'Utilisateurs');
+      const nav = page.getByRole('navigation', { name: 'Administration' });
+      const marker = item => item.evaluate(element => {
+        const style = getComputedStyle(element);
+        return parseFloat(style.borderBottomWidth) && style.borderBottomStyle !== 'none' ? style.borderBottomColor : '';
+      });
+      const current = await marker(link(nav, 'Utilisateurs'));
+      if (!current || current === await marker(link(nav, 'Crédits'))) {
+        throw Error('La page courante ne se distingue plus en couleurs forcées.');
+      }
+    } finally {
+      await page.emulateMedia({ forcedColors: null });
+    }
     const destination = `${administrationUrl}?onglet=journal`;
     const newTab = page.context().waitForEvent('page');
     await link(page, 'Journal').click({ modifiers: ['ControlOrMeta'] });
@@ -834,9 +859,26 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
 
     const admin = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /^direction@example\.invalid/ }) });
     const modifyAdmin = button(admin, 'Modifier les droits');
+    await page.mouse.move(0, 0);
+    const actionColor = control => control.evaluate(element => getComputedStyle(element).backgroundColor);
+    const workspaceActionColor = await actionColor(inviteButton);
     await modifyAdmin.press('Enter');
     const onlyAdmin = dialog.getByRole('checkbox', { name: 'Administrateur', exact: true });
     if (await onlyAdmin.isEnabled() || !await onlyAdmin.isChecked()) throw Error('Le dernier administrateur n’est pas protégé.');
+    const designer = dialog.getByRole('checkbox', { name: 'Designer', exact: true });
+    await expectFocus(designer, 'Ouverture des droits du dernier administrateur');
+    if (!await designer.evaluate(input => input.labels[0].getBoundingClientRect().height >= 32)) {
+      throw Error('La cible de la case Designer fait moins de 32 px.');
+    }
+    if (await actionColor(button(dialog, 'Enregistrer')) !== workspaceActionColor) {
+      throw Error('L’action principale du dialogue a perdu la couleur de l’espace.');
+    }
+    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      if (!await dialog.evaluate(element => element.contains(document.activeElement))) {
+        throw Error('Le focus clavier sort du dialogue des droits.');
+      }
+    }
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await expectFocus(modifyAdmin, 'Échap après ouverture clavier des droits du membre');
@@ -992,6 +1034,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('La demande d’invitation en cours', before, input, pendingSubmit, dismiss);
       await page.keyboard.press('Escape');
       await expectFocus(pendingSubmit, 'Échap bloqué pendant l’envoi');
+      await page.mouse.click(1, 1);
+      if (!await dialog.isVisible()) throw Error('Un clic extérieur ferme le dialogue pendant l’envoi.');
+      await pendingSubmit.focus();
       await page.keyboard.press('Enter');
       release();
       const duplicateEmail = 'Une invitation est déjà en attente pour cette adresse. Vous pouvez la renvoyer depuis la liste.';
@@ -1035,14 +1080,22 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('Le retour de copie', linkStep, invitationLink, copy, close);
       const invitationUrl = await discloseLink();
       await expectFocus(inviteButton, 'Fermeture de la remise du lien');
-      await refreshToast.getByText('Invitation créée.', { exact: true }).waitFor();
-      await refreshToast.getByText(combinedRefreshDetail, { exact: true }).waitFor();
+      const announced = refreshToast.getByRole('alert');
+      await announced.getByText('Invitation créée.', { exact: true }).waitFor();
+      await announced.getByText(combinedRefreshDetail, { exact: true }).waitFor();
       await link(refreshToast, 'Voir le journal').waitFor();
       return invitationUrl;
     });
-    await refreshToast.hover();
-    await button(refreshToast, 'Fermer la notification').click();
+    await page.keyboard.press('F6');
+    await expectFocus(page.getByRole('region', { name: 'Notifications' }), 'F6 depuis le bouton d’invitation');
+    const dismissNotice = button(refreshToast, 'Fermer la notification');
+    for (let i = 0; i < 8 && !await dismissNotice.evaluate(element => element === document.activeElement); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expectFocus(dismissNotice, 'Fermeture de la notification');
+    await page.keyboard.press('Enter');
     await journalShortcut.waitFor({ state: 'hidden' });
+    await expectFocus(inviteButton, 'Retour du focus après fermeture de la notification');
     await modifyAdmin.click();
     await dialog.waitFor();
     await page.keyboard.press('Escape');
@@ -1146,17 +1199,24 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await journalShortcut.focus();
       await expectFocus(journalShortcut, 'Lien du journal pendant l’actualisation');
       release();
-      const title = refreshToast.getByText(mutationNotice, { exact: true });
-      const detail = refreshToast.getByText(combinedRefreshDetail, { exact: true });
+      const announced = refreshToast.getByRole('alert');
+      const title = announced.getByText(mutationNotice, { exact: true });
+      const detail = announced.getByText(combinedRefreshDetail, { exact: true });
       const shortcut = link(refreshToast, 'Voir le journal');
       await title.waitFor();
       await detail.waitFor();
+      const notifications = page.getByRole('region', { name: 'Notifications' });
+      await notifications.getByRole('alertdialog', { name: mutationNotice, exact: true }).waitFor();
+      if (await notifications.getByRole('alertdialog').count() !== 1) {
+        throw Error('L’actualisation a laissé plusieurs notifications pour la même action.');
+      }
       await oldRole.waitFor();
       const closeNotice = button(refreshToast, 'Fermer la notification');
       await title.hover();
       const boxes = await geometry(title, detail, shortcut, closeNotice);
       const viewportWidth = page.viewportSize().width;
       if (boxes.some(([x, , width]) => x < 0 || x + width > viewportWidth + 1)
+        || boxes.slice(2).some(([, , width, height]) => width < 32 || height < 32)
         || !await detail.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
         throw Error('La notification, son lien ou sa cible de fermeture ne tiennent pas sur mobile.');
       }

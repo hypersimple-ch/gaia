@@ -67,8 +67,8 @@
   padding: 0.875rem;
 }
 .tenant-admin-skeleton-row + .tenant-admin-skeleton-row { border-block-start: 1px solid var(--border); }
-.tenant-admin-skeleton-row .skeleton { block-size: 0.875rem; inline-size: 80%; }
-.tenant-admin-skeleton-row:first-child .skeleton { block-size: 0.625rem; inline-size: 60%; }
+.tenant-admin-skeleton-row .gaia-skeleton { block-size: 0.875rem; inline-size: 80%; }
+.tenant-admin-skeleton-row:first-child .gaia-skeleton { block-size: 0.625rem; inline-size: 60%; }
 @container (width < 36rem) {
   .tenant-admin-skeleton-row:first-child { display: none; }
   .tenant-admin-skeleton-row {
@@ -78,11 +78,11 @@
     padding-block: 0.75rem;
   }
   .tenant-admin-skeleton-row:nth-child(2) { border-block-start: 0; }
-  .tenant-admin-skeleton-row .skeleton { inline-size: min(80%, 15rem); }
+  .tenant-admin-skeleton-row .gaia-skeleton { inline-size: min(80%, 15rem); }
 }
 .tenant-admin-skeleton-summary { block-size: 0.875rem; inline-size: min(100%, 16rem); }
-.tenant-admin-skeleton .tenant-credit-totals .skeleton { block-size: 0.75rem; inline-size: 65%; }
-.tenant-admin-skeleton .tenant-credit-totals .skeleton + .skeleton {
+.tenant-admin-skeleton .tenant-credit-totals .gaia-skeleton { block-size: 0.75rem; inline-size: 65%; }
+.tenant-admin-skeleton .tenant-credit-totals .gaia-skeleton + .gaia-skeleton {
   margin-block-start: 0.5rem;
   block-size: 1.5rem;
   inline-size: 40%;
@@ -91,9 +91,6 @@
 @keyframes tenant-admin-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: no-preference) {
   .tenant-admin-reveal { animation: tenant-admin-fade-in 150ms ease-out; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tenant-admin-skeleton .skeleton { animation: none; }
 }
 
 .tenant-admin-users,
@@ -126,7 +123,7 @@
   gap: 0.5rem;
 }
 
-.tenant-admin-toolbar > .gaia-modal-button { min-block-size: 2.5rem; }
+.tenant-admin-toolbar > .gaia-modal-button:where(:not(.gaia-modal-button--primary)) { min-block-size: 2.5rem; }
 .tenant-admin-load-error { display: grid; justify-items: start; gap: 0.5rem; }
 
 .tenant-admin-members { min-inline-size: 24rem; }
@@ -201,16 +198,7 @@
   font-weight: 600;
 }
 
-.tenant-admin-options .checkbox {
-  --accent-hover: var(--gaia-primary-hover, var(--accent));
-}
-
-.tenant-admin-options .checkbox[data-disabled="true"],
-.tenant-admin-options .checkbox[data-disabled="true"] .description { opacity: 1; }
-.tenant-admin-options .checkbox[data-disabled="true"] .checkbox__control { opacity: 0.55; }
-.tenant-admin-options .checkbox[data-disabled="true"] .label { color: var(--muted); }
-
-.tenant-admin-options .description { margin-inline-start: 1.625rem; }
+.tenant-admin-options .gaia-checkbox-description { margin-inline-start: 1.625rem; }
 
 .tenant-admin-dialog .secondary {
   color: var(--muted);
@@ -289,9 +277,10 @@
 
 .tenant-credit-field label { font-size: 0.875rem; }
 
-.tenant-credit-field .input {
+.tenant-credit-field .gaia-input {
   inline-size: 100%;
   min-block-size: 2.5rem;
+  border-radius: var(--field-radius);
   font-size: max(1rem, 1em);
 }
 
@@ -341,6 +330,5 @@
 }
 
 @media (pointer: coarse) {
-  .tenant-credit-dashboard :is(button, .input) { min-block-size: 3rem; }
-  .tenant-credit-dashboard .button--icon-only { min-inline-size: 3rem; }
+  .tenant-credit-dashboard :is(button, .gaia-input) { min-block-size: 3rem; }
 }

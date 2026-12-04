@@ -1,9 +1,10 @@
 "use client";
 
-import { Dropdown } from "@heroui/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+import { useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { restoreTriggerFocus } from "./modal";
+import { useScreenTheme } from "./screen-theme";
 
 export type GaiaDropdownItem<Command extends string> =
   | { label: string; href: string; command?: never }
@@ -17,7 +18,7 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
   onCommand: (command: Command, returnFocus: () => void) => void;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const theme = useScreenTheme();
   const [open, setOpen] = useState(false);
 
   function runCommand(command: Command) {
@@ -28,36 +29,24 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
     onCommand(command, () => restoreTriggerFocus(button));
   }
 
-  useEffect(() => {
-    if (!open) return;
-    function restoreOnEscape(event: KeyboardEvent) {
-      const button = triggerRef.current;
-      if (event.key !== "Escape" || !(event.target instanceof Node)
-        || !(button?.contains(event.target) || menuRef.current?.contains(event.target))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      flushSync(() => setOpen(false));
-      restoreTriggerFocus(button);
-    }
-    window.addEventListener("keydown", restoreOnEscape, true);
-    return () => window.removeEventListener("keydown", restoreOnEscape, true);
-  }, [open]);
-
   return (
-    <Dropdown isOpen={open} onOpenChange={setOpen}>
-      <Dropdown.Trigger ref={triggerRef} className={triggerClassName} aria-label={label}
-        onFocus={event => event.stopPropagation()}>{trigger}</Dropdown.Trigger>
-      <Dropdown.Popover placement="bottom end" offset={4} className="gaia-dropdown" shouldSkipAnimation>
-        <Dropdown.Menu ref={menuRef}>
+    <MenuTrigger isOpen={open} onOpenChange={next => {
+      setOpen(next);
+      if (!next) restoreTriggerFocus(triggerRef.current);
+    }}>
+      <Button ref={triggerRef} className={triggerClassName} aria-label={label}
+        onFocus={event => event.stopPropagation()}>{trigger}</Button>
+      <Popover placement="bottom end" offset={4} className="gaia-dropdown" style={theme}>
+        <Menu className="gaia-dropdown-menu">
           {items.map(({ command, href, label }) => command === undefined ? (
-            <Dropdown.Item key={href} href={href} className="gaia-dropdown-item">{label}</Dropdown.Item>
+            <MenuItem id={href} key={href} href={href} className="gaia-dropdown-item">{label}</MenuItem>
           ) : (
-            <Dropdown.Item key={command} className="gaia-dropdown-item" onAction={() => runCommand(command)}>
+            <MenuItem id={command} key={command} className="gaia-dropdown-item" onAction={() => runCommand(command)}>
               {label}
-            </Dropdown.Item>
+            </MenuItem>
           ))}
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
+        </Menu>
+      </Popover>
+    </MenuTrigger>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionButton, GaiaModal, GaiaTableModalTrigger, Pictogram } from '@gaia/ui';
-import { Input, Label, TextField } from '@heroui/react';
+import { Input, Label, TextField } from 'react-aria-components';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
@@ -138,7 +138,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
   // Disclosure can be cancelled safely. Once a change is submitted, wait for its result.
   const changing = busy && (action !== 'handoff' || handoff !== null);
   return (
-    <GaiaModal title={title} subject={name} description={instructions} onClose={onClose}
+    <GaiaModal className="invitation-dialog" title={title} subject={name} description={instructions} onClose={onClose}
       isPending={changing} cancelAutoFocus={action !== 'email'}
       actions={(action !== 'handoff' || handoff) && (
         <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit" form={formId}
@@ -147,17 +147,17 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
       <form id={formId} className="gaia-form invitation-form" action={`${endpoint}/${operation}`} method="post" onSubmit={submitOperation}>
         <input type="hidden" name="csrf" value={csrf} />
         {action === 'email' && (
-          <TextField type="email" name="email" isRequired autoFocus isReadOnly={changing} validationBehavior="native">
-            <Label>Nouvelle adresse e-mail</Label>
-            <Input autoComplete="off" maxLength={254} />
+          <TextField className="gaia-text-field" type="email" name="email" isRequired autoFocus isReadOnly={changing} validationBehavior="native">
+            <Label className="gaia-label">Nouvelle adresse e-mail</Label>
+            <Input className="gaia-input" autoComplete="off" maxLength={254} />
           </TextField>
         )}
         {handoff && (
           <>
             <p>Destinataire : <strong>{handoff.email}</strong></p>
-            <TextField isReadOnly value={handoff.invitationUrl}>
-              <Label>Lien d’invitation</Label>
-              <Input ref={invitationInput} autoComplete="off" />
+            <TextField className="gaia-text-field" isReadOnly value={handoff.invitationUrl}>
+              <Label className="gaia-label">Lien d’invitation</Label>
+              <Input className="gaia-input" ref={invitationInput} autoComplete="off" />
             </TextField>
             <ActionButton className="gaia-modal-button invitation-copy" type="button" onPress={copy} isDisabled={changing}>
               <Pictogram name="copier" /> Copier le lien

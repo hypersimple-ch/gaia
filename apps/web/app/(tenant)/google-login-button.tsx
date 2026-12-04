@@ -34,8 +34,8 @@ export function GoogleLoginButton({ token, onInvalid }: { token?: string; onInva
   return (
     <div className="gaia-form">
       <ActionToast title={error ? "Connexion Google indisponible" : undefined} description="Réessayez dans un instant." error />
-      <p className="secondary" style={{ textAlign: "center" }}>ou</p>
-      <ActionButton type="button" variant="secondary" className="google-login-action" isPending={pending} pendingLabel="Connexion…" onPress={start}>
+      <p className="secondary google-login-divider">ou</p>
+      <ActionButton type="button" className="google-login-action" isPending={pending} pendingLabel="Connexion…" onPress={start}>
         <svg className="auth-pictogram" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
           <path fill="#4285F4" d="M43.61 24.46c0-1.36-.12-2.66-.35-3.91H24v7.4h11.04a9.44 9.44 0 0 1-4.1 6.19v5.16h6.63c3.88-3.58 6.04-8.85 6.04-14.84Z" />
           <path fill="#34A853" d="M24 44c5.51 0 10.13-1.83 13.51-4.7l-6.63-5.16c-1.83 1.23-4.17 1.96-6.88 1.96-5.32 0-9.83-3.6-11.44-8.45H5.73v5.32A20 20 0 0 0 24 44Z" />

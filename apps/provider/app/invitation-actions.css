@@ -1,3 +1,8 @@
+.invitation-dialog {
+  max-block-size: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
 .invitation-copy { justify-self: start; }
 
 .invitation-feedback {

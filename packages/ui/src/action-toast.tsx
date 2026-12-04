@@ -1,13 +1,35 @@
 "use client";
 
-import { Toast, ToastQueue } from "@heroui/react";
-import { useEffect, useState } from "react";
+import {
+  Button, Text,
+  UNSTABLE_Toast as Toast,
+  UNSTABLE_ToastContent as ToastContent,
+  UNSTABLE_ToastQueue as ToastQueue,
+  UNSTABLE_ToastRegion as ToastRegion,
+} from "react-aria-components";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pictogram } from "./notice";
 
 type ActionResult = { title?: string; description?: string; error?: boolean; href?: string; linkLabel?: string };
 
 export function ActionToast({ title, description, error, href, linkLabel, onDismiss }: ActionResult & { onDismiss?: () => void }) {
-  const [queue] = useState(() => new ToastQueue<ActionResult>({ maxVisibleToasts: 1 }));
+  const visible = useRef<HTMLDivElement>(null);
+  const [queue] = useState(() => new ToastQueue<ActionResult>({
+    maxVisibleToasts: 1,
+    wrapUpdate(notify, action) {
+      const toast = visible.current;
+      if (action !== "remove" || !toast || !matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        notify();
+        return;
+      }
+      // Notify even if a newer result replaces this element during its fade.
+      void toast.animate([{ opacity: 1 }, { opacity: 0 }], 150).finished.then(notify, notify);
+    },
+  }));
+  // RAC registers the F6 landmark on mount. Mount the region only once its
+  // portal has a visible toast, so the landmark ref points at the actual DOM.
+  const subscribe = useCallback((notify: () => void) => queue.subscribe(notify), [queue]);
+  const hasToasts = useSyncExternalStore(subscribe, () => queue.visibleToasts.length > 0, () => false);
 
   useEffect(() => {
     if (!title) return;
@@ -15,21 +37,24 @@ export function ActionToast({ title, description, error, href, linkLabel, onDism
     return () => queue.close(key);
   }, [queue, title, description, error, href, linkLabel]);
 
+  if (!hasToasts) return null;
   return (
-    <Toast.Provider queue={queue} placement="top" width="24rem" className="gaia-action-toast-region" aria-label="Notifications">
+    <ToastRegion queue={queue} className="gaia-action-toast-region" aria-label="Notifications">
       {({ toast }) => (
-        <Toast toast={toast} className="gaia-action-toast" data-error={toast.content.error || undefined}>
-          <Toast.Indicator>
-            <Pictogram name={toast.content.error ? "alerte" : "coche"} />
-          </Toast.Indicator>
-          <Toast.Content>
-            <Toast.Title>{toast.content.title}</Toast.Title>
-            {toast.content.description && <Toast.Description>{toast.content.description}</Toast.Description>}
+        <Toast ref={visible} toast={toast} className="gaia-action-toast" data-error={toast.content.error || undefined}>
+          <Pictogram className="gaia-action-toast-indicator" name={toast.content.error ? "alerte" : "coche"} />
+          <div className="gaia-action-toast-message">
+            <ToastContent>
+              <Text slot="title" className="gaia-action-toast-title">{toast.content.title}</Text>
+              {toast.content.description && <Text slot="description" className="gaia-action-toast-description">{toast.content.description}</Text>}
+            </ToastContent>
             {toast.content.href && <a href={toast.content.href}>{toast.content.linkLabel}</a>}
-          </Toast.Content>
-          <Toast.CloseButton aria-label="Fermer la notification" onPress={onDismiss} />
+          </div>
+          <Button slot="close" className="gaia-action-toast-close" aria-label="Fermer la notification" onPress={onDismiss}>
+            <Pictogram name="croix" />
+          </Button>
         </Toast>
       )}
-    </Toast.Provider>
+    </ToastRegion>
   );
 }

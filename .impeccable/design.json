@@ -376,7 +376,7 @@
       "name": "Champ",
       "kind": "input",
       "refersTo": "field",
-      "description": "Champ d'une ligne, en pastille ; en erreur, bordure et indication sous le champ en --danger (#BD493F), sans pictogramme obligatoire. Le libellé invalide peut prendre la même couleur. FieldFeedback réserve la hauteur du plus long message possible. Un bouton intégré reste transparent dans tous ses états ; l’œil du mot de passe utilise Button HeroUI ghost avec isIconOnly et data-background=\"transparent\", tout en conservant le focus et le retour d’appui natifs. Une adresse e-mail en lecture seule reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation ; le survol affiche l’adresse entière. Une adresse imposée (invitation) garde son cadenas, sans bordure. Pour une adresse rappelée, une bordure gris contour réunit l’adresse et « Modifier » ; seul le focus clavier de « Modifier » dessine un contour de 2 px autour de l’ensemble.",
+      "description": "Champ d'une ligne, en pastille ; en erreur, bordure et indication sous le champ en --danger (#BD493F), sans pictogramme obligatoire. Le libellé invalide peut prendre la même couleur. FieldFeedback réserve la hauteur du plus long message possible. Un bouton intégré reste transparent dans tous ses états ; l’œil du mot de passe utilise un bouton RAC à pictogramme seul, transparent même au survol et à l’appui, tout en conservant le focus et le retour d’appui natifs. Une adresse e-mail en lecture seule reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation ; le survol affiche l’adresse entière. Une adresse imposée (invitation) garde son cadenas, sans bordure. Pour une adresse rappelée, une bordure gris contour réunit l’adresse et « Modifier » ; seul le focus clavier de « Modifier » dessine un contour de 2 px autour de l’ensemble.",
       "html": "<label class=\"ds-field\">Adresse e-mail<input class=\"ds-field-input\" type=\"email\" placeholder=\"prenom.nom@entreprise.ch\"></label>",
       "css": ".ds-field { display: grid; gap: 6px; font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; color: #0F1115; } .ds-field-input { font-family: Geist, system-ui, sans-serif; font-weight: 400; font-size: 15px; height: 44px; padding: 0 16px; border: 1px solid #8A92A0; border-radius: 12px; background: #FFFFFF; color: #0F1115; } .ds-field-input::placeholder { color: #5B6270; } .ds-field-input:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; } .ds-field-input[aria-invalid=\"true\"] { border: 1.5px solid #BD493F; padding: 0 15.5px; }\n@supports (corner-shape: squircle) { .ds-field-input { border-radius: 999px; corner-shape: squircle; } }"
     },
@@ -440,7 +440,7 @@
       "name": "Confirmation d'une action réussie",
       "kind": "feedback",
       "refersTo": "action-confirmation",
-      "description": "Hors du chat, après une action réussie : en bas de la zone de travail, quelques secondes. Coche grise, jamais de vert.",
+      "description": "Hors du chat, après une action réussie : en haut au centre de la fenêtre, sans déplacer le focus. F6 mène à la notification ; la fermeture rend le focus à la commande quittée. Coche grise, jamais de vert.",
       "html": "<div class=\"ds-done\" role=\"status\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg><div><b>Souvenir corrigé.</b>Gaia utilise votre version dès la prochaine réponse.</div></div>",
       "css": ".ds-done { font-family: Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.5; display: inline-flex; align-items: flex-start; gap: 10px; padding: 10px 16px 10px 14px; border: 1px solid #E2E7ED; border-radius: 12px; background: #FFFFFF; color: #0F1115; box-shadow: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05); } .ds-done svg { flex: none; margin-top: 2px; color: #5B6270; } .ds-done b { display: block; font-weight: 500; }\n@supports (corner-shape: squircle) { .ds-done { border-radius: 19px; corner-shape: squircle; } }"
     }
@@ -473,12 +473,12 @@
       },
       {
         "name": "Composants interactifs",
-        "body": "Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le HTML natif pour la structure et les champs cachés, et les liens pour les destinations. Un dialogue ouvert dans un portail reprend les couleurs de l’espace.",
+        "body": "Utiliser React Aria Components (RAC) pour les boutons, champs, cases, menus, dialogues et tableaux interactifs. Les styles et les jetons appartiennent à Gaia ; les menus et dialogues portalisés reprennent la couleur de l’espace. Garder les liens pour les destinations et le HTML natif pour la structure et les champs cachés. Utiliser des squelettes et indicateurs CSS de même forme que le contenu, statiques en mouvement réduit. Les lignes de tableau gardent leurs en-têtes et leurs actions accessibles en disposition empilée.",
         "section": "components"
       },
       {
         "name": "Attente et résultat d’une action",
-        "body": "Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`, un changement de hauteur normalement animé peut être immédiat. Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur à la place de l’aide du champ ; FieldFeedback réserve la hauteur des messages possibles. Rapprocher « Continuer » du champ e-mail pour compenser l’espace réservé. Dans un dialogue, réserver une zone annoncée. En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.",
+        "body": "Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`, un changement de hauteur normalement animé peut être immédiat. Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur à la place de l’aide du champ ; FieldFeedback réserve la hauteur des messages possibles. Rapprocher « Continuer » du champ e-mail pour compenser l’espace réservé. Dans un dialogue, réserver une zone annoncée. En haut au centre de la fenêtre, ActionToast annonce le résultat sans déplacer le focus et isole la file RAC. Une confirmation disparaît après un délai suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.",
         "section": "components"
       },
       {
@@ -523,7 +523,7 @@
       },
       {
         "name": "Boutons à pictogramme seul",
-        "body": "Utiliser directement Button HeroUI avec isIconOnly, un nom accessible et les états de survol, de focus et d’appui natifs, en respectant le mouvement réduit. Toute actualisation manuelle utilise ghost, le pictogramme refaire puis un Spinner en attente avec isPending, sans texte visible, sans changement de taille ni de nom accessible. Après un échec en arrière-plan, garder les données disponibles et l’action à pictogramme seul ; conserver le libellé visible « Réessayer » en cas d’échec du premier chargement. L’option data-background=\"transparent\" de l’œil du mot de passe ne s’applique pas aux boutons d’actualisation.",
+        "body": "Donner au bouton RAC un nom accessible, une cible carrée et des états distincts de survol, de focus et d’appui. Toute actualisation manuelle utilise le pictogramme refaire puis un indicateur CSS avec isPending : pas de texte visible, de déplacement, de perte de focus ni de seconde activation. Respecter le mouvement réduit. Après un échec en arrière-plan, garder les données et l’action à pictogramme seul ; conserver le libellé visible « Réessayer » si le premier chargement échoue. Contrairement à l’œil du mot de passe, l’actualisation garde son fond de survol.",
         "section": "components"
       }
     ],

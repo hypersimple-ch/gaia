@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionButton, GaiaModal, GaiaTableAction, GaiaTableModalTrigger } from '@gaia/ui';
-import { Description, Input, Label, TextField } from '@heroui/react';
+import { Input, Label, Text, TextField } from 'react-aria-components';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -95,15 +95,15 @@ export function RecoveryDialog({ action, slug, name, originKnown, csrf, onClose 
         <input type="hidden" name="csrf" value={csrf} />
         <input type="hidden" name="action" value={action} />
         {askOrigin && (
-          <TextField name="origin" type="url" isRequired autoFocus validationBehavior="native">
-            <Label>Origine HTTPS confirmée</Label>
-            <Input maxLength={512} />
-            <Description>Sans barre oblique finale.</Description>
+          <TextField className="gaia-text-field" name="origin" type="url" isRequired autoFocus validationBehavior="native">
+            <Label className="gaia-label">Origine HTTPS confirmée</Label>
+            <Input className="gaia-input" maxLength={512} />
+            <Text slot="description" className="gaia-description">Sans barre oblique finale.</Text>
           </TextField>
         )}
-        <TextField name="provisionSecret" type="password" isRequired autoFocus={!askOrigin} validationBehavior="native">
-          <Label>Secret de provisionnement</Label>
-          <Input maxLength={512} />
+        <TextField className="gaia-text-field" name="provisionSecret" type="password" isRequired autoFocus={!askOrigin} validationBehavior="native">
+          <Label className="gaia-label">Secret de provisionnement</Label>
+          <Input className="gaia-input" maxLength={512} />
         </TextField>
       </form>
     </GaiaModal>

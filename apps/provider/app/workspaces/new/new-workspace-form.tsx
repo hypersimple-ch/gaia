@@ -3,7 +3,7 @@
 import { provisionInput, type ProvisionInput } from '@gaia/provisioning';
 import { gaiaNavy } from '@gaia/provisioning/appearance';
 import { ActionButton, ActionToast, FieldFeedback } from '@gaia/ui';
-import { Input, Label, TextField } from '@heroui/react';
+import { Input, Label, TextField } from 'react-aria-components';
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -40,10 +40,10 @@ function Field({ name, label, help, invalidMessage, type, defaultValue, required
 }) {
   const id = `workspace-create-${name}`;
   return (
-    <TextField name={name} type={type} defaultValue={defaultValue} isRequired={required} pattern={pattern}
+    <TextField id={id} className="gaia-text-field" name={name} type={type} defaultValue={defaultValue} isRequired={required} pattern={pattern}
       validationBehavior="aria" isInvalid={Boolean(error)}>
-      <Label>{label}</Label>
-      <Input {...input} id={id} required={required}
+      <Label className="gaia-label">{label}</Label>
+      <Input {...input} className="gaia-input" required={required}
         onInvalid={event => {
           event.preventDefault();
           onFeedback(name, event.currentTarget, invalidMessage);
@@ -158,10 +158,10 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
           type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
       </fieldset>
       <div className="provider-form-actions">
-        <ActionButton type="submit" variant="primary" className="primary-action" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
+        <ActionButton type="submit" className="primary-action" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
         <a href="/" className="provider-control">Annuler</a>
       </div>
-      <p className="description">Le déploiement peut prendre plusieurs minutes.</p>
+      <p className="gaia-description">Le déploiement peut prendre plusieurs minutes.</p>
     </form>
   );
 }

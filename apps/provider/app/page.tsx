@@ -18,7 +18,7 @@ export default async function ConsolePage({ searchParams }: {
     <ProviderConsole title="Espaces" csrf={auth.session.csrf} home>
       <header className="inventory-heading">
         <p id="inventory-summary">{summary}</p>
-        <a className="provider-control inventory-create" href="/workspaces/new">
+        <a className="gaia-button primary-action" href="/workspaces/new">
           <Pictogram name="plus" /> Nouvel espace
         </a>
       </header>

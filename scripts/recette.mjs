@@ -288,10 +288,11 @@ async function replay(page) {
   async function dismissSignInError() {
     const notifications = page.getByRole('region', {name:'Notifications'});
     const toast = notifications.getByRole('alertdialog');
-    const message = toast.locator('[data-slot="toast-title"]');
+    const message = toast.getByRole('alert');
     const close = toast.getByRole('button', {name:'Fermer la notification', exact:true});
     const pictogram = toast.locator('svg[aria-hidden="true"]:has(use[href$="/icons.svg#alerte"])');
     await message.waitFor();
+    equal(await toast.count(), 1, 'Une seule notification visible après les actions successives');
     const viewport = page.viewportSize();
     await page.setViewportSize({width:320, height:700});
     try {
@@ -302,8 +303,9 @@ async function replay(page) {
           const target = button.getBoundingClientRect();
           const range = document.createRange();
           range.selectNodeContents(text);
-          const lines = [...range.getClientRects()];
+          const lines = [...range.getClientRects()].filter(line => line.width && line.height);
           return document.documentElement.scrollWidth <= innerWidth
+            && target.width >= 44 && target.height >= 44
             && target.left >= 0 && target.right <= innerWidth && target.top >= 0 && target.bottom <= innerHeight
             && lines.length > 0 && lines.every(line =>
               line.left >= 0 && line.right <= innerWidth && line.top >= 0 && line.bottom <= innerHeight
@@ -315,14 +317,22 @@ async function replay(page) {
       } finally {
         await Promise.all([text.dispose(), button.dispose()]);
       }
-      await page.keyboard.press('F6');
-      for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
-      await waitForFocus(close);
-      if (!await close.evaluate(button => button.matches(':focus-visible'))) {
-        throw Error('Focus clavier absent de la fermeture de la notification');
+      const previousFocus = await page.evaluateHandle(() => document.activeElement);
+      try {
+        await page.keyboard.press('F6');
+        await waitForFocus(notifications);
+        for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
+        await waitForFocus(close);
+        if (!await close.evaluate(button => button.matches(':focus-visible'))) {
+          throw Error('Focus clavier absent de la fermeture de la notification');
+        }
+        await page.keyboard.press('Enter');
+        await message.waitFor({state:'hidden'});
+        await toast.waitFor({state:'hidden'});
+        await page.waitForFunction(previous => previous === document.activeElement, previousFocus);
+      } finally {
+        await previousFocus.dispose();
       }
-      await page.keyboard.press('Enter');
-      await message.waitFor({state:'hidden'});
     } finally {
       await page.setViewportSize(viewport);
     }
@@ -338,10 +348,33 @@ async function replay(page) {
     };
     page.on('request', record);
     await page.evaluate(() => document.fonts.ready);
+    const labelAppearance = field => field.evaluate(input => {
+      const label = input.labels[0];
+      const marker = getComputedStyle(label, '::after');
+      return { color:getComputedStyle(label).color, marker:marker.content, markerColor:marker.color };
+    });
+    const valid = await labelAppearance(address);
+    if (!valid.marker.includes('*') || valid.markerColor !== valid.color) {
+      throw Error('Le champ obligatoire doit être marqué sans être présenté comme invalide.');
+    }
+    await next.focus();
+    await page.mouse.move(0, 0);
+    const normal = await Promise.all(['background-color', 'border-color'].map(property => rendered(address, property)));
+    await address.hover();
+    const hover = await address.evaluate(async input => {
+      await Promise.all(input.getAnimations().map(animation => animation.finished));
+      const style = getComputedStyle(input);
+      return [style.backgroundColor, style.borderColor];
+    });
+    if (hover.some((color, index) => color === normal[index])) throw Error('Survol non visible sur le champ modifiable.');
     const stableValidation = await preserveGeometry(next);
     await address.fill('adresse-invalide');
     await address.press('Enter');
     await page.getByRole('region', {name:'Connexion'}).getByRole('alert').waitFor();
+    const invalid = await labelAppearance(address);
+    if (invalid.color === valid.color || invalid.markerColor !== invalid.color) {
+      throw Error('Le changement d’état du champ n’est pas visible sur son libellé.');
+    }
     await stableValidation('Validation de l’adresse de connexion');
     if (await password.count() || !await focused(address)) throw Error('La connexion fournisseur accepte une adresse invalide');
     await address.fill('inconnu@example.invalid');
@@ -366,10 +399,12 @@ async function replay(page) {
     await page.keyboard.press('Space');
     equal(await password.getAttribute('type'), 'text', 'Mot de passe fournisseur visible sur demande');
     equal(await reveal.getAttribute('aria-pressed'), 'true', 'État accessible du mot de passe visible');
+    if (!await focused(reveal)) throw Error('Le focus quitte la commande de visibilité');
     await page.keyboard.press('Enter');
     equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
     equal(await reveal.getAttribute('aria-pressed'), 'false', 'État accessible du mot de passe masqué');
     equal(await password.inputValue(), 'Mot-de-passe-fictif-incorrect!', 'Mot de passe conservé après affichage');
+    if (!await focused(reveal)) throw Error('Le focus quitte la commande après masquage');
     await assertPressFeedback(submit);
     for (const width of [resolution.width, 390]) {
       await page.setViewportSize({width, height:900});
@@ -379,6 +414,7 @@ async function replay(page) {
         await submit.click();
         await page.getByRole('button', {name:'Connexion…', exact:true}).waitFor();
         await stableSignIn('Connexion en cours');
+        await assertSpinnerMotion(submit);
         await clickAtCenter(submit);
         await waitForFocus(submit);
         release();
@@ -469,6 +505,22 @@ async function replay(page) {
         });
         await page.emulateMedia({reducedMotion:null});
       }
+    }
+  }
+  async function assertSpinnerMotion(control) {
+    try {
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await control.evaluate(element => {
+        if (!element.getAnimations({subtree:true}).some(animation => animation.effect?.getTiming().iterations === Infinity)) {
+          throw Error('Le chargement ne présente pas de mouvement continu');
+        }
+      });
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.waitForFunction(element => !element.getAnimations({subtree:true}).some(
+        animation => animation.effect?.getTiming().iterations === Infinity
+      ), await control.elementHandle());
+    } finally {
+      await page.emulateMedia({reducedMotion:null});
     }
   }
   async function waitForFocus(locator) {
@@ -579,8 +631,8 @@ async function replay(page) {
       }),
     }));
     try {
-      await trigger.press('Enter');
-      await waitForFocus(renew);
+      await trigger.press('ArrowUp');
+      await waitForFocus(menu.getByRole('menuitem').last());
       await page.keyboard.press('Escape');
       await menu.waitFor({state:'hidden'});
       if (!await focusAfterEscape.evaluate(({settled}) => settled)) {
@@ -599,6 +651,16 @@ async function replay(page) {
       await waitForFocus(cancel);
     }
     await openRenewal();
+    const viewport = page.viewportSize();
+    for (const width of [390, 640]) {
+      await page.setViewportSize({width, height:844});
+      const {y, height} = await dialog.boundingBox();
+      const bottom = 844 - y - height;
+      if (width < 640 ? bottom < 0 || bottom > 20 : Math.abs(y - bottom) > 1) {
+        throw Error(`Position du dialogue à ${width} px : marges haute et basse ${y} / ${bottom}.`);
+      }
+    }
+    await page.setViewportSize(viewport);
     await dialog.getByText(workspaceName, {exact:true}).waitFor();
     await dialog.getByText(/même adresse/i).waitFor();
     await dialog.getByText(/lien précédent.*(?:ne fonctionnera plus|invalide)/i).waitFor();
@@ -997,6 +1059,8 @@ async function replay(page) {
           for (const [field, , , message] of fields) {
             await form.getByRole('alert').filter({hasText:message}).waitFor();
             equal(await field.getAttribute('aria-invalid'), 'true', `Champ invalide : ${message}`);
+            equal(await field.evaluate(input => getComputedStyle(input.labels[0]).color),
+              rgb(189, 73, 63), 'Le libellé signale également le champ invalide');
             const described = await field.evaluate(element => (element.getAttribute('aria-describedby') ?? '')
               .split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' '));
             if (!described.includes(message)) throw Error(`Erreur non associée au champ : ${message}`);
@@ -1075,8 +1139,8 @@ async function replay(page) {
         await waitForFocus(submit);
         equal(await address.inputValue(), firstAddress, 'Adresse conservée après le refus de création');
         equal(await form.getByLabel('Identifiant de l’espace').inputValue(), slug, 'Identifiant conservé après le refus de création');
-        // Top-centered toast may sit outside the captured viewport; activate its native button.
-        await page.getByRole('button', {name:'Fermer la notification'}).evaluate(button => button.click());
+        await notification.hover();
+        await page.getByRole('button', {name:'Fermer la notification'}).click();
         await notification.waitFor({state:'hidden'});
       }, {status:422, json:{error:message}});
     }
@@ -1118,6 +1182,40 @@ async function replay(page) {
 
     const handoff = page.getByRole('dialog', {name:'Transmettre la première invitation', exact:true});
     const showLink = workspace(slug).getByRole('button', {name:'Afficher le lien'});
+    const readyRow = workspace(slug);
+    const space = await readyRow.getByRole('rowheader').boundingBox();
+    const statusCell = readyRow.getByRole('gridcell').filter({hasText:'Invitation prête'});
+    const statusBox = await statusCell.boundingBox();
+    if (needsCorrection ? statusBox.x < space.x + space.width - 1 : statusBox.y < space.y + space.height - 1) {
+      throw Error('Les cellules de l’inventaire ne suivent plus la largeur disponible.');
+    }
+    await readyRow.focus();
+    for (let i = 0; i < 4 && !await focused(showLink); i++) await page.keyboard.press('ArrowRight');
+    if (!await showLink.evaluate(control => control === document.activeElement && control.matches(':focus-visible')
+      && getComputedStyle(control).outlineStyle !== 'none')) throw Error('Action de ligne sans focus clavier visible.');
+    const secondaryActions = moreActions(readyRow);
+    await page.keyboard.press('ArrowRight');
+    await waitForFocus(secondaryActions);
+    await page.keyboard.press('ArrowLeft');
+    await waitForFocus(showLink);
+
+    if (!needsCorrection) {
+      const retained = await readyRow.innerText();
+      const gate = Promise.withResolvers();
+      const inventoryRequest = url => url.origin === supplier && url.pathname === '/';
+      const hold = async route => { await gate.promise; await route.continue(); };
+      await page.route(inventoryRequest, hold);
+      try {
+        await refreshAfterRecovery.press('Enter');
+        await refreshAfterRecovery.and(page.locator('[aria-disabled="true"]')).waitFor();
+        equal(await readyRow.innerText(), retained, 'L’espace, son suivi et ses actions restent disponibles pendant la lecture');
+        await assertSpinnerMotion(refreshAfterRecovery);
+      } finally {
+        gate.resolve();
+        await refreshAfterRecovery.and(page.locator(':not([aria-disabled="true"])')).waitFor();
+        await page.unroute(inventoryRequest, hold);
+      }
+    }
     const disclosedLink = handoff.getByLabel('Lien d’invitation');
     async function readInvitation(recipient) {
       await awaitStatus(slug, 'Invitation prête');
@@ -1179,11 +1277,21 @@ async function replay(page) {
 
     async function assertHandoffPresentation() {
       if (needsCorrection) equal(await rendered(handoff, 'width'), '520px', 'Largeur du dialogue sur grand écran');
-      else if (!await handoff.evaluate(element => {
-        const {top, right, bottom, left} = element.getBoundingClientRect();
-        return left > 0 && right < innerWidth && top >= 0 && bottom <= innerHeight
-          && element.scrollWidth <= element.clientWidth;
-      })) throw Error('Dialogue de transmission hors de la fenêtre sur mobile');
+      else {
+        const viewport = page.viewportSize();
+        try {
+          for (const size of [viewport, {width:320, height:568}]) {
+            await page.setViewportSize(size);
+            if (!await handoff.evaluate(element => {
+              const {top, right, bottom, left} = element.getBoundingClientRect();
+              return left > 0 && right < innerWidth && top >= 0 && bottom <= innerHeight
+                && element.scrollWidth <= element.clientWidth;
+            })) throw Error(`Dialogue de transmission hors de la fenêtre à ${size.width} px`);
+          }
+        } finally {
+          await page.setViewportSize(viewport);
+        }
+      }
       equal(await rendered(handoff.getByRole('heading', {level:1}), 'font-size'), '20px', 'Taille du titre du dialogue');
       const rounded = await handoff.evaluate(element => {
         const css = getComputedStyle(element);
@@ -1440,6 +1548,9 @@ async function replay(page) {
     async function assertMismatch() {
       await mismatch.waitFor();
       if (await confirmation.getAttribute('aria-invalid') !== 'true') throw Error('Confirmation différente non signalée');
+      const describedBy = (await confirmation.getAttribute('aria-describedby'))?.split(/\s+/) ?? [];
+      const errorId = await mismatch.evaluate(element => element.closest('[id]')?.id);
+      if (!errorId || !describedBy.includes(errorId)) throw Error('Erreur de confirmation non associée au champ');
     }
     async function assertMismatchCleared() {
       await mismatch.waitFor({state:'hidden'});
@@ -1620,11 +1731,21 @@ async function replay(page) {
               document.getElementById(id)?.textContent.includes(message)), {ids:description, message})) {
               throw Error('Erreur non associée au champ');
             }
-            if (!await error.evaluate(element => {
-              const feedback = element.closest('.gaia-field-feedback');
-              const slot = feedback.parentElement;
-              return Promise.allSettled(slot.getAnimations().map(animation => animation.finished)).then(() =>
-                feedback.scrollHeight <= slot.clientHeight + 1 && feedback.scrollWidth <= slot.clientWidth + 1);
+            if (!await error.evaluate(async element => {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              for (let parent = element; parent; parent = parent.parentElement) {
+                const style = getComputedStyle(parent);
+                const clipsX = ['hidden', 'clip'].includes(style.overflowX);
+                const clipsY = ['hidden', 'clip'].includes(style.overflowY);
+                if (!clipsX && !clipsY) continue;
+                await Promise.allSettled(parent.getAnimations().map(animation => animation.finished));
+                const box = parent.getBoundingClientRect();
+                if ([...range.getClientRects()].some(line =>
+                  (clipsX && (line.left < box.left - 1 || line.right > box.right + 1))
+                  || (clipsY && (line.top < box.top - 1 || line.bottom > box.bottom + 1)))) return false;
+              }
+              return true;
             })) throw Error('Message de champ tronqué');
             await page.evaluate(() => window.scrollTo(0, 0));
             await stable(`Erreur visible : ${message}`);
@@ -1636,23 +1757,32 @@ async function replay(page) {
             await stable('Champ corrigé');
           }
           if (width === 390) {
+            const logoTop = await logo.evaluate(input => input.getBoundingClientRect().top + scrollY);
             await title.fill(' ');
             await save.press('Enter');
             const alert = branding.getByRole('alert');
             await alert.waitFor();
-            const compactHeight = await alert.evaluate(element => element.closest('.gaia-field-feedback').clientHeight);
+            const textHeight = () => alert.evaluate(element => {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              return range.getBoundingClientRect().height;
+            });
+            const compactHeight = await textHeight();
             await title.fill('A\u0007B');
             await branding.getByText('Saisissez un nom de 1 à 100 caractères, sans caractères de contrôle.', {exact:true}).waitFor();
             equal(await alert.count(), 1, 'Une seule annonce pour le nom encore invalide');
-            if (await alert.evaluate(element => element.closest('.gaia-field-feedback').clientHeight) <= compactHeight) {
+            if (await textHeight() <= compactHeight) {
               throw Error('Message long non remis à la ligne');
             }
             await title.fill('Atelier du Léman');
             await alert.waitFor({state:'hidden'});
-            await page.waitForFunction(() => {
-              const slot = document.querySelector('.branding-editor .gaia-field-feedback-reserved');
-              return slot.clientHeight === slot.firstElementChild.clientHeight;
-            });
+            const logoInput = await logo.elementHandle();
+            try {
+              await page.waitForFunction(({input, top}) =>
+                Math.abs(input.getBoundingClientRect().top + scrollY - top) <= 0.75, {input:logoInput, top:logoTop});
+            } finally {
+              await logoInput.dispose();
+            }
             await save.focus();
             await page.evaluate(() => window.scrollTo(0, 0));
             await stable('Correction du message sur plusieurs lignes');

@@ -1,9 +1,9 @@
-import { Table } from '@heroui/react';
 import { Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
 import type { Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
 import { BrandingAction, workspaceBrandingHref } from './branding-actions';
+import { InventoryRow } from './inventory-row';
 import { InvitationAction } from './invitation-dialog';
 import { RecoveryAction } from './recovery-actions';
 import { WorkspaceActionMenu } from './workspace-action-menu';
@@ -28,42 +28,44 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
   const { label, detail, tone } = workspaceStatuses[status];
   const [primary, ...secondary] = workspaceActions(workspace);
   return (
-    <Table.Row id={slug} textValue={name}>
-      <Table.Cell>
-        <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
-        <span className="inventory-workspace-identifiers inventory-secondary">
-          <span>{slug}</span>
-          {origin && <span>{origin}</span>}
-        </span>
-      </Table.Cell>
-      <Table.Cell data-label="Suivi">
-        <span className="inventory-status" data-tone={tone}>
-          {tone === 'progress'
-            ? <span className="inventory-spinner" aria-hidden="true" />
-            : <Pictogram name={statusIcons[tone]} />}
-          {label}
-        </span>
-        <p className="inventory-secondary">{detail}</p>
-        {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
-      </Table.Cell>
-      <Table.Cell>
-        {primary && (
-          <div className="inventory-row-actions">
-            <RowAction action={primary} workspace={workspace} csrf={csrf} />
-            {secondary.length > 0 && (
-              <WorkspaceActionMenu
-                name={name} slug={slug} originKnown={Boolean(origin)} csrf={csrf}
-                items={secondary.map((action) => {
-                  const label = workspaceActionLabel(action, workspace);
-                  return action === 'branding'
-                    ? { label, href: workspaceBrandingHref(slug) }
-                    : { label, command: action };
-                })}
-              />
-            )}
-          </div>
-        )}
-      </Table.Cell>
-    </Table.Row>
+    <InventoryRow slug={slug} name={name}
+      space={
+        <>
+          <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
+          <span className="inventory-workspace-identifiers inventory-secondary">
+            <span>{slug}</span>
+            {origin && <span>{origin}</span>}
+          </span>
+        </>
+      }
+      status={
+        <>
+          <span className="inventory-status" data-tone={tone}>
+            {tone === 'progress'
+              ? <span className="inventory-spinner" aria-hidden="true" />
+              : <Pictogram name={statusIcons[tone]} />}
+            {label}
+          </span>
+          <p className="inventory-secondary">{detail}</p>
+          {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
+        </>
+      }
+      actions={primary && (
+        <div className="inventory-row-actions">
+          <RowAction action={primary} workspace={workspace} csrf={csrf} />
+          {secondary.length > 0 && (
+            <WorkspaceActionMenu
+              name={name} slug={slug} originKnown={Boolean(origin)} csrf={csrf}
+              items={secondary.map((action) => {
+                const label = workspaceActionLabel(action, workspace);
+                return action === 'branding'
+                  ? { label, href: workspaceBrandingHref(slug) }
+                  : { label, command: action };
+              })}
+            />
+          )}
+        </div>
+      )}
+    />
   );
 }
