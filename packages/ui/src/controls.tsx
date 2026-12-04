@@ -172,6 +172,22 @@ export function GaiaSpinner({ className }: { className?: string }) {
   return <span className={`gaia-spinner${className ? ` ${className}` : ""}`} aria-hidden="true" />;
 }
 
+export function GaiaSkeleton({ className }: { className?: string }) {
+  return <span className={`gaia-skeleton${className ? ` ${className}` : ""}`} aria-hidden="true" />;
+}
+
+export function RefreshButton({ className, isPending, ...props }: Omit<ComponentProps<typeof Button>, "children" | "className" | "type"> & {
+  className?: string;
+  "aria-label": string;
+}) {
+  return (
+    <Button {...props} type="button" className={`gaia-button gaia-icon-button gaia-refresh${className ? ` ${className}` : ""}`}
+      isPending={isPending}>
+      {isPending ? <GaiaSpinner /> : <Pictogram name="refaire" />}
+    </Button>
+  );
+}
+
 export function ActionButton({ children, className, isPending, pendingLabel, ...props }: Omit<ComponentProps<typeof Button>, "children"> & {
   children: ReactNode;
   pendingLabel?: string;

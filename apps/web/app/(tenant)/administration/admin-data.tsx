@@ -1,7 +1,6 @@
 "use client";
 
-import { ActionButton, Notice, Pictogram } from "@gaia/ui";
-import { Button, Skeleton, Spinner } from "@heroui/react";
+import { ActionButton, GaiaSkeleton, Notice, RefreshButton } from "@gaia/ui";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -159,7 +158,7 @@ function SkeletonRows({ columns, rows = 4 }: { columns: number; rows?: number })
     <div className="tenant-admin-skeleton-table">
       {Array.from({ length: rows }, (_, row) => (
         <div key={row} className="tenant-admin-skeleton-row">
-          {Array.from({ length: columns }, (_, column) => <Skeleton key={column} animationType="pulse" />)}
+          {Array.from({ length: columns }, (_, column) => <GaiaSkeleton key={column} />)}
         </div>
       ))}
     </div>
@@ -178,16 +177,16 @@ export function AdminSkeleton({ section }: { section: "users" | "credits" | "jou
       <div className="tenant-admin-skeleton" aria-hidden="true">
         {section === "credits" && (
           <>
-            <Skeleton className="tenant-admin-skeleton-summary" animationType="pulse" />
+            <GaiaSkeleton className="tenant-admin-skeleton-summary" />
             <div className="tenant-credit-totals">
               {Array.from({ length: 4 }, (_, index) => (
-                <div key={index}><Skeleton animationType="pulse" /><Skeleton animationType="pulse" /></div>
+                <div key={index}><GaiaSkeleton /><GaiaSkeleton /></div>
               ))}
             </div>
             <h2>Budgets individuels</h2>
           </>
         )}
-        {section === "users" && <Skeleton className="tenant-admin-skeleton-summary" animationType="pulse" />}
+        {section === "users" && <GaiaSkeleton className="tenant-admin-skeleton-summary" />}
         <SkeletonRows columns={section === "users" ? 3 : 4} />
         {section === "users" && (
           <>
@@ -207,10 +206,7 @@ export const adminRefreshError = {
 
 export function AdminRefresh({ retry, loading, failed }: { retry: () => void; loading: boolean; failed: boolean }) {
   return (
-    <Button variant="ghost" isIconOnly type="button" className="gaia-refresh" onPress={retry}
-      aria-label={failed ? "Réessayer" : "Actualiser"} isPending={loading}>
-      {loading ? <Spinner size="sm" color="current" aria-hidden="true" /> : <Pictogram name="refaire" />}
-    </Button>
+    <RefreshButton aria-label={failed ? "Réessayer" : "Actualiser"} onPress={retry} isPending={loading} />
   );
 }
 
