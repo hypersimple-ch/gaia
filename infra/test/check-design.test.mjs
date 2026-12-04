@@ -340,3 +340,94 @@ test('reports a literal nuit outside the accent fallback', (t) => {
     { file: 'packages/ui/src/styles.css', line: 7, rule: 'couleur' },
   ]);
 });
+
+test('reports an off-palette colour in an SVG paint attribute or a style value of a TSX component', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/logo.tsx': [
+      'export function Logo() {',
+      '  return (',
+      '    <svg viewBox="0 0 48 48">',
+      '      <path fill="#4285F4" stroke={"tomato"} d="M0 0h48v48H0z" />',
+      '      <stop stopColor=\'rgb(1 2 3)\' />',
+      '      <path fill="#FFF" stroke="currentColor" d="M0 0" />',
+      '      <rect fill="url(#gradient)" stroke="var(--gaia-accent)" />',
+      '    </svg>',
+      '  );',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/provider/app/card.tsx': [
+      'export const Card = ({ width }) => (',
+      "  <div style={{ width, borderColor: 'rgb(15 17 21 / 40%)',",
+      '    background: `linear-gradient(#e2e7ed, ${tone}, #abcdef)`, color: "hsl(0 0% 100% / 0.5)" }} />',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  const colours = check(root).findings.filter(({ rule }) => rule === 'couleur');
+
+  assert.deepEqual(sorted(colours), [
+    { file: 'apps/provider/app/card.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/logo.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/logo.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/logo.tsx', line: 5, rule: 'couleur' },
+  ]);
+});
+
+test('reports a literal style object and accepts the apparence de l’espace theme', (t) => {
+  const root = fixture(t, {
+    'apps/provider/app/branding.tsx': [
+      'export function Branding({ theme, branding }) {',
+      '  return (',
+      '    <>',
+      '      <main style={theme} />',
+      '      <div style={brandingTheme(branding.color)} />',
+      "      <div style={{ ...theme, '--gaia-accent': branding.color }} />",
+      '      <div style={{ width: 120 }} />',
+      '      <div',
+      "        style={{ '--gaia-accent': branding.color, marginTop: 4 }}",
+      '      />',
+      '    </>',
+      '  );',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/branding.tsx', line: 7, rule: 'style' },
+    { file: 'apps/provider/app/branding.tsx', line: 9, rule: 'style' },
+  ]);
+});
+
+test('ignores colours that only appear in displayed text of a component', (t) => {
+  const root = fixture(t, {
+    'apps/provider/app/form.tsx': [
+      'export const Help = () => (',
+      '  <>',
+      '    <FieldFeedback description="Au format #RRGGBB, par exemple #263E6C ou #315c49." />',
+      '    <p>Le vert #315c49 et le rouge (red) ne sont plus utilisés. fill="#315c49"</p>',
+      "    {/* <path fill=\"#315c49\" /> */}",
+      "    <a href=\"https://gaia.example/#abcdef\" title='tomato' />",
+      '  </>',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('reports a literal nuit in a component as in a stylesheet', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/mark.tsx': [
+      'export const Mark = () => (',
+      '  <svg><path fill="#263E6C" stroke="var(--gaia-accent, #263E6C)" d="M0 0" /></svg>',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, [{ file: 'packages/ui/src/mark.tsx', line: 2, rule: 'accent' }]);
+});

@@ -5,6 +5,7 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { colourLiterals, hexToRgb, isHexColour } from './check-design/colours.mjs';
+import { styleObjects, styleValues } from './check-design/tsx.mjs';
 
 // Interface source the check reads, relative to the inspected root.
 const sources = [
@@ -113,11 +114,11 @@ function colourFinding(literal, before, colours) {
   };
 }
 
-// Every literal colour of a stylesheet belongs to the DESIGN.md palette.
+// Every literal colour of a stylesheet, or of a component's style, belongs to the DESIGN.md palette.
 function colourRule({ text, path, design: { colours } }) {
-  if (!path.endsWith('.css')) return [];
   const findings = [];
-  for (const { property, value, index } of cssDeclarations(text)) {
+  const declarations = path.endsWith('.css') ? cssDeclarations(text) : styleValues(text);
+  for (const { property, value, index } of declarations) {
     const names = namedColoursIn(property, value);
     for (const literal of colourLiterals(value, { names })) {
       const finding = colourFinding(literal, value.slice(0, literal.offset), colours);
@@ -127,7 +128,26 @@ function colourRule({ text, path, design: { colours } }) {
   return findings;
 }
 
-const rules = [importRule, colourRule];
+// The custom properties of the apparence de l'espace theme, as packages/ui/src/theme.ts computes them from
+// the client's colour.
+const themeProperties = new Set(['--gaia-accent', '--gaia-accent-text', '--gaia-primary-hover', '--gaia-primary-border',
+  '--gaia-gradient-top', '--gaia-panel-shadow', '--auth-neutral-surface', '--auth-modifier-text']);
+
+// Styling belongs to CSS and @gaia/ui. A component may only pass the theme of the apparence de l'espace,
+// computed (`style={theme}`) or spread and completed with theme properties.
+function inlineStyleRule({ text, path }) {
+  if (!path.endsWith('.tsx')) return [];
+  return [...styleObjects(text)]
+    .filter(({ entries }) => entries.some((entry) => !entry.spread && !themeProperties.has(entry.key)))
+    .map(({ index }) => ({
+      line: lineAt(text, index),
+      rule: 'style',
+      value: 'style={{…}}',
+      message: 'objet de style écrit dans le composant ; autorisé : une classe CSS ou un composant de @gaia/ui, et le thème de l’apparence de l’espace (style={theme}).',
+    }));
+}
+
+const rules = [importRule, colourRule, inlineStyleRule];
 
 // The DESIGN.md front matter is the only source of allowed values.
 function readTokens(root) {
