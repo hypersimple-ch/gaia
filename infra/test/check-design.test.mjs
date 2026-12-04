@@ -295,3 +295,25 @@ test('fails in every mode when a DESIGN.md colour is not a hexadecimal colour', 
     assert.match(result.stderr, /nuit/);
   }
 });
+
+test('reads a negative hue as CSS does', (t) => {
+  const root = fixture(t, {
+    // -140.5deg is 219.5deg: nuit.
+    'packages/ui/src/styles.css': '.a { color: hsl(-140.5deg 47.9% 28.6%); }\n',
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('does not mistake a font or a name for a named colour', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '@font-face { font-family: Gaia; src: local(Tan), url(gaia.woff2); }',
+      ':root { --font-display: Outfit, Plum, sans-serif; }',
+      '.a { --tone: tomato; --focus: color-mix(in srgb, var(--accent), black 48%); }',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings.map(({ line }) => line), [3, 3]);
+});

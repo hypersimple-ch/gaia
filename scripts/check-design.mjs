@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { colourLiterals, hexToRgb } from './check-design/colours.mjs';
+import { colourLiterals, hexToRgb, isHexColour } from './check-design/colours.mjs';
 
 // Interface source the check reads, relative to the inspected root.
 const sources = [
@@ -67,18 +67,24 @@ function palette(tokens) {
   const colors = tokens.colors ?? {};
   if (typeof colors !== 'object' || Array.isArray(colors)) fail('colors, dans DESIGN.md, doit être une table nom : couleur.');
   return Object.entries(colors).map(([name, value]) => {
-    if (typeof value !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) {
+    if (typeof value !== 'string' || !isHexColour(value)) {
       fail(`la couleur ${name} de DESIGN.md doit s’écrire en hexadécimal (#RRGGBB), reçu « ${value} ».`);
     }
     return { name, value, rgb: hexToRgb(value) };
   });
 }
 
+// One step of tolerance absorbs rounding when another notation is converted to sRGB.
 const sameRgb = (a, b) => a.every((channel, index) => Math.abs(channel - b[index]) <= 1);
 const distance = (a, b) => Math.hypot(...a.map((channel, index) => channel - b[index]));
 
-// Properties whose words are names (fonts, animations, grid areas…), never colours.
-const namedProperties = /^(?:font(?:-family|-palette|-feature-settings)?|animation(?:-name)?|transition(?:-property)?|will-change|grid(?:-.+)?|content|counter-.+|list-style(?:-type)?|view-transition-.+|anchor-name|anchor-scope|position-anchor|container(?:-name)?|timeline-scope|scroll-timeline(?:-name)?|view-timeline(?:-name)?)$/;
+// Where a word can be a colour name. Elsewhere (fonts, animations, grid areas…) it is a name. A custom
+// property may hold either: a word alone, or inside a function such as color-mix(), is a colour.
+const colourProperties = /color|background|border|outline|fill|stroke|shadow|caret|column-rule|text-decoration|text-emphasis|filter/;
+function namedColoursIn(property, value) {
+  if (property.startsWith('--')) return /^\s*[a-z]+\s*$/i.test(value) ? 'all' : 'in-functions';
+  return colourProperties.test(property) ? 'all' : 'none';
+}
 
 function colourFinding(text, offset, literal, colours) {
   if (colours.some((colour) => sameRgb(colour.rgb, literal.rgb))) return [];
@@ -97,8 +103,8 @@ function colourRule({ text, path, design: { colours } }) {
   if (!path.endsWith('.css')) return [];
   const findings = [];
   for (const { property, value, index } of cssDeclarations(text)) {
-    const named = !namedProperties.test(property);
-    for (const literal of colourLiterals(value, { named })) findings.push(...colourFinding(text, index + literal.offset, literal, colours));
+    const names = namedColoursIn(property, value);
+    for (const literal of colourLiterals(value, { names })) findings.push(...colourFinding(text, index + literal.offset, literal, colours));
   }
   return findings;
 }
