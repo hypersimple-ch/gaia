@@ -94,7 +94,7 @@ export default async function replayCli(page, tenants, deploymentRefusal) {
       await page.goto(`${origin}/connexion`);
     }
     await submitCredentials(password);
-    await heading('Espace de travail').waitFor();
+    await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
   }
 
   return [...origins.values()];
@@ -109,7 +109,7 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await button('Se déconnecter').click();
   await heading('Connexion').waitFor();
   await page.goto(origins[0]);
-  await heading('Espace de travail').waitFor();
+  await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
   await page.goto(supplier);
   await heading('Espaces').waitFor();
   return 'GAIA_RECETTE_CLI_OK';

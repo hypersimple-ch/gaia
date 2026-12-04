@@ -1681,7 +1681,7 @@ async function replay(page) {
     const signInDocument = await documentIdentity();
     await signInSubmit.click();
     await page.waitForURL(`${origin}/`);
-    await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
+    await page.getByRole('textbox', {name:'Votre message'}).waitFor();
     await expectNewDocument(signInDocument, 'La connexion à l’espace');
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
@@ -1920,7 +1920,7 @@ async function replay(page) {
     }
     if (nativeSignOutRequests.length) throw Error('La déconnexion native envoie un formulaire Better Auth');
     await fallbackPage.goto(origins[1]);
-    await fallbackPage.getByRole('heading', {name:'Espace de travail'}).waitFor();
+    await fallbackPage.getByRole('textbox', {name:'Votre message'}).waitFor();
   } finally {
     await fallbackContext.close();
   }
@@ -1948,11 +1948,8 @@ async function replay(page) {
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(tenantDocument, 'La déconnexion de l’espace');
   await page.goto(origins[0]);
-  await page.getByRole('heading', {name:'Espace de travail'}).waitFor();
+  await page.getByRole('textbox', {name:'Votre message'}).waitFor();
   await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
-  const [navyTop, navyShadow] = await workspaceColors(page.getByRole('heading', {name:'Espace de travail'}));
-  equal(navyTop, rgb(221, 228, 236), 'Dégradé de référence');
-  equal(navyShadow, rgb(24, 43, 68), 'Ombre de référence');
   await page.getByRole('button', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
 

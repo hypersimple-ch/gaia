@@ -794,7 +794,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     }
     await editBudget(page, '131', 'Brouillon à abandonner en quittant Administration');
     await link(page, 'Espace de travail').click();
-    await page.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
+    await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
     await page.goBack();
     await page.waitForURL(creditsUrl);
     await readBudget('125');
@@ -1128,7 +1128,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }, { once: true });
     }, historyMarker);
     await page.goto(origin);
-    await page.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
+    await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
     await page.goBack({ waitUntil: 'commit' });
     await page.waitForURL(administrationUrl);
     await pending.waitFor();
@@ -1173,7 +1173,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await button(member, 'Se connecter').click();
     const signInResponse = await signedIn;
     if (!signInResponse.ok()) throw Error(`Connexion du membre refusée (${signInResponse.status()}).`);
-    await member.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
+    await member.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
     if (await link(member, 'Administration').count()) throw Error('L’autorisation designer donne accès à l’administration.');
     await page.reload();
     const activated = row(page, email);
