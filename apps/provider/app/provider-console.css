@@ -63,10 +63,6 @@
   gap: 0.5rem;
 }
 
-.provider-console .provider-form-actions .primary-action { inline-size: auto; }
-
-.provider-console .provider-logout button.primary-action { width: auto; }
-
 @supports (corner-shape: squircle) {
   .provider-console .provider-control {
     --field-radius: 999px;

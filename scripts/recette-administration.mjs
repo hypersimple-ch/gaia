@@ -882,6 +882,28 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await expectFocus(modifyAdmin, 'Échap après ouverture clavier des droits du membre');
+    let dismissalWrites = 0;
+    const countDismissalWrites = request => {
+      if (request.url().startsWith(`${origin}/api/admin/`) && !['GET', 'HEAD'].includes(request.method())) dismissalWrites++;
+    };
+    page.on('request', countDismissalWrites);
+    try {
+      await modifyAdmin.press('Enter');
+      await dialog.waitFor();
+      // Change a draft to make accidental submission on dismissal observable.
+      await setCheckbox(designer, !await designer.isChecked());
+      const box = await dialog.boundingBox();
+      const { width, height } = page.viewportSize();
+      const outside = [[2, 2], [width - 2, 2], [2, height - 2], [width - 2, height - 2]]
+        .find(([x, y]) => x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height);
+      if (!outside) throw Error('Aucun point du fond hors du dialogue des droits.');
+      await page.mouse.click(...outside);
+      await dialog.waitFor({ state: 'hidden' });
+      await expectFocus(modifyAdmin, 'Clic extérieur après ouverture des droits du membre');
+      if (dismissalWrites) throw Error('La fermeture extérieure du dialogue des droits a envoyé une mutation.');
+    } finally {
+      page.off('request', countDismissalWrites);
+    }
     const journalNav = link(page, 'Journal');
     await modifyAdmin.press('Enter');
     await dialog.waitFor();
@@ -1072,6 +1094,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await copy.click();
       const copyResult = dialog.getByRole('status').getByText('Lien copié.', { exact: true });
       await copyResult.waitFor();
+      if (!await dialog.isVisible()) throw Error('Copier a fermé la remise du lien.');
       if (await invitationLink.isEditable()
         || await dialog.getByRole('alert').filter({ hasText: 'Lien copié.' }).count()
         || !await invitationLink.evaluate(async element => await navigator.clipboard.readText() === element.value)) {
