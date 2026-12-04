@@ -5,35 +5,53 @@ import { useState } from "react";
 import { postAuth } from "../../lib/auth";
 import { clearGoogleRefusal } from "./google-refusal";
 
-export function GoogleLoginButton({ token, onInvalid }: { token?: string; onInvalid?: () => void }) {
+export function GoogleLoginButton({ token, onInvalid, beforeRedirect }: {
+  token?: string;
+  onInvalid?: () => void;
+  beforeRedirect?: () => void;
+}) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"disabled" | "unavailable">();
 
   async function start() {
     if (pending) return;
     clearGoogleRefusal();
     setPending(true);
-    setError(false);
+    setError(undefined);
     try {
       const response = await postAuth("/api/auth/google/start", token ? { token } : {});
       if (response.ok) {
         const { url } = await response.json() as { url: string };
+        beforeRedirect?.();
         window.location.assign(url);
         return;
       }
-      // An invitation that expired or was reissued after preview invalidates this link.
-      if (response.status === 404 && onInvalid) {
-        onInvalid();
-        return;
+      if (response.status === 404) {
+        const { code } = await response.json() as { code?: string };
+        if (code === "invalid_invitation" && onInvalid) {
+          onInvalid();
+          return;
+        }
+        if (code === "google_login_disabled") {
+          setError("disabled");
+          setPending(false);
+          return;
+        }
       }
     } catch { /* Display the same recovery for network failure. */ }
-    setError(true);
+    setError("unavailable");
     setPending(false);
   }
 
   return (
     <div className="gaia-form">
-      <ActionToast title={error ? "Connexion Google indisponible" : undefined} description="Réessayez dans un instant." error />
+      <ActionToast
+        title={error === "disabled" ? "Connexion Google désactivée" : error ? "Connexion Google indisponible" : undefined}
+        description={error === "disabled"
+          ? `${token ? "Créez un mot de passe" : "Utilisez votre mot de passe"} ou rechargez la page.`
+          : "Réessayez dans un instant."}
+        error
+      />
       <p className="secondary google-login-divider">ou</p>
       <ActionButton type="button" variant="secondary" size="lg" fullWidth isPending={pending} pendingLabel="Connexion…" onPress={start}>
         <svg className="auth-pictogram" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
