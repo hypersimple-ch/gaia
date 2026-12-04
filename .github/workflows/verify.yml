@@ -34,6 +34,29 @@ jobs:
       # Also runs the complete backend suite through `pnpm test:backend`.
       - run: pnpm test:backend-command
 
+  chat:
+    name: Chat privé sur données fictives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: synthetic
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - *checkout
+      - uses: ./.github/actions/install
+      - run: pnpm --filter @gaia/backend... run build
+      # Each scenario owns a Next dev server in the same checkout. Run serially.
+      - run: node --test --test-concurrency=1 --test-name-pattern='^web\b' apps/backend/test/*.test.mjs
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:synthetic@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
+          GAIA_CHAT_WEB_RECIPE: 'yes'
+          GAIA_CATALOGUE_WEB_RECIPE: 'yes'
+
   replay:
     name: Recette navigateur
     runs-on: ubuntu-24.04
