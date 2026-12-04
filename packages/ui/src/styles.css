@@ -283,6 +283,16 @@ body {
   animation: gaia-spin 700ms linear infinite;
 }
 @keyframes gaia-spin { to { transform: rotate(1turn); } }
+
+.gaia-skeleton {
+  display: block;
+  border-radius: var(--field-radius);
+  background: var(--border);
+}
+@keyframes gaia-skeleton-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: no-preference) {
+  .gaia-skeleton { animation: gaia-skeleton-pulse 1.5s ease-in-out infinite; }
+}
 @media (prefers-reduced-motion: reduce) {
   .gaia-button, .gaia-input { transition: none; }
   .gaia-button[data-pressed] { transform: none; }
@@ -357,7 +367,19 @@ body {
   background-color: transparent;
 }
 
-.gaia-refresh { border-radius: 10px; }
+.gaia-refresh {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  flex: none;
+  border-radius: 10px;
+}
+.gaia-refresh[data-pending] { cursor: wait; pointer-events: auto; }
+@media (width >= 48rem) {
+  .gaia-refresh { inline-size: 2.25rem; block-size: 2.25rem; }
+}
+@media (pointer: coarse) {
+  .gaia-refresh { inline-size: 3rem; block-size: 3rem; }
+}
 
 @supports (corner-shape: squircle) {
   .gaia-refresh { border-radius: 999px; corner-shape: squircle; }
