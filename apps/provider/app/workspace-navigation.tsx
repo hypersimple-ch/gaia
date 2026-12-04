@@ -6,11 +6,18 @@ import './workspace-inventory.css';
 export function WorkspaceNavigation({ view, total, countPending, onClick }: {
   view: InventoryView | 'new'; total: number; countPending: number; onClick?: MouseEventHandler<HTMLElement>;
 }) {
+  function viewLink(target: InventoryView, label: string, count: number) {
+    return <a href={inventoryHref(target)} aria-current={view === target ? 'page' : undefined}>{label} <span className="inventory-count">{count}</span></a>;
+  }
+
   return (
     <GaiaTabNavigation className="inventory-filter" aria-label="Espaces affichés" onClick={onClick}>
-      <a href={inventoryHref('tous')} aria-current={view === 'tous' ? 'page' : undefined}>Tous <span className="inventory-count">{total}</span></a>
-      <a href={inventoryHref('a-traiter')} aria-current={view === 'a-traiter' ? 'page' : undefined}>À traiter <span className="inventory-count">{countPending}</span></a>
-      <a href="/workspaces/new" aria-current={view === 'new' ? 'page' : undefined}>Nouvel espace</a>
+      {viewLink('tous', 'Tous', total)}
+      {viewLink('a-traiter', 'À traiter', countPending)}
+      <a href={view === 'new' ? undefined : '/workspaces/new'}
+        role={view === 'new' ? 'link' : undefined}
+        tabIndex={view === 'new' ? 0 : undefined}
+        aria-current={view === 'new' ? 'page' : undefined}>Nouvel espace</a>
     </GaiaTabNavigation>
   );
 }
