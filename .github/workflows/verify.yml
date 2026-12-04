@@ -52,13 +52,13 @@ jobs:
       - run: pnpm --filter @gaia/provider test
 
   preview:
-    name: Aperçus isolés (${{ matrix.shard }}/3)
+    name: Aperçus isolés (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - *checkout
       - uses: ./.github/actions/install
@@ -72,4 +72,4 @@ jobs:
           key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       # Shard files, not interactions: both simultaneous tenants in an isolation
       # test still share the same Docker daemon and browser on the same runner.
-      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 infra/test/preview-*.integration.mjs
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/4 infra/test/preview-*.integration.mjs

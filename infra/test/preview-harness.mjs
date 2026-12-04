@@ -61,6 +61,35 @@ export function ready(session, pathname = '/connexion', { storageState = false }
 export const previewImages = checkout => lines(docker('image', 'ls', '--filter',
   `label=ch.hypersimple.gaia.preview.checkout=${checkout.replace(/\/$/, '')}/`, '--format', '{{.Repository}}:{{.Tag}}'));
 
+// Observe only the resources labelled for this checkout, not the entire daemon.
+export function projects(checkout) {
+  const ids = previewImages(checkout).flatMap(image => lines(docker('ps', '-aq', '--filter', `ancestor=${image}`)));
+  if (!ids.length) return [];
+  return [...new Set(lines(docker('inspect', '--format', '{{index .Config.Labels "com.docker.compose.project"}}', ...ids)))];
+}
+
+export function assertClean(checkout, ownedProjects) {
+  assert.deepEqual(previewImages(checkout), []);
+  for (const project of ownedProjects) {
+    const filter = `label=com.docker.compose.project=${project}`;
+    assert.equal(docker('ps', '-aq', '--filter', filter), '');
+    assert.equal(docker('network', 'ls', '-q', '--filter', filter), '');
+    assert.equal(docker('volume', 'ls', '-q', '--filter', filter), '');
+  }
+}
+
+export function unrelatedDatabase(t) {
+  const id = docker('run', '-d', '--network', 'none', '-e', 'POSTGRES_PASSWORD=disposable-test',
+    '-v', '/var/lib/postgresql/data', 'postgres:17-alpine');
+  t.after(() => docker('rm', '-f', '-v', id));
+  const volume = docker('inspect', '--format', '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}', id);
+  assert.ok(volume);
+  return { assertRunning() {
+    assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', id), `${id} true`);
+    assert.equal(docker('volume', 'inspect', '--format', '{{.Name}}', volume), volume);
+  } };
+}
+
 export async function stop(session) {
   if (session.status === undefined) {
     try { process.kill(-session.child.pid, 'SIGINT'); }

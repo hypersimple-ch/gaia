@@ -4,24 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
-import { disposableCheckout, docker, launch, lines, previewImages, ready, stop, until } from './preview-harness.mjs';
-
-// Discover resources using Docker ownership metadata rather than assuming a
-// Compose layout or comparing the whole daemon (other checkouts may be active).
-function projects(checkout) {
-  const ids = previewImages(checkout).flatMap(image => lines(docker('ps', '-aq', '--filter', `ancestor=${image}`)));
-  if (!ids.length) return [];
-  return [...new Set(lines(docker('inspect', '--format', '{{index .Config.Labels "com.docker.compose.project"}}', ...ids)))];
-}
-function assertClean(checkout, ownedProjects) {
-  assert.deepEqual(previewImages(checkout), []);
-  for (const project of ownedProjects) {
-    const filter = `label=com.docker.compose.project=${project}`;
-    assert.equal(docker('ps', '-aq', '--filter', filter), '');
-    assert.equal(docker('network', 'ls', '-q', '--filter', filter), '');
-    assert.equal(docker('volume', 'ls', '-q', '--filter', filter), '');
-  }
-}
+import { assertClean, disposableCheckout, launch, projects, ready, stop, unrelatedDatabase } from './preview-harness.mjs';
 
 async function checkLogin(preview, heading, browser) {
   const context = await browser.newContext();
@@ -34,21 +17,17 @@ async function checkLogin(preview, heading, browser) {
   } finally { await context.close(); }
 }
 
-test('default previews serve their own checkout, remain independent, and clean up after stop and failed startup', { timeout: 1_500_000 }, async () => {
+test('default previews serve their own checkout, remain independent, and clean up after stop', { timeout: 1_500_000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'gaia-preview-test-'));
   const sessions = [];
   let browser;
-  let persistentId, persistentVolume;
   try {
     const a = disposableCheckout(root, 'a');
     const b = disposableCheckout(root, 'b');
     const page = join(b, 'apps/web/app/(tenant)/connexion/page.tsx');
     writeFileSync(page, readFileSync(page, 'utf8').replace('title="Connexion"', 'title="Connexion révisée"'));
     // An unrelated persistent development database must survive preview cleanup.
-    persistentId = docker('run', '-d', '--network', 'none',
-      '-e', 'POSTGRES_PASSWORD=disposable-test', '-v', '/var/lib/postgresql/data', 'postgres:17-alpine');
-    persistentVolume = docker('inspect', '--format', '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}', persistentId);
-    assert.ok(persistentVolume);
+    const persistent = unrelatedDatabase(t);
     const first = launch(a); sessions.push(first);
     const firstEntry = await ready(first);
     const firstProjects = projects(a);
@@ -69,23 +48,10 @@ test('default previews serve their own checkout, remain independent, and clean u
     await checkLogin(secondEntry, 'Connexion révisée', browser);
     assert.notEqual(await stop(second), 0, second.output);
     assertClean(b, secondProjects);
-
-    // Make the real gateway fail to start after its resources have been created.
-    writeFileSync(join(b, 'infra/Caddyfile'), 'not a valid Caddyfile {\n');
-    const failed = launch(b); sessions.push(failed);
-    const failedProjects = await until(() => {
-      const result = projects(b);
-      return result.length && result;
-    }, failed);
-    assert.notEqual(await failed.done, 0, failed.output);
-    assert.doesNotMatch(failed.output, /--ignore-certificate-errors-spki-list=/);
-    assertClean(b, failedProjects);
-    assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', persistentId), `${persistentId} true`);
-    assert.equal(docker('volume', 'inspect', '--format', '{{.Name}}', persistentVolume), persistentVolume);
+    persistent.assertRunning();
   } finally {
     await browser?.close();
     await Promise.all(sessions.map(stop));
-    if (persistentId) docker('rm', '-f', '-v', persistentId);
     rmSync(root, { recursive: true, force: true });
   }
 });
