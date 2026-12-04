@@ -1,27 +1,53 @@
 "use client";
 
 import { Button, Description, FieldError, Input, Label, Spinner, TextField, type ButtonProps } from "@heroui/react";
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
 
 type FieldFeedbackProps = {
   description?: string;
   error?: string;
   messages?: readonly string[];
+  reserveLine?: boolean;
 };
 
-export function FieldFeedback({ description, error, messages }: FieldFeedbackProps) {
-  if (!description && !error && !messages?.length) return null;
-  return (
-    <div className="gaia-field-feedback">
+export function FieldFeedback({ description, error, messages, reserveLine }: FieldFeedbackProps) {
+  const container = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const outer = container.current;
+    const inner = content.current;
+    if (!outer || !inner) return;
+    let width = inner.getBoundingClientRect().width;
+    outer.style.blockSize = `${inner.offsetHeight}px`;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = inner.getBoundingClientRect().width;
+      // Responsive reflow is not feedback: settle it immediately so only
+      // height changes at the current field width animate.
+      outer.style.transitionProperty = nextWidth === width ? "" : "none";
+      width = nextWidth;
+      outer.style.blockSize = `${inner.offsetHeight}px`;
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+
+  if (!reserveLine && !description && !error && !messages?.length) return null;
+  const feedback = (
+    <>
       {messages?.map(message => (
         <span key={message} className="field-error" data-visible="true" aria-hidden="true">{message}</span>
       ))}
       {description && error && <span className="description" aria-hidden="true">{description}</span>}
       {error ? <FieldError><span role="alert">{error}</span></FieldError>
         : description && <Description>{description}</Description>}
-    </div>
+    </>
   );
+  return reserveLine ? (
+    <div className="gaia-field-feedback-reserved" ref={container}>
+      <div className="gaia-field-feedback" ref={content}>{feedback}</div>
+    </div>
+  ) : <div className="gaia-field-feedback">{feedback}</div>;
 }
 
 const emailMessages = ["Saisissez une adresse e-mail valide."] as const;

@@ -15,6 +15,6 @@ export async function POST(request: Request) {
   } catch (error) {
     if (!(error instanceof runtime.InputError)) throw error;
     // Keep entered values in the existing form, not in a URL, cookie, or response body.
-    return Response.json({ error: error.message }, { status: 422 });
+    return Response.json({ error: error.message, field: error.field }, { status: 422 });
   }
 }
