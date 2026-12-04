@@ -61,6 +61,12 @@ function validateConfirmation(password: string, confirmation: string): Confirmat
   }
 }
 
+function validateFields(password: string, confirmation: string): FieldIssue | undefined {
+  if (password.length < PASSWORD_MIN_LENGTH) return { field: "password", message: passwordErrors.short };
+  if (password.length > PASSWORD_MAX_LENGTH) return { field: "password", message: passwordErrors.long };
+  return validateConfirmation(password, confirmation);
+}
+
 function InvitationAttempt({ token }: { token: string }) {
   const [preview, setPreview] = useState<Preview>();
   const [pending, setPending] = useState(false);
@@ -93,16 +99,11 @@ function InvitationAttempt({ token }: { token: string }) {
 
   function revalidate(event: FormEvent<HTMLFormElement>) {
     if (!fieldError || !(event.target instanceof HTMLInputElement)) return;
-    const { name } = event.target;
-    if (name !== "password" && name !== "confirmation") return;
-    if (fieldError.field === "confirmation" && fieldError.kind === "mismatch") {
-      const fields = event.currentTarget.elements;
-      const password = (fields.namedItem("password") as HTMLInputElement).value;
-      const confirmation = (fields.namedItem("confirmation") as HTMLInputElement).value;
-      setFieldError(validateConfirmation(password, confirmation));
-    } else if (fieldError.field === name) {
-      setFieldError(undefined);
-    }
+    if (event.target.name !== "password" && event.target.name !== "confirmation") return;
+    const fields = event.currentTarget.elements;
+    const password = (fields.namedItem("password") as HTMLInputElement).value;
+    const confirmation = (fields.namedItem("confirmation") as HTMLInputElement).value;
+    setFieldError(validateFields(password, confirmation));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -114,14 +115,7 @@ function InvitationAttempt({ token }: { token: string }) {
     const confirmation = String(data.get("confirmation"));
     setError(undefined);
     setFieldError(undefined);
-    let issue: FieldIssue | undefined;
-    if (password.length < PASSWORD_MIN_LENGTH) {
-      issue = { field: "password", message: passwordErrors.short };
-    } else if (password.length > PASSWORD_MAX_LENGTH) {
-      issue = { field: "password", message: passwordErrors.long };
-    } else {
-      issue = validateConfirmation(password, confirmation);
-    }
+    const issue = validateFields(password, confirmation);
     if (issue) {
       setFieldError(issue);
       (form.elements.namedItem(issue.field) as HTMLInputElement).focus();

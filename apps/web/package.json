@@ -12,6 +12,7 @@
     "@gaia/provisioning": "workspace:*",
     "@gaia/ui": "workspace:*",
     "@heroui/react": "^3.2.8",
+    "better-auth": "^1.7.28",
     "next": "^16.4.6",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

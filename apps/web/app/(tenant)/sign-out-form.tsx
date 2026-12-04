@@ -2,9 +2,7 @@
 
 import { ActionToast, SubmitButton } from "@gaia/ui";
 import { useState, type FormEvent } from "react";
-import { postAuth } from "../../lib/auth";
-
-const signOutPath = "/api/auth/sign-out";
+import { authClient } from "../../lib/auth-client";
 
 export function SignOutForm() {
   const [pending, setPending] = useState(false);
@@ -16,8 +14,8 @@ export function SignOutForm() {
     setPending(true);
     setFailed(false);
     try {
-      const response = await postAuth(signOutPath);
-      if (response.ok || response.status === 401) {
+      const { error } = await authClient.signOut();
+      if (!error || error.status === 401) {
         window.location.replace("/connexion");
         return;
       }
@@ -29,7 +27,8 @@ export function SignOutForm() {
   }
 
   return (
-    <form className="gaia-form" action={signOutPath} method="post" onSubmit={submit}>
+    // No action: a click before hydration must not POST a form body Better Auth rejects.
+    <form className="gaia-form" method="post" onSubmit={submit}>
       <ActionToast title={failed ? "Déconnexion non confirmée" : undefined}
         description="Réessayez dans un instant." error />
       <SubmitButton pending={pending} label="Se déconnecter" pendingLabel="Déconnexion…" />
