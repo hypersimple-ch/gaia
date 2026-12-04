@@ -8,6 +8,10 @@ import { postAuth } from "../../../lib/auth";
 const invitationPath = "/api/invitations/accept";
 const previewPath = "/api/invitations/preview";
 const unavailableMessage = "L’activation est momentanément indisponible. Réessayez dans un instant.";
+const unavailableFeedback = {
+  title: "Activation momentanément indisponible",
+  description: "Réessayez dans un instant.",
+};
 const passwordLength = `Utilisez entre ${PASSWORD_MIN_LENGTH} et ${PASSWORD_MAX_LENGTH} caractères.`;
 const passwordErrors = {
   short: `Mot de passe trop court : saisissez au moins ${PASSWORD_MIN_LENGTH} caractères.`,
@@ -67,7 +71,7 @@ function InvitationAttempt({ token }: { token: string }) {
   const [preview, setPreview] = useState<Preview>();
   const [pending, setPending] = useState(false);
   const [rejected, setRejected] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ title: string; description: string }>();
   const [fieldError, setFieldError] = useState<FieldIssue>();
 
   useEffect(() => {
@@ -109,7 +113,7 @@ function InvitationAttempt({ token }: { token: string }) {
     const data = new FormData(form);
     const password = String(data.get("password"));
     const confirmation = String(data.get("confirmation"));
-    setError("");
+    setError(undefined);
     setFieldError(undefined);
     const issue = validateFields(password, confirmation);
     if (issue) {
@@ -126,17 +130,20 @@ function InvitationAttempt({ token }: { token: string }) {
         return;
       }
       if (response.status === 404) setRejected(true);
-      else if (response.status === 400) setError("La demande a été refusée. Vérifiez votre lien et votre mot de passe.");
-      else setError(unavailableMessage);
+      else if (response.status === 400) setError({
+        title: "Demande refusée",
+        description: "Vérifiez votre lien et votre mot de passe.",
+      });
+      else setError(unavailableFeedback);
     } catch {
-      setError(unavailableMessage);
+      setError(unavailableFeedback);
     }
     setPending(false);
   }
 
   return (
     <form className="gaia-form" action={invitationPath} method="post" noValidate onSubmit={submit} onChange={revalidate}>
-      <ActionToast message={error} error />
+      <ActionToast {...error} error />
       <ReadOnlyEmail email={preview.email} />
       <PasswordField
         name="password"

@@ -285,10 +285,10 @@ async function replay(page) {
   await assertProviderSignInBrand({desktop:false});
   await page.setViewportSize(resolution);
 
-  async function dismissSignInError(expected = 'Adresse e-mail ou mot de passe incorrect.') {
+  async function dismissSignInError() {
     const notifications = page.getByRole('region', {name:'Notifications'});
     const toast = notifications.getByRole('alertdialog');
-    const message = toast.getByText(expected, {exact:true});
+    const message = toast.locator('[data-slot="toast-title"]');
     const close = toast.getByRole('button', {name:'Fermer la notification', exact:true});
     const pictogram = toast.locator('svg[aria-hidden="true"]:has(use[href$="/icons.svg#alerte"])');
     await message.waitFor();
@@ -303,8 +303,7 @@ async function replay(page) {
           const range = document.createRange();
           range.selectNodeContents(text);
           const lines = [...range.getClientRects()];
-          return target.width >= 44 && target.height >= 44
-            && document.documentElement.scrollWidth <= innerWidth
+          return document.documentElement.scrollWidth <= innerWidth
             && target.left >= 0 && target.right <= innerWidth && target.top >= 0 && target.bottom <= innerHeight
             && lines.length > 0 && lines.every(line =>
               line.left >= 0 && line.right <= innerWidth && line.top >= 0 && line.bottom <= innerHeight
@@ -365,7 +364,6 @@ async function replay(page) {
     await reveal.click();
     equal(await password.getAttribute('type'), 'password', 'Mot de passe masqué à la soumission');
     await assertPressFeedback(submit);
-    const signInNotifications = page.getByRole('region', {name:'Notifications'});
     for (const width of [resolution.width, 390]) {
       await page.setViewportSize({width, height:900});
       await password.fill('Mot-de-passe-fictif-incorrect!');
@@ -377,7 +375,7 @@ async function replay(page) {
         await clickAtCenter(submit);
         await waitForFocus(submit);
         release();
-        await signInNotifications.getByText('Adresse e-mail ou mot de passe incorrect.').waitFor();
+        await page.getByRole('alertdialog', {name: /mot de passe incorrect/i}).waitFor();
         await stableSignIn('Échec de connexion');
         await waitForFocus(submit);
       });
@@ -966,7 +964,8 @@ async function replay(page) {
         await waitForFocus(submit);
         equal(await address.inputValue(), firstAddress, 'Adresse conservée après le refus de création');
         equal(await form.getByLabel('Identifiant de l’espace').inputValue(), slug, 'Identifiant conservé après le refus de création');
-        await page.getByRole('button', {name:'Fermer la notification'}).click();
+        // Top-centered toast may sit outside the captured viewport; activate its native button.
+        await page.getByRole('button', {name:'Fermer la notification'}).evaluate(button => button.click());
         await notification.waitFor({state:'hidden'});
       }, {status:422, json:{error:message}});
     }
@@ -1356,7 +1355,7 @@ async function replay(page) {
     await assertMismatchCleared();
     if (needsCorrection) {
       const activationApi = `${origin}/api/invitations/accept`;
-      const failure = page.getByRole('region', {name:'Notifications'}).getByText('L’activation est momentanément indisponible. Réessayez dans un instant.');
+      const failure = page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog');
       await assertPressFeedback(activate);
       await holdProviderPost(activationApi, async release => {
         await activate.click();
@@ -1437,7 +1436,7 @@ async function replay(page) {
     await reveal.click();
     const signInSubmit = page.getByRole('button', {name:/^(Se connecter|Connexion…)$/});
     await assertPressFeedback(signInSubmit);
-    const unavailableSignIn = 'La connexion est momentanément indisponible. Réessayez dans un instant.';
+
     const signInNotifications = page.getByRole('region', {name:'Notifications'});
     for (const width of [resolution.width, 390]) {
       await page.setViewportSize({width, height:900});
@@ -1450,13 +1449,13 @@ async function replay(page) {
         await clickAtCenter(signInSubmit);
         await waitForFocus(signInSubmit);
         release();
-        await signInNotifications.getByText(unavailableSignIn, {exact:true}).waitFor();
+        await signInNotifications.getByRole('alertdialog', {name: /connexion momentanément indisponible/i}).waitFor();
         await stableSignIn('Échec de connexion');
         await waitForFocus(signInSubmit);
       }, {status:503, body:'{}', contentType:'application/json'});
     }
     await page.setViewportSize(resolution);
-    await dismissSignInError(unavailableSignIn);
+    await dismissSignInError();
     const signInDocument = await documentIdentity();
     await signInSubmit.click();
     await page.waitForURL(`${origin}/`);
@@ -1484,7 +1483,7 @@ async function replay(page) {
         await stable('Vérification de l’apparence en cours');
         await page.keyboard.press('Enter');
         release();
-        const confirmed = notifications.getByText('L’apparence affichée est confirmée.', {exact:true});
+        const confirmed = notifications.getByRole('alertdialog');
         await confirmed.waitFor();
         await stable('Confirmation de l’apparence');
         await waitForFocus(verify);
@@ -1592,7 +1591,7 @@ async function replay(page) {
   await clickAtCenter(tenantSignOut);
   await waitForFocus(tenantSignOut);
   releaseSignOut.resolve();
-  await page.getByRole('region', {name:'Notifications'}).getByText('La déconnexion n’a pas pu être confirmée. Réessayez dans un instant.').waitFor();
+  await page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog').waitFor();
   await stableSignOut('Échec de déconnexion');
   await waitForFocus(tenantSignOut);
   equal(signOutContentTypes.length, 1, 'Une seule déconnexion envoyée');

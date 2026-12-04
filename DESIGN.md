@@ -317,8 +317,10 @@ en attente reste la cible du pointeur et garde le focus ; un second appui ne
 relance pas la demande. Afficher l’erreur à la place de l’aide du champ ; dans
 un dialogue, lui réserver une zone annoncée. Une erreur de champ reste affichée
 tant que la valeur courante ne satisfait pas la règle, y compris pendant la
-correction. En bas de page, une confirmation disparaît après un délai suspendu
-au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain essai.
+correction. Pour un résultat de page, afficher la notification centrée en haut
+de la fenêtre, sans déplacer le focus. Une confirmation disparaît après un délai
+suspendu au focus clavier ; une erreur reste jusqu’à sa fermeture ou au prochain
+essai.
 
 Sous un `TextField` HeroUI, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
 `<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,

@@ -29,7 +29,8 @@ export function SignOutForm() {
   return (
     // No action: a click before hydration must not POST a form body Better Auth rejects.
     <form className="gaia-form" method="post" onSubmit={submit}>
-      <ActionToast message={failed ? "La déconnexion n’a pas pu être confirmée. Réessayez dans un instant." : undefined} error />
+      <ActionToast title={failed ? "Déconnexion non confirmée" : undefined}
+        description="Réessayez dans un instant." error />
       <SubmitButton pending={pending} label="Se déconnecter" pendingLabel="Déconnexion…" />
     </form>
   );

@@ -10,14 +10,14 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
   action: string;
   emailInputType?: "email" | "text";
   isEmailValid: (value: string) => boolean;
-  submitCredentials: (credentials: { email: string; password: string }) => Promise<string | undefined>;
+  submitCredentials: (credentials: { email: string; password: string }) => Promise<{ title: string; description?: string } | undefined>;
 }) {
   const [email, setEmail] = useState("");
   const [emailInvalid, setEmailInvalid] = useState(false);
   const [passwordInvalid, setPasswordInvalid] = useState(false);
   const [passwordStep, setPasswordStep] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ title: string; description?: string }>();
 
   function continueToPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,7 +38,7 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
     if (pending) return;
     const form = event.currentTarget;
     const password = String(new FormData(form).get("password") ?? "");
-    setError("");
+    setError(undefined);
     if (!password) {
       setPasswordInvalid(true);
       (form.elements.namedItem("password") as HTMLInputElement).focus();
@@ -46,9 +46,9 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
     }
     setPasswordInvalid(false);
     setPending(true);
-    const message = await submitCredentials({ email, password });
-    if (message !== undefined) {
-      setError(message);
+    const feedback = await submitCredentials({ email, password });
+    if (feedback !== undefined) {
+      setError(feedback);
       setPending(false);
     }
   }
@@ -73,9 +73,9 @@ export function TwoStepSignIn({ action, emailInputType, isEmailValid, submitCred
 
   return (
     <form key="password" className="gaia-form" action={action} method="post" noValidate onSubmit={submit}>
-      <ActionToast message={error} error />
+      <ActionToast {...error} error />
       <ReadOnlyEmail type={emailInputType} email={email} pending={pending} onModify={() => {
-        setError("");
+        setError(undefined);
         setPasswordInvalid(false);
         setPasswordStep(false);
       }} />
