@@ -1,0 +1,61 @@
+// Design check: reports interface code that drifts from DESIGN.md.
+// Usage: pnpm check:design [--strict] [root]
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Interface source the check reads, relative to the inspected root.
+const sources = [
+  { directory: 'packages/ui', shared: true },
+  { directory: 'apps/web', shared: false },
+  { directory: 'apps/provider', shared: false },
+];
+
+function* interfaceFiles(root, directory) {
+  let entries;
+  try { entries = readdirSync(join(root, directory), { withFileTypes: true }); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) yield* interfaceFiles(root, path);
+    else if (/\.(css|tsx)$/.test(entry.name)) yield path;
+  }
+}
+
+const lineAt = (text, index) => text.slice(0, index).split('\n').length;
+
+// Every component goes through @gaia/ui: only the shared UI package may use React Aria directly.
+function importRule({ text, shared }) {
+  if (shared) return [];
+  const findings = [];
+  const pattern = /\b(?:import|export)\b[^'";]*?['"](react-aria-components(?:\/[^'"]*)?)['"]/g;
+  for (const match of text.matchAll(pattern)) {
+    findings.push({
+      line: lineAt(text, match.index),
+      rule: 'import',
+      message: `import direct de « ${match[1]} » ; autorisé : les composants de @gaia/ui.`,
+    });
+  }
+  return findings;
+}
+
+const rules = [importRule];
+
+function check(root) {
+  const findings = [];
+  for (const { directory, shared } of sources) {
+    for (const path of interfaceFiles(root, directory)) {
+      const text = readFileSync(join(root, path), 'utf8');
+      const file = path.split(sep).join('/');
+      for (const rule of rules) {
+        for (const finding of rule({ file, text, shared })) findings.push({ file, ...finding });
+      }
+    }
+  }
+  return findings;
+}
+
+const args = process.argv.slice(2);
+const root = resolve(args.find((arg) => !arg.startsWith('--')) ?? fileURLToPath(new URL('../', import.meta.url)));
+const findings = check(root);
+for (const { file, line, rule, message } of findings) console.log(`${file}:${line} [${rule}] ${message}`);

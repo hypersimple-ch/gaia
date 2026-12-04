@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const command = fileURLToPath(new URL('../../scripts/check-design.mjs', import.meta.url));
+
+const design = `---
+name: Gaia — essai
+colors:
+  nuit: "#263E6C"
+rounded:
+  controle: "999px"
+typography:
+  body:
+    fontSize: "0.9375rem"
+---
+
+# Gaia — essai
+`;
+
+// Builds a disposable checkout holding only the files the test names.
+function fixture(t, files) {
+  const root = mkdtempSync(join(tmpdir(), 'gaia check-design-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [path, content] of Object.entries({ 'DESIGN.md': design, ...files })) {
+    if (content === undefined) continue;
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+function check(root, { strict = false, env = {} } = {}) {
+  const { GITHUB_ACTIONS: _, ...base } = process.env;
+  const result = spawnSync(process.execPath, [command, ...(strict ? ['--strict'] : []), root],
+    { encoding: 'utf8', env: { ...base, ...env } });
+  // A finding starts with « file:line [rule] »; everything else is prose.
+  const findings = result.stdout.split('\n').flatMap((line) => {
+    const match = /^(\S+):(\d+) \[([a-z-]+)\]/.exec(line);
+    return match ? [{ file: match[1], line: Number(match[2]), rule: match[3] }] : [];
+  });
+  return { status: result.status, findings, stdout: result.stdout, stderr: result.stderr };
+}
+
+const sorted = (findings) => [...findings].sort((a, b) =>
+  a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
+
+test('reports a direct React Aria import in the application and the console fournisseur', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.tsx': "import { useState } from 'react';\nimport { Input } from \"react-aria-components\";\n",
+    'apps/provider/app/form.tsx': "\n\nimport { Label, TextField } from 'react-aria-components';\n",
+  });
+
+  const result = check(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/provider/app/form.tsx', line: 3, rule: 'import' },
+    { file: 'apps/web/app/page.tsx', line: 2, rule: 'import' },
+  ]);
+});
