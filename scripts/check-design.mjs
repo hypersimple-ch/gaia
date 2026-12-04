@@ -152,14 +152,15 @@ function inlineStyleRule({ text, component }) {
 }
 
 // The values of a DESIGN.md token group as lengths, e.g. rounded or each typography style's fontSize.
-function lengthTokens(group, entries) {
+function lengthTokens(group, entries, key = '') {
   return entries.map(([name, value]) => {
     const px = pixels(value);
-    if (px === null) fail(`${group}.${name}, dans DESIGN.md, doit être une longueur en px ou rem, reçu « ${value} ».`);
+    if (px === null) fail(`${group}.${name}${key}, dans DESIGN.md, doit être une longueur en px ou rem, reçu « ${value} ».`);
     return { name, value: String(value), px };
   });
 }
 
+const sameLength = (tokens, px) => tokens.some((token) => Math.abs(token.px - px) < 0.01);
 const nearestLength = (tokens, px) => tokens.toSorted((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px))[0];
 const isRadiusProperty = (property) => /^border(?:-[a-z]+)*-radius$/.test(property) || (property.startsWith('--') && property.includes('radius'));
 
@@ -174,7 +175,7 @@ function radiusRule({ text, path, design: { radii } }) {
       const percent = literal.text.endsWith('%');
       const px = percent ? null : pixels(literal.text);
       if (Number.parseFloat(literal.text) === 0 || literal.text === '50%') continue;
-      if (!percent && (px === null || radii.some((radius) => Math.abs(radius.px - px) < 0.01))) continue;
+      if (!percent && (px === null || sameLength(radii, px))) continue;
       const nearest = percent ? null : nearestLength(radii, px);
       const hint = nearest ? ` (le plus proche : ${nearest.name} ${nearest.value})` : '';
       findings.push({
@@ -188,7 +189,33 @@ function radiusRule({ text, path, design: { radii } }) {
   return findings;
 }
 
-const rules = [importRule, colourRule, inlineStyleRule, radiusRule];
+// Every font size belongs to the typography ramp, in font-size as in the font shorthand. A size relative to
+// the parent (em, %) and a calculation depend on rendering and are not reported.
+function fontSizeRule({ text, path, design: { fontSizes } }) {
+  if (!path.endsWith('.css')) return [];
+  const findings = [];
+  for (const { property, value, index } of cssDeclarations(text)) {
+    if (property !== 'font-size' && property !== 'font') continue;
+    let literals = [...lengthLiterals(value)];
+    // In the shorthand, the size is the first length: the weight before it has no unit.
+    if (property === 'font') literals = literals.filter((literal) => /[a-z%]$/i.test(literal.text)).slice(0, 1);
+    for (const literal of literals) {
+      const px = pixels(literal.text);
+      if (px === null || sameLength(fontSizes, px)) continue;
+      const nearest = nearestLength(fontSizes, px);
+      const hint = nearest ? ` (la plus proche : ${nearest.name} ${nearest.value})` : '';
+      findings.push({
+        line: lineAt(text, index + literal.offset),
+        rule: 'taille',
+        value: literal.text,
+        message: `taille de texte hors de l’échelle « ${literal.text} » ; autorisé : une taille (fontSize) d’un style de typography dans DESIGN.md${hint}.`,
+      });
+    }
+  }
+  return findings;
+}
+
+const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule];
 
 // The DESIGN.md front matter is the only source of allowed values.
 function readTokens(root) {
@@ -244,6 +271,9 @@ const findings = check(root, {
   tokens,
   colours: palette(tokens),
   radii: lengthTokens('rounded', Object.entries(tokens.rounded ?? {})),
+  fontSizes: lengthTokens('typography', Object.entries(tokens.typography ?? {})
+    .filter(([, style]) => style?.fontSize !== undefined)
+    .map(([name, style]) => [name, style.fontSize]), '.fontSize'),
 });
 // Workflow commands escape their data and, more strictly, their properties.
 const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');

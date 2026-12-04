@@ -20,6 +20,9 @@ rounded:
   surface: "26px"
   surface-repli: "1rem"
 typography:
+  title:
+    fontSize: "1.25rem"
+    fontWeight: 600
   body:
     fontSize: "0.9375rem"
 ---
@@ -517,4 +520,35 @@ test('reads paint attributes after a > in the same tag, in conditional values an
     { file: 'apps/web/app/icon.tsx', line: 6, rule: 'couleur' },
     { file: 'apps/web/app/icon.tsx', line: 7, rule: 'style' },
   ]);
+});
+
+test('reports a font size outside the typography ramp, including in the font shorthand', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.css': [
+      '.card-title { font: 600 1.5rem/1.2 var(--font-display); }',
+      '.control { font-size: 1rem; }',
+      '.note { font: italic 400 13px var(--font-sans); }',
+      '.title { font: 600 1.25rem/1.2 var(--font-display); font-size: 20px; }',
+      '.body { font-size: 0.9375rem; font-size-adjust: 0.53; line-height: 1.55; }',
+      '.inherit { font-size: inherit; font: inherit; font-size: var(--size); font-size: 1.2em; font-size: 90%; }',
+      '.computed { font-size: max(1rem, 1em); font: 600 calc(1rem + 2px) var(--font-sans); font-weight: 600; }',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/web/app/page.css', line: 1, rule: 'taille' },
+    { file: 'apps/web/app/page.css', line: 2, rule: 'taille' },
+    { file: 'apps/web/app/page.css', line: 3, rule: 'taille' },
+  ]);
+});
+
+test('fails in every mode when a DESIGN.md font size is not a length', (t) => {
+  const root = fixture(t, { 'DESIGN.md': '---\ntypography:\n  body:\n    fontSize: "moyen"\n---\n' });
+
+  for (const strict of [false, true]) {
+    const result = check(root, { strict });
+    assert.notEqual(result.status, 0, `strict: ${strict}`);
+    assert.match(result.stderr, /typography\.body/);
+  }
 });
