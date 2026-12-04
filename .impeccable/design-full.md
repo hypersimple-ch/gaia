@@ -285,7 +285,7 @@ selecteurs:
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
   source-number: prevue
-  sidebar-item: [".chat-history-row", ".workspace-nav-link"]
+  sidebar-item: [".chat-history-row:not([data-selected])", ".workspace-nav-link:not([aria-current])"]
   sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]"]
   confirmation-card: prevue
   dialog: [".gaia-modal"]
@@ -295,10 +295,10 @@ selecteurs:
   tooltip: [".chat-tooltip"]
   menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".provider-catalogue-popover"]
   menu-item:
-    - ".gaia-dropdown-item"
-    - '.chat-history-popover [role="menuitem"]'
-    - ".chat-model-popover .react-aria-ListBoxItem"
-    - ".provider-catalogue-popover .react-aria-ListBoxItem"
+    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible])"
+    - '.chat-history-popover [role="menuitem"]:not([data-focused])'
+    - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
+    - ".provider-catalogue-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
   menu-item-selected:
     - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible])"
     - '.chat-history-popover [role="menuitem"][data-focused]'
@@ -309,7 +309,7 @@ selecteurs:
   avatar: [".workspace-avatar"]
   search-highlight: [".chat-result mark"]
   alert-info: [".notice:not([data-error])", ".chat-composer-status:not([data-error])"]
-  table-row: prevue
+  table-row: [".gaia-table tbody tr"]
   settings-row: prevue
   action-confirmation: [".gaia-action-toast:not([data-error])"]
   list-search-field: [".chat-history-search"]
