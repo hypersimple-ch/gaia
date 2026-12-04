@@ -69,6 +69,11 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     await next();
   });
 
+  app.get('/api/auth/google/setting', requireProvisionBearer, async (context) => {
+    if (!google) return context.json({ error: 'unavailable' }, 503);
+    return context.json(await store.googleLoginSetting());
+  });
+
   app.patch('/api/branding', requireProvisionBearer, limit, async (context) => {
     const input = brandingInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
@@ -144,7 +149,8 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   // Explicitly allow only the public Better Auth operations used by this tenant.
   app.post('/api/auth/sign-in/email', limit, (context) => auth.handler(context.req.raw));
   app.post('/api/auth/sign-out', limit, (context) => auth.handler(context.req.raw));
-  app.get('/api/auth/methods', (context) => context.json({ google: Boolean(google) }));
+  app.get('/api/auth/methods', async (context) =>
+    context.json({ google: !!google && (await store.googleLoginSetting()).google }));
   if (google) {
     app.post('/api/auth/google/start', limit, requireSameOrigin, (context) => auth.handler(context.req.raw));
     app.get('/api/auth/google/callback', (context) => auth.handler(context.req.raw));
