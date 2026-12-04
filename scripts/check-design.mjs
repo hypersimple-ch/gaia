@@ -89,23 +89,26 @@ function namedColoursIn(property, value) {
 
 // nuit is Gaia's default accent, which the apparence de l'espace replaces with the client's colour. Written
 // literally, it stays nuit for every client while looking right on Gaia's own theme. Its only place is the
-// fallback of the accent theme property, for an espace without its own colour.
-const accentProperty = '--gaia-accent';
-const isAccentFallback = (before) => new RegExp(`var\\(\\s*${accentProperty}\\s*,\\s*$`).test(before);
+// direct fallback of the accent theme property, for an espace without its own colour. The names mirror the
+// nuit colour of DESIGN.md and the accent property of packages/ui/src/theme.ts.
+const accent = { colour: 'nuit', property: '--gaia-accent' };
+const accentFallback = new RegExp(`var\\(\\s*${accent.property}\\s*,\\s*$`);
+// `valuePrefix` is the text of the value that precedes the colour.
+const isLiteralAccent = (colour, valuePrefix) => colour?.name === accent.colour && !accentFallback.test(valuePrefix);
 
-// The finding for a literal colour, if any; `before` is the text of its value that precedes it.
-function colourFinding(literal, before, colours) {
+// The finding for a literal colour, if any.
+function colourFinding(literal, valuePrefix, colours) {
   const match = colours.find((colour) => sameRgb(colour.rgb, literal.rgb));
-  if (match?.name === 'nuit' && !isAccentFallback(before)) {
+  if (isLiteralAccent(match, valuePrefix)) {
     return {
       rule: 'accent',
       value: literal.text,
-      message: `nuit écrit en dur « ${literal.text} » : il resterait nuit pour chaque client ; autorisé : var(${accentProperty}), la couleur de l’apparence de l’espace (nuit seulement comme sa valeur de secours), ou une exception dans DESIGN.md.`,
+      message: `nuit écrit en dur « ${literal.text} » : il resterait nuit pour chaque client ; autorisé : var(${accent.property}), la couleur de l’apparence de l’espace (nuit seulement comme sa valeur de secours), ou une exception dans DESIGN.md.`,
     };
   }
   if (match) return null;
   const nearest = colours.toSorted((a, b) => distance(a.rgb, literal.rgb) - distance(b.rgb, literal.rgb))[0];
-  const throughAccent = nearest?.name === 'nuit' && !isAccentFallback(before) ? `, par var(${accentProperty})` : '';
+  const throughAccent = isLiteralAccent(nearest, valuePrefix) ? `, par var(${accent.property})` : '';
   const hint = nearest ? ` (la plus proche : ${nearest.name} ${nearest.value}${throughAccent})` : '';
   return {
     rule: 'couleur',
