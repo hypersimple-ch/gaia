@@ -464,13 +464,7 @@ body {
   text-underline-offset: 0.1875rem;
 }
 
-.gaia-screen .primary-action {
-  width: 100%;
-  background: var(--accent);
-  color: var(--accent-foreground);
-  border: 1px solid var(--gaia-primary-border);
-  font-weight: 600;
-}
+.gaia-screen button.primary-action { width: 100%; }
 
 .auth-panel .gaia-button { font-weight: 500; }
 
@@ -505,7 +499,6 @@ body {
   text-underline-offset: 0.16em;
 }
 
-.gaia-screen .primary-action[data-hovered] { background: var(--gaia-primary-hover); }
 
 .gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);
@@ -679,12 +672,22 @@ body {
 }
 
 .gaia-modal-button:hover { background: var(--auth-neutral-surface, #f1f4f8); }
-.gaia-modal-button--primary {
-  border-color: var(--gaia-primary-border, var(--accent));
+.gaia-button:is(.primary-action, .gaia-modal-button--primary) {
+  height: auto;
+  min-height: 2.75rem;
+  padding: 0.375rem 1rem;
+  border: 1px solid var(--gaia-primary-border, var(--accent));
+  border-radius: 12px;
   background: var(--accent);
   color: var(--accent-foreground);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-decoration: none;
 }
-.gaia-modal-button--primary:hover { background: var(--gaia-primary-hover, var(--accent)); }
+.gaia-button:is(.primary-action, .gaia-modal-button--primary):is([data-hovered], a:hover) {
+  background: var(--gaia-primary-hover, var(--accent));
+}
 .gaia-modal-button[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
 .gaia-modal :is(button, input):focus-visible {
   outline: 2px solid var(--focus);
@@ -813,7 +816,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
 
 /* DESIGN.md: rounded fallbacks (16/12/10/12px), continuous card/controls/notices where supported. */
 @supports (corner-shape: squircle) {
-  .gaia-screen .primary-action {
+  .gaia-button:is(.primary-action, .gaia-modal-button--primary) {
     border-radius: 999px;
     corner-shape: squircle;
   }

@@ -8,12 +8,6 @@
 
 .inventory-heading { justify-content: space-between; }
 
-.provider-console a.inventory-create {
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-.provider-console a.inventory-create:hover { background: var(--gaia-primary-hover); }
-
 .inventory-follow-up {
   display: flex;
   align-items: center;

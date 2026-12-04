@@ -19,7 +19,6 @@
 
 .branding-editor .gaia-text-field { --gaia-control-height: 3rem; }
 .branding-editor .gaia-input:disabled { opacity: 0.65; }
-.branding-editor .provider-form-actions .primary-action { border-radius: 999px; }
 
 .branding-sample {
   padding: 1rem;

@@ -552,6 +552,10 @@ ne dessine pas les angles continus.
 | Bulle de l'utilisateur | 28 px (`rounded.bulle`), 6 px en bas à droite | 18 px, 6 px en bas à droite |
 | Ce qui est un cercle sans être un bouton : initiales, interrupteur, bouton radio, numéro de source, jauge, indicateur de travail, pictogramme d'une connexion | cercle (`rounded.cercle`), en arc de cercle | cercle |
 
+Les actions principales de l’application et de la console fournisseur suivent le bouton
+« Continuer » de la maquette de connexion : fond d’accent, graisse 500, hauteur minimale
+44 px et rayon de repli 12 px. La largeur dépend de l’emplacement, pas le dessin des coins.
+
 **Les contrôles ne sont plus des pastilles.** Avec un rayon égal à la moitié de la hauteur, un
 arc de cercle donne une pastille aux bouts ronds ; un angle continu donne un rectangle aux
 coins doux. C'est la forme voulue pour les boutons à texte, les champs et les sources (Gilbert,

@@ -1139,6 +1139,7 @@ async function replay(page) {
         await waitForFocus(submit);
         equal(await address.inputValue(), firstAddress, 'Adresse conservée après le refus de création');
         equal(await form.getByLabel('Identifiant de l’espace').inputValue(), slug, 'Identifiant conservé après le refus de création');
+        await notification.hover();
         await page.getByRole('button', {name:'Fermer la notification'}).click();
         await notification.waitFor({state:'hidden'});
       }, {status:422, json:{error:message}});
