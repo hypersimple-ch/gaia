@@ -1035,14 +1035,21 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('Le retour de copie', linkStep, invitationLink, copy, close);
       const invitationUrl = await discloseLink();
       await expectFocus(inviteButton, 'Fermeture de la remise du lien');
-      await refreshToast.getByText('Invitation créée.', { exact: true }).waitFor();
-      await refreshToast.getByText(combinedRefreshDetail, { exact: true }).waitFor();
+      const announced = refreshToast.getByRole('alert');
+      await announced.getByText('Invitation créée.', { exact: true }).waitFor();
+      await announced.getByText(combinedRefreshDetail, { exact: true }).waitFor();
       await link(refreshToast, 'Voir le journal').waitFor();
       return invitationUrl;
     });
-    await refreshToast.hover();
-    await button(refreshToast, 'Fermer la notification').click();
+    await page.keyboard.press('F6');
+    const dismissNotice = button(refreshToast, 'Fermer la notification');
+    for (let i = 0; i < 8 && !await dismissNotice.evaluate(element => element === document.activeElement); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expectFocus(dismissNotice, 'Fermeture de la notification');
+    await page.keyboard.press('Enter');
     await journalShortcut.waitFor({ state: 'hidden' });
+    await expectFocus(inviteButton, 'Retour du focus après fermeture de la notification');
     await modifyAdmin.click();
     await dialog.waitFor();
     await page.keyboard.press('Escape');
@@ -1146,17 +1153,24 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await journalShortcut.focus();
       await expectFocus(journalShortcut, 'Lien du journal pendant l’actualisation');
       release();
-      const title = refreshToast.getByText(mutationNotice, { exact: true });
-      const detail = refreshToast.getByText(combinedRefreshDetail, { exact: true });
+      const announced = refreshToast.getByRole('alert');
+      const title = announced.getByText(mutationNotice, { exact: true });
+      const detail = announced.getByText(combinedRefreshDetail, { exact: true });
       const shortcut = link(refreshToast, 'Voir le journal');
       await title.waitFor();
       await detail.waitFor();
+      const notifications = page.getByRole('region', { name: 'Notifications' });
+      await notifications.getByRole('alertdialog', { name: mutationNotice, exact: true }).waitFor();
+      if (await notifications.getByRole('alertdialog').count() !== 1) {
+        throw Error('L’actualisation a laissé plusieurs notifications pour la même action.');
+      }
       await oldRole.waitFor();
       const closeNotice = button(refreshToast, 'Fermer la notification');
       await title.hover();
       const boxes = await geometry(title, detail, shortcut, closeNotice);
       const viewportWidth = page.viewportSize().width;
       if (boxes.some(([x, , width]) => x < 0 || x + width > viewportWidth + 1)
+        || boxes[3][2] < 24 || boxes[3][3] < 24
         || !await detail.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
         throw Error('La notification, son lien ou sa cible de fermeture ne tiennent pas sur mobile.');
       }

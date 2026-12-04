@@ -626,9 +626,24 @@ body {
 .notice[data-error] { border-color: var(--danger); background: #fdf5f4; }
 .notice[data-error] .notice-icon { color: var(--danger); }
 
+.gaia-action-toast-region {
+  position: fixed;
+  inset-block-start: 1rem;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(24rem, calc(100% - 2rem));
+  z-index: 100;
+  border-radius: 12px;
+}
+
 .gaia-action-toast {
+  display: flex;
   align-items: center;
-  column-gap: 0.5rem;
+  gap: 0.5rem;
+  border-radius: 12px;
+  padding: 0.75rem;
+  font-size: 0.875rem;
+  box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
   border: 1px solid var(--field-border);
   background: var(--surface);
   color: var(--foreground);
@@ -640,20 +655,39 @@ body {
   background: #fdf5f4;
 }
 
-.gaia-action-toast .toast__title { color: inherit; }
-.gaia-action-toast .toast__indicator { color: inherit; }
-.gaia-action-toast[data-error] .toast__indicator { color: var(--danger); }
+.gaia-action-toast-message { flex: 1; min-width: 0; }
+.gaia-action-toast-title { display: block; font-weight: 600; }
+.gaia-action-toast-description { display: block; color: var(--muted); }
+.gaia-action-toast-indicator { flex: none; color: inherit; }
+.gaia-action-toast[data-error] .gaia-action-toast-indicator { color: var(--danger); }
+
+.gaia-action-toast-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.gaia-action-toast-close[data-hovered],
+.gaia-action-toast-close[data-pressed] { background: var(--border); }
 
 .gaia-action-toast a {
   display: inline-block;
   margin-block-start: 0.25rem;
+  min-height: 1.5rem;
   color: var(--focus, var(--foreground));
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
 
-.gaia-action-toast-region:focus-visible .gaia-action-toast,
-.gaia-action-toast :is(a, button):focus-visible {
+.gaia-action-toast-region[data-focus-visible],
+.gaia-action-toast[data-focus-visible],
+.gaia-action-toast :is(a, button):focus-visible,
+.gaia-action-toast-close[data-focus-visible] {
   outline: 2px solid var(--focus, currentColor);
   outline-offset: 2px;
 }

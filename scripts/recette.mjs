@@ -288,10 +288,11 @@ async function replay(page) {
   async function dismissSignInError() {
     const notifications = page.getByRole('region', {name:'Notifications'});
     const toast = notifications.getByRole('alertdialog');
-    const message = toast.locator('[data-slot="toast-title"]');
+    const message = toast.getByRole('alert');
     const close = toast.getByRole('button', {name:'Fermer la notification', exact:true});
     const pictogram = toast.locator('svg[aria-hidden="true"]:has(use[href$="/icons.svg#alerte"])');
     await message.waitFor();
+    equal(await toast.count(), 1, 'Une seule notification visible après les actions successives');
     const viewport = page.viewportSize();
     await page.setViewportSize({width:320, height:700});
     try {
@@ -302,8 +303,9 @@ async function replay(page) {
           const target = button.getBoundingClientRect();
           const range = document.createRange();
           range.selectNodeContents(text);
-          const lines = [...range.getClientRects()];
+          const lines = [...range.getClientRects()].filter(line => line.width && line.height);
           return document.documentElement.scrollWidth <= innerWidth
+            && target.width >= 24 && target.height >= 24
             && target.left >= 0 && target.right <= innerWidth && target.top >= 0 && target.bottom <= innerHeight
             && lines.length > 0 && lines.every(line =>
               line.left >= 0 && line.right <= innerWidth && line.top >= 0 && line.bottom <= innerHeight
@@ -315,14 +317,21 @@ async function replay(page) {
       } finally {
         await Promise.all([text.dispose(), button.dispose()]);
       }
-      await page.keyboard.press('F6');
-      for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
-      await waitForFocus(close);
-      if (!await close.evaluate(button => button.matches(':focus-visible'))) {
-        throw Error('Focus clavier absent de la fermeture de la notification');
+      const previousFocus = await page.evaluateHandle(() => document.activeElement);
+      try {
+        await page.keyboard.press('F6');
+        for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
+        await waitForFocus(close);
+        if (!await close.evaluate(button => button.matches(':focus-visible'))) {
+          throw Error('Focus clavier absent de la fermeture de la notification');
+        }
+        await page.keyboard.press('Enter');
+        await message.waitFor({state:'hidden'});
+        await toast.waitFor({state:'hidden'});
+        await page.waitForFunction(previous => previous === document.activeElement, previousFocus);
+      } finally {
+        await previousFocus.dispose();
       }
-      await page.keyboard.press('Enter');
-      await message.waitFor({state:'hidden'});
     } finally {
       await page.setViewportSize(viewport);
     }
@@ -1094,8 +1103,7 @@ async function replay(page) {
         await waitForFocus(submit);
         equal(await address.inputValue(), firstAddress, 'Adresse conservée après le refus de création');
         equal(await form.getByLabel('Identifiant de l’espace').inputValue(), slug, 'Identifiant conservé après le refus de création');
-        // Top-centered toast may sit outside the captured viewport; activate its native button.
-        await page.getByRole('button', {name:'Fermer la notification'}).evaluate(button => button.click());
+        await page.getByRole('button', {name:'Fermer la notification'}).click();
         await notification.waitFor({state:'hidden'});
       }, {status:422, json:{error:message}});
     }

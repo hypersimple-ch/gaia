@@ -1,6 +1,12 @@
 "use client";
 
-import { Toast, ToastQueue } from "@heroui/react";
+import {
+  Button, Text,
+  UNSTABLE_Toast as Toast,
+  UNSTABLE_ToastContent as ToastContent,
+  UNSTABLE_ToastQueue as ToastQueue,
+  UNSTABLE_ToastRegion as ToastRegion,
+} from "react-aria-components";
 import { useEffect, useState } from "react";
 import { Pictogram } from "./notice";
 
@@ -16,20 +22,22 @@ export function ActionToast({ title, description, error, href, linkLabel, onDism
   }, [queue, title, description, error, href, linkLabel]);
 
   return (
-    <Toast.Provider queue={queue} placement="top" width="24rem" className="gaia-action-toast-region" aria-label="Notifications">
+    <ToastRegion queue={queue} className="gaia-action-toast-region" aria-label="Notifications">
       {({ toast }) => (
         <Toast toast={toast} className="gaia-action-toast" data-error={toast.content.error || undefined}>
-          <Toast.Indicator>
-            <Pictogram name={toast.content.error ? "alerte" : "coche"} />
-          </Toast.Indicator>
-          <Toast.Content>
-            <Toast.Title>{toast.content.title}</Toast.Title>
-            {toast.content.description && <Toast.Description>{toast.content.description}</Toast.Description>}
+          <Pictogram className="gaia-action-toast-indicator" name={toast.content.error ? "alerte" : "coche"} />
+          <div className="gaia-action-toast-message">
+            <ToastContent>
+              <Text slot="title" className="gaia-action-toast-title">{toast.content.title}</Text>
+              {toast.content.description && <Text slot="description" className="gaia-action-toast-description">{toast.content.description}</Text>}
+            </ToastContent>
             {toast.content.href && <a href={toast.content.href}>{toast.content.linkLabel}</a>}
-          </Toast.Content>
-          <Toast.CloseButton aria-label="Fermer la notification" onPress={onDismiss} />
+          </div>
+          <Button slot="close" className="gaia-action-toast-close" aria-label="Fermer la notification" onPress={onDismiss}>
+            <Pictogram name="croix" />
+          </Button>
         </Toast>
       )}
-    </Toast.Provider>
+    </ToastRegion>
   );
 }
