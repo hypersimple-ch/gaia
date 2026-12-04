@@ -25,6 +25,8 @@ export type ProviderCredits = {
   next?: { startsOn: string; endsOn: string; envelope: number };
 };
 
+export type GoogleLoginSetting = { google: boolean; revision: number };
+
 export type WorkspaceStore = {
   authenticateGoogleSpace(origin: string, authorization: string): Promise<boolean>;
   list(): Workspace[];
@@ -37,6 +39,7 @@ export type WorkspaceStore = {
   updateCredits(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readCatalogue(slug: string): Promise<ProviderCatalogue>;
   updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
+  readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -262,6 +265,23 @@ async function requestCatalogue(target: Deployment, body?: object) {
     throw new InputError(response.status === 409 ? 'Le catalogue a changé. Actualisez avant de réessayer.' : 'Le catalogue ou une route a été refusé.');
   }
   return readTenantJson(response);
+}
+
+async function requestGoogleLoginSetting(target: Deployment): Promise<GoogleLoginSetting> {
+  const response = await fetch(`${target.origin}/api/auth/google/setting`, {
+    redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}` },
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new InputError('Impossible de vérifier la connexion Google.');
+  }
+  const data = await readTenantJson(response) as Partial<GoogleLoginSetting> | null;
+  if (typeof data?.google !== 'boolean' || typeof data.revision !== 'number' ||
+      !Number.isSafeInteger(data.revision) || data.revision < 0) {
+    throw new InputError('Réglage de connexion Google inattendu.');
+  }
+  return { google: data.google, revision: data.revision };
 }
 
 function sameBranding(actual: Branding, expected: Branding) {
@@ -618,6 +638,10 @@ export function openWorkspaces(): WorkspaceStore {
     async readCatalogue(slug: string) {
       const target = await inspect(slug, brandingWorkspace(slug));
       return await requestCatalogue(target) as ProviderCatalogue;
+    },
+    async readGoogleLoginSetting(slug: string) {
+      const target = await inspect(slug, brandingWorkspace(slug));
+      return requestGoogleLoginSetting(target);
     },
     async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
       if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');

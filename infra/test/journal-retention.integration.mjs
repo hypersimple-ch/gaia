@@ -60,6 +60,7 @@ test('backend startup purges expired events and the supported export excludes re
       public.gaia_credit_allocation, public.gaia_credit_cycle;
     ALTER TABLE public.gaia_member ADD COLUMN budget integer NOT NULL DEFAULT 0 CHECK (budget >= 0);
     ALTER TABLE public.gaia_member DROP COLUMN google_subject;
+    ALTER TABLE public.gaia_workspace DROP COLUMN google_login_enabled, DROP COLUMN google_login_revision;
     DELETE FROM public.gaia_schema_migration WHERE version > 3;
     CREATE TABLE public.export_fixture (value text);
     INSERT INTO public.export_fixture VALUES ('ordinary-application-record');

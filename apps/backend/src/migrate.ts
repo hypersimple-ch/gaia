@@ -137,6 +137,12 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
       await sql`alter table gaia_member add column google_subject text unique`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 7 }).execute();
     }
+    if (!installed || installed.version < 8) {
+      await sql`alter table gaia_workspace
+        add column google_login_enabled boolean not null default false,
+        add column google_login_revision integer not null default 0 check (google_login_revision >= 0)`.execute(transaction);
+      await transaction.insertInto('gaia_schema_migration').values({ version: 8 }).execute();
+    }
     await migrateModelCatalogue(transaction);
     if (await migrateCreditRenewal(transaction)) {
       await sql`alter table gaia_journal.gaia_admin_event

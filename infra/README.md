@@ -10,6 +10,22 @@ En cas de réponse perdue, vérifier dans l’outil d’exploitation que l’ins
 
 ## Connexion Google facultative (#169)
 
+### Inventaire préalable à la bascule (#170)
+
+Avant de remplacer le réglage historique, geler les changements de connexion Google et de provisionnement. Comparer l'inventaire fournisseur à la liste des déploiements réellement en service dans l'outil d'exploitation : tout espace absent de l'inventaire doit être réconcilié avant sa bascule. L'inventaire fournisseur seul ne prouve pas l'exhaustivité des déploiements.
+
+Depuis le contrôleur autorisé, utiliser la base `provider.sqlite` de la console (avec celle-ci arrêtée proprement, car elle détient un verrou SQLite exclusif), ou une sauvegarde SQLite cohérente et actuelle, en lecture seule. Ne pas copier la base ouverte ni désactiver la validation TLS. Avec le suffixe des espaces configuré et les backends encore dans leur version historique :
+
+```sh
+node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite > inventaire-google.json
+```
+
+La commande ne lit que les identifiants et origines, puis interroge `GET /api/auth/methods` sur chaque origine enregistrée. Le rapport contient l'instant de lecture, `effectiveGoogle` (état effectif observé) et `settingToPreserve` (réglage à reprendre), sans secret. `true` et `false` sont tous deux des observations valides ; `null` avec une raison signifie non vérifié et bloque la bascule de cet espace. Un code de sortie non nul signale au moins un espace bloqué ou l'impossibilité de lire l'inventaire. Une origine manquante, un espace inaccessible ou une réponse invalide ne sont jamais interprétés comme désactivés. Conserver le rapport dans un emplacement opérateur privé, le renouveler avant toute bascule différée et appliquer uniquement les réglages vérifiés ; ne jamais substituer un rapport vide ou périmé à une observation.
+
+État de la recette de migration : aucun relevé d'un environnement en service n'est fourni avec le code. L'inventaire réel et sa réconciliation restent donc un prérequis de bascule, pas une affirmation que tous les espaces sont désactivés.
+
+### Retour commun
+
 Préparer une fois un client OAuth Google de type application Web **réservé à la connexion**, distinct de celui des outils. Déclarer comme seule URI de redirection exacte `${GAIA_PROVIDER_ORIGIN}/api/google/callback` (par exemple `https://console.example.ch/api/google/callback`). Configurer `GOOGLE_LOGIN_CLIENT_ID` et `GOOGLE_LOGIN_CLIENT_SECRET` dans l’environnement privé du processus fournisseur ; ces valeurs ne doivent jamais être fournies aux espaces ni à leurs provisionneurs. Le retour commun ne demande que `openid` et `email` et ne conserve aucun jeton Google.
 
 Le provisionneur appelé depuis la console HTTPS transmet automatiquement son origine publique aux nouveaux backends via `GAIA_GOOGLE_LOGIN_BROKER_ORIGIN`. Pour une recette locale, configurer cette variable avec l’origine de la console accessible depuis les backends et les navigateurs ; la console liée à la boucle locale du poste n’est pas accessible directement depuis un conteneur Docker. Le réglage par espace est persistant dans sa base et désactivé par défaut. L’activation et la désactivation se font dans la console fournisseur, sans intervention sur les VM.

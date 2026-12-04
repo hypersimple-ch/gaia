@@ -15,6 +15,8 @@ type Workspace = {
   invitation_nonce: string;
   invitation_expires_at: Generated<Date>;
   invitation_consumed_at: Date | null;
+  google_login_enabled: Generated<boolean>;
+  google_login_revision: Generated<number>;
 };
 
 type Rights = { role: 'admin' | 'member'; designer: boolean };
@@ -122,6 +124,12 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
   }
 
   return {
+    async googleLoginSetting(): Promise<{ google: boolean; revision: number }> {
+      return await database.selectFrom('gaia_workspace')
+        .select(['google_login_enabled as google', 'google_login_revision as revision']).executeTakeFirst()
+        ?? { google: false, revision: 0 };
+    },
+
     async branding(): Promise<Branding> {
       const row = await database.selectFrom('gaia_workspace')
         .select(brandingColumns).executeTakeFirst();
