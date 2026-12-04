@@ -328,6 +328,8 @@ test('reports a literal nuit outside the accent fallback', (t) => {
       '  border-color: rgb(38 62 108 / 30%);',
       '  background: var(--gaia-panel, hsl(219.5 47.9% 28.6%));',
       '  outline-color: var(--gaia-accent, #315c49);',
+      '  --gaia-accent: #263E6C;',
+      '  --mixed: var(--gaia-accent, color-mix(in srgb, #263E6C 50%, white));',
       '}',
       '',
     ].join('\n'),
@@ -338,5 +340,8 @@ test('reports a literal nuit outside the accent fallback', (t) => {
     { file: 'packages/ui/src/styles.css', line: 5, rule: 'accent' },
     { file: 'packages/ui/src/styles.css', line: 6, rule: 'accent' },
     { file: 'packages/ui/src/styles.css', line: 7, rule: 'couleur' },
+    // Only the direct fallback of the accent property may be nuit.
+    { file: 'packages/ui/src/styles.css', line: 8, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 9, rule: 'accent' },
   ]);
 });
