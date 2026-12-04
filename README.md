@@ -81,6 +81,7 @@ Sur le contrôleur, installer les dépendances (`pnpm install --frozen-lockfile`
 | `NODE_EXTRA_CA_CERTS` | Si le provisionneur utilise une CA privée, chemin du certificat de cette CA, défini avant le démarrage de Node. |
 
 Se connecter en deux étapes, comme dans les espaces clients, avec les identifiants et la session propres au fournisseur. « Tous » affiche l’inventaire SQLite en plaçant en tête les espaces qui demandent une intervention. « À traiter » n’affiche que ces espaces. Le filtre est inscrit dans l’URL et se retrouve en revenant par l’historique. À côté de l’heure du dernier relevé, le bouton à flèche circulaire (nom accessible « Actualiser le suivi ») relit l’inventaire sans changer le filtre et efface l’éventuel avis d’erreur de reprise. Pendant l’attente, un indicateur de chargement remplace la flèche sans déplacer le bouton, dont l’activation est bloquée. Ces commandes ne rechargent pas la page. « Nouvel espace » demande l’identifiant, l’apparence et l’adresse e-mail du premier administrateur, puis lance le provisionneur configuré.
+Resélectionner l’onglet courant « Nouvel espace » conserve le brouillon ; le lien reste ouvrable dans un autre onglet.
 
 L’inventaire reprend le tableau « Membres » : le suivi et les actions figurent sous le nom de chaque espace lorsque la largeur disponible est inférieure à 46 rem. « Afficher le lien » est une action directe ; les commandes secondaires se trouvent dans « Autres actions » à droite de la ligne.
 

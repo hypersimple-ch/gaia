@@ -2,7 +2,7 @@
 
 import { Table } from "react-aria-components";
 import type { ComponentProps, ReactNode } from "react";
-import { TextActionButton } from "./controls";
+import { ActionButton } from "./controls";
 
 export function GaiaTable({ heading, className, stackAt = "36rem", children }: {
   heading: string;
@@ -20,8 +20,8 @@ export function GaiaTable({ heading, className, stackAt = "36rem", children }: {
   );
 }
 
-export function GaiaTableAction({ className, onFocus, ...props }: ComponentProps<typeof TextActionButton>) {
-  return <TextActionButton {...props} className={`gaia-table-action${className ? ` ${className}` : ""}`}
+export function GaiaTableAction({ onFocus, type = "button", ...props }: Omit<ComponentProps<typeof ActionButton>, "size" | "variant">) {
+  return <ActionButton {...props} type={type} size="md" variant="ghost"
     onFocus={event => {
       // Keep the grid row from swallowing focus intended for its action.
       event.stopPropagation();

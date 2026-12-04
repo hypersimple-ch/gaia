@@ -103,24 +103,20 @@ components:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
-    height: "36px"
-    padding: "0 16px"
+    minHeight: "40px"
   button-primary-large:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
-    height: "44px"
+    minHeight: "44px"
   button-secondary:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
-    height: "36px"
-    padding: "0 16px"
+    minHeight: "40px"
   button-tertiary:
     textColor: "{colors.nuit}"
     rounded: "{rounded.controle}"
-    height: "32px"
-    padding: "0 10px"
   button-destructive:
     backgroundColor: "{colors.obsidienne}"
     textColor: "{colors.blanc}"
@@ -507,8 +503,8 @@ dessiné. Petits écrans, tablette et téléphone : pas encore conçus.
   souvenir, le détail sous le changement du journal) ou s'effacent (la barre d'une jauge, la
   date d'envoi d'une invitation, la date de modification d'une entrée) ; le pourcentage, l'état
   et les actions restent.
-- **Densité :** lignes de liste de 34 px, lignes de tableau de 52 px, boutons de 36 px (32 px en
-  petit, 44 px sur l'écran de connexion), champs de 44 px (42 px dans un dialogue).
+- **Densité :** lignes de liste de 34 px, lignes de tableau de 52 px, boutons de 40 px minimum
+  (32 px en petit, 44 px à la connexion), champs de 44 px (42 px dans un dialogue).
   Pour les tableaux de consultation adoptant `GaiaTable`, la hauteur des lignes suit
   le contenu et les commandes de la référence « Membres » (voir `DESIGN.md`).
 
@@ -661,13 +657,13 @@ avec le thème client le calcul du texte noir ou blanc et du rapport de contrast
 ### Buttons
 Francs et calmes : un rectangle plein aux coins doux pour l'action principale, un contour pour
 le reste.
-- **Shape :** rectangle aux coins doux (rayon de contrôle, angle continu) ; 36 px de haut, 32 px
-  en petit, 44 px et toute la largeur sur l'écran de connexion. Texte en Geist 500.
+- **Shape :** rectangle aux coins doux (rayon de contrôle, angle continu) ; 40 px minimum,
+  32 px en petit, 44 px et toute la largeur sur l’écran de connexion.
 - **Primary :** fond nuit, texte blanc. Un seul par vue.
 - **Secondary :** fond blanc, bordure de 1 px en gris texte, texte obsidienne.
 - **Tertiary :** texte nuit sans fond ni bordure, pour une action dans une ligne de tableau
   (« Modifier », « Corriger », « Renvoyer »).
-  Pour une action présentée comme un lien de texte, utiliser `TextActionButton` de `@gaia/ui`
+  Pour une action présentée comme un lien de texte, utiliser `ActionButton variant="ghost"` de `@gaia/ui`
   (actions des tableaux d’administration et « Modifier » dans l’adresse e-mail). Le texte reste
   souligné et le fond transparent, même au survol et à l’appui. Le contrôle reste un bouton HTML ;
   pour naviguer vers une URL, utiliser un lien.
@@ -1206,9 +1202,9 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
   le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la
   console reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
-- **Espaces.** Une phrase de compte et « Nouvel espace » (seul bouton principal à fond nuit) ;
-  dessous, le filtre « Tous / À traiter » (`/?vue=a-traiter`) conserve ses compteurs. Le filtre
-  courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
+- **Espaces.** Les onglets « Tous / À traiter / Nouvel espace » restent visibles sur la liste
+  et sur le formulaire de création. Les deux premiers conservent leurs compteurs.
+  L’onglet courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
   L’heure du dernier relevé et le bouton discret à pictogramme seul `refaire`
   (nom accessible « Actualiser le suivi », remplacé visuellement par un indicateur CSS
   pendant l’attente) restent groupés, y compris en disposition étroite.

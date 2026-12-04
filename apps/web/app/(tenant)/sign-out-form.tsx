@@ -31,7 +31,7 @@ export function SignOutForm() {
     <form className="gaia-form" method="post" onSubmit={submit}>
       <ActionToast title={failed ? "Déconnexion non confirmée" : undefined}
         description="Réessayez dans un instant." error />
-      <SubmitButton pending={pending} label="Se déconnecter" pendingLabel="Déconnexion…" />
+      <SubmitButton fullWidth pending={pending} label="Se déconnecter" pendingLabel="Déconnexion…" />
     </form>
   );
 }
