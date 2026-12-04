@@ -11,7 +11,10 @@ const command = fileURLToPath(new URL('../../scripts/check-design.mjs', import.m
 const design = `---
 name: Gaia — essai
 colors:
+  obsidienne: "#0F1115"
+  blanc: "#FFFFFF"
   nuit: "#263E6C"
+  gris-filet: "#E2E7ED"
 rounded:
   controle: "999px"
 typography:
@@ -179,4 +182,25 @@ test('does not mistake a string or a comment naming React Aria for an import', (
   });
 
   assert.deepEqual(check(root).findings, []);
+});
+
+test('reports an off-palette colour in a CSS declaration and a custom-property definition', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      ':root {',
+      '  --surface: #fff;',
+      '  --danger: #bd493f;',
+      '}',
+      '.card { color: #0f1115; background: #F7F9FB; }',
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'packages/ui/src/styles.css', line: 3, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'couleur' },
+  ]);
 });

@@ -50,7 +50,63 @@ function importRule({ text, shared }) {
   return findings;
 }
 
-const rules = [importRule];
+// Comments, strings and url() contents are not style: they are blanked out, keeping offsets and lines.
+const blank = (match) => match.replace(/[^\n]/g, ' ');
+const cssNoise = /\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?<=\burl\()[^)]*/gi;
+
+// Each `property: value` of a stylesheet, with the offset of its value in the text.
+function* cssDeclarations(text) {
+  const source = text.replace(cssNoise, blank);
+  for (const match of source.matchAll(/([\w-]+)\s*:([^;{}]*)(?=[;}])/g)) {
+    yield { property: match[1].toLowerCase(), value: match[2], index: match.index + match[0].length - match[2].length };
+  }
+}
+
+// A colour as red, green and blue from 0 to 255; alpha is not part of the comparison.
+function hexToRgb(hex) {
+  let digits = hex.replace(/^#/, '');
+  if (digits.length <= 4) digits = [...digits].map((digit) => digit + digit).join('');
+  return [0, 2, 4].map((start) => Number.parseInt(digits.slice(start, start + 2), 16));
+}
+
+function palette(tokens) {
+  return Object.entries(tokens.colors ?? {}).map(([name, value]) => ({ name, value: String(value), rgb: hexToRgb(String(value)) }));
+}
+
+const sameRgb = (a, b) => a.every((channel, index) => Math.abs(channel - b[index]) <= 1);
+const distance = (a, b) => Math.hypot(...a.map((channel, index) => channel - b[index]));
+
+// Literal colours in a CSS value, with their offset in it.
+function* colourLiterals(value) {
+  for (const match of value.matchAll(/(?<![\w#-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi)) {
+    yield { text: match[0], offset: match.index, rgb: hexToRgb(match[0]) };
+  }
+}
+
+function colourFinding(text, offset, literal, colours) {
+  if (colours.some((colour) => sameRgb(colour.rgb, literal.rgb))) return [];
+  const nearest = colours.toSorted((a, b) => distance(a.rgb, literal.rgb) - distance(b.rgb, literal.rgb))[0];
+  const hint = nearest ? ` (la plus proche : ${nearest.name} ${nearest.value})` : '';
+  return [{
+    line: lineAt(text, offset),
+    rule: 'couleur',
+    value: literal.text,
+    message: `couleur hors palette « ${literal.text} » ; autorisé : une couleur de colors dans DESIGN.md, avec ou sans transparence${hint}.`,
+  }];
+}
+
+// Every literal colour of a stylesheet belongs to the DESIGN.md palette.
+function colourRule({ text, path, tokens }) {
+  if (!path.endsWith('.css')) return [];
+  const colours = palette(tokens);
+  const findings = [];
+  for (const { value, index } of cssDeclarations(text)) {
+    for (const literal of colourLiterals(value)) findings.push(...colourFinding(text, index + literal.offset, literal, colours));
+  }
+  return findings;
+}
+
+const rules = [importRule, colourRule];
 
 // The DESIGN.md front matter is the only source of allowed values.
 function readTokens(root) {
@@ -79,7 +135,7 @@ function check(root, tokens) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
       for (const rule of rules) {
-        for (const finding of rule({ text, shared, tokens })) findings.push({ file, ...finding });
+        for (const finding of rule({ text, path: file, shared, tokens })) findings.push({ file, ...finding });
       }
     }
   }
