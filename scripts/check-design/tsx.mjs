@@ -86,7 +86,7 @@ function* entries(source, start, end) {
 
 // String contents in an expression, with their offset: the `${…}` parts of a template are left out, and so
 // is a string compared with `===` or `!==`, which is data, not a value.
-function* strings(expression, offset) {
+function* stringContents(expression, offset) {
   for (const match of expression.matchAll(new RegExp(stringLiteral, 'g'))) {
     const before = expression.slice(0, match.index);
     const after = expression.slice(match.index + match[0].length);
@@ -99,24 +99,26 @@ const paintAttributes = new Set(['fill', 'stroke', 'stopColor', 'stop-color', 'f
 const kebab = (name) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 // The style of a component: its style values, as `property: value` with the offset of the value in the
-// text like the declarations of a stylesheet, and its literal `style={{ … }}` objects with their entries.
+// text like the declarations of a stylesheet, its literal `style={{ … }}` objects with their entries, and
+// the contents of its strings, where class names are written.
 export function componentStyle(text) {
   const source = withoutComments(text);
   const values = [];
   const objects = [];
+  const strings = [...stringContents(source, 0)];
   for (const attribute of attributes(source)) {
     if (paintAttributes.has(attribute.name)) {
       const property = kebab(attribute.name);
       if (attribute.string !== undefined) values.push({ property, value: attribute.string, index: attribute.index });
-      else for (const string of strings(attribute.expression, attribute.index)) values.push({ property, ...string });
+      else for (const string of stringContents(attribute.expression, attribute.index)) values.push({ property, ...string });
     } else if (attribute.name === 'style' && attribute.expression?.trim().startsWith('{')) {
       const open = attribute.index + attribute.expression.indexOf('{');
       const list = [...entries(source, open + 1, closing(source, open))];
       objects.push({ index: attribute.index, entries: list });
       for (const entry of list.filter((item) => !item.spread)) {
-        for (const string of strings(entry.value, entry.valueOffset)) values.push({ property: kebab(entry.key), ...string });
+        for (const string of stringContents(entry.value, entry.valueOffset)) values.push({ property: kebab(entry.key), ...string });
       }
     }
   }
-  return { values, objects };
+  return { values, objects, strings };
 }

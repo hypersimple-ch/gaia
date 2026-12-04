@@ -586,3 +586,32 @@ test('reports a shadow outside the shared UI package and accepts none', (t) => {
     { file: 'packages/ui/src/styles.css', line: 1, rule: 'couleur' },
   ]);
 });
+
+test('checks Tailwind arbitrary values like any other value', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.tsx': [
+      'export const Page = () => (',
+      '  <>',
+      '    <div className="bg-[#abcdef] bg-[#0f1115]/50 hover:bg-[rgb(15_17_21)]" />',
+      "    <p className={clsx('text-[#123456]', 'text-[13px]', 'text-[0.9375rem] text-[color:#fff]')} />",
+      '    <span className="border-[#ff0000] border-[2px] border-t-[#E2E7ED] rounded-[13px] rounded-tl-[26px]" />',
+      '    <i className="shadow-[0_1px_2px_#0f1115] shadow-none" />',
+      '    <b className="rounded-[50%] text-[length:var(--size)] bg-[var(--gaia-accent)]" />',
+      '  </>',
+      ');',
+      '',
+    ].join('\n'),
+    'packages/ui/src/menu.tsx': 'export const Menu = () => <div className="shadow-[0_2px_6px_#0f1115]" />;\n',
+    'apps/provider/app/console.css': '.row { @apply rounded-[3px] bg-[#e2e7ed]; }\n',
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/console.css', line: 1, rule: 'rayon' },
+    { file: 'apps/web/app/page.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/page.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/page.tsx', line: 4, rule: 'taille' },
+    { file: 'apps/web/app/page.tsx', line: 5, rule: 'couleur' },
+    { file: 'apps/web/app/page.tsx', line: 5, rule: 'rayon' },
+    { file: 'apps/web/app/page.tsx', line: 6, rule: 'ombre' },
+  ]);
+});

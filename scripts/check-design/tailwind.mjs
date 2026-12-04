@@ -1,0 +1,20 @@
+// Reads hand-written Tailwind arbitrary values (`bg-[#263E6C]`, `rounded-[13px]`…) from class names, so
+// that tokens cannot be bypassed through a class.
+
+const arbitrary = /(?<![\w-])(rounded(?:-[a-z]+)?|bg|text|shadow|border(?:-[a-z]+)?)-\[([^\]\s'"`]+)\]/g;
+
+// Each arbitrary value of a text holding class names, with the utility that carries it, the type hint
+// Tailwind allows (`text-[length:…]`) and the offset of the value. Underscores stand for spaces.
+export function* arbitraryValues(text) {
+  for (const match of text.matchAll(arbitrary)) {
+    const [, utility, raw] = match;
+    const hint = /^([a-z-]+):(?!:)/.exec(raw);
+    const start = match.index + utility.length + 2 + (hint ? hint[0].length : 0);
+    yield {
+      utility: utility.replace(/-.*/, ''),
+      hint: hint?.[1],
+      value: raw.slice(hint ? hint[0].length : 0).replaceAll('_', ' '),
+      offset: start,
+    };
+  }
+}

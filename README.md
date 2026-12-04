@@ -185,6 +185,8 @@ TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pn
 - `ombre` : une ombre (`box-shadow`, `text-shadow`, `drop-shadow()`) autre que `none` (ou un mot-clé comme `inherit`) dans l’application ou la console fournisseur. `@gaia/ui` peut définir des ombres ; leurs couleurs restent vérifiées.
 - `style` : un objet `style={{…}}` écrit dans un composant. Le thème de l’apparence de l’espace (`style={theme}`, ou ses propriétés `--gaia-…`) est accepté.
 
+Les valeurs arbitraires de Tailwind écrites à la main (`bg-[…]`, `text-[…]`, `border-[…]`, `rounded-[…]`, `shadow-[…]`, dans les classes d’un composant ou un `@apply`) suivent les mêmes règles `couleur`, `accent`, `rayon`, `taille` et `ombre`.
+
 Chaque pull request lance en parallèle les [vérifications GitHub Actions](.github/workflows/verify.yml) : types, vérification du design (en avertissement sur les lignes concernées), infrastructure et purge du journal ; lanceur `pnpm test:backend` et suite HTTP complète ; recette navigateur complète et tests de la console ; aperçus jetables répartis sur quatre runners. Chaque scénario d’isolation garde ses deux espaces sur le même runner. Seuls les dépendances et les artefacts de compilation sont réutilisés, jamais les données des espaces ni leurs sessions. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse

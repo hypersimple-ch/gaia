@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { colourLiterals, hexToRgb, isHexColour } from './check-design/colours.mjs';
 import { isLength, lengthLiterals, pixels } from './check-design/lengths.mjs';
+import { arbitraryValues } from './check-design/tailwind.mjs';
 import { componentStyle } from './check-design/tsx.mjs';
 
 // Interface source the check reads, relative to the inspected root.
@@ -255,7 +256,43 @@ function shadowRule({ text, path, shared }) {
   return findings;
 }
 
-const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule, shadowRule];
+// The `@apply` lists of a stylesheet, where Tailwind classes are written in CSS.
+function* cssApplies(text) {
+  const source = text.replace(cssNoise, blank);
+  for (const match of source.matchAll(/@apply\s+([^;{}]+)/g)) yield { value: match[1], index: match.index + match[0].length - match[1].length };
+}
+
+// Hand-written Tailwind arbitrary values follow the same rules: a colour in bg-, border- and text-, a radius
+// in rounded-, a font size in text- when it holds no colour, a shadow in shadow-.
+function tailwindRule({ text, component, shared, design: { colours, radii, fontSizes } }) {
+  const findings = [];
+  const holders = component ? component.strings : cssApplies(text);
+  for (const holder of holders) {
+    for (const { utility, hint, value, offset } of arbitraryValues(holder.value)) {
+      const at = (literal) => lineAt(text, holder.index + offset + literal.offset);
+      const literalColours = [...colourLiterals(value)];
+      for (const literal of literalColours) {
+        const finding = colourFinding(literal, value.slice(0, literal.offset), colours);
+        if (finding) findings.push({ line: at(literal), ...finding });
+      }
+      let judge = null;
+      if (utility === 'rounded') judge = (literal) => radiusFinding(literal, radii);
+      else if (utility === 'text' && hint !== 'color' && literalColours.length === 0) {
+        judge = (literal) => fontSizeFinding(literal, fontSizes);
+      }
+      for (const literal of judge ? lengthLiterals(value) : []) {
+        const finding = judge(literal);
+        if (finding) findings.push({ line: at(literal), ...finding });
+      }
+      if (utility === 'shadow' && !shared && !noShadow.test(value)) {
+        findings.push({ line: at({ offset: 0 }), ...shadowFinding(`shadow-[${value.replaceAll(' ', '_')}]`) });
+      }
+    }
+  }
+  return findings;
+}
+
+const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule, shadowRule, tailwindRule];
 
 // The DESIGN.md front matter is the only source of allowed values.
 function readTokens(root) {
