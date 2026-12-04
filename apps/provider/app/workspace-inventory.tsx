@@ -37,6 +37,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
             {origin && <span>{origin}</span>}
           </span>
           {canEditBranding(workspace) && <a href={`/workspaces/${encodeURIComponent(slug)}/credits`}>Crédits IA</a>}
+          {canEditBranding(workspace) && <a href={`/workspaces/${encodeURIComponent(slug)}/catalogue`}>Catalogue IA</a>}
         </>
       }
       status={

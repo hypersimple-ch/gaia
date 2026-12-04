@@ -92,10 +92,12 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   assert.equal(first.relativeCost, '1 / 2');
   assert.equal((await request(modelPath, { cookie })).status, 401);
   const provisioned = await (await request(modelPath, { auth: true })).json();
-  const changes = { expectedRevision: provisioned.revision, defaultName: first.name, models: [{ name: first.name, description: 'Version fictive', routeId: 'test-alternate' }, { name: 'Gaia Express', description: 'Texte fictif', routeId: 'development-flash' }] };
+  const changes = { expectedRevision: provisioned.revision, defaultName: first.name, models: [{ name: first.name, description: 'Version fictive', routeId: 'test-alternate' }, { name: 'Gaia Express', description: 'Texte fictif', routeId: 'development-flash' }].map(model => ({ ...model, fingerprint: provisioned.routes.find(route => route.id === model.routeId).fingerprint })) };
   const approval = body => request(modelPath, { auth: true, method: 'PUT', body });
   assert.equal((await approval(changes)).status, 400);
-  assert.equal((await approval({ ...changes, approve: true, models: [{ ...changes.models[0], routeId: 'unqualified-route' }] })).status, 400);
+  assert.equal((await request(modelPath, { cookie, method: 'PUT', body: { ...changes, approve: true } })).status, 401);
+  assert.equal((await approval({ ...changes, approve: true, models: [{ ...changes.models[0], routeId: 'unqualified-route' }, changes.models[1]] })).status, 400);
+  assert.equal((await approval({ ...changes, approve: true, models: [{ ...changes.models[0], fingerprint: '0'.repeat(64) }, changes.models[1]] })).status, 400);
   const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
   const send = (message, model) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message, model } });
   assert.equal((await send('Premier texte', first.id)).status, 202);
@@ -109,7 +111,8 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   assert.equal(original.model.generationId, 'fixture-1');
   assert.deepEqual(calls[0].provider.only, ['deepinfra/fp8']);
   assert.equal(calls[0].provider.allow_fallbacks, false);
-  assert.equal((await approval({ ...changes, approve: true })).status, 200);
+  assert.equal((await approval({ ...changes, approve: true, actor: 'supplier@example.test' })).status, 200);
+  assert.equal((await (await request(modelPath, { auth: true })).json()).approvedBy, 'supplier@example.test');
   assert.equal((await approval({ ...changes, approve: true })).status, 409);
   assert.equal((await send('Ancien identifiant', first.id)).status, 503);
   assert.equal(calls.length, 1);
@@ -141,7 +144,7 @@ test('client environment cannot activate a development or unknown route', { time
   assert.deepEqual(await (await request('/api/chat/models', { cookie })).json(), { models: [] });
   const catalogue = await (await request(modelPath, { auth: true })).json();
   assert.deepEqual(catalogue.routes, []);
-  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision, defaultName: 'Flash', models: [{ name: 'Flash', description: 'Fiction', routeId: 'development-flash' }] } })).status, 400);
+  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision, defaultName: 'Flash', models: [{ name: 'Flash', description: 'Fiction', routeId: 'development-flash', fingerprint: catalogue.models[0].fingerprint }] } })).status, 400);
   const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
   assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Fiction' } })).status, 503);
   assert.deepEqual((await (await request(`/api/chat/threads/${id}`, { cookie })).json()).messages, []);

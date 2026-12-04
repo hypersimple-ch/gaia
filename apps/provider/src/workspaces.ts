@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
 import { providerLog } from './log.ts';
+import type { ProviderCatalogue } from './model-catalogue.ts';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
@@ -33,6 +34,8 @@ export type WorkspaceStore = {
   updateBranding(slug: string, form: URLSearchParams): Promise<void>;
   readCredits(slug: string): Promise<ProviderCredits>;
   updateCredits(slug: string, form: URLSearchParams, actor: string): Promise<void>;
+  readCatalogue(slug: string): Promise<ProviderCatalogue>;
+  updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -239,6 +242,19 @@ async function requestCredits(target: Deployment, path: string, body?: object) {
   if (!response.ok) {
     await response.body?.cancel();
     throw new InputError(response.status === 409 ? 'Le cycle ou l’enveloppe a changé. Actualisez avant de réessayer.' : 'La demande de crédits a été refusée.');
+  }
+  return readTenantJson(response);
+}
+
+async function requestCatalogue(target: Deployment, body?: object) {
+  const response = await fetch(`${target.origin}/api/models/catalogue`, {
+    method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new InputError(response.status === 409 ? 'Le catalogue a changé. Actualisez avant de réessayer.' : 'Le catalogue ou une route a été refusé.');
   }
   return readTenantJson(response);
 }
@@ -586,6 +602,23 @@ export function openWorkspaces(): WorkspaceStore {
       } catch (error) {
         if (error instanceof InputError) throw error;
         throw new InputError('Modification non confirmée. Actualisez l’enveloppe avant toute nouvelle demande.');
+      }
+    },
+    async readCatalogue(slug: string) {
+      const target = await inspect(slug, brandingWorkspace(slug));
+      return await requestCatalogue(target) as ProviderCatalogue;
+    },
+    async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
+      if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');
+      let models: unknown;
+      try { models = JSON.parse(field(form, 'models')); }
+      catch { throw new InputError('Catalogue invalide.'); }
+      const target = await inspect(slug, brandingWorkspace(slug));
+      try {
+        await requestCatalogue(target, { approve: true, expectedRevision: field(form, 'revision'), defaultName: field(form, 'defaultName'), models, actor });
+      } catch (error) {
+        if (error instanceof InputError) throw error;
+        throw new InputError('Approbation non confirmée. Actualisez le catalogue avant toute nouvelle demande.');
       }
     },
     handoff(slug: string) {

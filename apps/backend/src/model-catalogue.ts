@@ -16,11 +16,11 @@ const testRoute = {
 } as const;
 type Route = typeof developmentRoute | typeof testRoute;
 const routeFingerprint = (route: Route) => createHash('sha256').update(JSON.stringify(route)).digest('hex');
-const configuredModel = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().min(1).max(300), routeId: z.string().min(1).max(120) }).strict();
-const approval = z.object({ approve: z.literal(true), expectedRevision: z.string(), defaultName: z.string(), models: z.array(configuredModel).max(20) }).strict();
+const configuredModel = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().min(1).max(300), routeId: z.string().min(1).max(120), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+const approval = z.object({ approve: z.literal(true), expectedRevision: z.string(), defaultName: z.string(), models: z.array(configuredModel).max(20), actor: z.string().email().max(254).optional() }).strict();
 export type ModelTrace = { id: string; name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number; maxPrice: Route['maxPrice']; generationId?: string };
-type Entry = z.infer<typeof configuredModel> & { id: string; fingerprint: string };
-type Catalogue = { revision: string; defaultName: string; models: Entry[] };
+type Entry = z.infer<typeof configuredModel> & { id: string };
+type Catalogue = { revision: string; defaultName: string; models: Entry[]; approvedBy?: string; approvedAt?: string };
 // #33's explicitly opted-in development route is the initial approved catalogue.
 const initial: Catalogue = { revision: 'initial-development', defaultName: 'Gaia Flash', models: [{ id: 'initial-development-flash', name: 'Gaia Flash', description: 'Rédaction, traduction et synthèse rapide.', routeId: developmentRoute.id, fingerprint: 'd9dff5eee19cd0cac5660ff5b8c3fe977f3c3aa82b3425243b1bde5d0a80b064' }] };
 
@@ -47,26 +47,26 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
       });
       return { models: entries };
     },
-    async providerView() { return { ...await read(), routes }; },
+    async providerView() { return { ...await read(), routes: routes.map(route => ({ ...route, fingerprint: routeFingerprint(route) })) }; },
     async approve(value: unknown) {
       const parsed = approval.safeParse(value);
       if (!parsed.success) return 'invalid_request' as const;
       const { expectedRevision, defaultName, models } = parsed.data;
       if (new Set(models.map(model => model.name.toLocaleLowerCase('fr'))).size !== models.length ||
         (models.length ? !models.some(model => model.name === defaultName) : defaultName !== '') ||
-        models.some(model => !routes.some(route => route.id === model.routeId))) return 'invalid_request' as const;
+        models.some(model => !routes.some(route => route.id === model.routeId && routeFingerprint(route) === model.fingerprint))) return 'invalid_request' as const;
       return database.transaction().execute(async transaction => {
         await sql`select pg_advisory_xact_lock(452193371749548322::bigint)`.execute(transaction);
         const result = await sql<{ catalogue: Catalogue }>`select catalogue from gaia_model_catalogue where singleton`.execute(transaction);
         const previous = result.rows[0]?.catalogue ?? initial;
         if (previous.revision !== expectedRevision) return 'catalogue_conflict' as const;
-        const catalogue: Catalogue = { revision: randomUUID(), defaultName, models: models.map(model => {
-          const fingerprint = routeFingerprint(routes.find(route => route.id === model.routeId)!);
-          const id = previous.models.find(old => old.name === model.name && old.routeId === model.routeId && old.fingerprint === fingerprint)?.id ?? randomUUID();
-          return { ...model, fingerprint, id };
+        const catalogue: Catalogue = { revision: randomUUID(), defaultName, approvedBy: parsed.data.actor ?? 'provider-api', approvedAt: new Date().toISOString(), models: models.map(model => {
+          const id = previous.models.find(old => old.name === model.name && old.routeId === model.routeId && old.fingerprint === model.fingerprint)?.id ?? randomUUID();
+          return { ...model, id };
         }) };
         await sql`insert into gaia_model_catalogue (singleton, catalogue) values (true, ${JSON.stringify(catalogue)}::jsonb)
           on conflict (singleton) do update set catalogue = excluded.catalogue`.execute(transaction);
+        await sql`insert into gaia_model_catalogue_approval (revision, catalogue) values (${catalogue.revision}::uuid, ${JSON.stringify(catalogue)}::jsonb)`.execute(transaction);
         return catalogue;
       });
     },
@@ -91,6 +91,7 @@ export async function recordModelReceipt(database: Kysely<TenantDatabase>, event
 
 export async function migrateModelCatalogue(database: Kysely<TenantDatabase>) {
   await sql`create table if not exists gaia_model_catalogue (singleton boolean primary key check(singleton), catalogue jsonb not null)`.execute(database);
+  await sql`create table if not exists gaia_model_catalogue_approval (revision uuid primary key, catalogue jsonb not null)`.execute(database);
   await sql`create schema if not exists gaia_chat`.execute(database);
   await sql`create table if not exists gaia_chat.model_attempt (id uuid primary key, trace jsonb not null, generation_id text, occurred_at timestamptz not null default clock_timestamp())`.execute(database);
 }
