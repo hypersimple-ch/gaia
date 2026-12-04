@@ -34,6 +34,29 @@ Avant la mise à niveau initiale des instances existantes, inventorier les espac
 
 Un invité peut choisir Google au moment de l’acceptation de son invitation : le backend vérifie l’adresse certifiée et conserve uniquement le sujet Google stable comme identité de connexion. Chaque acceptation est nominative, à usage unique ; un utilisateur ayant choisi le mot de passe ne peut pas rattacher Google ultérieurement. Les sessions restent locales à l’instance. Une panne du retour commun empêche une nouvelle connexion Google mais n’affecte ni la connexion par mot de passe ni les sessions existantes. Avant ouverture pilote, vérifier avec de véritables comptes fictifs l’acceptation, la reconnexion et la séparation de deux espaces ; les tests automatisés ne prouvent pas la configuration Google réelle.
 
+### Réconciliation et feu vert pilote (#175)
+
+Après la mise à niveau et l'application des réglages vérifiés depuis la console, arrêter proprement la console (ou prendre une sauvegarde SQLite cohérente) et relancer une observation HTTP indépendante :
+
+```sh
+node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite \
+  --reconcile inventaire-google.json > reconciliation-google.json
+```
+
+Conserver le rapport initial et le rapport de réconciliation ; un code non nul bloque la décision. La comparaison exige les mêmes slugs, origines et réglages effectivement observés, même lorsqu'ils sont désactivés. Examiner tout espace absent, nouveau, déplacé ou non vérifié avec l'inventaire de déploiement avant de poursuivre. Ne pas modifier directement les bases ni effacer les comptes Google lors d'une divergence : corriger depuis la console puis refaire la comparaison. Pour chaque espace déjà activé, conserver sa base, sa clé de session et son sujet Google stable ; vérifier avec un membre déjà lié que sa reconnexion retrouve la même adhésion (sans nouvelle invitation). Ne pas consigner les jetons, les secrets, les liens d'invitation ni les identifiants de session dans les rapports.
+
+**Recette automatisée locale :** depuis la racine, avec les dépendances installées, Docker local, OpenSSL, Chrome et les noms `recette-alpe.localhost` / `recette-jura.localhost` résolvant en loopback, lancer `pnpm replay:google`. Elle construit la console et le web, démarre deux vrais backends et deux bases PostgreSQL jetables, et exécute le parcours navigateur avec le retour commun réel. Seule l'autorisation/identité Google externe est fictive. Le test d'inventaire se lance avec `node --test infra/test/google-login-inventory.test.mjs`.
+
+Relevé local du 4 décembre 2026 : `pnpm replay:google` (1 scénario navigateur réussi, réconciliation A activé / B fermé comprise), `pnpm test:backend google-login` (6 tests HTTP réussis), `node --test infra/test/google-login-inventory.test.mjs` (2 tests réussis). Aucune configuration Google Cloud ni instance en service n'a été vérifiée.
+
+**Feu vert opérationnel : EN ATTENTE.** Aucun espace pilote, compte Google réel ni relevé de production n'a été fourni. L'opérateur autorisé doit compléter et conserver les preuves suivantes avant ouverture :
+
+- Inventaire exhaustif comparé aux déploiements, rapport initial horodaté et réconciliation sans blocage, confirmation de la conservation des adhésions et sujets préexistants.
+- Client OAuth de connexion et URI exacte du retour commun vérifiés dans Google Cloud ; date, opérateur, version déployée et origines des deux espaces pilotes relevés, sans secrets.
+- Sur A : activation depuis la console, état après rechargement, essai avec un vrai compte Google correspondant à une invitation nominative, retour enregistré sur A, accès à A, déconnexion puis reconnexion du même membre. Vérifier le refus d'une adresse Google différente sans consommation de l'invitation. Sur B : état fermé, absence de connexion Google et absence de session créée par le parcours A.
+- Fermer A après lecture de l'avertissement, confirmer une session déjà ouverte encore active et une nouvelle tentative refusée ; réactiver puis confirmer le retour du même membre. Pour vérifier le retour enregistré sur les deux origines, répéter le parcours avec B activé et A fermé (sans changer les réglages Google Cloud), puis restaurer les réglages convenus et refaire la réconciliation.
+- Consigner pour chaque étape le résultat réel (succès/refus attendu, origine de départ, origine de retour, date), les anomalies et la décision explicite de l'opérateur. Toute preuve manquante ou échec maintient le feu vert en attente. Le résultat automatisé local n'est pas une preuve de configuration Google Cloud.
+
 ## Recette locale jetable (Linux)
 
 Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker Engine 28+ local avec Compose v2, `openssl`, `flock` (util-linux) et loopbacks IPv4 et IPv6. Le résolveur du processus fournisseur doit résoudre `*.localhost` vers les loopbacks ; sur un système qui ne le fait pas, ajouter les noms des espaces fictifs à la configuration locale (`/etc/hosts`), pas à un DNS public.

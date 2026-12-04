@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
@@ -49,10 +50,46 @@ export async function readInventory(path, suffix, request = fetch) {
   return { cutoverBlocked: records.some(record => record.settingToPreserve === null), records };
 }
 
+// The frozen pre-cutover report is the intended setting. Compare against a fresh
+// HTTP observation, never the console's last submitted value.
+export function reconcileInventory(baseline, current) {
+  const index = report => {
+    if (!Array.isArray(report?.records) || typeof report.cutoverBlocked !== 'boolean') throw new Error('Rapport d’inventaire invalide.');
+    const entries = new Map();
+    for (const record of report.records) {
+      if (typeof record?.slug !== 'string' || entries.has(record.slug)) throw new Error('Identifiant d’inventaire invalide ou dupliqué.');
+      entries.set(record.slug, record);
+    }
+    return entries;
+  };
+  const before = index(baseline);
+  const after = index(current);
+  const records = [...new Set([...before.keys(), ...after.keys()])].sort().map(slug => {
+    const expected = before.get(slug);
+    const observed = after.get(slug);
+    const verified = record => typeof record?.settingToPreserve === 'boolean' &&
+      record.effectiveGoogle === record.settingToPreserve && typeof record.origin === 'string';
+    const reason = !expected ? 'missing-baseline' : !observed ? 'missing-current' :
+      !verified(expected) || !verified(observed) ? 'unverified-setting' :
+      expected.origin !== observed.origin ? 'origin-changed' :
+      expected.settingToPreserve !== observed.effectiveGoogle ? 'setting-mismatch' : null;
+    return {
+      slug, origin: observed?.origin ?? null, expectedOrigin: expected?.origin ?? null,
+      expectedGoogle: expected?.settingToPreserve ?? null, effectiveGoogle: observed?.effectiveGoogle ?? null,
+      observedAt: observed?.observedAt ?? null, reason,
+    };
+  });
+  return { cutoverBlocked: baseline.cutoverBlocked || current.cutoverBlocked || records.some(record => record.reason !== null), records };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    if (process.argv.length !== 3) throw new Error('Usage : node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite');
-    const report = await readInventory(process.argv[2], process.env.GAIA_TENANT_ORIGIN_SUFFIX);
+    const args = process.argv.slice(2);
+    if (args.length !== 1 && !(args.length === 3 && args[1] === '--reconcile')) {
+      throw new Error('Usage : node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite [--reconcile inventaire-google.json]');
+    }
+    const current = await readInventory(args[0], process.env.GAIA_TENANT_ORIGIN_SUFFIX);
+    const report = args.length === 3 ? reconcileInventory(JSON.parse(await readFile(args[2], 'utf8')), current) : current;
     console.log(JSON.stringify(report, null, 2));
     if (report.cutoverBlocked) process.exitCode = 1;
   } catch (error) {

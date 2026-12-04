@@ -8,29 +8,16 @@ import { googleLoginBroker } from '../dist/google-login.js';
 import { googleLogin } from '../../provider/src/google-login.ts';
 import { createGoogleBroker } from '../../provider/src/google-broker.ts';
 import { migrate } from '../dist/migrate.js';
+import { email, googleIdentityFixture } from '../../provider/test/google-identity-fixture.mjs';
 
 const secret = 'regression-only-auth-secret-shared-deliberately';
 const provisionSecret = 'regression-only-provision-secret';
-const email = 'ada@example.test';
 const password = 'Alpine-passphrase-one';
 const branding = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', email };
 
-function provider() {
-  return {
-    authorizationUrl({ state }) { return `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`; },
-    async identity({ code }) {
-      if (code === 'unverified') throw new Error('Identity not verified');
-      return {
-        subject: ['other-subject', 'other-valid'].includes(code) ? 'google-other' : 'google-ada',
-        email: ['wrong-email', 'renamed', 'other-valid'].includes(code) ? 'other@example.test' : email,
-      };
-    },
-  };
-}
-
 const gaiaOrigin = 'https://gaia.test';
 const registered = new Set();
-const broker = createGoogleBroker(gaiaOrigin, provider(), async (origin, authorization) =>
+const broker = createGoogleBroker(gaiaOrigin, googleIdentityFixture(), async (origin, authorization) =>
   registered.has(origin) && authorization === `Bearer ${provisionSecret}`);
 
 async function brokerCallback(url, code) {

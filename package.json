@@ -17,7 +17,8 @@
     "test:dev-docker": "node --test infra/test/dev-docker.integration.mjs",
     "test:preview-docker": "node --test --test-concurrency=1 infra/test/preview-*.integration.mjs",
     "replay": "bash scripts/replay.sh",
-    "replay:cli": "bash scripts/replay.sh --cli"
+    "replay:cli": "bash scripts/replay.sh --cli",
+    "replay:google": "pnpm --filter @gaia/provider build && pnpm --filter @gaia/web build && GAIA_GOOGLE_WEB_RECIPE=yes node scripts/test-backend.mjs google-pilot"
   },
   "devDependencies": { "playwright": "1.66.0-alpha-2026-11-18", "yaml": "2.9.1" }
 }
