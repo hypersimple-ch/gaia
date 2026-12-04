@@ -18,8 +18,14 @@ export function FieldFeedback({ description, error, messages, reserveLine }: Fie
     const outer = container.current;
     const inner = content.current;
     if (!outer || !inner) return;
+    let width = inner.getBoundingClientRect().width;
     outer.style.blockSize = `${inner.offsetHeight}px`;
     const observer = new ResizeObserver(() => {
+      const nextWidth = inner.getBoundingClientRect().width;
+      // Responsive reflow is not feedback: settle it immediately so only
+      // height changes at the current field width animate.
+      outer.style.transitionProperty = nextWidth === width ? "" : "none";
+      width = nextWidth;
       outer.style.blockSize = `${inner.offsetHeight}px`;
     });
     observer.observe(inner);
