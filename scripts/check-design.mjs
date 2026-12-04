@@ -95,7 +95,18 @@ const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)))
 
 const tokens = readTokens(root);
 const findings = check(root, tokens);
-for (const { file, line, rule, message } of findings) console.log(`${file}:${line} [${rule}] ${message}`);
+// Workflow commands escape their data and, more strictly, their properties.
+const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const escapeProperty = (value) => escapeData(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
+const inGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+
+for (const { file, line, rule, message } of findings) {
+  console.log(`${file}:${line} [${rule}] ${message}`);
+  // Shown on the pull request line; file paths are relative to the inspected root.
+  if (inGitHubActions) {
+    console.log(`::warning file=${escapeProperty(file)},line=${line},title=${escapeProperty(`Design : ${rule}`)}::${escapeData(message)}`);
+  }
+}
 
 if (findings.length === 0) {
   console.log('Vérification du design : aucun écart.');

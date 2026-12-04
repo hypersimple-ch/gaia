@@ -141,3 +141,20 @@ test('fails in every mode when the DESIGN.md front matter is missing or unparsab
     }
   }
 });
+
+test('emits a GitHub Actions warning annotation for each finding', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/(tenant)/page.tsx': "\nimport { Input } from 'react-aria-components';\n",
+  });
+
+  const annotations = (env) => check(root, { env }).stdout.split('\n').filter((line) => line.startsWith('::warning '));
+
+  assert.deepEqual(annotations({}), []);
+  const [annotation, ...others] = annotations({ GITHUB_ACTIONS: 'true' });
+  assert.deepEqual(others, []);
+  const properties = Object.fromEntries(/^::warning (.*?)::/.exec(annotation)[1].split(',')
+    .map((property) => property.split('=')));
+  assert.equal(properties.file, 'apps/web/app/(tenant)/page.tsx');
+  assert.equal(properties.line, '2');
+  assert.match(properties.title, /import/);
+});

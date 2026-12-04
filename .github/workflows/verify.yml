@@ -17,6 +17,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/install
       - run: pnpm typecheck
+      # Warns on design drift; becomes --strict once main has no warnings (#156).
+      - run: pnpm check:design
       # Replay builds the provider and tenant web app. Journal retention needs
       # its own host backend binary and a disposable PostgreSQL image.
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/web' -r run build
