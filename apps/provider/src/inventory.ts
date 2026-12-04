@@ -54,22 +54,23 @@ export function workspaceActions(workspace: Workspace) {
 }
 
 
+export function needsAttention(workspace: Workspace) {
+  const { tone } = workspaceStatuses[workspace.status];
+  return Boolean(workspace.brandingUnconfirmed) || tone === 'problem' || tone === 'todo';
+}
+
 export function workspaceInventory(workspaces: Workspace[], view: InventoryView) {
   const pending: Workspace[] = [];
   const other: Workspace[] = [];
   for (const workspace of workspaces) {
-    const { tone } = workspaceStatuses[workspace.status];
-    if (workspace.brandingUnconfirmed || tone === 'problem' || tone === 'todo') pending.push(workspace);
+    if (needsAttention(workspace)) pending.push(workspace);
     else if (view === 'tous') other.push(workspace);
   }
   const total = workspaces.length;
   const countPending = pending.length;
   // Les espaces qui attendent l’opérateur passent d’abord ; chaque groupe garde son ordre.
   for (const workspace of other) pending.push(workspace);
-  const summary = total
-    ? `${total} ${total > 1 ? 'espaces' : 'espace'}. ${countPending ? `${countPending} ${countPending > 1 ? 'demandent' : 'demande'} une action de votre part.` : 'Aucun ne demande d’action de votre part.'}`
-    : 'Aucun espace provisionné.';
-  return { shown: pending, total, countPending, summary };
+  return { shown: pending, total, countPending };
 }
 
 const timeFormat = new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' });

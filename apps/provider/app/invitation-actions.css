@@ -3,8 +3,6 @@
   overflow-y: auto;
 }
 
-.invitation-copy { justify-self: start; }
-
 .invitation-feedback {
   block-size: 4lh;
   overflow-y: auto;

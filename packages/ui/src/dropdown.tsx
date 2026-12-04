@@ -26,7 +26,10 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
     // A command can open another overlay. Unmount this one before handing off focus.
     flushSync(() => setOpen(false));
     button?.focus({ preventScroll: true });
-    onCommand(command, () => restoreTriggerFocus(button));
+    onCommand(command, () => {
+      if (button?.isConnected && !button.ownerDocument.hidden) button.focus({ preventScroll: true });
+      restoreTriggerFocus(button);
+    });
   }
 
   return (

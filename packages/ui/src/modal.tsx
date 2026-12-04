@@ -45,19 +45,28 @@ export function GaiaTableModalTrigger({ label, describedBy, children }: {
   );
 }
 
+export type GaiaModalAction = {
+  id: string;
+  label: string;
+  variant: "primary" | "secondary";
+  autoFocus?: boolean;
+  isDisabled?: boolean;
+  isPending?: boolean;
+  pendingLabel?: string;
+  icon?: ReactNode;
+} & ({ onPress: () => void; form?: never } | { form: string; onPress?: never });
+
 export function GaiaModal({
   title, subject, description, children, actions, onClose, className, headingRef,
-  isPending = false, cancelAutoFocus = true, closeLabel = "Annuler",
+  isPending = false,
 }: {
   title: string;
   subject?: string;
   description?: string;
   children: ReactNode;
-  actions?: ReactNode;
+  actions: readonly GaiaModalAction[];
   onClose: () => void;
   isPending?: boolean;
-  cancelAutoFocus?: boolean;
-  closeLabel?: string;
   className?: string;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
@@ -71,7 +80,7 @@ export function GaiaModal({
 
   return (
     <ModalOverlay isOpen onOpenChange={open => { if (!open) close(); }}
-      className="gaia-modal-backdrop" isDismissable={false} isKeyboardDismissDisabled={isPending}>
+      className="gaia-modal-backdrop" isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
       <Modal className="gaia-modal-container" style={theme}>
         <Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} aria-describedby={describedBy}>
           <header className="gaia-modal-header">
@@ -84,12 +93,14 @@ export function GaiaModal({
             {description && <p id={`${id}-description`}>{description}</p>}
             {children}
           </div>
-          <footer className="gaia-modal-footer">
-            <ActionButton className="gaia-modal-button" type="button" autoFocus={cancelAutoFocus} aria-disabled={isPending} onPress={close}>
-              {closeLabel}
-            </ActionButton>
-            {actions}
-          </footer>
+          {actions.length > 0 && <footer className="gaia-modal-footer">
+            {actions.map(({ id, label, icon, onPress, form, ...button }) => (
+              <ActionButton key={id} {...button} size="sm" type={onPress ? "button" : "submit"} form={form}
+                aria-disabled={Boolean(onPress && isPending) || undefined} onPress={isPending ? undefined : onPress}>
+                {icon}{label}
+              </ActionButton>
+            ))}
+          </footer>}
         </Dialog>
       </Modal>
     </ModalOverlay>

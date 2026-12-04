@@ -103,24 +103,20 @@ components:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
-    height: "36px"
-    padding: "0 16px"
+    minHeight: "40px"
   button-primary-large:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
-    height: "44px"
+    minHeight: "44px"
   button-secondary:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
-    height: "36px"
-    padding: "0 16px"
+    minHeight: "40px"
   button-tertiary:
     textColor: "{colors.nuit}"
     rounded: "{rounded.controle}"
-    height: "32px"
-    padding: "0 10px"
   button-destructive:
     backgroundColor: "{colors.obsidienne}"
     textColor: "{colors.blanc}"
@@ -289,6 +285,20 @@ dialogues et tableaux interactifs. Gaia définit leur apparence en CSS. Garder
 le HTML natif pour la structure, les champs cachés et les liens de destination.
 Les menus et dialogues ouverts dans un portail reprennent le thème de l’espace.
 
+`ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`) de la taille.
+La hauteur minimale est de 32 px (`sm`), 40 px (`md`, par défaut ; 44 px sur
+écran tactile) ou 44 px (`lg`). Le libellé peut revenir à la ligne. La largeur
+suit le contenu, sauf demande explicite (`fullWidth`), notamment à la connexion.
+À l’appui, les boutons rétrécissent de 1,5 % ; avec mouvement réduit, leur taille reste stable.
+
+Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
+elles sont toutes `sm`. Une action associée à un formulaire le soumet avec sa
+validation native ; une action de copie laisse le dialogue ouvert. Annuler,
+Échap et le clic extérieur ferment sans soumettre, sauf pendant une mutation.
+Sur grand écran, grouper ces actions à droite, à leur largeur naturelle. Si une
+action passe seule sur une ligne, elle en occupe toute la largeur. Sous `40rem`,
+les actions du pied utilisent un texte de 15 px et une hauteur minimale de 44 px.
+
 Pour un bouton à pictogramme seul, donner au `Button` RAC un nom accessible
 et une cible carrée. Conserver les dimensions et les états de
 survol, de focus et d’appui natifs, y compris à la souris et au clavier ; respecter
@@ -382,7 +392,7 @@ compenser l’espace réservé au message de validation.
 
 Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect,
-utiliser `TextActionButton` : il reste un bouton, souligné et sans fond dans tous ses états.
+utiliser `ActionButton variant="ghost"` : il reste un bouton, souligné et sans fond dans tous ses états.
 
 <!-- impeccable:design-map -->
 Name: Gaia — application
