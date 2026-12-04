@@ -72,7 +72,7 @@ async function tenant(t, origin, enabled) {
   });
   const provision = await request('/api/provision', branding, undefined, `Bearer ${provisionSecret}`);
   assert.equal(provision.status, 200);
-  if (enabled) await db.updateTable('gaia_workspace').set({ google_login_enabled: true }).execute();
+  if (enabled) assert.equal((await request('/api/auth/google/setting', { google: true, revision: 0 }, undefined, `Bearer ${provisionSecret}`)).status, 200);
   const { invitationUrl } = await provision.json();
   const token = new URLSearchParams(new URL(invitationUrl).hash.slice(1)).get('token');
   return { request, token, origin, stopBroker: () => { brokerAvailable = false; } };
@@ -135,6 +135,17 @@ test('Google admission is invitation-bound and returning login uses only the sta
   const passwordLogin = await leman.request('/api/auth/sign-in/email', { email, password });
   assert.equal(passwordLogin.status, 200);
   assert.deepEqual(await (await leman.request('/api/me', undefined, cookies(passwordLogin))).json(), { email, role: 'admin', designer: false });
+  const setting = '/api/auth/google/setting';
+  const authorization = `Bearer ${provisionSecret}`;
+  assert.equal((await alpine.request(setting, { google: false, revision: 1 }, session)).status, 401);
+  assert.equal((await alpine.request(setting, { google: false, revision: 1 }, undefined, authorization)).status, 200);
+  assert.deepEqual(await (await alpine.request('/api/auth/methods')).json(), { google: false });
+  assert.equal((await alpine.request('/api/auth/google/start', {})).status, 404);
+  assert.equal((await alpine.request('/api/me', undefined, session)).status, 200);
+  assert.equal((await alpine.request(setting, { google: true, revision: 2 }, undefined, authorization)).status, 200);
+  assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(await signIn(alpine, 'renamed')))).json(),
+    { email, role: 'admin', designer: false });
+  assert.equal((await leman.request('/api/auth/sign-in/email', { email, password })).status, 200);
   alpine.stopBroker();
   assert.equal((await alpine.request('/api/auth/google/start', {})).status, 503);
   assert.equal((await alpine.request('/api/me', undefined, session)).status, 200);

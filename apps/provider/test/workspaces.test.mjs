@@ -156,21 +156,34 @@ test('the effective Google login setting is read freshly and an unavailable inst
   await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin, provisionSecret: secret }))});\n`, { mode: 0o700 });
   let setting = { google: false, revision: 0 };
   let unavailable = false;
+  let refuseChange = false;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (options.headers.authorization !== `Bearer ${secret}`) return new Response(null, { status: 401 });
     if (url === `${origin}/api/provision`) return Response.json({
       invitationUrl: `${origin}/invitation#token=first`, expiresAt: new Date(Date.now() + 60_000).toISOString(),
     });
     if (url !== `${origin}/api/auth/google/setting`) return new Response(null, { status: 404 });
+    if (!unavailable && options.method === 'POST' && !refuseChange) {
+      const change = JSON.parse(options.body);
+      if (change.revision !== setting.revision) return new Response(null, { status: 409 });
+      setting = { google: change.google, revision: setting.revision + 1 };
+    }
     return unavailable ? new Response(null, { status: 503 }) : Response.json(setting);
   });
   const provider = openWorkspaces();
   provider.create(new URLSearchParams({ slug, ...provision }));
   await awaitStatus(provider, 'ready');
   assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: false, revision: 0 });
-  setting = { google: true, revision: 1 };
+  await provider.updateGoogleLoginSetting(slug, { google: true, revision: 0 });
   assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: true, revision: 1 });
+  refuseChange = true;
+  await assert.rejects(provider.updateGoogleLoginSetting(slug, { google: false, revision: 1 }));
+  assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: true, revision: 1 });
+  refuseChange = false;
+  await provider.updateGoogleLoginSetting(slug, { google: false, revision: 1 });
+  assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: false, revision: 2 });
   unavailable = true;
+  await assert.rejects(provider.updateGoogleLoginSetting(slug, { google: true, revision: 2 }));
   await assert.rejects(provider.readGoogleLoginSetting(slug));
   unavailable = false;
   setting = { google: false };

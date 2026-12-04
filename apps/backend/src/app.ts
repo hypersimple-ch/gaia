@@ -14,6 +14,7 @@ import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
   creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput, creditAdjustmentInput,
+  googleLoginSettingInput,
 } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
@@ -72,6 +73,14 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.get('/api/auth/google/setting', requireProvisionBearer, async (context) => {
     if (!google) return context.json({ error: 'unavailable' }, 503);
     return context.json(await store.googleLoginSetting());
+  });
+
+  app.post('/api/auth/google/setting', requireProvisionBearer, limit, async (context) => {
+    if (!google) return context.json({ error: 'unavailable' }, 503);
+    const input = googleLoginSettingInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const setting = await store.updateGoogleLoginSetting(input.data);
+    return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
   });
 
   app.patch('/api/branding', requireProvisionBearer, limit, async (context) => {

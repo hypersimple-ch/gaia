@@ -130,6 +130,20 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
         ?? { google: false, revision: 0 };
     },
 
+    async updateGoogleLoginSetting(input: { google: boolean; revision: number }) {
+      return database.transaction().setIsolationLevel('read committed').execute(async transaction => {
+        await lockWorkspace(transaction, true);
+        return transaction.updateTable('gaia_workspace')
+          .set({
+            google_login_enabled: input.google,
+            google_login_revision: sql<number>`google_login_revision + 1`,
+          })
+          .where('google_login_revision', '=', input.revision)
+          .where('google_login_enabled', '<>', input.google)
+          .returning(['google_login_enabled as google', 'google_login_revision as revision']).executeTakeFirst();
+      });
+    },
+
     async branding(): Promise<Branding> {
       const row = await database.selectFrom('gaia_workspace')
         .select(brandingColumns).executeTakeFirst();

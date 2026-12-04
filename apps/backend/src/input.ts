@@ -11,6 +11,11 @@ export const invitationPreviewInput = z.object({ token: z.string() }).strict();
 
 export const reissueInput = z.object({ email: emailInput }).strict();
 
+export const googleLoginSettingInput = z.object({
+  google: z.boolean(),
+  revision: z.number().int().min(0).max(2_147_483_647),
+}).strict();
+
 const rightsFields = { role: z.enum(['admin', 'member']), designer: z.boolean() };
 export const rightsPatchInput = z.object(rightsFields).strict().partial()
   .refine(({ role, designer }) => role !== undefined || designer !== undefined);
