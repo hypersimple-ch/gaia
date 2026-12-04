@@ -167,3 +167,16 @@ test('emits a GitHub Actions warning annotation for each finding', (t) => {
   assert.equal(properties.line, '2');
   assert.match(properties.title, /import/);
 });
+
+test('does not mistake a string or a comment naming React Aria for an import', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/help.tsx': [
+      "export const library = 'react-aria-components';",
+      '// export from react-aria-components "x"',
+      "import { Card } from '@gaia/ui';",
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});

@@ -37,8 +37,9 @@ const lineAt = (text, index) => text.slice(0, index).split('\n').length;
 function importRule({ text, shared }) {
   if (shared) return [];
   const findings = [];
-  // Static, type-only, re-exported, dynamic and require() imports, subpaths included.
-  const pattern = /\b(?:import|export|require)\b[^'";]*?['"](react-aria-components(?:\/[^'"]*)?)['"]/g;
+  // Static, type-only and re-exported (`… from '…'`), bare `import '…'`, `import('…')` and `require('…')`,
+  // subpaths included. A string that merely names the package is not an import.
+  const pattern = /\b(?:(?:import|export)\b[^'";]*?\bfrom|import|(?:import|require)\s*\()\s*['"](react-aria-components(?:\/[^'"]*)?)['"]/g;
   for (const match of text.matchAll(pattern)) {
     findings.push({
       line: lineAt(text, match.index),
