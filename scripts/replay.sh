@@ -51,7 +51,11 @@ cleanup() {
   fi
   rm -rf -- "$work"
   if ((status == 0)) && [[ $mode == --cli ]]; then
-    echo 'OK (Playwright CLI) : deux espaces indépendants, invitations, droits et journal administratif.'
+    if [[ ${GAIA_REPLAY_CREDITS_ONLY:-} == 1 ]]; then
+      echo 'OK (Playwright CLI) : ajustements de l’enveloppe, budgets actuels et futurs, journal.'
+    else
+      echo 'OK (Playwright CLI) : deux espaces indépendants, invitations, droits, crédits et journal administratif.'
+    fi
   fi
   exit "$status"
 }
