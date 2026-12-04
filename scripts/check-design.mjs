@@ -268,24 +268,16 @@ function tailwindRule({ text, component, shared, design: { colours, radii, fontS
   const findings = [];
   const holders = component ? component.strings : cssApplies(text);
   for (const holder of holders) {
-    for (const { utility, hint, value, offset } of arbitraryValues(holder.value)) {
-      const at = (literal) => lineAt(text, holder.index + offset + literal.offset);
+    for (const { className, utility, hint, value, offset } of arbitraryValues(holder.value)) {
+      const push = (at, finding) => finding && findings.push({ line: lineAt(text, holder.index + offset + at), ...finding });
       const literalColours = [...colourLiterals(value)];
-      for (const literal of literalColours) {
-        const finding = colourFinding(literal, value.slice(0, literal.offset), colours);
-        if (finding) findings.push({ line: at(literal), ...finding });
-      }
-      let judge = null;
-      if (utility === 'rounded') judge = (literal) => radiusFinding(literal, radii);
-      else if (utility === 'text' && hint !== 'color' && literalColours.length === 0) {
-        judge = (literal) => fontSizeFinding(literal, fontSizes);
-      }
-      for (const literal of judge ? lengthLiterals(value) : []) {
-        const finding = judge(literal);
-        if (finding) findings.push({ line: at(literal), ...finding });
-      }
-      if (utility === 'shadow' && !shared && !noShadow.test(value)) {
-        findings.push({ line: at({ offset: 0 }), ...shadowFinding(`shadow-[${value.replaceAll(' ', '_')}]`) });
+      for (const literal of literalColours) push(literal.offset, colourFinding(literal, value.slice(0, literal.offset), colours));
+      if (utility === 'rounded') {
+        for (const literal of lengthLiterals(value)) push(literal.offset, radiusFinding(literal, radii));
+      } else if (utility === 'text' && hint !== 'color' && literalColours.length === 0) {
+        for (const literal of lengthLiterals(value)) push(literal.offset, fontSizeFinding(literal, fontSizes));
+      } else if (utility === 'shadow' && !shared && !noShadow.test(value)) {
+        push(0, shadowFinding(className));
       }
     }
   }

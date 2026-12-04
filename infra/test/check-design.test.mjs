@@ -596,7 +596,7 @@ test('checks Tailwind arbitrary values like any other value', (t) => {
       "    <p className={clsx('text-[#123456]', 'text-[13px]', 'text-[0.9375rem] text-[color:#fff]')} />",
       '    <span className="border-[#ff0000] border-[2px] border-t-[#E2E7ED] rounded-[13px] rounded-tl-[26px]" />',
       '    <i className="shadow-[0_1px_2px_#0f1115] shadow-none" />',
-      '    <b className="rounded-[50%] text-[length:var(--size)] bg-[var(--gaia-accent)]" />',
+      '    <b className="rounded-[50%] text-[length:var(--size)] bg-[var(--gaia-accent)] bg-[theme(colors.red.500)]" />',
       '  </>',
       ');',
       '',
