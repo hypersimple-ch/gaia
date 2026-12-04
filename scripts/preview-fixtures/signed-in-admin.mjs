@@ -1,24 +1,26 @@
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { launchPreviewBrowser } from '../preview-browser.mjs';
+import { parseInvitation } from './invitation.mjs';
 
 // Use the public admission and email sign-in endpoints in the tenant origin.
 // Chromium accepts only the preview certificate's public key; the resulting
 // normal session cookies can be restored in a fresh, disposable browser context.
-export async function signedInAdmin({ origin, provisionSecret, work, browserArgs }) {
+export async function signedInAdmin({ origin, provisionSecret, work, browserArgs, signal }) {
   const email = 'admin@example.test';
   const password = randomBytes(24).toString('base64url');
-  const browser = await chromium.launch({ channel: 'chrome', args: browserArgs,
-    handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  const browser = await launchPreviewBrowser({ args: browserArgs, signal });
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
     if (!(await page.goto(`${origin}/connexion`))?.ok()) throw Error('Connexion indisponible.');
     async function post(path, body, expectedStatus, authorization) {
       const response = await page.evaluate(async ({ path, body, authorization }) => {
         const response = await fetch(path, {
           method: 'POST', redirect: 'error',
+          signal: AbortSignal.timeout(30_000),
           headers: { 'Content-Type': 'application/json', ...(authorization && { Authorization: authorization }) },
           body: JSON.stringify(body),
         });
@@ -30,9 +32,7 @@ export async function signedInAdmin({ origin, provisionSecret, work, browserArgs
     const { invitationUrl } = JSON.parse(await post('/api/provision', {
       name: 'Entreprise Démo', logoUrl: '', color: '#315c49', email,
     }, 200, `Bearer ${provisionSecret}`));
-    const invitation = new URL(invitationUrl);
-    const token = new URLSearchParams(invitation.hash.slice(1)).get('token');
-    if (invitation.origin !== origin || invitation.pathname !== '/invitation' || !token) throw Error('Invitation invalide.');
+    const { token } = parseInvitation(invitationUrl, origin);
     await post('/api/invitations/accept', { token, password }, 204);
     await post('/api/auth/sign-in/email', { email, password }, 200);
     const url = `${origin}/administration`;

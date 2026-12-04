@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { requireLocalDocker } from './local-docker.mjs';
+import { launchPreviewBrowser } from './preview-browser.mjs';
 import { pendingInvitation } from './preview-fixtures/pending-invitation.mjs';
 import { signedInAdmin } from './preview-fixtures/signed-in-admin.mjs';
 
@@ -24,6 +26,7 @@ async function preview() {
   const { values } = parseArgs({ options: { fixture: { type: 'string' } } });
   const fixture = values.fixture === undefined ? undefined : fixtures.get(values.fixture);
   if (values.fixture !== undefined && !fixture) throw Error(`Fixture inconnue : ${values.fixture}`);
+  requireLocalDocker(process.env);
 
   process.umask(0o077);
   const nonce = randomBytes(12).toString('hex');
@@ -38,9 +41,10 @@ async function preview() {
   Object.assign(env, { GAIA_LOCAL_STATE_DIR: root, GAIA_LOCAL_IMAGE: image, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost' });
 
   let stage = 'construction', signal, browser, provisionAttempted = false;
+  const controller = new AbortController();
   let wake;
   const stopped = new Promise(resolve => { wake = resolve; });
-  const stop = (name) => { signal ??= name; wake(); };
+  const stop = (name) => { signal ??= name; controller.abort(); wake(); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 
@@ -76,30 +80,34 @@ async function preview() {
     const pin = createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
     const browserArgs = [`--ignore-certificate-errors-spki-list=${pin}`];
     stage = 'fixture';
-    const entry = fixture ? await fixture({ ...connection, ca, work, browserArgs }) : { url: `${connection.origin}/connexion` };
+    const entry = fixture ? await fixture({ ...connection, ca, work, browserArgs, signal: controller.signal }) : { url: `${connection.origin}/connexion` };
     if (signal) return;
-    stage = 'navigateur';
-    // A terminal reviewer gets a new browser, not an existing personal profile.
-    // Non-interactive callers can open the advertised entry in their own fresh context.
+    console.log(`Aperçu prêt : ${entry.url}\nCA locale : ${caPath}\nChromium (profil vierge) : ${browserArgs.join(' ')}\nCtrl-C pour arrêter.`);
+    if (entry.storageState) console.log(`Session Playwright privée : ${entry.storageState}`);
+    // The advertised handoff stays valid even if the graphical browser fails.
     if (process.stdout.isTTY && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
-      const { chromium } = await import('playwright');
-      browser = await chromium.launch({ channel: 'chrome', headless: false, args: browserArgs,
-        handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
-      const context = await browser.newContext({ storageState: entry.storageState });
-      const page = await context.newPage();
-      const response = await page.goto(entry.url);
-      if (!response?.ok()) throw Error('La page de départ ne répond pas.');
+      try {
+        browser = await launchPreviewBrowser({ headless: false, args: browserArgs, signal: controller.signal });
+        const context = await browser.newContext({ storageState: entry.storageState });
+        const page = await context.newPage();
+        const response = await page.goto(entry.url, { timeout: 30_000 });
+        if (!response?.ok()) throw Error('La page de départ ne répond pas.');
+      } catch (error) {
+        if (!signal) console.error(`Navigateur indisponible : ${error.message}`);
+        await browser?.close();
+        browser = undefined;
+      }
     }
     if (signal) return;
-    console.log(`Aperçu prêt : ${entry.url}\nCA locale : ${caPath}\nChrome (profil vierge) : ${browserArgs.join(' ')}\nCtrl-C pour arrêter.`);
-    if (entry.storageState) console.log(`Session Playwright privée : ${entry.storageState}`);
     // Signal listeners alone do not keep a headless Node process alive.
     const keepAlive = setInterval(() => {}, 60_000);
     try { await stopped; }
     finally { clearInterval(keepAlive); }
   } catch (error) {
-    console.error(`Échec (${stage}) : ${error.message}`);
-    process.exitCode = 1;
+    if (!signal) {
+      console.error(`Échec (${stage}) : ${error.message}`);
+      process.exitCode = 1;
+    }
   } finally {
     let cleanupFailed = false;
     async function cleanup(label, action) {

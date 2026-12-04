@@ -1,67 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
-
-const source = fileURLToPath(new URL('../../', import.meta.url));
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|NODE_EXTRA_CA_CERTS$)/.test(key)));
-const command = (cwd, binary, args) => execFileSync(binary, args, { cwd, env, encoding: 'utf8', timeout: 180_000 }).trim();
-const docker = (...args) => command(source, 'docker', args);
-const lines = (text) => text.split('\n').filter(Boolean);
-
-function disposableCheckout(root, name) {
-  const checkout = join(root, name);
-  for (const file of command(source, 'git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).split('\0').filter(Boolean)) {
-    const destination = join(checkout, file);
-    mkdirSync(dirname(destination), { recursive: true });
-    copyFileSync(join(source, file), destination);
-  }
-  command(checkout, 'pnpm', ['install', '--frozen-lockfile']);
-  return checkout;
-}
-
-function launch(checkout) {
-  const child = spawn('pnpm', ['preview:tenant'], { cwd: checkout, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const session = { child, output: '' };
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { session.output += chunk; });
-  session.done = once(child, 'close').then(([code, signal]) => { session.status = code ?? signal; return session.status; });
-  return session;
-}
-
-async function until(check, session, timeout = 600_000) {
-  const deadline = Date.now() + timeout;
-  do {
-    const result = check();
-    if (result) return result;
-    assert.equal(session?.status, undefined, session?.output);
-    await sleep(500);
-  } while (Date.now() < deadline);
-  assert.fail(`Timed out: ${session?.output}`);
-}
-
-async function stop(session) {
-  if (session.status === undefined) process.kill(-session.child.pid, 'SIGINT');
-  return Promise.race([session.done, sleep(180_000, undefined, { ref: false }).then(() => assert.fail(session.output))]);
-}
-
-function ready(session) {
-  return until(() => {
-    const url = session.output.match(/https:\/\/[^\s]+\/connexion/)?.[0];
-    const pin = session.output.match(/--ignore-certificate-errors-spki-list=([^\s'\"]+)/)?.[1];
-    return url && pin && { url, pin };
-  }, session);
-}
+import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
+import { disposableCheckout, docker, launch, lines, previewImages, ready, stop, until } from './preview-harness.mjs';
 
 // Discover resources using Docker ownership metadata rather than assuming a
 // Compose layout or comparing the whole daemon (other checkouts may be active).
-const previewImages = checkout => lines(docker('image', 'ls', '--filter',
-  `label=ch.hypersimple.gaia.preview.checkout=${checkout}/`, '--format', '{{.Repository}}:{{.Tag}}'));
 function projects(checkout) {
   const ids = previewImages(checkout).flatMap(image => lines(docker('ps', '-aq', '--filter', `ancestor=${image}`)));
   if (!ids.length) return [];
@@ -92,16 +38,17 @@ test('default previews serve their own checkout, remain independent, and clean u
   const root = mkdtempSync(join(tmpdir(), 'gaia-preview-test-'));
   const sessions = [];
   let browser;
-  const persistent = `gaia-preview-test-${process.pid}`;
-  let persistentId;
+  let persistentId, persistentVolume;
   try {
     const a = disposableCheckout(root, 'a');
     const b = disposableCheckout(root, 'b');
     const page = join(b, 'apps/web/app/(tenant)/connexion/page.tsx');
     writeFileSync(page, readFileSync(page, 'utf8').replace('title="Connexion"', 'title="Connexion révisée"'));
     // An unrelated persistent development database must survive preview cleanup.
-    persistentId = docker('run', '-d', '--name', persistent, '--network', 'none',
-      '-e', 'POSTGRES_PASSWORD=disposable-test', '-v', `${persistent}:/var/lib/postgresql/data`, 'postgres:17-alpine');
+    persistentId = docker('run', '-d', '--network', 'none',
+      '-e', 'POSTGRES_PASSWORD=disposable-test', '-v', '/var/lib/postgresql/data', 'postgres:17-alpine');
+    persistentVolume = docker('inspect', '--format', '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}', persistentId);
+    assert.ok(persistentVolume);
     const first = launch(a); sessions.push(first);
     const firstEntry = await ready(first);
     const firstProjects = projects(a);
@@ -112,7 +59,7 @@ test('default previews serve their own checkout, remain independent, and clean u
     assert.ok(secondProjects.length);
     assert.notEqual(new URL(firstEntry.url).hostname, new URL(secondEntry.url).hostname);
     assert.notEqual(new URL(firstEntry.url).port, new URL(secondEntry.url).port);
-    browser = await chromium.launch({ channel: 'chrome', args: [`--ignore-certificate-errors-spki-list=${firstEntry.pin},${secondEntry.pin}`] });
+    browser = await launchPreviewBrowser({ args: [`--ignore-certificate-errors-spki-list=${firstEntry.pin},${secondEntry.pin}`] });
     await checkLogin(firstEntry, 'Connexion', browser);
     await checkLogin(secondEntry, 'Connexion révisée', browser);
     assert.equal(first.status, undefined, first.output);
@@ -133,13 +80,12 @@ test('default previews serve their own checkout, remain independent, and clean u
     assert.notEqual(await failed.done, 0, failed.output);
     assert.doesNotMatch(failed.output, /--ignore-certificate-errors-spki-list=/);
     assertClean(b, failedProjects);
-    assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', persistent), `${persistentId} true`);
-    assert.equal(docker('volume', 'ls', '-q', '--filter', `name=${persistent}`), persistent);
+    assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', persistentId), `${persistentId} true`);
+    assert.equal(docker('volume', 'inspect', '--format', '{{.Name}}', persistentVolume), persistentVolume);
   } finally {
     await browser?.close();
     await Promise.all(sessions.map(stop));
-    if (persistentId) docker('rm', '-f', persistent);
-    if (persistentId) docker('volume', 'rm', persistent);
+    if (persistentId) docker('rm', '-f', '-v', persistentId);
     rmSync(root, { recursive: true, force: true });
   }
 });

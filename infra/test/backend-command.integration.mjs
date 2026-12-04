@@ -60,6 +60,7 @@ test('public backend command discovers suites and disposes its PostgreSQL server
   const otherFile = join(suite, 'other-ran');
   writeFileSync(join(suite, 'probe.test.mjs'), fixture);
   writeFileSync(join(suite, 'other.test.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(new URL('other-ran', import.meta.url), 'yes');\n`);
+  writeFileSync(join(suite, '.scratch.test.mjs'), `throw new Error('Not discovered by the backend package suite');\n`);
   assert.ok(!existsSync(join(checkout, 'apps/backend/dist')));
   assert.ok(!existsSync(join(checkout, '.env')));
 

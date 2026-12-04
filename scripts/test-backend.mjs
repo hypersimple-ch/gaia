@@ -5,6 +5,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { requireLocalDocker } from './local-docker.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const backend = join(root, 'apps/backend');
@@ -52,9 +53,10 @@ async function checked(command, args, options) {
 
 try {
   const selectors = process.argv.slice(2);
-  const suites = (await readdir(join(backend, 'test'))).filter(file => file.endsWith('.test.mjs')).sort();
-  const selected = selectors.length === 1 ? suites.filter(file => file === `${selectors[0]}.test.mjs`) : suites;
-  if (selectors.length > 1 || selected.length === 0) throw new Error(`Unknown backend suite selection: ${selectors.join(' ')}. Available: ${suites.map(file => file.slice(0, -9)).join(', ')}`);
+  const suites = selectors.length ? (await readdir(join(backend, 'test'))).filter(file => !file.startsWith('.') && file.endsWith('.test.mjs')).sort() : [];
+  const selected = selectors.length === 1 ? suites.find(file => file === `${selectors[0]}.test.mjs`) : undefined;
+  if (selectors.length && !selected) throw new Error(`Unknown backend suite selection: ${selectors.join(' ')}. Available: ${suites.map(file => file.slice(0, -9)).join(', ')}`);
+  requireLocalDocker(process.env);
   await checked('pnpm', ['--filter', '@gaia/backend...', 'run', 'build'], { cancellable: true });
   checkInterrupted();
   // Docker chooses a free loopback port atomically; the container and its anonymous volume belong only to this invocation.
@@ -77,7 +79,8 @@ try {
   const databaseUrl = `postgresql://postgres:${password}@${endpoint}/postgres`;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(PG[A-Z]+|DATABASE_URL|TEST_DATABASE_URL|NODE_TEST_CONTEXT)$/.test(key)));
   env.TEST_DATABASE_URL = databaseUrl;
-  process.exitCode = (await run(process.execPath, ['--test', ...selected.map(file => join('test', file))], { cwd: backend, env, cancellable: true })).code;
+  const [command, args] = selected ? [process.execPath, ['--test', join('test', selected)]] : ['pnpm', ['run', 'test']];
+  process.exitCode = (await run(command, args, { cwd: backend, env, cancellable: true })).code;
 } catch (error) {
   console.error(`Backend test setup failed: ${error.message}`);
   process.exitCode = 1;

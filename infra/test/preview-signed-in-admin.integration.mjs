@@ -1,42 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { existsSync, statSync } from 'node:fs';
 import { test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
+import { source, launch, ready, stop } from './preview-harness.mjs';
 
-const checkout = fileURLToPath(new URL('../../', import.meta.url));
 const admin = 'admin@example.test';
 
-function launch() {
-  const child = spawn('pnpm', ['preview:tenant', '--fixture', 'signed-in-admin'], {
-    cwd: checkout, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const session = { child, output: '' };
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { session.output += chunk; });
-  session.done = once(child, 'close').then(([code, signal]) => { session.status = code ?? signal; return session.status; });
-  return session;
-}
-
-async function ready(session) {
-  const deadline = Date.now() + 600_000;
-  while (Date.now() < deadline) {
-    const url = session.output.match(/Aperçu prêt : (\S+)/)?.[1];
-    const pin = session.output.match(/--ignore-certificate-errors-spki-list=(\S+)/)?.[1];
-    const state = session.output.match(/Session Playwright privée : ([^\n]+)/)?.[1];
-    if (url && pin && state) return { url, pin, state };
-    assert.equal(session.status, undefined, session.output);
-    await sleep(500);
-  }
-  assert.fail(session.output);
-}
-
-async function stop(session) {
-  if (session.status === undefined) process.kill(-session.child.pid, 'SIGINT');
-  return Promise.race([session.done, sleep(180_000, undefined, { ref: false }).then(() => assert.fail(session.output))]);
-}
 
 async function api(page, path, body) {
   return page.evaluate(async ({ path, body }) => {
@@ -60,15 +29,15 @@ test('signed-in admin handoffs enter protected pages and isolate sessions and co
   const sessions = [];
   let browser;
   try {
-    const first = launch(); sessions.push(first);
-    const a = await ready(first);
-    const second = launch(); sessions.push(second);
-    const b = await ready(second);
+    const first = launch(source, 'signed-in-admin'); sessions.push(first);
+    const a = await ready(first, '/administration', { storageState: true });
+    const second = launch(source, 'signed-in-admin'); sessions.push(second);
+    const b = await ready(second, '/administration', { storageState: true });
     assert.notEqual(new URL(a.url).hostname, new URL(b.url).hostname);
     assert.notEqual(new URL(a.url).origin, new URL(b.url).origin);
     assert.notEqual(a.state, b.state);
     for (const entry of [a, b]) assert.equal(statSync(entry.state).mode & 0o077, 0);
-    browser = await chromium.launch({ channel: 'chrome', args: [`--ignore-certificate-errors-spki-list=${a.pin},${b.pin}`] });
+    browser = await launchPreviewBrowser({ args: [`--ignore-certificate-errors-spki-list=${a.pin},${b.pin}`] });
     const contextA = await browser.newContext({ storageState: a.state });
     const contextB = await browser.newContext({ storageState: b.state });
     const pageA = await adminPage(contextA, a);
