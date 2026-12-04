@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'yaml';
+import { LineCounter, parseDocument } from 'yaml';
 import { colourLiterals, hexToRgb, isHexColour } from './check-design/colours.mjs';
 import { isLength, lengthLiterals, pixels } from './check-design/lengths.mjs';
 import { arbitraryValues } from './check-design/tailwind.mjs';
@@ -48,6 +48,7 @@ function importRule({ text, shared }) {
     findings.push({
       line: lineAt(text, match.index),
       rule: 'import',
+      value: match[1],
       message: `import direct de « ${match[1]} » ; autorisé : les composants de @gaia/ui.`,
     });
   }
@@ -304,14 +305,64 @@ function readTokens(root) {
   }
   const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
   if (!header) fail('DESIGN.md doit commencer par un en-tête YAML entre deux lignes « --- ».');
-  let tokens;
-  // The leading newline stands for the opening « --- », so error lines match DESIGN.md.
-  try { tokens = parse(`\n${header[1]}`); }
-  catch (error) { fail(`en-tête YAML de DESIGN.md illisible : ${error.message}`); }
+  // The leading newline stands for the opening « --- », so lines match DESIGN.md.
+  const lineCounter = new LineCounter();
+  const document = parseDocument(`\n${header[1]}`, { lineCounter });
+  if (document.errors.length) fail(`en-tête YAML de DESIGN.md illisible : ${document.errors[0].message}`);
+  const tokens = document.toJS();
   if (tokens === null || typeof tokens !== 'object' || Array.isArray(tokens)) {
     fail('l’en-tête YAML de DESIGN.md doit être une table de clés (colors, rounded, typography…).');
   }
-  return tokens;
+  // The DESIGN.md line of a value of the header, given by its path (['exceptions', 0, 'valeurs', 1]).
+  const lineOf = (path) => {
+    const node = document.getIn(path, true);
+    return node?.range ? lineCounter.linePos(node.range[0]).line : 1;
+  };
+  return { tokens, lineOf };
+}
+
+// Sanctioned deviations live in DESIGN.md only, so that each one passes through the design owner: an
+// exception exempts its values in its file from every rule. No comment in the source silences a finding.
+function readExceptions(tokens, lineOf) {
+  const list = tokens.exceptions ?? [];
+  if (!Array.isArray(list)) fail('exceptions, dans DESIGN.md, doit être une liste d’entrées avec fichier, valeurs et raison.');
+  return list.map((entry, position) => {
+    const where = `exception n° ${position + 1} de DESIGN.md`;
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) fail(`${where} : une entrée avec fichier, valeurs et raison est attendue.`);
+    if (typeof entry.fichier !== 'string' || !entry.fichier.trim()) fail(`${where} : fichier doit donner le chemin d’un fichier.`);
+    const { valeurs } = entry;
+    if (!Array.isArray(valeurs) || valeurs.length === 0 || valeurs.some((value) => !['string', 'number'].includes(typeof value))) {
+      fail(`${where} : valeurs doit être une liste non vide des valeurs exemptées.`);
+    }
+    if (typeof entry.raison !== 'string' || !entry.raison.trim()) fail(`${where} : raison doit dire pourquoi l’écart est admis.`);
+    return {
+      file: entry.fichier.trim(),
+      values: valeurs.map((value, index) => ({ text: String(value), line: lineOf(['exceptions', position, 'valeurs', index]) })),
+    };
+  });
+}
+
+const sameValue = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+// Drops the findings an exception covers, and reports each exception value that covers nothing, so that the
+// list stays honest.
+function applyExceptions(findings, exceptions) {
+  const used = new Set();
+  const kept = findings.filter((finding) => {
+    const covering = exceptions.filter((exception) => exception.file === finding.file)
+      .flatMap((exception) => exception.values)
+      .find((value) => sameValue(value.text, finding.value));
+    if (covering) used.add(covering);
+    return !covering;
+  });
+  const stale = exceptions.flatMap((exception) => exception.values.filter((value) => !used.has(value)).map((value) => ({
+    file: 'DESIGN.md',
+    line: value.line,
+    rule: 'exception',
+    value: value.text,
+    message: `exception sans effet : « ${value.text} » n’est plus signalé dans ${exception.file} ; à retirer de DESIGN.md.`,
+  })));
+  return [...kept, ...stale];
 }
 
 function check(root, design) {
@@ -343,15 +394,16 @@ const roots = options.filter((option) => !option.startsWith('-'));
 if (roots.length > 1) fail(`une seule racine à inspecter, reçu ${roots.join(', ')}.`);
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
 
-const tokens = readTokens(root);
-const findings = check(root, {
+const { tokens, lineOf } = readTokens(root);
+const exceptions = readExceptions(tokens, lineOf);
+const findings = applyExceptions(check(root, {
   tokens,
   colours: palette(tokens),
   radii: lengthTokens('rounded', Object.entries(tokens.rounded ?? {})),
   fontSizes: lengthTokens('typography', Object.entries(tokens.typography ?? {})
     .filter(([, style]) => style?.fontSize !== undefined)
     .map(([name, style]) => [name, style.fontSize]), '.fontSize'),
-});
+}), exceptions);
 // Workflow commands escape their data and, more strictly, their properties.
 const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 const escapeProperty = (value) => escapeData(value).replaceAll(':', '%3A').replaceAll(',', '%2C');

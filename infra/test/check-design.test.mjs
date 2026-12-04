@@ -615,3 +615,87 @@ test('checks Tailwind arbitrary values like any other value', (t) => {
     { file: 'apps/web/app/page.tsx', line: 6, rule: 'ombre' },
   ]);
 });
+
+const designWithExceptions = (exceptions) => design.replace('rounded:', `exceptions:\n${exceptions}\nrounded:`);
+
+test('an exception in DESIGN.md exempts its values in its file from every rule', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithExceptions([
+      '  - fichier: "apps/web/app/(tenant)/google-login-button.tsx"',
+      '    valeurs: ["#4285F4", "#34a853"]',
+      '    raison: "Couleurs de marque du logo Google."',
+      '  - fichier: apps/provider/app/table.tsx',
+      '    valeurs: [react-aria-components, 13px]',
+      '    raison: Le tableau attend son composant de @gaia/ui.',
+    ].join('\n')),
+    'apps/web/app/(tenant)/google-login-button.tsx': [
+      'export const Logo = () => (',
+      '  <svg>',
+      '    <path fill="#4285F4" d="M0" />',
+      '    <path fill="#34A853" d="M0" />',
+      '    <path fill="#FBBC05" d="M0" />',
+      '  </svg>',
+      ');',
+      '',
+    ].join('\n'),
+    'apps/web/app/other.tsx': 'export const Other = () => <path fill="#4285F4" />;\n',
+    'apps/provider/app/table.tsx': "import { Cell } from 'react-aria-components';\nexport const Table = () => <div className=\"rounded-[13px]\" />;\n",
+    'apps/provider/app/table.css': '.table { border-radius: 13px; }\n',
+  });
+
+  const result = check(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sorted(result.findings), [
+    // An exception covers its own file only.
+    { file: 'apps/provider/app/table.css', line: 1, rule: 'rayon' },
+    { file: 'apps/web/app/(tenant)/google-login-button.tsx', line: 5, rule: 'couleur' },
+    { file: 'apps/web/app/other.tsx', line: 1, rule: 'couleur' },
+  ]);
+});
+
+test('reports an exception that no longer matches anything, and no comment silences a finding', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithExceptions([
+      '  - fichier: apps/web/app/logo.tsx',
+      '    valeurs: ["#4285F4", "#EA4335"]',
+      '    raison: Couleurs de marque du logo Google.',
+    ].join('\n')),
+    'apps/web/app/logo.tsx': [
+      '// check:design ignore',
+      '// eslint-disable-next-line',
+      'export const Logo = () => <path fill="#4285F4" stroke="#123456" />; // check-design-ignore',
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root, { strict: true });
+
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/web/app/logo.tsx', line: 3, rule: 'couleur' },
+    { file: 'DESIGN.md', line: 10, rule: 'exception' },
+  ]);
+});
+
+test('fails in every mode on a malformed exception', (t) => {
+  const page = { 'apps/web/app/page.tsx': "import { Card } from '@gaia/ui';\n" };
+  const broken = {
+    'not a list': '  fichier: apps/web/app/page.tsx',
+    'missing fichier': '  - valeurs: ["#fff"]\n    raison: Essai.',
+    'missing valeurs': '  - fichier: apps/web/app/page.tsx\n    raison: Essai.',
+    'missing raison': '  - fichier: apps/web/app/page.tsx\n    valeurs: ["#fff"]',
+    'valeurs not a list': '  - fichier: apps/web/app/page.tsx\n    valeurs: "#fff"\n    raison: Essai.',
+    'empty valeurs': '  - fichier: apps/web/app/page.tsx\n    valeurs: []\n    raison: Essai.',
+    'fichier not a string': '  - fichier: [apps/web/app/page.tsx]\n    valeurs: ["#fff"]\n    raison: Essai.',
+  };
+
+  for (const [name, exceptions] of Object.entries(broken)) {
+    const root = fixture(t, { ...page, 'DESIGN.md': designWithExceptions(exceptions) });
+    for (const strict of [false, true]) {
+      const result = check(root, { strict });
+      assert.notEqual(result.status, 0, `${name}, strict: ${strict}`);
+      assert.match(result.stderr, /exception/, `${name}, strict: ${strict}`);
+    }
+  }
+});
