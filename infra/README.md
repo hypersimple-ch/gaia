@@ -10,6 +10,20 @@ En cas de réponse perdue, vérifier dans l’outil d’exploitation que l’ins
 
 ## Connexion Google facultative (#39)
 
+### Inventaire préalable à la bascule (#170)
+
+Avant de remplacer le réglage historique, geler les changements de connexion Google et de provisionnement. Comparer l'inventaire fournisseur à la liste des déploiements réellement en service dans l'outil d'exploitation : tout espace absent de l'inventaire doit être réconcilié avant sa bascule. L'inventaire fournisseur seul ne prouve pas l'exhaustivité des déploiements.
+
+Depuis le contrôleur autorisé, utiliser la base `provider.sqlite` de la console (avec celle-ci arrêtée proprement, car elle détient un verrou SQLite exclusif), ou une sauvegarde SQLite cohérente et actuelle, en lecture seule. Ne pas copier la base ouverte ni désactiver la validation TLS. Avec le suffixe des espaces configuré et les backends encore dans leur version historique :
+
+```sh
+node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite > inventaire-google.json
+```
+
+La commande ne lit que les identifiants et origines, puis interroge `GET /api/auth/methods` sur chaque origine enregistrée. Le rapport contient l'instant de lecture, `effectiveGoogle` (état effectif observé) et `settingToPreserve` (réglage à reprendre), sans secret. `true` et `false` sont tous deux des observations valides ; `null` avec une raison signifie non vérifié et bloque la bascule de cet espace. Un code de sortie non nul signale au moins un espace bloqué ou l'impossibilité de lire l'inventaire. Une origine manquante, un espace inaccessible ou une réponse invalide ne sont jamais interprétés comme désactivés. Conserver le rapport dans un emplacement opérateur privé, le renouveler avant toute bascule différée et appliquer uniquement les réglages vérifiés ; ne jamais substituer un rapport vide ou périmé à une observation.
+
+État de la recette de migration : aucun relevé d'un environnement en service n'est fourni avec le code. L'inventaire réel et sa réconciliation restent donc un prérequis de bascule, pas une affirmation que tous les espaces sont désactivés.
+
 Le fournisseur active la connexion Google **sur chaque instance**, après déploiement de cette version, avec `GOOGLE_LOGIN_ENABLED=true`, `GOOGLE_LOGIN_CLIENT_ID` et `GOOGLE_LOGIN_CLIENT_SECRET`. Par défaut (`false`), la connexion Google est absente de l’interface et ses routes ne sont pas exposées. Sur une VM Infomaniak, régler ces variables dans le `.env` privé de l’instance (`/opt/gaia/.env`). En local, ne pas modifier le `.env` généré de l’espace : le provisionneur le compare à l’état enregistré et le réécrit à chaque provisionnement. Créer à côté de lui un fichier `google-login.env` (répertoire `<GAIA_LOCAL_STATE_DIR>/<slug>`, propriétaire du compte, mode `600`) ne contenant que ces trois variables. Provisionnement, `local:update-web`, reprise et récupération le conservent et le transmettent à Compose ; absent, la connexion Google reste désactivée. Les variables `GOOGLE_LOGIN_*` exportées dans le shell du contrôleur sont ignorées : chaque espace ne lit que son propre fichier.
 
 Pour appliquer une modification sur une VM existante, depuis un accès opérateur autorisé à **cette VM uniquement**, recréer son backend :
