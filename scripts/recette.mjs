@@ -1502,40 +1502,118 @@ async function replay(page) {
       const title = branding.getByLabel('Nom affiché');
       const notifications = page.getByRole('region', {name:'Notifications'});
       const endpoint = `${supplier}/api/workspaces/${slug}/branding`;
-      await verify.focus();
-      const stable = await preserveGeometry(title, preview, verify, save);
-      await holdProviderPost(`${endpoint}/verify`, async release => {
-        await verify.press('Enter');
-        await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
-        await stable('Vérification de l’apparence en cours');
-        await page.keyboard.press('Enter');
-        release();
-        const confirmed = notifications.getByRole('alertdialog');
-        await confirmed.waitFor();
-        await stable('Confirmation de l’apparence');
-        await waitForFocus(verify);
-        await confirmed.waitFor({state:'hidden'});
-      });
-      await branding.getByLabel('Nom affiché').fill('Atelier du Léman');
-      await branding.getByLabel('Adresse du logo').clear();
-      await branding.getByLabel('Couleur des actions').fill('#263e6c');
-      const refusedMessage = 'Impossible d’enregistrer ces réglages : vérifiez le nom, le logo et la couleur, puis réessayez sans quitter l’éditeur.';
-      await save.focus();
-      await holdProviderPost(endpoint, async release => {
-        await save.press('Enter');
-        await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
-        await stable('Enregistrement de l’apparence en cours');
-        await page.keyboard.press('Enter');
-        release();
-        await notifications.getByText(refusedMessage, {exact:true}).waitFor();
-        await stable('Refus d’enregistrement de l’apparence');
-        await waitForFocus(save);
-        equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec d’enregistrement');
-      }, {status:400, body:refusedMessage});
-      await save.click();
-      await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
-      await rowAction(slug, 'Modifier l’apparence');
-      await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
+      const logo = branding.getByLabel('Adresse du logo');
+      const accent = branding.getByLabel('Couleur des actions');
+      let savedColor = color;
+      for (const width of [resolution.width, 390]) {
+        await page.setViewportSize({width, height:900});
+        await title.fill('Atelier du Léman');
+        await logo.clear();
+        await accent.fill('inval');
+        await save.focus();
+        const stable = await preserveGeometry(title, logo, accent, preview, verify, save);
+        const invalidPost = [];
+        const recordInvalidPost = request => {
+          if (request.url() === endpoint && request.method() === 'POST') invalidPost.push(request);
+        };
+        page.on('request', recordInvalidPost);
+        try {
+          for (const {field, invalid, corrected, message, compact} of [
+            {field:accent, invalid:'inval', corrected:'#263e6c', message:'Saisissez la couleur au format #RRGGBB.', compact:true},
+            {field:title, invalid:'   ', corrected:'Atelier du Léman', message:'Saisissez un nom de 1 à 100 caractères, sans caractères de contrôle.'},
+            {field:logo, invalid:'http://example.test/logo.svg', corrected:'', message:'Saisissez une URL HTTPS sans identifiants ou un chemin local comme /gaia.svg, sans espace.'},
+          ]) {
+            await field.fill(invalid);
+            await save.press('Enter');
+            await waitForFocus(field);
+            equal(await field.getAttribute('aria-invalid'), 'true', 'Champ annoncé invalide');
+            const error = branding.getByText(message, {exact:true});
+            await error.waitFor();
+            await notifications.getByRole('alertdialog').waitFor({state:'hidden'});
+            const description = await field.getAttribute('aria-describedby');
+            if (!description || !await field.evaluate((element, {ids, message}) => ids.split(/\s+/).some(id =>
+              document.getElementById(id)?.textContent.includes(message)), {ids:description, message})) {
+              throw Error('Erreur non associée au champ');
+            }
+            if (!await error.evaluate(element => element.scrollHeight <= element.clientHeight + 1
+                && element.scrollWidth <= element.clientWidth + 1)) throw Error('Message de champ tronqué');
+            if (compact) await stable('Erreur de couleur');
+            await field.fill(corrected);
+            await error.waitFor({state:'hidden'});
+            if (await field.getAttribute('aria-invalid') === 'true') throw Error('Champ corrigé encore annoncé invalide');
+            await save.focus();
+            await stable('Champ corrigé');
+          }
+          equal(invalidPost.length, 0, 'Aucun POST lors de la saisie invalide');
+        } finally {
+          page.off('request', recordInvalidPost);
+        }
+        await verify.focus();
+        const stableVerify = await preserveGeometry(title, logo, accent, preview, verify, save);
+        await holdProviderPost(`${endpoint}/verify`, async release => {
+          await verify.press('Enter');
+          await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
+          await stableVerify('Vérification de l’apparence en cours');
+          await waitForFocus(verify);
+          await page.keyboard.press('Enter');
+          release();
+          const failed = notifications.getByRole('alertdialog', {name:/Chargement de l’apparence impossible/i});
+          await failed.waitFor();
+          await stableVerify('Échec de vérification de l’apparence');
+          await waitForFocus(verify);
+          equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec de vérification');
+          equal(await logo.inputValue(), '', 'Logo conservé après échec de vérification');
+          equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec de vérification');
+          await page.waitForTimeout(6000);
+          if (!await failed.isVisible()) throw Error('Erreur de vérification non persistante');
+        }, {status:503, body:'{}', contentType:'application/json'});
+        await holdProviderPost(`${endpoint}/verify`, async release => {
+          await verify.press('Enter');
+          await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
+          await stableVerify('Nouvelle vérification de l’apparence en cours');
+          await page.keyboard.press('Enter');
+          release();
+          const confirmed = notifications.getByRole('alertdialog', {name:'Apparence confirmée'});
+          await confirmed.waitFor();
+          await stableVerify('Confirmation de l’apparence');
+          await waitForFocus(verify);
+          equal(await accent.inputValue(), savedColor, 'Valeurs enregistrées rechargées');
+          await confirmed.waitFor({state:'hidden'});
+        });
+        await title.fill('Atelier du Léman');
+        await logo.clear();
+        await accent.fill('#263e6c');
+        const refusedMessage = 'Impossible d’enregistrer ces réglages : vérifiez le nom, le logo et la couleur, puis réessayez sans quitter l’éditeur.';
+        await save.focus();
+        const stableSave = await preserveGeometry(title, logo, accent, preview, verify, save);
+        await holdProviderPost(endpoint, async release => {
+          await save.press('Enter');
+          await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
+          await stableSave('Enregistrement de l’apparence en cours');
+          await waitForFocus(save);
+          await page.keyboard.press('Enter');
+          release();
+          await notifications.getByText(refusedMessage, {exact:true}).waitFor();
+          await stableSave('Refus d’enregistrement de l’apparence');
+          await waitForFocus(save);
+          equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec d’enregistrement');
+          equal(await logo.inputValue(), '', 'Logo conservé après échec d’enregistrement');
+          equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec d’enregistrement');
+          await page.waitForTimeout(6000);
+          if (!await notifications.getByText(refusedMessage, {exact:true}).isVisible()) throw Error('Erreur d’enregistrement non persistante');
+        }, {status:400, body:refusedMessage});
+        await holdProviderPost(endpoint, async release => {
+          await save.press('Enter');
+          await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
+          await stableSave('Nouvel enregistrement de l’apparence en cours');
+          await page.keyboard.press('Enter');
+          release();
+          await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
+        });
+        await rowAction(slug, 'Modifier l’apparence');
+        await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
+        savedColor = '#263e6c';
+      }
       const sample = preview.getByText('Continuer', {exact:true});
       await assertContrast('Aperçu de l’action de connexion', 4.5, sample, 'color', sample);
     }
