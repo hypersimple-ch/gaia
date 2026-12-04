@@ -5,7 +5,7 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { colourLiterals, hexToRgb, isHexColour } from './check-design/colours.mjs';
-import { lengthLiterals, pixels } from './check-design/lengths.mjs';
+import { isLength, lengthLiterals, pixels } from './check-design/lengths.mjs';
 import { componentStyle } from './check-design/tsx.mjs';
 
 // Interface source the check reads, relative to the inspected root.
@@ -164,58 +164,67 @@ const sameLength = (tokens, px) => tokens.some((token) => Math.abs(token.px - px
 const nearestLength = (tokens, px) => tokens.toSorted((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px))[0];
 const isRadiusProperty = (property) => /^(?:-[a-z]+-)?border(?:-[a-z]+)*-radius$/.test(property) || (property.startsWith('--') && property.includes('radius'));
 
-// Every radius belongs to rounded, its fallbacks included. 0 and 50% need no token; a var() reference is
-// checked where its property is defined; a length that depends on rendering is not reported.
-function radiusRule({ text, path, design: { radii } }) {
-  if (!path.endsWith('.css')) return [];
+const lengthHint = (tokens, px, article) => {
+  const nearest = nearestLength(tokens, px);
+  return nearest ? ` (${article} plus proche : ${nearest.name} ${nearest.value})` : '';
+};
+
+// The finding for a radius, if any. 0 and 50% need no token; another percentage is reported; a length that
+// depends on rendering (em…) is not.
+function radiusFinding(literal, radii) {
+  if (Number.parseFloat(literal.text) === 0 || literal.text === '50%') return null;
+  const percent = literal.text.endsWith('%');
+  const px = percent ? null : pixels(literal.text);
+  if (!percent && (px === null || sameLength(radii, px))) return null;
+  return {
+    rule: 'rayon',
+    value: literal.text,
+    message: `rayon hors de rounded « ${literal.text} » ; autorisé : un rayon de rounded dans DESIGN.md, 0 ou 50 %${percent ? '' : lengthHint(radii, px, 'le')}.`,
+  };
+}
+
+// The finding for a font size, if any. A size relative to the parent (em, %) depends on rendering.
+function fontSizeFinding(literal, fontSizes) {
+  const px = pixels(literal.text);
+  if (px === null || sameLength(fontSizes, px)) return null;
+  return {
+    rule: 'taille',
+    value: literal.text,
+    message: `taille de texte hors de l’échelle « ${literal.text} » ; autorisé : une taille (fontSize) d’un style de typography dans DESIGN.md${lengthHint(fontSizes, px, 'la')}.`,
+  };
+}
+
+// Findings for the lengths of a stylesheet's declarations: `lengthsOf` picks the lengths a declaration
+// holds for the rule, `judge` gives the finding for one of them. Calculations are not read; var() fallbacks are.
+function lengthRule(text, lengthsOf, judge) {
   const findings = [];
-  for (const { property, value, index } of cssDeclarations(text)) {
-    if (!isRadiusProperty(property)) continue;
-    for (const literal of lengthLiterals(value)) {
-      if (Number.parseFloat(literal.text) === 0 || literal.text === '50%') continue;
-      // A percentage other than 50% is reported; a length that depends on rendering (em…) is not.
-      const percent = literal.text.endsWith('%');
-      const px = percent ? null : pixels(literal.text);
-      const resolved = !percent && px !== null;
-      if (!percent && !resolved) continue;
-      if (resolved && sameLength(radii, px)) continue;
-      const nearest = resolved ? nearestLength(radii, px) : null;
-      const hint = nearest ? ` (le plus proche : ${nearest.name} ${nearest.value})` : '';
-      findings.push({
-        line: lineAt(text, index + literal.offset),
-        rule: 'rayon',
-        value: literal.text,
-        message: `rayon hors de rounded « ${literal.text} » ; autorisé : un rayon de rounded dans DESIGN.md, 0 ou 50 %${hint}.`,
-      });
+  for (const declaration of cssDeclarations(text)) {
+    for (const literal of lengthsOf(declaration)) {
+      const finding = judge(literal);
+      if (finding) findings.push({ line: lineAt(text, declaration.index + literal.offset), ...finding });
     }
   }
   return findings;
 }
 
-// Every font size belongs to the typography ramp, in font-size as in the font shorthand. A size relative to
-// the parent (em, %) and a calculation depend on rendering and are not reported.
+// Every radius belongs to rounded, its fallbacks included; a var() reference is checked where its property
+// is defined.
+function radiusRule({ text, path, design: { radii } }) {
+  if (!path.endsWith('.css')) return [];
+  return lengthRule(text, ({ property, value }) => (isRadiusProperty(property) ? lengthLiterals(value) : []),
+    (literal) => radiusFinding(literal, radii));
+}
+
+// Every font size belongs to the typography ramp, in font-size as in the font shorthand, where the size is
+// the first length (a weight has no unit, an oblique angle is not a length).
 function fontSizeRule({ text, path, design: { fontSizes } }) {
   if (!path.endsWith('.css')) return [];
-  const findings = [];
-  for (const { property, value, index } of cssDeclarations(text)) {
-    if (property !== 'font-size' && property !== 'font') continue;
-    let literals = [...lengthLiterals(value)];
-    // In the shorthand, the size is the first length: the weight before it has no unit.
-    if (property === 'font') literals = literals.filter((literal) => /[a-z%]$/i.test(literal.text)).slice(0, 1);
-    for (const literal of literals) {
-      const px = pixels(literal.text);
-      if (px === null || sameLength(fontSizes, px)) continue;
-      const nearest = nearestLength(fontSizes, px);
-      const hint = nearest ? ` (la plus proche : ${nearest.name} ${nearest.value})` : '';
-      findings.push({
-        line: lineAt(text, index + literal.offset),
-        rule: 'taille',
-        value: literal.text,
-        message: `taille de texte hors de l’échelle « ${literal.text} » ; autorisé : une taille (fontSize) d’un style de typography dans DESIGN.md${hint}.`,
-      });
-    }
-  }
-  return findings;
+  const sizesOf = ({ property, value }) => {
+    if (property === 'font-size') return lengthLiterals(value);
+    if (property === 'font') return [...lengthLiterals(value)].filter((literal) => isLength(literal.text)).slice(0, 1);
+    return [];
+  };
+  return lengthRule(text, sizesOf, (literal) => fontSizeFinding(literal, fontSizes));
 }
 
 const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule];

@@ -535,6 +535,9 @@ test('reports a font size outside the typography ramp, including in the font sho
       '.body { font-size: 0.9375rem; font-size-adjust: 0.53; line-height: 1.55; }',
       '.inherit { font-size: inherit; font: inherit; font-size: var(--size); font-size: 1.2em; font-size: 90%; }',
       '.computed { font-size: max(1rem, 1em); font: 600 calc(1rem + 2px) var(--font-sans); font-weight: 600; }',
+      '.system { font: menu; font: 600 var(--size)/1.2 var(--font-sans); }',
+      '.oblique { font: oblique 10deg 12px var(--font-sans); }',
+      '.fallback { font-size: var(--size, 12px); }',
       '',
     ].join('\n'),
   });
@@ -543,6 +546,9 @@ test('reports a font size outside the typography ramp, including in the font sho
     { file: 'apps/web/app/page.css', line: 1, rule: 'taille' },
     { file: 'apps/web/app/page.css', line: 2, rule: 'taille' },
     { file: 'apps/web/app/page.css', line: 3, rule: 'taille' },
+    { file: 'apps/web/app/page.css', line: 9, rule: 'taille' },
+    // A var() fallback is a literal, checked like the others.
+    { file: 'apps/web/app/page.css', line: 10, rule: 'taille' },
   ]);
 });
 
