@@ -63,3 +63,53 @@ test('reports a direct React Aria import in the application and the console four
     { file: 'apps/web/app/page.tsx', line: 2, rule: 'import' },
   ]);
 });
+
+test('reports type-only, subpath and multi-line React Aria imports', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/types.tsx': "import type { CheckboxProps } from 'react-aria-components';\n",
+    'apps/web/app/subpath.tsx': "import { Button } from 'react-aria-components/Button';\n",
+    'apps/provider/app/multi.tsx': [
+      "import { Card } from '@gaia/ui';",
+      'import {',
+      '  Cell,',
+      '  Row,',
+      "} from 'react-aria-components';",
+      "export { Column } from 'react-aria-components';",
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root);
+
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/provider/app/multi.tsx', line: 2, rule: 'import' },
+    { file: 'apps/provider/app/multi.tsx', line: 6, rule: 'import' },
+    { file: 'apps/web/app/subpath.tsx', line: 1, rule: 'import' },
+    { file: 'apps/web/app/types.tsx', line: 1, rule: 'import' },
+  ]);
+});
+
+test('lets the shared UI package import React Aria', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/controls.tsx': "import { Button } from 'react-aria-components';\n",
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('does not read tests, build output, dependencies, design handoffs or the backend', (t) => {
+  const direct = "import { Input } from 'react-aria-components';\n";
+  const root = fixture(t, {
+    'apps/web/app/page.test.tsx': direct,
+    'apps/web/app/page.spec.tsx': direct,
+    'apps/web/test/helpers.tsx': direct,
+    'apps/provider/app/__tests__/form.tsx': direct,
+    'apps/web/.next/server/app/page.tsx': direct,
+    'apps/provider/dist/form.tsx': direct,
+    'apps/web/node_modules/some-package/index.tsx': direct,
+    'apps/backend/src/view.tsx': direct,
+    'docs/design/gaia-2026-11-24/screen.tsx': direct,
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});

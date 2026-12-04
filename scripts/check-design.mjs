@@ -11,14 +11,18 @@ const sources = [
   { directory: 'apps/provider', shared: false },
 ];
 
+// Dependencies, build output and tests are not shipped interface code.
+const skippedDirectories = new Set(['node_modules', '.next', 'dist', 'build', 'out', 'coverage', 'test', 'tests', '__tests__']);
+const isInterfaceFile = (name) => /\.(css|tsx)$/.test(name) && !/\.(test|spec)\.[^.]+$/.test(name);
+
 function* interfaceFiles(root, directory) {
   let entries;
   try { entries = readdirSync(join(root, directory), { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
   for (const entry of entries) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) yield* interfaceFiles(root, path);
-    else if (/\.(css|tsx)$/.test(entry.name)) yield path;
+    if (entry.isDirectory()) { if (!skippedDirectories.has(entry.name)) yield* interfaceFiles(root, path); }
+    else if (entry.isFile() && isInterfaceFile(entry.name)) yield path;
   }
 }
 
