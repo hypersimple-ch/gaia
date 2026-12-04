@@ -14,7 +14,7 @@
     "test:backend": "node scripts/test-backend.mjs",
     "test:backend-command": "node --test infra/test/backend-command.integration.mjs",
     "test:dev-docker": "node --test infra/test/dev-docker.integration.mjs",
-    "test:preview-docker": "node --test infra/test/preview-tenant.integration.mjs",
+    "test:preview-docker": "node --test --test-concurrency=1 infra/test/preview-*.integration.mjs",
     "replay": "bash scripts/replay.sh",
     "replay:cli": "bash scripts/replay.sh --cli"
   },

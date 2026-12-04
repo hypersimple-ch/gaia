@@ -119,6 +119,8 @@ Après `pnpm install --frozen-lockfile`, lancer `pnpm preview:tenant` avec Docke
 
 Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker` (Chrome installé).
 
+`pnpm preview:tenant --fixture signed-in-admin` prépare une entreprise fictive et ouvre directement `/administration` avec `admin@example.test`, sans activation manuelle. En mode non interactif, la commande indique le chemin d’un état de session Playwright privé : lancer Chromium avec l’option de confiance affichée, créer un contexte avec `browser.newContext({ storageState: cheminIndiqué })`, puis ouvrir l’URL annoncée. Ne pas partager ce fichier ; il est supprimé avec l’aperçu.
+
 ### Recette locale, données fictives
 
 Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Google Chrome 135+ installé, `curl`, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :

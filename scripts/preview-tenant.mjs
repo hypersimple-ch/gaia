@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { signedInAdmin } from './preview-fixtures/signed-in-admin.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provisioner = join(checkout, 'infra/provision-local.mjs');
 
 // A starting state prepares an already provisioned space through its normal
 // interfaces, then returns a browser entry point. It never owns the lifecycle.
-const fixtures = new Map();
+const fixtures = new Map([['signed-in-admin', signedInAdmin]]);
 
 async function preview() {
   const { values } = parseArgs({ options: { fixture: { type: 'string' } } });
@@ -80,13 +81,14 @@ async function preview() {
       const { chromium } = await import('playwright');
       browser = await chromium.launch({ channel: 'chrome', headless: false, args: browserArgs,
         handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
-      const context = await browser.newContext();
+      const context = await browser.newContext({ storageState: entry.storageState });
       const page = await context.newPage();
       const response = await page.goto(entry.url);
       if (!response?.ok()) throw Error('La page de départ ne répond pas.');
     }
     if (signal) return;
     console.log(`Aperçu prêt : ${entry.url}\nCA locale : ${caPath}\nChrome (profil vierge) : ${browserArgs.join(' ')}\nCtrl-C pour arrêter.`);
+    if (entry.storageState) console.log(`Session Playwright privée : ${entry.storageState}`);
     // Signal listeners alone do not keep a headless Node process alive.
     const keepAlive = setInterval(() => {}, 60_000);
     try { await stopped; }
