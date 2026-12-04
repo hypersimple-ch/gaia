@@ -82,25 +82,6 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
   );
 }
 
-export function IconOnlyButton({ className, onPressStart, onPressEnd, ...props }: ButtonProps) {
-  return (
-    <Button
-      {...props}
-      className={typeof className === "function"
-        ? (state) => `icon-only-button ${className(state) ?? ""}`
-        : `icon-only-button${className ? ` ${className}` : ""}`}
-      onPressStart={(event) => {
-        if (event.pointerType === "touch") event.target.setAttribute("data-touch-press", "");
-        onPressStart?.(event);
-      }}
-      onPressEnd={(event) => {
-        event.target.removeAttribute("data-touch-press");
-        onPressEnd?.(event);
-      }}
-    />
-  );
-}
-
 export function PasswordField({
   name, label, autoComplete, autoFocus, description, error, messages, pending, onChange,
   minLength, maxLength, enterKeyHint = "done",
@@ -139,7 +120,9 @@ export function PasswordField({
           minLength={minLength}
           maxLength={maxLength}
         />
-        <IconOnlyButton
+        <Button
+          isIconOnly
+          data-background="transparent"
           type="button"
           variant="ghost"
           className="password-toggle"
@@ -151,7 +134,7 @@ export function PasswordField({
           <Pictogram name="oeil" className="auth-pictogram">
             {visible && <path d="m3 3 18 18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
           </Pictogram>
-        </IconOnlyButton>
+        </Button>
       </div>
       <FieldFeedback description={description} error={error} messages={messages} />
     </TextField>

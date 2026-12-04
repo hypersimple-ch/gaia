@@ -65,6 +65,26 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       throw Error(`${subject} s’est déplacé : ${JSON.stringify(before)} → ${JSON.stringify(after)}.`);
     }
   }
+  async function squareRefresh(refresh, minSize = 0) {
+    const [,, width, height] = (await geometry(refresh))[0];
+    const text = (await refresh.innerText()).trim();
+    // Layout size is unaffected by the button's transient pressed transform.
+    const [layoutWidth, layoutHeight] = await refresh.evaluate(element => [element.offsetWidth, element.offsetHeight]);
+    if (Math.abs(width - height) > 1 || layoutWidth < minSize || layoutHeight < minSize || text) {
+      throw Error(`L’actualisation n’est pas un bouton carré sans texte, de taille suffisante (${width} × ${height}, ${layoutWidth} × ${layoutHeight}, "${text}").`);
+    }
+    const softCorners = await refresh.evaluate(element => {
+      const style = getComputedStyle(element);
+      return CSS.supports('corner-shape: squircle')
+        ? ['squircle', 'superellipse(2)'].includes(style.cornerShape) && parseFloat(style.borderTopLeftRadius) >= element.offsetHeight / 2
+        : style.borderTopLeftRadius === '10px';
+    });
+    if (!softCorners) throw Error('L’actualisation ne présente pas les coins doux de Gaia.');
+  }
+  async function pendingRefresh(refresh, minSize = 0) {
+    await refresh.and(refresh.page().locator('[aria-disabled="true"]')).waitFor();
+    await squareRefresh(refresh, minSize);
+  }
   async function delayed(target, url, response, exercise) {
     let attempts = 0;
     let release;
@@ -202,6 +222,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     });
     await target.reload();
     await target.getByRole('region', { name: 'Crédits', exact: true }).getByRole('heading', { name: 'Enveloppe de crédits IA' }).waitFor();
+    // The server-rendered navigation is visible before React hydrates it.
+    await target.getByRole('table', { name: 'Budgets individuels' }).or(target.getByText(/Aucun cycle de crédits/)).waitFor();
     if (await selection('Crédits').getAttribute('aria-current') !== 'page') throw Error('La sélection directe n’est pas conservée au rechargement.');
     const users = grid(target, 'Membres');
     const cachedAddress = 'recette.cache@example.invalid';
@@ -209,7 +231,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const snapshot = email => ({ members: [{ id: email, email, role: 'admin', designer: false, budget: 0 }], invitations: [] });
     const journalApi = `${origin}/api/admin/journal`;
     await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async release => {
+      const request = target.waitForRequest(usersApi);
       await selection('Utilisateurs').click();
+      await request;
       release();
       await users.getByText(cachedAddress, { exact: true }).waitFor();
     });
@@ -220,7 +244,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await selection('Utilisateurs').click();
       await pending;
       await users.getByText(cachedAddress, { exact: true }).waitFor();
-      await button(target, 'Actualisation…').waitFor();
+      await pendingRefresh(button(target, 'Actualiser'));
       if (await target.getByText('Chargement des membres et des invitations…', { exact: true }).count()) {
         throw Error('Le dernier résultat a été remplacé par un squelette.');
       }
@@ -247,7 +271,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await selection('Crédits').click();
       await request;
       await target.getByText(/Aucun cycle de crédits/).waitFor();
-      await button(target, 'Actualisation…').waitFor({ state: 'hidden' });
+      if (await button(target, 'Actualiser').count() || await button(target, 'Réessayer').count()) {
+        throw Error('La relecture ordinaire modifie l’en-tête sans cycle de crédits.');
+      }
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
       await target.getByText(/Aucun cycle de crédits/).waitFor();
@@ -317,6 +343,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   async function checkLoads(target, url) {
     const table = grid(target, 'Membres');
     const retry = button(target, 'Réessayer');
+    const refresh = button(target, 'Actualiser');
     const error = target.getByText('Impossible de charger cette page.', { exact: true });
     await target.clock.install();
     await delayed(target, usersApi, { status: 500 }, async release => {
@@ -325,6 +352,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await waiting.waitFor();
       release();
       await error.waitFor();
+      if ((await retry.innerText()).trim() !== 'Réessayer') throw Error('Le réessai initial doit rester libellé.');
       await waiting.waitFor({ state: 'detached' });
     });
     await assertPress(target, retry);
@@ -341,14 +369,18 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await table.waitFor();
       if (attempts() !== 1) throw Error('Le réessai a envoyé plusieurs demandes.');
     });
-    await delayed(target, usersApi, { status: 502 }, async release => {
-      const refresh = button(target, 'Actualiser');
+    await delayed(target, usersApi, { status: 502 }, async (release, attempts) => {
       const editor = button(target, 'Inviter une personne');
       const before = await geometry(table, editor, refresh);
-      await refresh.click();
-      await unchanged('Le tableau pendant l’actualisation', before, table, editor, button(target, 'Actualisation…'));
+      await squareRefresh(refresh);
+      await refresh.press('Enter');
+      await pendingRefresh(refresh);
+      await expectFocus(refresh, 'Actualisation en cours');
+      await refresh.press('Space');
+      await unchanged('Le tableau pendant l’actualisation', before, table, editor, refresh);
       release();
       await target.getByText(refreshError, { exact: true }).waitFor();
+      if (attempts() !== 1) throw Error('L’actualisation a envoyé plusieurs demandes.');
       await unchanged('Le tableau lorsque l’actualisation échoue', before, table, editor, retry);
       await target.clock.fastForward(16_000);
       if (!await target.getByText(refreshError, { exact: true }).isVisible()) throw Error('L’échec temporaire disparaît avant une nouvelle tentative.');
@@ -361,6 +393,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     }, async release => {
       await retry.click();
       await originalAdmin.waitFor();
+      await pendingRefresh(retry);
       await target.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       release();
       await table.getByRole('rowheader', { name: refreshedAddress, exact: true }).waitFor();
@@ -442,6 +475,25 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const journal = grid(page, 'Journal des changements');
     const event = journal.getByRole('row').filter({ has: page.getByText(`Motif : ${reason}`, { exact: true }) });
     await event.waitFor();
+    const refresh = button(page, 'Actualiser');
+    const readyRefresh = refresh.and(page.locator(':not([aria-disabled="true"])'));
+    await readyRefresh.waitFor();
+    async function checkRetainedRefresh(api, content, assertData, key, subject) {
+      await delayed(page, api, null, async (release, attempts) => {
+        const before = await geometry(content, refresh);
+        await refresh.press(key);
+        await pendingRefresh(refresh);
+        await assertData();
+        await unchanged(subject, before, content, refresh);
+        await refresh.press('Enter');
+        release();
+        await readyRefresh.waitFor();
+        await assertData();
+        if (attempts() !== 1) throw Error(`${subject} : plusieurs demandes ont été envoyées.`);
+      });
+    }
+    await checkRetainedRefresh(`${origin}/api/admin/journal`, journal, () => event.waitFor(), 'Space',
+      'Le journal pendant son actualisation');
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
       await journal.getByRole('columnheader', { name: 'Adresse concernée', exact: true })
@@ -457,6 +509,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await link(page, 'Crédits').click();
     await readBudget('120');
     await assertColumns(table, ['Membre', 'Budget', 'Consommé', 'Restant']);
+    await readyRefresh.waitFor();
+    await checkRetainedRefresh(creditsApi, table, () => readBudget('120'), 'Enter',
+      'Les budgets pendant leur actualisation');
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
       await budgetRow.getByText(/0\s*%/).waitFor();
@@ -465,6 +520,41 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         throw Error(`Le tableau des budgets déborde de la fenêtre à ${width} px.`);
       }
     }
+
+    const touch = await page.context().browser().newContext({
+      ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 1000, height: 900 },
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const target = await touch.newPage();
+      await target.goto(creditsUrl);
+      if (!await target.evaluate(() => matchMedia('(pointer: coarse)').matches)) throw Error('Pointeur tactile attendu.');
+      const refresh = button(target, 'Actualiser');
+      await squareRefresh(refresh, 48);
+      await delayed(target, creditsApi, null, async release => {
+        await refresh.tap();
+        await pendingRefresh(refresh, 48);
+        release();
+        await refresh.and(target.locator(':not([aria-disabled="true"])')).waitFor();
+      });
+      await modify(target).tap();
+      const explicitRefresh = button(target, 'Actualiser les budgets');
+      await squareRefresh(explicitRefresh, 48);
+      await delayed(target, creditsApi, null, async release => {
+        await explicitRefresh.tap();
+        await pendingRefresh(explicitRefresh, 48);
+        release();
+        await explicitRefresh.waitFor({ state: 'detached' });
+      });
+    } finally {
+      await touch.close();
+    }
+
+    const refreshBudgets = button(page, 'Actualiser les budgets');
+    await editBudget(page, '130', 'Brouillon sans conflit');
+    await refreshBudgets.press('Space');
+    await readBudget('120');
+    await budget(page).waitFor({ state: 'detached' });
 
     await editBudget(page, '140', 'Brouillon à conserver');
     await concurrent.goto(creditsUrl);
@@ -504,24 +594,40 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await save(page).click();
     const conflict = page.getByText('Un budget a été modifié depuis l’ouverture de cette page. Actualisez les budgets avant de réessayer.', { exact: true });
     await conflict.waitFor();
-    const refreshBudgets = button(page, 'Actualiser les budgets');
     const assertDraft = async () => {
       await conflict.waitFor();
       if (await budget(page).inputValue() !== '140' || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
         throw Error('L’actualisation a remplacé un brouillon sans données confirmées.');
       }
     };
-    await delayed(page, creditsApi, { status: 502 }, async release => {
-      await refreshBudgets.click();
-      await button(page, 'Actualisation…').waitFor();
+    await delayed(page, creditsApi, { status: 502 }, async (release, attempts) => {
+      await refreshBudgets.scrollIntoViewIfNeeded();
+      const before = await geometry(refreshBudgets);
+      await squareRefresh(refreshBudgets);
+      await refreshBudgets.press('Enter');
+      await pendingRefresh(refreshBudgets);
+      await unchanged('L’actualisation explicite des budgets', before, refreshBudgets);
+      await refreshBudgets.press('Enter');
+      if (attempts() !== 1) throw Error('Une actualisation des budgets est déjà en cours.');
       await assertDraft();
       release();
       await page.getByText(refreshError, { exact: true }).waitFor();
       await assertDraft();
+      await unchanged('La commande explicite après un échec', before, refreshBudgets);
+      await squareRefresh(retry);
+      const cue = page.getByText('Échec de lecture : réessayer sans effacer le brouillon.', { exact: true });
+      const [[, explicitY,, explicitHeight], [, cueY], [, retryY]] = await geometry(refreshBudgets, cue, retry);
+      if (cueY < explicitY + explicitHeight || retryY < explicitY + explicitHeight) {
+        throw Error('Le réessai ordinaire n’est pas séparé des actions de modification.');
+      }
+      if (attempts() !== 1) throw Error('Une actualisation concurrente des budgets a été envoyée.');
     });
     await delayed(page, creditsApi, null, async release => {
+      await refreshBudgets.scrollIntoViewIfNeeded();
+      const before = await geometry(refreshBudgets);
       await refreshBudgets.click();
-      await button(page, 'Actualisation…').waitFor();
+      await pendingRefresh(refreshBudgets);
+      await unchanged('Le réessai explicite des budgets', before, refreshBudgets);
       await assertDraft();
       release();
       await readBudget('125');
@@ -539,14 +645,21 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await page.getByText(refreshError, { exact: true }).waitFor();
     });
-    await delayed(page, creditsApi, null, async release => {
-      await retry.click();
+    await delayed(page, creditsApi, null, async (release, attempts) => {
+      await retry.scrollIntoViewIfNeeded();
+      const before = await geometry(refreshBudgets, retry);
+      await retry.press('Space');
+      await pendingRefresh(retry);
+      await expectFocus(retry, 'Réessai ordinaire des budgets en cours');
+      await unchanged('Les commandes de lecture pendant le réessai ordinaire', before, refreshBudgets, retry);
+      await retry.press('Enter');
       release();
       await page.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       await save(page).and(page.locator(':enabled')).waitFor();
       if (await budget(page).inputValue() !== '130' || await reasonField(page).inputValue() !== 'Réessai de lecture ordinaire') {
         throw Error('Le réessai ordinaire a supprimé le brouillon.');
       }
+      if (attempts() !== 1) throw Error('Le réessai ordinaire a envoyé plusieurs demandes.');
     });
     await button(page, 'Annuler').click();
 
@@ -1003,7 +1116,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await address(member).fill(email);
     await button(member, 'Continuer').click();
     await member.getByLabel('Mot de passe', { exact: true }).fill(password);
+    const signedIn = member.waitForResponse(`${origin}/api/auth/sign-in/email`);
     await button(member, 'Se connecter').click();
+    const signInResponse = await signedIn;
+    if (!signInResponse.ok()) throw Error(`Connexion du membre refusée (${signInResponse.status()}).`);
     await member.getByRole('heading', { name: 'Espace de travail', exact: true }).waitFor();
     if (await link(member, 'Administration').count()) throw Error('L’autorisation designer donne accès à l’administration.');
     await page.reload();
@@ -1019,7 +1135,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await delayed(page, usersApi, { status: 502 }, async release => {
       await button(dialog, 'Enregistrer').click();
       await dialog.waitFor({ state: 'hidden' });
-      await button(page, 'Actualisation…').waitFor();
+      await pendingRefresh(button(page, 'Actualiser'));
       await oldRole.waitFor();
       await activated.getByText('Designer', { exact: true }).waitFor();
       await page.getByText(mutationNotice, { exact: true }).waitFor();
@@ -1060,7 +1176,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await delayed(page, usersApi, { status: 403 }, async release => {
       await button(dialog, 'Enregistrer').click();
       await dialog.waitFor({ state: 'hidden' });
-      await button(page, 'Actualisation…').waitFor();
+      await pendingRefresh(button(page, 'Actualiser'));
       await activated.getByText('Designer', { exact: true }).waitFor();
       await page.getByText(mutationNotice, { exact: true }).waitFor();
       release();
