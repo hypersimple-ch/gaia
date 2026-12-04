@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { Agent } from '@mastra/core/agent';
 import { AgentController, type MastraDBMessage } from '@mastra/core/agent-controller';
+import { mastraDBMessageToSignal } from '@mastra/core/signals';
 import { Memory } from '@mastra/memory';
 import { PostgresStore } from '@mastra/pg';
 import type { Kysely } from 'kysely';
@@ -17,7 +18,7 @@ function weightedUsage(input: unknown, output: unknown, model: ModelTrace) {
     Number.isSafeInteger(output) && input >= 0 && output >= 0 ? model.inputCredits * input + model.outputCredits * output : 0;
 }
 
-type InferenceReceipt = { selection: SelectedModel; record: () => Promise<void>; attempted?: boolean; generationId?: string; weighted?: number; substituted?: boolean };
+type InferenceReceipt = { selection: SelectedModel; record: () => Promise<void>; inputReady: Promise<boolean>; attempted?: boolean; generationId?: string; weighted?: number; substituted?: boolean };
 const inferenceReceipt = new AsyncLocalStorage<InferenceReceipt>();
 
 // Cancellation can interrupt the SDK before its final usage event reaches AgentController.
@@ -27,6 +28,9 @@ const meteredFetch: typeof fetch = async (input, init) => {
   // Controller/SDK retries are not new authorized steps. Never call a provider twice for this turn.
   if (!receipt || receipt.attempted) throw new Error('Inference is not authorized for another attempt');
   receipt.attempted = true;
+  // The controller echoes its native user signal before inference, but normally saves it
+  // only once the step finishes. Make that same row durable before sending the provider call.
+  if (!await Promise.race([receipt.inputReady, delay(5_000, false, { ref: false })])) throw new Error('User input was not persisted');
   await receipt.record();
   const response = await fetch(input, init);
   if (!receipt || !response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return response;
@@ -75,18 +79,33 @@ async function cancelledUsage(receipt: InferenceReceipt, key: string | undefined
 }
 
 type ChatMessage = { id: string; role: string; text: string; model?: ModelTrace };
+function isUserMessage(message: MastraDBMessage): boolean {
+  return message.role === 'user' || message.role === 'signal' && mastraDBMessageToSignal(message).type === 'user';
+}
+function visibleMessage(message: MastraDBMessage): boolean {
+  return message.role === 'assistant' || isUserMessage(message);
+}
 function project(message: MastraDBMessage): ChatMessage {
+  if (message.role === 'signal') {
+    const { contents } = mastraDBMessageToSignal(message);
+    return { id: message.id, role: 'user', text: typeof contents === 'string' ? contents : contents.flatMap(part => part.type === 'text' ? [part.text] : []).join('') };
+  }
   const model = message.content.metadata?.gaiaModel as ModelTrace | undefined;
   return { id: message.id, role: message.role, model, text: message.content.parts.flatMap(part =>
     part.type === 'text' ? [part.text] : []).join('') };
 }
 
 type Status = 'running' | 'complete' | 'stopped' | 'error' | 'limited';
+type Variant = { id: string; title?: string };
+type ConversationState = { variantId: string; variantIds: string[]; acceptedIds: string[] };
+type SendOptions = { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string };
+type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'accepted' | 'invalid_request';
 export interface PrivateChat {
   list(userId: string): Promise<{ id: string; title?: string }[]>;
   create(userId: string): Promise<{ id: string }>;
-  read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[] } | undefined>;
-  send(userId: string, id: string, content: string, options?: { model?: string }): Promise<'not_found' | 'busy' | 'limited' | 'unavailable' | 'accepted'>;
+  read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[] } | undefined>;
+  send(userId: string, id: string, content: string, options?: SendOptions): Promise<SendResult>;
+  selectVariant(userId: string, id: string, variantId: string): Promise<'not_found' | 'busy' | 'accepted'>;
   stop(userId: string, id: string): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -120,20 +139,31 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   let initialized: Promise<void> | undefined;
   type Run = { userId: string; status: Status; messages: ChatMessage[]; limited: boolean; stopRequested: boolean; stop: () => void; }; 
   const runs = new Map<string, Run>();
+  // Serialize admission and variant selection before the first asynchronous operation.
+  const admitting = new Set<string>();
   function init() { return initialized ??= controller.init(); }
   async function own(userId: string, id: string) {
     await init();
     const thread = await memory.getThreadById({ threadId: id });
-    return thread?.resourceId === userId ? thread : undefined;
+    return thread?.resourceId === userId && !thread.metadata?.gaiaConversationId ? thread : undefined;
   }
   async function session(userId: string, id: string) {
     return controller.createSession({ id, resourceId: userId, ownerId: userId, threadId: id });
+  }
+  async function selected(userId: string, id: string) {
+    const root = await session(userId, id);
+    const state = await root.thread.getSetting({ key: 'gaiaConversationState' }) as ConversationState | undefined;
+    return { root, state: state ?? { variantId: id, variantIds: [id], acceptedIds: [] } };
+  }
+  async function variants(userId: string, state: ConversationState): Promise<Variant[]> {
+    const { threads } = await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false });
+    return state.variantIds.flatMap(id => threads.filter(thread => thread.id === id).map(({ id, title }) => ({ id, title })));
   }
   return {
     async list(userId: string) {
       await init();
       const { threads } = await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false });
-      return threads.map(({ id, title }) => ({ id, title }));
+      return threads.filter(thread => !thread.metadata?.gaiaConversationId).map(({ id, title }) => ({ id, title }));
     },
     async create(userId: string) {
       await init();
@@ -145,43 +175,93 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const thread = await own(userId, id);
       if (!thread) return;
       const active = runs.get(id);
-      const current = await session(userId, id);
-      const messages = (await current.thread.listActiveMessages()).filter(message => message.role === 'user' || message.role === 'assistant').map(project);
+      const { root, state } = await selected(userId, id);
+      const { variantId } = state;
+      const current = await session(userId, variantId);
+      const messages = (await current.thread.listActiveMessages()).filter(visibleMessage).map(project);
       const priorStatus = await current.thread.getSetting({ key: 'gaiaRunStatus' });
-      const preferred = await current.thread.getSetting({ key: 'gaiaPreferredModel' });
+      const preferred = await root.thread.getSetting({ key: 'gaiaPreferredModel' });
       const storedStatus: Status = priorStatus === 'running' ? 'error' : priorStatus === 'stopped' || priorStatus === 'limited' || priorStatus === 'error' ? priorStatus : 'complete';
       const status = active?.status ?? storedStatus;
-      return { id, title: thread.title, status, preferredModel: typeof preferred === 'string' ? preferred : undefined, messages: active?.status === 'running' ? active.messages : messages };
+      return { id, title: thread.title, status, preferredModel: typeof preferred === 'string' ? preferred : undefined, variantId, variants: await variants(userId, state), messages: active?.status === 'running' ? active.messages : messages };
     },
-    async send(userId: string, id: string, content: string, options?: { model?: string }) {
+    async selectVariant(userId, id, variantId) {
       if (!await own(userId, id)) return 'not_found';
+      if (admitting.has(id) || runs.has(id)) return 'busy';
+      admitting.add(id);
+      try {
+        const { root, state } = await selected(userId, id);
+        if (!state.variantIds.includes(variantId)) return 'not_found';
+        await root.thread.setSetting({ key: 'gaiaConversationState', value: { ...state, variantId } });
+        return 'accepted';
+      } finally { admitting.delete(id); }
+    },
+    async send(userId: string, id: string, content: string, options: SendOptions = {}) {
+      if (!await own(userId, id)) return 'not_found';
+      if (admitting.has(id)) return 'busy';
+      admitting.add(id);
+      try {
+      const { root, state } = await selected(userId, id);
+      const { variantId, acceptedIds } = state;
+      if (options.requestId && acceptedIds.includes(options.requestId)) return 'accepted';
+      if (options.variantId && options.variantId !== variantId) return 'busy';
       if (runs.get(id)?.status === 'running') return 'busy';
       const step = await credits.startStep(userId);
       if (!step) return 'limited';
-      const current = await session(userId, id);
-      const preferred = await current.thread.getSetting({ key: 'gaiaPreferredModel' });
-      const selection = await catalogue.select(options?.model ?? (typeof preferred === 'string' ? preferred : undefined));
+      const preferred = await root.thread.getSetting({ key: 'gaiaPreferredModel' });
+      const selection = await catalogue.select(options.model ?? (typeof preferred === 'string' ? preferred : undefined));
       if (!selection) return 'unavailable';
-      if (runs.get(id)?.status === 'running') return 'busy';
-      const run: Run = { userId, limited: false, stopRequested: false, status: 'running', messages: (await current.thread.listActiveMessages()).filter(message => message.role === 'user' || message.role === 'assistant').map(project), stop: () => { run.stopRequested = true; current.abort(); } };
-      if (runs.get(id)?.status === 'running') return 'busy';
-      runs.set(id, run);
-      try {
-        if (!run.messages.some(message => message.role === 'user')) {
-          const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
-          await current.thread.rename({ title, pin: false });
+      let current = await session(userId, variantId);
+      if (options.editId || options.regenerateId) {
+        const history = await current.thread.listActiveMessages();
+        const target = history.findIndex(message => message.id === (options.editId ?? options.regenerateId));
+        if (target < 0 || (options.editId ? !isUserMessage(history[target]) : history[target].role !== 'assistant')) return 'invalid_request';
+        let prefixEnd = target;
+        if (options.regenerateId) {
+          while (prefixEnd >= 0 && !isUserMessage(history[prefixEnd])) prefixEnd--;
+          if (prefixEnd < 0) return 'invalid_request';
+          content = project(history[prefixEnd]).text;
         }
-        await current.thread.setSetting({ key: 'gaiaPreferredModel', value: selection.trace.id });
-        await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'running' });
+        // Mastra owns and copies the canonical prefix; no secondary transcript is stored.
+        const prefix = history.slice(0, prefixEnd).map(message => message.id);
+        const branchId = randomUUID();
+        const branch = await memory.cloneThread({
+          sourceThreadId: variantId, newThreadId: branchId, resourceId: userId,
+          metadata: { gaiaConversationId: id, gaiaRunStatus: 'running' },
+          options: { messageFilter: { messageIds: prefix.length ? prefix : [branchId] } },
+        });
+        current = await session(userId, branch.thread.id);
+        state.variantId = branch.thread.id;
+        state.variantIds = [...state.variantIds, branch.thread.id];
       }
-      catch (error) { runs.delete(id); throw error; }
+      const run: Run = { userId, limited: false, stopRequested: false, status: 'running', messages: (await current.thread.listActiveMessages()).filter(visibleMessage).map(project), stop: () => { run.stopRequested = true; current.abort(); } };
+      if (!run.messages.some(message => message.role === 'user')) {
+        const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
+        await current.thread.rename({ title, pin: false });
+      }
+      await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'running' });
+      // Record admission durably before inference, so a replay after process death never starts another run.
+      if (options.requestId) state.acceptedIds = [...acceptedIds, options.requestId];
+      await root.thread.setSetting({ key: 'gaiaPreferredModel', value: selection.trace.id });
+      await root.thread.setSetting({ key: 'gaiaConversationState', value: state });
+      runs.set(id, run);
       let weighted = 0;
       const outcome: { reason: Status; technicalFailure: boolean } = { reason: 'error', technicalFailure: false };
+      const originalIds = new Set(run.messages.map(message => message.id));
+      let inputSaved = false;
+      const { promise: inputReady, resolve: resolveInput } = Promise.withResolvers<boolean>();
+      const eventId = randomUUID();
+      const receipt: InferenceReceipt = { selection, record: () => recordModelAttempt(database, eventId, selection.trace), inputReady };
       const unsubscribe = current.subscribe(event => {
-        if (event.type === 'message_start' && (event.message.role === 'user' || event.message.role === 'assistant')) {
+        if (event.type === 'message_start' && visibleMessage(event.message)) {
           const message = project(event.message);
           if (message.role === 'assistant') message.model = selection.trace;
           if (!run.messages.some(prior => prior.id === message.id)) run.messages.push(message);
+          if (!inputSaved && isUserMessage(event.message) && !originalIds.has(message.id)) {
+            inputSaved = true;
+            void memory.saveMessages({ messages: [{ ...event.message, threadId: state.variantId, resourceId: userId }] })
+              .then(() => resolveInput(true), () => resolveInput(false));
+          }
         }
         if (event.type === 'message_update' && event.event.type === 'text-delta') {
           const message = run.messages.find(m => m.id === event.id);
@@ -191,9 +271,6 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         if (event.type === 'usage_update') weighted = weightedUsage(event.usage.promptTokens, event.usage.completionTokens, selection.trace);
         if (event.type === 'agent_end') outcome.reason = event.reason === 'complete' ? 'complete' : event.reason === 'aborted' ? 'stopped' : 'error';
       });
-      const originalIds = new Set(run.messages.map(message => message.id));
-      const eventId = randomUUID();
-      const receipt: InferenceReceipt = { selection, record: () => recordModelAttempt(database, eventId, selection.trace) };
       void (async () => {
         try {
           const authorized = await credits.startStep(userId);
@@ -236,6 +313,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         }
       })().catch(() => { /* The run's terminal state is already set; no unhandled rejection. */ });
       return 'accepted';
+      } finally { admitting.delete(id); }
     },
     async close() {
       for (const run of runs.values()) run.stop();
