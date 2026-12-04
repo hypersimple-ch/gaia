@@ -275,21 +275,21 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       if (!thread || deleted.has(id)) return;
       readers.set(id, (readers.get(id) ?? 0) + 1);
       try {
-        const active = runs.get(id);
         const { state } = await selected(userId, id);
         const { variantId } = state;
         const current = await session(userId, variantId);
-        const messages = (await current.thread.listActiveMessages()).filter(visibleMessage).map(project);
+        const availableVariants = await variants(userId, state);
+        const live = runs.get(id);
+        if (live?.status === 'running') {
+          return deleted.has(id) ? undefined : { id, title: thread.title, status: live.status, variantId, variants: availableVariants, messages: live.messages };
+        }
+        // A terminal status is published after Mastra persists the response. Read in
+        // that order so a settlement cannot pair a terminal state with older messages.
         const priorStatus = await current.thread.getSetting({ key: 'gaiaRunStatus' });
         const storedStatus: Status = priorStatus === 'running' ? 'error' : priorStatus === 'stopped' || priorStatus === 'limited' || priorStatus === 'error' ? priorStatus : 'complete';
-        const status = active?.status ?? storedStatus;
-        const view = { id, title: thread.title, status, variantId, variants: await variants(userId, state), messages: active?.status === 'running' ? active.messages : messages };
-        return deleted.has(id) ? undefined : view;
-      } finally {
-        const count = readers.get(id)! - 1;
-        if (count) readers.set(id, count); else readers.delete(id);
-        if (deleted.has(id)) schedulePurge();
-      }
+        const messages = (await current.thread.listActiveMessages()).filter(visibleMessage).map(project);
+        return deleted.has(id) ? undefined : { id, title: thread.title, status: storedStatus, variantId, variants: availableVariants, messages };
+      } finally { releaseReader(id); }
     },
     async selectVariant(userId, id, variantId) {
       if (!await own(userId, id) || deleted.has(id)) return 'not_found';
@@ -383,6 +383,19 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           catch { if (!run.stopRequested) throw new Error('Generation failed'); }
           if (run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete') {
             outcome.reason = 'stopped';
+            // abort() can release sendMessage before Mastra flushes the partial.
+            // Stream IDs differ from storage IDs: do not manufacture a second message.
+            const partial = run.messages.find(message => message.role === 'assistant' && !originalIds.has(message.id))?.text;
+            if (partial) {
+              const deadline = Date.now() + 10_000;
+              for (let pause = 10; ; pause = Math.min(pause * 2, 250)) {
+                const history = await current.thread.listActiveMessages();
+                if (history.some(message => message.role === 'assistant' && !originalIds.has(message.id) &&
+                  project(message).text.startsWith(partial))) break;
+                if (Date.now() >= deadline) throw new Error('Interrupted response was not persisted');
+                await delay(pause);
+              }
+            }
             if (!weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
           }
           if (outcome.reason === 'complete') {
