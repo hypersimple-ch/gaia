@@ -485,6 +485,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await pendingRefresh(refresh);
         await assertData();
         await unchanged(subject, before, content, refresh);
+        await expectFocus(refresh, `${subject} : la commande en cours conserve le focus`);
         await refresh.press('Enter');
         release();
         await readyRefresh.waitFor();
@@ -606,6 +607,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await squareRefresh(refreshBudgets);
       await refreshBudgets.press('Enter');
       await pendingRefresh(refreshBudgets);
+      await expectFocus(refreshBudgets, 'L’actualisation explicite des budgets en cours');
       await unchanged('L’actualisation explicite des budgets', before, refreshBudgets);
       await refreshBudgets.press('Enter');
       if (attempts() !== 1) throw Error('Une actualisation des budgets est déjà en cours.');

@@ -1,7 +1,6 @@
 "use client";
 
-import { Button, Spinner } from "@heroui/react";
-import { ActionToast, Notice, Pictogram } from "@gaia/ui";
+import { ActionButton, ActionToast, Notice, Pictogram, RefreshButton } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
 import { CreditNotices } from "../credit-notice";
@@ -203,7 +202,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                         <div className="tenant-credit-field">
                           <label htmlFor={`budget-${id}`}>Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></label>
                           <input ref={index === 0 ? firstField : undefined} id={`budget-${id}`} name={`budget-${id}`}
-                            className="input" type="number" inputMode="numeric" min={consumed} max={cycle.envelope} step={1}
+                            className="gaia-input" type="number" inputMode="numeric" min={consumed} max={cycle.envelope} step={1}
                             required readOnly={pending} value={draft.values[id] ?? String(budget)} onChange={(event) => {
                               const value = event.currentTarget.value;
                               setDraft(current => current && ({
@@ -241,7 +240,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                 : `Crédits non attribués après modification : ${units.format(unallocated)}.`}</p>
               <div className="tenant-credit-field tenant-credit-reason">
                 <label htmlFor="budget-reason">Motif de la modification (obligatoire)</label>
-                <input id="budget-reason" name="reason" className="input" type="text" maxLength={160}
+                <input id="budget-reason" name="reason" className="gaia-input" type="text" maxLength={160}
                   required pattern={".*\\S.*"} aria-describedby="budget-reason-help"
                   readOnly={pending} value={reason} onChange={(event) => {
                     const value = event.currentTarget.value;
@@ -251,17 +250,16 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               </div>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
               <div className="tenant-admin-dialog-actions">
-                <Button variant="ghost" isIconOnly type="button" className="gaia-refresh" aria-label="Actualiser les budgets"
-                  onPress={refreshDraft} isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing}>
-                  {explicitRefreshing ? <Spinner size="sm" color="current" /> : <Pictogram name="refaire" />}
-                </Button>
+                <RefreshButton aria-label="Actualiser les budgets" onPress={refreshDraft}
+                  isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} />
                 <button className="gaia-modal-button" type="button" disabled={pending} onClick={() => {
                   setDraft(null);
                   requestAnimationFrame(() => launcher.current?.focus());
                 }}>Annuler</button>
-                <button className="gaia-modal-button gaia-modal-button--primary" type="submit" disabled={pending || loading}>
-                  {pending ? "Enregistrement…" : "Enregistrer les budgets"}
-                </button>
+                <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit"
+                  isDisabled={loading && !pending} isPending={pending} pendingLabel="Enregistrement…">
+                  Enregistrer les budgets
+                </ActionButton>
               </div>
               {refreshFailed && (
                 <div className="tenant-admin-toolbar">
