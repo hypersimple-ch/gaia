@@ -8,6 +8,17 @@
 .chat-sidebar .chat-new { background: white; border: 1px solid var(--border); font-weight: 600; border-radius: 999px; }
 .chat-history { display: grid; gap: .25rem; overflow: auto; }
 .chat-history button[aria-current], .chat-history button:hover { background: white; }
+.chat-history-search { display: grid; gap: .25rem; padding: 0 .5rem; font-size: .875rem; }
+.chat-history-search input { background: white; border: 1px solid var(--border); border-radius: .5rem; padding: .5rem; width: 100%; }
+.chat-history-row { display: flex; gap: .25rem; min-width: 0; }
+.chat-history-row > button:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-history-menu { min-width: 2rem; padding-inline: .5rem !important; text-align: center !important; }
+.chat-history-popover { border: 1px solid var(--border); background: white; border-radius: .5rem; padding: .25rem; box-shadow: 0 .5rem 1.5rem #13203320; min-width: 9rem; }
+.chat-history-popover [role="menuitem"] { padding: .5rem .75rem; border-radius: .25rem; cursor: pointer; }
+.chat-history-popover [data-focused] { background: #f1f4f8; outline: none; }
+.chat-delete-all, .chat-history-status { color: var(--muted); font-size: .875rem; }
+.chat-delete-all[data-disabled] { opacity: .45; }
+.chat-history-status { padding-inline: .75rem; }
 .chat-account { margin-top: auto; display: grid; gap: .5rem; padding: .75rem; overflow-wrap: anywhere; }
 .chat-account small { color: var(--muted); }
 .chat-workspace { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100svh; background: white; min-width: 0; }

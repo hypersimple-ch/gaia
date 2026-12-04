@@ -106,6 +106,59 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
 
 const texts = snapshot => snapshot.messages.map(message => message.text);
 
+test('private history supports title search, rename and durable deletion', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request(f.path, { title: 'Projet Fictif' }, 'PATCH')).status, 204);
+  assert.deepEqual(await (await f.request('/api/chat/threads?q=fictif')).json(), [{ id: f.id, title: 'Projet Fictif' }]);
+  assert.equal((await f.request(f.path, undefined, 'DELETE')).status, 204);
+  assert.equal((await f.request(f.path)).status, 404);
+  assert.equal((await f.send('Conversation supprimée')).status, 404);
+  await f.restart();
+  assert.deepEqual(await (await f.request('/api/chat/threads?q=fictif')).json(), []);
+  assert.equal((await f.request(f.path)).status, 404);
+});
+
+test('history searches nonselected variants and deletion during generation cannot resurrect a private chat', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const original = await f.complete('Secret branche originale');
+  const branch = await f.complete('Autre variante', { editId: original.messages[0].id });
+  await f.select(original.variantId);
+  const search = async (word, headers = {}) => (await (await f.request(`/api/chat/threads?q=${encodeURIComponent(word)}`, undefined, 'GET', headers)).json()).map(thread => thread.id);
+  assert.deepEqual(await search('autre VARIANTE'), [f.id]);
+  assert.deepEqual(await search('Réponse fictive 2'), [f.id]);
+  const secondEmail = 'other-history@example.test';
+  const invited = await f.request('/api/admin/invitations', { email: secondEmail, role: 'member', designer: false });
+  assert.ok(invited.ok, await invited.clone().text());
+  const token = new URLSearchParams(new URL((await invited.json()).invitationUrl).hash.slice(1)).get('token');
+  assert.equal((await f.request('/api/invitations/accept', { token, password })).status, 204);
+  const session = await f.request('/api/auth/sign-in/email', { email: secondEmail, password });
+  assert.equal(session.status, 200);
+  const headers = { cookie: session.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') };
+  assert.deepEqual(await search('Secret', headers), []);
+  assert.equal((await f.request(f.path, undefined, 'GET', headers)).status, 404);
+  assert.equal((await f.request(f.path, { title: 'intrusion' }, 'PATCH', headers)).status, 404);
+  assert.equal((await f.request(f.path, undefined, 'DELETE', headers)).status, 404);
+  const { id: otherId } = await (await f.request('/api/chat/threads', {}, 'POST', headers)).json();
+  assert.equal((await f.request(`/api/chat/threads/${otherId}`, { title: 'Secret autre membre' }, 'PATCH', headers)).status, 204);
+  assert.deepEqual(await search('Secret autre membre'), []);
+  const charged = await f.consumed();
+  assert.equal((await f.send('interrompre cette génération')).status, 202);
+  await f.until(snapshot => snapshot.status === 'running' && snapshot.messages.some(message => message.text.includes('interrompre')));
+  assert.equal((await f.request(f.path, undefined, 'DELETE')).status, 204);
+  for (const path of [f.path, `${f.path}/events`, `/api/chat/threads/${branch.variantId}`]) assert.equal((await f.request(path)).status, 404);
+  assert.equal((await f.send('Ne pas ressusciter')).status, 404);
+  assert.equal((await f.request(`${f.path}/variants/${original.variantId}/select`, {})).status, 404);
+  assert.deepEqual(await search('Secret'), []);
+  await f.request('/api/chat/threads', {});
+  await f.request('/api/chat/threads', {});
+  assert.equal((await f.request('/api/chat/threads', undefined, 'DELETE')).status, 204);
+  await f.restart();
+  assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
+  assert.deepEqual(await search('Secret', headers), [otherId]);
+  assert.equal((await f.request(f.path)).status, 404);
+  assert.equal(await f.consumed(), charged);
+});
+
 test('editing and regenerating preserve earlier paths; selection changes only canonical context', { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   await f.complete('Premier message');
@@ -221,4 +274,23 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('button', { name: 'Régénérer', exact: true }).click();
   await history.getByText('Réponse fictive 4', { exact: true }).waitFor();
   assert.equal(f.prompts.length, 4);
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).fill('Message original');
+  const privateHistory = page.getByRole('navigation', { name: 'Historique privé' });
+  await privateHistory.getByRole('button', { name: 'Message original', exact: true }).waitFor();
+  await privateHistory.getByRole('button', { name: 'Actions sur Message original' }).click();
+  await page.getByRole('menuitem', { name: 'Renommer' }).click();
+  await page.getByRole('textbox', { name: 'Titre' }).fill('Historique renommé');
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await privateHistory.getByRole('button', { name: 'Historique renommé', exact: true }).waitFor();
+  await privateHistory.getByRole('button', { name: 'Actions sur Historique renommé' }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.getByText(/Votre mémoire personnelle et vos documents externes ne sont pas touchés/).waitFor();
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await page.getByText(/Conversation supprimée/).waitFor();
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).fill('');
+  await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
+  await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await page.getByText(/Conversations supprimées/).waitFor();
 });

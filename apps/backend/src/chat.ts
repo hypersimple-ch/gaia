@@ -7,7 +7,7 @@ import { AgentController, type MastraDBMessage } from '@mastra/core/agent-contro
 import { mastraDBMessageToSignal } from '@mastra/core/signals';
 import { Memory } from '@mastra/memory';
 import { PostgresStore } from '@mastra/pg';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { creditsStore } from './credits.js';
 import type { TenantDatabase } from './store.js';
 
@@ -100,12 +100,15 @@ type ConversationState = { variantId: string; variantIds: string[]; acceptedIds:
 type SendOptions = { requestId?: string; variantId?: string; editId?: string; regenerateId?: string };
 type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'accepted' | 'invalid_request';
 export interface PrivateChat {
-  list(userId: string): Promise<{ id: string; title?: string }[]>;
+  list(userId: string, query?: string): Promise<{ id: string; title?: string }[]>;
   create(userId: string): Promise<{ id: string }>;
+  rename(userId: string, id: string, title: string): Promise<'accepted' | 'not_found' | 'busy'>;
+  remove(userId: string, id?: string): Promise<boolean>;
   read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; messages: ChatMessage[]; variantId: string; variants: Variant[] } | undefined>;
   send(userId: string, id: string, content: string, options?: SendOptions): Promise<SendResult>;
   selectVariant(userId: string, id: string, variantId: string): Promise<'not_found' | 'busy' | 'accepted'>;
   stop(userId: string, id: string): Promise<boolean>;
+  start(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -135,11 +138,68 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   const runs = new Map<string, Run>();
   // Serialize admission and variant selection before the first asynchronous operation.
   const admitting = new Set<string>();
-  function init() { return initialized ??= controller.init(); }
+  const deleted = new Set<string>();
+  const readers = new Map<string, number>();
+  const purging = new Set<string>();
+  let activeLists = 0;
+  let retentionTimer: ReturnType<typeof setInterval> | undefined;
+  async function purge() {
+    // Only purge after all in-flight readers/admissions and the generation have released the root.
+    const pending = await sql<{ id: string; user_id: string }>`select id, user_id from gaia_chat.gaia_pending_deletion`.execute(database);
+    for (const { id, user_id } of pending.rows) {
+      if (activeLists || purging.has(id) || admitting.has(id) || readers.has(id)) continue;
+      const run = runs.get(id);
+      if (run) { run.stop(); continue; }
+      purging.add(id);
+      try {
+        const { threads } = await memory.listThreads({ filter: { resourceId: user_id }, page: 0, perPage: false });
+        for (const thread of threads.filter(t => t.id === id || t.metadata?.gaiaConversationId === id)) {
+          await controller.deleteSession({ sessionId: thread.id });
+          // Mastra's memory API removes canonical messages, queues, vectors and
+          // thread-scoped observations, but not independent controller storage.
+          await database.transaction().execute(async trx => {
+            await sql`delete from gaia_chat.mastra_thread_state where "threadId" = ${thread.id}`.execute(trx);
+            await sql`delete from gaia_chat.mastra_notifications where "threadId" = ${thread.id}`.execute(trx);
+            await sql`delete from gaia_chat.mastra_background_tasks where thread_id = ${thread.id}`.execute(trx);
+            await sql`delete from gaia_chat.mastra_scorers where "threadId" = ${thread.id}`.execute(trx);
+            await sql`delete from gaia_chat.mastra_ai_spans where "threadId" = ${thread.id} or "sessionId" = ${thread.id}`.execute(trx);
+          });
+          await memory.deleteThread(thread.id);
+        }
+        await sql`delete from gaia_chat.gaia_pending_deletion where id = ${id}`.execute(database);
+        deleted.delete(id);
+      } catch {
+        console.error('Private conversation purge will retry');
+      } finally { purging.delete(id); }
+    }
+  }
+  function schedulePurge() { void purge().catch(() => { console.error('Private conversation purge will retry'); }); }
+  function init() {
+    return initialized ??= (async () => {
+      await controller.init();
+      await sql`create table if not exists gaia_chat.gaia_pending_deletion (id text primary key, user_id text not null)`.execute(database);
+      const pending = await sql<{ id: string }>`select id from gaia_chat.gaia_pending_deletion`.execute(database);
+      for (const row of pending.rows) deleted.add(row.id);
+      await purge();
+      retentionTimer = setInterval(schedulePurge, 60_000);
+      retentionTimer.unref();
+    })();
+  }
   async function own(userId: string, id: string) {
     await init();
-    const thread = await memory.getThreadById({ threadId: id });
-    return thread?.resourceId === userId && !thread.metadata?.gaiaConversationId ? thread : undefined;
+    if (deleted.has(id)) return;
+    readers.set(id, (readers.get(id) ?? 0) + 1);
+    try {
+      const thread = await memory.getThreadById({ threadId: id });
+      return !deleted.has(id) && thread?.resourceId === userId && !thread.metadata?.gaiaConversationId ? thread : undefined;
+    } finally {
+      releaseReader(id);
+    }
+  }
+  function releaseReader(id: string) {
+    const count = readers.get(id)! - 1;
+    if (count) readers.set(id, count); else readers.delete(id);
+    if (deleted.has(id)) schedulePurge();
   }
   async function session(userId: string, id: string) {
     return controller.createSession({ id, resourceId: userId, ownerId: userId, threadId: id });
@@ -154,10 +214,55 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     return state.variantIds.flatMap(id => threads.filter(thread => thread.id === id).map(({ id, title }) => ({ id, title })));
   }
   return {
-    async list(userId: string) {
+    start: init,
+    async list(userId: string, query = '') {
       await init();
-      const { threads } = await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false });
-      return threads.filter(thread => !thread.metadata?.gaiaConversationId).map(({ id, title }) => ({ id, title }));
+      activeLists++;
+      try {
+        const { threads } = await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false });
+        const needle = query.trim().toLocaleLowerCase();
+        const result: { id: string; title?: string }[] = [];
+        for (const thread of threads.filter(t => !t.metadata?.gaiaConversationId)) {
+          if (deleted.has(thread.id)) continue;
+          let match = !needle || (thread.title ?? '').toLocaleLowerCase().includes(needle);
+          if (!match) {
+            for (const variant of threads.filter(t => t.id === thread.id || t.metadata?.gaiaConversationId === thread.id)) {
+              if ((variant.title ?? '').toLocaleLowerCase().includes(needle)) { match = true; break; }
+              const { messages } = await memory.recall({ threadId: variant.id, resourceId: userId, perPage: false, hideSignals: false });
+              if (messages.filter(visibleMessage).some(m => project(m).text.toLocaleLowerCase().includes(needle))) { match = true; break; }
+            }
+          }
+          if (match && !deleted.has(thread.id)) result.push({ id: thread.id, title: thread.title });
+        }
+        return result.filter(thread => !deleted.has(thread.id));
+      } finally { activeLists--; if (deleted.size) schedulePurge(); }
+    },
+    async rename(userId, id, title) {
+      if (!await own(userId, id) || deleted.has(id)) return 'not_found';
+      if (admitting.has(id) || runs.has(id)) return 'busy';
+      admitting.add(id);
+      try {
+        const root = await session(userId, id);
+        await root.thread.rename({ title, pin: true });
+        return deleted.has(id) ? 'not_found' : 'accepted';
+      } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
+    },
+    async remove(userId, id) {
+      await init();
+      const targets = id ? (await own(userId, id) ? [id] : []) : (await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false })).threads.filter(t => !t.metadata?.gaiaConversationId && !deleted.has(t.id)).map(t => t.id);
+      if (id && !targets.length) return false;
+      for (const target of targets) deleted.add(target);
+      try {
+        await database.transaction().execute(async trx => {
+          for (const target of targets) await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${target}, ${userId}) on conflict do nothing`.execute(trx);
+        });
+      } catch (error) {
+        for (const target of targets) deleted.delete(target);
+        throw error;
+      }
+      for (const target of targets) runs.get(target)?.stop();
+      await purge();
+      return true;
     },
     async create(userId: string) {
       await init();
@@ -167,19 +272,27 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     },
     async read(userId: string, id: string) {
       const thread = await own(userId, id);
-      if (!thread) return;
-      const active = runs.get(id);
-      const { state } = await selected(userId, id);
-      const { variantId } = state;
-      const current = await session(userId, variantId);
-      const messages = (await current.thread.listActiveMessages()).filter(visibleMessage).map(project);
-      const priorStatus = await current.thread.getSetting({ key: 'gaiaRunStatus' });
-      const storedStatus: Status = priorStatus === 'running' ? 'error' : priorStatus === 'stopped' || priorStatus === 'limited' || priorStatus === 'error' ? priorStatus : 'complete';
-      const status = active?.status ?? storedStatus;
-      return { id, title: thread.title, status, variantId, variants: await variants(userId, state), messages: active?.status === 'running' ? active.messages : messages };
+      if (!thread || deleted.has(id)) return;
+      readers.set(id, (readers.get(id) ?? 0) + 1);
+      try {
+        const active = runs.get(id);
+        const { state } = await selected(userId, id);
+        const { variantId } = state;
+        const current = await session(userId, variantId);
+        const messages = (await current.thread.listActiveMessages()).filter(visibleMessage).map(project);
+        const priorStatus = await current.thread.getSetting({ key: 'gaiaRunStatus' });
+        const storedStatus: Status = priorStatus === 'running' ? 'error' : priorStatus === 'stopped' || priorStatus === 'limited' || priorStatus === 'error' ? priorStatus : 'complete';
+        const status = active?.status ?? storedStatus;
+        const view = { id, title: thread.title, status, variantId, variants: await variants(userId, state), messages: active?.status === 'running' ? active.messages : messages };
+        return deleted.has(id) ? undefined : view;
+      } finally {
+        const count = readers.get(id)! - 1;
+        if (count) readers.set(id, count); else readers.delete(id);
+        if (deleted.has(id)) schedulePurge();
+      }
     },
     async selectVariant(userId, id, variantId) {
-      if (!await own(userId, id)) return 'not_found';
+      if (!await own(userId, id) || deleted.has(id)) return 'not_found';
       if (admitting.has(id) || runs.has(id)) return 'busy';
       admitting.add(id);
       try {
@@ -187,10 +300,10 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         if (!state.variantIds.includes(variantId)) return 'not_found';
         await root.thread.setSetting({ key: 'gaiaConversationState', value: { ...state, variantId } });
         return 'accepted';
-      } finally { admitting.delete(id); }
+      } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
     },
     async send(userId: string, id: string, content: string, options: SendOptions = {}) {
-      if (!await own(userId, id)) return 'not_found';
+      if (!await own(userId, id) || deleted.has(id)) return 'not_found';
       if (admitting.has(id)) return 'busy';
       admitting.add(id);
       try {
@@ -226,7 +339,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         state.variantIds = [...state.variantIds, branch.thread.id];
       }
       const run: Run = { userId, limited: false, stopRequested: false, status: 'running', messages: (await current.thread.listActiveMessages()).filter(visibleMessage).map(project), stop: () => { run.stopRequested = true; current.abort(); } };
-      if (!run.messages.some(message => message.role === 'user')) {
+      if (!run.messages.some(message => message.role === 'user') && !(await memory.getThreadById({ threadId: variantId }))?.metadata?.titlePinned) {
         const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
         await current.thread.rename({ title, pin: false });
       }
@@ -235,6 +348,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       if (options.requestId) state.acceptedIds = [...acceptedIds, options.requestId];
       await root.thread.setSetting({ key: 'gaiaConversationState', value: state });
       runs.set(id, run);
+      if (deleted.has(id)) run.stop();
       let weighted = 0;
       const outcome: { reason: Status; technicalFailure: boolean } = { reason: 'error', technicalFailure: false };
       const originalIds = new Set(run.messages.map(message => message.id));
@@ -290,16 +404,18 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           }
         } catch { outcome.reason = 'error'; }
         finally {
+          if (inputSaved) await receipt.inputReady;
           unsubscribe();
           const status = run.limited ? 'limited' : outcome.reason;
           try { await current.thread.setSetting({ key: 'gaiaRunStatus', value: status }); }
-          finally { run.status = status; if (runs.get(id) === run) runs.delete(id); }
+          finally { run.status = status; if (runs.get(id) === run) runs.delete(id); if (deleted.has(id)) schedulePurge(); }
         }
       })().catch(() => { /* The run's terminal state is already set; no unhandled rejection. */ });
       return 'accepted';
-      } finally { admitting.delete(id); }
+      } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
     },
     async close() {
+      clearInterval(retentionTimer);
       for (const run of runs.values()) run.stop();
       if (initialized) {
         await initialized;
