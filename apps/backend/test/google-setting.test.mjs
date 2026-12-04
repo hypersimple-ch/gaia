@@ -50,16 +50,25 @@ test('new spaces default to disabled and the provider read and public methods re
   assert.deepEqual(await (await alpine.request(path, { authorization })).json(), { google: false, revision: 0 });
   assert.deepEqual(await (await alpine.request(methods)).json(), { google: false });
 
-  // Arrange an enabled setting until the provider mutation seam is introduced by #174.
-  await alpine.db.updateTable('gaia_workspace').set({ google_login_enabled: true, google_login_revision: 3 }).execute();
+  assert.equal((await alpine.request(path, {}, { google: true, revision: 0 })).status, 401);
+  assert.equal((await alpine.request(path, { authorization }, { google: 'true', revision: 0 })).status, 400);
+  const enable = await alpine.request(path, { authorization }, { google: true, revision: 0 });
+  assert.equal(enable.status, 200);
+  assert.deepEqual(await enable.json(), { google: true, revision: 1 });
   const alpineReload = await alpine.reload();
   const lemanReload = await leman.reload();
-  assert.deepEqual(await (await alpineReload(path, { authorization })).json(), { google: true, revision: 3 });
+  assert.deepEqual(await (await alpineReload(path, { authorization })).json(), { google: true, revision: 1 });
   assert.deepEqual(await (await alpineReload(methods)).json(), { google: true });
   assert.deepEqual(await (await lemanReload(path, { authorization })).json(), { google: false, revision: 0 });
   assert.deepEqual(await (await lemanReload(methods)).json(), { google: false });
+  assert.equal((await alpineReload(path, { authorization }, { google: false, revision: 0 })).status, 409);
+  const disable = await alpineReload(path, { authorization }, { google: false, revision: 1 });
+  assert.equal(disable.status, 200);
+  assert.deepEqual(await disable.json(), { google: false, revision: 2 });
+  assert.deepEqual(await (await alpineReload(methods)).json(), { google: false });
 
   const unavailable = await alpine.reload(null);
   assert.equal((await unavailable(path, { authorization })).status, 503);
+  assert.equal((await unavailable(path, { authorization }, { google: true, revision: 2 })).status, 503);
   assert.deepEqual(await (await unavailable(methods)).json(), { google: false });
 });

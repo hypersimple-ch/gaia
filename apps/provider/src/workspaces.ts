@@ -40,6 +40,7 @@ export type WorkspaceStore = {
   readCatalogue(slug: string): Promise<ProviderCatalogue>;
   updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
+  updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting): Promise<GoogleLoginSetting>;
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -267,10 +268,11 @@ async function requestCatalogue(target: Deployment, body?: object) {
   return readTenantJson(response);
 }
 
-async function requestGoogleLoginSetting(target: Deployment): Promise<GoogleLoginSetting> {
+async function requestGoogleLoginSetting(target: Deployment, change?: GoogleLoginSetting): Promise<GoogleLoginSetting> {
   const response = await fetch(`${target.origin}/api/auth/google/setting`, {
-    redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}` },
+    method: change ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(change && { 'content-type': 'application/json' }) },
+    body: change && JSON.stringify(change),
   });
   if (!response.ok) {
     await response.body?.cancel();
@@ -280,6 +282,9 @@ async function requestGoogleLoginSetting(target: Deployment): Promise<GoogleLogi
   if (typeof data?.google !== 'boolean' || typeof data.revision !== 'number' ||
       !Number.isSafeInteger(data.revision) || data.revision < 0) {
     throw new InputError('Réglage de connexion Google inattendu.');
+  }
+  if (change && (data.google !== change.google || data.revision !== change.revision + 1)) {
+    throw new InputError('Modification de la connexion Google non confirmée.');
   }
   return { google: data.google, revision: data.revision };
 }
@@ -642,6 +647,14 @@ export function openWorkspaces(): WorkspaceStore {
     async readGoogleLoginSetting(slug: string) {
       const target = await inspect(slug, brandingWorkspace(slug));
       return requestGoogleLoginSetting(target);
+    },
+    async updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting) {
+      const target = await inspect(slug, brandingWorkspace(slug));
+      try {
+        return await requestGoogleLoginSetting(target, change);
+      } catch {
+        throw new InputError('Modification de la connexion Google non confirmée. Actualisez avant de réessayer.');
+      }
     },
     async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
       if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');

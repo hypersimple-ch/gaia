@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { canEditBranding } from '../../../../src/workspaces';
 import { requireProviderSession } from '../../../../lib/session';
 import { ProviderConsole } from '../../../provider-console';
+import { GoogleLoginEditor } from './google-login-editor';
 import '../branding/branding.css';
 
 export default async function GoogleLoginPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -16,9 +17,8 @@ export default async function GoogleLoginPage({ params }: { params: Promise<{ sl
     <ProviderConsole title="Connexion Google" csrf={auth.session.csrf}>
       <a className="provider-control provider-control-outline branding-back" href={back}>Retour aux espaces</a>
       <h2>{workspace.name}</h2>
-      {setting
-        ? <p>Connexion Google : <strong>{setting.google ? 'Activée' : 'Désactivée'}</strong></p>
-        : <p>Connexion Google : <strong>État indisponible</strong>. Actualisez la page pour réessayer.</p>}
+      <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
+        initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
     </ProviderConsole>
   );
 }
