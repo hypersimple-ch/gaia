@@ -1001,6 +1001,10 @@ async function replay(page) {
               .split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' '));
             if (!described.includes(message)) throw Error(`Erreur non associée au champ : ${message}`);
           }
+          await nameField.fill(' ');
+          equal(await nameField.getAttribute('aria-invalid'), 'true', 'Nom composé d’espaces toujours invalide');
+          await address.fill('camille@menuiserie');
+          equal(await address.getAttribute('aria-invalid'), 'true', 'Adresse acceptée par HTML mais invalide pour le provisionnement');
           await page.evaluate(() => window.scrollTo(0, 0));
           await stable('Erreurs de création');
           for (const [field, , valid, message] of fields) {
@@ -1022,6 +1026,36 @@ async function replay(page) {
     await form.getByLabel('Adresse e-mail').fill(firstAddress);
     await form.getByLabel('Couleur des actions').fill(color);
     await form.getByLabel('Logo (facultatif)').fill('/gaia.svg');
+    async function serverFieldRejection(field, invalid, corrected, fieldName) {
+      await field.fill(invalid);
+      const [response] = await Promise.all([
+        page.waitForResponse(response => response.url() === `${supplier}/api/workspaces` && response.request().method() === 'POST'),
+        form.getByRole('button', {name:'Créer l’espace'}).click(),
+      ]);
+      equal(response.status(), 422, `Refus réel de création : ${fieldName}`);
+      const result = await response.json();
+      equal(result.field, fieldName, 'Champ identifié par le serveur');
+      const alert = form.getByRole('alert').filter({hasText:result.error});
+      await alert.waitFor();
+      await waitForFocus(field);
+      equal(await field.getAttribute('aria-invalid'), 'true', 'Refus serveur associé au champ');
+      await page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog').waitFor({state:'hidden'});
+      if (fieldName === 'slug') {
+        await field.fill('INVALIDE');
+        await field.fill(invalid);
+        await alert.waitFor();
+        equal(await field.getAttribute('aria-invalid'), 'true', 'Identifiant déjà pris, même après une édition intermédiaire');
+      }
+      await field.fill(corrected);
+      await form.getByRole('alert').waitFor({state:'hidden'});
+      if (await field.getAttribute('aria-invalid') === 'true') throw Error(`Refus serveur non corrigé : ${fieldName}`);
+    }
+    if (needsCorrection) {
+      await serverFieldRejection(form.getByLabel('Nom de l’entreprise'), '   ', name, 'name');
+      await serverFieldRejection(form.getByLabel('Logo (facultatif)'), 'http://example.test/logo.svg', '/gaia.svg', 'logoUrl');
+    } else {
+      await serverFieldRejection(form.getByLabel('Identifiant de l’espace'), correctionTenant.slug, slug, 'slug');
+    }
     if (!needsCorrection) {
       const submit = form.getByRole('button', {name:/^(Créer l’espace|Création en cours…)$/});
       const address = form.getByLabel('Adresse e-mail');
@@ -1561,6 +1595,7 @@ async function replay(page) {
         await logo.clear();
         await accent.fill('inval');
         await save.focus();
+        await page.evaluate(() => window.scrollTo(0, 0));
         const stable = await preserveGeometry(title, logo, accent, preview, verify, save);
         const invalidPost = [];
         const recordInvalidPost = request => {
@@ -1568,10 +1603,10 @@ async function replay(page) {
         };
         page.on('request', recordInvalidPost);
         try {
-          for (const {field, invalid, corrected, message, compact} of [
-            {field:accent, invalid:'inval', corrected:'#263e6c', message:'Saisissez la couleur au format #RRGGBB.', compact:true},
-            {field:title, invalid:'   ', corrected:'Atelier du Léman', message:'Saisissez un nom de 1 à 100 caractères, sans caractères de contrôle.'},
-            {field:logo, invalid:'http://example.test/logo.svg', corrected:'', message:'Saisissez une URL HTTPS sans identifiants ou un chemin local comme /gaia.svg, sans espace.'},
+          for (const {field, invalid, corrected, message} of [
+            {field:accent, invalid:'inval', corrected:'#263e6c', message:'Saisissez la couleur au format #RRGGBB.'},
+            {field:title, invalid:'   ', corrected:'Atelier du Léman', message:'Saisissez le nom affiché.'},
+            {field:logo, invalid:'http://example.test/logo.svg', corrected:'', message:'URL HTTPS sans identifiants ou chemin local, sans espace.'},
           ]) {
             await field.fill(invalid);
             await save.press('Enter');
@@ -1585,14 +1620,42 @@ async function replay(page) {
               document.getElementById(id)?.textContent.includes(message)), {ids:description, message})) {
               throw Error('Erreur non associée au champ');
             }
-            if (!await error.evaluate(element => element.scrollHeight <= element.clientHeight + 1
-                && element.scrollWidth <= element.clientWidth + 1)) throw Error('Message de champ tronqué');
-            if (compact) await stable('Erreur de couleur');
+            if (!await error.evaluate(element => {
+              const feedback = element.closest('.gaia-field-feedback');
+              const slot = feedback.parentElement;
+              return Promise.allSettled(slot.getAnimations().map(animation => animation.finished)).then(() =>
+                feedback.scrollHeight <= slot.clientHeight + 1 && feedback.scrollWidth <= slot.clientWidth + 1);
+            })) throw Error('Message de champ tronqué');
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await stable(`Erreur visible : ${message}`);
             await field.fill(corrected);
             await error.waitFor({state:'hidden'});
             if (await field.getAttribute('aria-invalid') === 'true') throw Error('Champ corrigé encore annoncé invalide');
             await save.focus();
+            await page.evaluate(() => window.scrollTo(0, 0));
             await stable('Champ corrigé');
+          }
+          if (width === 390) {
+            await title.fill(' ');
+            await save.press('Enter');
+            const alert = branding.getByRole('alert');
+            await alert.waitFor();
+            const compactHeight = await alert.evaluate(element => element.closest('.gaia-field-feedback').clientHeight);
+            await title.fill('A\u0007B');
+            await branding.getByText('Saisissez un nom de 1 à 100 caractères, sans caractères de contrôle.', {exact:true}).waitFor();
+            equal(await alert.count(), 1, 'Une seule annonce pour le nom encore invalide');
+            if (await alert.evaluate(element => element.closest('.gaia-field-feedback').clientHeight) <= compactHeight) {
+              throw Error('Message long non remis à la ligne');
+            }
+            await title.fill('Atelier du Léman');
+            await alert.waitFor({state:'hidden'});
+            await page.waitForFunction(() => {
+              const slot = document.querySelector('.branding-editor .gaia-field-feedback-reserved');
+              return slot.clientHeight === slot.firstElementChild.clientHeight;
+            });
+            await save.focus();
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await stable('Correction du message sur plusieurs lignes');
           }
           equal(invalidPost.length, 0, 'Aucun POST lors de la saisie invalide');
         } finally {

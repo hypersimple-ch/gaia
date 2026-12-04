@@ -1,8 +1,8 @@
 'use client';
 
 import { brandingInput, type Branding } from '@gaia/provisioning';
-import { ActionButton, ActionToast, brandingTheme } from '@gaia/ui';
-import { Description, FieldError, Input, Label, TextField } from '@heroui/react';
+import { ActionButton, ActionToast, FieldFeedback, brandingTheme } from '@gaia/ui';
+import { Input, Label, TextField } from '@heroui/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -29,18 +29,13 @@ function validateFields(fields: Branding): FieldErrors {
   const errors: FieldErrors = {};
   for (const issue of result.error.issues) {
     const field = issue.path[0];
-    if (field === 'name' || field === 'logoUrl' || field === 'color') errors[field] ??= issue.message;
+    if (field === 'name') errors.name ??= fields.name.trim() ? issue.message : 'Saisissez le nom affiché.';
+    if (field === 'logoUrl') errors.logoUrl ??= fields.logoUrl.length > 2048
+      ? 'Le logo est limité à 2 048 caractères.'
+      : 'URL HTTPS sans identifiants ou chemin local, sans espace.';
+    if (field === 'color') errors.color ??= issue.message;
   }
   return errors;
-}
-
-function BrandingFieldFeedback({ help, error }: { help?: string; error?: string }) {
-  return (
-    <div className="gaia-field-feedback branding-field-feedback">
-      {help && error && <span className="description" aria-hidden="true">{help}</span>}
-      {error ? <FieldError>{error}</FieldError> : help && <Description>{help}</Description>}
-    </div>
-  );
 }
 
 async function post(action: string, body: URLSearchParams, fallback: string) {
@@ -153,7 +148,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     if (field !== 'name' && field !== 'logoUrl' && field !== 'color') return;
     if (!fieldErrors[field]) return;
     const errors = validateFields(readFields(event.currentTarget));
-    if (!errors[field]) setFieldErrors(previous => ({ ...previous, [field]: undefined }));
+    setFieldErrors(previous => ({ ...previous, [field]: errors[field] }));
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -202,17 +197,17 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
               <TextField name="name" defaultValue={saved.branding.name} isRequired validationBehavior="aria" isInvalid={Boolean(fieldErrors.name)}>
                 <Label>Nom affiché</Label>
                 <Input maxLength={100} />
-                <BrandingFieldFeedback error={fieldErrors.name} />
+                <FieldFeedback reserveLine error={fieldErrors.name} />
               </TextField>
               <TextField name="logoUrl" defaultValue={saved.branding.logoUrl} validationBehavior="aria" isInvalid={Boolean(fieldErrors.logoUrl)}>
                 <Label>Adresse du logo <span className="branding-note">(facultatif)</span></Label>
                 <Input maxLength={2048} inputMode="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-                <BrandingFieldFeedback help="Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg." error={fieldErrors.logoUrl} />
+                <FieldFeedback reserveLine description="Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg." error={fieldErrors.logoUrl} />
               </TextField>
               <TextField name="color" defaultValue={saved.branding.color} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
                 <Label>Couleur des actions</Label>
                 <Input maxLength={7} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-                <BrandingFieldFeedback help="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
+                <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
               </TextField>
             </fieldset>
             <div className="provider-form-actions">

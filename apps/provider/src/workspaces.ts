@@ -47,7 +47,13 @@ export function canEditBranding({ origin, status }: Workspace) {
   return !!origin && (reissueStatuses.includes(status) || status === 'reissuing' || status === 'invitation_closed');
 }
 
-export class InputError extends Error {}
+export class InputError extends Error {
+  readonly field?: keyof ProvisionInput | 'slug';
+  constructor(message: string, field?: keyof ProvisionInput | 'slug') {
+    super(message);
+    this.field = field;
+  }
+}
 
 function requiredEnv(name: string) {
   const value = process.env[name];
@@ -69,9 +75,13 @@ function brandingFields(form: URLSearchParams) {
 
 function validate(form: URLSearchParams) {
   const slug = field(form, 'slug');
-  if (slug.length > 30 || !slugRE.test(slug)) throw new InputError('Identifiant invalide : utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.');
+  if (slug.length > 30 || !slugRE.test(slug)) throw new InputError('Identifiant invalide : utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.', 'slug');
   const input = provisionInput.safeParse({ ...brandingFields(form), email: form.get('email') ?? '' });
-  if (!input.success) throw new InputError(input.error.issues[0].message);
+  if (!input.success) {
+    const issue = input.error.issues[0];
+    const field = issue.path[0];
+    throw new InputError(issue.message, field === 'name' || field === 'logoUrl' || field === 'color' || field === 'email' ? field : undefined);
+  }
   return { slug, input: input.data };
 }
 
@@ -439,7 +449,7 @@ export function openWorkspaces(): WorkspaceStore {
     },
     create(form: URLSearchParams) {
       const { slug, input } = validate(form);
-      if (workspace(slug)) throw new InputError('Cet identifiant existe déjà. Consultez son suivi dans l’inventaire.');
+      if (workspace(slug)) throw new InputError('Cet identifiant existe déjà. Consultez son suivi dans l’inventaire.', 'slug');
       transaction(() => {
         database.prepare("INSERT INTO workspace (slug, name, status) VALUES (?, ?, 'deploying')").run(slug, input.name);
         store(slug, 'pending', { input });

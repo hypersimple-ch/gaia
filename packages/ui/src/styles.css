@@ -230,6 +230,15 @@ body {
   overflow-wrap: anywhere;
 }
 
+.gaia-field-feedback-reserved {
+  overflow: hidden;
+  transition: block-size 150ms ease-out;
+}
+.gaia-field-feedback-reserved > .gaia-field-feedback { min-block-size: 1.25rem; }
+@media (prefers-reduced-motion: reduce) {
+  .gaia-field-feedback-reserved { transition: none; }
+}
+
 .gaia-form.gaia-email-form { row-gap: 0.25rem; }
 .gaia-field-feedback > [aria-hidden="true"] { visibility: hidden; }
 
