@@ -188,7 +188,8 @@ function radiusFinding(literal, radii) {
 // The finding for a font size, if any. A size relative to the parent (em, %) depends on rendering.
 function fontSizeFinding(literal, fontSizes) {
   const px = pixels(literal.text);
-  if (px === null || sameLength(fontSizes, px)) return null;
+  // 0 hides a text rather than sizing it.
+  if (px === null || px === 0 || sameLength(fontSizes, px)) return null;
   return {
     rule: 'taille',
     value: literal.text,
@@ -269,13 +270,13 @@ function tailwindRule({ text, component, shared, design: { colours, radii, fontS
   const findings = [];
   const holders = component ? component.strings : cssApplies(text);
   for (const holder of holders) {
-    for (const { className, utility, hint, value, offset } of arbitraryValues(holder.value)) {
+    for (const { className, utility, typeHint, value, offset } of arbitraryValues(holder.value)) {
       const push = (at, finding) => finding && findings.push({ line: lineAt(text, holder.index + offset + at), ...finding });
       const literalColours = [...colourLiterals(value)];
       for (const literal of literalColours) push(literal.offset, colourFinding(literal, value.slice(0, literal.offset), colours));
       if (utility === 'rounded') {
         for (const literal of lengthLiterals(value)) push(literal.offset, radiusFinding(literal, radii));
-      } else if (utility === 'text' && hint !== 'color' && literalColours.length === 0) {
+      } else if (utility === 'text' && typeHint !== 'color' && literalColours.length === 0) {
         for (const literal of lengthLiterals(value)) push(literal.offset, fontSizeFinding(literal, fontSizes));
       } else if (utility === 'shadow' && !shared && !noShadow.test(value)) {
         push(0, shadowFinding(className));

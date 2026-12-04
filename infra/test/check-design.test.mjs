@@ -699,3 +699,24 @@ test('fails in every mode on a malformed exception', (t) => {
     }
   }
 });
+
+test('reads a conditional style object, accepts a computed theme key and leaves image URLs and a zero font size alone', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/panel.tsx': [
+      'export const Panel = ({ open, color }) => (',
+      '  <>',
+      "    <div style={open ? { color: '#ff0000' } : undefined} />",
+      "    <div style={{ ['--gaia-accent']: color }} />",
+      '    <div className="bg-[url(/img/red.png)] bg-[url(/hero/tan.jpg)]" />',
+      '  </>',
+      ');',
+      '',
+    ].join('\n'),
+    'apps/web/app/panel.css': '.hidden-label { font-size: 0; }\n',
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/web/app/panel.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/panel.tsx', line: 3, rule: 'style' },
+  ]);
+});

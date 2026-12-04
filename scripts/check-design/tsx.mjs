@@ -76,9 +76,10 @@ function* entries(source, start, end) {
     const trimmed = text.trim();
     if (trimmed.startsWith('...')) yield { spread: true, offset };
     else if (trimmed) {
-      const key = /^(["']?)([\w-]+)\1\s*:/.exec(trimmed);
+      // A key is a name, a quoted name, or a computed key holding a quoted name (`['--gaia-accent']`).
+      const key = /^(?:(["']?)([\w-]+)\1|\[\s*(["'])([\w-]+)\3\s*\])\s*:/.exec(trimmed);
       const keyLength = key?.[0].length ?? trimmed.length;
-      yield { key: key?.[2] ?? trimmed, value: trimmed.slice(keyLength), valueOffset: offset + keyLength, offset };
+      yield { key: key?.[2] ?? key?.[4] ?? trimmed, value: trimmed.slice(keyLength), valueOffset: offset + keyLength, offset };
     }
     from = index + 1;
   }
@@ -98,6 +99,21 @@ function* stringContents(expression, offset) {
 const paintAttributes = new Set(['fill', 'stroke', 'stopColor', 'stop-color', 'floodColor', 'flood-color', 'lightingColor', 'lighting-color']);
 const kebab = (name) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
+// The offsets of the object literals an expression yields: `{ … }` itself, or the branches of a condition
+// (`open ? { … } : undefined`). Objects nested in a call or in another object are not the style itself.
+function* objectLiterals(source, start, end) {
+  for (let index = start; index < end; index += 1) {
+    if (source[index] === '{') {
+      yield index;
+      index = closing(source, index);
+    } else if ('(['.includes(source[index])) index = closing(source, index);
+    else if (/["'`]/.test(source[index])) {
+      stringAt.lastIndex = index;
+      if (stringAt.exec(source)) index = stringAt.lastIndex - 1;
+    }
+  }
+}
+
 // The style of a component: its style values, as `property: value` with the offset of the value in the
 // text like the declarations of a stylesheet, its literal `style={{ … }}` objects with their entries, and
 // the contents of its strings, where class names are written.
@@ -111,12 +127,13 @@ export function componentStyle(text) {
       const property = kebab(attribute.name);
       if (attribute.string !== undefined) values.push({ property, value: attribute.string, index: attribute.index });
       else for (const string of stringContents(attribute.expression, attribute.index)) values.push({ property, ...string });
-    } else if (attribute.name === 'style' && attribute.expression?.trim().startsWith('{')) {
-      const open = attribute.index + attribute.expression.indexOf('{');
-      const list = [...entries(source, open + 1, closing(source, open))];
-      objects.push({ index: attribute.index, entries: list });
-      for (const entry of list.filter((item) => !item.spread)) {
-        for (const string of stringContents(entry.value, entry.valueOffset)) values.push({ property: kebab(entry.key), ...string });
+    } else if (attribute.name === 'style' && attribute.expression !== undefined) {
+      for (const open of objectLiterals(source, attribute.index, attribute.index + attribute.expression.length)) {
+        const list = [...entries(source, open + 1, closing(source, open))];
+        objects.push({ index: open, entries: list });
+        for (const entry of list.filter((item) => !item.spread)) {
+          for (const string of stringContents(entry.value, entry.valueOffset)) values.push({ property: kebab(entry.key), ...string });
+        }
       }
     }
   }

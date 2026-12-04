@@ -15,8 +15,9 @@ export function* arbitraryValues(text) {
     yield {
       className,
       utility: utility.replace(/-.*/, ''),
-      hint: hint?.[1],
-      value: raw.slice(hint ? hint[0].length : 0).replaceAll('_', ' '),
+      typeHint: hint?.[1],
+      // An image URL is a path, not a colour: its contents are blanked out, keeping offsets.
+      value: raw.slice(hint ? hint[0].length : 0).replaceAll('_', ' ').replace(/(?<=\burl\()[^)]*/gi, (url) => ' '.repeat(url.length)),
       offset: start,
     };
   }
