@@ -10,6 +10,7 @@
     "preview:tenant": "node scripts/preview-tenant.mjs",
     "typecheck": "pnpm -r run typecheck",
     "check:design": "node scripts/check-design.mjs",
+    "check:design:screen": "node scripts/check-design-screen.mjs",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test && node --test infra/test/*.test.mjs",
     "test:backend": "node scripts/test-backend.mjs",
