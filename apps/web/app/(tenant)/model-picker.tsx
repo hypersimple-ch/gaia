@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } from 'react-aria-components';
+import { ActionButton, RefreshButton } from '@gaia/ui';
 import './model-picker.css';
 
 type CatalogueModel = { id: string; name: string; description: string; default: boolean; relativeCost: string };
@@ -12,31 +13,39 @@ export function useModelCatalogue() {
   const [selection, setSelection] = useState<string>();
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   async function refresh(resetDefault = false) {
-    setFailed(false);
+    setRefreshing(true);
     try {
       const response = await fetch('/api/chat/models');
       if (!response.ok) throw new Error();
       const next: CatalogueModel[] = (await response.json()).models;
       setModels(next);
+      setFailed(false);
       // Never choose a different engine on behalf of a collaborator whose prior choice was withdrawn.
       setSelection(current => resetDefault ? next.find(model => model.default)?.id : current ?? next.find(model => model.default)?.id);
     } catch { setFailed(true); }
-    finally { setLoaded(true); }
+    finally { setLoaded(true); setRefreshing(false); }
   }
   useEffect(() => { void refresh(); }, []);
   function restorePreference(id?: string) { setSelection(id ?? models.find(model => model.default)?.id); }
-  return { models, selection, setSelection, restorePreference, loaded, failed, refresh: () => refresh(), resetDefault: () => refresh(true), available: models.some(model => model.id === selection) && !failed };
+  function resetDefault() {
+    setSelection(models.find(model => model.default)?.id);
+    return refresh(true);
+  }
+  // A restored withdrawn preference is still eligible for the server's approved
+  // fallback decision; the visible catalogue need not contain that ID.
+  return { models, selection, setSelection, restorePreference, loaded, failed, refreshing, refresh: () => refresh(), resetDefault, available: Boolean(loaded && selection && !failed && !refreshing) };
 }
 
-export function ModelPicker({ models, selection, onSelection, loaded, failed, disabled, onRefresh }: {
-  models: CatalogueModel[]; selection?: string; onSelection: (id: string) => void; loaded: boolean; failed: boolean; disabled: boolean; onRefresh: () => void;
+export function ModelPicker({ models, selection, onSelection, loaded, failed, refreshing, disabled, onRefresh }: {
+  models: CatalogueModel[]; selection?: string; onSelection: (id: string) => void; loaded: boolean; failed: boolean; refreshing: boolean; disabled: boolean; onRefresh: () => void;
 }) {
   const active = models.find(model => model.id === selection);
   return <div className="chat-model-picker">
-    <Select value={active?.id ?? null} onChange={id => { if (id != null) onSelection(String(id)); }} isDisabled={disabled || !models.length || failed} placeholder="Choisir un modèle">
+    <Select value={active?.id ?? null} onChange={id => { if (id != null) onSelection(String(id)); }} isDisabled={disabled || refreshing || !models.length || failed} placeholder="Choisir un modèle">
       <Label>Modèle</Label>
-      <Button className="chat-model-trigger"><SelectValue>{active?.name ?? 'Choisir un modèle'}</SelectValue><span aria-hidden="true"> ▾</span></Button>
+      <Button className="chat-model-trigger"><SelectValue>{active?.name ?? (selection ? 'Préférence retirée' : 'Choisir un modèle')}</SelectValue><span aria-hidden="true"> ▾</span></Button>
       <Popover className="chat-model-popover">
         <ListBox items={models}>{model => <ListBoxItem id={model.id} textValue={model.name}>
           <strong>{model.name}{model.default && ' · Par défaut'}</strong>
@@ -45,7 +54,7 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, di
         </ListBoxItem>}</ListBox>
       </Popover>
     </Select>
-    {loaded && (failed || !active) && <span role="status">{failed ? 'Catalogue indisponible.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} <Button onPress={onRefresh} isDisabled={disabled}>Actualiser</Button></span>}
+    {loaded && (failed || !active) && <span role="status">{failed ? 'Catalogue indisponible.' : selection ? 'Préférence retirée. Un secours approuvé peut être utilisé.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} {failed ? <ActionButton isPending={refreshing} isDisabled={disabled} onPress={onRefresh}>Réessayer</ActionButton> : <RefreshButton aria-label="Actualiser le catalogue" isPending={refreshing} isDisabled={disabled} onPress={onRefresh} />}</span>}
   </div>;
 }
 

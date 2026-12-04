@@ -18,8 +18,7 @@ export default async function CreditsPage({ params }: { params: Promise<{ slug: 
     <ProviderConsole title="Enveloppe de crédits IA" csrf={auth.session.csrf}>
       <a className="provider-control provider-control-outline branding-back" href={back}>Retour aux espaces</a>
       <h2>{workspace.name}</h2>
-      {credits ? <CreditEditor key={JSON.stringify(credits)} slug={slug} csrf={auth.session.csrf} credits={credits} /> :
-        <p role="alert">Impossible de charger les crédits de cet espace. Actualisez la page avant de réessayer.</p>}
+      <CreditEditor slug={slug} csrf={auth.session.csrf} credits={credits} />
     </ProviderConsole>
   );
 }

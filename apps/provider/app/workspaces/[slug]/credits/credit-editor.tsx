@@ -1,28 +1,61 @@
 'use client';
 
-import { ActionButton, Notice } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, Notice, RefreshButton } from '@gaia/ui';
 import { Input, Label, Radio, RadioGroup, TextField } from 'react-aria-components';
-import { useState, type FormEvent } from 'react';
+import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCredits } from '../../../../src/workspaces';
 const units = new Intl.NumberFormat('fr-CH');
 
-export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: string; credits: ProviderCredits }) {
+export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: string; credits?: ProviderCredits }) {
   const router = useRouter();
+  const [notice, setNotice] = useState<string>();
+  const [refreshing, startTransition] = useTransition();
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  function refresh() {
+    if (refreshing) return;
+    startTransition(() => { router.refresh(); setRefreshVersion(version => version + 1); });
+  }
+  return <>
+    {credits ? <CreditForm key={`${JSON.stringify(credits)}:${refreshVersion}`} slug={slug} csrf={csrf} credits={credits}
+      refreshing={refreshing} refresh={refresh} onSuccess={() => { setNotice('Modification enregistrée.'); refresh(); }} /> :
+      <div role="status"><Notice error>Impossible de charger les crédits de cet espace.</Notice><ActionButton isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
+    <ActionToast title={notice} onDismiss={() => setNotice(undefined)} />
+  </>;
+}
+
+function CreditForm({ slug, csrf, credits, refreshing, refresh, onSuccess }: {
+  slug: string; csrf: string; credits: ProviderCredits; refreshing: boolean; refresh: () => void; onSuccess: () => void;
+}) {
   const [kind, setKind] = useState('recurring');
   const [amount, setAmount] = useState(String(credits.next?.envelope ?? 0));
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [uncertain, setUncertain] = useState(false);
+  const [reason, setReason] = useState('');
+  const [startsOn, setStartsOn] = useState('');
+  const [endsOn, setEndsOn] = useState('');
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const touch = (name: string) => setTouched(current => new Set(current).add(name));
+  const disabled = pending || uncertain || refreshing;
   const { cycle, next, recurring = 0, supplement = 0 } = credits;
   const action = `/api/workspaces/${encodeURIComponent(slug)}/credits`;
   const value = Number(amount);
   const immediate = cycle && (kind === 'supplement' ? cycle.envelope + value : cycle.envelope + Math.max(0, value - recurring));
   const future = kind === 'supplement' ? next?.envelope : value;
+  const minAmount = kind === 'supplement' ? 1 : 0;
+  const amountError = !/^\d+$/.test(amount) || !Number.isInteger(value) || value < minAmount || value > 2147483647 || (immediate ?? 0) > 2147483647
+    ? 'Saisissez un nombre entier de crédits dans les limites autorisées.' : undefined;
+  const reasonError = !reason.trim() ? 'Indiquez un motif.' : undefined;
+  const dateError = !endsOn || endsOn <= startsOn ? 'Le renouvellement doit suivre le début du cycle.' : undefined;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || uncertain) return;
+    if (disabled) return;
+    if (amountError || (cycle && reasonError) || (!cycle && (!startsOn || dateError))) {
+      setTouched(new Set(['startsOn', 'endsOn', 'amount', 'reason']));
+      return;
+    }
     const body = new URLSearchParams();
     for (const [name, value] of new FormData(event.currentTarget)) if (typeof value === 'string') body.append(name, value);
     setPending(true);
@@ -35,9 +68,8 @@ export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: stri
         setUncertain(true);
         return;
       }
-      setMessage('Modification enregistrée.');
       setUncertain(true);
-      router.refresh();
+      onSuccess();
     } catch {
       setMessage('Modification non confirmée. Actualisez l’enveloppe avant de réessayer.');
       setUncertain(true);
@@ -64,7 +96,7 @@ export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: stri
         <RadioGroup name="kind" value={kind} onChange={selected => {
           setKind(selected);
           setAmount(selected === 'recurring' ? String(next.envelope) : '');
-        }} isDisabled={pending || uncertain}>
+        }} isDisabled={disabled}>
           <Label>Type d’ajustement</Label>
           <Radio value="recurring">Niveau récurrent</Radio>
           <Radio value="supplement">Supplément ponctuel</Radio>
@@ -72,23 +104,24 @@ export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: stri
         <p className="branding-note">La hausse prend effet immédiatement, la baisse au prochain renouvellement. Le supplément est crédité immédiatement après l’achat hors application et expire au renouvellement.</p>
       </> : <>
         <input type="hidden" name="kind" value="initialize" />
-        <TextField name="startsOn" type="date" isRequired className="gaia-text-field"><Label className="gaia-label">Début du cycle</Label><Input className="gaia-input" required /></TextField>
-        <TextField name="endsOn" type="date" isRequired className="gaia-text-field"><Label className="gaia-label">Date du renouvellement</Label><Input className="gaia-input" required /></TextField>
+        <TextField name="startsOn" type="date" value={startsOn} onChange={setStartsOn} onBlur={() => touch('startsOn')} isRequired isReadOnly={disabled} isInvalid={touched.has('startsOn') && !startsOn} className="gaia-text-field"><Label className="gaia-label">Début du cycle</Label><Input className="gaia-input" required onInvalid={() => touch('startsOn')} /><FieldFeedback error={touched.has('startsOn') && !startsOn ? 'Indiquez le début du cycle.' : undefined} /></TextField>
+        <TextField name="endsOn" type="date" value={endsOn} onChange={setEndsOn} onBlur={() => touch('endsOn')} isRequired isReadOnly={disabled} isInvalid={touched.has('endsOn') && Boolean(dateError)} className="gaia-text-field"><Label className="gaia-label">Date du renouvellement</Label><Input className="gaia-input" required onInvalid={() => touch('endsOn')} /><FieldFeedback error={touched.has('endsOn') ? dateError : undefined} /></TextField>
       </>}
-      <TextField name="amount" type="number" value={amount} onChange={setAmount} isRequired className="gaia-text-field" isReadOnly={pending || uncertain}>
+      <TextField name="amount" type="number" value={amount} onChange={setAmount} onBlur={() => touch('amount')} isRequired className="gaia-text-field" isReadOnly={disabled} isInvalid={touched.has('amount') && Boolean(amountError)}>
         <Label className="gaia-label">{cycle && kind === 'supplement' ? 'Crédits supplémentaires' : 'Enveloppe récurrente (crédits)'}</Label>
-        <Input className="gaia-input" inputMode="numeric" min={kind === 'supplement' ? 1 : 0} max={2147483647} step={1} required />
+        <Input className="gaia-input" inputMode="numeric" min={minAmount} max={2147483647} step={1} required onInvalid={() => touch('amount')} />
+        <FieldFeedback error={touched.has('amount') ? amountError : undefined} />
       </TextField>
       {cycle && next && <>
-        <TextField name="reason" isRequired className="gaia-text-field" isReadOnly={pending || uncertain}><Label className="gaia-label">Motif de l’ajustement (obligatoire)</Label><Input className="gaia-input" maxLength={160} required pattern=".*\S.*" /></TextField>
+        <TextField name="reason" value={reason} onChange={setReason} onBlur={() => touch('reason')} isRequired className="gaia-text-field" isReadOnly={disabled} isInvalid={touched.has('reason') && Boolean(reasonError)}><Label className="gaia-label">Motif de l’ajustement (obligatoire)</Label><Input className="gaia-input" maxLength={160} required pattern=".*\S.*" onInvalid={() => touch('reason')} /><FieldFeedback error={touched.has('reason') ? reasonError : undefined} /></TextField>
         {amount.trim() && Number.isInteger(value) && value >= 0 && <dl className="provider-credit-totals">
           <div><dt>Enveloppe après ajustement</dt><dd>{units.format(immediate!)} crédits</dd></div>
           <div><dt>Au prochain renouvellement</dt><dd>{units.format(future!)} crédits</dd></div>
         </dl>}
       </>}
-      <ActionButton className="provider-control provider-control-primary" type="submit" isPending={pending} isDisabled={uncertain} pendingLabel="Enregistrement…">{cycle ? 'Appliquer l’ajustement' : 'Configurer le cycle'}</ActionButton>
+      <ActionButton className="provider-control provider-control-primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing} pendingLabel="Enregistrement…">{cycle ? 'Appliquer l’ajustement' : 'Configurer le cycle'}</ActionButton>
       {message && <div role="status"><Notice>{message}</Notice></div>}
-      {uncertain && <button type="button" className="provider-control provider-control-outline" onClick={() => window.location.reload()}>Actualiser l’enveloppe</button>}
+      <RefreshButton aria-label="Actualiser l’enveloppe" isPending={refreshing} isDisabled={pending} onPress={refresh} />
     </form>
   </div>;
 }
