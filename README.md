@@ -131,6 +131,10 @@ Le scénario crée deux espaces fictifs. Il simule une réponse de déploiement 
 
 La recette vérifie aussi l’affichage à la demande, la copie et l’effacement du lien d’invitation au retour par l’historique. Le clavier reste dans le dialogue puis revient au déclencheur ; le renouvellement en cours ne peut pas être fermé ou soumis à nouveau pendant l’attente. Le scénario vérifie aussi la reprise d’une correction refusée, l’invalidation des liens remplacés et la confirmation de la transmission.
 
+Dans le tableau Membres, Échap ferme le dialogue « Modifier les droits » et rend le focus au bouton du membre concerné, pas à sa ligne.
+
+Dans l’onglet Crédits sans cycle actif, la recette retarde une réponse `502` et vérifie que les dernières données restent visibles. Elle utilise « Réessayer » après l’erreur ; elle n’attend pas de bouton d’actualisation pendant le rechargement automatique.
+
 À 320 pixels de large, la recette laisse la notification d’erreur de connexion entrer à l’écran. Elle exige que le texte et le bouton de fermeture soient visibles sans se recouvrir, avec une cible d’au moins 44 × 44 pixels.
 
 Le scénario compare la connexion en deux étapes de la console et des espaces clients. Il active les deux accès à la même adresse avec des mots de passe distincts, change l’apparence des Alpes et vérifie l’isolation des trois sessions en déconnectant le fournisseur et chacun des deux espaces. La recette couvre aussi l’accès sur écran large et étroit, les commandes au clavier et le chargement des ressources sous CSP. Dans Chrome, elle vérifie les polices effectivement rendues et leur réutilisation sans transfert réseau après une navigation complète dans les deux applications. Elle retarde aussi les polices pour vérifier le repli et contrôle que le filtre et l’actualisation ne demandent ni document ni police. Le [scénario navigateur](scripts/recette.mjs) tourne dans une session Chrome sans interface ; le lanceur supprime ses propres instances locales et son inventaire à la sortie.

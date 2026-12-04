@@ -59,7 +59,7 @@ export function AdminCredits() {
           <div className={`tenant-admin-section${revealClass}`}>
             <p className="secondary">Aucun cycle de crédits n’est en cours. Contactez Gaia pour configurer votre enveloppe.</p>
             <CreditNotices alerts={data.alerts} scope="company" />
-            <ActionToast message={!loading && status !== undefined ? adminRefreshError : undefined} error />
+            <ActionToast {...(!loading && status !== undefined ? adminRefreshError : {})} error />
           </div>
         ) : (
           <div className={`tenant-admin-section tenant-credit-cycle-details${revealClass}`}>
@@ -154,7 +154,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
       }
       replaceData(await response.json());
       setDraft(current => current === saving ? null : current);
-      setNotice("Budgets enregistrés.");
+      setNotice("Budgets enregistrés");
       requestAnimationFrame(() => launcher.current?.focus({ preventScroll: true }));
     } catch {
       failure = "Impossible de confirmer l’enregistrement. Actualisez les budgets avant de réessayer.";
@@ -285,7 +285,8 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
           </dl>
         )}
       </section>
-      <ActionToast message={showRefreshError ? (notice ? `${notice} ${adminRefreshError}` : adminRefreshError) : notice}
+      <ActionToast title={notice ?? (showRefreshError ? adminRefreshError.title : undefined)}
+        description={showRefreshError ? (notice ? "Actualisation impossible. " + adminRefreshError.description : adminRefreshError.description) : undefined}
         error={showRefreshError} href={notice ? "/administration?onglet=journal" : undefined} linkLabel="Voir le journal"
         onDismiss={() => setNotice(undefined)} />
     </>

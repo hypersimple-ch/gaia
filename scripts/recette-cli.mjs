@@ -65,7 +65,7 @@ export default async function replayCli(page, tenants, deploymentRefusal) {
       return image?.getAttribute('src') === src && image.complete && image.naturalWidth > 0;
     }, logo);
     await submitCredentials(password);
-    await page.getByText('Adresse e-mail ou mot de passe incorrect.', { exact: true }).waitFor();
+    await page.getByRole('alertdialog', { name: /mot de passe incorrect/i }).waitFor();
 
     await page.goto(invitation);
     await heading('Bienvenue').waitFor();
@@ -90,7 +90,7 @@ export default async function replayCli(page, tenants, deploymentRefusal) {
 
     if (index > 0) {
       await submitCredentials(tenants[0].password);
-      await page.getByText('Adresse e-mail ou mot de passe incorrect.', { exact: true }).waitFor();
+      await page.getByRole('alertdialog', { name: /mot de passe incorrect/i }).waitFor();
       await page.goto(`${origin}/connexion`);
     }
     await submitCredentials(password);

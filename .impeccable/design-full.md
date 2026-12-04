@@ -624,9 +624,12 @@ refusé ou la session expirée, retirer les données protégées au lieu de les 
 
 Réserver la place du libellé et de l’indicateur avant l’attente, réutiliser l’aide sous
 un champ pour son erreur et réserver une zone annoncée dans les dialogues. Les messages longs peuvent se replier. Pour un
-résultat de page, utiliser une notification `Toast` en bas de la fenêtre, sans déplacement
-du focus : confirmation temporaire (pause au focus), erreur jusqu’à fermeture ou nouvel
-essai. Cette règle ne fige pas les hauteurs lors d’une navigation, d’un filtre ou d’un
+résultat de page, utiliser une notification `Toast` centrée en haut de la fenêtre, sans déplacement
+du focus : titre court pour le résultat, description facultative pour le détail ou la prochaine
+action. Une confirmation est temporaire (pause au focus), une erreur reste jusqu’à fermeture ou nouvel
+essai. La notification disparaît en fondu, sauf si la réduction des animations est activée.
+Conserver le bouton de fermeture natif de HeroUI, sans l’agrandir ni lui réserver une colonne.
+Cette règle ne fige pas les hauteurs lors d’une navigation, d’un filtre ou d’un
 changement d’étape.
 
 L’espace client sert d’exemple pour [`@gaia/ui`](../packages/ui/src/index.ts). `GaiaScreen` reçoit
@@ -1073,7 +1076,8 @@ Objectifs de conception, pas une conformité déclarée.
 - Une erreur de champ est annoncée (`role="alert"`) et reliée à son champ ; elle dit le problème
   et quoi faire.
 - Cibles de 32 px au moins ; 44 px sur l'écran de connexion. Dans les maquettes, la croix
-  d'une recherche et les trois points d'une ligne font 32 px.
+  d'une recherche et les trois points d'une ligne font 32 px. Exception : la fermeture des toasts
+  conserve la taille et le comportement natifs de HeroUI, y compris sur l’écran de connexion.
 - La confirmation d'une action s'annonce sans prendre le focus (`role="status"`). Un
   interrupteur figé le dit (`aria-disabled`) et la phrase voisine explique pourquoi.
 - Un menu ouvert par un bouton l'annonce (`aria-haspopup`, `aria-expanded`).

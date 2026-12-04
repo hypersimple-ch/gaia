@@ -200,7 +200,10 @@ export function AdminSkeleton({ section }: { section: "users" | "credits" | "jou
   );
 }
 
-export const adminRefreshError = "Impossible d’actualiser cette page. Les dernières données chargées restent affichées.";
+export const adminRefreshError = {
+  title: "Actualisation impossible",
+  description: "Les dernières données chargées restent affichées.",
+};
 
 export function AdminRefresh({ retry, loading, failed }: { retry: () => void; loading: boolean; failed: boolean }) {
   return (

@@ -340,7 +340,8 @@ directement de l’un à l’autre. En mouvement réduit, il apparaît sans glis
 
 Pendant une action, réserver la place du libellé et de l’indicateur. Afficher l’erreur
 à la place de l’aide du champ ; dans un dialogue, lui réserver une zone annoncée.
-En bas de page, une confirmation disparaît après un délai suspendu au focus clavier ;
+Pour un résultat de page, afficher la notification centrée en haut de la fenêtre, sans
+déplacer le focus. Une confirmation disparaît après un délai suspendu au focus clavier ;
 une erreur reste jusqu’à sa fermeture ou au prochain essai.
 
 Sous un `TextField` HeroUI, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
