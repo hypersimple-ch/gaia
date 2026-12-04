@@ -19,5 +19,5 @@
     "replay": "bash scripts/replay.sh",
     "replay:cli": "bash scripts/replay.sh --cli"
   },
-  "devDependencies": { "playwright": "1.66.0-alpha-2026-11-18" }
+  "devDependencies": { "playwright": "1.66.0-alpha-2026-11-18", "yaml": "2.9.1" }
 }
