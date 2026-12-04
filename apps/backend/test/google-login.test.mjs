@@ -36,7 +36,7 @@ async function tenant(t, origin, enabled) {
   const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: url.href }) }) });
   t.after(async () => {
     await db.destroy();
-    await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+    await admin.query(`DROP DATABASE ${name}`);
     await admin.end();
   });
   await migrate(db, origin, secret);
