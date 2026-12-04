@@ -1,7 +1,6 @@
 // Finds the style contexts of a TSX component: SVG paint attributes and style objects. Text the component
 // displays (labels, help texts) is not style, even when it names a colour.
-
-const blank = (match) => match.replace(/[^\n]/g, ' ');
+import { blank } from './text.mjs';
 
 // A string or template literal. A quote in JSX text (« l'aide ») opens no string: quoted strings stay on one line.
 const stringLiteral = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|` + '`' + String.raw`(?:[^` + '`' + String.raw`\\]|\\.)*` + '`';

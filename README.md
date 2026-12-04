@@ -184,7 +184,8 @@ TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pn
 - `rayon` : un rayon (`border-radius`, ses variantes, ou une propriété personnalisée dont le nom contient `radius`) absent de `rounded`, rayons de repli compris, pour chaque partie d’un rayon à plusieurs valeurs. `0`, `50%`, les mots-clés et les références `var()` sont acceptés ; une valeur qui dépend de l’affichage (`calc()`, `em`) n’est pas signalée.
 - `taille` : une taille de texte (`font-size`, ou la taille du raccourci `font`) absente de l’échelle `typography` (`fontSize` de chaque style). Les mots-clés et les références `var()` sont acceptés ; une taille relative (`em`, `%`) ou calculée n’est pas signalée.
 - `ombre` : une ombre (`box-shadow`, `text-shadow`, `drop-shadow()`) autre que `none` (ou un mot-clé comme `inherit`) dans l’application ou la console fournisseur. `@gaia/ui` peut définir des ombres ; leurs couleurs restent vérifiées.
-- `style` : un objet `style={{…}}` écrit dans un composant. Le thème de l’apparence de l’espace (`style={theme}`, ou ses propriétés `--gaia-…`) est accepté.
+- `style` : un objet `style={{…}}` écrit dans un composant, même dans une condition (`open ? {…} : undefined`). Le thème de l’apparence de l’espace (`style={theme}`, ou ses propriétés `--gaia-…`) est accepté.
+- `exception` : une valeur de la liste `exceptions` de `DESIGN.md` qui ne couvre plus aucun écart (voir ci-dessous).
 
 Les valeurs arbitraires de Tailwind écrites à la main (`bg-[…]`, `text-[…]`, `border-[…]`, `rounded-[…]`, `shadow-[…]`, dans les classes d’un composant ou un `@apply`) suivent les mêmes règles `couleur`, `accent`, `rayon`, `taille` et `ombre`.
 

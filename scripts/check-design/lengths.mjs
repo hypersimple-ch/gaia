@@ -1,6 +1,5 @@
 // Reads literal CSS lengths, so that a value can be compared with the DESIGN.md tokens in pixels.
-
-const blank = (match) => match.replace(/[^\n]/g, ' ');
+import { blank } from './text.mjs';
 
 // The size of a length in pixels (1rem = 16px), or null when it depends on rendering (em, %, vw…).
 export function pixels(text) {
