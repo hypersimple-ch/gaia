@@ -138,6 +138,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
       <ActionToast {...error} error />
       <input type="hidden" name="csrf" value={csrf} />
       <fieldset disabled={pending}>
+        <legend>Espace</legend>
         <Field name="slug" error={fieldErrors.slug} onFeedback={updateFeedback} label="Identifiant de l’espace" help="1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre."
           invalidMessage="Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre."
           pattern={slugPattern} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
