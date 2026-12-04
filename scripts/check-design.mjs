@@ -12,18 +12,22 @@ const sources = [
   { directory: 'apps/provider', shared: false },
 ];
 
-// Dependencies, build output and tests are not shipped interface code.
-const skippedDirectories = new Set(['node_modules', '.next', 'dist', 'build', 'out', 'coverage', 'test', 'tests', '__tests__']);
+// Dependencies, build output and tests are not shipped interface code. A test folder counts only at
+// the root of a package: deeper, a folder named « test » can be a Next.js route.
+const skippedEverywhere = new Set(['node_modules', '.next', 'dist', '__tests__']);
+const skippedAtPackageRoot = new Set(['test', 'tests']);
 const isInterfaceFile = (name) => /\.(css|tsx)$/.test(name) && !/\.(test|spec)\.[^.]+$/.test(name);
 
-function* interfaceFiles(root, directory) {
+function* interfaceFiles(root, directory, atPackageRoot = true) {
   let entries;
   try { entries = readdirSync(join(root, directory), { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) { if (!skippedDirectories.has(entry.name)) yield* interfaceFiles(root, path); }
-    else if (entry.isFile() && isInterfaceFile(entry.name)) yield path;
+    if (entry.isDirectory()) {
+      const skipped = skippedEverywhere.has(entry.name) || (atPackageRoot && skippedAtPackageRoot.has(entry.name));
+      if (!skipped) yield* interfaceFiles(root, path, false);
+    } else if (entry.isFile() && isInterfaceFile(entry.name)) yield path;
   }
 }
 
@@ -33,7 +37,8 @@ const lineAt = (text, index) => text.slice(0, index).split('\n').length;
 function importRule({ text, shared }) {
   if (shared) return [];
   const findings = [];
-  const pattern = /\b(?:import|export)\b[^'";]*?['"](react-aria-components(?:\/[^'"]*)?)['"]/g;
+  // Static, type-only, re-exported, dynamic and require() imports, subpaths included.
+  const pattern = /\b(?:import|export|require)\b[^'";]*?['"](react-aria-components(?:\/[^'"]*)?)['"]/g;
   for (const match of text.matchAll(pattern)) {
     findings.push({
       line: lineAt(text, match.index),
@@ -73,7 +78,7 @@ function check(root, tokens) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
       for (const rule of rules) {
-        for (const finding of rule({ file, text, shared, tokens })) findings.push({ file, ...finding });
+        for (const finding of rule({ text, shared, tokens })) findings.push({ file, ...finding });
       }
     }
   }

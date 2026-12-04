@@ -64,10 +64,11 @@ test('reports a direct React Aria import in the application and the console four
   ]);
 });
 
-test('reports type-only, subpath and multi-line React Aria imports', (t) => {
+test('reports type-only, subpath, multi-line and dynamic React Aria imports', (t) => {
   const root = fixture(t, {
     'apps/web/app/types.tsx': "import type { CheckboxProps } from 'react-aria-components';\n",
     'apps/web/app/subpath.tsx': "import { Button } from 'react-aria-components/Button';\n",
+    'apps/web/app/lazy.tsx': "const aria = await import('react-aria-components');\nconst old = require(\"react-aria-components\");\n",
     'apps/provider/app/multi.tsx': [
       "import { Card } from '@gaia/ui';",
       'import {',
@@ -84,6 +85,8 @@ test('reports type-only, subpath and multi-line React Aria imports', (t) => {
   assert.deepEqual(sorted(result.findings), [
     { file: 'apps/provider/app/multi.tsx', line: 2, rule: 'import' },
     { file: 'apps/provider/app/multi.tsx', line: 6, rule: 'import' },
+    { file: 'apps/web/app/lazy.tsx', line: 1, rule: 'import' },
+    { file: 'apps/web/app/lazy.tsx', line: 2, rule: 'import' },
     { file: 'apps/web/app/subpath.tsx', line: 1, rule: 'import' },
     { file: 'apps/web/app/types.tsx', line: 1, rule: 'import' },
   ]);
@@ -109,9 +112,15 @@ test('does not read tests, build output, dependencies, design handoffs or the ba
     'apps/web/node_modules/some-package/index.tsx': direct,
     'apps/backend/src/view.tsx': direct,
     'docs/design/gaia-2026-11-24/screen.tsx': direct,
+    // Only the test folder at the root of an application holds tests; deeper ones are routes.
+    'apps/web/app/test/page.tsx': direct,
+    'apps/provider/app/out/page.tsx': direct,
   });
 
-  assert.deepEqual(check(root).findings, []);
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/out/page.tsx', line: 1, rule: 'import' },
+    { file: 'apps/web/app/test/page.tsx', line: 1, rule: 'import' },
+  ]);
 });
 
 test('--strict fails when any finding exists and passes on clean code', (t) => {
