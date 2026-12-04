@@ -11,6 +11,9 @@ export function pixels(text) {
   return match[2].toLowerCase() === 'rem' ? number * 16 : number;
 }
 
+// Whether a literal is a length or a percentage, not a bare number, an angle or a time.
+export const isLength = (text) => /\d(?:px|rem|em|ex|ch|cap|ic|lh|rlh|vw|vh|vi|vb|vmin|vmax|svh|lvh|dvh|cm|mm|q|in|pt|pc|%)$/i.test(text);
+
 // Calculations (calc(), min(), clamp()…) cannot be resolved without rendering: their lengths are left out.
 const calculation = /\b(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|env|attr|anchor|anchor-size)\(/gi;
 
