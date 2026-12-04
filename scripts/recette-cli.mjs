@@ -1,12 +1,50 @@
+// Shared browser provisioning path: password and Google acceptance differ only
+// after the provider issues its real nominative invitation.
+export async function createWorkspaceInvitation(page, supplier, tenant, email, logo, deploymentRefusal, previousOrigin, provisioningTimeout = 25 * 60_000 + 20_000 + 10_000) {
+  const { slug, name, color } = tenant;
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.goto(supplier);
+  await page.getByRole('link', { name: 'Nouvel espace', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Nouvel espace' });
+  for (const [label, value] of [
+    ['Identifiant de l’espace', slug], ['Nom de l’entreprise', name], ['Adresse e-mail', email],
+    ['Couleur des actions', color], ['Logo (facultatif)', logo],
+  ]) await form.getByLabel(label, { exact: true }).fill(value);
+  await button('Créer l’espace').click();
+  await page.getByRole('heading', { name: 'Espaces', exact: true }).waitFor();
+  const row = page.getByRole('row').filter({ has: page.getByRole('rowheader').getByText(slug, { exact: true }) });
+  const showLink = row.getByRole('button', { name: 'Afficher le lien', exact: true });
+  const failed = row.getByText(/^(Déploiement non confirmé|Invitation non confirmée|Reprise refusée)$/);
+  const refresh = button('Actualiser le suivi');
+  const deadline = Date.now() + provisioningTimeout;
+  while (!await showLink.isVisible()) {
+    const refusal = await deploymentRefusal(page, row, slug, previousOrigin);
+    if (refusal) return { refusal };
+    if (await failed.isVisible()) throw Error(`Invitation indisponible : ${slug} (${await failed.textContent()})`);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw Error(`Invitation indisponible : ${slug}`);
+    await page.waitForTimeout(Math.min(650, remaining));
+    const refreshTimeout = Math.min(10_000, deadline - Date.now());
+    if (refreshTimeout > 0) await refresh.click({ timeout: refreshTimeout });
+  }
+  await showLink.click();
+  const invitation = await page.getByRole('dialog').getByLabel('Lien d’invitation').inputValue();
+  const link = new URL(invitation);
+  if (link.protocol !== 'https:' || link.hostname !== `${slug}.localhost` || !link.hash.startsWith('#token=')) {
+    throw Error(`Lien d’invitation inattendu : ${slug}`);
+  }
+  await button('Confirmer la transmission').click();
+  await row.getByText('Transmission confirmée', { exact: true }).waitFor();
+  return { invitation, origin: link.origin };
+}
+
 // The launcher serializes this function for `playwright cli run-code`.
-export default async function replayCli(page, tenants, deploymentRefusal) {
+export default async function replayCli(page, tenants, deploymentRefusal, provisionInvitation = createWorkspaceInvitation) {
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
   const logo = '/icons.svg';
   const origins = new Map();
-  // Provider deployment command (25 min), invitation request (20 s), then inventory refresh.
-  const provisioningTimeout = 25 * 60_000 + 20_000 + 10_000;
   const heading = name => page.getByRole('heading', { name, exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
   const address = page.getByLabel('Adresse e-mail', { exact: true });
@@ -21,41 +59,9 @@ export default async function replayCli(page, tenants, deploymentRefusal) {
   for (const [index, tenant] of tenants.entries()) {
     const { slug, name, color, password } = tenant;
     const rgb = `rgb(${color.slice(1).match(/../g).map(hex => Number.parseInt(hex, 16)).join(', ')})`;
-    await page.goto(supplier);
-    await page.getByRole('link', { name: 'Nouvel espace', exact: true }).click();
-    const form = page.getByRole('form', { name: 'Nouvel espace' });
-    for (const [label, value] of [
-      ['Identifiant de l’espace', slug], ['Nom de l’entreprise', name], ['Adresse e-mail', email],
-      ['Couleur des actions', color], ['Logo (facultatif)', logo],
-    ]) await form.getByLabel(label, { exact: true }).fill(value);
-    await button('Créer l’espace').click();
-    await heading('Espaces').waitFor();
-
-    const row = page.getByRole('row').filter({ has: page.getByRole('rowheader').getByText(slug, { exact: true }) });
-    const showLink = row.getByRole('button', { name: 'Afficher le lien', exact: true });
-    const failed = row.getByText(/^(Déploiement non confirmé|Invitation non confirmée|Reprise refusée)$/);
-    const refresh = button('Actualiser le suivi');
-    const deadline = Date.now() + provisioningTimeout;
-    while (!await showLink.isVisible()) {
-      const refusal = await deploymentRefusal(page, row, slug, origins.values().next().value);
-      if (refusal) return { refusal };
-      if (await failed.isVisible()) throw Error(`Invitation indisponible : ${slug} (${await failed.textContent()})`);
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw Error(`Invitation indisponible : ${slug}`);
-      await page.waitForTimeout(Math.min(650, remaining));
-      const refreshTimeout = Math.min(10_000, deadline - Date.now());
-      if (refreshTimeout > 0) await refresh.click({ timeout: refreshTimeout });
-    }
-    await showLink.click();
-    const invitation = await page.getByRole('dialog').getByLabel('Lien d’invitation').inputValue();
-    const link = new URL(invitation);
-    if (link.protocol !== 'https:' || link.hostname !== `${slug}.localhost` || !link.hash.startsWith('#token=')) {
-      throw Error(`Lien d’invitation inattendu : ${slug}`);
-    }
-    const origin = link.origin;
+    const { refusal, invitation, origin } = await provisionInvitation(page, supplier, tenant, email, logo, deploymentRefusal, origins.values().next().value);
+    if (refusal) return { refusal };
     origins.set(slug, origin);
-    await button('Confirmer la transmission').click();
-    await row.getByText('Transmission confirmée', { exact: true }).waitFor();
 
     await page.goto(origin);
     await heading('Connexion').waitFor();

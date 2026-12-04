@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { readInventory } from '../google-login-inventory.mjs';
+import { readInventory, reconcileInventory } from '../google-login-inventory.mjs';
 
 test('preserves only observed booleans; unavailable, invalid and missing origins block cutover', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'gaia-inventory-'));
@@ -43,4 +43,20 @@ test('preserves only observed booleans; unavailable, invalid and missing origins
   const check = new DatabaseSync(path, { readOnly: true });
   assert.equal(check.prepare('SELECT count(*) AS n FROM workspace').get().n, 7);
   check.close();
+});
+
+test('reconciliation requires the same origins and observed settings; changes and unknowns block', () => {
+  const recorded = (slug, google, origin = `https://${slug}.example.test`) => ({
+    slug, origin, effectiveGoogle: google, settingToPreserve: google,
+  });
+  const previous = { cutoverBlocked: false, records: [recorded('enabled', true), recorded('disabled', false), recorded('gone', true), recorded('moved', false)] };
+  const current = { cutoverBlocked: false, records: [recorded('enabled', false), recorded('disabled', null), recorded('new', false), recorded('moved', false, 'https://moved.example.test:8443')] };
+  const result = reconcileInventory(previous, current);
+  assert.equal(result.cutoverBlocked, true);
+  assert.deepEqual(result.records.map(({ slug, reason }) => [slug, reason]), [
+    ['disabled', 'unverified-setting'], ['enabled', 'setting-mismatch'], ['gone', 'missing-current'],
+    ['moved', 'origin-changed'], ['new', 'missing-baseline'],
+  ]);
+  assert.equal(reconcileInventory(previous, previous).cutoverBlocked, false);
+  assert.equal(reconcileInventory({ ...previous, cutoverBlocked: true }, previous).cutoverBlocked, true);
 });
