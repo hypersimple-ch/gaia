@@ -172,7 +172,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
           </div>
           {!editing && <div className="tenant-admin-toolbar">
             <AdminRefresh retry={reload} loading={loading} failed={refreshFailed} />
-            <button ref={launcher} className="gaia-modal-button" type="button" disabled={loading} onClick={() => {
+            <ActionButton ref={launcher} variant="secondary" size="md" type="button" isDisabled={loading} onPress={() => {
               setDraft({
                 cycleId: cycle.id,
                 previousBudgets: {},
@@ -182,7 +182,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                 error: "",
               });
               setNotice(undefined);
-            }}>Modifier les budgets</button>
+            }}>Modifier les budgets</ActionButton>
           </div>}
         </div>
         <form method="post" aria-labelledby="credit-budget-heading" aria-describedby="credit-budget-help" onSubmit={save}>
@@ -249,14 +249,14 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                 <p className="secondary" id="budget-reason-help">160 caractères au maximum. Indiquez le motif budgétaire sans données privées.</p>
               </div>
               {error && <div ref={errorSummary} tabIndex={-1}><Notice error>{error}</Notice></div>}
-              <div className="tenant-admin-dialog-actions">
+              <div className="tenant-admin-toolbar">
                 <RefreshButton aria-label="Actualiser les budgets" onPress={refreshDraft}
                   isDisabled={pending || loading && !explicitRefreshing} isPending={explicitRefreshing} />
-                <button className="gaia-modal-button" type="button" disabled={pending} onClick={() => {
+                <ActionButton variant="secondary" size="md" type="button" isDisabled={pending} onPress={() => {
                   setDraft(null);
                   requestAnimationFrame(() => launcher.current?.focus());
-                }}>Annuler</button>
-                <ActionButton className="gaia-modal-button gaia-modal-button--primary" type="submit"
+                }}>Annuler</ActionButton>
+                <ActionButton variant="primary" size="md" type="submit"
                   isDisabled={loading && !pending} isPending={pending} pendingLabel="Enregistrement…">
                   Enregistrer les budgets
                 </ActionButton>
