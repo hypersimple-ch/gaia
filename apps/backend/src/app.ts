@@ -10,6 +10,7 @@ import { authOptions } from './auth.js';
 import type { PrivateChat } from './chat.js';
 import { creditsStore } from './credits.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
+import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
   creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput, creditAdjustmentInput,
@@ -41,6 +42,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     plugins: google ? [googleLoginPlugin(store, origin, authSecret, google)] : [],
   });
   const credits = creditsStore(database);
+  const catalogue = modelCatalogue(database);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
   const app = new Hono<{ Variables: { adminId: string; chatUserId: string } }>();
@@ -88,6 +90,13 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     const result = await credits.initialize(input.data);
     if (result === 'invalid_cycle') return context.json({ error: result }, 400);
+    return adminResponse(context, result);
+  });
+
+  app.get('/api/models/catalogue', requireProvisionBearer, async context => context.json(await catalogue.providerView()));
+  app.put('/api/models/catalogue', requireProvisionBearer, limit, async context => {
+    const result = await catalogue.approve(await jsonBody(context));
+    if (result === 'invalid_request') return context.json({ error: result }, 400);
     return adminResponse(context, result);
   });
 
@@ -175,6 +184,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   });
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
   app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
+  app.get('/api/chat/models', async context => context.json(await catalogue.view()));
   app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
   app.post('/api/chat/threads', async context => context.json(await chat!.create(context.get('chatUserId')), 201));
   app.delete('/api/chat/threads', async context => {
@@ -218,8 +228,9 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', bodyLimit({ maxSize: 128 * 1024 }), async context => {
     const input = await jsonBody(context);
     if (!input || typeof input !== 'object' || !('message' in input) || typeof input.message !== 'string' ||
-      input.message.length > 100_000) return context.json({ error: 'invalid_request' }, 400);
-    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string } = {};
+      input.message.length > 100_000 || ('model' in input && (typeof input.model !== 'string' || input.model.length > 120 || !input.model))) return context.json({ error: 'invalid_request' }, 400);
+    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string } = {};
+    if ('model' in input) options.model = input.model as string;
     for (const key of ['requestId', 'variantId', 'editId', 'regenerateId'] as const) {
       if (key in input) {
         const value = (input as Record<string, unknown>)[key];

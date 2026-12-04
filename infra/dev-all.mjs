@@ -150,8 +150,9 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
     // prepared. An early provisioning request cannot use an unbuilt image.
     await withLocalRootLock(root, async () => {
       if (signal.aborted) return;
+      const { GAIA_DEV_OPENROUTER_KEY: _key, GAIA_DEV_OPENROUTER_TENANT: _tenant, ...providerEnv } = process.env;
       provider = launch(process.execPath, [join(checkout, 'scripts/console.mjs'), ...(dashboardDir ? ['--split-provider-logs'] : [])], {
-        cwd: checkout, env: { ...process.env, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
+        cwd: checkout, env: { ...providerEnv, GAIA_LOCAL_IMAGE: tag, GAIA_LOCAL_STATE_DIR: root,
           GAIA_TENANT_ORIGIN_SUFFIX: tenantSuffix, GAIA_DEV_WAIT_LOCAL_IMAGE: '1', GAIA_PROVISION_COMMAND: provisioner },
       }, 'La console fournisseur', 'provider');
       let resolveReady;
@@ -237,8 +238,9 @@ export async function devAll(root, { dashboardDir, tenantSuffix, signal: parentS
           workers.set(slug, worker);
         }
       } else if (tenantEnv.BACKEND_URL && !fallback && !active.length && ![...workers.values()].some((worker) => !worker.exited)) {
+        const { GAIA_DEV_OPENROUTER_KEY: _key, GAIA_DEV_OPENROUTER_TENANT: _tenant, ...webEnv } = tenantEnv;
         fallback = launch('pnpm', ['--filter', '@gaia/web', 'dev'], {
-          cwd: checkout, env: tenantEnv, stdio: ['ignore', 'inherit', 'inherit'],
+          cwd: checkout, env: webEnv, stdio: ['ignore', 'inherit', 'inherit'],
         }, 'Le serveur Next.js autonome', 'standalone');
       }
       await sleep(2_000, undefined, { signal });

@@ -6,12 +6,15 @@ import { useRouter } from 'next/navigation';
 import { Button, Label, TextArea, TextField } from 'react-aria-components';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChatHistory, HistoryActions, type HistoryAction } from './chat-history';
+import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 
 type Thread = { id: string; title?: string };
-type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error'; messages: { id: string; role: string; text: string }[]; variantId: string; variants: Thread[] };
+type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel }[]; variantId: string; variants: Thread[] };
 
 export function PrivateChat({ email, admin, initialPercent, children }: { email: string; admin: boolean; initialPercent: number | null; children: ReactNode }) {
   const router = useRouter();
+  const catalogue = useModelCatalogue();
+  const restoreOnRead = useRef(false);
   const [ready, setReady] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [historyAction, setHistoryAction] = useState<HistoryAction>();
@@ -43,11 +46,13 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       const history: Thread[] = await response.json();
       setThreads(history);
       const remembered = localStorage.getItem(selectionKey);
-      if (history.some(thread => thread.id === remembered)) setSelected(remembered!);
+      if (history.some(thread => thread.id === remembered)) { restoreOnRead.current = true; setSelected(remembered!); }
     })().catch(() => setError('Historique indisponible.')).finally(() => setReady(true));
   }, [selectionKey]);
   function navigate(id?: string) {
     if (id && id === selected) return;
+    restoreOnRead.current = Boolean(id);
+    if (!id) catalogue.restorePreference();
     if (id) localStorage.setItem(selectionKey, id);
     else localStorage.removeItem(selectionKey);
     setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
@@ -72,6 +77,10 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     source.addEventListener('snapshot', async event => {
       if (disposed) return;
       const next: Snapshot = JSON.parse(event.data);
+      if (restoreOnRead.current) {
+        catalogue.restorePreference(next.preferredModel);
+        restoreOnRead.current = false;
+      }
       setSnapshot(next);
       setConnectionLost(false);
       if (next.status === 'running') observedRun = true;
@@ -90,7 +99,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   useEffect(() => { if (running) end.current?.scrollIntoView({ block: 'end' }); }, [snapshot, running]);
 
   async function send(content: string, action: { editId?: string; regenerateId?: string } = {}) {
-    if ((!content && !action.regenerateId) || pending || running || selected && !snapshot) return;
+    if ((!content && !action.regenerateId) || pending || running || selected && !snapshot || !catalogue.available || restoreOnRead.current) return;
     setPending(true); setError('');
     try {
       let id = selected;
@@ -102,15 +111,16 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         setSelected(id);
         await refreshThreads();
       }
-      const key = JSON.stringify([id, content, action]);
+      const key = JSON.stringify([id, content, action, catalogue.selection]);
       if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? id };
       const response = await fetch(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, ...action }),
+        body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
       });
       if (!response.ok) {
-        const body = await response.json();
-        setError(body.error === 'limited' ? 'Limites atteintes' : 'Génération indisponible. Votre brouillon est conservé.');
+        const body = await response.json().catch(() => undefined);
+        if (body?.error === 'unavailable') void catalogue.refresh();
+        setError(body?.error === 'limited' ? 'Limites atteintes' : 'Génération indisponible. Votre brouillon est conservé.');
         return;
       }
       request.current = undefined;
@@ -143,7 +153,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     onNew: async message => send(message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join(''), editingId ? { editId: editingId } : {}),
     onCancel: stop,
   });
-  function submitDraft() { if (draft.trim() && !pending && !running) runtime.thread.append(draft.trim()); }
+  function submitDraft() { if (draft.trim() && !pending && !running && catalogue.available && !restoreOnRead.current) runtime.thread.append(draft.trim()); }
   const status = snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? 'Gaia rédige…' : '';
 
   return <div className="private-chat">
@@ -171,8 +181,9 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         {!snapshot?.messages.length && <div className="chat-empty"><h2>Comment puis-je vous aider ?</h2><p>Rédigez un texte, traduisez-le ou synthétisez une transcription.</p></div>}
         {snapshot?.messages.filter(message => message.role === 'user' || message.role === 'assistant').map(message => <article key={message.id} className={`chat-message chat-${message.role}`}>
           <strong>{message.role === 'user' ? 'Vous' : 'Gaia'}</strong><p>{message.text}</p>
+          {message.role === 'assistant' && message.model && <AnswerModelLabel model={message.model} />}
           {message.role === 'assistant' && message.text && <div className="chat-copy-feedback"><Button type="button" className="chat-copy" onPress={async () => { try { await navigator.clipboard.writeText(message.text); setCopied(message.id); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(undefined), 2000); } catch { setError('Copie impossible.'); } }}>Copier</Button><span role="status">{copied === message.id ? 'Copié' : ''}</span></div>}
-          {message.role === 'user' ? <Button className="chat-copy" isDisabled={pending || running} onPress={() => { setEditingId(message.id); setDraft(message.text); }}>Modifier</Button> : <Button className="chat-copy" isDisabled={pending || running} onPress={() => send('', { regenerateId: message.id })}>Régénérer</Button>}
+          {message.role === 'user' ? <Button className="chat-copy" isDisabled={pending || running} onPress={() => { setEditingId(message.id); setDraft(message.text); }}>Modifier</Button> : <Button className="chat-copy" isDisabled={pending || running || !catalogue.available} onPress={() => send('', { regenerateId: message.id })}>Régénérer</Button>}
         </article>)}
         <div ref={end} />
       </div>
@@ -180,7 +191,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         <p role="status">{error || (connectionLost ? 'Connexion à la conversation interrompue.' : status)}</p>
         {editingId && <p>Modification d’un message <Button type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</Button></p>}
         <TextField isDisabled={!ready} value={draft} onChange={setDraft} className="chat-field"><Label>Votre message</Label><TextArea placeholder="Écrivez votre demande…" onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) submitDraft(); } }} /></TextField>
-        <div className="chat-actions">{running ? <Button type="button" onPress={() => runtime.thread.cancelRun()}>Arrêter</Button> : <Button type="submit" isDisabled={!ready || !draft.trim() || pending || Boolean(selected && !snapshot)}>{pending ? 'Envoi…' : editingId ? 'Envoyer la modification' : 'Envoyer'}</Button>}</div>
+        <div className="chat-actions"><ModelPicker models={catalogue.models} selection={catalogue.selection} onSelection={catalogue.setSelection} loaded={catalogue.loaded} failed={catalogue.failed} disabled={pending || running || restoreOnRead.current || Boolean(selected && !snapshot)} onRefresh={catalogue.refresh} />{running ? <Button type="button" onPress={() => runtime.thread.cancelRun()}>Arrêter</Button> : <Button type="submit" isDisabled={!ready || !draft.trim() || pending || !catalogue.available || restoreOnRead.current || Boolean(selected && !snapshot)}>{pending ? 'Envoi…' : editingId ? 'Envoyer la modification' : 'Envoyer'}</Button>}</div>
       </form>
     </section>
   </div>;
