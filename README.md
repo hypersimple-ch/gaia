@@ -113,6 +113,16 @@ La nouvelle interface d’invitation nécessite le backend qui fournit `POST /ap
 
 Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Si deux consoles doivent tourner en parallèle, leur donner des noms d’hôte distincts : les cookies ne sont pas isolés par port. Les pages et les réponses API du fournisseur ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse. En production, Next.js sert les ressources de build avec un cache immuable. Les deux applications préchargent les polices locales Geist et Outfit sous des URL versionnées ; une police reçue trop tard ne remplace pas la police de repli déjà affichée. Les formulaires d’opération exigent la même origine, une session valide et son jeton CSRF ; leur corps est limité à 16 Kio (32 Kio pour la création).
 
+### Aperçu jetable d’un espace
+
+Après `pnpm install --frozen-lockfile`, lancer `pnpm preview:tenant` avec Docker local en marche. La commande construit l’espace à partir du checkout courant, modifications non commitées comprises, sans `.env` ni console fournisseur. Elle affiche l’URL HTTPS de connexion lorsqu’elle est prête et, dans un terminal graphique, l’ouvre dans un nouveau Chromium sans profil personnel. Le navigateur fourni par Playwright est téléchargé automatiquement si nécessaire. En cas d’absence ou d’échec d’interface graphique, utiliser l’URL et l’option Chromium de confiance affichées (limitée à la clé du certificat de cet aperçu), dans un contexte navigateur vierge ; la CA locale est également indiquée.
+
+Pour accéder à une invitation en attente, lancer `pnpm preview:tenant --fixture pending-invitation`. L’aperçu fournit le véritable lien d’invitation à une identité fictive (`ada@example.test`), sans accès actif avant acceptation ni envoi d’e-mail.
+
+Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker`.
+
+`pnpm preview:tenant --fixture signed-in-admin` prépare une entreprise fictive et ouvre directement `/administration` avec `admin@example.test`, sans activation manuelle. En mode non interactif, la commande indique le chemin d’un état de session Playwright privé : lancer Chromium avec l’option de confiance affichée, créer un contexte avec `browser.newContext({ storageState: cheminIndiqué })`, puis ouvrir l’URL annoncée. Ne pas partager ce fichier ; il est supprimé avec l’aperçu.
+
 ### Recette locale, données fictives
 
 Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Google Chrome 135+ installé, `curl`, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :
@@ -156,6 +166,8 @@ La recette retient également les premières réponses des onglets Administratio
 
 Pour lancer uniquement Next.js, sans surveiller ni modifier les espaces locaux, utiliser `pnpm --filter @gaia/web dev` depuis la racine. Configurer `BACKEND_URL` pour joindre le backend voulu.
 
+**Tests backend isolés.** Après `pnpm install --frozen-lockfile`, avec Docker local démarré, `pnpm test:backend` construit les sources et leurs dépendances puis exécute toutes les suites backend sur PostgreSQL 17 jetable. `pnpm test:backend admission` ou `pnpm test:backend google-login` sélectionne exactement une suite. Aucune configuration `.env` ni base de développement n'est nécessaire ; le conteneur et son volume sont supprimés à la fin, y compris après échec ou interruption. `pnpm test:backend-command` vérifie ce contrat dans un clone temporaire du commit courant.
+
 Les régressions HTTP utilisent un serveur PostgreSQL jetable. Le rôle indiqué par `TEST_DATABASE_URL` doit pouvoir créer des bases ; la suite crée puis supprime ses propres bases de test.
 
 ```sh
@@ -163,7 +175,7 @@ pnpm build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
-Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : types, build, tests HTTP et vérification de la purge et de l’exclusion du journal sur PostgreSQL jetable ; puis construction d’une image client dédiée et recette navigateur. Le lanceur construit la console dans ce second job. Aucun accès à Infomaniak n’est nécessaire.
+Chaque pull request lance en parallèle les [vérifications GitHub Actions](.github/workflows/verify.yml) : types, infrastructure et purge du journal ; lanceur `pnpm test:backend` et suite HTTP complète ; recette navigateur complète et tests de la console ; aperçus jetables répartis sur quatre runners. Chaque scénario d’isolation garde ses deux espaces sur le même runner. Seuls les dépendances et les artefacts de compilation sont réutilisés, jamais les données des espaces ni leurs sessions. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 
