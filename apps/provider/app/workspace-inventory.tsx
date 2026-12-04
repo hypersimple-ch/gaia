@@ -34,6 +34,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
   if (canEditBranding(workspace)) {
     const base = `/workspaces/${encodeURIComponent(slug)}`;
     items.push({ label: 'Crédits IA', href: `${base}/credits` }, { label: 'Catalogue IA', href: `${base}/catalogue` });
+    items.push({ label: 'Connexion Google', href: `${base}/google-login` });
   }
   return (
     <InventoryRow slug={slug} name={name}
