@@ -16,7 +16,6 @@ export default async function CataloguePage({ params }: { params: Promise<{ slug
   return <ProviderConsole title="Catalogue IA" csrf={auth.session.csrf}>
     <a className="provider-control provider-control-outline branding-back" href={`/#espace-${encodeURIComponent(slug)}`}>Retour aux espaces</a>
     <h2>{workspace.name}</h2>
-    {catalogue ? <CatalogueEditor key={catalogue.revision} catalogue={catalogue} slug={slug} csrf={auth.session.csrf} /> :
-      <p role="alert">Catalogue indisponible. Actualisez la page avant de réessayer.</p>}
+    <CatalogueEditor catalogue={catalogue} slug={slug} csrf={auth.session.csrf} />
   </ProviderConsole>;
 }

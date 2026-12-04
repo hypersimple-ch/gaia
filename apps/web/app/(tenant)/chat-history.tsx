@@ -84,7 +84,7 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
     {feedback && <p className="chat-history-status" role="status">{feedback}</p>}
     {action && <GaiaModal title={action.kind === 'rename' ? 'Renommer la conversation' : action.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
       subject={action.kind === 'all' ? undefined : action.thread.title || 'Sans titre'}
-      description={action.kind === 'rename' ? undefined : 'Les conversations concernées, leurs variantes et leurs pièces jointes disparaissent tout de suite. C’est définitif. Votre mémoire personnelle et vos documents externes ne sont pas touchés. Purge des données actives sous 30 jours maximum, sauvegardes sous 90 jours maximum.'}
+      description={action.kind === 'rename' ? undefined : 'Les conversations concernées, leurs variantes et leurs pièces jointes disparaissent tout de suite. C’est définitif. Votre mémoire personnelle et vos documents externes ne sont pas touchés. Purge des données actives sous 30 jours maximum. Les exports locaux excluent les conversations.'}
       closeLabel="Annuler" cancelAutoFocus={action.kind !== 'rename'} isPending={busy} onClose={() => setAction(undefined)}
       actions={<ActionButton type="submit" form="chat-history-action" className="gaia-modal-button gaia-modal-button--primary" isPending={busy} pendingLabel="En cours…">{action.kind === 'rename' ? 'Enregistrer' : 'Supprimer'}</ActionButton>}>
       <form id="chat-history-action" onSubmit={event => { event.preventDefault(); void apply(); }}>

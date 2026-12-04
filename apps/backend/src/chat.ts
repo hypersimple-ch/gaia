@@ -7,10 +7,11 @@ import { AgentController, type MastraDBMessage } from '@mastra/core/agent-contro
 import { mastraDBMessageToSignal } from '@mastra/core/signals';
 import { Memory, summarizeConversation } from '@mastra/memory';
 import { PostgresStore } from '@mastra/pg';
+import { MastraCompositeStore } from '@mastra/core/storage';
 import { sql, type Kysely } from 'kysely';
 import { creditsStore } from './credits.js';
 import type { TenantDatabase } from './store.js';
-import { developmentRoute, modelCatalogue, recordModelAttempt, recordModelReceipt, type ModelTrace, type SelectedModel } from './model-catalogue.js';
+import { approvedReceipt, developmentRoute, modelCatalogue, recordModelAttempt, recordModelReceipt, type ModelTrace, type SelectedModel } from './model-catalogue.js';
 
 // Completion tokens include reasoning tokens when the provider includes them in its usage.
 function weightedUsage(input: unknown, output: unknown, model: ModelTrace) {
@@ -68,12 +69,12 @@ const meteredFetch: typeof fetch = async (input, init) => {
   if (!response.ok || !response.body) return response;
   if (!response.headers.get('content-type')?.includes('text/event-stream')) {
     const event = await response.clone().json().catch(() => undefined);
-    if (event?.model !== receipt.selection.trace.model) {
+    receipt.generationId = typeof event?.id === 'string' ? event.id : undefined;
+    receipt.reportedModel = typeof event?.model === 'string' ? event.model : undefined;
+    if (!approvedReceipt(receipt.selection, event?.model)) {
       receipt.substituted = true;
       throw new Error('Provider returned an unapproved model');
     }
-    receipt.generationId = event.id;
-    receipt.reportedModel = event.model;
     receipt.weighted = weightedUsage(event.usage?.prompt_tokens, event.usage?.completion_tokens, receipt.selection.trace);
     return response;
   }
@@ -91,7 +92,7 @@ const meteredFetch: typeof fetch = async (input, init) => {
         if (typeof event.id === 'string') receipt.generationId ??= event.id;
         if (typeof event.model === 'string') {
           receipt.reportedModel = event.model;
-          if (event.model !== receipt.selection.trace.model) {
+          if (!approvedReceipt(receipt.selection, event.model)) {
             receipt.substituted = true;
             throw new Error('Provider returned an unapproved model');
           }
@@ -116,6 +117,7 @@ async function cancelledUsage(receipt: InferenceReceipt, key: string | undefined
       const response = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(2000) });
       if (!response.ok) continue;
       const { data } = await response.json();
+      if (typeof data?.model === 'string' && !approvedReceipt(receipt.selection, data.model)) return 0;
       if (data?.native_tokens_prompt != null && data?.native_tokens_completion != null) {
         return weightedUsage(data.native_tokens_prompt, data.native_tokens_completion, receipt.selection.trace);
       }
@@ -186,7 +188,10 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           allow_fallbacks: false, require_parameters: true, max_price: route.maxPrice } };
     },
   }).chatModel(developmentRoute.model);
-  const storage = new PostgresStore({ id: 'gaia-chat', connectionString: databaseUrl, schemaName: 'gaia_chat' });
+  const postgres = new PostgresStore({ id: 'gaia-chat-postgres', connectionString: databaseUrl, schemaName: 'gaia_chat' });
+  // The generalist does not write background tasks, goals, notifications,
+  // scoring or observability. Only its canonical memory is durable.
+  const storage = new MastraCompositeStore({ id: 'gaia-chat', domains: { memory: postgres.stores.memory } });
   const memory = new Memory({ storage, options: { lastMessages: 20, semanticRecall: false, observationalMemory: false, generateTitle: false } });
   const controller = new AgentController({ id: 'gaia-chat', storage, memory,
     agent: new Agent({ id: 'generalist', name: 'Gaia', instructions: 'Tu es Gaia, assistant généraliste. Aide à rédiger, traduire et synthétiser. Réponds dans la langue demandée.', model, maxRetries: 0 }),
@@ -195,8 +200,14 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     disableBuiltinTools: ['ask_user', 'submit_plan', 'task_write', 'task_update', 'task_complete', 'task_check', 'subagent'],
   });
   let initialized: Promise<void> | undefined;
-  type Run = { userId: string; status: Status; messages: ChatMessage[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; done?: Promise<void>; limited: boolean; stopRequested: boolean; stop: () => void; };
+  type Run = { userId: string; cycleId?: string; status: Status; messages: ChatMessage[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; done?: Promise<void>; limited: boolean; stopRequested: boolean; stop: () => void; };
   const runs = new Map<string, Run>();
+  function limitOtherRuns(run: Run, cycleId: string) {
+    for (const other of runs.values()) if (other !== run && other.userId === run.userId && other.cycleId === cycleId && other.status === 'running') {
+      other.limited = true;
+      other.stop();
+    }
+  }
   // Serialize admission and variant selection before the first asynchronous operation.
   const admitting = new Set<string>();
   const deleted = new Set<string>();
@@ -224,15 +235,8 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
             if (live.stream.isActive() || live.run.getRunId() !== null) throw new Error('Conversation run has not settled');
           }
           await controller.deleteSession({ sessionId: thread.id });
-          // Mastra's memory API removes canonical messages, queues, vectors and
-          // thread-scoped observations, but not independent controller storage.
-          await database.transaction().execute(async trx => {
-            await sql`delete from gaia_chat.mastra_thread_state where "threadId" = ${thread.id}`.execute(trx);
-            await sql`delete from gaia_chat.mastra_notifications where "threadId" = ${thread.id}`.execute(trx);
-            await sql`delete from gaia_chat.mastra_background_tasks where thread_id = ${thread.id}`.execute(trx);
-            await sql`delete from gaia_chat.mastra_scorers where "threadId" = ${thread.id}`.execute(trx);
-            await sql`delete from gaia_chat.mastra_ai_spans where "threadId" = ${thread.id} or "sessionId" = ${thread.id}`.execute(trx);
-          });
+          // The only durable Mastra domain is memory: its supported thread
+          // deletion removes messages, signals and thread-scoped derivatives.
           await memory.deleteThread(thread.id);
         }
         await sql`delete from gaia_chat.gaia_pending_deletion where id = ${id}`.execute(database);
@@ -475,11 +479,15 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       let authorizedStep: typeof step | undefined;
       const receipt: InferenceReceipt = { selection, eventId: randomUUID(), fallback: !primary, requiredBytes, recentCount, record: () => recordModelAttempt(database, receipt.eventId, receipt.selection.trace), inputReady };
       if (primary) receipt.retry = async () => {
+        // A certified refusal or a preflight incompatibility releases the
+        // old authorization before the replacement step is admitted.
+        run.cycleId = undefined;
         const alternative = await catalogue.fallback(primary.route.id, receipt.requiredBytes);
         if (!alternative || abort.signal.aborted || deleted.has(id)) return false;
         const step = await credits.startStep(userId);
         if (!step || abort.signal.aborted) return false;
         authorizedStep = step;
+        run.cycleId = step.cycleId;
         receipt.selection = alternative;
         receipt.eventId = randomUUID();
         receipt.fallback = true;
@@ -512,7 +520,9 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
             const step = await credits.startStep(userId);
             if (!step) { outcome.reason = 'limited'; return; }
             if (abort.signal.aborted) { outcome.reason = 'stopped'; return; }
+            run.cycleId = step.cycleId;
             const aux: InferenceReceipt = { selection: auxiliary, eventId: randomUUID(), record: () => recordModelAttempt(database, aux.eventId, auxiliary.trace), inputReady: Promise.resolve(true), auxiliary: true, requiredBytes: 0 };
+            let usage = 0;
             try {
               const result = await inferenceReceipt.run(aux, () => summarizeConversation({
                 model: [{ model, maxRetries: 0 }],
@@ -528,15 +538,24 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
               // no conversational answer. Never reuse these artifacts as memory.
               run.unattachedContexts = [...run.unattachedContexts, run.context];
               await current.thread.setSetting({ key: 'gaiaUnattachedContexts', value: run.unattachedContexts });
-              const usage = aux.weighted ?? weightedUsage(result.usage?.inputTokens, result.usage?.outputTokens, auxiliary.trace);
+              usage = aux.weighted ?? weightedUsage(result.usage?.inputTokens, result.usage?.outputTokens, auxiliary.trace);
               if (!usage) { outcome.reason = 'error'; return; }
-              const settlement = await credits.recordUsage(step, { id: aux.eventId, model: `${auxiliary.trace.gateway}/${auxiliary.trace.model}@${auxiliary.trace.provider}`, weightedCredits: usage });
-              if (settlement.exhausted) {
-                outcome.reason = 'limited';
-                for (const other of runs.values()) if (other !== run && other.userId === userId) { other.limited = true; other.stop(); }
-                return;
-              }
+            } catch (error) {
+              if (!abort.signal.aborted) throw error;
+              outcome.reason = 'stopped';
+              return;
             } finally {
+              if (!aux.substituted) {
+                if (abort.signal.aborted && !usage) usage = await cancelledUsage(aux, testUrl ? undefined : key);
+                if (usage > 0) {
+                  const settlement = await credits.recordUsage(step, { id: aux.eventId, model: `${auxiliary.trace.gateway}/${auxiliary.trace.model}@${auxiliary.trace.provider}`, weightedCredits: usage });
+                  if (settlement.exhausted) {
+                    outcome.reason = 'limited';
+                    limitOtherRuns(run, step.cycleId);
+                  }
+                }
+              }
+              run.cycleId = undefined;
               if (aux.generationId || aux.reportedModel) await recordModelReceipt(database, aux.eventId, aux);
               if (aux.incompatible && !abort.signal.aborted) {
                 outcome.reason = 'context_incompatible';
@@ -544,21 +563,48 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
               }
             }
           }
+          if (outcome.reason === 'limited') return;
           authorizedStep = await credits.startStep(userId);
           if (!authorizedStep) { outcome.reason = 'limited'; return; }
+          run.cycleId = authorizedStep.cycleId;
           if (run.stopRequested) { outcome.reason = 'stopped'; return; }
           try { await inferenceReceipt.run(receipt, () => current.sendMessage({ content, untilIdle: true })); }
           catch { if (!run.stopRequested) outcome.reason = 'error'; }
           if (receipt.refused) {
             if (run.stopRequested) { outcome.reason = 'stopped'; return; }
+            await current.abortSettled({ untilIdle: true, timeoutMs: 10_000 });
+            const store = (await storage.getStore('memory'))!;
+            const deadline = Date.now() + 10_000;
+            let rejected: MastraDBMessage[];
+            for (;;) {
+              rejected = (await current.thread.listActiveMessages()).filter(message => visibleMessage(message) && !originalIds.has(message.id));
+              if (rejected.some(message => message.role === 'assistant') && !await store.getSignalRun({ threadId: state.variantId }) && current.run.getRunId() === null && !current.stream.isActive()) break;
+              if (Date.now() >= deadline) throw new Error('Rejected request has not settled');
+              await delay(25);
+            }
+            const ids = rejected.map(message => message.id);
+            await store.cancelPendingSignals({ threadId: state.variantId, ids });
+            await memory.deleteMessages(ids);
             outcome.reason = receipt.incompatible ? 'context_incompatible' : 'unavailable';
             await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
             await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
             return;
           }
           if (receipt.substituted) { outcome.reason = 'error'; return; }
-          if (run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete') {
+          const stopped = run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete';
+          if (stopped && !weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
+          let exhausted = false;
+          async function settleConfirmedUsage() {
+            if (!weighted || !authorizedStep) return;
+            const { gateway, provider, model: version } = receipt.selection.trace;
+            const settlement = await credits.recordUsage(authorizedStep, { id: receipt.eventId, model: `${gateway}/${version}@${provider}`, weightedCredits: weighted });
+            exhausted = settlement.exhausted;
+            if (exhausted) limitOtherRuns(run, authorizedStep.cycleId);
+          }
+          if (stopped) {
             outcome.reason = 'stopped';
+            await settleConfirmedUsage();
+            run.cycleId = undefined;
             // abort() can release sendMessage before Mastra flushes the partial.
             // Stream IDs differ from storage IDs: do not manufacture a second message.
             const partial = run.messages.find(message => message.role === 'assistant' && !originalIds.has(message.id))?.text;
@@ -572,7 +618,6 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
                 await delay(pause);
               }
             }
-            if (!weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
           }
           const persisted = await current.thread.listActiveMessages();
           const answers = persisted.filter(message => message.role === 'assistant' && !originalIds.has(message.id));
@@ -585,26 +630,16 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
             await current.thread.setSetting({ key: 'gaiaUnattachedContexts', value: run.unattachedContexts });
           }
           if (receipt.generationId) await current.thread.setSetting({ key: 'gaiaLastGenerationId', value: receipt.generationId });
-          if (weighted > 0 && (outcome.reason === 'complete' || outcome.reason === 'stopped')) {
-            const { gateway, provider, model: version } = receipt.selection.trace;
-            const settlement = await credits.recordUsage(authorizedStep!, { id: receipt.eventId, model: `${gateway}/${version}@${provider}`, weightedCredits: weighted });
-            if (settlement.exhausted) {
-              outcome.reason = 'limited';
-              for (const [threadId, other] of runs) {
-                if (threadId !== id && other.userId === userId && other.status === 'running') {
-                  other.limited = true;
-                  other.stop();
-                }
-              }
-            }
-          }
-        } catch { if (outcome.reason !== 'context_incompatible') outcome.reason = run.stopRequested ? 'stopped' : 'error'; }
+          if (outcome.reason === 'complete') await settleConfirmedUsage();
+          run.cycleId = undefined;
+          if (exhausted && (outcome.reason === 'complete' || outcome.reason === 'stopped')) outcome.reason = 'limited';
+        } catch { if (outcome.reason !== 'context_incompatible' && outcome.reason !== 'limited') outcome.reason = 'error'; }
         finally {
           try {
             const inputPersisted = inputSaved && await receipt.inputReady;
             if (inputPersisted && outcome.reason !== 'unavailable' && outcome.reason !== 'context_incompatible') await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: null });
             if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
-            const status = run.limited ? 'limited' : outcome.reason;
+            const status = run.limited && outcome.reason !== 'error' ? 'limited' : outcome.reason;
             await current.thread.setSetting({ key: 'gaiaRunStatus', value: status });
             run.status = status;
           } finally {
@@ -625,7 +660,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         await initialized;
         await controller.getMastra()?.shutdown();
       }
-      await storage.close();
+      await postgres.close();
     },
     async stop(userId: string, id: string) {
       if (!await own(userId, id)) return false;

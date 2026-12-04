@@ -36,9 +36,20 @@ export type ModelTrace = { id: string; name: string; gateway: string; provider: 
 type Entry = z.infer<typeof configuredModel> & { id: string };
 type Catalogue = { revision: string; defaultName: string; models: Entry[]; fallbackNames?: string[]; condensationFingerprint?: string; approvedBy?: string; approvedAt?: string };
 // #33's explicitly opted-in development route is the initial approved catalogue.
-const initial: Catalogue = { revision: 'initial-development', defaultName: 'Gaia Flash', models: [{ id: 'initial-development-flash', name: 'Gaia Flash', description: 'Rédaction, traduction et synthèse rapide.', routeId: developmentRoute.id, fingerprint: routeFingerprint(developmentRoute) }] };
+const initial: Catalogue = { revision: 'initial-development', defaultName: 'Gaia Flash', models: [{ id: 'initial-development-flash', name: 'Gaia Flash', description: 'Rédaction, traduction et synthèse rapide.', routeId: developmentRoute.id, fingerprint: 'cf2890a90616377fda07a0a5f5215b619d46e4450176b2613457f6df27682221' }] };
 
 export type SelectedModel = { route: Route; trace: ModelTrace };
+
+// Approved gateway response identities are tied to the exact deployment tuple,
+// not inferred by stripping a date or other version suffix.
+export function approvedReceipt(selection: SelectedModel, reported: unknown) {
+  const { route } = selection;
+  return reported === route.model ||
+    route.gateway === 'openrouter' && (
+      route.provider === 'deepinfra/fp8' && route.model === 'deepseek/deepseek-v4.1-flash-20260910' && reported === 'deepseek/deepseek-v4.1-flash' ||
+      route.provider === 'alibaba/us-east-1' && route.model === 'qwen/qwen3.8-flash-20260826' && reported === 'qwen/qwen3.8-flash'
+    );
+}
 
 export function modelCatalogue(database: Kysely<TenantDatabase>) {
   const test = process.env.NODE_ENV === 'test' && Boolean(process.env.GAIA_TEST_INFERENCE_URL);
