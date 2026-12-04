@@ -1,6 +1,6 @@
 'use client';
 
-import { Table } from '@heroui/react';
+import { TableHeader, Column, TableBody } from 'react-aria-components';
 import { GaiaTabNavigation, GaiaTable } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import type { MouseEvent, ReactNode } from 'react';
@@ -64,12 +64,12 @@ export function InventoryViewPanel({ total, countPending, readAt, readingTime, r
       ) : (
         <div className="inventory-table-area">
           <GaiaTable heading="inventory-summary" className="inventory-table" stackAt="46rem">
-            <Table.Header>
-              <Table.Column id="workspace" isRowHeader>Espace</Table.Column>
-              <Table.Column id="status">Suivi</Table.Column>
-              <Table.Column id="actions">Actions</Table.Column>
-            </Table.Header>
-            <Table.Body>{shown}</Table.Body>
+            <TableHeader>
+              <Column id="workspace" isRowHeader>Espace</Column>
+              <Column id="status">Suivi</Column>
+              <Column id="actions">Actions</Column>
+            </TableHeader>
+            <TableBody>{shown}</TableBody>
           </GaiaTable>
         </div>
       )}

@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionButton, GaiaModal, Pictogram } from "@gaia/ui";
-import { Checkbox, Description, Input, Label, TextField } from "@heroui/react";
+import { Checkbox, Input, Label, TextField } from "react-aria-components";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
@@ -232,19 +232,19 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
       {handoff ? (
         <div className="gaia-form">
           <p>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} />.</p>
-          <TextField isReadOnly value={handoff.invitationUrl}>
-            <Label>Lien d’invitation</Label>
-            <Input ref={link} autoComplete="off" spellCheck={false} />
+          <TextField className="gaia-text-field" isReadOnly value={handoff.invitationUrl}>
+            <Label className="gaia-label">Lien d’invitation</Label>
+            <Input className="gaia-input" ref={link} autoComplete="off" spellCheck={false} />
           </TextField>
           <Feedback message={copyStatus} reserve={[selectedLink]} />
         </div>
       ) : (
         <form id={id} className="gaia-form" onSubmit={submit}>
           {action.kind === "create" && (
-            <TextField name="email" type="email" isRequired isReadOnly={busy} isInvalid={!!error?.email} autoFocus
+            <TextField className="gaia-text-field" name="email" type="email" isRequired isReadOnly={busy} isInvalid={!!error?.email} autoFocus
               validationBehavior="native" onChange={() => { if (error?.email) setError(undefined); }}>
-              <Label>Adresse e-mail</Label>
-              <Input autoComplete="off" maxLength={254} spellCheck={false} autoCapitalize="none"
+              <Label className="gaia-label">Adresse e-mail</Label>
+              <Input className="gaia-input" autoComplete="off" maxLength={254} spellCheck={false} autoCapitalize="none"
                 aria-describedby={error?.email ? `${id}-email-error` : undefined}
                 onInvalid={event => {
                   event.preventDefault();
@@ -260,22 +260,23 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
           )}
           {editRights && <fieldset className="tenant-admin-options" disabled={busy}>
             <legend>Droits</legend>
-            <Checkbox name="administrator" defaultSelected={target?.role === "admin"} isDisabled={busy || lastAdmin}
-              autoFocus={action.kind !== "create" && !lastAdmin}>
-              <Checkbox.Content>
-                <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-                <Label>Administrateur</Label>
-              </Checkbox.Content>
-              <Description className="secondary">{lastAdmin ? "C’est le dernier administrateur. Nommez d’abord une autre personne administrateur pour retirer ce droit."
-                : "Peut gérer les invitations et les droits d’accès."}</Description>
-            </Checkbox>
-            <Checkbox name="designer" defaultSelected={target?.designer} isDisabled={busy} autoFocus={lastAdmin}>
-              <Checkbox.Content>
-                <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-                <Label>Designer</Label>
-              </Checkbox.Content>
-              <Description className="secondary">Peut modifier la charte et les modèles de documents.</Description>
-            </Checkbox>
+            <div className="gaia-checkbox-option">
+              <Checkbox className="gaia-checkbox" name="administrator" defaultSelected={target?.role === "admin"} isDisabled={busy || lastAdmin}
+                autoFocus={action.kind !== "create" && !lastAdmin} aria-describedby={`${id}-administrator-description`}>
+                <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
+                Administrateur
+              </Checkbox>
+              <p id={`${id}-administrator-description`} className="gaia-checkbox-description secondary">{lastAdmin ? "C’est le dernier administrateur. Nommez d’abord une autre personne administrateur pour retirer ce droit."
+                : "Peut gérer les invitations et les droits d’accès."}</p>
+            </div>
+            <div className="gaia-checkbox-option">
+              <Checkbox className="gaia-checkbox" name="designer" defaultSelected={target?.designer} isDisabled={busy} autoFocus={lastAdmin}
+                aria-describedby={`${id}-designer-description`}>
+                <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
+                Designer
+              </Checkbox>
+              <p id={`${id}-designer-description`} className="gaia-checkbox-description secondary">Peut modifier la charte et les modèles de documents.</p>
+            </div>
           </fieldset>}
           <Feedback error message={!error?.email ? error?.message : undefined}
             reserve={action.kind === "member-rights" ? [uncertainAction, missingTarget, errors.last_admin!] : [uncertainAction, missingTarget]} />

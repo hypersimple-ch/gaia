@@ -1,6 +1,6 @@
 "use client";
 
-import { Table } from "@heroui/react";
+import { Table } from "react-aria-components";
 import type { ComponentProps, ReactNode } from "react";
 import { TextActionButton } from "./controls";
 
@@ -11,14 +11,12 @@ export function GaiaTable({ heading, className, stackAt = "36rem", children }: {
   children: ReactNode;
 }) {
   return (
-    <Table variant="secondary">
-      <Table.ScrollContainer className={`gaia-table-scroll${stackAt === "46rem" ? " gaia-table-scroll--wide" : ""}`}
-        role="region" aria-labelledby={heading} tabIndex={0}>
-        <Table.Content className={`gaia-table${className ? ` ${className}` : ""}`} aria-labelledby={heading}>
-          {children}
-        </Table.Content>
-      </Table.ScrollContainer>
-    </Table>
+    <div className={`gaia-table-scroll${stackAt === "46rem" ? " gaia-table-scroll--wide" : ""}`}
+      role="region" aria-labelledby={heading} tabIndex={0}>
+      <Table className={`gaia-table${className ? ` ${className}` : ""}`} aria-labelledby={heading}>
+        {children}
+      </Table>
+    </div>
   );
 }
 

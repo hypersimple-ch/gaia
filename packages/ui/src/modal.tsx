@@ -1,6 +1,6 @@
 "use client";
 
-import { Modal } from "@heroui/react";
+import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useCallback, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { ActionButton } from "./controls";
 import { useScreenTheme } from "./screen-theme";
@@ -70,29 +70,28 @@ export function GaiaModal({
   }
 
   return (
-    <Modal isOpen onOpenChange={(open) => { if (!open) close(); }}>
-      <Modal.Backdrop className="gaia-modal-backdrop" isDismissable={false} isKeyboardDismissDisabled={isPending}>
-        <Modal.Container className="gaia-modal-container" scroll="outside">
-          <Modal.Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} style={theme} aria-describedby={describedBy}>
-            <Modal.Header className="gaia-modal-header">
-              <Modal.Heading className="gaia-modal-title" level={1} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
-                {title}
-              </Modal.Heading>
-              {subject && <p id={`${id}-subject`}>{subject}</p>}
-            </Modal.Header>
-            <Modal.Body className="gaia-modal-body">
-              {description && <p id={`${id}-description`}>{description}</p>}
-              {children}
-            </Modal.Body>
-            <Modal.Footer>
-              <ActionButton className="gaia-modal-button" type="button" autoFocus={cancelAutoFocus} aria-disabled={isPending} onPress={close}>
-                {closeLabel}
-              </ActionButton>
-              {actions}
-            </Modal.Footer>
-          </Modal.Dialog>
-        </Modal.Container>
-      </Modal.Backdrop>
-    </Modal>
+    <ModalOverlay isOpen onOpenChange={open => { if (!open) close(); }}
+      className="gaia-modal-backdrop" isDismissable={false} isKeyboardDismissDisabled={isPending}>
+      <Modal className="gaia-modal-container" style={theme}>
+        <Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} aria-describedby={describedBy}>
+          <header className="gaia-modal-header">
+            <Heading slot="title" className="gaia-modal-title" level={1} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+              {title}
+            </Heading>
+            {subject && <p id={`${id}-subject`}>{subject}</p>}
+          </header>
+          <div className="gaia-modal-body">
+            {description && <p id={`${id}-description`}>{description}</p>}
+            {children}
+          </div>
+          <footer className="gaia-modal-footer">
+            <ActionButton className="gaia-modal-button" type="button" autoFocus={cancelAutoFocus} aria-disabled={isPending} onPress={close}>
+              {closeLabel}
+            </ActionButton>
+            {actions}
+          </footer>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }

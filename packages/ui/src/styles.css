@@ -514,6 +514,9 @@ body {
 :where(.gaia-screen) a { text-decoration: underline; text-underline-offset: 0.15em; }
 
 .gaia-dropdown {
+  --accent: var(--gaia-accent, #315c49);
+  --accent-foreground: var(--gaia-accent-text, #fff);
+  --focus: color-mix(in srgb, var(--accent), black 48%);
   inline-size: 17.5rem;
   max-inline-size: calc(100vw - 2rem);
   padding: 0.375rem;
@@ -524,9 +527,12 @@ body {
   box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
 }
 
-.gaia-dropdown .dropdown__menu { padding: 0; }
+.gaia-dropdown-menu { padding: 0; outline: none; }
 
 .gaia-dropdown .gaia-dropdown-item {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
   inline-size: 100%;
   min-block-size: 2rem;
   padding: 0.375rem 0.625rem;
@@ -543,7 +549,7 @@ body {
 
 .gaia-dropdown .gaia-dropdown-item:is([data-hovered], [data-focus-visible]) { background: #f1f4f8; }
 .gaia-dropdown .gaia-dropdown-item:is(:focus-visible, [data-focus-visible]) {
-  outline: 2px solid var(--foreground);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -557,11 +563,17 @@ body {
 }
 
 .gaia-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 1rem;
   background: rgb(15 17 21 / 32%);
   overscroll-behavior: contain;
 }
-:is(.gaia-modal-backdrop, .gaia-modal-container):is([data-entering], [data-exiting]) { animation: none; }
-.gaia-modal-container { padding: 1rem; }
+.gaia-modal-container { inline-size: min(32.5rem, 100%); min-inline-size: 0; margin: auto; }
 
 .gaia-modal {
   --accent: var(--gaia-accent, #315c49);
@@ -569,7 +581,9 @@ body {
   --focus: color-mix(in srgb, var(--accent), black 48%);
   --field-radius: 12px;
   --gaia-control-height: 2.625rem;
-  inline-size: min(32.5rem, 100%);
+  display: grid;
+  gap: 1rem;
+  inline-size: 100%;
   max-inline-size: none;
   padding: clamp(1rem, 5vw, 1.5rem);
   padding-block-end: clamp(1rem, 5vw, 1.25rem);
@@ -581,7 +595,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-.gaia-modal-header { gap: 0.25rem; }
+.gaia-modal-header { display: grid; gap: 0.25rem; }
 .gaia-modal-header > p { color: var(--muted); font-size: 0.875rem; }
 .gaia-modal-title {
   font: 600 1.25rem/1.2 var(--font-display);
@@ -595,6 +609,48 @@ body {
   gap: 1rem;
   color: inherit;
   font: inherit;
+}
+
+.gaia-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.gaia-checkbox-option { display: grid; gap: 0.25rem; }
+.gaia-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.gaia-checkbox-indicator {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1px solid var(--field-border);
+  border-radius: 4px;
+  color: var(--accent-foreground);
+}
+.gaia-checkbox-indicator svg { inline-size: 0.875rem; block-size: 0.875rem; visibility: hidden; }
+.gaia-checkbox[data-selected] .gaia-checkbox-indicator { background: var(--accent); border-color: var(--accent); }
+.gaia-checkbox[data-selected] .gaia-checkbox-indicator svg { visibility: visible; }
+.gaia-checkbox[data-hovered]:not([data-disabled]) .gaia-checkbox-indicator { border-color: var(--accent); }
+.gaia-checkbox[data-invalid] .gaia-checkbox-indicator { border-color: var(--danger); }
+.gaia-checkbox[data-focus-visible] .gaia-checkbox-indicator { outline: 2px solid var(--focus); outline-offset: 2px; }
+.gaia-checkbox[data-disabled] { color: var(--muted); cursor: default; }
+.gaia-checkbox[data-disabled] .gaia-checkbox-indicator { opacity: 0.55; }
+@media (forced-colors: active) {
+  .gaia-checkbox[data-selected] .gaia-checkbox-indicator { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
+  .gaia-checkbox[data-disabled] .gaia-checkbox-indicator { border-color: GrayText; }
+  .gaia-checkbox[data-focus-visible] .gaia-checkbox-indicator { outline-color: Highlight; }
+  .gaia-modal :is(button, input):focus-visible { outline-color: Highlight; }
 }
 
 .gaia-modal-button {
@@ -799,11 +855,15 @@ body {
   border-end-end-radius: var(--field-radius, 10px);
 }
 
-.gaia-table tbody tr:is(:hover, [data-hovered="true"]) > .table__cell {
+.gaia-table tbody tr:is(:hover, [data-hovered="true"]) > :is(th, td) {
   background: transparent;
 }
 
 .gaia-table [role="rowheader"] { font-weight: 600; }
+.gaia-table :is([role="row"], [role="gridcell"], [role="rowheader"], [role="columnheader"])[data-focus-visible] {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: -2px;
+}
 
 .gaia-table time {
   color: var(--muted);
