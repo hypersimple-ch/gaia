@@ -7,10 +7,12 @@
     "dev": "node infra/provision-local.mjs dev-tenant",
     "local:init": "node scripts/init-local.mjs",
     "local:update-web": "node infra/provision-local.mjs update-web",
+    "preview:tenant": "node scripts/preview-tenant.mjs",
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test && node --test infra/test/*.test.mjs",
     "test:dev-docker": "node --test infra/test/dev-docker.integration.mjs",
+    "test:preview-docker": "node --test infra/test/preview-tenant.integration.mjs",
     "replay": "bash scripts/replay.sh",
     "replay:cli": "bash scripts/replay.sh --cli"
   },

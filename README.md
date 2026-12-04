@@ -113,6 +113,12 @@ La nouvelle interface d’invitation nécessite le backend qui fournit `POST /ap
 
 Le serveur vérifie l’origine publique, les identifiants et la configuration SQLite avant d’écouter. Si deux consoles doivent tourner en parallèle, leur donner des noms d’hôte distincts : les cookies ne sont pas isolés par port. Les pages et les réponses API du fournisseur ne sont pas mises en cache ; les scripts des pages requièrent un nonce propre à chaque réponse. En production, Next.js sert les ressources de build avec un cache immuable. Les deux applications préchargent les polices locales Geist et Outfit sous des URL versionnées ; une police reçue trop tard ne remplace pas la police de repli déjà affichée. Les formulaires d’opération exigent la même origine, une session valide et son jeton CSRF ; leur corps est limité à 16 Kio (32 Kio pour la création).
 
+### Aperçu jetable d’un espace
+
+Après `pnpm install --frozen-lockfile`, lancer `pnpm preview:tenant` avec Docker en marche. La commande construit l’espace à partir du checkout courant, modifications non commitées comprises, sans `.env` ni console fournisseur. Elle affiche l’URL HTTPS de connexion lorsqu’elle est prête et, dans un terminal graphique, l’ouvre dans un nouveau Chrome sans profil personnel. Pour un appel non interactif, utiliser l’URL et l’option Chrome de confiance affichées (limitée à la clé du certificat de cet aperçu), dans un contexte navigateur vierge ; la CA locale est également indiquée.
+
+Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker` (Chrome installé).
+
 ### Recette locale, données fictives
 
 Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Google Chrome 135+ installé, `curl`, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :
