@@ -232,16 +232,16 @@ test('accepts a palette colour in any notation and with any alpha', (t) => {
   const root = fixture(t, {
     'packages/ui/src/styles.css': [
       '.notations {',
-      '  color: #263E6C;',
-      '  color: #263e6c80;',
+      '  color: #E2E7ED;',
+      '  color: #e2e7ed80;',
       '  color: #FFF;',
       '  color: #fff8;',
       '  color: White;',
-      '  color: rgb(38, 62, 108);',
-      '  color: rgba(38 62 108 / 0.4);',
+      '  color: rgb(226, 231, 237);',
+      '  color: rgba(226 231 237 / 0.4);',
       '  color: rgb(100% 100% 100% / 50%);',
       '  box-shadow: 0 18px 40px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);',
-      '  color: hsl(219.5 47.9% 28.6%);',
+      '  color: hsl(212.7 23.4% 90.8%);',
       '  color: hsla(0, 0%, 100%, 0.2);',
       '  color: hwb(0 100% 0%);',
       '  color: oklch(100% 0 0);',
@@ -298,8 +298,8 @@ test('fails in every mode when a DESIGN.md colour is not a hexadecimal colour', 
 
 test('reads a negative hue as CSS does', (t) => {
   const root = fixture(t, {
-    // -140.5deg is 219.5deg: nuit.
-    'packages/ui/src/styles.css': '.a { color: hsl(-140.5deg 47.9% 28.6%); }\n',
+    // -147.3deg is 212.7deg: gris-filet.
+    'packages/ui/src/styles.css': '.a { color: hsl(-147.3deg 23.4% 90.8%); }\n',
   });
 
   assert.deepEqual(check(root).findings, []);
@@ -316,4 +316,27 @@ test('does not mistake a font or a name for a named colour', (t) => {
   });
 
   assert.deepEqual(check(root).findings.map(({ line }) => line), [3, 3]);
+});
+
+test('reports a literal nuit outside the accent fallback', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.screen {',
+      '  --accent: var(--gaia-accent, #263E6C);',
+      '  --accent: var( --gaia-accent , rgb(38 62 108) );',
+      '  --link: #263e6c;',
+      '  border-color: rgb(38 62 108 / 30%);',
+      '  background: var(--gaia-panel, hsl(219.5 47.9% 28.6%));',
+      '  outline-color: var(--gaia-accent, #315c49);',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'packages/ui/src/styles.css', line: 4, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 7, rule: 'couleur' },
+  ]);
 });

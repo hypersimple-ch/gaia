@@ -86,16 +86,31 @@ function namedColoursIn(property, value) {
   return colourProperties.test(property) ? 'all' : 'none';
 }
 
-function colourFinding(text, offset, literal, colours) {
-  if (colours.some((colour) => sameRgb(colour.rgb, literal.rgb))) return [];
+// nuit is Gaia's default accent, which the apparence de l'espace replaces with the client's colour. Written
+// literally, it stays nuit for every client while looking right on Gaia's own theme. Its only place is the
+// fallback of the accent theme property, for an espace without its own colour.
+const accentProperty = '--gaia-accent';
+const isAccentFallback = (before) => new RegExp(`var\\(\\s*${accentProperty}\\s*,\\s*$`).test(before);
+
+// The finding for a literal colour, if any; `before` is the text of its value that precedes it.
+function colourFinding(literal, before, colours) {
+  const match = colours.find((colour) => sameRgb(colour.rgb, literal.rgb));
+  if (match?.name === 'nuit' && !isAccentFallback(before)) {
+    return {
+      rule: 'accent',
+      value: literal.text,
+      message: `nuit écrit en dur « ${literal.text} » : il resterait nuit pour chaque client ; autorisé : var(${accentProperty}), la couleur de l’apparence de l’espace (nuit seulement comme sa valeur de secours), ou une exception dans DESIGN.md.`,
+    };
+  }
+  if (match) return null;
   const nearest = colours.toSorted((a, b) => distance(a.rgb, literal.rgb) - distance(b.rgb, literal.rgb))[0];
-  const hint = nearest ? ` (la plus proche : ${nearest.name} ${nearest.value})` : '';
-  return [{
-    line: lineAt(text, offset),
+  const throughAccent = nearest?.name === 'nuit' && !isAccentFallback(before) ? `, par var(${accentProperty})` : '';
+  const hint = nearest ? ` (la plus proche : ${nearest.name} ${nearest.value}${throughAccent})` : '';
+  return {
     rule: 'couleur',
     value: literal.text,
     message: `couleur hors palette « ${literal.text} » ; autorisé : une couleur de colors dans DESIGN.md, avec ou sans transparence${hint}.`,
-  }];
+  };
 }
 
 // Every literal colour of a stylesheet belongs to the DESIGN.md palette.
@@ -104,7 +119,10 @@ function colourRule({ text, path, design: { colours } }) {
   const findings = [];
   for (const { property, value, index } of cssDeclarations(text)) {
     const names = namedColoursIn(property, value);
-    for (const literal of colourLiterals(value, { names })) findings.push(...colourFinding(text, index + literal.offset, literal, colours));
+    for (const literal of colourLiterals(value, { names })) {
+      const finding = colourFinding(literal, value.slice(0, literal.offset), colours);
+      if (finding) findings.push({ line: lineAt(text, index + literal.offset), ...finding });
+    }
   }
   return findings;
 }
