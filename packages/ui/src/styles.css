@@ -243,7 +243,7 @@ body {
 .member-details dt { color: var(--muted); font-size: 0.875rem; }
 
 .gaia-form .input,
-.gaia-screen .button {
+.gaia-screen .button:where(:not(.button--icon-only)) {
   min-height: var(--gaia-control-height, 3rem);
   border-radius: var(--field-radius);
   font-size: 1rem;
@@ -261,29 +261,19 @@ body {
   box-shadow: none;
 }
 
-.icon-only-button {
-  --button-bg-hover: var(--button-bg);
-}
-
-.icon-only-button > svg {
-  pointer-events: none;
-}
-
-.icon-only-button:is(:active, [data-pressed="true"]) {
-  &:not([data-touch-press]) { transform: none; }
-
-  @media (prefers-reduced-motion: reduce) {
-    transform: none;
-  }
-}
-
 .gaia-form .input[aria-invalid="true"] { border-color: var(--danger); }
 .gaia-form .field-error { color: var(--danger); }
 .gaia-form .password-entry { position: relative; }
 .gaia-form .password-entry .input { padding-inline-end: 3rem; }
 
-.gaia-form .password-entry > .button {
+.button--icon-only[data-background="transparent"] {
   background-color: transparent;
+}
+
+.gaia-refresh { border-radius: 10px; }
+
+@supports (corner-shape: squircle) {
+  .gaia-refresh { border-radius: 999px; corner-shape: squircle; }
 }
 
 .gaia-form .password-entry > .password-toggle {

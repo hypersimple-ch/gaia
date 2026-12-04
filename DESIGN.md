@@ -275,6 +275,32 @@ Choisir HeroUI pour les boutons, champs, cases, dialogues et tableaux. Garder le
 natif pour la structure et les champs cachés, et les liens pour les destinations. Un
 dialogue ouvert dans un portail reprend les couleurs de l’espace.
 
+Pour un bouton à pictogramme seul, utiliser directement `Button` HeroUI avec
+`isIconOnly` et un nom accessible. Conserver les dimensions et les états de
+survol, de focus et d’appui natifs, y compris à la souris et au clavier ; respecter
+le mouvement réduit. Ne pas recréer de composant enveloppe. Le déclencheur de
+menu à trois points reste un composant de menu.
+
+Dans l’application et la console fournisseur, toute actualisation manuelle
+utilise un bouton `ghost` à pictogramme seul (`refaire`), sans libellé visible.
+Pendant l’attente, `isPending` bloque les activations répétées et un `Spinner`
+HeroUI remplace le pictogramme sans modifier les dimensions ni le nom accessible.
+Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
+ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des budgets,
+« Actualiser les budgets » ; dans Espaces, « Actualiser le suivi », à côté de
+l’heure du dernier relevé. Garder les données disponibles pendant l’actualisation
+et afficher l’avis d’échec si la reprise échoue. Si le premier chargement échoue,
+garder le bouton « Réessayer » avec son libellé visible.
+Dans l’édition des budgets, distinguer le réessai de lecture qui conserve le
+brouillon de l’actualisation explicite qui le réinitialise : placer le réessai
+dans son propre contexte d’échec, sans déplacer l’action explicite.
+
+L’œil du champ de mot de passe conserve sa position et son état accessible.
+Il utilise le bouton natif `ghost` avec `isIconOnly` et l’option explicite
+`data-background="transparent"` pour rester sans fond au survol et à l’appui,
+sans supprimer le focus ni le retour d’appui natifs. Ne pas appliquer cette option
+aux boutons d’actualisation.
+
 Pour un tableau de consultation adoptant le modèle « Membres », utiliser
 `GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données
 et les commandes sont propres à la page. Le repli suit la largeur disponible
@@ -302,7 +328,7 @@ de 150 ms. En mouvement réduit, les trois changements sont statiques.
 Au retour, actualiser en arrière-plan sans masquer les données ni écraser un
 brouillon. Ne jamais conserver à l’écran des données dont l’accès a été retiré.
 Dans Crédits sans cycle actif, garder l’en-tête inchangé pendant cette actualisation ;
-n’y proposer « Réessayer » qu’en cas d’échec.
+n’y proposer le pictogramme de reprise (nom accessible « Réessayer ») qu’en cas d’échec.
 
 L’administration et les vues « Tous / À traiter » de la console Espaces utilisent
 la même barre de liens. Dans Espaces, filtrer immédiatement les lignes disponibles ;
@@ -361,7 +387,7 @@ Don't:
 - Don't appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales,
 - Don't cacher l'action principale d'une ligne derrière trois points.
 - Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et
-- Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état.
+- Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - Don't agrandir un pictogramme de bouton au survol.
 Do:
 - Do réserver nuit aux actions : bouton principal, lien, onglet choisi, interrupteur, numéro

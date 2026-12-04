@@ -335,13 +335,7 @@
         "purpose": "La conversation ouverte dans la barre de gauche."
       }
     ],
-    "motion": [
-      {
-        "name": "appui-tactile-bouton-pictogramme",
-        "value": "scale(0.97)",
-        "purpose": "Réduire le bouton entier pendant un appui tactile uniquement, sauf si l’utilisateur a demandé moins de mouvement. Aucun agrandissement au survol."
-      }
-    ],
+    "motion": [],
     "breakpoints": [
       {
         "name": "largeur-minimale",
@@ -382,7 +376,7 @@
       "name": "Champ",
       "kind": "input",
       "refersTo": "field",
-      "description": "Champ d'une ligne, en pastille ; en erreur, bordure et indication sous le champ en --danger (#BD493F), sans pictogramme obligatoire. Le libellé invalide peut prendre la même couleur. FieldFeedback réserve la hauteur du plus long message possible. Un bouton intégré reste transparent dans tous ses états. Une adresse e-mail en lecture seule reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation ; le survol affiche l’adresse entière. Une adresse imposée (invitation) garde son cadenas, sans bordure. Pour une adresse rappelée, une bordure gris contour réunit l’adresse et « Modifier » ; seul le focus clavier de « Modifier » dessine un contour de 2 px autour de l’ensemble.",
+      "description": "Champ d'une ligne, en pastille ; en erreur, bordure et indication sous le champ en --danger (#BD493F), sans pictogramme obligatoire. Le libellé invalide peut prendre la même couleur. FieldFeedback réserve la hauteur du plus long message possible. Un bouton intégré reste transparent dans tous ses états ; l’œil du mot de passe utilise Button HeroUI ghost avec isIconOnly et data-background=\"transparent\", tout en conservant le focus et le retour d’appui natifs. Une adresse e-mail en lecture seule reste sélectionnable pour la copie, sans anneau de focus ni arrêt dans l’ordre de tabulation ; le survol affiche l’adresse entière. Une adresse imposée (invitation) garde son cadenas, sans bordure. Pour une adresse rappelée, une bordure gris contour réunit l’adresse et « Modifier » ; seul le focus clavier de « Modifier » dessine un contour de 2 px autour de l’ensemble.",
       "html": "<label class=\"ds-field\">Adresse e-mail<input class=\"ds-field-input\" type=\"email\" placeholder=\"prenom.nom@entreprise.ch\"></label>",
       "css": ".ds-field { display: grid; gap: 6px; font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; color: #0F1115; } .ds-field-input { font-family: Geist, system-ui, sans-serif; font-weight: 400; font-size: 15px; height: 44px; padding: 0 16px; border: 1px solid #8A92A0; border-radius: 12px; background: #FFFFFF; color: #0F1115; } .ds-field-input::placeholder { color: #5B6270; } .ds-field-input:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; } .ds-field-input[aria-invalid=\"true\"] { border: 1.5px solid #BD493F; padding: 0 15.5px; }\n@supports (corner-shape: squircle) { .ds-field-input { border-radius: 999px; corner-shape: squircle; } }"
     },
@@ -526,6 +520,11 @@
         "name": "La règle « ce qui est rond reste rond »",
         "body": "L'angle continu ne s'applique pas à ce qui est un cercle sans être un bouton : des initiales, un interrupteur, un bouton radio, un numéro de source, le pictogramme d'une connexion gardent leur arc de cercle. Un bouton suit la règle des contrôles, même s'il n'a qu'un pictogramme.",
         "section": "shapes"
+      },
+      {
+        "name": "Boutons à pictogramme seul",
+        "body": "Utiliser directement Button HeroUI avec isIconOnly, un nom accessible et les états de survol, de focus et d’appui natifs, en respectant le mouvement réduit. Toute actualisation manuelle utilise ghost, le pictogramme refaire puis un Spinner en attente avec isPending, sans texte visible, sans changement de taille ni de nom accessible. Après un échec en arrière-plan, garder les données disponibles et l’action à pictogramme seul ; conserver le libellé visible « Réessayer » en cas d’échec du premier chargement. L’option data-background=\"transparent\" de l’œil du mot de passe ne s’applique pas aux boutons d’actualisation.",
+        "section": "components"
       }
     ],
     "dos": [
@@ -554,7 +553,7 @@
       "Don't appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales, interrupteur, numéro de source).",
       "Don't cacher l'action principale d'une ligne derrière trois points.",
       "Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et l’ombre des panneaux de l’espace. Les titres restent neutres.",
-      "Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état.",
+      "Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.",
       "Don't agrandir un pictogramme de bouton au survol."
     ]
   }
