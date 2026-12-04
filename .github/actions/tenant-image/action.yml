@@ -2,9 +2,13 @@ name: Cache tenant image layers
 description: Build the tenant image with the GitHub Actions layer cache, retaining the local builder for preview builds.
 inputs:
   image:
-    description: Optional tag to load into the local Docker engine and export the cache; omit for read-only warming.
+    description: Optional tag to load into the local Docker engine.
     required: false
     default: ''
+  export-cache:
+    description: Publish build layers for other runs.
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -24,8 +28,7 @@ runs:
         tags: ${{ inputs.image }}
         outputs: ${{ inputs.image != '' && 'type=docker' || 'type=cacheonly' }}
         cache-from: type=gha,scope=tenant-image
-        # Replay is the sole exporter; preview shards share its cache.
-        cache-to: ${{ inputs.image != '' && 'type=gha,scope=tenant-image,mode=max' || '' }}
+        cache-to: ${{ inputs.export-cache == 'true' && 'type=gha,scope=tenant-image,mode=max' || '' }}
     - shell: bash
       env:
         BUILDER: ${{ steps.builder.outputs.name }}

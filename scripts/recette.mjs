@@ -422,7 +422,9 @@ async function replay(page) {
   const workspace = slug => page.getByRole('row').filter({
     has: page.getByRole('rowheader').getByText(slug, {exact:true}),
   });
-  const moreActions = row => row.getByRole('button', {name:/^Autres actions/});
+  // A visible SSR button is replaced when the React Aria collection mounts.
+  const moreActions = row => row.getByRole('button', {name:/^Autres actions/})
+    .and(page.locator('.inventory-more--ready'));
   async function rowAction(slug, name) {
     const row = workspace(slug);
     const action = row.getByRole('button', {name, exact:true}).or(row.getByRole('link', {name, exact:true}));
@@ -1575,6 +1577,8 @@ async function replay(page) {
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
     if (needsCorrection) {
+      // Exercise the notification timers without spending 6 seconds of wall time per check.
+      await page.clock.install();
       await page.goto(supplier);
       await rowAction(slug, 'Modifier l’apparence');
       const branding = page.getByRole('form', {name:'Réglages de l’espace'});
@@ -1677,7 +1681,7 @@ async function replay(page) {
           equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec de vérification');
           equal(await logo.inputValue(), '', 'Logo conservé après échec de vérification');
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec de vérification');
-          await page.waitForTimeout(6000);
+          await page.clock.fastForward(6000);
           if (!await failed.isVisible()) throw Error('Erreur de vérification non persistante');
         }, {status:503, body:'{}', contentType:'application/json'});
         await holdProviderPost(`${endpoint}/verify`, async release => {
@@ -1691,6 +1695,7 @@ async function replay(page) {
           await stableVerify('Confirmation de l’apparence');
           await waitForFocus(verify);
           equal(await accent.inputValue(), savedColor, 'Valeurs enregistrées rechargées');
+          await page.clock.fastForward(6000);
           await confirmed.waitFor({state:'hidden'});
         });
         await title.fill('Atelier du Léman');
@@ -1712,7 +1717,7 @@ async function replay(page) {
           equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec d’enregistrement');
           equal(await logo.inputValue(), '', 'Logo conservé après échec d’enregistrement');
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec d’enregistrement');
-          await page.waitForTimeout(6000);
+          await page.clock.fastForward(6000);
           if (!await notifications.getByText(refusedMessage, {exact:true}).isVisible()) throw Error('Erreur d’enregistrement non persistante');
         }, {status:400, body:refusedMessage});
         await holdProviderPost(endpoint, async release => {

@@ -63,6 +63,9 @@ jobs:
       - *checkout
       - uses: ./.github/actions/install
       - uses: ./.github/actions/tenant-image
+        with:
+          # One writer per PR. Keep cache upload off the full replay path.
+          export-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright

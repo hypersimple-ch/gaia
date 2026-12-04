@@ -48,8 +48,8 @@ test('pending invitations admit the fictitious identity only within the acceptin
       assert.equal(await request(page, '/api/me'), 401);
       assert.equal(await request(page, '/api/auth/sign-in/email', { email, password }), 401);
     }
-    await pageA.getByRole('textbox', { name: 'Choisissez un mot de passe*', exact: true }).fill(password);
-    await pageA.getByRole('textbox', { name: 'Répétez-le*', exact: true }).fill(password);
+    await pageA.getByLabel('Choisissez un mot de passe', { exact: true }).fill(password);
+    await pageA.getByLabel('Répétez-le', { exact: true }).fill(password);
     await pageA.getByRole('button', { name: 'Créer mon accès' }).click();
     await pageA.waitForURL('**/connexion?invitation=acceptee');
     assert.equal(await request(pageA, '/api/auth/sign-in/email', { email, password }), 200);
