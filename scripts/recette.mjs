@@ -381,8 +381,8 @@ async function replay(page) {
     await page.keyboard.press('Tab');
     if (!await next.evaluate(button => button.matches(':focus-visible'))) throw Error('Focus clavier de connexion absent');
     await page.keyboard.press('Enter');
-    await password.waitFor();
-    if (requests.length || await address.isEditable() || !await focused(password)) throw Error('Étape e-mail fournisseur non locale ou focus incorrect');
+    await waitForFocus(password);
+    if (requests.length || await address.isEditable()) throw Error('Étape e-mail fournisseur non locale ou adresse encore modifiable');
     await assertProviderSignInBrand({desktop:true});
     await page.setViewportSize({width:320, height:700});
     await assertProviderSignInBrand({desktop:false});
@@ -1878,6 +1878,10 @@ async function replay(page) {
   if (await jura.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count() ||
       (await page.getByRole('menu').getByRole('menuitem').allTextContents()).some(label => forbidden.includes(label.trim()))) {
     throw Error('Action de remplacement encore disponible après refus');
+  }
+  if (await page.getByRole('menu').isVisible()) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
   }
   await page.getByRole('link', {name:'À traiter 0', exact:true}).click();
   await page.getByText('Aucun espace à traiter.', {exact:true}).waitFor();

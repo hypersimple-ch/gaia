@@ -115,8 +115,9 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await page.getByText('Budgets enregistrés', { exact: true }).waitFor();
   const slug = new URL(origins[0]).hostname.split('.')[0];
   await page.goto(`${supplier}/?vue=tous`);
-  await page.getByRole('link', { name: 'Crédits IA', exact: true })
-    .and(page.locator(`a[href="/workspaces/${slug}/credits"]`)).click();
+  await page.getByRole('row').filter({ has: page.locator(`[id="espace-${slug}"]`) })
+    .getByRole('button', { name: /^Autres actions/ }).click();
+  await page.getByRole('menuitem', { name: 'Crédits IA', exact: true }).click();
   await heading('Enveloppe de crédits IA').waitFor();
   const amount = page.getByRole('spinbutton', { name: 'Enveloppe récurrente (crédits)' });
   const reason = page.getByLabel('Motif de l’ajustement (obligatoire)', { exact: true });
