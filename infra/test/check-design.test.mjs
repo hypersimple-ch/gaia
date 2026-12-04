@@ -447,6 +447,7 @@ test('reports a radius outside rounded, including through a custom property and 
       '.bubble { border-radius: 26px 26px 6px 26px; }',
       '.corner { border-start-end-radius: 12px; border-radius: 26px / 999px; }',
       '.fallback { border-radius: var(--field-radius, 13px); }',
+      '.prefixed { -webkit-border-radius: 13px; border-radius: 25%; }',
       '',
     ].join('\n'),
   });
@@ -457,6 +458,8 @@ test('reports a radius outside rounded, including through a custom property and 
     { file: 'packages/ui/src/styles.css', line: 3, rule: 'rayon' },
     { file: 'packages/ui/src/styles.css', line: 4, rule: 'rayon' },
     { file: 'packages/ui/src/styles.css', line: 5, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'rayon' },
   ]);
 });
 
