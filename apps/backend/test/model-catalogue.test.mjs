@@ -11,7 +11,7 @@ const authorization = 'Bearer catalogue-fixture-provision-secret';
 const origin = 'https://catalogue.example.test';
 const modelPath = '/api/models/catalogue';
 
-async function tenant(t, environment, inferenceUrl) {
+async function tenant(t, environment, inferenceUrl, publicOrigin = origin) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   const database = `gaia_catalogue_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${database}`);
@@ -19,7 +19,7 @@ async function tenant(t, environment, inferenceUrl) {
   connection.pathname = `/${database}`;
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: environment, PORT: '0',
-      PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'catalogue-fixture-auth-secret-long',
+      PUBLIC_ORIGIN: publicOrigin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'catalogue-fixture-auth-secret-long',
       PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: inferenceUrl, GAIA_DEV_OPENROUTER_KEY: '',
     },
   });
@@ -35,10 +35,10 @@ async function tenant(t, environment, inferenceUrl) {
     });
     child.once('close', code => reject(new Error(`${code}: ${stderr || stdout}`)));
   });
-  return async (path, { body, auth, cookie, method = body ? 'POST' : 'GET' } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
-    method, signal: AbortSignal.timeout(10_000), headers: { origin, ...(auth ? { authorization } : {}), ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+  return Object.assign(async (path, { body, auth, cookie, method = body ? 'POST' : 'GET' } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
+    method, signal: AbortSignal.timeout(10_000), headers: { origin: publicOrigin, ...(auth ? { authorization } : {}), ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  }), { port });
 }
 
 async function login(request) {
@@ -67,7 +67,7 @@ async function finished(request, cookie, id) {
   assert.fail('Generation did not finish');
 }
 
-test('workspace approvals pin names to versioned routes and preserve the earlier answer and tariff when selecting a different model', { timeout: 60_000, skip: !databaseUrl }, async t => {
+async function fakeInference(t, badCall) {
   const calls = [];
   const fixture = createServer(async (req, res) => {
     let text = '';
@@ -75,7 +75,7 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
     const input = JSON.parse(text);
     calls.push(input);
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const model = calls.length === 3 ? 'unapproved-version' : input.model;
+    const model = calls.length === badCall ? 'unapproved-version' : input.model;
     const event = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `fixture-${calls.length}`, object: 'chat.completion.chunk', created: 1, model, choices, usage })}\n\n`);
     event([{ index: 0, delta: { role: 'assistant', content: `Fiction ${calls.length}` }, finish_reason: null }]);
     event([{ index: 0, delta: {}, finish_reason: 'stop' }]);
@@ -84,7 +84,12 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   });
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
   t.after(() => fixture.close());
-  const request = await tenant(t, 'test', `http://127.0.0.1:${fixture.address().port}/v1`);
+  return { calls, url: `http://127.0.0.1:${fixture.address().port}/v1` };
+}
+
+test('workspace approvals pin names to versioned routes and preserve the earlier answer and tariff when selecting a different model', { timeout: 60_000, skip: !databaseUrl }, async t => {
+  const { calls, url } = await fakeInference(t, 3);
+  const request = await tenant(t, 'test', url);
   const cookie = await login(request);
   const { models } = await (await request('/api/chat/models', { cookie })).json();
   const first = models.find(model => model.default);
@@ -136,6 +141,20 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   assert.equal((await finished(request, cookie, id)).status, 'error');
   assert.equal(calls.length, 3, 'no second attempt or fallback');
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 21);
+
+  const other = updated.find(model => model.name === 'Gaia Express');
+  const secondPrompt = nextView.messages.find(message => message.text === 'Second texte');
+  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Variante fictive', model: other.id, editId: secondPrompt.id, variantId: id } })).status, 202);
+  const branch = await finished(request, cookie, id);
+  assert.equal(branch.status, 'complete', JSON.stringify(branch));
+  assert.notEqual(branch.variantId, id);
+  assert.deepEqual(branch.messages.find(message => message.text === original.text).model, original.model, 'the cloned canonical prefix retains the original approved engine');
+  assert.equal(branch.messages.filter(message => message.role === 'assistant').at(-1).model.name, 'Gaia Express');
+  assert.equal((await request(`/api/chat/threads/${id}/variants/${id}/select`, { cookie, body: {} })).status, 204);
+  const restored = await finished(request, cookie, id);
+  assert.equal(restored.preferredModel, other.id, 'model choice belongs to the conversation, not the selected path');
+  assert.deepEqual(restored.messages.find(message => message.id === original.id), original);
+  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 28);
 });
 
 test('client environment cannot activate a development or unknown route', { timeout: 45_000, skip: !databaseUrl }, async t => {
@@ -148,4 +167,63 @@ test('client environment cannot activate a development or unknown route', { time
   const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
   assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Fiction' } })).status, 503);
   assert.deepEqual((await (await request(`/api/chat/threads/${id}`, { cookie })).json()).messages, []);
+});
+
+test('web: choose a second approved model for the next answer and restore its preference after reload', { timeout: 120_000, skip: process.env.GAIA_CATALOGUE_WEB_RECIPE !== 'yes' }, async t => {
+  const probe = createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const publicOrigin = `http://localhost:${port}`;
+  const { calls, url } = await fakeInference(t);
+  const request = await tenant(t, 'test', url, publicOrigin);
+  const cookie = await login(request);
+  const initial = await (await request(modelPath, { auth: true })).json();
+  const longName = 'Gaia Analyse — modélisation fictive avec un nom particulièrement long';
+  const route = initial.routes.find(item => item.id === 'test-alternate');
+  const approval = await request(modelPath, { auth: true, method: 'PUT', body: {
+    approve: true, expectedRevision: initial.revision, defaultName: initial.defaultName,
+    models: [...initial.models.map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })), { name: longName, description: 'Analyse fictive', routeId: route.id, fingerprint: route.fingerprint }],
+  } });
+  assert.equal(approval.status, 200);
+  const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(port)], {
+    cwd: fileURLToPath(new URL('../../../', import.meta.url)), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${request.port}` },
+  });
+  let logs = '';
+  web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
+  t.after(() => { try { process.kill(-web.pid, 'SIGTERM'); } catch {} });
+  for (let i = 0; i < 300; i++) {
+    if ((await fetch(publicOrigin).catch(() => undefined))?.ok) break;
+    if (web.exitCode !== null) assert.fail(logs);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addCookies(cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: publicOrigin })));
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  await page.goto(publicOrigin);
+  const input = page.getByRole('textbox', { name: 'Votre message' });
+  const send = page.getByRole('button', { name: 'Envoyer', exact: true });
+  const history = page.getByRole('log');
+  const picker = page.getByRole('button', { name: /Modèle/ });
+  await input.fill('Premier texte fictif');
+  await send.click();
+  await history.getByText('Gaia Flash · deepseek/deepseek-v4', { exact: false }).waitFor();
+  await picker.click();
+  const choice = page.getByRole('option', { name: new RegExp(longName) });
+  assert.match(await choice.innerText(), /Analyse fictive/);
+  assert.ok((await choice.innerText()).includes('2 / 4'));
+  await choice.click();
+  await input.fill('Deuxième texte fictif');
+  await send.click();
+  await history.getByText(`${longName} · fixture/alternate-20261204`, { exact: false }).waitFor();
+  await history.getByText('Gaia Flash · deepseek/deepseek-v4', { exact: false }).waitFor();
+  await page.reload();
+  await history.getByText(`${longName} · fixture/alternate-20261204`, { exact: false }).waitFor();
+  assert.match(await picker.innerText(), new RegExp(longName));
+  assert.deepEqual(calls.map(call => call.model), ['deepseek/deepseek-v4.1-flash-20260910', 'fixture/alternate-20261204']);
 });

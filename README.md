@@ -49,6 +49,24 @@ Les variantes [#34](https://github.com/hypersimple-ch/gaia/issues/34) utilisent 
 
 Le seul modèle actuellement activable est le tuple de développement autorisé dans [#22](https://github.com/hypersimple-ch/gaia/issues/22) ; les routes clients restent désactivées. L’activation requiert `NODE_ENV=development` et `GAIA_DEV_OPENROUTER_KEY` (clé dédiée de développement, jamais une clé navigateur ni une variable du frontend). Ne pas l’activer sur une instance client. Le modèle est borné à une étape sans outils, sans secours, sans nouvelle tentative fournisseur, sans génération de titre ou mémoire auxiliaire payante. La recette déterministe utilise exclusivement un serveur HTTP fictif sur loopback dans `NODE_ENV=test`.
 
+Dans la console fournisseur, ouvrir **Catalogue IA** pour un espace. Les noms et descriptions visibles, le modèle par défaut et le coût relatif sont propres à cet espace. Le fournisseur voit l’identité exacte et le tarif de chaque route qualifiée pour l’environnement. L’approbation explicite enregistre une révision datée ; une modification concurrente du catalogue ou une modification de la version ou du tarif d’une route depuis son affichage invalide la demande. Une réattribution ne modifie pas les réponses précédentes. Le sélecteur du collaborateur vaut pour les prochains messages de sa conversation ; chaque réponse affiche le modèle et conserve son moteur/version et le tarif utilisé. Une route retirée ne déclenche aucun nouvel appel ni secours automatique.
+
+**Activer le catalogue dans un espace de développement fictif.** Dans un worktree de développement distinct sans données client, après `pnpm install --frozen-lockfile`, démarrer le développement en précisant le slug réservé `catalogue-fictif` et en injectant la clé dédiée, uniquement après autorisation explicite de dépense :
+
+```bash
+(
+  export GAIA_DEV_OPENROUTER_TENANT=catalogue-fictif
+  read -r -s -p 'Clé OpenRouter de développement : ' GAIA_DEV_OPENROUTER_KEY
+  printf '\n'
+  export GAIA_DEV_OPENROUTER_KEY
+  pnpm dev
+)
+```
+
+Créer l’espace `catalogue-fictif` depuis la console. Attendre le backend de développement, puis ouvrir **Catalogue IA** sur cette ligne ; le modèle de développement initial est seul disponible. La clé n’est transmise qu’au conteneur backend de développement du slug demandé, jamais au web, à la console, à l’image ou à la composition de production. Elle n’est pas inscrite dans le fichier de l’espace. Après avoir accepté l’invitation fictive, initialiser un cycle depuis **Crédits IA**, attribuer un budget fictif puis ouvrir le chat ; utiliser uniquement des données fictives. Arrêter avec Ctrl-C et relancer sans les deux variables pour désactiver l’inférence. Sans autorisation de dépense, n’exécuter que les régressions locales avec serveur fictif.
+
+Pour vérifier les règles du catalogue sans coût, compiler le backend et exécuter `node --test apps/backend/test/model-catalogue.test.mjs` avec `TEST_DATABASE_URL` jetable ; la suite vérifie la réattribution approuvée, le refus d’une épingle obsolète, la conservation des traces et l’inactivité client. `GAIA_CATALOGUE_WEB_RECIPE=yes node --test apps/backend/test/model-catalogue.test.mjs` vérifie également la sélection et la restauration du modèle dans un navigateur, avec le même serveur fictif. `node --test apps/provider/test/catalogue-command.test.mjs` vérifie le contrôle de session et de CSRF du formulaire d’approbation. La recette `pnpm test:dev-docker` utilise une valeur de clé fictive sans effectuer d’appel d’inférence, pour vérifier l’activation limitée à un seul espace de développement.
+
 Après compilation du backend, avec `TEST_DATABASE_URL` pointant vers un PostgreSQL jetable où le rôle peut créer des bases :
 
 ```sh

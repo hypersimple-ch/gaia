@@ -249,7 +249,8 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const outcome: { reason: Status; technicalFailure: boolean } = { reason: 'error', technicalFailure: false };
       const originalIds = new Set(run.messages.map(message => message.id));
       let inputSaved = false;
-      const { promise: inputReady, resolve: resolveInput } = Promise.withResolvers<boolean>();
+      let resolveInput!: (saved: boolean) => void;
+      const inputReady = new Promise<boolean>(resolve => { resolveInput = resolve; });
       const eventId = randomUUID();
       const receipt: InferenceReceipt = { selection, record: () => recordModelAttempt(database, eventId, selection.trace), inputReady };
       const unsubscribe = current.subscribe(event => {

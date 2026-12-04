@@ -7,6 +7,7 @@ services:
     environment:
       NODE_ENV: development
       GAIA_DEV_SCHEMA_PREPARED: 'yes'
+      GAIA_DEV_OPENROUTER_KEY: ${GAIA_DEV_OPENROUTER_KEY:-}
     labels:
       ch.hypersimple.gaia.dev-session: ${GAIA_DEV_TENANT_SESSION:?}
     volumes:
