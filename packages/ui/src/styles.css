@@ -239,7 +239,7 @@ body {
 /* Keep sign-in button text on the same compositing layer at rest and during a press. */
 :where(.auth-panel) .gaia-button { transform: translateZ(0); line-height: calc(20 / 14); }
 .gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, #f1f4f8); }
-.gaia-button:where([data-pressed]:not([data-pending])) { transform: scale(0.97); }
+.gaia-button:where([data-pressed]:not([data-pending])) { transform: scale(0.985); }
 .gaia-button:disabled { opacity: 0.5; cursor: default; }
 .gaia-button:is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus, currentColor);

@@ -276,6 +276,7 @@ Les menus et dialogues ouverts dans un portail reprennent le thème de l’espac
 La hauteur minimale est de 32 px (`sm`), 40 px (`md`, par défaut ; 44 px sur
 écran tactile) ou 44 px (`lg`). Le libellé peut revenir à la ligne. La largeur
 suit le contenu, sauf demande explicite (`fullWidth`), notamment à la connexion.
+À l’appui, les boutons rétrécissent de 1,5 % ; avec mouvement réduit, leur taille reste stable.
 
 Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
 elles sont toutes `sm`. Une action associée à un formulaire le soumet avec sa
