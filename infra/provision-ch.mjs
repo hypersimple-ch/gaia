@@ -5,7 +5,7 @@ import { isIPv4 } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { command, credentials, printConnection, readState, run, saveState, secret, template,
+import { command, credentials, googleLoginBrokerOrigin, printConnection, readState, run, saveState, secret, template,
   tenantEnv, waitForTenant, writePrivate } from './provision-common.mjs';
 
 const identity = 'https://api.pub1.infomaniak.cloud/identity/v3';
@@ -214,6 +214,8 @@ const userDataFile = (root, slug) => join(root, `${slug}.cloud-init.yaml`);
 
 await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.local', 'state', 'gaia-ch'), {
   async provision(root, slug) {
+    const brokerOrigin = googleLoginBrokerOrigin();
+    if (brokerOrigin && !brokerOrigin.startsWith('https://')) throw new Error('Le retour Google commun doit être accessible en HTTPS.');
     requireSpend();
     const config = settings();
     const zoneName = provisionZone();
@@ -230,7 +232,8 @@ await run(import.meta.url, process.env.GAIA_CH_STATE_DIR || join(homedir(), '.lo
         throw new Error('La zone DNS active, le réseau privé et le groupe de sécurité doivent appartenir au projet Infomaniak configuré.');
       }
       state = { ...creation, ...config, origin: `https://${slug}.${creation.zone}`,
-        resource: `gaia-${secret(12)}`, ...credentials() };
+        resource: `gaia-${secret(12)}`, ...credentials(),
+        ...(brokerOrigin ? { googleLoginBrokerOrigin: brokerOrigin } : {}) };
       await ownedRecord(os, state);
       saveState(file, state);
     }

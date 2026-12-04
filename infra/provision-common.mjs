@@ -52,6 +52,17 @@ export function saveState(file, state) {
   writePrivate(file, JSON.stringify(state) + '\n');
 }
 
+export function googleLoginBrokerOrigin() {
+  const value = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
+  if (!value) return undefined;
+  const broker = new URL(value);
+  if (broker.origin !== value || (broker.protocol !== 'https:' && !(broker.protocol === 'http:' &&
+    (['localhost', '127.0.0.1', '[::1]'].includes(broker.hostname) || broker.hostname.endsWith('.localhost'))))) {
+    throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN doit être une origine HTTPS exacte (HTTP local uniquement).');
+  }
+  return value;
+}
+
 export function tenantEnv(state) {
   const env = {
     GAIA_TENANT_IMAGE: state.image,
@@ -60,6 +71,7 @@ export function tenantEnv(state) {
     POSTGRES_PASSWORD: state.databasePassword,
     BETTER_AUTH_SECRET: state.authSecret,
     PROVISION_SECRET: state.provisionSecret,
+    ...(state.googleLoginBrokerOrigin ? { GAIA_GOOGLE_LOGIN_BROKER_ORIGIN: state.googleLoginBrokerOrigin } : {}),
   };
   return Object.entries(env).map(([k, v]) => `${k}=${v}\n`).join('');
 }

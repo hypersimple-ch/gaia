@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -28,6 +28,7 @@ export type ProviderCredits = {
 export type GoogleLoginSetting = { google: boolean; revision: number };
 
 export type WorkspaceStore = {
+  authenticateGoogleSpace(origin: string, authorization: string): Promise<boolean>;
   list(): Workspace[];
   create(form: URLSearchParams): string;
   resume(slug: string, form?: URLSearchParams): void;
@@ -103,6 +104,10 @@ function deploymentCommand() {
   if (!isAbsolute(command) || !statSync(command).isFile()) throw new Error('GAIA_PROVISION_COMMAND doit désigner un fichier exécutable absolu.');
   accessSync(command, constants.X_OK);
   const env = { ...process.env };
+  delete env.GOOGLE_LOGIN_CLIENT_ID;
+  delete env.GOOGLE_LOGIN_CLIENT_SECRET;
+  const providerOrigin = process.env.GAIA_PROVIDER_ORIGIN;
+  if (!env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN && providerOrigin?.startsWith('https://')) env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN = providerOrigin;
   for (const key of Object.keys(env)) if (key.startsWith('GAIA_PROVIDER_')) delete env[key];
   return (slug: string, operation: 'provision' | 'inspect') => {
     const { promise, resolve, reject } = Promise.withResolvers<CommandOutput>();
@@ -499,6 +504,12 @@ export function openWorkspaces(): WorkspaceStore {
   }, 60_000).unref();
 
   return {
+    async authenticateGoogleSpace(origin, authorization) {
+      const registered = database.prepare(`${workspaceSelection} WHERE workspace.origin = ?`).get(origin) as Workspace | undefined;
+      if (!registered || !canEditBranding(registered)) return false;
+      const target = await inspect(registered.slug, origin);
+      return timingSafeEqual(createHash('sha256').update(authorization).digest(), createHash('sha256').update(`Bearer ${target.provisionSecret}`).digest());
+    },
     list() {
       expire();
       return database.prepare(`${workspaceSelection} ORDER BY workspace.slug`).all() as Workspace[];
