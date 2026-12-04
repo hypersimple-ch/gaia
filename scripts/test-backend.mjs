@@ -71,7 +71,7 @@ try {
   if (!/^127\.0\.0\.1:\d+$/.test(endpoint)) throw new Error(`Unexpected PostgreSQL endpoint: ${endpoint}`);
   checkInterrupted();
   const databaseUrl = `postgresql://postgres:${password}@${endpoint}/postgres`;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(PG[A-Z]+|DATABASE_URL|TEST_DATABASE_URL)$/.test(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(PG[A-Z]+|DATABASE_URL|TEST_DATABASE_URL|NODE_TEST_CONTEXT)$/.test(key)));
   env.TEST_DATABASE_URL = databaseUrl;
   process.exitCode = (await run(process.execPath, ['--test', ...selected.map(file => join('test', file))], { cwd: backend, env, cancellable: true })).code;
 } catch (error) {
