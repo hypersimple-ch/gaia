@@ -54,6 +54,8 @@ test('backend startup purges expired events and the supported export excludes re
   // Recreate the v3 storage boundary and age rows without waiting months.
   query(`ALTER TABLE IF EXISTS gaia_journal.gaia_admin_event SET SCHEMA public;
     ALTER TABLE public.gaia_admin_event DROP COLUMN reason;
+    DROP TABLE public.gaia_credit_next_allocation, public.gaia_credit_renewal;
+    DELETE FROM public.gaia_schema_feature_migration WHERE name = 'credit-renewal';
     DROP TABLE public.gaia_credit_alert_ack, public.gaia_credit_alert, public.gaia_credit_usage,
       public.gaia_credit_allocation, public.gaia_credit_cycle;
     ALTER TABLE public.gaia_member ADD COLUMN budget integer NOT NULL DEFAULT 0 CHECK (budget >= 0);

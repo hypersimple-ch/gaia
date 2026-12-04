@@ -13,7 +13,7 @@ import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
 import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
-  creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput,
+  creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput, creditAdjustmentInput,
 } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
@@ -98,6 +98,15 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const result = await catalogue.approve(await jsonBody(context));
     if (result === 'invalid_request') return context.json({ error: result }, 400);
     return adminResponse(context, result);
+  });
+
+  app.get('/api/credits/provider', requireProvisionBearer, async (context) =>
+    context.json(await credits.providerView()));
+
+  app.post('/api/credits/adjust', requireProvisionBearer, limit, async (context) => {
+    const input = creditAdjustmentInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await credits.adjust(input.data));
   });
 
   app.post('/api/invitations/first/reissue', requireProvisionBearer, limit, async (context) => {
@@ -266,6 +275,12 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const input = creditAllocationsInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     return adminResponse(context, await credits.allocate(context.get('adminId'), input.data));
+  });
+
+  app.put('/api/admin/credits/next-allocations', limit, async (context) => {
+    const input = creditAllocationsInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    return adminResponse(context, await credits.allocateNext(context.get('adminId'), input.data));
   });
 
   app.get('/api/admin/journal', async (context) =>
