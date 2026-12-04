@@ -110,6 +110,8 @@ test('private history supports title search, rename and durable deletion', { tim
   const f = await fixture(t);
   assert.equal((await f.request(f.path, { title: 'Projet Fictif' }, 'PATCH')).status, 204);
   assert.deepEqual(await (await f.request('/api/chat/threads?q=fictif')).json(), [{ id: f.id, title: 'Projet Fictif' }]);
+  assert.equal((await f.complete('Première demande fictive')).title, 'Projet Fictif');
+  assert.equal((await f.request('/api/chat/threads?q=fictif', undefined, 'GET', { cookie: '' })).status, 401);
   assert.equal((await f.request(f.path, undefined, 'DELETE')).status, 204);
   assert.equal((await f.request(f.path)).status, 404);
   assert.equal((await f.send('Conversation supprimée')).status, 404);
@@ -138,6 +140,7 @@ test('history searches nonselected variants and deletion during generation canno
   assert.equal((await f.request(f.path, undefined, 'GET', headers)).status, 404);
   assert.equal((await f.request(f.path, { title: 'intrusion' }, 'PATCH', headers)).status, 404);
   assert.equal((await f.request(f.path, undefined, 'DELETE', headers)).status, 404);
+  assert.equal((await f.request(`/api/agent-controller/gaia-chat/sessions/${f.id}/messages`, { message: 'Autre membre' }, 'POST', headers)).status, 404);
   const { id: otherId } = await (await f.request('/api/chat/threads', {}, 'POST', headers)).json();
   assert.equal((await f.request(`/api/chat/threads/${otherId}`, { title: 'Secret autre membre' }, 'PATCH', headers)).status, 204);
   assert.deepEqual(await search('Secret autre membre'), []);

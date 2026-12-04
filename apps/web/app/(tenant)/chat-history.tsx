@@ -5,43 +5,46 @@ import { Button, Input, Label, Menu, MenuItem, MenuTrigger, Popover, TextField }
 import { useEffect, useState } from 'react';
 
 export type HistoryThread = { id: string; title?: string };
-type Action = { kind: 'rename' | 'delete'; thread: HistoryThread } | { kind: 'all' };
+export type HistoryAction = { kind: 'rename' | 'delete'; thread: HistoryThread } | { kind: 'all' };
 
-export function HistoryActions({ thread, onAction }: { thread: HistoryThread; onAction: (action: Action) => void }) {
+export function HistoryActions({ thread, onAction, disabled }: { thread: HistoryThread; onAction: (action: HistoryAction) => void; disabled?: boolean }) {
   return <MenuTrigger>
-    <Button className="chat-history-menu" aria-label={`Actions sur ${thread.title || 'Sans titre'}`}>⋯</Button>
+    <Button className="chat-history-menu" aria-label={`Actions sur ${thread.title || 'Sans titre'}`} isDisabled={disabled}>⋯</Button>
     <Popover className="chat-history-popover"><Menu onAction={key => onAction({ kind: key === 'rename' ? 'rename' : 'delete', thread })}>
       <MenuItem id="rename">Renommer</MenuItem><MenuItem id="delete">Supprimer</MenuItem>
     </Menu></Popover>
   </MenuTrigger>;
 }
 
-export function ChatHistory({ threads, selected, disabled, navigate, refresh, onRename, onRemove }: {
+export function ChatHistory({ threads, selected, disabled, navigate, refresh, onRename, onRemove, action, setAction }: {
   threads: HistoryThread[]; selected?: string; disabled: boolean; navigate: (id?: string) => void;
   refresh: () => Promise<void>; onRename: (id: string, title: string) => void; onRemove: (id?: string) => void;
+  action?: HistoryAction; setAction: (action?: HistoryAction) => void;
 }) {
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState<HistoryThread[]>();
-  const [action, setAction] = useState<Action>();
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const [searchError, setSearchError] = useState(false);
   useEffect(() => {
     if (!query.trim()) { setMatches(undefined); return; }
     const controller = new AbortController();
+    setSearchError(false);
     setMatches(undefined);
     fetch(`/api/chat/threads?q=${encodeURIComponent(query)}`, { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error();
       const result: HistoryThread[] = await response.json();
       if (!controller.signal.aborted) setMatches(result);
-    }).catch(() => { if (!controller.signal.aborted) setFeedback('Recherche indisponible.'); });
+    }).catch(() => { if (!controller.signal.aborted) setSearchError(true); });
     return () => controller.abort();
   }, [query, threads]);
-  function open(next: Action) {
-    setError(''); setFeedback(''); setAction(next);
-    if (next.kind === 'rename') setTitle(next.thread.title || '');
-  }
+  useEffect(() => {
+    if (!action) return;
+    setError(''); setFeedback('');
+    if (action?.kind === 'rename') setTitle(action.thread.title || '');
+  }, [action]);
   async function apply() {
     if (!action || busy) return;
     setBusy(true); setError('');
@@ -73,11 +76,11 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
     <nav className="chat-history" aria-label="Historique privé">
       {visible.map(thread => <div className="chat-history-row" key={thread.id}>
         <Button aria-current={selected === thread.id ? 'page' : undefined} onPress={() => navigate(thread.id)} isDisabled={disabled || busy}>{thread.title || 'Sans titre'}</Button>
-        <HistoryActions thread={thread} onAction={open} />
+        <HistoryActions thread={thread} onAction={setAction} disabled={disabled || busy} />
       </div>)}
     </nav>
-    {query.trim() && <p className="chat-history-status" role="status">{matches === undefined ? 'Recherche…' : !matches.length ? 'Aucune conversation trouvée.' : `${matches.length} conversation(s)`}</p>}
-    <Button className="chat-delete-all" isDisabled={!threads.length || busy} onPress={() => open({ kind: 'all' })}>Supprimer toutes les conversations</Button>
+    {query.trim() && <p className="chat-history-status" role="status">{searchError ? 'Recherche indisponible.' : matches === undefined ? 'Recherche…' : !matches.length ? 'Aucune conversation trouvée.' : `${matches.length} conversation(s)`}</p>}
+    <Button className="chat-delete-all" isDisabled={!threads.length || disabled || busy} onPress={() => setAction({ kind: 'all' })}>Supprimer toutes les conversations</Button>
     {feedback && <p className="chat-history-status" role="status">{feedback}</p>}
     {action && <GaiaModal title={action.kind === 'rename' ? 'Renommer la conversation' : action.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
       subject={action.kind === 'all' ? undefined : action.thread.title || 'Sans titre'}

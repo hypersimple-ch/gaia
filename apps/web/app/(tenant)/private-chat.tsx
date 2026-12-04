@@ -5,7 +5,7 @@ import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
 import { Button, Label, TextArea, TextField } from 'react-aria-components';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChatHistory } from './chat-history';
+import { ChatHistory, HistoryActions, type HistoryAction } from './chat-history';
 
 type Thread = { id: string; title?: string };
 type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error'; messages: { id: string; role: string; text: string }[]; variantId: string; variants: Thread[] };
@@ -14,6 +14,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [historyAction, setHistoryAction] = useState<HistoryAction>();
   const [selected, setSelected] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [draft, setDraft] = useState('');
@@ -53,6 +54,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     setError(''); setConnectionLost(false); request.current = undefined;
   }
   async function createThread() {
+    setPending(true);
     try {
       const response = await fetch('/api/chat/threads', { method: 'POST' });
       if (!response.ok) throw new Error();
@@ -60,6 +62,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       navigate(id);
       await refreshThreads();
     } catch { setError('Impossible de créer la conversation.'); }
+    finally { setPending(false); }
   }
   useEffect(() => {
     if (!selected) return;
@@ -146,7 +149,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   return <div className="private-chat">
     <aside className="chat-sidebar" aria-label="Navigation principale">
       <Button className="chat-new" onPress={createThread} isDisabled={!ready || pending}>＋ Nouvelle conversation</Button>
-      <ChatHistory threads={threads} selected={selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads}
+      <ChatHistory threads={threads} selected={selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
         onRename={(id, title) => { setThreads(previous => previous.map(thread => thread.id === id ? { ...thread, title } : thread)); setSnapshot(previous => previous?.id === id ? { ...previous, title } : previous); }}
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
       <div className="chat-account">
@@ -158,6 +161,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     </aside>
     <section className="chat-workspace" aria-label="Chat privé">
       <header className="chat-header"><h1>{snapshot?.title || 'Conversation privée'}</h1>
+        {snapshot && <HistoryActions thread={snapshot} onAction={setHistoryAction} disabled={pending} />}
         {snapshot && snapshot.variants.length > 1 && <nav aria-label="Variantes de conversation">
           {snapshot.variants.map((variant, index) => <Button className="chat-copy" key={variant.id} aria-current={snapshot.variantId === variant.id ? 'page' : undefined} isDisabled={pending || running || snapshot.variantId === variant.id} onPress={() => selectVariant(variant.id)}>Variante {index + 1}</Button>)}
         </nav>}

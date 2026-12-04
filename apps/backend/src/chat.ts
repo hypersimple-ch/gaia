@@ -154,6 +154,14 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       try {
         const { threads } = await memory.listThreads({ filter: { resourceId: user_id }, page: 0, perPage: false });
         for (const thread of threads.filter(t => t.id === id || t.metadata?.gaiaConversationId === id)) {
+          const live = await controller.getSession(thread.id);
+          if (live) {
+            // An abort can resolve sendMessage before the native stream has
+            // finished writing. Do not release its session or delete storage
+            // while Mastra still owns a live run.
+            await live.abortSettled({ untilIdle: true, timeoutMs: 10_000 });
+            if (live.stream.isActive() || live.run.getRunId() !== null) throw new Error('Conversation run has not settled');
+          }
           await controller.deleteSession({ sessionId: thread.id });
           // Mastra's memory API removes canonical messages, queues, vectors and
           // thread-scoped observations, but not independent controller storage.
