@@ -472,6 +472,17 @@ body {
   font-weight: 600;
 }
 
+.gaia-screen .secondary-action {
+  width: 100%;
+  border: 1px solid var(--field-border);
+  background: var(--surface);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .gaia-screen .secondary-action:hover { background: var(--auth-neutral-surface, #f1f4f8); }
+}
+
 .auth-panel .gaia-button { font-weight: 500; }
 
 .gaia-action-content {

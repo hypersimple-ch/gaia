@@ -35,7 +35,7 @@ export default async function WorkspacePage() {
       {company && <CreditNotices alerts={company.alerts} scope="company" />}
       {admin && (
         <nav aria-label="Espace de travail">
-          <a href="/administration">Administration</a>
+          <a className="gaia-button secondary-action" href="/administration">Administration</a>
         </nav>
       )}
       <SignOutForm />
