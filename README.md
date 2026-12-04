@@ -175,7 +175,7 @@ pnpm build
 TEST_DATABASE_URL=postgresql://utilisateur:motdepasse@localhost:5432/postgres pnpm test
 ```
 
-Chaque pull request déclenche deux [jobs GitHub Actions](.github/workflows/verify.yml) indépendants : types, build, tests HTTP et vérification de la purge et de l’exclusion du journal sur PostgreSQL jetable ; puis construction d’une image client dédiée et recette navigateur. Le lanceur construit la console dans ce second job. Aucun accès à Infomaniak n’est nécessaire.
+Chaque pull request lance en parallèle les [vérifications GitHub Actions](.github/workflows/verify.yml) : types, infrastructure et purge du journal ; lanceur `pnpm test:backend` et suite HTTP complète ; recette navigateur complète et tests de la console ; aperçus jetables répartis sur trois runners. Chaque scénario d’isolation garde ses deux espaces sur le même runner. Seuls les dépendances et les artefacts de compilation sont réutilisés, jamais les données des espaces ni leurs sessions. Aucun accès à Infomaniak n’est nécessaire.
 
 ### Hébergement suisse
 
