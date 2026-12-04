@@ -227,24 +227,29 @@ function fontSizeRule({ text, path, design: { fontSizes } }) {
   return lengthRule(text, sizesOf, (literal) => fontSizeFinding(literal, fontSizes));
 }
 
-const cssWideKeyword = /^\s*(?:inherit|initial|unset|revert|revert-layer)\s*$/i;
+// A shadow is accepted only as none, or as a CSS-wide keyword (inherit…), which writes no shadow.
+const noShadow = /^\s*(?:none|inherit|initial|unset|revert|revert-layer)\s*(?:!important\s*)?$/i;
+const isShadowProperty = (property) => /^(?:-[a-z]+-)?(?:box|text)-shadow$/.test(property);
+const isFilterProperty = (property) => /^(?:-[a-z]+-)?(?:backdrop-)?filter$/.test(property);
+
+const shadowFinding = (value) => ({
+  rule: 'ombre',
+  value,
+  message: `ombre « ${value} » hors de @gaia/ui ; autorisé : none, ou un composant de @gaia/ui qui porte son ombre.`,
+});
 
 // Only the shared UI package decides what floats: the application and the console fournisseur write no
 // shadow of their own.
 function shadowRule({ text, path, shared }) {
   if (shared || !path.endsWith('.css')) return [];
   const findings = [];
-  const finding = (offset, value) => findings.push({
-    line: lineAt(text, offset),
-    rule: 'ombre',
-    value,
-    message: `ombre « ${value} » hors de @gaia/ui ; autorisé : none, ou un composant de @gaia/ui qui porte son ombre.`,
-  });
   for (const { property, value, index } of cssDeclarations(text)) {
-    if (/^(?:-[a-z]+-)?(?:box|text)-shadow$/.test(property)) {
-      if (!/^\s*none\s*$/i.test(value) && !cssWideKeyword.test(value)) finding(index + value.search(/\S/), value.trim());
-    } else if (/^(?:-[a-z]+-)?(?:backdrop-)?filter$/.test(property)) {
-      for (const match of value.matchAll(/\bdrop-shadow\(/g)) finding(index + match.index, 'drop-shadow()');
+    if (isShadowProperty(property) && !noShadow.test(value)) {
+      findings.push({ line: lineAt(text, index + value.search(/\S/)), ...shadowFinding(value.trim()) });
+    } else if (isFilterProperty(property)) {
+      for (const match of value.matchAll(/\bdrop-shadow\(/gi)) {
+        findings.push({ line: lineAt(text, index + match.index), ...shadowFinding('drop-shadow()') });
+      }
     }
   }
   return findings;
