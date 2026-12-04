@@ -18,7 +18,7 @@ function weightedUsage(input: unknown, output: unknown, model: ModelTrace) {
     Number.isSafeInteger(output) && input >= 0 && output >= 0 ? model.inputCredits * input + model.outputCredits * output : 0;
 }
 
-type InferenceReceipt = { selection: SelectedModel; record: () => Promise<void>; inputReady: Promise<boolean>; attempted?: boolean; generationId?: string; weighted?: number; substituted?: boolean };
+type InferenceReceipt = { selection: SelectedModel; record: () => Promise<void>; inputReady: Promise<boolean>; attempted?: boolean; generationId?: string; reportedModel?: string; weighted?: number; substituted?: boolean };
 const inferenceReceipt = new AsyncLocalStorage<InferenceReceipt>();
 
 // Cancellation can interrupt the SDK before its final usage event reaches AgentController.
@@ -46,9 +46,12 @@ const meteredFetch: typeof fetch = async (input, init) => {
         let event;
         try { event = JSON.parse(line.slice(5)); } catch { continue; /* SSE terminal marker */ }
         if (typeof event.id === 'string') receipt.generationId ??= event.id;
-        if (typeof event.model === 'string' && event.model !== receipt.selection.trace.model) {
-          receipt.substituted = true;
-          throw new Error('Provider returned an unapproved model');
+        if (typeof event.model === 'string') {
+          receipt.reportedModel = event.model;
+          if (event.model !== receipt.selection.trace.model) {
+            receipt.substituted = true;
+            throw new Error('Provider returned an unapproved model');
+          }
         }
         if (event.usage) receipt.weighted = weightedUsage(event.usage.prompt_tokens, event.usage.completion_tokens, receipt.selection.trace);
       }
@@ -78,7 +81,12 @@ async function cancelledUsage(receipt: InferenceReceipt, key: string | undefined
   return 0;
 }
 
-type ChatMessage = { id: string; role: string; text: string; model?: ModelTrace };
+type AnswerTrace = Omit<ModelTrace, 'maxPrice'>;
+type ChatMessage = { id: string; role: string; text: string; model?: AnswerTrace };
+function publicModel(trace: ModelTrace): AnswerTrace {
+  const { maxPrice: _supplierPrice, ...answer } = trace;
+  return answer;
+}
 function isUserMessage(message: MastraDBMessage): boolean {
   return message.role === 'user' || message.role === 'signal' && mastraDBMessageToSignal(message).type === 'user';
 }
@@ -91,7 +99,7 @@ function project(message: MastraDBMessage): ChatMessage {
     return { id: message.id, role: 'user', text: typeof contents === 'string' ? contents : contents.flatMap(part => part.type === 'text' ? [part.text] : []).join('') };
   }
   const model = message.content.metadata?.gaiaModel as ModelTrace | undefined;
-  return { id: message.id, role: message.role, model, text: message.content.parts.flatMap(part =>
+  return { id: message.id, role: message.role, model: model && publicModel(model), text: message.content.parts.flatMap(part =>
     part.type === 'text' ? [part.text] : []).join('') };
 }
 
@@ -262,7 +270,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const unsubscribe = current.subscribe(event => {
         if (event.type === 'message_start' && visibleMessage(event.message)) {
           const message = project(event.message);
-          if (message.role === 'assistant') message.model = selection.trace;
+          if (message.role === 'assistant') message.model = publicModel(selection.trace);
           if (!run.messages.some(prior => prior.id === message.id)) run.messages.push(message);
           if (!inputSaved && isUserMessage(event.message) && !originalIds.has(message.id)) {
             inputSaved = true;
@@ -326,7 +334,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         } catch { outcome.reason = 'error'; }
         finally {
           unsubscribe();
-          if (receipt.generationId) await recordModelReceipt(database, eventId, receipt.generationId).catch(() => {});
+          if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, eventId, receipt).catch(() => {});
           const status = run.limited ? 'limited' : outcome.reason;
           try { await current.thread.setSetting({ key: 'gaiaRunStatus', value: status }); }
           finally { run.status = status; if (runs.get(id) === run) runs.delete(id); }

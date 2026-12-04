@@ -85,8 +85,8 @@ export async function recordModelAttempt(database: Kysely<TenantDatabase>, event
   await sql`insert into gaia_chat.model_attempt (id, trace) values (${eventId}::uuid, ${JSON.stringify(trace)}::jsonb)`.execute(database);
 }
 
-export async function recordModelReceipt(database: Kysely<TenantDatabase>, eventId: string, generationId: string) {
-  await sql`update gaia_chat.model_attempt set generation_id = ${generationId} where id = ${eventId}::uuid`.execute(database);
+export async function recordModelReceipt(database: Kysely<TenantDatabase>, eventId: string, receipt: { generationId?: string; reportedModel?: string }) {
+  await sql`update gaia_chat.model_attempt set generation_id = ${receipt.generationId ?? null}, reported_model = ${receipt.reportedModel ?? null} where id = ${eventId}::uuid`.execute(database);
 }
 
 export async function migrateModelCatalogue(database: Kysely<TenantDatabase>) {
@@ -94,4 +94,5 @@ export async function migrateModelCatalogue(database: Kysely<TenantDatabase>) {
   await sql`create table if not exists gaia_model_catalogue_approval (revision uuid primary key, catalogue jsonb not null)`.execute(database);
   await sql`create schema if not exists gaia_chat`.execute(database);
   await sql`create table if not exists gaia_chat.model_attempt (id uuid primary key, trace jsonb not null, generation_id text, occurred_at timestamptz not null default clock_timestamp())`.execute(database);
+  await sql`alter table gaia_chat.model_attempt add column if not exists reported_model text`.execute(database);
 }

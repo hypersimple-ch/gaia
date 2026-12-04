@@ -110,6 +110,7 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   assert.equal(firstView.status, 'complete', JSON.stringify(firstView));
   const original = firstView.messages.find(message => message.role === 'assistant');
   assert.equal(original.text, 'Fiction 1');
+  assert.equal(Object.hasOwn(original.model, 'maxPrice'), false, 'supplier monetary prices are not exposed to collaborators');
   assert.equal(original.model.model, 'deepseek/deepseek-v4.1-flash-20260910');
   assert.equal(original.model.provider, 'deepinfra/fp8');
   assert.equal(original.model.outputCredits, 2);
