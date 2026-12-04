@@ -7,6 +7,7 @@ import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
 import { creditsStore } from './credits.js';
+import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
   creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput,
@@ -31,9 +32,12 @@ function adminResponse(context: Context, result: object | string | undefined, st
   return context.json(result, status);
 }
 
-export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string) {
-  const auth = betterAuth(authOptions(database, origin, authSecret));
+export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string, google?: GoogleLogin) {
   const store = tenantStore(database, origin, authSecret);
+  const auth = betterAuth({
+    ...authOptions(database, origin, authSecret),
+    plugins: google ? [googleLoginPlugin(store, origin, authSecret, google)] : [],
+  });
   const credits = creditsStore(database);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
@@ -120,6 +124,11 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   // Explicitly allow only the public Better Auth operations used by this tenant.
   app.post('/api/auth/sign-in/email', limit, (context) => auth.handler(context.req.raw));
   app.post('/api/auth/sign-out', limit, (context) => auth.handler(context.req.raw));
+  app.get('/api/auth/methods', (context) => context.json({ google: Boolean(google) }));
+  if (google) {
+    app.post('/api/auth/google/start', limit, requireSameOrigin, (context) => auth.handler(context.req.raw));
+    app.get('/api/auth/google/callback', (context) => auth.handler(context.req.raw));
+  }
 
   app.get('/api/me', async (context) => {
     const session = await getSession(context);

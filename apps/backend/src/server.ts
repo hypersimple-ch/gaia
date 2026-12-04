@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { tenantApp } from './app.js';
+import { googleLogin } from './google-login.js';
 import { purgeExpiredAdminEvents } from './journal-retention.js';
 import { migrate } from './migrate.js';
 import type { TenantDatabase } from './store.js';
@@ -21,6 +22,13 @@ const origin = publicUrl.origin;
 const authSecret = required('BETTER_AUTH_SECRET');
 if (authSecret.length < 32) throw new Error('BETTER_AUTH_SECRET must contain at least 32 characters');
 const provisionSecret = required('PROVISION_SECRET');
+const googleEnabled = process.env.GOOGLE_LOGIN_ENABLED ?? 'false';
+if (googleEnabled !== 'true' && googleEnabled !== 'false') {
+  throw new Error('GOOGLE_LOGIN_ENABLED must be true or false');
+}
+const google = googleEnabled === 'true'
+  ? googleLogin(origin, required('GOOGLE_LOGIN_CLIENT_ID'), required('GOOGLE_LOGIN_CLIENT_SECRET'))
+  : undefined;
 const rawPort = process.env.PORT ?? '3001';
 const port = Number(rawPort);
 if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 0 || port > 65535) {
@@ -41,7 +49,7 @@ try {
   throw error;
 }
 
-const app = tenantApp(database, origin, authSecret, provisionSecret);
+const app = tenantApp(database, origin, authSecret, provisionSecret, google);
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) => {
   console.log(`Gaia backend listening on port ${address.port}`);
 });

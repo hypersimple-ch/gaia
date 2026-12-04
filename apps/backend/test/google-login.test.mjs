@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { Kysely, PostgresDialect } from 'kysely';
+import pg from 'pg';
+import { tenantApp } from '../dist/app.js';
+import { googleLogin } from '../dist/google-login.js';
+import { migrate } from '../dist/migrate.js';
+
+const secret = 'regression-only-auth-secret-shared-deliberately';
+const provisionSecret = 'regression-only-provision-secret';
+const email = 'ada@example.test';
+const password = 'Alpine-passphrase-one';
+const branding = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', email };
+
+function provider() {
+  return {
+    authorizationUrl({ state }) { return `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`; },
+    async identity({ code }) {
+      if (code === 'unverified') throw new Error('Identity not verified');
+      return {
+        subject: ['other-subject', 'other-valid'].includes(code) ? 'google-other' : 'google-ada',
+        email: ['wrong-email', 'renamed', 'other-valid'].includes(code) ? 'other@example.test' : email,
+      };
+    },
+  };
+}
+
+async function tenant(t, origin, enabled) {
+  assert.ok(process.env.TEST_DATABASE_URL, 'Set TEST_DATABASE_URL to a disposable PostgreSQL server/role with CREATEDB');
+  const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const name = `gaia_test_${randomUUID().replaceAll('-', '')}`;
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  url.pathname = `/${name}`;
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: url.href }) }) });
+  t.after(async () => {
+    await db.destroy();
+    await admin.query(`DROP DATABASE ${name}`);
+    await admin.end();
+  });
+  await migrate(db, origin, secret);
+  const app = tenantApp(db, origin, secret, provisionSecret, enabled ? provider() : undefined);
+  const request = (path, body, cookie, authorization) => app.request(`${origin}${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { origin, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(cookie ? { cookie } : {}), ...(authorization ? { authorization } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const provision = await request('/api/provision', branding, undefined, `Bearer ${provisionSecret}`);
+  assert.equal(provision.status, 200);
+  const { invitationUrl } = await provision.json();
+  const token = new URLSearchParams(new URL(invitationUrl).hash.slice(1)).get('token');
+  return { request, token, origin };
+}
+
+const cookies = (response) => response.headers.getSetCookie().map((cookie) => cookie.split(';', 1)[0]).join('; ');
+
+async function signIn(space, code, token) {
+  const start = await space.request('/api/auth/google/start', token ? { token } : {});
+  assert.equal(start.status, 200, await start.clone().text());
+  const url = new URL((await start.json()).url);
+  const state = url.searchParams.get('state');
+  const callback = `/api/auth/google/callback?code=${code}&state=${state}`;
+  return space.request(callback, undefined, cookies(start));
+}
+
+test('Google admission is invitation-bound and returning login uses only the stable identity within its space', async (t) => {
+  const alpine = await tenant(t, 'https://alpine.test', true);
+  const leman = await tenant(t, 'https://leman.test', false);
+  assert.deepEqual(await (await alpine.request('/api/auth/methods')).json(), { google: true });
+  assert.deepEqual(await (await leman.request('/api/auth/methods')).json(), { google: false });
+  assert.equal((await leman.request('/api/auth/google/start', { token: leman.token })).status, 404);
+  for (const [code, token] of [['valid', undefined], ['wrong-email', alpine.token], ['unverified', alpine.token]]) {
+    const refused = await signIn(alpine, code, token);
+    assert.equal(refused.headers.get('location'), token
+      ? `${alpine.origin}/invitation?google=refused#token=${token}`
+      : `${alpine.origin}/connexion?google=refused`);
+    assert.equal((await alpine.request('/api/me', undefined, cookies(refused))).status, 401);
+  }
+  const accepted = await signIn(alpine, 'valid', alpine.token);
+  assert.equal(accepted.headers.get('location'), alpine.origin);
+  const session = cookies(accepted);
+  assert.deepEqual(await (await alpine.request('/api/me', undefined, session)).json(), { email, role: 'admin', designer: false });
+  assert.equal((await alpine.request('/api/invitations/preview', { token: alpine.token })).status, 404);
+  assert.equal((await leman.request('/api/me', undefined, session)).status, 401);
+  const returning = await signIn(alpine, 'renamed');
+  assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(returning))).json(), { email, role: 'admin', designer: false });
+  assert.equal((await signIn(alpine, 'other-subject')).headers.get('location'), `${alpine.origin}/connexion?google=refused`);
+  const duplicate = await alpine.request('/api/admin/invitations', {
+    email: 'other@example.test', role: 'member', designer: true,
+  }, session);
+  assert.equal(duplicate.status, 201);
+  const secondToken = new URLSearchParams(new URL((await duplicate.json()).invitationUrl).hash.slice(1)).get('token');
+  const reusedSubject = await signIn(alpine, 'renamed', secondToken);
+  assert.equal(reusedSubject.headers.get('location'), `${alpine.origin}/invitation?google=refused#token=${secondToken}`);
+  assert.deepEqual(await (await alpine.request('/api/invitations/preview', { token: secondToken })).json(), { email: 'other@example.test' });
+  const invitedMember = await signIn(alpine, 'other-valid', secondToken);
+  assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(invitedMember))).json(),
+    { email: 'other@example.test', role: 'member', designer: true });
+
+  const independent = await tenant(t, 'https://independent.test', true);
+  const independentLogin = await signIn(independent, 'valid', independent.token);
+  assert.deepEqual(await (await independent.request('/api/me', undefined, cookies(independentLogin))).json(),
+    { email, role: 'admin', designer: false });
+  assert.equal((await independent.request('/api/me', undefined, session)).status, 401);
+  assert.equal((await alpine.request('/api/me', undefined, cookies(independentLogin))).status, 401);
+
+  assert.equal((await leman.request('/api/invitations/accept', { token: leman.token, password })).status, 204);
+  const passwordLogin = await leman.request('/api/auth/sign-in/email', { email, password });
+  assert.equal(passwordLogin.status, 200);
+  assert.deepEqual(await (await leman.request('/api/me', undefined, cookies(passwordLogin))).json(), { email, role: 'admin', designer: false });
+});
+
+test('password admission never becomes a Google login through a matching email', async (t) => {
+  const space = await tenant(t, 'https://password.test', true);
+  assert.equal((await space.request('/api/invitations/accept', { token: space.token, password })).status, 204);
+  const refused = await signIn(space, 'valid');
+  assert.equal(refused.headers.get('location'), `${space.origin}/connexion?google=refused`);
+  assert.equal((await space.request('/api/me', undefined, cookies(refused))).status, 401);
+  assert.equal((await space.request('/api/auth/sign-in/email', { email, password })).status, 200);
+});
+
+// One browser cookie jar for a space: every response updates it, as two tabs would share it.
+function browser() {
+  const jar = new Map();
+  return {
+    header: () => [...jar].filter(([, value]) => value).map(([name, value]) => `${name}=${value}`).join('; '),
+    absorb(response) {
+      for (const cookie of response.headers.getSetCookie()) {
+        const [pair] = cookie.split(';', 1);
+        jar.set(pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1));
+      }
+    },
+  };
+}
+
+test('a stale callback from an earlier sign-in does not cancel the sign-in that replaced it', async (t) => {
+  const space = await tenant(t, 'https://overlapping.test', true);
+  const tabs = browser();
+  const send = async (path, body) => {
+    const response = await space.request(path, body, tabs.header());
+    tabs.absorb(response);
+    return response;
+  };
+  const stateOf = async (start) => new URL((await start.json()).url).searchParams.get('state');
+  const callbackOf = (state) => `/api/auth/google/callback?code=valid&state=${state}`;
+  // Two tabs share one challenge cookie; the second start replaces the first challenge.
+  const older = await send('/api/auth/google/start', { token: space.token });
+  const newer = await send('/api/auth/google/start', { token: space.token });
+  const stale = await send(callbackOf(await stateOf(older)));
+  assert.equal(stale.headers.get('location'), `${space.origin}/connexion?google=refused`);
+  assert.equal((await send('/api/me')).status, 401);
+
+  const accepted = await send(callbackOf(await stateOf(newer)));
+  assert.equal(accepted.headers.get('location'), space.origin);
+  assert.deepEqual(await (await send('/api/me')).json(), { email, role: 'admin', designer: false });
+});
+
+test('Google login client requests identity scopes only', () => {
+  const login = googleLogin('https://example.test', 'google-login-client', 'google-login-secret');
+  const url = new URL(login.authorizationUrl({ state: 'state', nonce: 'nonce', challenge: 'challenge' }));
+  assert.deepEqual(url.searchParams.get('scope').split(' ').sort(), ['email', 'openid']);
+  assert.equal(url.searchParams.get('client_id'), 'google-login-client');
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://example.test/api/auth/google/callback');
+});

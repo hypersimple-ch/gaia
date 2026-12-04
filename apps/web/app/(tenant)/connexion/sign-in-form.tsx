@@ -3,6 +3,7 @@
 import { emailInput } from "@gaia/provisioning";
 import { TwoStepSignIn } from "@gaia/ui";
 import { postAuth } from "../../../lib/auth";
+import { clearGoogleRefusal } from "../google-refusal";
 
 const signInPath = "/api/auth/sign-in/email";
 
@@ -13,6 +14,7 @@ function isEmailValid(value: string) {
 }
 
 async function submitCredentials({ email, password }: { email: string; password: string }) {
+  clearGoogleRefusal();
   try {
     const response = await postAuth(signInPath, { email: email.toLowerCase(), password });
     if (response.ok) {

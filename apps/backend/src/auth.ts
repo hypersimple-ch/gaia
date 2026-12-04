@@ -37,3 +37,14 @@ export async function createInvitedUser(
   const { user } = await admission.api.signUpEmail({ body: { name: email, email, password } });
   return user.id;
 }
+
+export async function createInvitedGoogleUser(
+  transaction: Transaction<TenantDatabase>, origin: string, secret: string, email: string,
+) {
+  const admission = betterAuth(authOptions(transaction, origin, secret, true));
+  const context = await admission.$context;
+  const user = await context.internalAdapter.createUser({ name: email, email, emailVerified: true }, {
+    method: 'oauth', oauth: { providerId: 'google', profile: { email } },
+  });
+  return user.id;
+}

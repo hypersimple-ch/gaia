@@ -8,6 +8,23 @@ Un même slug, avec le même répertoire d’état, conserve son origine, sa cl�
 
 En cas de réponse perdue, vérifier dans l’outil d’exploitation que l’instance attendue existe et répond. `inspect <slug>` renvoie le dernier couple origine/secret marqué prêt ; il ne contrôle pas la disponibilité de l’instance. Une fois l’instance vérifiée, reprendre depuis [l’inventaire de la console](../README.md#exploiter-la-console-fournisseur) avec ce couple, sans redéployer. Si l’adaptateur n’a pas marqué l’instance prête, reprendre l’opération d’infrastructure avec le même JSON et le même état. Ne pas supprimer les fichiers d’état à la main avant d’avoir fait le nettoyage.
 
+## Connexion Google facultative (#39)
+
+Le fournisseur active la connexion Google **sur chaque instance**, après déploiement de cette version, avec `GOOGLE_LOGIN_ENABLED=true`, `GOOGLE_LOGIN_CLIENT_ID` et `GOOGLE_LOGIN_CLIENT_SECRET`. Par défaut (`false`), la connexion Google est absente de l’interface et ses routes ne sont pas exposées. Sur une VM Infomaniak, régler ces variables dans le `.env` privé de l’instance (`/opt/gaia/.env`). En local, ne pas modifier le `.env` généré de l’espace : le provisionneur le compare à l’état enregistré et le réécrit à chaque provisionnement. Créer à côté de lui un fichier `google-login.env` (répertoire `<GAIA_LOCAL_STATE_DIR>/<slug>`, propriétaire du compte, mode `600`) ne contenant que ces trois variables. Provisionnement, `local:update-web`, reprise et récupération le conservent et le transmettent à Compose ; absent, la connexion Google reste désactivée. Les variables `GOOGLE_LOGIN_*` exportées dans le shell du contrôleur sont ignorées : chaque espace ne lit que son propre fichier.
+
+Pour appliquer une modification sur une VM existante, depuis un accès opérateur autorisé à **cette VM uniquement**, recréer son backend :
+
+```sh
+docker compose --project-name gaia --project-directory /opt/gaia --env-file /opt/gaia/.env \
+  -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml up -d --no-deps --force-recreate backend
+```
+
+Pour un espace local, relancer le provisionnement du même slug avec le même répertoire d’état (`echo '{"slug":"societe-a"}' | infra/provision-local.mjs`) : `up -d` recrée le backend avec les réglages de `google-login.env`, sans toucher au reste. Ne pas réinitialiser l’espace : les membres, invitations et volumes PostgreSQL restent intacts ; les autres espaces ne changent pas. Vérifier `/api/auth/methods` sur l’origine publique de cet espace (`{"google":true}` ou `{"google":false}`). Pour désactiver, remettre `GOOGLE_LOGIN_ENABLED=false` puis appliquer la même opération.
+
+Configurer un client OAuth Google de type application Web **réservé à la connexion**, distinct de celui des outils. Déclarer comme URI de redirection exacte `https://<origine-de-l’espace>/api/auth/google/callback` (une URI par espace, avec son port le cas échéant). Ne pas utiliser ce client pour autoriser Drive, Gmail ou Sheets ; seuls `openid` et `email` sont demandés. Les jetons retournés pendant la connexion ne sont pas conservés.
+
+Un invité peut choisir Google au moment de l’acceptation de son invitation : le backend vérifie l’adresse certifiée et conserve uniquement le sujet Google stable comme identité de connexion. Chaque acceptation est nominative, à usage unique ; un utilisateur ayant choisi le mot de passe ne peut pas rattacher Google ultérieurement. Les sessions restent locales à l’instance. Désactiver le login Google ne convertit pas les comptes qui l’utilisent en comptes avec mot de passe. Avant ouverture pilote, vérifier avec de véritables comptes fictifs l’acceptation, la reconnexion et la séparation de deux espaces ; les tests automatisés ne nécessitent pas de client Google réel.
+
 ## Recette locale jetable (Linux)
 
 Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker Engine 28+ local avec Compose v2, `openssl`, `flock` (util-linux) et loopbacks IPv4 et IPv6. Le résolveur du processus fournisseur doit résoudre `*.localhost` vers les loopbacks ; sur un système qui ne le fait pas, ajouter les noms des espaces fictifs à la configuration locale (`/etc/hosts`), pas à un DNS public.
