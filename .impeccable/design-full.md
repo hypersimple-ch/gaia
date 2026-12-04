@@ -270,6 +270,50 @@ components:
     rounded: "{rounded.controle}"
     height: "48px"
     padding: "6px 8px 6px 6px"
+selecteurs:
+  button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"])']
+  button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
+  button-secondary: ['.gaia-action-button[data-variant="secondary"]', ".chat-new", ".workspace-admin-new"]
+  button-tertiary: ['.gaia-action-button[data-variant="ghost"]']
+  button-destructive: prevue
+  button-send: [".chat-send"]
+  button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
+  field: ["input.gaia-input:not([readonly])"]
+  field-multiline: ["textarea.gaia-input"]
+  field-readonly: [".locked-email .gaia-input"]
+  chat-input: [".chat-composer-box"]
+  user-bubble: [".chat-user .chat-message-text"]
+  source-chip: prevue
+  source-number: prevue
+  sidebar-item: [".chat-history-row", ".workspace-nav-link"]
+  sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]"]
+  confirmation-card: prevue
+  dialog: [".gaia-modal"]
+  login-card: [".auth-panel"]
+  alert: [".chat-credit-notices .credit-notice-content"]
+  alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
+  tooltip: [".chat-tooltip"]
+  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".provider-catalogue-popover"]
+  menu-item:
+    - ".gaia-dropdown-item"
+    - '.chat-history-popover [role="menuitem"]'
+    - ".chat-model-popover .react-aria-ListBoxItem"
+    - ".provider-catalogue-popover .react-aria-ListBoxItem"
+  menu-item-selected:
+    - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible])"
+    - '.chat-history-popover [role="menuitem"][data-focused]'
+    - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+    - ".provider-catalogue-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+  tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
+  tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
+  avatar: [".workspace-avatar"]
+  search-highlight: [".chat-result mark"]
+  alert-info: [".notice:not([data-error])", ".chat-composer-status:not([data-error])"]
+  table-row: prevue
+  settings-row: prevue
+  action-confirmation: [".gaia-action-toast:not([data-error])"]
+  list-search-field: [".chat-history-search"]
+  account-button: [".workspace-account summary"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
@@ -619,6 +663,13 @@ structure et les champs cachés natifs (`csrf`, `action`). Les menus et dialogue
 portalisés reprennent le thème de l’espace affiché.
 Dans une navigation, le marqueur de page courante et le focus visible restent distincts ;
 ne pas ajouter de soulignement au survol. Garder les liens dans le texte reconnaissables.
+
+**La règle « une fiche, ses sélecteurs ».** Chaque fiche de `components` est reliée à l'écran par
+la clé `selecteurs` de l'en-tête de `DESIGN.md` : la liste des sélecteurs CSS des éléments qui la
+portent, ou `prevue` tant qu'aucun écran ne la montre. Une variante d'état s'écrit avec l'attribut
+que pose React Aria (`[data-selected]`, `[data-hovered]`) ou avec l'attribut ARIA de l'élément
+(`[aria-current="page"]`). `pnpm check:design:screen` compare chaque élément ainsi désigné à sa
+fiche ; une fiche absente de `selecteurs` arrête la vérification.
 
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris
