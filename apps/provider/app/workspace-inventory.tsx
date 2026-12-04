@@ -1,6 +1,6 @@
 import { Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
-import type { Workspace } from '../src/workspaces';
+import { canEditBranding, type Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
 import { BrandingAction, workspaceBrandingHref } from './branding-actions';
 import { InventoryRow } from './inventory-row';
@@ -36,6 +36,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
             <span>{slug}</span>
             {origin && <span>{origin}</span>}
           </span>
+          {canEditBranding(workspace) && <a href={`/workspaces/${encodeURIComponent(slug)}/credits`}>Crédits IA</a>}
         </>
       }
       status={

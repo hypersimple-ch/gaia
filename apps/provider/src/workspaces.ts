@@ -18,6 +18,11 @@ type Pending = { input: ProvisionInput; secret?: string };
 type Handoff = { email: string; invitationUrl: string };
 type InvitationRequest = { input: ProvisionInput } | { email?: string };
 type Deployment = { origin: string; provisionSecret: string };
+export type ProviderCredits = {
+  cycle: { id: string; startsOn: string; endsOn: string; envelope: number } | null;
+  recurring?: number; supplement?: number;
+  next?: { startsOn: string; endsOn: string; envelope: number };
+};
 
 export type WorkspaceStore = {
   list(): Workspace[];
@@ -26,6 +31,8 @@ export type WorkspaceStore = {
   reissue(slug: string, form?: URLSearchParams): Promise<void>;
   readBranding(slug: string): Promise<{ branding: Branding; confirmed: boolean }>;
   updateBranding(slug: string, form: URLSearchParams): Promise<void>;
+  readCredits(slug: string): Promise<ProviderCredits>;
+  updateCredits(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -221,6 +228,19 @@ async function requestBranding(origin: string, change?: { branding: Branding; pr
     throw new Error('Apparence non confirmée.');
   }
   return brandingInput.parse(await readTenantJson(response));
+}
+
+async function requestCredits(target: Deployment, path: string, body?: object) {
+  const response = await fetch(`${target.origin}/api/credits/${path}`, {
+    method: body ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new InputError(response.status === 409 ? 'Le cycle ou l’enveloppe a changé. Actualisez avant de réessayer.' : 'La demande de crédits a été refusée.');
+  }
+  return readTenantJson(response);
 }
 
 function sameBranding(actual: Branding, expected: Branding) {
@@ -541,6 +561,31 @@ export function openWorkspaces(): WorkspaceStore {
         }
       } finally {
         inspecting.delete(slug);
+      }
+    },
+    async readCredits(slug: string) {
+      const origin = brandingWorkspace(slug);
+      const target = await inspect(slug, origin);
+      return await requestCredits(target, 'provider') as ProviderCredits;
+    },
+    async updateCredits(slug: string, form: URLSearchParams, actor: string) {
+      const origin = brandingWorkspace(slug);
+      const kind = field(form, 'kind');
+      const raw = field(form, 'amount');
+      const amount = Number(raw);
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount > 2_147_483_647) throw new InputError('Nombre de crédits invalide.');
+      const target = await inspect(slug, origin);
+      try {
+        if (kind === 'initialize') {
+          await requestCredits(target, 'initialize', { startsOn: field(form, 'startsOn'), endsOn: field(form, 'endsOn'), envelope: amount });
+        } else {
+          await requestCredits(target, 'adjust', { cycleId: field(form, 'cycleId'), kind, amount,
+            expectedEnvelope: Number(field(form, 'expectedEnvelope')), expectedNextEnvelope: Number(field(form, 'expectedNextEnvelope')),
+            reason: field(form, 'reason'), actor });
+        }
+      } catch (error) {
+        if (error instanceof InputError) throw error;
+        throw new InputError('Modification non confirmée. Actualisez l’enveloppe avant toute nouvelle demande.');
       }
     },
     handoff(slug: string) {
