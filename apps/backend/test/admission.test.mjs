@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -15,17 +16,18 @@ const alpinePassword = 'Alpine-passphrase-one';
 const racingPassword = 'Racing-passphrase-two';
 const lemanPassword = 'Le7!mQ2z';
 
-async function launchTenant(cleanup, admin, host) {
+async function launchTenant(cleanup, admin, host, { developmentInference = false } = {}) {
   const databaseName = `gaia_test_${randomUUID().replaceAll('-', '')}`;
   await admin.query(`CREATE DATABASE ${databaseName}`);
   const connection = new URL(databaseUrl);
   connection.pathname = `/${databaseName}`;
-  const origin = `https://${host}`;
+  const origin = host.startsWith('http://') ? host : `https://${host}`;
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
       PORT: '0',
+      NODE_ENV: developmentInference ? 'development' : 'test',
       PUBLIC_ORIGIN: origin,
       DATABASE_URL: connection.href,
       BETTER_AUTH_SECRET: authSecret,
@@ -54,6 +56,7 @@ async function launchTenant(cleanup, admin, host) {
 
   return {
     origin,
+    port,
     async withAccounting(work) {
       // Arrange billable usage through the real server-internal seam until #33 exposes real inference.
       const { creditsStore } = await import('../dist/credits.js');
@@ -148,7 +151,7 @@ function tenantFixture(t) {
       await admin.end();
     }
   });
-  return (host) => launchTenant(tenantCleanup, admin, host);
+  return (host, options) => launchTenant(tenantCleanup, admin, host, options);
 }
 
 test('supplier admits one nominated admin once; same-address accounts and sessions stay in their own company', { timeout: 45_000 }, async (t) => {
@@ -528,8 +531,8 @@ test('acceptance cannot claim a token that has concurrently been resent or cance
   await assertRejectedPreview(tenant, cancelled.token);
 });
 
-async function creditTeam(t, host) {
-  const tenant = await tenantFixture(t)(host);
+async function creditTeam(t, host, options) {
+  const tenant = await tenantFixture(t)(host, options);
   const first = await invitation(tenant, await provision(tenant, { name: 'Alpine', logoUrl: '', color: '#315c49' }));
   assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
   const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
@@ -795,4 +798,229 @@ test('usage completed after expiry settles once against the authorizing budget, 
     assert.equal((await acknowledge(alerts[1].id, scope, recipient)).status, 204);
     assert.deepEqual((await read()).alerts, []);
   }
+});
+
+test('private chat history is visible only to its owner, including against a company administrator', { timeout: 45_000 }, async (t) => {
+  const { tenant, cookie, memberCookie } = await creditTeam(t, 'private-chat.test');
+  assert.equal((await tenant.request('/api/chat/threads')).status, 401);
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} });
+  assert.equal(created.status, 201, await created.clone().text());
+  const { id } = await created.json();
+  assert.equal((await tenant.request(`/api/chat/threads/${id}`, { cookie })).status, 404);
+  const other = await (await tenant.request('/api/chat/threads', { cookie })).json();
+  assert.equal(other.some((thread) => thread.id === id), false);
+  const own = await (await tenant.request(`/api/chat/threads/${id}`, { cookie: memberCookie })).json();
+  assert.deepEqual(own.messages, []);
+  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Données fictives' } })).status, 409);
+});
+
+
+async function syntheticInference(t, behavior) {
+  const inference = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: 'synthetic', object: 'chat.completion.chunk', created: 1, model: 'deepseek/deepseek-v4.1-flash-20260910', choices, ...(usage ? { usage } : {}) })}\n\n`);
+    await behavior(input, res, chunk);
+  });
+  await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
+  process.env.GAIA_TEST_INFERENCE_URL = `http://127.0.0.1:${inference.address().port}/v1`;
+  t.after(() => { delete process.env.GAIA_TEST_INFERENCE_URL; inference.close(); });
+}
+
+async function readUntil(tenant, path, cookie, predicate) {
+  for (let i = 0; i < 100; i++) {
+    const result = await (await tenant.request(path, { cookie })).json();
+    if (predicate(result)) return result;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.fail('Expected chat transition was not observed');
+}
+
+test('private chat delivers a persisted result and caps charged inference at the individual limit', { timeout: 60_000 }, async (t) => {
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Traduction fictive : bonjour.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 15, completion_tokens: 10, total_tokens: 25 });
+    res.end('data: [DONE]\n\n');
+  });
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-usage.test');
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
+  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const path = `/api/chat/threads/${id}`;
+  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis hello' } })).status, 202);
+  let result;
+  for (let i = 0; i < 100; i++) {
+    result = await (await tenant.request(path, { cookie: memberCookie })).json();
+    if (result.status !== 'running') break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(result.status, 'limited', JSON.stringify(result));
+  assert.ok(result.messages.some(message => message.role === 'assistant' && message.text === 'Traduction fictive : bonjour.'));
+  assert.equal((await (await tenant.request('/api/credits/me', { cookie: memberCookie })).json()).percentUsed, 100);
+  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Un autre texte' } })).status, 409);
+});
+
+
+test('recipe: translate synthetic greeting using the approved OpenRouter development route', { timeout: 90_000, skip: process.env.GAIA_REAL_DEV_RECIPE !== 'yes' }, async (t) => {
+  const key = process.env.GAIA_DEV_OPENROUTER_KEY;
+  assert.ok(key, 'The dedicated development credential is required');
+  const headers = { authorization: `Bearer ${key}` };
+  const budgetResponse = await fetch('https://openrouter.ai/api/v1/key', { headers, signal: AbortSignal.timeout(10_000) });
+  assert.equal(budgetResponse.status, 200);
+  const { data: budget } = await budgetResponse.json();
+  assert.equal(budget.limit, 20);
+  assert.equal(budget.limit_reset, 'daily');
+  assert.ok(budget.limit_remaining > 0);
+  const routeResponse = await fetch('https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-20260910/endpoints', { headers, signal: AbortSignal.timeout(10_000) });
+  assert.equal(routeResponse.status, 200);
+  const { data: route } = await routeResponse.json();
+  const endpoint = route.endpoints.find(item => item.tag === 'deepinfra/fp8');
+  assert.ok(endpoint && Number(endpoint.pricing.prompt) <= 0.000001 && Number(endpoint.pricing.completion) <= 0.000002);
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-real-dev.test', { developmentInference: true });
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const path = `/api/chat/threads/${id}`;
+  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis uniquement en français : Hello, fictional team.' } })).status, 202);
+  let result;
+  for (let i = 0; i < 300; i++) {
+    result = await (await tenant.request(path, { cookie: memberCookie })).json();
+    if (result.status !== 'running') break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(['complete', 'limited'].includes(result.status), JSON.stringify(result));
+  const answer = result.messages.find(message => message.role === 'assistant');
+  assert.match(answer?.text ?? '', /bonjour|salut/i);
+  const summary = await (await tenant.request('/api/admin/credits', { cookie })).json();
+  assert.ok(summary.cycle.consumed > 0 && summary.cycle.consumed <= 100);
+  console.log('Synthetic real route receipt:', JSON.stringify({ answer: answer.text, status: result.status, consumed: summary.cycle.consumed, byModel: summary.byModel }));
+});
+
+
+test('stopping one chat preserves its partial response and charges reported usage without a second inference', { timeout: 45_000 }, async t => {
+  let calls = 0;
+  await syntheticInference(t, async (_input, res, chunk) => {
+    calls++;
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Début de réponse.' }, finish_reason: null }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    const timer = setTimeout(() => { chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]); res.end('data: [DONE]\n\n'); }, 15_000);
+    res.once('close', () => clearTimeout(timer));
+  });
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-stop.test');
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const path = `/api/chat/threads/${id}`;
+  const command = `/api/agent-controller/gaia-chat/sessions/${id}`;
+  assert.equal((await tenant.request(`${command}/messages`, { cookie: memberCookie, body: { message: 'Rédige une phrase fictive' } })).status, 202);
+  await readUntil(tenant, path, memberCookie, result => result.status === 'running' && result.messages.some(message => message.text === 'Début de réponse.'));
+  assert.equal((await tenant.request(`${command}/abort`, { cookie, method: 'POST' })).status, 404);
+  assert.equal((await tenant.request(`${command}/abort`, { cookie: memberCookie, method: 'POST' })).status, 204);
+  const result = await readUntil(tenant, path, memberCookie, result => result.status !== 'running');
+  assert.equal(result.status, 'stopped', JSON.stringify(result));
+  assert.ok(result.messages.some(message => message.role === 'assistant' && message.text === 'Début de réponse.'));
+  assert.equal((await (await tenant.request('/api/credits/me', { cookie: memberCookie })).json()).percentUsed, 11);
+  assert.equal(calls, 1);
+});
+
+
+test('web recipe: a private chat submits free text, streams, stops and copies its result', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Résumé fictif.' }, finish_reason: null }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    const timer = setTimeout(() => { chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]); res.end('data: [DONE]\n\n'); }, 15_000);
+    res.once('close', () => clearTimeout(timer));
+  });
+  const portProbe = createServer();
+  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
+  const webPort = portProbe.address().port;
+  await new Promise(resolve => portProbe.close(resolve));
+  const origin = `http://localhost:${webPort}`;
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin);
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
+  t.after(() => { try { process.kill(-web.pid, 'SIGTERM'); } catch {} });
+  for (let i = 0; i < 300; i++) {
+    if ((await fetch(origin).catch(() => undefined))?.ok) break;
+    if (web.exitCode !== null) assert.fail(logs);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  await context.addCookies(memberCookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
+  const page = await context.newPage();
+  page.on('pageerror', error => console.error('browser error:', error.message));
+  page.on('requestfailed', request => console.error('browser request failed:', request.url(), request.failure()));
+  await page.goto(origin);
+  page.setDefaultTimeout(12_000);
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Résume une transcription fictive');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Résumé fictif.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  await page.getByText('Génération arrêtée.').waitFor();
+  await page.getByRole('button', { name: 'Copier' }).click();
+  await page.getByText('Copié', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Résumé fictif.');
+  await page.reload();
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button').first().click();
+  await page.getByText('Résumé fictif.', { exact: true }).waitFor();
+});
+
+test('simultaneous private chats cannot exceed their budget and the first settlement stops the other call', { timeout: 45_000 }, async t => {
+  let calls = 0;
+  await syntheticInference(t, async (input, res, chunk) => {
+    calls++;
+    const slow = JSON.stringify(input.messages).includes('lente');
+    chunk([{ index: 0, delta: { role: 'assistant', content: slow ? 'Réponse partielle.' : 'Réponse rapide.' }, finish_reason: null }]);
+    chunk([], { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 });
+    const finish = () => { chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]); res.end('data: [DONE]\n\n'); };
+    if (!slow) return finish();
+    const timer = setTimeout(finish, 15_000);
+    res.once('close', () => clearTimeout(timer));
+  });
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-concurrent.test');
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
+  const create = async () => (await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json()).id;
+  const [slow, fast] = await Promise.all([create(), create()]);
+  const send = (id, message) => tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message } });
+  assert.equal((await send(slow, 'Une réponse lente')).status, 202);
+  await readUntil(tenant, `/api/chat/threads/${slow}`, memberCookie, result => result.status === 'running' && result.messages.some(message => message.text === 'Réponse partielle.'));
+  assert.equal((await send(fast, 'Une réponse rapide')).status, 202);
+  const first = await readUntil(tenant, `/api/chat/threads/${fast}`, memberCookie, result => result.status !== 'running');
+  const other = await readUntil(tenant, `/api/chat/threads/${slow}`, memberCookie, result => result.status !== 'running');
+  assert.equal(first.status, 'limited');
+  assert.equal(other.status, 'limited');
+  assert.ok(other.messages.some(message => message.text === 'Réponse partielle.'));
+  const summary = await (await tenant.request('/api/admin/credits', { cookie })).json();
+  assert.equal(summary.cycle.consumed, 20);
+  assert.equal((await send(slow, 'Nouvelle demande')).status, 409);
+  assert.equal(calls, 2);
+});
+
+test('an incomplete technical failure does not debit the member', { timeout: 45_000 }, async t => {
+  let calls = 0;
+  await syntheticInference(t, async (_input, res, chunk) => {
+    calls++;
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Fragment fictif.' }, finish_reason: null }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    setTimeout(() => res.destroy(), 100);
+  });
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-failure.test');
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Une demande fictive' } })).status, 202);
+  const result = await readUntil(tenant, `/api/chat/threads/${id}`, memberCookie, result => result.status !== 'running');
+  assert.equal(result.status, 'error', JSON.stringify(result));
+  assert.equal((await (await tenant.request('/api/credits/me', { cookie: memberCookie })).json()).percentUsed, 0);
+  assert.equal(calls, 1);
 });

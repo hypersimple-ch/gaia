@@ -37,6 +37,21 @@ Les dates `AAAA-MM-JJ` délimitent le cycle à minuit UTC : début inclus, fin e
 
 **Vérification ciblée** : après `pnpm --filter @gaia/backend build`, définir `TEST_DATABASE_URL` comme ci-dessous puis lancer `node --test --test-name-pattern='company envelope bounds|durable threshold notices|capped, deduplicated usage|usage completed after expiry' apps/backend/test/admission.test.mjs`. Ces scénarios préparent les débits via le point d’entrée interne et observent les refus, le journal, les budgets, les agrégats et les alertes via HTTP sur PostgreSQL. Ils ne vérifient ni la remontée des tokens et l’arrêt d’un modèle réel (#33), ni le renouvellement et les ajustements (#36). Pour la recette web, dans un espace fictif, ouvrir **Crédits**, tenter de dépasser l’enveloppe, puis redistribuer deux budgets avec un motif et vérifier le journal. Sur une session distincte de collaborateur, aucun montant en crédits ne doit être visible.
 
+### Chat privé — recette de développement
+
+Le backend propriétaire d’AgentController stocke l’historique canonique dans PostgreSQL (`gaia_chat`, schéma géré par Mastra), isolé par membre. Le web reçoit des projections de cet historique en SSE ; fermer la page n’arrête pas la génération. L’arrêt explicite conserve les messages enregistrés et décompte l’usage attesté par le fournisseur. Si le fournisseur ne confirme pas l’usage d’un arrêt, Gaia ne facture pas une estimation. Le tarif de développement provisoire est d’un crédit par token d’entrée et deux par token de sortie. Un échec technique sans résultat terminé ne débite pas l’utilisateur.
+
+Le seul modèle actuellement activable est le tuple de développement autorisé dans [#22](https://github.com/hypersimple-ch/gaia/issues/22) ; les routes clients restent désactivées. L’activation requiert `NODE_ENV=development` et `GAIA_DEV_OPENROUTER_KEY` (clé dédiée de développement, jamais une clé navigateur ni une variable du frontend). Ne pas l’activer sur une instance client. Le modèle est borné à une étape sans outils, sans secours, sans nouvelle tentative fournisseur, sans génération de titre ou mémoire auxiliaire payante. La recette déterministe utilise exclusivement un serveur HTTP fictif sur loopback dans `NODE_ENV=test`.
+
+Après compilation du backend, avec `TEST_DATABASE_URL` pointant vers un PostgreSQL jetable où le rôle peut créer des bases :
+
+```sh
+node --test --test-name-pattern='private chat|stopping one chat|incomplete technical failure' apps/backend/test/admission.test.mjs
+GAIA_CHAT_WEB_RECIPE=yes node --test --test-name-pattern='web recipe:' apps/backend/test/admission.test.mjs
+```
+
+Scénario réel facultatif, exclusivement sur données fictives et avec une autorisation de dépense valide : vérifier la clé dédiée et le tuple avant activation ; lancer `GAIA_REAL_DEV_RECIPE=yes GAIA_DEV_OPENROUTER_KEY=… node --test --test-name-pattern='recipe: translate synthetic' apps/backend/test/admission.test.mjs` en injectant le secret depuis son stockage local protégé (ne jamais le copier dans un historique de commandes). Cette recette vérifie la traduction fictive, la réponse enregistrée et le débit observable. Elle ne qualifie pas le fournisseur pour le pilote.
+
 <a id="console-locale-interactive"></a>
 
 ### Développement local : console, web et backend

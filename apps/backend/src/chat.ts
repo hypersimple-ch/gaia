@@ -1,0 +1,239 @@
+import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { Agent } from '@mastra/core/agent';
+import { AgentController, type MastraDBMessage } from '@mastra/core/agent-controller';
+import { Memory } from '@mastra/memory';
+import { PostgresStore } from '@mastra/pg';
+import type { Kysely } from 'kysely';
+import { creditsStore } from './credits.js';
+import type { TenantDatabase } from './store.js';
+
+const modelId = 'deepseek/deepseek-v4.1-flash-20260910';
+const providerId = 'deepinfra/fp8';
+const modelLabel = `openrouter/${modelId}@${providerId}`;
+
+// The temporary development tariff charges one unit per input token and two per output token.
+// Completion tokens include reasoning tokens when the provider includes them in its usage.
+function weightedUsage(input: unknown, output: unknown) {
+  return typeof input === 'number' && typeof output === 'number' && Number.isSafeInteger(input) &&
+    Number.isSafeInteger(output) && input >= 0 && output >= 0 ? input + 2 * output : 0;
+}
+
+type InferenceReceipt = { attempted?: boolean; generationId?: string; weighted?: number; };
+const inferenceReceipt = new AsyncLocalStorage<InferenceReceipt>();
+
+// Cancellation can interrupt the SDK before its final usage event reaches AgentController.
+// Capture the provider's own receipt from the same stream, without retaining payload text.
+const meteredFetch: typeof fetch = async (input, init) => {
+  const receipt = inferenceReceipt.getStore();
+  // Controller/SDK retries are not new authorized steps. Never call a provider twice for this turn.
+  if (!receipt || receipt.attempted) throw new Error('Inference is not authorized for another attempt');
+  receipt.attempted = true;
+  const response = await fetch(input, init);
+  if (!receipt || !response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return response;
+  const decoder = new TextDecoder();
+  let pending = '';
+  const stream = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, output) {
+      pending += decoder.decode(chunk, { stream: true });
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        try {
+          const event = JSON.parse(line.slice(5));
+          if (typeof event.id === 'string') receipt.generationId ??= event.id;
+          if (event.usage) receipt.weighted = weightedUsage(event.usage.prompt_tokens, event.usage.completion_tokens);
+        } catch { /* SSE terminal marker or non-JSON provider metadata */ }
+      }
+      output.enqueue(chunk);
+    },
+  }));
+  return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+};
+
+async function cancelledUsage(receipt: InferenceReceipt, key: string | undefined) {
+  if (receipt.weighted !== undefined && receipt.weighted > 0) return receipt.weighted;
+  if (!key || !receipt.generationId?.startsWith('gen-')) return 0;
+  // This read-only lookup may be eventually consistent after an interrupted stream.
+  for (const wait of [0, 250, 1000]) {
+    await delay(wait);
+    try {
+      const url = new URL('https://openrouter.ai/api/v1/generation');
+      url.searchParams.set('id', receipt.generationId);
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(2000) });
+      if (!response.ok) continue;
+      const { data } = await response.json();
+      if (data?.native_tokens_prompt != null && data?.native_tokens_completion != null) {
+        return weightedUsage(data.native_tokens_prompt, data.native_tokens_completion);
+      }
+    } catch { /* Unknown usage remains Gaia's responsibility; never guess a customer charge. */ }
+  }
+  return 0;
+}
+
+type ChatMessage = { id: string; role: string; text: string };
+function project(message: MastraDBMessage): ChatMessage {
+  return { id: message.id, role: message.role, text: message.content.parts.flatMap(part =>
+    part.type === 'text' ? [part.text] : []).join('') };
+}
+
+type Status = 'running' | 'complete' | 'stopped' | 'error' | 'limited';
+export interface PrivateChat {
+  list(userId: string): Promise<{ id: string; title?: string }[]>;
+  create(userId: string): Promise<{ id: string }>;
+  read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; messages: ChatMessage[] } | undefined>;
+  send(userId: string, id: string, content: string): Promise<'not_found' | 'busy' | 'limited' | 'unavailable' | 'accepted'>;
+  stop(userId: string, id: string): Promise<boolean>;
+  close(): Promise<void>;
+}
+
+export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: string): PrivateChat {
+  const credits = creditsStore(database);
+  const key = process.env.GAIA_DEV_OPENROUTER_KEY;
+  const testUrl = process.env.NODE_ENV === 'test' ? process.env.GAIA_TEST_INFERENCE_URL : undefined;
+  if (testUrl && new URL(testUrl).hostname !== '127.0.0.1') throw new Error('Test inference must be loopback');
+  const enabled = Boolean(key && process.env.NODE_ENV === 'development' || testUrl);
+  const model = createOpenAICompatible({
+    name: 'gaia-development', baseURL: testUrl ?? 'https://openrouter.ai/api/v1', apiKey: testUrl ? undefined : key,
+    includeUsage: true, fetch: meteredFetch,
+    transformRequestBody: body => ({ ...body, temperature: 0, seed: 42, max_tokens: 512,
+      reasoning: { enabled: false }, provider: { only: [providerId], order: [providerId],
+        allow_fallbacks: false, require_parameters: true, max_price: { prompt: 1, completion: 2 } } }),
+  }).chatModel(modelId);
+  const storage = new PostgresStore({ id: 'gaia-chat', connectionString: databaseUrl, schemaName: 'gaia_chat' });
+  const memory = new Memory({ storage, options: { lastMessages: 20, semanticRecall: false, observationalMemory: false, generateTitle: false } });
+  const controller = new AgentController({ id: 'gaia-chat', storage, memory,
+    agent: new Agent({ id: 'generalist', name: 'Gaia', instructions: 'Tu es Gaia, assistant généraliste. Aide à rédiger, traduire et synthétiser. Réponds dans la langue demandée.', model, maxRetries: 0 }),
+    modes: [{ id: 'chat', availableTools: [] }], maxSteps: 1,
+    includeDefaultGateways: false, modelFallbacks: false, registerAgents: false,
+    disableBuiltinTools: ['ask_user', 'submit_plan', 'task_write', 'task_update', 'task_complete', 'task_check', 'subagent'],
+  });
+  let initialized: Promise<void> | undefined;
+  type Run = { userId: string; status: Status; messages: ChatMessage[]; limited: boolean; stopRequested: boolean; stop: () => void; }; 
+  const runs = new Map<string, Run>();
+  function init() { return initialized ??= controller.init(); }
+  async function own(userId: string, id: string) {
+    await init();
+    const thread = await memory.getThreadById({ threadId: id });
+    return thread?.resourceId === userId ? thread : undefined;
+  }
+  async function session(userId: string, id: string) {
+    return controller.createSession({ id, resourceId: userId, ownerId: userId, threadId: id });
+  }
+  return {
+    async list(userId: string) {
+      await init();
+      const { threads } = await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false });
+      return threads.map(({ id, title }) => ({ id, title }));
+    },
+    async create(userId: string) {
+      await init();
+      const id = randomUUID();
+      await session(userId, id);
+      return { id };
+    },
+    async read(userId: string, id: string) {
+      const thread = await own(userId, id);
+      if (!thread) return;
+      const active = runs.get(id);
+      const current = await session(userId, id);
+      const messages = (await current.thread.listActiveMessages()).filter(message => message.role === 'user' || message.role === 'assistant').map(project);
+      const priorStatus = await current.thread.getSetting({ key: 'gaiaRunStatus' });
+      const storedStatus: Status = priorStatus === 'running' ? 'error' : priorStatus === 'stopped' || priorStatus === 'limited' || priorStatus === 'error' ? priorStatus : 'complete';
+      const status = active?.status ?? storedStatus;
+      return { id, title: thread.title, status, messages: active?.status === 'running' ? active.messages : messages };
+    },
+    async send(userId: string, id: string, content: string) {
+      if (!await own(userId, id)) return 'not_found';
+      if (runs.get(id)?.status === 'running') return 'busy';
+      const step = await credits.startStep(userId);
+      if (!step) return 'limited';
+      if (!enabled) return 'unavailable';
+      const current = await session(userId, id);
+      if (runs.get(id)?.status === 'running') return 'busy';
+      const run: Run = { userId, limited: false, stopRequested: false, status: 'running', messages: (await current.thread.listActiveMessages()).filter(message => message.role === 'user' || message.role === 'assistant').map(project), stop: () => { run.stopRequested = true; current.abort(); } };
+      if (runs.get(id)?.status === 'running') return 'busy';
+      runs.set(id, run);
+      try {
+        if (!run.messages.some(message => message.role === 'user')) {
+          const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
+          await current.thread.rename({ title, pin: false });
+        }
+        await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'running' });
+      }
+      catch (error) { runs.delete(id); throw error; }
+      let weighted = 0;
+      const outcome: { reason: Status; technicalFailure: boolean } = { reason: 'error', technicalFailure: false };
+      const unsubscribe = current.subscribe(event => {
+        if (event.type === 'message_start' && (event.message.role === 'user' || event.message.role === 'assistant')) {
+          const message = project(event.message);
+          if (!run.messages.some(prior => prior.id === message.id)) run.messages.push(message);
+        }
+        if (event.type === 'message_update' && event.event.type === 'text-delta') {
+          const message = run.messages.find(m => m.id === event.id);
+          if (message) message.text += event.event.delta;
+        }
+        if (event.type === 'error' && !run.stopRequested) outcome.technicalFailure = true;
+        if (event.type === 'usage_update') weighted = weightedUsage(event.usage.promptTokens, event.usage.completionTokens);
+        if (event.type === 'agent_end') outcome.reason = event.reason === 'complete' ? 'complete' : event.reason === 'aborted' ? 'stopped' : 'error';
+      });
+      const originalIds = new Set(run.messages.map(message => message.id));
+      const eventId = randomUUID();
+      const receipt: InferenceReceipt = {};
+      void (async () => {
+        try {
+          const authorized = await credits.startStep(userId);
+          if (!authorized) { outcome.reason = 'limited'; return; }
+          if (run.stopRequested) { outcome.reason = 'stopped'; return; }
+          try { await inferenceReceipt.run(receipt, () => current.sendMessage({ content, untilIdle: true })); }
+          catch { if (!run.stopRequested) throw new Error('Generation failed'); }
+          if (run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete') {
+            outcome.reason = 'stopped';
+            if (!weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
+          }
+          if (outcome.reason === 'complete') {
+            const persisted = await current.thread.listActiveMessages();
+            if (!persisted.some(message => message.role === 'assistant' && !originalIds.has(message.id))) outcome.reason = 'error';
+          }
+          if (receipt.generationId) await current.thread.setSetting({ key: 'gaiaLastGenerationId', value: receipt.generationId });
+          if (weighted > 0 && (outcome.reason === 'complete' || outcome.reason === 'stopped')) {
+            const settlement = await credits.recordUsage(authorized, { id: eventId, model: modelLabel, weightedCredits: weighted });
+            if (settlement.exhausted) {
+              outcome.reason = 'limited';
+              for (const [threadId, other] of runs) {
+                if (threadId !== id && other.userId === userId && other.status === 'running') {
+                  other.limited = true;
+                  other.stop();
+                }
+              }
+            }
+          }
+        } catch { outcome.reason = 'error'; }
+        finally {
+          unsubscribe();
+          const status = run.limited ? 'limited' : outcome.reason;
+          try { await current.thread.setSetting({ key: 'gaiaRunStatus', value: status }); }
+          finally { run.status = status; if (runs.get(id) === run) runs.delete(id); }
+        }
+      })().catch(() => { /* The run's terminal state is already set; no unhandled rejection. */ });
+      return 'accepted';
+    },
+    async close() {
+      for (const run of runs.values()) run.stop();
+      if (initialized) {
+        await initialized;
+        await controller.getMastra()?.shutdown();
+      }
+      await storage.close();
+    },
+    async stop(userId: string, id: string) {
+      if (!await own(userId, id)) return false;
+      const run = runs.get(id);
+      if (run?.status === 'running') run.stop();
+      return true;
+    },
+  };
+}
