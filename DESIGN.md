@@ -81,6 +81,15 @@ rounded:
   element-de-menu: "16px"
   bulle: "28px"
   case: "4px"
+  controle-repli: "10px"
+  controle-haut-repli: "12px"
+  etiquette-repli: "7px"
+  saisie-repli: "22px"
+  surface-repli: "16px"
+  encadre-repli: "12px"
+  element-de-menu-repli: "10px"
+  bulle-repli: "18px"
+  bulle-coin: "6px"
 spacing:
   ligne-de-liste: "4px"
   entre-controles: "8px"
@@ -261,6 +270,10 @@ components:
     rounded: "{rounded.controle}"
     height: "48px"
     padding: "6px 8px 6px 6px"
+exceptions:
+  - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
+    valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
+    raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
 ---
 
 # Design System: Gaia

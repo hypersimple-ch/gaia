@@ -11,10 +11,18 @@ const command = fileURLToPath(new URL('../../scripts/check-design.mjs', import.m
 const design = `---
 name: Gaia — essai
 colors:
+  obsidienne: "#0F1115"
+  blanc: "#FFFFFF"
   nuit: "#263E6C"
+  gris-filet: "#E2E7ED"
 rounded:
   controle: "999px"
+  surface: "26px"
+  surface-repli: "1rem"
 typography:
+  title:
+    fontSize: "1.25rem"
+    fontWeight: 600
   body:
     fontSize: "0.9375rem"
 ---
@@ -179,4 +187,536 @@ test('does not mistake a string or a comment naming React Aria for an import', (
   });
 
   assert.deepEqual(check(root).findings, []);
+});
+
+test('reports an off-palette colour in a CSS declaration and a custom-property definition', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      ':root {',
+      '  --surface: #fff;',
+      '  --danger: #bd493f;',
+      '}',
+      '.card { color: #0f1115; background: #F7F9FB; }',
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'packages/ui/src/styles.css', line: 3, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'couleur' },
+  ]);
+});
+
+test('reports an off-palette colour in a var() fallback and inside a colour function', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.screen {',
+      '  --accent: var(--gaia-accent, #315c49);',
+      '  --focus: color-mix(in srgb, var(--accent), black 48%);',
+      '  border-color: rgb(49 92 73 / 50%);',
+      '  outline-color: hsl(150deg 30% 28%);',
+      '  background: linear-gradient(var(--gaia-gradient-top, #e2e7ed), tomato 65%);',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'packages/ui/src/styles.css', line: 2, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 3, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 4, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'couleur' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'couleur' },
+  ]);
+});
+
+test('accepts a palette colour in any notation and with any alpha', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.notations {',
+      '  color: #E2E7ED;',
+      '  color: #e2e7ed80;',
+      '  color: #FFF;',
+      '  color: #fff8;',
+      '  color: White;',
+      '  color: rgb(226, 231, 237);',
+      '  color: rgba(226 231 237 / 0.4);',
+      '  color: rgb(100% 100% 100% / 50%);',
+      '  box-shadow: 0 18px 40px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);',
+      '  color: hsl(212.7 23.4% 90.8%);',
+      '  color: hsla(0, 0%, 100%, 0.2);',
+      '  color: hwb(0 100% 0%);',
+      '  color: oklch(100% 0 0);',
+      '  color: color(srgb 1 1 1 / 0.5);',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('accepts keywords, system colours, theme references and values it cannot resolve', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.css': [
+      '.page {',
+      '  color: currentColor;',
+      '  background: transparent;',
+      '  border-color: inherit;',
+      '  outline-color: revert-layer;',
+      '  color: var(--gaia-accent);',
+      '  color: var(--auth-modifier-text, var(--accent));',
+      '  background: rgb(var(--shade) / 40%);',
+      '  border-color: color-mix(in srgb, var(--border), var(--gaia-accent));',
+      '  font-family: Tan, Linen, sans-serif;',
+      '  animation: gold 2s ease;',
+      '  background-image: url(#tomato), url("data:image/svg+xml;fill=%23315c49");',
+      '  /* color: #315c49; */',
+      '  content: "#315c49 red";',
+      '}',
+      '@media (forced-colors: active) {',
+      '  .page { color: CanvasText; border-color: ButtonBorder; outline-color: Highlight; }',
+      '  .page a[aria-current="page"] { border-block-end-color: LinkText; }',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('fails in every mode when a DESIGN.md colour is not a hexadecimal colour', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': '---\ncolors:\n  nuit: "bleu nuit"\n---\n',
+    'packages/ui/src/styles.css': '.a { color: #fff; }\n',
+  });
+
+  for (const strict of [false, true]) {
+    const result = check(root, { strict });
+    assert.notEqual(result.status, 0, `strict: ${strict}`);
+    assert.match(result.stderr, /nuit/);
+  }
+});
+
+test('reads a negative hue as CSS does', (t) => {
+  const root = fixture(t, {
+    // -147.3deg is 212.7deg: gris-filet.
+    'packages/ui/src/styles.css': '.a { color: hsl(-147.3deg 23.4% 90.8%); }\n',
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('does not mistake a font or a name for a named colour', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '@font-face { font-family: Gaia; src: local(Tan), url(gaia.woff2); }',
+      ':root { --font-display: Outfit, Plum, sans-serif; }',
+      '.a { --tone: tomato; --focus: color-mix(in srgb, var(--accent), black 48%); }',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings.map(({ line }) => line), [3, 3]);
+});
+
+test('reports a literal nuit outside the accent fallback', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.screen {',
+      '  --accent: var(--gaia-accent, #263E6C);',
+      '  --accent: var( --gaia-accent , rgb(38 62 108) );',
+      '  --link: #263e6c;',
+      '  border-color: rgb(38 62 108 / 30%);',
+      '  background: var(--gaia-panel, hsl(219.5 47.9% 28.6%));',
+      '  outline-color: var(--gaia-accent, #315c49);',
+      '  --gaia-accent: #263E6C;',
+      '  --mixed: var(--gaia-accent, color-mix(in srgb, #263E6C 50%, white));',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'packages/ui/src/styles.css', line: 4, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 7, rule: 'couleur' },
+    // Only the direct fallback of the accent property may be nuit.
+    { file: 'packages/ui/src/styles.css', line: 8, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 9, rule: 'accent' },
+  ]);
+});
+
+test('reports an off-palette colour in an SVG paint attribute or a style value of a TSX component', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/logo.tsx': [
+      'export function Logo() {',
+      '  return (',
+      '    <svg viewBox="0 0 48 48">',
+      '      <path fill="#4285F4" stroke={"tomato"} d="M0 0h48v48H0z" />',
+      '      <stop stopColor=\'rgb(1 2 3)\' />',
+      '      <path fill="#FFF" stroke="currentColor" d="M0 0" />',
+      '      <rect fill="url(#gradient)" stroke="var(--gaia-accent)" />',
+      '    </svg>',
+      '  );',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/provider/app/card.tsx': [
+      'export const Card = ({ width }) => (',
+      "  <div style={{ width, borderColor: 'rgb(15 17 21 / 40%)',",
+      '    background: `linear-gradient(#e2e7ed, ${tone}, #abcdef)`, color: "hsl(0 0% 100% / 0.5)" }} />',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  const colours = check(root).findings.filter(({ rule }) => rule === 'couleur');
+
+  assert.deepEqual(sorted(colours), [
+    { file: 'apps/provider/app/card.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/logo.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/logo.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/logo.tsx', line: 5, rule: 'couleur' },
+  ]);
+});
+
+test('reports a literal style object and accepts the apparence de l’espace theme', (t) => {
+  const root = fixture(t, {
+    'apps/provider/app/branding.tsx': [
+      'export function Branding({ theme, branding }) {',
+      '  return (',
+      '    <>',
+      '      <main style={theme} />',
+      '      <div style={brandingTheme(branding.color)} />',
+      "      <div style={{ ...theme, '--gaia-accent': branding.color }} />",
+      '      <div style={{ width: 120 }} />',
+      '      <div',
+      "        style={{ '--gaia-accent': branding.color, marginTop: 4 }}",
+      '      />',
+      '    </>',
+      '  );',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/branding.tsx', line: 7, rule: 'style' },
+    { file: 'apps/provider/app/branding.tsx', line: 9, rule: 'style' },
+  ]);
+});
+
+test('ignores colours that only appear in displayed text of a component', (t) => {
+  const root = fixture(t, {
+    'apps/provider/app/form.tsx': [
+      'export const Help = () => (',
+      '  <>',
+      '    <FieldFeedback description="Au format #RRGGBB, par exemple #263E6C ou #315c49." />',
+      '    <p>Le vert #315c49 et le rouge (red) ne sont plus utilisés. fill="#315c49"</p>',
+      "    {/* <path fill=\"#315c49\" /> */}",
+      "    <a href=\"https://gaia.example/#abcdef\" title='tomato' />",
+      '  </>',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('reports a literal nuit in a component as in a stylesheet', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/mark.tsx': [
+      'export const Mark = () => (',
+      '  <svg><path fill="#263E6C" stroke="var(--gaia-accent, #263E6C)" d="M0 0" /></svg>',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, [{ file: 'packages/ui/src/mark.tsx', line: 2, rule: 'accent' }]);
+});
+
+test('reports a radius outside rounded, including through a custom property and in each part of a multi-value radius', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      '.button { border-radius: 1.5rem; }',
+      '.toast { --toast-radius: 1.5rem; border-radius: var(--toast-radius); }',
+      '.bubble { border-radius: 26px 26px 6px 26px; }',
+      '.corner { border-start-end-radius: 12px; border-radius: 26px / 999px; }',
+      '.fallback { border-radius: var(--field-radius, 13px); }',
+      '.prefixed { -webkit-border-radius: 13px; border-radius: 25%; }',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'packages/ui/src/styles.css', line: 1, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 2, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 3, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 4, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 5, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'rayon' },
+    { file: 'packages/ui/src/styles.css', line: 6, rule: 'rayon' },
+  ]);
+});
+
+test('accepts rounded tokens, their fallbacks, 0, 50%, keywords, references and values it cannot resolve', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.css': [
+      '.page {',
+      '  border-radius: 999px;',
+      '  border-radius: 26px 1rem;',
+      '  border-radius: 16px / 1rem;',
+      '  --field-radius: 16px;',
+      '  border-radius: 0;',
+      '  border-radius: 50%;',
+      '  border-radius: inherit;',
+      '  border-radius: var(--radius);',
+      '  border-radius: var(--field-radius, 26px);',
+      '  border-radius: calc(var(--radius) - 4px);',
+      '  border-radius: 2em;',
+      '  padding: 12px;',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, []);
+});
+
+test('fails in every mode when a DESIGN.md radius is not a length', (t) => {
+  const root = fixture(t, { 'DESIGN.md': '---\nrounded:\n  controle: "rond"\n---\n' });
+
+  for (const strict of [false, true]) {
+    const result = check(root, { strict });
+    assert.notEqual(result.status, 0, `strict: ${strict}`);
+    assert.match(result.stderr, /rounded\.controle/);
+  }
+});
+
+test('reads paint attributes after a > in the same tag, in conditional values and after a URL in text', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/icon.tsx': [
+      'export const Icon = ({ a, b, ok, tone }) => (',
+      '  <svg>',
+      '    <path d={a > b ? "M0" : "M1"} fill="#aa0001" />',
+      '    <path title="a > b" fill="#aa0002" />',
+      '    <path fill={ok ? "currentColor" : "#aa0003"} />',
+      "    <p>Voir l'aide sur http://gaia.example/aide</p><path fill=\"#aa0004\" />",
+      "    <div style={{ color: tone === 'red' ? 'var(--x)' : 'var(--y)' }} className=\"a\" />",
+      '  </svg>',
+      ');',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/web/app/icon.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 5, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 6, rule: 'couleur' },
+    { file: 'apps/web/app/icon.tsx', line: 7, rule: 'style' },
+  ]);
+});
+
+test('reports a font size outside the typography ramp, including in the font shorthand', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.css': [
+      '.card-title { font: 600 1.5rem/1.2 var(--font-display); }',
+      '.control { font-size: 1rem; }',
+      '.note { font: italic 400 13px var(--font-sans); }',
+      '.title { font: 600 1.25rem/1.2 var(--font-display); font-size: 20px; }',
+      '.body { font-size: 0.9375rem; font-size-adjust: 0.53; line-height: 1.55; }',
+      '.inherit { font-size: inherit; font: inherit; font-size: var(--size); font-size: 1.2em; font-size: 90%; }',
+      '.computed { font-size: max(1rem, 1em); font: 600 calc(1rem + 2px) var(--font-sans); font-weight: 600; }',
+      '.system { font: menu; font: 600 var(--size)/1.2 var(--font-sans); }',
+      '.oblique { font: oblique 10deg 12px var(--font-sans); }',
+      '.fallback { font-size: var(--size, 12px); }',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/web/app/page.css', line: 1, rule: 'taille' },
+    { file: 'apps/web/app/page.css', line: 2, rule: 'taille' },
+    { file: 'apps/web/app/page.css', line: 3, rule: 'taille' },
+    { file: 'apps/web/app/page.css', line: 9, rule: 'taille' },
+    // A var() fallback is a literal, checked like the others.
+    { file: 'apps/web/app/page.css', line: 10, rule: 'taille' },
+  ]);
+});
+
+test('fails in every mode when a DESIGN.md font size is not a length', (t) => {
+  const root = fixture(t, { 'DESIGN.md': '---\ntypography:\n  body:\n    fontSize: "moyen"\n---\n' });
+
+  for (const strict of [false, true]) {
+    const result = check(root, { strict });
+    assert.notEqual(result.status, 0, `strict: ${strict}`);
+    assert.match(result.stderr, /typography\.body/);
+  }
+});
+
+test('reports a shadow outside the shared UI package and accepts none', (t) => {
+  const root = fixture(t, {
+    'apps/provider/app/branding.css': [
+      '.sample { box-shadow: 0 0.75rem 2rem var(--gaia-panel-shadow); }',
+      '.title { text-shadow: 0 1px 0 #fff; }',
+      '.logo { filter: grayscale(1) drop-shadow(0 2px 4px rgb(15 17 21 / 20%)); }',
+      '.flat { box-shadow: none; text-shadow: none; filter: none; --gaia-panel-shadow: #0f1115; }',
+      '.important { box-shadow: NONE !important; filter: DROP-SHADOW(0 1px 2px #fff); }',
+      '',
+    ].join('\n'),
+    'apps/web/app/page.css': '.panel { box-shadow: inherit; }\n.card {\n  box-shadow: 0 1px 2px #0f1115;\n}\n',
+    'packages/ui/src/styles.css': '.menu { box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px #abcdef; }\n',
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/branding.css', line: 1, rule: 'ombre' },
+    { file: 'apps/provider/app/branding.css', line: 2, rule: 'ombre' },
+    { file: 'apps/provider/app/branding.css', line: 3, rule: 'ombre' },
+    { file: 'apps/provider/app/branding.css', line: 5, rule: 'ombre' },
+    { file: 'apps/web/app/page.css', line: 3, rule: 'ombre' },
+    // The shared UI package may define shadows; their colours are still checked.
+    { file: 'packages/ui/src/styles.css', line: 1, rule: 'couleur' },
+  ]);
+});
+
+test('checks Tailwind arbitrary values like any other value', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/page.tsx': [
+      'export const Page = () => (',
+      '  <>',
+      '    <div className="bg-[#abcdef] bg-[#0f1115]/50 hover:bg-[rgb(15_17_21)]" />',
+      "    <p className={clsx('text-[#123456]', 'text-[13px]', 'text-[0.9375rem] text-[color:#fff]')} />",
+      '    <span className="border-[#ff0000] border-[2px] border-t-[#E2E7ED] rounded-[13px] rounded-tl-[26px]" />',
+      '    <i className="shadow-[0_1px_2px_#0f1115] shadow-none" />',
+      '    <b className="rounded-[50%] text-[length:var(--size)] bg-[var(--gaia-accent)] bg-[theme(colors.red.500)]" />',
+      '  </>',
+      ');',
+      '',
+    ].join('\n'),
+    'packages/ui/src/menu.tsx': 'export const Menu = () => <div className="shadow-[0_2px_6px_#0f1115]" />;\n',
+    'apps/provider/app/console.css': '.row { @apply rounded-[3px] bg-[#e2e7ed]; }\n',
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/provider/app/console.css', line: 1, rule: 'rayon' },
+    { file: 'apps/web/app/page.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/page.tsx', line: 4, rule: 'couleur' },
+    { file: 'apps/web/app/page.tsx', line: 4, rule: 'taille' },
+    { file: 'apps/web/app/page.tsx', line: 5, rule: 'couleur' },
+    { file: 'apps/web/app/page.tsx', line: 5, rule: 'rayon' },
+    { file: 'apps/web/app/page.tsx', line: 6, rule: 'ombre' },
+  ]);
+});
+
+const designWithExceptions = (exceptions) => design.replace('rounded:', `exceptions:\n${exceptions}\nrounded:`);
+
+test('an exception in DESIGN.md exempts its values in its file from every rule', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithExceptions([
+      '  - fichier: "apps/web/app/(tenant)/google-login-button.tsx"',
+      '    valeurs: ["#4285F4", "#34a853"]',
+      '    raison: "Couleurs de marque du logo Google."',
+      '  - fichier: ./apps/provider/app/table.tsx',
+      '    valeurs: [react-aria-components, 13px]',
+      '    raison: Le tableau attend son composant de @gaia/ui.',
+    ].join('\n')),
+    'apps/web/app/(tenant)/google-login-button.tsx': [
+      'export const Logo = () => (',
+      '  <svg>',
+      '    <path fill="#4285F4" d="M0" />',
+      '    <path fill="#34A853" d="M0" />',
+      '    <path fill="#FBBC05" d="M0" />',
+      '  </svg>',
+      ');',
+      '',
+    ].join('\n'),
+    'apps/web/app/other.tsx': 'export const Other = () => <path fill="#4285F4" />;\n',
+    'apps/provider/app/table.tsx': "import { Cell } from 'react-aria-components';\nexport const Table = () => <div className=\"rounded-[13px]\" />;\n",
+    'apps/provider/app/table.css': '.table { border-radius: 13px; }\n',
+  });
+
+  const result = check(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sorted(result.findings), [
+    // An exception covers its own file only.
+    { file: 'apps/provider/app/table.css', line: 1, rule: 'rayon' },
+    { file: 'apps/web/app/(tenant)/google-login-button.tsx', line: 5, rule: 'couleur' },
+    { file: 'apps/web/app/other.tsx', line: 1, rule: 'couleur' },
+  ]);
+});
+
+test('reports an exception that no longer matches anything, and no comment silences a finding', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithExceptions([
+      '  - fichier: apps/web/app/logo.tsx',
+      '    valeurs: ["#4285F4", "#EA4335"]',
+      '    raison: Couleurs de marque du logo Google.',
+    ].join('\n')),
+    'apps/web/app/logo.tsx': [
+      '// check:design ignore',
+      '// eslint-disable-next-line',
+      'export const Logo = () => <path fill="#4285F4" stroke="#123456" />; // check-design-ignore',
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root, { strict: true });
+
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/web/app/logo.tsx', line: 3, rule: 'couleur' },
+    { file: 'DESIGN.md', line: 10, rule: 'exception' },
+  ]);
+});
+
+test('fails in every mode on a malformed exception', (t) => {
+  const page = { 'apps/web/app/page.tsx': "import { Card } from '@gaia/ui';\n" };
+  const broken = {
+    'not a list': '  fichier: apps/web/app/page.tsx',
+    'missing fichier': '  - valeurs: ["#fff"]\n    raison: Essai.',
+    'missing valeurs': '  - fichier: apps/web/app/page.tsx\n    raison: Essai.',
+    'missing raison': '  - fichier: apps/web/app/page.tsx\n    valeurs: ["#fff"]',
+    'valeurs not a list': '  - fichier: apps/web/app/page.tsx\n    valeurs: "#fff"\n    raison: Essai.',
+    'empty valeurs': '  - fichier: apps/web/app/page.tsx\n    valeurs: []\n    raison: Essai.',
+    'fichier not a string': '  - fichier: [apps/web/app/page.tsx]\n    valeurs: ["#fff"]\n    raison: Essai.',
+  };
+
+  for (const [name, exceptions] of Object.entries(broken)) {
+    const root = fixture(t, { ...page, 'DESIGN.md': designWithExceptions(exceptions) });
+    for (const strict of [false, true]) {
+      const result = check(root, { strict });
+      assert.notEqual(result.status, 0, `${name}, strict: ${strict}`);
+      assert.match(result.stderr, /exception/, `${name}, strict: ${strict}`);
+    }
+  }
+});
+
+test('reads a conditional style object, accepts a computed theme key and leaves image URLs and a zero font size alone', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/panel.tsx': [
+      'export const Panel = ({ open, color }) => (',
+      '  <>',
+      "    <div style={open ? { color: '#ff0000' } : undefined} />",
+      "    <div style={{ ['--gaia-accent']: color }} />",
+      '    <div className="bg-[url(/img/red.png)] bg-[url(/hero/tan.jpg)]" />',
+      '  </>',
+      ');',
+      '',
+    ].join('\n'),
+    'apps/web/app/panel.css': '.hidden-label { font-size: 0; }\n',
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/web/app/panel.tsx', line: 3, rule: 'couleur' },
+    { file: 'apps/web/app/panel.tsx', line: 3, rule: 'style' },
+  ]);
 });
