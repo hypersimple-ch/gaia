@@ -1,5 +1,5 @@
-// Reads the allowed values from the DESIGN.md front matter, the only source of truth of the design check,
-// and applies the exceptions it records.
+// Reads the DESIGN.md front matter, the only source of truth of the design checks: its header for both
+// checks, then the allowed values and the exceptions of the source check.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LineCounter, parseDocument } from 'yaml';
@@ -10,8 +10,8 @@ import { pixels } from './lengths.mjs';
 export class DesignError extends Error {}
 const fail = (message) => { throw new DesignError(message); };
 
-// The DESIGN.md front matter is the only source of allowed values.
-function readTokens(root) {
+// The DESIGN.md front matter of a checkout: its keys, and the DESIGN.md line of each of its values.
+export function readHeader(root) {
   let text;
   try { text = readFileSync(join(root, 'DESIGN.md'), 'utf8'); }
   catch (error) {
@@ -106,7 +106,7 @@ function lengthTokens(entries) {
 
 // The allowed values: the palette, the radii, the font sizes and the exceptions.
 export function readDesign(root) {
-  const { tokens, lineOf } = readTokens(root);
+  const { tokens, lineOf } = readHeader(root);
   const typography = Object.entries(tokens.typography ?? {}).filter(([, style]) => style?.fontSize !== undefined);
   return {
     colours: palette(tokens),
