@@ -4,6 +4,7 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@gaia/provisioning/pas
 import { ActionToast, Notice, PasswordField, ReadOnlyEmail, SubmitButton } from "@gaia/ui";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { postAuth } from "../../../lib/auth";
+import { GoogleLoginButton } from "../google-login-button";
 
 const invitationPath = "/api/invitations/accept";
 const previewPath = "/api/invitations/preview";
@@ -42,11 +43,11 @@ function InvalidInvitation() {
   );
 }
 
-export function InvitationForm() {
+export function InvitationForm({ googleEnabled }: { googleEnabled: boolean }) {
   const token = useSyncExternalStore(subscribeToFragment, invitationToken, () => undefined);
   if (token === undefined) return <p className="secondary" role="status">Lecture du lien d’invitation…</p>;
   if (!token) return <InvalidInvitation />;
-  return <InvitationAttempt key={token} token={token} />;
+  return <InvitationAttempt key={token} token={token} googleEnabled={googleEnabled} />;
 }
 
 type Preview = { status: "ready"; email: string } | { status: "invalid" | "unavailable" };
@@ -67,7 +68,7 @@ function validateFields(password: string, confirmation: string): FieldIssue | un
   return validateConfirmation(password, confirmation);
 }
 
-function InvitationAttempt({ token }: { token: string }) {
+function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnabled: boolean }) {
   const [preview, setPreview] = useState<Preview>();
   const [pending, setPending] = useState(false);
   const [rejected, setRejected] = useState(false);
@@ -142,6 +143,7 @@ function InvitationAttempt({ token }: { token: string }) {
   }
 
   return (
+    <>
     <form className="gaia-form" action={invitationPath} method="post" noValidate onSubmit={submit} onChange={revalidate}>
       <ActionToast {...error} error />
       <ReadOnlyEmail email={preview.email} />
@@ -169,5 +171,7 @@ function InvitationAttempt({ token }: { token: string }) {
       />
       <SubmitButton pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
     </form>
+    {googleEnabled && <GoogleLoginButton token={token} />}
+    </>
   );
 }

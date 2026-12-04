@@ -130,5 +130,9 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
       }
       await transaction.insertInto('gaia_schema_migration').values({ version: 6 }).execute();
     }
+    if (!installed || installed.version < 7) {
+      await sql`alter table gaia_member add column google_subject text unique`.execute(transaction);
+      await transaction.insertInto('gaia_schema_migration').values({ version: 7 }).execute();
+    }
   });
 }

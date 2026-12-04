@@ -1,12 +1,13 @@
-import { GaiaPanel } from "@gaia/ui";
-import { getBranding } from "../../../lib/backend";
+import { GaiaPanel, Notice } from "@gaia/ui";
+import { getBranding, googleLoginEnabled } from "../../../lib/backend";
 import { InvitationForm } from "./invitation-form";
 
-export default async function InvitationPage() {
-  const { name } = await getBranding();
+export default async function InvitationPage({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
+  const [{ name }, googleEnabled, { google }] = await Promise.all([getBranding(), googleLoginEnabled(), searchParams]);
   return (
     <GaiaPanel headingId="invitation-heading" title="Bienvenue" description={`${name} vous invite à utiliser Gaia.`} variant="auth">
-      <InvitationForm />
+      {google === "refused" && <Notice error>Connexion Google refusée. Choisissez le compte correspondant à votre adresse d’invitation ou créez un mot de passe.</Notice>}
+      <InvitationForm googleEnabled={googleEnabled} />
       <noscript>Activez JavaScript pour ouvrir ce lien d’invitation.</noscript>
     </GaiaPanel>
   );
