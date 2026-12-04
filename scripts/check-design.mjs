@@ -328,13 +328,17 @@ function readExceptions(tokens, lineOf) {
     }
     if (typeof entry.raison !== 'string' || !entry.raison.trim()) fail(`${where} : raison doit dire pourquoi l’écart est admis.`);
     return {
-      file: entry.fichier.trim(),
+      // Paths are relative to the root, with forward slashes, as findings name their files.
+      file: entry.fichier.trim().replaceAll('\\', '/').replace(/^(?:\.\/)+/, ''),
       values: valeurs.map((value, index) => ({ text: String(value), line: lineOf(['exceptions', position, 'valeurs', index]) })),
     };
   });
 }
 
-const sameValue = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+// Values are compared as written, ignoring letter case and spacing: a colour is exempted in the notation
+// the code uses.
+const normalised = (value) => String(value).trim().replace(/\s+/g, ' ').toLowerCase();
+const sameValue = (a, b) => normalised(a) === normalised(b);
 
 // Drops the findings an exception covers, and reports each exception value that covers nothing, so that the
 // list stays honest.
@@ -352,7 +356,7 @@ function applyExceptions(findings, exceptions) {
     line: value.line,
     rule: 'exception',
     value: value.text,
-    message: `exception sans effet : « ${value.text} » n’est plus signalé dans ${exception.file} ; à retirer de DESIGN.md.`,
+    message: `exception sans effet : « ${value.text} » ne couvre aucun écart dans ${exception.file} ; à retirer de DESIGN.md, ou à corriger.`,
   })));
   return [...kept, ...stale];
 }
