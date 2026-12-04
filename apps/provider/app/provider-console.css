@@ -51,16 +51,6 @@
 
 .provider-console .gaia-form .gaia-input { padding-inline: var(--provider-field-padding, 0.875rem); }
 
-:where(.provider-console, .gaia-modal) .gaia-text-field[data-required] > .gaia-label::after {
-  content: "*" / "";
-  margin-inline-start: 0.125rem;
-  color: var(--danger);
-}
-
-:where(.provider-console, .gaia-modal) .gaia-text-field[data-invalid] > .gaia-label {
-  color: var(--danger);
-}
-
 .provider-console .gaia-form .gaia-description {
   font-size: 0.875rem;
   line-height: inherit;

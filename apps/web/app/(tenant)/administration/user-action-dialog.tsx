@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionButton, GaiaModal, Pictogram } from "@gaia/ui";
-import { Checkbox, Input, Label, TextField } from "react-aria-components";
+import { Checkbox, Input, Label, TextField, type CheckboxProps } from "react-aria-components";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
@@ -69,6 +69,22 @@ function Feedback({ id, message, reserve, error = false, field = false }: {
       <div id={id} role={field ? "alert" : "status"}>
         {message && <p className={className} data-error={error || undefined}>{message}</p>}
       </div>
+    </div>
+  );
+}
+
+function RightOption({ label, description, ...checkbox }: {
+  label: string;
+  description: string;
+} & Pick<CheckboxProps, "name" | "defaultSelected" | "isDisabled" | "autoFocus">) {
+  const descriptionId = useId();
+  return (
+    <div className="gaia-checkbox-option">
+      <Checkbox {...checkbox} className="gaia-checkbox" aria-describedby={descriptionId}>
+        <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
+        {label}
+      </Checkbox>
+      <p id={descriptionId} className="gaia-checkbox-description secondary">{description}</p>
     </div>
   );
 }
@@ -260,23 +276,12 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
           )}
           {editRights && <fieldset className="tenant-admin-options" disabled={busy}>
             <legend>Droits</legend>
-            <div className="gaia-checkbox-option">
-              <Checkbox className="gaia-checkbox" name="administrator" defaultSelected={target?.role === "admin"} isDisabled={busy || lastAdmin}
-                autoFocus={action.kind !== "create" && !lastAdmin} aria-describedby={`${id}-administrator-description`}>
-                <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
-                Administrateur
-              </Checkbox>
-              <p id={`${id}-administrator-description`} className="gaia-checkbox-description secondary">{lastAdmin ? "C’est le dernier administrateur. Nommez d’abord une autre personne administrateur pour retirer ce droit."
-                : "Peut gérer les invitations et les droits d’accès."}</p>
-            </div>
-            <div className="gaia-checkbox-option">
-              <Checkbox className="gaia-checkbox" name="designer" defaultSelected={target?.designer} isDisabled={busy} autoFocus={lastAdmin}
-                aria-describedby={`${id}-designer-description`}>
-                <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
-                Designer
-              </Checkbox>
-              <p id={`${id}-designer-description`} className="gaia-checkbox-description secondary">Peut modifier la charte et les modèles de documents.</p>
-            </div>
+            <RightOption name="administrator" label="Administrateur" defaultSelected={target?.role === "admin"}
+              isDisabled={busy || lastAdmin} autoFocus={action.kind !== "create" && !lastAdmin}
+              description={lastAdmin ? "C’est le dernier administrateur. Nommez d’abord une autre personne administrateur pour retirer ce droit."
+                : "Peut gérer les invitations et les droits d’accès."} />
+            <RightOption name="designer" label="Designer" defaultSelected={target?.designer}
+              isDisabled={busy} autoFocus={lastAdmin} description="Peut modifier la charte et les modèles de documents." />
           </fieldset>}
           <Feedback error message={!error?.email ? error?.message : undefined}
             reserve={action.kind === "member-rights" ? [uncertainAction, missingTarget, errors.last_admin!] : [uncertainAction, missingTarget]} />

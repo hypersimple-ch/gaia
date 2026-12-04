@@ -305,7 +305,7 @@ async function replay(page) {
           range.selectNodeContents(text);
           const lines = [...range.getClientRects()].filter(line => line.width && line.height);
           return document.documentElement.scrollWidth <= innerWidth
-            && target.width >= 24 && target.height >= 24
+            && target.width >= 44 && target.height >= 44
             && target.left >= 0 && target.right <= innerWidth && target.top >= 0 && target.bottom <= innerHeight
             && lines.length > 0 && lines.every(line =>
               line.left >= 0 && line.right <= innerWidth && line.top >= 0 && line.bottom <= innerHeight
@@ -320,6 +320,7 @@ async function replay(page) {
       const previousFocus = await page.evaluateHandle(() => document.activeElement);
       try {
         await page.keyboard.press('F6');
+        await waitForFocus(notifications);
         for (let i = 0; i < 8 && !await focused(close); i++) await page.keyboard.press('Tab');
         await waitForFocus(close);
         if (!await close.evaluate(button => button.matches(':focus-visible'))) {
@@ -347,10 +348,33 @@ async function replay(page) {
     };
     page.on('request', record);
     await page.evaluate(() => document.fonts.ready);
+    const labelAppearance = field => field.evaluate(input => {
+      const label = input.labels[0];
+      const marker = getComputedStyle(label, '::after');
+      return { color:getComputedStyle(label).color, marker:marker.content, markerColor:marker.color };
+    });
+    const valid = await labelAppearance(address);
+    if (!valid.marker.includes('*') || valid.markerColor !== valid.color) {
+      throw Error('Le champ obligatoire doit être marqué sans être présenté comme invalide.');
+    }
+    await next.focus();
+    await page.mouse.move(0, 0);
+    const normal = await Promise.all(['background-color', 'border-color'].map(property => rendered(address, property)));
+    await address.hover();
+    const hover = await address.evaluate(async input => {
+      await Promise.all(input.getAnimations().map(animation => animation.finished));
+      const style = getComputedStyle(input);
+      return [style.backgroundColor, style.borderColor];
+    });
+    if (hover.some((color, index) => color === normal[index])) throw Error('Survol non visible sur le champ modifiable.');
     const stableValidation = await preserveGeometry(next);
     await address.fill('adresse-invalide');
     await address.press('Enter');
     await page.getByRole('region', {name:'Connexion'}).getByRole('alert').waitFor();
+    const invalid = await labelAppearance(address);
+    if (invalid.color === valid.color || invalid.markerColor !== invalid.color) {
+      throw Error('Le changement d’état du champ n’est pas visible sur son libellé.');
+    }
     await stableValidation('Validation de l’adresse de connexion');
     if (await password.count() || !await focused(address)) throw Error('La connexion fournisseur accepte une adresse invalide');
     await address.fill('inconnu@example.invalid');
@@ -607,8 +631,8 @@ async function replay(page) {
       }),
     }));
     try {
-      await trigger.press('Enter');
-      await waitForFocus(renew);
+      await trigger.press('ArrowUp');
+      await waitForFocus(menu.getByRole('menuitem').last());
       await page.keyboard.press('Escape');
       await menu.waitFor({state:'hidden'});
       if (!await focusAfterEscape.evaluate(({settled}) => settled)) {
@@ -627,6 +651,16 @@ async function replay(page) {
       await waitForFocus(cancel);
     }
     await openRenewal();
+    const viewport = page.viewportSize();
+    for (const width of [390, 640]) {
+      await page.setViewportSize({width, height:844});
+      const {y, height} = await dialog.boundingBox();
+      const bottom = 844 - y - height;
+      if (width < 640 ? bottom < 0 || bottom > 20 : Math.abs(y - bottom) > 1) {
+        throw Error(`Position du dialogue à ${width} px : marges haute et basse ${y} / ${bottom}.`);
+      }
+    }
+    await page.setViewportSize(viewport);
     await dialog.getByText(workspaceName, {exact:true}).waitFor();
     await dialog.getByText(/même adresse/i).waitFor();
     await dialog.getByText(/lien précédent.*(?:ne fonctionnera plus|invalide)/i).waitFor();
@@ -1158,6 +1192,11 @@ async function replay(page) {
     for (let i = 0; i < 4 && !await focused(showLink); i++) await page.keyboard.press('ArrowRight');
     if (!await showLink.evaluate(control => control === document.activeElement && control.matches(':focus-visible')
       && getComputedStyle(control).outlineStyle !== 'none')) throw Error('Action de ligne sans focus clavier visible.');
+    const secondaryActions = moreActions(readyRow);
+    await page.keyboard.press('ArrowRight');
+    await waitForFocus(secondaryActions);
+    await page.keyboard.press('ArrowLeft');
+    await waitForFocus(showLink);
 
     if (!needsCorrection) {
       const retained = await readyRow.innerText();

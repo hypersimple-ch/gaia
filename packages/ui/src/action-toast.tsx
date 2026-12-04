@@ -7,7 +7,7 @@ import {
   UNSTABLE_ToastQueue as ToastQueue,
   UNSTABLE_ToastRegion as ToastRegion,
 } from "react-aria-components";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pictogram } from "./notice";
 
 type ActionResult = { title?: string; description?: string; error?: boolean; href?: string; linkLabel?: string };
@@ -26,6 +26,10 @@ export function ActionToast({ title, description, error, href, linkLabel, onDism
       void toast.animate([{ opacity: 1 }, { opacity: 0 }], 150).finished.then(notify, notify);
     },
   }));
+  // RAC registers the F6 landmark on mount. Mount the region only once its
+  // portal has a visible toast, so the landmark ref points at the actual DOM.
+  const subscribe = useCallback((notify: () => void) => queue.subscribe(notify), [queue]);
+  const hasToasts = useSyncExternalStore(subscribe, () => queue.visibleToasts.length > 0, () => false);
 
   useEffect(() => {
     if (!title) return;
@@ -33,6 +37,7 @@ export function ActionToast({ title, description, error, href, linkLabel, onDism
     return () => queue.close(key);
   }, [queue, title, description, error, href, linkLabel]);
 
+  if (!hasToasts) return null;
   return (
     <ToastRegion queue={queue} className="gaia-action-toast-region" aria-label="Notifications">
       {({ toast }) => (

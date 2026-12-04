@@ -313,6 +313,8 @@ conservent leurs états interactifs.
 Dans « Espaces », le tableau et les commandes s’alignent sur une largeur de
 1040 px au plus ; les actions directes de ligne sont du texte souligné, sans
 contour au repos, et les commandes secondaires restent dans le menu à droite.
+Les flèches gauche et droite passent d’une commande à l’autre dans la cellule.
+Sur les trois points, bas ouvre le menu sur le premier choix et haut sur le dernier.
 
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris
@@ -350,12 +352,17 @@ Pour un résultat de page, utiliser `ActionToast` : Gaia y isole la file et les
 notifications RAC. La notification apparaît en haut au centre sans déplacer le
 focus. Une confirmation disparaît après un délai suspendu au focus clavier ;
 une erreur reste jusqu’à sa fermeture ou au prochain essai.
+F6 mène à la notification visible ; sa fermeture rend le focus à la commande
+qu’on a quittée. Le lien et la fermeture offrent une cible d’au moins 32 px
+(44 px pour la fermeture sur l’écran de connexion).
 
 Sous un `TextField` RAC, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
 `<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,
 avec `isInvalid={invalid}` sur le champ. Seule l’erreur active est annoncée et
 affichée en `--danger` (`#BD493F`), à la place de l’aide facultative (`description`).
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
+L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
+erreur tant que le champ n’est pas invalide.
 Le rouge canonique (`#D4574E`) est réservé aux cadres et pictogrammes, pas au texte.
 La première étape de connexion rapproche « Continuer » du champ e-mail pour
 compenser l’espace réservé au message de validation.

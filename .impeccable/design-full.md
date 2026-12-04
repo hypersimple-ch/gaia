@@ -779,10 +779,10 @@ l'utilisateur (mémoire éteinte, compte non connecté) n'est pas une erreur : n
 
 ### Confirmation d'une action réussie
 Hors du chat, une action réussie se confirme toujours de la même façon : le signalement
-« fait accompli » (coche grise, un titre en graisse 500, une phrase), posé en bas de la zone de
-travail, centré, avec l'ombre « flottant ». Il disparaît seul après quelques secondes (durée
-pas fixée), sans prendre le focus, et s'annonce aux lecteurs d'écran (`role="status"`). Il peut
-porter une action en bouton de texte (« Voir le journal »). Pas de bouton « Annuler » quand
+« fait accompli » (coche grise, titre court, détail facultatif), posé en haut au centre de la
+fenêtre, avec l’ombre « flottant ». `ActionToast` l’annonce sans prendre le focus. F6 mène à
+la notification ; sa fermeture rend le focus à l’élément quitté. Elle peut porter un lien
+vers la suite (« Voir le journal »). Pas de bouton « Annuler » quand
 l'action est définitive. Exemples : « Souvenir corrigé. », « Conversation supprimée. »,
 « Compte déconnecté. », « Budget de Luca Modèle modifié. ». Dans le chat, c'est la ligne « ce
 que Gaia a fait » qui confirme.
@@ -1165,8 +1165,8 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   le champ d’adresse e-mail.
 - **Dialogue partagé.** Réutiliser [`GaiaModal`](../packages/ui/src/modal.tsx) pour un formulaire
   ou une confirmation qui doit interrompre la page. Le panneau fait 520 px sur grand écran,
-  se replie sur mobile et défile d’un seul tenant si la hauteur manque : le titre, le
-  nom de l’espace, les champs et les actions restent accessibles. Le titre Outfit fait 20 px.
+  se place en bas de l’écran sous 640 px, au centre au-delà, et défile d’un seul tenant si la hauteur
+  manque : le titre, le nom de l’espace, les champs et les actions restent accessibles. Le titre Outfit fait 20 px.
   Les rayons continus (et de repli) suivent « Shapes » pour le panneau, les champs, les
   boutons et les signalements. Les champs font au moins 42 px et les boutons de confirmation
   au moins 32 px. « Annuler » reste bordé même hors focus. RAC confine et restitue le focus.

@@ -867,6 +867,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     if (await onlyAdmin.isEnabled() || !await onlyAdmin.isChecked()) throw Error('Le dernier administrateur n’est pas protégé.');
     const designer = dialog.getByRole('checkbox', { name: 'Designer', exact: true });
     await expectFocus(designer, 'Ouverture des droits du dernier administrateur');
+    if (!await designer.evaluate(input => input.labels[0].getBoundingClientRect().height >= 32)) {
+      throw Error('La cible de la case Designer fait moins de 32 px.');
+    }
     if (await actionColor(button(dialog, 'Enregistrer')) !== workspaceActionColor) {
       throw Error('L’action principale du dialogue a perdu la couleur de l’espace.');
     }
@@ -1084,6 +1087,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       return invitationUrl;
     });
     await page.keyboard.press('F6');
+    await expectFocus(page.getByRole('region', { name: 'Notifications' }), 'F6 depuis le bouton d’invitation');
     const dismissNotice = button(refreshToast, 'Fermer la notification');
     for (let i = 0; i < 8 && !await dismissNotice.evaluate(element => element === document.activeElement); i++) {
       await page.keyboard.press('Tab');
@@ -1212,7 +1216,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       const boxes = await geometry(title, detail, shortcut, closeNotice);
       const viewportWidth = page.viewportSize().width;
       if (boxes.some(([x, , width]) => x < 0 || x + width > viewportWidth + 1)
-        || boxes[3][2] < 24 || boxes[3][3] < 24
+        || boxes.slice(2).some(([, , width, height]) => width < 32 || height < 32)
         || !await detail.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
         throw Error('La notification, son lien ou sa cible de fermeture ne tiennent pas sur mobile.');
       }
