@@ -26,6 +26,25 @@ const localPorts = `services:
       - "127.0.0.1:\${GAIA_HTTPS_PORT}:443"
       - "[::1]:\${GAIA_HTTPS_PORT}:443"
 `;
+const googleLoginKeys = ['GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET'];
+const googleLoginFile = 'google-login.env';
+
+// Operator settings for this tenant, kept apart from the generated .env so that every
+// lifecycle command leaves them untouched. Compose gives the shell precedence over env
+// files, so the caller strips these keys: only the selected tenant supplies them.
+function googleLoginEnvFile(path) {
+  const file = join(path, googleLoginFile);
+  if (!existsSync(file)) return [];
+  const stat = lstatSync(file);
+  const names = Object.keys(parseEnv(readFileSync(file, 'utf8')));
+  if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077)
+    || names.some((name) => !googleLoginKeys.includes(name))) {
+    throw new Error(`Le fichier ${googleLoginFile} de l’espace doit être un fichier privé de ce compte`
+      + ' ne réglant que GOOGLE_LOGIN_ENABLED, GOOGLE_LOGIN_CLIENT_ID et GOOGLE_LOGIN_CLIENT_SECRET.');
+  }
+  return ['--env-file', file];
+}
+
 
 async function ensureCa(root) {
   const ca = join(root, 'ca.crt');
@@ -77,7 +96,7 @@ function composeInvocation(path, project, args, { development, image } = {}) {
   const env = { ...process.env };
   for (const key of ['GAIA_TENANT_IMAGE', 'TENANT_HOST', 'PUBLIC_ORIGIN', 'POSTGRES_PASSWORD',
     'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES',
-    'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED']) delete env[key];
+    'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED', ...googleLoginKeys]) delete env[key];
   if (image) env.GAIA_TENANT_IMAGE = image;
   const files = ['-f', join(path, 'compose.yaml'), '-f', join(path, 'local.yaml')];
   if (development) {
@@ -85,7 +104,7 @@ function composeInvocation(path, project, args, { development, image } = {}) {
     files.push('-f', join(checkout, 'infra', 'tenant-dev.compose.yaml'));
   }
   return { env, args: ['compose', '--project-name', project, '--project-directory', path,
-    '--env-file', join(path, '.env'), ...files, ...args] };
+    '--env-file', join(path, '.env'), ...googleLoginEnvFile(path), ...files, ...args] };
 }
 
 function compose(path, project, args, { privateOutput = false, ...config } = {}) {

@@ -467,6 +467,7 @@ body {
 .gaia-screen button.primary-action { width: 100%; }
 
 .auth-panel .gaia-button { font-weight: 500; }
+.google-login-divider { text-align: center; }
 
 .gaia-action-content {
   display: grid;
@@ -672,18 +673,29 @@ body {
 }
 
 .gaia-modal-button:hover { background: var(--auth-neutral-surface, #f1f4f8); }
-.gaia-button:is(.primary-action, .gaia-modal-button--primary) {
+.gaia-button:is(.primary-action, .gaia-modal-button--primary, .google-login-action) {
   height: auto;
   min-height: 2.75rem;
   padding: 0.375rem 1rem;
-  border: 1px solid var(--gaia-primary-border, var(--accent));
   border-radius: 12px;
-  background: var(--accent);
-  color: var(--accent-foreground);
   font-size: 0.9375rem;
   font-weight: 500;
   line-height: 1.25;
   text-decoration: none;
+}
+.gaia-button:is(.primary-action, .gaia-modal-button--primary) {
+  border: 1px solid var(--gaia-primary-border, var(--accent));
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.gaia-button.google-login-action {
+  inline-size: 100%;
+  border: 1px solid var(--field-border);
+  background: var(--surface);
+  color: var(--foreground);
+}
+.gaia-button.google-login-action:where([data-hovered]:not([data-pending])) {
+  background: var(--auth-neutral-surface, #f1f4f8);
 }
 .gaia-button:is(.primary-action, .gaia-modal-button--primary):is([data-hovered], a:hover) {
   background: var(--gaia-primary-hover, var(--accent));
@@ -816,7 +828,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
 
 /* DESIGN.md: rounded fallbacks (16/12/10/12px), continuous card/controls/notices where supported. */
 @supports (corner-shape: squircle) {
-  .gaia-button:is(.primary-action, .gaia-modal-button--primary) {
+  .gaia-button:is(.primary-action, .gaia-modal-button--primary, .google-login-action) {
     border-radius: 999px;
     corner-shape: squircle;
   }

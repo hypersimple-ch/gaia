@@ -18,6 +18,14 @@ export async function getBranding(): Promise<Branding> {
   return response.json();
 }
 
+export async function googleLoginEnabled(): Promise<boolean> {
+  const response = await fetch(backendUrl("/api/auth/methods"), { cache: "no-store" });
+  // A backend predating this endpoint answers 404: Google login is then unavailable.
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error(`Lecture des méthodes de connexion impossible (${response.status}).`);
+  return (await response.json() as { google: boolean }).google;
+}
+
 export async function getMember(cookie: string): Promise<Member | null> {
   const response = await fetch(backendUrl("/api/me"), {
     cache: "no-store",
