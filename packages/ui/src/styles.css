@@ -362,6 +362,7 @@ body {
 }
 
 .auth-panel .button { font-weight: 500; }
+.auth-panel .google-login-action { inline-size: 100%; }
 
 .gaia-action-content {
   display: grid;
