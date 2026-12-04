@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 export const source = fileURLToPath(new URL('../../', import.meta.url));
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|NODE_EXTRA_CA_CERTS$)/.test(key)));
-const command = (cwd, binary, args) => execFileSync(binary, args, { cwd, env, encoding: 'utf8', timeout: 180_000 }).trim();
+const command = (cwd, binary, args) => execFileSync(binary, args, {
+  cwd, env, encoding: 'utf8', timeout: 180_000, stdio: ['ignore', 'pipe', 'pipe'],
+}).trim();
 export const docker = (...args) => command(source, 'docker', args);
 export const lines = text => text.split('\n').filter(Boolean);
 
@@ -60,6 +62,9 @@ export const previewImages = checkout => lines(docker('image', 'ls', '--filter',
   `label=ch.hypersimple.gaia.preview.checkout=${checkout.replace(/\/$/, '')}/`, '--format', '{{.Repository}}:{{.Tag}}'));
 
 export async function stop(session) {
-  if (session.status === undefined) process.kill(-session.child.pid, 'SIGINT');
+  if (session.status === undefined) {
+    try { process.kill(-session.child.pid, 'SIGINT'); }
+    catch (error) { if (error.code !== 'ESRCH') throw error; }
+  }
   return Promise.race([session.done, sleep(180_000, undefined, { ref: false }).then(() => assert.fail(session.output))]);
 }

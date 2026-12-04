@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
-import { disposableCheckout, source, launch, ready, stop } from './preview-harness.mjs';
+import { disposableCheckout, docker, lines, source, launch, previewImages, ready, stop, until } from './preview-harness.mjs';
 
 const admin = 'admin@example.test';
 
@@ -68,6 +68,35 @@ test('signed-in admin handoffs enter protected pages and isolate sessions and co
   } finally {
     await browser?.close();
     await Promise.all(sessions.map(stop));
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('interrupting admin preparation cancels an in-flight protected page and cleans up', { timeout: 900_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'gaia-admin-interruption-test-'));
+  let session;
+  try {
+    const checkout = disposableCheckout(root, 'edited');
+    const page = join(checkout, 'apps/web/app/(tenant)/administration/page.tsx');
+    const original = readFileSync(page, 'utf8');
+    const marker = 'gaia-preview-interruption-probe';
+    // This edited protected page never finishes rendering. The marker tells us
+    // the actual fixture browser has entered it, not just that Docker is ready.
+    const delayed = original.replace('if (member.role !== "admin") redirect("/");', `if (member.role !== "admin") redirect("/");
+  console.log("${marker}");
+  await new Promise(() => {});`);
+    assert.notEqual(delayed, original);
+    writeFileSync(page, delayed);
+    session = launch(checkout, 'signed-in-admin');
+    await until(() => previewImages(checkout).some(image =>
+      lines(docker('ps', '-q', '--filter', `ancestor=${image}`)).some(id =>
+        docker('logs', '--tail', '100', id).includes(marker))), session);
+    const start = Date.now();
+    assert.notEqual(await stop(session), 0);
+    assert.ok(Date.now() - start < 25_000, 'Stop waited for the browser navigation timeout');
+    assert.deepEqual(previewImages(checkout), []);
+  } finally {
+    if (session) await stop(session);
     rmSync(root, { recursive: true, force: true });
   }
 });
