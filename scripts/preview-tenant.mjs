@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { pendingInvitation } from './preview-fixtures/pending-invitation.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provisioner = join(checkout, 'infra/provision-local.mjs');
 
 // A starting state prepares an already provisioned space through its normal
 // interfaces, then returns a browser entry point. It never owns the lifecycle.
-const fixtures = new Map();
+const fixtures = new Map([['pending-invitation', pendingInvitation]]);
 
 async function preview() {
   const { values } = parseArgs({ options: { fixture: { type: 'string' } } });
