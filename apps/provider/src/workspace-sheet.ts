@@ -1,0 +1,13 @@
+import { inventoryHref, inventoryView } from './inventory-view';
+
+export type WorkspaceSection = 'branding' | 'access' | 'capabilities' | 'catalogue' | 'credits' | 'assistance';
+export type WorkspaceSearchParams = { vue?: string | string[]; q?: string | string[] };
+
+export function workspaceSheetBack(params: WorkspaceSearchParams, slug: string) {
+  return `${inventoryHref(inventoryView(params.vue), typeof params.q === 'string' ? params.q : '')}#espace-${encodeURIComponent(slug)}`;
+}
+
+export function workspaceSheetHref(slug: string, section: WorkspaceSection, params: WorkspaceSearchParams = {}) {
+  const query = inventoryHref(inventoryView(params.vue), typeof params.q === 'string' ? params.q : '').slice(1);
+  return `/workspaces/${encodeURIComponent(slug)}/${section}${query}`;
+}

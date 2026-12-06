@@ -7,6 +7,7 @@ import { InventoryRow } from './inventory-row';
 import { InvitationAction } from './invitation-dialog';
 import { RecoveryAction } from './recovery-actions';
 import { WorkspaceActionMenu } from './workspace-action-menu';
+import { WorkspaceSheetLink } from './workspace-sheet-link';
 
 const statusIcons = {
   problem: 'alerte',
@@ -40,7 +41,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
     <InventoryRow slug={slug} name={name}
       space={
         <>
-          <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
+          <WorkspaceSheetLink slug={slug} className="inventory-workspace-name" id={`espace-${slug}`}>{name}</WorkspaceSheetLink>
           <span className="inventory-workspace-identifiers inventory-secondary">
             <span>{slug}</span>
           </span>

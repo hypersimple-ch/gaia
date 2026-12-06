@@ -84,7 +84,7 @@ async function replay(page) {
   }
   async function savePrimary(slug, color) {
     await page.goto(supplier);
-    await rowAction(slug, 'Modifier l’apparence');
+    await workspace(slug).getByRole('rowheader').getByRole('link').click();
     await page.getByLabel('Couleur des actions').fill(color);
     await page.getByRole('button', {name:'Enregistrer l’apparence'}).click();
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
@@ -1198,6 +1198,19 @@ async function replay(page) {
     await form.getByRole('button', {name:'Créer l’espace'}).click();
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
     await awaitStatus(slug, needsCorrection ? 'Déploiement non confirmé' : 'Invitation non confirmée');
+    if (needsCorrection) {
+      await page.getByRole('searchbox').fill(slug);
+      await page.getByLabel('État', {exact:true}).selectOption('deploiement-bloque');
+      await workspace(slug).getByRole('rowheader').getByRole('link').click();
+      await page.getByRole('heading', {name, exact:true}).waitFor();
+      await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
+      await page.getByText(color, {exact:true}).waitFor();
+      if (await page.getByRole('button', {name:'Enregistrer l’apparence'}).count()) throw Error('Édition possible avant confirmation du déploiement');
+      await page.getByRole('link', {name:'Retour aux espaces'}).click();
+      equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après fiche bloquée');
+      equal(await page.getByLabel('État', {exact:true}).inputValue(), 'deploiement-bloque', 'Filtre conservé après fiche bloquée');
+      await page.goto(supplier);
+    }
     if (!needsCorrection) {
       const storageState = await page.context().storageState();
       const context = await page.context().browser().newContext({storageState, javaScriptEnabled:false});
@@ -1808,7 +1821,9 @@ async function replay(page) {
       // Exercise the notification timers without spending 6 seconds of wall time per check.
       await page.clock.install();
       await page.goto(supplier);
-      await rowAction(slug, 'Modifier l’apparence');
+      await page.getByRole('searchbox').fill(slug);
+      await workspace(slug).getByRole('rowheader').getByRole('link').click();
+      await page.getByRole('heading', {name, exact:true}).waitFor();
       const branding = page.getByRole('form', {name:'Réglages de l’espace'});
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       equal(await branding.getByLabel('Couleur des actions').inputValue(), color, 'Couleur enregistrée dans la console');
@@ -1975,7 +1990,8 @@ async function replay(page) {
           release();
           await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
         });
-        await rowAction(slug, 'Modifier l’apparence');
+        equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après modification');
+        await workspace(slug).getByRole('rowheader').getByRole('link').click();
         await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
         savedColor = '#263e6c';
       }
@@ -2125,7 +2141,7 @@ async function replay(page) {
     await assertContrast(`Libellé du bouton ${color} au survol`, 4.5, submit, 'color', submit);
   }
   await savePrimary(correctionTenant.slug, '#ffffff');
-  await rowAction(correctionTenant.slug, 'Modifier l’apparence');
+  await workspace(correctionTenant.slug).getByRole('rowheader').getByRole('link').click();
   const whitePreview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'}).getByText('Continuer', {exact:true});
   await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
   const providerDocument = await documentIdentity();
