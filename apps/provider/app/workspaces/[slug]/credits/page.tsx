@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { canEditBranding } from '../../../../src/workspaces';
+import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import { requireProviderSession } from '../../../../lib/session';
 import { ProviderConsole } from '../../../provider-console';
 import { CreditEditor } from './credit-editor';
@@ -10,7 +10,7 @@ export default async function CreditsPage({ params }: { params: Promise<{ slug: 
   const { auth, runtime } = await requireProviderSession();
   const { slug } = await params;
   const workspace = runtime.workspaces.list().find((entry) => entry.slug === slug);
-  if (!workspace || !canEditBranding(workspace)) notFound();
+  if (!workspace || !canEditWorkspaceSettings(workspace)) notFound();
   const back = `/#espace-${encodeURIComponent(slug)}`;
   let credits;
   try { credits = await runtime.workspaces.readCredits(slug); } catch { /* The tenant may be temporarily unavailable. */ }

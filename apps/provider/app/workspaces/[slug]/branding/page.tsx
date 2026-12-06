@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { canEditBranding } from '../../../../src/workspaces';
+import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import { requireProviderSession } from '../../../../lib/session';
 import { ProviderConsole } from '../../../provider-console';
 import { BrandingEditor } from './branding-editor';
@@ -9,7 +9,7 @@ export default async function BrandingPage({ params }: { params: Promise<{ slug:
   const { auth, runtime } = await requireProviderSession();
   const { slug } = await params;
   const workspace = runtime.workspaces.list().find((workspace) => workspace.slug === slug);
-  if (!workspace || !canEditBranding(workspace)) notFound();
+  if (!workspace || !canEditWorkspaceSettings(workspace)) notFound();
   const back = `/#espace-${encodeURIComponent(slug)}`;
   const verifying = Boolean(workspace.brandingUnconfirmed);
   const title = verifying ? 'Vérifier l’apparence' : 'Modifier l’apparence';

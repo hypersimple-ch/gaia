@@ -137,6 +137,59 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   assert.deepEqual(reconciled.shown, []);
 });
 
+test('the effective Google login setting is read freshly and an unavailable instance is not reported as disabled', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gaia-google-setting-'));
+  const command = join(directory, 'inspect.mjs');
+  const env = {
+    GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: key.toString('hex'),
+    GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+  };
+  const previous = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin, provisionSecret: secret }))});\n`, { mode: 0o700 });
+  let setting = { google: false, revision: 0 };
+  let unavailable = false;
+  let refuseChange = false;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.headers.authorization !== `Bearer ${secret}`) return new Response(null, { status: 401 });
+    if (url === `${origin}/api/provision`) return Response.json({
+      invitationUrl: `${origin}/invitation#token=first`, expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    if (url !== `${origin}/api/auth/google/setting`) return new Response(null, { status: 404 });
+    if (!unavailable && options.method === 'POST' && !refuseChange) {
+      const change = JSON.parse(options.body);
+      if (change.revision !== setting.revision) return new Response(null, { status: 409 });
+      setting = { google: change.google, revision: setting.revision + 1 };
+    }
+    return unavailable ? new Response(null, { status: 503 }) : Response.json(setting);
+  });
+  const provider = openWorkspaces();
+  provider.create(new URLSearchParams({ slug, ...provision }));
+  await awaitStatus(provider, 'ready');
+  assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: false, revision: 0 });
+  await provider.updateGoogleLoginSetting(slug, { google: true, revision: 0 });
+  assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: true, revision: 1 });
+  refuseChange = true;
+  await assert.rejects(provider.updateGoogleLoginSetting(slug, { google: false, revision: 1 }));
+  assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: true, revision: 1 });
+  refuseChange = false;
+  await provider.updateGoogleLoginSetting(slug, { google: false, revision: 1 });
+  assert.deepEqual(await provider.readGoogleLoginSetting(slug), { google: false, revision: 2 });
+  unavailable = true;
+  await assert.rejects(provider.updateGoogleLoginSetting(slug, { google: true, revision: 2 }));
+  await assert.rejects(provider.readGoogleLoginSetting(slug));
+  unavailable = false;
+  setting = { google: false };
+  await assert.rejects(provider.readGoogleLoginSetting(slug));
+});
+
 test('tenant origins allow dynamic HTTPS ports for the exact worktree suffix only', async (t) => {
   const suffix = 'wt-0123456789ab.localhost';
   const validOrigin = `https://${slug}.${suffix}:8443`;

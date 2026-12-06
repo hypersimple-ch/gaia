@@ -2,21 +2,21 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:https';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { localEnv } from '../provision-common.mjs';
 
-const googleKeys = ['GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET'];
+const googleKeys = ['GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET', 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN'];
 
 // Records every Compose invocation with the environment it would resolve the tenant from.
 const fakeDocker = [
   "import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';",
   "const args = process.argv.slice(2);",
   "if (args[0] === 'compose') {",
-  "  const env = Object.fromEntries(['GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET']",
+  `  const env = Object.fromEntries(${JSON.stringify(googleKeys)}`,
   "    .filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]));",
   "  appendFileSync(process.env.GAIA_TEST_INVOCATIONS, JSON.stringify({ args, env }) + '\\n');",
   "}",
@@ -33,6 +33,9 @@ async function fixture(t) {
       copyFileSync(new URL(name, source), join(infra, name));
     }
   }
+  const shared = join(checkout, 'packages/provisioning/src');
+  mkdirSync(shared, { recursive: true });
+  copyFileSync(new URL('../../packages/provisioning/src/broker-origin.js', import.meta.url), join(shared, 'broker-origin.js'));
   const root = join(checkout, 'tenants');
   mkdirSync(root, { mode: 0o700 });
   const bin = join(checkout, 'bin');
@@ -90,51 +93,22 @@ async function fixture(t) {
   return { run, composeCalls, googleFile, path, state };
 }
 
-test('tenant Google settings come from a private per-tenant file that the controller shell never overrides and provisioning preserves', async (t) => {
+test('provisioning passes only the shared broker origin and never uses legacy tenant OAuth credentials', async (t) => {
   const f = await fixture(t);
-  const settings = 'GOOGLE_LOGIN_ENABLED=true\nGOOGLE_LOGIN_CLIENT_ID=tenant-client\nGOOGLE_LOGIN_CLIENT_SECRET=tenant-secret\n';
-  writeFileSync(f.googleFile, settings, { mode: 0o600 });
-  const env = readFileSync(join(f.path, '.env'), 'utf8');
-
-  const updated = await f.run('update-web', {
-    GOOGLE_LOGIN_ENABLED: 'false', GOOGLE_LOGIN_CLIENT_ID: 'shell-client', GOOGLE_LOGIN_CLIENT_SECRET: 'shell-secret',
+  const legacy = 'GOOGLE_LOGIN_ENABLED=true\nGOOGLE_LOGIN_CLIENT_ID=tenant-client\nGOOGLE_LOGIN_CLIENT_SECRET=tenant-secret\nPOSTGRES_PASSWORD=replaced\n';
+  writeFileSync(f.googleFile, legacy, { mode: 0o600 });
+  const brokerOrigin = 'https://gaia.example.test';
+  const result = await f.run('provision', {
+    GAIA_GOOGLE_LOGIN_BROKER_ORIGIN: brokerOrigin,
+    GOOGLE_LOGIN_ENABLED: 'true', GOOGLE_LOGIN_CLIENT_ID: 'shell-client', GOOGLE_LOGIN_CLIENT_SECRET: 'shell-secret',
   });
-  assert.equal(updated.status, 0, updated.stderr);
-  const [ps, up] = f.composeCalls();
-  assert.deepEqual([ps.env, up.env], [{}, {}]);
-  const envFiles = (call) => call.args.flatMap((argument, index) => argument === '--env-file' ? [call.args[index + 1]] : []);
-  assert.deepEqual(envFiles(up), [join(f.path, '.env'), f.googleFile]);
-  assert.equal(readFileSync(f.googleFile, 'utf8'), settings);
-  assert.equal(readFileSync(join(f.path, '.env'), 'utf8'), env);
-
-  const provisioned = await f.run('provision', { GOOGLE_LOGIN_ENABLED: 'true' });
-  assert.equal(provisioned.status, 0, provisioned.stderr);
-  const recreated = f.composeCalls().find((call) => call.args.includes('up') && call.args.includes('-d') && !call.args.includes('--no-deps'));
+  assert.equal(result.status, 0, result.stderr);
+  const recreated = f.composeCalls().find((call) => call.args.includes('up') && call.args.includes('-d'));
   assert.deepEqual(recreated.env, {});
-  assert.ok(envFiles(recreated).includes(f.googleFile));
-  assert.equal(readFileSync(f.googleFile, 'utf8'), settings);
-});
-
-test('a tenant without Google settings deploys as before', async (t) => {
-  const f = await fixture(t);
-  const updated = await f.run('update-web', { GOOGLE_LOGIN_ENABLED: 'true' });
-  assert.equal(updated.status, 0, updated.stderr);
-  assert.ok(f.composeCalls().every((call) => !call.args.includes(join(f.path, 'google-login.env')) && call.args.includes('--env-file')));
-  assert.ok(!existsSync(f.googleFile));
-});
-
-test('Google settings cannot replace the generated tenant variables or be world-readable', async (t) => {
-  const f = await fixture(t);
-  writeFileSync(f.googleFile, 'GOOGLE_LOGIN_ENABLED=true\nPOSTGRES_PASSWORD=replaced\n', { mode: 0o600 });
-  const refused = await f.run('update-web');
-  assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /google-login\.env/);
-  assert.deepEqual(f.composeCalls(), []);
-
-  writeFileSync(f.googleFile, 'GOOGLE_LOGIN_ENABLED=true\n', { mode: 0o600 });
-  chmodSync(f.googleFile, 0o644);
-  const exposed = await f.run('update-web');
-  assert.equal(exposed.status, 1);
-  assert.match(exposed.stderr, /google-login\.env/);
-  assert.deepEqual(f.composeCalls(), []);
+  assert.deepEqual(recreated.args.flatMap((argument, index) => argument === '--env-file' ? [recreated.args[index + 1]] : []), [join(f.path, '.env')]);
+  assert.equal(readFileSync(f.googleFile, 'utf8'), legacy);
+  assert.equal(readFileSync(join(f.path, '.env'), 'utf8'), localEnv({ ...f.state, googleLoginBrokerOrigin: brokerOrigin }));
+  const again = await f.run('provision');
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(JSON.parse(readFileSync(join(f.path, 'state.json'), 'utf8')).googleLoginBrokerOrigin, brokerOrigin);
 });

@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
+import { isGoogleLoginBrokerOrigin } from '../packages/provisioning/src/broker-origin.js';
 
 const execute = promisify(execFile);
 export const infra = fileURLToPath(new URL('.', import.meta.url));
@@ -52,6 +53,15 @@ export function saveState(file, state) {
   writePrivate(file, JSON.stringify(state) + '\n');
 }
 
+export function googleLoginBrokerOrigin() {
+  const value = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
+  if (!value) return undefined;
+  if (!isGoogleLoginBrokerOrigin(value)) {
+    throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN doit être une origine HTTPS exacte (HTTP local uniquement).');
+  }
+  return value;
+}
+
 export function tenantEnv(state) {
   const env = {
     GAIA_TENANT_IMAGE: state.image,
@@ -60,6 +70,7 @@ export function tenantEnv(state) {
     POSTGRES_PASSWORD: state.databasePassword,
     BETTER_AUTH_SECRET: state.authSecret,
     PROVISION_SECRET: state.provisionSecret,
+    ...(state.googleLoginBrokerOrigin ? { GAIA_GOOGLE_LOGIN_BROKER_ORIGIN: state.googleLoginBrokerOrigin } : {}),
   };
   return Object.entries(env).map(([k, v]) => `${k}=${v}\n`).join('');
 }

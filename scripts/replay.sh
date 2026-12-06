@@ -69,7 +69,7 @@ if [[ $mode == --cli ]]; then
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const { default: replay } = await import(pathToFileURL(process.argv[2]).href);
+const { default: replay, createWorkspaceInvitation } = await import(pathToFileURL(process.argv[2]).href);
 const { deploymentRefusal } = await import(new URL('./recette-refusal.mjs', pathToFileURL(process.argv[2])));
 const tenants = JSON.parse(readFileSync(process.argv[3], 'utf8'));
 // Allow both provisioning waits (25 min 30 s each) and the browser steps.
@@ -77,7 +77,7 @@ console.log(`async page => {
   let timer;
   try {
     return await Promise.race([
-      (${replay.toString()})(page, ${JSON.stringify(tenants)}, (${deploymentRefusal.toString()})),
+      (${replay.toString()})(page, ${JSON.stringify(tenants)}, (${deploymentRefusal.toString()}), (${createWorkspaceInvitation.toString()})),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(Error('Délai maximal de la recette Playwright CLI dépassé.')), 55 * 60_000);
       }),

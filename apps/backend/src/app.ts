@@ -14,6 +14,7 @@ import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
   creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput, creditAdjustmentInput,
+  googleLoginSettingInput,
 } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
@@ -67,6 +68,19 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
       return context.json({ error: 'unauthorized' }, 401);
     }
     await next();
+  });
+
+  app.get('/api/auth/google/setting', requireProvisionBearer, async (context) => {
+    if (!google) return context.json({ error: 'unavailable' }, 503);
+    return context.json(await store.googleLoginSetting());
+  });
+
+  app.post('/api/auth/google/setting', requireProvisionBearer, limit, async (context) => {
+    if (!google) return context.json({ error: 'unavailable' }, 503);
+    const input = googleLoginSettingInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const setting = await store.updateGoogleLoginSetting(input.data);
+    return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
   });
 
   app.patch('/api/branding', requireProvisionBearer, limit, async (context) => {
@@ -144,9 +158,11 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   // Explicitly allow only the public Better Auth operations used by this tenant.
   app.post('/api/auth/sign-in/email', limit, (context) => auth.handler(context.req.raw));
   app.post('/api/auth/sign-out', limit, (context) => auth.handler(context.req.raw));
-  app.get('/api/auth/methods', (context) => context.json({ google: Boolean(google) }));
+  app.get('/api/auth/methods', async (context) =>
+    context.json({ google: !!google && (await store.googleLoginSetting()).google }));
   if (google) {
     app.post('/api/auth/google/start', limit, requireSameOrigin, (context) => auth.handler(context.req.raw));
+    app.get('/api/auth/google/authorize', limit, (context) => auth.handler(context.req.raw));
     app.get('/api/auth/google/callback', (context) => auth.handler(context.req.raw));
   }
 

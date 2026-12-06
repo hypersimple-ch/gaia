@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,7 +13,12 @@ async function until(check) {
 }
 
 async function raceShutdown(t, external) {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-shutdown-test-'));
+  const checkout = mkdtempSync(join(tmpdir(), 'gaia-shutdown-test-'));
+  const root = join(checkout, 'infra');
+  mkdirSync(root);
+  const shared = join(checkout, 'packages/provisioning/src');
+  mkdirSync(shared, { recursive: true });
+  copyFileSync(new URL('../../packages/provisioning/src/broker-origin.js', import.meta.url), join(shared, 'broker-origin.js'));
   for (const file of ['dev-dashboard.mjs', 'dev-dashboard-log.mjs', 'dev-worktree.mjs', 'provision-common.mjs']) {
     copyFileSync(new URL(`../${file}`, import.meta.url), join(root, file));
   }
@@ -65,7 +70,7 @@ const timer = setInterval(() => {
     writeFileSync(join(root, 'release'), '');
     outer.kill('SIGTERM');
     await closed;
-    rmSync(root, { recursive: true, force: true });
+    rmSync(checkout, { recursive: true, force: true });
   });
 
   await until(() => existsSync(join(root, 'running')));
