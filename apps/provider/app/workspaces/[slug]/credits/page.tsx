@@ -1,24 +1,26 @@
 import { notFound } from 'next/navigation';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import { requireProviderSession } from '../../../../lib/session';
-import { ProviderConsole } from '../../../provider-console';
+import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
+import { WorkspaceSheet } from '../workspace-sheet';
 import { CreditEditor } from './credit-editor';
 import '../branding/branding.css';
 import './credits.css';
 
-export default async function CreditsPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function CreditsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
   const { auth, runtime } = await requireProviderSession();
   const { slug } = await params;
   const workspace = runtime.workspaces.list().find((entry) => entry.slug === slug);
-  if (!workspace || !canEditWorkspaceSettings(workspace)) notFound();
-  const back = `/#espace-${encodeURIComponent(slug)}`;
+  if (!workspace) notFound();
+  const editable = canEditWorkspaceSettings(workspace);
   let credits;
-  try { credits = await runtime.workspaces.readCredits(slug); } catch { /* The tenant may be temporarily unavailable. */ }
+  if (editable) {
+    try { credits = await runtime.workspaces.readCredits(slug); } catch { /* The tenant may be temporarily unavailable. */ }
+  }
   return (
-    <ProviderConsole title="Enveloppe de crédits IA" csrf={auth.session.csrf}>
-      <a className="provider-control provider-control-outline branding-back" href={back}>Retour aux espaces</a>
-      <h2>{workspace.name}</h2>
-      <CreditEditor slug={slug} csrf={auth.session.csrf} credits={credits} />
-    </ProviderConsole>
+    <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} section="credits" searchParams={await searchParams}>
+      {editable ? <CreditEditor slug={slug} csrf={auth.session.csrf} credits={credits} />
+        : <p>Réglage de l’enveloppe indisponible : le provisionnement de l’espace n’est pas confirmé.</p>}
+    </WorkspaceSheet>
   );
 }

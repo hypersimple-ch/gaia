@@ -120,11 +120,8 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await button('Enregistrer les budgets').click();
   await page.getByText('Budgets enregistrés', { exact: true }).waitFor();
   const slug = new URL(origins[0]).hostname.split('.')[0];
-  await page.goto(`${supplier}/?vue=tous`);
-  await page.getByRole('row').filter({ has: page.locator(`[id="espace-${slug}"]`) })
-    .getByRole('button', { name: /^Autres actions/ }).click();
-  await page.getByRole('menuitem', { name: 'Crédits IA', exact: true }).click();
-  await heading('Enveloppe de crédits IA').waitFor();
+  await page.goto(`${supplier}/workspaces/${slug}/credits?vue=tous`);
+  await heading('Crédits IA').waitFor();
   const amount = page.getByRole('spinbutton', { name: 'Enveloppe récurrente (crédits)' });
   const reason = page.getByLabel('Motif de l’ajustement (obligatoire)', { exact: true });
   await amount.fill('800');
@@ -138,6 +135,10 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await button('Appliquer l’ajustement').click();
   await page.getByRole('region', { name: 'Enveloppe actuelle et renouvellement' })
     .getByText('100 crédits', { exact: true }).waitFor();
+  await page.reload();
+  const envelope = page.getByRole('region', { name: 'Enveloppe actuelle et renouvellement' });
+  await envelope.getByText('800 crédits', { exact: true }).waitFor();
+  await envelope.getByText('100 crédits', { exact: true }).waitFor();
   await page.goto(`${origins[0]}/administration?onglet=credits`);
   const next = page.getByRole('region', { name: 'Prochain cycle', exact: true });
   await next.getByText('800', { exact: true }).waitFor();

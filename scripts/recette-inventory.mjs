@@ -37,13 +37,18 @@ const env = {
 };
 let provider, browser;
 try {
-  execFileSync(process.execPath, ['--input-type=module', '-e', "import { openWorkspaces } from './apps/provider/src/workspaces.ts'; openWorkspaces();"], { cwd: root, env });
+  // A blocked space retains its encrypted initial request for display and recovery.
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { openWorkspaces } from './apps/provider/src/workspaces.ts';
+    openWorkspaces().create(new URLSearchParams({
+      slug: 'fixture-jura', name: 'Jura', email: 'accueil@example.invalid', logoUrl: '', color: '#263e6c',
+    }));
+  `], { cwd: root, env });
   const db = new DatabaseSync(join(directory, 'provider.sqlite'));
   try {
     const insert = db.prepare('INSERT INTO workspace (slug, name, origin, status, handoff_until) VALUES (?, ?, ?, ?, ?)');
     insert.run('fixture-a-leman', 'Léman Services', 'https://lac.localhost', 'complete', null);
     insert.run('fixture-alpes', 'Alpes', 'https://alpes.localhost', 'ready', Date.now() + 3600_000);
-    insert.run('fixture-jura', 'Jura', null, 'provision_failed', null);
   } finally {
     db.close();
   }
@@ -76,7 +81,7 @@ try {
   }
   await expectRows('Alpes', 'Jura', 'Léman');
   assert.match(await companies.filter({ hasText: 'Alpes' }).innerText(), /Invitation prête/);
-  assert.match(await companies.filter({ hasText: 'Jura' }).innerText(), /Échec du déploiement/);
+  assert.match(await companies.filter({ hasText: 'Jura' }).innerText(), /Déploiement non confirmé/);
   assert.match(await companies.filter({ hasText: 'Léman' }).innerText(), /Transmission confirmée/);
   assert.equal(await companies.filter({ hasText: 'Alpes' }).getByRole('link', { name: 'https://alpes.localhost' }).getAttribute('href'), 'https://alpes.localhost');
   assert.equal(await companies.filter({ hasText: 'Jura' }).getByRole('link', { name: /non confirmée/i }).count(), 0);
@@ -106,6 +111,27 @@ try {
   await searchFor('jura');
   await expectRows('Jura');
   console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro et recherche sur écran étroit.');
+  await filter.selectOption('deploiement-bloque');
+  await companies.getByRole('link', { name: 'Jura', exact: true }).click();
+  const writes = [];
+  page.on('request', request => { if (request.method() === 'POST') writes.push(new URL(request.url()).pathname); });
+  const settings = page.getByRole('navigation', { name: 'Réglages de l’espace' });
+  for (const name of ['Accès', 'Capacités', 'Routes IA', 'Crédits IA', 'Apparence']) {
+    await settings.getByRole('link', { name, exact: true }).click();
+    await page.getByRole('heading', { name, exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Jura', exact: true }).waitFor();
+    await page.getByText('Déploiement non confirmé', { exact: true }).first().waitFor();
+  }
+  await page.getByRole('link', { name: 'Assistance', exact: true }).click();
+  await page.getByRole('heading', { name: 'Assistance' }).waitFor();
+  assert.equal(new URL(page.url()).origin, origin);
+  await page.getByText('Console fournisseur', { exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Retour aux espaces' }).click();
+  await expectRows('Jura');
+  assert.equal(await search.inputValue(), 'jura');
+  assert.equal(await filter.inputValue(), 'deploiement-bloque');
+  assert.deepEqual(writes, [], 'Consulter les réglages et Assistance ne déclenche aucune opération.');
+  console.log('OK : cinq sections, Assistance sous identité fournisseur et retour aux mêmes critères.');
 } finally {
   await browser?.close();
   if (provider && provider.exitCode === null && provider.signalCode === null) {

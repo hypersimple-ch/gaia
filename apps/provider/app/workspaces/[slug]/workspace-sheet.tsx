@@ -7,8 +7,9 @@ import { WorkspaceRecovery } from '../../recovery-actions';
 import './workspace-sheet.css';
 
 const labels: Record<WorkspaceSection, string> = {
-  branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Catalogue IA', credits: 'Crédits IA', assistance: 'Assistance',
+  branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Routes IA', credits: 'Crédits IA', assistance: 'Assistance',
 };
+const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits'] as const;
 
 export function WorkspaceSheet({ workspace, csrf, section, searchParams, children }: {
   workspace: Workspace;
@@ -21,7 +22,6 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
   const state = workspaceStatuses[status];
   const back = workspaceSheetBack(searchParams, slug);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
-  const sections: WorkspaceSection[] = ['branding'];
   return (
     <ProviderConsole title={name} csrf={csrf}>
       <nav className="sheet-breadcrumb" aria-label="Fil d’Ariane">
@@ -37,6 +37,7 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
         <p>{slug} · {origin ? canEditWorkspaceSettings(workspace) ? <a href={origin}>Ouvrir l’origine cliente</a> : <>{origin} (non confirmée)</> : 'Origine non confirmée'}</p>
         <a href={back} className="provider-control provider-control-outline">Retour aux espaces</a>
         <WorkspaceRecovery workspace={workspace} csrf={csrf} scope={searchParams} />
+        {canEditWorkspaceSettings(workspace) && section !== 'assistance' && <a href={href('assistance')}>Assistance</a>}
       </div>
       <div className="sheet-layout">
         <nav aria-label="Réglages de l’espace" className="sheet-sections">
