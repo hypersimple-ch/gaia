@@ -6,7 +6,7 @@ import { ProviderConsole } from '../../provider-console';
 import './workspace-sheet.css';
 
 const labels: Record<WorkspaceSection, string> = {
-  branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Catalogue IA', credits: 'Crédits IA', assistance: 'Assistance',
+  branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Routes IA', credits: 'Crédits IA', assistance: 'Assistance',
 };
 
 export function WorkspaceSheet({ workspace, csrf, section, searchParams, children }: {
@@ -20,7 +20,7 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
   const state = workspaceStatuses[status];
   const back = workspaceSheetBack(searchParams, slug);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
-  const sections: WorkspaceSection[] = ['branding'];
+  const sections: WorkspaceSection[] = ['branding', 'catalogue'];
   return (
     <ProviderConsole title={name} csrf={csrf}>
       <nav className="sheet-breadcrumb" aria-label="Fil d’Ariane">
@@ -35,6 +35,7 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
         <p>{state.detail}</p>
         <p>{slug} · {origin ? <a href={origin}>Ouvrir l’origine cliente</a> : 'Origine non confirmée'}</p>
         <a href={back} className="provider-control provider-control-outline">Retour aux espaces</a>
+        {section !== 'assistance' && <a href={href('assistance')}>Assistance</a>}
       </div>
       <div className="sheet-layout">
         <nav aria-label="Réglages de l’espace" className="sheet-sections">
