@@ -21,10 +21,9 @@ function normalized(value: string) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-export function InventoryViewPanel({ readAt, readingTime, recoveryNotice, rows }: {
+export function InventoryViewPanel({ readAt, readingTime, rows }: {
   readAt: string;
   readingTime: string;
-  recoveryNotice: ReactNode;
   rows: InventoryEntry[];
 }) {
   const params = useSearchParams();
@@ -73,7 +72,6 @@ export function InventoryViewPanel({ readAt, readingTime, recoveryNotice, rows }
         <p className="inventory-secondary">Suivi relevé à <time dateTime={readAt}>{readingTime}</time></p>
         <RefreshInventory href={inventoryHref(view, query)} />
       </div>
-      {params.has('reprise') && recoveryNotice}
       {!shown.length ? (
         <div className="inventory-empty">
           <strong>{filtered ? 'Aucun espace correspondant.' : 'Aucun espace pour l’instant.'}</strong>

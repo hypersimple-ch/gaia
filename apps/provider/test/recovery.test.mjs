@@ -95,21 +95,23 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
   assert.match((await post(recover, 'resume')).headers.get('location'), /reprise=etat/);
   assert.match((await post(correct, 'recover', recoveredFields)).headers.get('location'), /reprise=etat/);
 
-  const invalid = await post(recover, 'recover', { ...recoveredFields, origin: `${tenantOrigin(recover)}/` });
+  const scope = { vue: 'deploiement-bloque', q: 't66 recover' };
+  const invalid = await post(recover, 'recover', { ...recoveredFields, ...scope, origin: `${tenantOrigin(recover)}/` });
   assert.equal(invalid.status, 303);
-  assert.match(invalid.headers.get('location'), /reprise=recover/);
+  assert.equal(invalid.headers.get('location'), '/workspaces/t66-recover/branding?vue=deploiement-bloque&q=t66+recover&reprise=recover#reprise');
   assert.equal(workspaces.list().find(({ slug }) => slug === recover).status, 'deployment_uncertain');
 
-  const [first, second] = await Promise.all([post(recover, 'recover', recoveredFields), post(recover, 'recover', recoveredFields)]);
+  const [first, second] = await Promise.all([post(recover, 'recover', { ...recoveredFields, ...scope }), post(recover, 'recover', { ...recoveredFields, ...scope })]);
   finishRecovery();
   assert.deepEqual(new Set([first.headers.get('location'), second.headers.get('location')]), new Set([
-    '/#espace-t66-recover', '/?reprise=etat#espace-t66-recover',
+    '/workspaces/t66-recover/branding?vue=deploiement-bloque&q=t66+recover#reprise',
+    '/workspaces/t66-recover/branding?vue=deploiement-bloque&q=t66+recover&reprise=etat#reprise',
   ]));
   assert.equal((await awaitStatus(workspaces, recover, 'ready')).origin, tenantOrigin(recover));
 
-  assert.equal((await post(correct, 'secret', { origin: tenantOrigin(recover), provisionSecret: verifiedSecret })).headers.get('location'), '/#espace-t66-correct');
+  assert.equal((await post(correct, 'secret', { origin: tenantOrigin(recover), provisionSecret: verifiedSecret })).headers.get('location'), '/workspaces/t66-correct/branding#reprise');
   assert.equal((await awaitStatus(workspaces, correct, 'ready')).origin, tenantOrigin(correct));
-  assert.equal((await post(resume, 'resume')).headers.get('location'), '/#espace-t66-resume');
+  assert.equal((await post(resume, 'resume')).headers.get('location'), '/workspaces/t66-resume/branding#reprise');
   await awaitStatus(workspaces, resume, 'ready');
 
   assert.deepEqual(attempts.toSorted(), ['t66-correct.localhost', 't66-correct.localhost', 't66-recover.localhost', 't66-resume.localhost', 't66-resume.localhost']);

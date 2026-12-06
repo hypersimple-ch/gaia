@@ -759,7 +759,7 @@ async function replay(page) {
     return row;
   }
 
-  async function recoverExisting(slug, name, fromMenu) {
+  async function recoverExisting(slug, name, fromSecret) {
     const { origin, provisionSecret } = JSON.parse(execFileSync(
       process.env.GAIA_REPLAY_PROVISION, ['inspect', slug], { encoding:'utf8', stdio:['ignore', 'pipe', 'ignore'] },
     ));
@@ -767,160 +767,74 @@ async function replay(page) {
     if (new URL(origin).hostname !== `${slug}.localhost`) throw Error('Origine du déploiement vérifié inattendue');
     if (!(await page.request.get(origin)).ok()) throw Error('Instance existante indisponible avant la reprise');
     const row = workspace(slug);
-    const title = fromMenu ? 'Corriger le secret de provisionnement' : 'Renseigner le déploiement vérifié';
-    const trigger = fromMenu ? moreActions(row) : row.getByRole('button', {name:`${title}…`, exact:true});
-    const dialog = page.getByRole('dialog', {name:title, exact:true});
-    const originField = dialog.getByLabel('Origine HTTPS confirmée');
-    const secret = dialog.getByLabel('Secret de provisionnement');
+    const filter = fromSecret ? 'a-traiter' : 'deploiement-bloque';
+    await page.getByRole('searchbox').fill(slug);
+    await page.getByLabel('État', {exact:true}).selectOption(filter);
+    const link = row.getByRole('link', {name:fromSecret ? 'Reprendre l’invitation' : 'Renseigner le déploiement vérifié', exact:true});
+    if (await row.locator(`a[href="${origin}"]`).count()) throw Error('Origine non confirmée ouverte depuis le tableau');
+    await link.click();
+    const destination = `${supplier}/workspaces/${slug}/branding?vue=${filter}&q=${slug}`;
+    await page.waitForURL(`${destination}#reprise`);
+    const recovery = page.getByRole('region', {name:'Reprise du déploiement'});
+    await page.getByRole('heading', {name, exact:true}).waitFor();
+    await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
+    await page.getByText(/Les réglages distants et l’Assistance sont indisponibles/).waitFor();
+    if (await page.locator(`a[href="${origin}"]`).count()) throw Error('Origine non confirmée ouverte depuis la fiche');
+
     const endpoint = `${supplier}/api/workspaces/${slug}/recovery`;
-    let requests = 0;
-    const record = request => { if (request.url() === endpoint && request.method() === 'POST') requests++; };
-    page.on('request', record);
-    async function open() {
-      await trigger.press('Enter');
-      if (fromMenu) {
-        const item = page.getByRole('menuitem', {name:`${title}…`, exact:true});
-        await item.waitFor();
-        await item.press('Enter');
-      }
-      await dialog.waitFor();
-      await waitForFocus(fromMenu ? secret : originField);
-    }
-    async function assertShortDialog() {
-      const viewport = page.viewportSize();
-      await page.setViewportSize({width:320, height:180});
-      try {
-        await open();
-        const cancel = dialog.getByRole('button', {name:'Annuler', exact:true});
-        const confirm = dialog.getByRole('button', {name:'Reprendre sur l’instance vérifiée'});
-        for (const control of [originField, secret, cancel, confirm]) {
-          await waitForFocus(control);
-          const reachable = await control.evaluate(element => {
-            const {x, y, width, height} = element.getBoundingClientRect();
-            return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-          });
-          if (!reachable) throw Error('Contrôle de reprise masqué malgré le focus sur une fenêtre basse');
-          await page.keyboard.press('Tab');
-        }
-        await waitForFocus(originField);
-        await page.mouse.move(160, 90);
-        await page.mouse.wheel(0, -2000);
-        await page.waitForFunction(() => {
-          const title = document.querySelector('[role="dialog"] h1');
-          const rect = title?.getBoundingClientRect();
-          return rect && title.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-        });
-        for (const size of [{width:390, height:844}, {width:320, height:568}]) {
-          await page.setViewportSize(size);
-          const [first, last] = await Promise.all([cancel.boundingBox(), confirm.boundingBox()]);
-          const {left, right, fits} = await dialog.evaluate(element => {
-            const rect = element.getBoundingClientRect();
-            const css = getComputedStyle(element);
-            return {
-              left:rect.left + parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft),
-              right:rect.right - parseFloat(css.borderRightWidth) - parseFloat(css.paddingRight),
-              fits:rect.left >= 0 && rect.right <= innerWidth && element.scrollWidth <= element.clientWidth
-                && document.documentElement.scrollWidth <= innerWidth,
-            };
-          });
-          if (!fits || last.y <= first.y + first.height || [first, last].some(box =>
-            box.height < 44 || Math.abs(box.x - left) > 1 || Math.abs(box.x + box.width - right) > 1)) {
-            throw Error(`Actions de reprise non empilées, trop petites ou hors des bords intérieurs à ${size.width} px`);
-          }
-        }
-        await page.keyboard.press('Escape');
-        await dialog.waitFor({state:'hidden'});
-        await waitForFocus(trigger);
-      } finally {
-        await page.setViewportSize(viewport);
-      }
-      console.log('OK : titre et commandes de reprise accessibles en 320 × 180 avec un nom de 100 caractères.');
-    }
-    try {
-      if (!fromMenu) await assertShortDialog();
-      await open();
-      await dialog.getByText(name, {exact:false}).waitFor();
-      if (fromMenu && await originField.count()) throw Error('Origine redemandée pour une instance connue');
-      if (await secret.getAttribute('type') !== 'password' || await secret.inputValue()) {
-        throw Error('Secret de provisionnement visible ou prérempli');
-      }
-      if (!await dialog.evaluate(element => {
-        const {top, right, bottom, left} = element.getBoundingClientRect();
-        return left > 0 && right < innerWidth && top >= 0 && bottom <= innerHeight
-          && element.scrollWidth <= element.clientWidth;
-      })) throw Error('Dialogue de reprise hors de la fenêtre');
-      if (!fromMenu) await originField.fill(origin);
-      await secret.fill(provisionSecret);
-      await dialog.getByRole('button', {name:'Annuler', exact:true}).press('Enter');
-      await dialog.waitFor({state:'hidden'});
-      await waitForFocus(trigger);
-      await open();
-      if (await secret.inputValue() || (!fromMenu && await originField.inputValue()) || requests) {
-        throw Error('L’annulation de la reprise a conservé une saisie ou envoyé une demande');
-      }
-      if (!fromMenu) await originField.fill(origin);
-      await secret.fill(provisionSecret);
-      await page.evaluate(() => {
-        window.addEventListener('pagehide', () => {
-          const inputs = document.querySelectorAll('input[type="password"]');
-          const cleared = Array.from(inputs).every(input => input.value === '');
-          sessionStorage.setItem('replay:recovery-cleared', String(cleared));
-        }, {once:true});
-      });
-      const submit = dialog.getByRole('button', {name:/^(Reprendre sur l’instance vérifiée|Reprise en cours…)$/});
-      const cancel = dialog.getByRole('button', {name:'Annuler'});
-      await submit.focus();
-      // Observe the pending state on the original document: Playwright awaits native
-      // navigation before locating controls, even when the browser still shows the form.
-      const controls = await Promise.all([dialog, secret, cancel, submit].map(control => control.elementHandle()));
-      try {
-        await page.evaluate(async controls => {
-          const submit = controls.at(-1);
-          await Promise.allSettled(controls.flatMap(element => element.getAnimations().map(animation => animation.finished)));
-          const boxes = () => controls.map(element => {
-            const { x, y, width, height } = element.getBoundingClientRect();
-            return [x, y, width, height];
-          });
-          const before = boxes();
-          window.addEventListener('submit', () => {
-            const stable = boxes().every((box, i) => box.every((value, j) => Math.abs(value - before[i][j]) <= 0.75));
-            sessionStorage.setItem('replay:recovery-pending', JSON.stringify({
-              stable, label: submit.innerText.trim(),
-              disabled: submit.getAttribute('aria-disabled') === 'true',
-            }));
-          }, {once:true});
-        }, controls);
-      } finally {
-        await Promise.all(controls.map(control => control.dispose()));
-      }
+    const submit = recovery.getByRole('button', {name:'Reprendre sur l’instance vérifiée'});
+    const secret = recovery.getByLabel('Secret de provisionnement');
+    const originField = recovery.getByLabel('Origine HTTPS confirmée');
+    if (await secret.getAttribute('type') !== 'password' || await secret.inputValue()) throw Error('Secret visible ou prérempli');
+    async function submitSecret(value, action, feedback = '') {
+      if (await originField.count()) await originField.fill(origin);
+      await secret.fill(value);
       const [response] = await Promise.all([
         page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
-        page.keyboard.press('Enter'),
+        submit.press('Enter'),
       ]);
-      const request = response.request();
-      if (!request.isNavigationRequest()) throw Error('La reprise n’utilise plus la soumission native');
-      const fields = new URLSearchParams(request.postData());
-      if (!fields.get('csrf') || fields.get('action') !== (fromMenu ? 'secret' : 'recover')) {
-        throw Error('La soumission de reprise perd ses champs cachés');
-      }
-      equal(response.status(), 303, 'Retour à l’inventaire après la reprise');
-      equal(response.headers().location, `/#espace-${slug}`, 'Destination après la reprise');
-      await page.waitForURL(`${supplier}/#espace-${slug}`);
-      const pending = await page.evaluate(() => JSON.parse(sessionStorage.getItem('replay:recovery-pending')));
-      if (!pending?.stable || !pending.disabled || pending.label !== 'Reprise en cours…') {
-        throw Error(`Attente instable ou non signalée pour la reprise : ${JSON.stringify(pending)}`);
-      }
-      await dialog.waitFor({state:'hidden'});
-      equal(requests, 1, 'Demandes de reprise après confirmation');
-      if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans l’inventaire');
-      if (!await page.evaluate(() => sessionStorage.getItem('replay:recovery-cleared') === 'true')) {
-        throw Error('Secret conservé dans la page lors du retour à l’inventaire');
-      }
-    } finally {
-      page.off('request', record);
+      const fields = new URLSearchParams(response.request().postData());
+      if (!response.request().isNavigationRequest() || !fields.get('csrf') || fields.get('action') !== action) throw Error('Soumission native de reprise incorrecte');
+      equal(response.status(), 303, 'Retour à la fiche après reprise');
+      equal(response.headers().location, `${new URL(destination).pathname}?vue=${filter}&q=${slug}${feedback ? `&reprise=${feedback}` : ''}#reprise`, 'Destination de reprise');
+      await page.waitForURL(`${destination}${feedback ? `&reprise=${feedback}` : ''}#reprise`);
     }
+    async function sheetStatus(status) {
+      const expected = page.getByText(status, {exact:true});
+      const deadline = Date.now() + 120_000;
+      while (!await expected.isVisible()) {
+        if (Date.now() > deadline) throw Error(`Suivi de reprise ${status} indisponible : ${slug}`);
+        await page.waitForTimeout(650);
+        await page.reload();
+      }
+    }
+    if (!fromSecret) {
+      // A real refused recovery must preserve the same fiche, then expose the new
+      // blockage with the saved origin but without enabling remote settings.
+      await submitSecret('invalid', 'recover', 'recover');
+      await recovery.getByRole('alert').waitFor();
+      await sheetStatus('Déploiement non confirmé');
+      if (await secret.inputValue()) throw Error('Secret gardé après erreur de validation');
+      await recovery.getByRole('link', {name:'Actualiser le suivi'}).click();
+      await page.waitForURL(`${destination}#reprise`);
+      await recovery.getByRole('alert').waitFor({state:'hidden'});
+      await submitSecret('invalid-replay-provision-secret', 'recover');
+      await sheetStatus('Invitation non confirmée');
+      if (await originField.count()) throw Error('Origine redemandée pour une instance connue');
+      if (await page.locator(`a[href="${origin}"]`).count()) throw Error('Origine navigable après nouveau blocage');
+      await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
+    } else if (await originField.count()) throw Error('Origine redemandée pour une instance connue');
+    await submitSecret(provisionSecret, 'secret');
+    await sheetStatus('Invitation prête');
+    await page.getByRole('heading', {name, exact:true}).waitFor();
+    await page.getByRole('link', {name:'Ouvrir l’origine cliente'}).waitFor();
+    if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans la fiche après reprise');
+    await page.getByRole('link', {name:'Retour aux espaces'}).click();
+    equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après reprise');
+    equal(await page.getByLabel('État', {exact:true}).inputValue(), filter, 'Filtre conservé après reprise');
+    await page.goto(supplier);
     await awaitStatus(slug, 'Invitation prête');
-    console.log(`OK : reprise ${fromMenu ? 'depuis le menu' : 'depuis l’action directe'} (${slug}), invitation prête.`);
+    console.log(`OK : reprise dans la fiche (${slug}), ${fromSecret ? 'secret corrigé' : 'nouveau blocage puis secret corrigé'}, invitation prête.`);
     return origin;
   }
 
@@ -972,9 +886,7 @@ async function replay(page) {
   equal(assetRequests, 0, 'Aucune requête de document ou police pendant le filtrage et l’actualisation');
   await inventorySession.detach();
   console.log(`OK : filtre, précédent/suivant et actualisation sans navigation ni requête de police ; ${initialFaces.flat().map(font => font.familyName).join('/')}.`);
-  await page.goto(`${supplier}/?vue=a-traiter&reprise=etat#espace-${correctionTenant.slug}`);
-  const recoveryNotice = page.getByRole('alert').filter({hasText:'Cette reprise'});
-  await recoveryNotice.waitFor();
+  await page.goto(`${supplier}/?vue=a-traiter`);
   const recoveryDocument = await documentIdentity();
   const recoveryReading = await readTime.getAttribute('datetime');
   const refreshAfterRecovery = page.getByRole('button', {name:'Actualiser le suivi', exact:true});
@@ -1021,12 +933,11 @@ async function replay(page) {
     releaseRefresh.resolve();
     await page.unroute(canonicalView, holdRefresh);
   }
-  equal(page.url(), `${supplier}/?vue=a-traiter`, 'L’actualisation retire la demande de reprise et son ancre');
-  await recoveryNotice.waitFor({state:'hidden'});
+  equal(page.url(), `${supplier}/?vue=a-traiter`, 'L’actualisation conserve le filtre');
   await expectView(true);
-  equal(await documentIdentity(), recoveryDocument, 'L’actualisation après un refus de reprise conserve le document');
+  equal(await documentIdentity(), recoveryDocument, 'L’actualisation conserve le document');
   await page.getByRole('button', {name:'Actualiser le suivi', exact:true}).waitFor();
-  console.log('OK : après un refus de reprise, actualisation du suivi sans conserver l’erreur ni quitter le filtre.');
+  console.log('OK : actualisation du suivi sans quitter le filtre.');
   await page.goto(`${supplier}/#espace-${correctionTenant.slug}`);
   const anchorDocument = await documentIdentity();
   const anchorReading = await readTime.getAttribute('datetime');
@@ -1213,17 +1124,28 @@ async function replay(page) {
         const nativePage = await context.newPage();
         nativePage.setDefaultTimeout(12_000);
         const endpoint = `${supplier}/api/workspaces/${slug}/recovery`;
-        await nativePage.route(endpoint, route => route.fulfill({status:303, headers:{location:`/#espace-${slug}`}}));
-        await nativePage.goto(supplier);
-        const [request] = await Promise.all([
-          nativePage.waitForRequest(request => request.url() === endpoint && request.method() === 'POST'),
+        await nativePage.goto(`${supplier}/?vue=a-traiter&q=${slug}`);
+        await nativePage.getByRole('link', {name:'Reprendre l’invitation', exact:true}).click();
+        await nativePage.waitForURL(`${supplier}/workspaces/${slug}/branding?vue=a-traiter&q=${slug}#reprise`);
+        const [response] = await Promise.all([
+          nativePage.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST'),
           nativePage.getByRole('button', {name:'Reprendre l’invitation'}).click(),
         ]);
+        const request = response.request();
+        equal(response.status(), 303, 'Reprise native autorisée sans JavaScript');
+        equal(response.headers().location, `/workspaces/${slug}/branding?vue=a-traiter&q=${slug}#reprise`, 'Retour scoped sans JavaScript');
         const fields = new URLSearchParams(request.postData());
         if (!request.isNavigationRequest() || !fields.get('csrf') || fields.get('action') !== 'resume') {
           throw Error('Reprise directe incorrecte sans JavaScript');
         }
-        await nativePage.waitForURL(`${supplier}/#espace-${slug}`);
+        await nativePage.waitForURL(`${supplier}/workspaces/${slug}/branding?vue=a-traiter&q=${slug}#reprise`);
+        const deadline = Date.now() + 120_000;
+        while (!await nativePage.getByText('Invitation non confirmée', {exact:true}).isVisible()) {
+          if (Date.now() > deadline) throw Error('Reprise sans JavaScript : nouveau blocage non observable');
+          await nativePage.waitForTimeout(650);
+          await nativePage.reload();
+        }
+        console.log('OK : reprise native sans JavaScript sur instance isolée, nouveau blocage observable.');
       } finally {
         await context.close();
       }
