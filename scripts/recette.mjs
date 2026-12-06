@@ -542,21 +542,26 @@ async function replay(page) {
 
   async function preserveGeometry(...controls) {
     async function boxes() {
-      return Promise.all(controls.map(async control => {
-        // A cancelled animation (transition replaced by a state change) rejects
-        // `finished` with AbortError; it no longer affects layout.
-        await control.evaluate(element => Promise.allSettled(element.getAnimations().map(animation => animation.finished)));
-        const box = await control.boundingBox();
-        if (!box) throw Error('Une commande a disparu pendant l’action');
-        return box;
-      }));
+      // FieldFeedback sizes its reservation in a ResizeObserver. Flush that
+      // measurement and its finite transition before sampling adjacent controls.
+      await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await Promise.allSettled([...document.querySelectorAll('.gaia-field-feedback-reserved')]
+          .flatMap(field => field.getAnimations()).map(animation => animation.finished));
+      });
+      return Promise.all(controls.map(control => control.evaluate(async element => {
+        await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
+        const {x, y, width, height} = element.getBoundingClientRect();
+        if (!width || !height) throw Error('Une commande a disparu pendant l’action');
+        return {x:x + scrollX, y:y + scrollY, width, height};
+      })));
     }
     const before = await boxes();
     return async subject => {
       const after = await boxes();
       after.forEach((box, index) => {
         for (const key of ['x', 'y', 'width', 'height']) {
-          if (Math.abs(box[key] - before[index][key]) > 0.75) throw Error(`${subject} : déplacement de la commande ${index + 1} (${key})`);
+          if (Math.abs(box[key] - before[index][key]) > 0.75) throw Error(`${subject} : déplacement de la commande ${index + 1} (${key} : ${before[index][key]} → ${box[key]})`);
         }
       });
     };
@@ -745,11 +750,20 @@ async function replay(page) {
     async function sheetStatus(status) {
       const expected = page.getByText(status, {exact:true});
       const deadline = Date.now() + 120_000;
-      while (!await expected.isVisible()) {
-        if (Date.now() > deadline) throw Error(`Suivi de reprise ${status} indisponible : ${slug}`);
-        await page.waitForTimeout(650);
-        await recovery.getByRole('button', {name:'Actualiser le suivi'}).click();
+      const refresh = recovery.getByRole('button', {name:'Actualiser le suivi'});
+      while (Date.now() < deadline) {
+        // The POST can redirect to this same URL. When the result arrives, the
+        // recovery controls disappear; don't wait for a retired button to reappear.
+        try {
+          await expected.waitFor({timeout:650});
+          return;
+        } catch (error) { if (error.name !== 'TimeoutError') throw error; }
+        if (await refresh.isVisible()) {
+          try { await refresh.click({timeout:2000}); }
+          catch (error) { if (!await expected.isVisible()) throw error; }
+        }
       }
+      throw Error(`Suivi de reprise ${status} indisponible : ${slug}`);
     }
     if (!fromSecret) {
       // A real refused recovery must preserve the same fiche, then expose the new
