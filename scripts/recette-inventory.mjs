@@ -115,8 +115,13 @@ try {
   await companies.getByRole('link', { name: 'Jura', exact: true }).click();
   const writes = [];
   page.on('request', request => { if (request.method() === 'POST') writes.push(new URL(request.url()).pathname); });
-  await page.getByRole('navigation', { name: 'Réglages de l’espace' }).getByRole('link', { name: 'Routes IA' }).click({ timeout: 4_000 });
-  await page.getByRole('heading', { name: 'Routes IA' }).waitFor();
+  const settings = page.getByRole('navigation', { name: 'Réglages de l’espace' });
+  for (const name of ['Accès', 'Capacités', 'Routes IA', 'Crédits IA', 'Apparence']) {
+    await settings.getByRole('link', { name, exact: true }).click();
+    await page.getByRole('heading', { name, exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Jura', exact: true }).waitFor();
+    await page.getByText('Déploiement non confirmé', { exact: true }).first().waitFor();
+  }
   await page.getByRole('link', { name: 'Assistance', exact: true }).click();
   await page.getByRole('heading', { name: 'Assistance' }).waitFor();
   assert.equal(new URL(page.url()).origin, origin);
@@ -125,8 +130,8 @@ try {
   await expectRows('Jura');
   assert.equal(await search.inputValue(), 'jura');
   assert.equal(await filter.inputValue(), 'deploiement-bloque');
-  assert.deepEqual(writes, [], 'Consulter Routes IA et Assistance ne déclenche aucune opération.');
-  console.log('OK : routes bloquées, Assistance sous identité fournisseur et retour aux mêmes critères.');
+  assert.deepEqual(writes, [], 'Consulter les réglages et Assistance ne déclenche aucune opération.');
+  console.log('OK : cinq sections, Assistance sous identité fournisseur et retour aux mêmes critères.');
 } finally {
   await browser?.close();
   if (provider && provider.exitCode === null && provider.signalCode === null) {

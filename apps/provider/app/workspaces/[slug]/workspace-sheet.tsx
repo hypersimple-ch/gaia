@@ -8,6 +8,7 @@ import './workspace-sheet.css';
 const labels: Record<WorkspaceSection, string> = {
   branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Routes IA', credits: 'Crédits IA', assistance: 'Assistance',
 };
+const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits'] as const;
 
 export function WorkspaceSheet({ workspace, csrf, section, searchParams, children }: {
   workspace: Workspace;
@@ -20,7 +21,6 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
   const state = workspaceStatuses[status];
   const back = workspaceSheetBack(searchParams, slug);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
-  const sections: WorkspaceSection[] = ['branding', 'catalogue'];
   return (
     <ProviderConsole title={name} csrf={csrf}>
       <nav className="sheet-breadcrumb" aria-label="Fil d’Ariane">
