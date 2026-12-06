@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
 import replayAdministration from './recette-administration.mjs';
@@ -1423,6 +1424,7 @@ async function replay(page) {
       }
       await address.fill(submitted);
       const stable = await preserveGeometry(correction, address, correct, correction.getByRole('button', {name:'Annuler'}));
+      await writeFile(process.env.GAIA_REPLAY_REFUSE_INSPECTION_FILE, '', { flag: 'wx' });
       const [rejected] = await Promise.all([
         page.waitForResponse(response => response.url() === `${invitationEndpoint}/correct-email`),
         correct.click(),
