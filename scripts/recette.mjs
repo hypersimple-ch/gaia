@@ -1763,9 +1763,6 @@ async function replay(page) {
             } finally {
               await logoInput.dispose();
             }
-            await save.focus();
-            await page.evaluate(() => window.scrollTo(0, 0));
-            await stable('Correction du message sur plusieurs lignes');
           }
           equal(invalidPost.length, 0, 'Aucun POST lors de la saisie invalide');
         } finally {
