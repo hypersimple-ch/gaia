@@ -37,7 +37,7 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
         <p>{slug} · {origin ? canEditWorkspaceSettings(workspace) ? <a href={origin}>Ouvrir l’origine cliente</a> : <>{origin} (non confirmée)</> : 'Origine non confirmée'}</p>
         <a href={back} className="provider-control provider-control-outline">Retour aux espaces</a>
         <WorkspaceRecovery workspace={workspace} csrf={csrf} scope={searchParams} />
-        {canEditWorkspaceSettings(workspace) && section !== 'assistance' && <a href={href('assistance')}>Assistance</a>}
+        {section !== 'assistance' && <a href={href('assistance')}>Assistance</a>}
       </div>
       <div className="sheet-layout">
         <nav aria-label="Réglages de l’espace" className="sheet-sections">

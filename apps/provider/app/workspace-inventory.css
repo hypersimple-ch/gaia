@@ -69,17 +69,6 @@
 }
 .inventory-table tr:has(.inventory-workspace-name:target) > td { background: var(--auth-neutral-surface); }
 
-.inventory-row-actions { display: flex; align-items: center; gap: 0.25rem; }
-.inventory-row-actions .inventory-more {
-  flex: none;
-  inline-size: 2rem;
-  min-block-size: 2rem;
-  margin-inline-start: auto;
-  padding: 0;
-}
-.inventory-more[aria-expanded="true"] { background: var(--auth-neutral-surface); }
-.inventory-menu-icon { display: inline-flex; }
-
 .inventory-status {
   display: flex;
   align-items: center;

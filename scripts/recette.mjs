@@ -470,19 +470,6 @@ async function replay(page) {
   const workspace = slug => page.getByRole('row').filter({
     has: page.getByRole('rowheader').getByText(slug, {exact:true}),
   });
-  // A visible SSR button is replaced when the React Aria collection mounts.
-  const moreActions = row => row.getByRole('button', {name:/^Autres actions/})
-    .and(page.locator('.inventory-more--ready'));
-  async function rowAction(slug, name) {
-    const row = workspace(slug);
-    const action = row.getByRole('button', {name, exact:true}).or(row.getByRole('link', {name, exact:true}));
-    if (await action.isVisible()) await action.click();
-    else {
-      await moreActions(row).click();
-      await page.getByRole('menu').getByRole('menuitem', {name, exact:true}).click();
-    }
-    return row;
-  }
 
   const focused = locator => locator.evaluate(element => element === document.activeElement);
   async function clickAtCenter(locator) {
