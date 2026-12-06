@@ -355,9 +355,9 @@ brouillon. Ne jamais conserver à l’écran des données dont l’accès a ét�
 Dans Crédits sans cycle actif, garder l’en-tête inchangé pendant cette actualisation ;
 n’y proposer le pictogramme de reprise (nom accessible « Réessayer ») qu’en cas d’échec.
 
-L’administration et les vues « Tous / À traiter » de la console Espaces utilisent
-la même barre de liens. Dans Espaces, filtrer immédiatement les lignes disponibles ;
-réserver le squelette du tableau à l’attente de données, pas au changement de filtre.
+L’administration utilise une barre de liens. Dans Espaces, une recherche et un
+sélecteur d’état filtrent immédiatement les lignes disponibles ; réserver le
+squelette du tableau à l’attente de données, pas au changement de filtre.
 Au survol d’un onglet inactif, le texte prend progressivement une teinte
 intermédiaire et un second soulignement plus discret glisse vers cet onglet,
 sans déplacer l’indicateur de sélection. Entre deux onglets inactifs, il glisse

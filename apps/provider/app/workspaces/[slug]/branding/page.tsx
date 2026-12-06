@@ -1,16 +1,12 @@
-import { notFound } from 'next/navigation';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
-import { requireProviderSession } from '../../../../lib/session';
+import { requireWorkspace } from '../require-workspace';
 import { workspaceSheetBack, type WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { BrandingEditor } from './branding-editor';
 import './branding.css';
 
 export default async function BrandingPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
-  const { auth, runtime } = await requireProviderSession();
-  const { slug } = await params;
-  const workspace = runtime.workspaces.list().find((workspace) => workspace.slug === slug);
-  if (!workspace) notFound();
+  const { auth, runtime, workspace, slug } = await requireWorkspace(params);
   const criteria = await searchParams;
   const back = workspaceSheetBack(criteria, slug);
   const verifying = Boolean(workspace.brandingUnconfirmed);

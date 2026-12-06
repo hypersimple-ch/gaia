@@ -1,14 +1,10 @@
-import { notFound } from 'next/navigation';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
-import { requireProviderSession } from '../../../../lib/session';
+import { requireWorkspace } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 
 export default async function CapabilitiesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
-  const { auth, runtime } = await requireProviderSession();
-  const { slug } = await params;
-  const workspace = runtime.workspaces.list().find(entry => entry.slug === slug);
-  if (!workspace) notFound();
+  const { auth, workspace } = await requireWorkspace(params);
   const editable = canEditWorkspaceSettings(workspace);
   return (
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} section="capabilities" searchParams={await searchParams}>

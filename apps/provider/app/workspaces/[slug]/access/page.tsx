@@ -1,8 +1,7 @@
-import { notFound } from 'next/navigation';
 import { canEditWorkspaceSettings, reissueStatuses } from '../../../../src/workspaces';
 import { workspaceStatuses } from '../../../../src/inventory';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
-import { requireProviderSession } from '../../../../lib/session';
+import { requireWorkspace } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { AccessInvitationActions } from './access-invitation-actions';
 import { GoogleLoginEditor } from './google-login-editor';
@@ -10,10 +9,7 @@ import { InvitationRefresh } from './invitation-refresh';
 import '../branding/branding.css';
 
 export default async function AccessPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
-  const { auth, runtime } = await requireProviderSession();
-  const { slug } = await params;
-  const workspace = runtime.workspaces.list().find(entry => entry.slug === slug);
-  if (!workspace) notFound();
+  const { auth, runtime, workspace, slug } = await requireWorkspace(params);
   const editable = canEditWorkspaceSettings(workspace);
   const reissuable = reissueStatuses.includes(workspace.status);
   let setting;

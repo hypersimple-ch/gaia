@@ -712,7 +712,7 @@ async function replay(page) {
     const row = workspace(slug);
     const filter = fromSecret ? 'a-traiter' : 'deploiement-bloque';
     await page.getByRole('searchbox').fill(slug);
-    await page.getByLabel('État', {exact:true}).selectOption(filter);
+    await selectInventoryFilter(filter);
     const link = row.getByRole('link', {name:fromSecret ? 'Reprendre l’invitation' : 'Renseigner le déploiement vérifié', exact:true});
     if (await row.locator(`a[href="${origin}"]`).count()) throw Error('Origine non confirmée ouverte depuis le tableau');
     await link.click();
@@ -748,7 +748,7 @@ async function replay(page) {
       while (!await expected.isVisible()) {
         if (Date.now() > deadline) throw Error(`Suivi de reprise ${status} indisponible : ${slug}`);
         await page.waitForTimeout(650);
-        await page.reload();
+        await recovery.getByRole('button', {name:'Actualiser le suivi'}).click();
       }
     }
     if (!fromSecret) {
@@ -758,7 +758,7 @@ async function replay(page) {
       await recovery.getByRole('alert').waitFor();
       await sheetStatus('Déploiement non confirmé');
       if (await secret.inputValue()) throw Error('Secret gardé après erreur de validation');
-      await recovery.getByRole('link', {name:'Actualiser le suivi'}).click();
+      await recovery.getByRole('button', {name:'Actualiser le suivi'}).click();
       await page.waitForURL(`${destination}#reprise`);
       await recovery.getByRole('alert').waitFor({state:'hidden'});
       await submitSecret('invalid-replay-provision-secret', 'recover');
@@ -774,7 +774,7 @@ async function replay(page) {
     if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans la fiche après reprise');
     await page.getByRole('link', {name:'Retour aux espaces'}).click();
     equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après reprise');
-    equal(await page.getByLabel('État', {exact:true}).inputValue(), filter, 'Filtre conservé après reprise');
+    equal(new URL(page.url()).searchParams.get('vue'), filter, 'Filtre conservé après reprise');
     await page.goto(supplier);
     await awaitStatus(slug, 'Invitation prête');
     console.log(`OK : reprise dans la fiche (${slug}), ${fromSecret ? 'secret corrigé' : 'nouveau blocage puis secret corrigé'}, invitation prête.`);
@@ -782,15 +782,20 @@ async function replay(page) {
   }
 
   await providerSignIn();
-  const filter = page.getByLabel('État', {exact:true});
+  const filter = page.getByRole('button', {name:/État/i});
+  async function selectInventoryFilter(value) {
+    const labels = { 'tous': 'Tous les états', 'a-traiter': 'À traiter', 'deploiement-bloque': 'Déploiement bloqué' };
+    await page.getByRole('button', {name:/État/i}).click();
+    await page.getByRole('option', {name:labels[value], exact:true}).click();
+  }
   const readTime = page.locator('.inventory-follow-up time');
-  async function expectView(pending) {
-    await page.waitForURL(`${supplier}/${pending ? '?vue=a-traiter' : ''}`);
-    equal(await filter.inputValue(), pending ? 'a-traiter' : 'tous', 'Filtre état');
+  async function expectView(pending, anchor = '') {
+    await page.waitForURL(`${supplier}/${pending ? '?vue=a-traiter' : ''}${anchor}`);
+    equal(await filter.innerText(), pending ? 'À traiter' : 'Tous les états', 'Filtre état');
   }
   await expectView(false);
   const inventorySession = await fontSession(page);
-  const inventoryText = ['#main-title', '.inventory-state select'];
+  const inventoryText = ['#main-title', '.inventory-state-trigger'];
   const initialFaces = await renderedFaces(inventorySession, inventoryText);
   async function expectInventoryFacesUnchanged(subject) {
     equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), subject);
@@ -801,7 +806,7 @@ async function replay(page) {
     if (type === 'Document' || type === 'Font' || new URL(request.url).pathname.endsWith('.woff2')) assetRequests++;
   });
   const inventoryDocument = await documentIdentity();
-  await filter.selectOption('a-traiter');
+  await selectInventoryFilter('a-traiter');
   await expectView(true);
   equal(await documentIdentity(), inventoryDocument, 'Le filtre conserve le document');
   await expectInventoryFacesUnchanged('Polices inchangées après filtrage');
@@ -823,7 +828,7 @@ async function replay(page) {
   await page.goForward({waitUntil:'commit'});
   await expectView(true);
   equal(await documentIdentity(), inventoryDocument, 'Précédent/Suivant conservent le document');
-  await filter.selectOption('tous');
+  await selectInventoryFilter('tous');
   await expectView(false);
   await expectInventoryFacesUnchanged('Polices de l’inventaire inchangées');
   equal(assetRequests, 0, 'Aucune requête de document ou police pendant le filtrage et l’actualisation');
@@ -1049,7 +1054,7 @@ async function replay(page) {
     await awaitStatus(slug, needsCorrection ? 'Déploiement non confirmé' : 'Invitation non confirmée');
     if (needsCorrection) {
       await page.getByRole('searchbox').fill(slug);
-      await page.getByLabel('État', {exact:true}).selectOption('deploiement-bloque');
+      await selectInventoryFilter('deploiement-bloque');
       await workspace(slug).getByRole('rowheader').getByRole('link').click();
       await page.getByRole('heading', {name, exact:true}).waitFor();
       await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
@@ -1057,7 +1062,7 @@ async function replay(page) {
       if (await page.getByRole('button', {name:'Enregistrer l’apparence'}).count()) throw Error('Édition possible avant confirmation du déploiement');
       await page.getByRole('link', {name:'Retour aux espaces'}).click();
       equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après fiche bloquée');
-      equal(await page.getByLabel('État', {exact:true}).inputValue(), 'deploiement-bloque', 'Filtre conservé après fiche bloquée');
+      equal(new URL(page.url()).searchParams.get('vue'), 'deploiement-bloque', 'Filtre conservé après fiche bloquée');
       await page.goto(supplier);
     }
     if (!needsCorrection) {
@@ -1861,11 +1866,11 @@ async function replay(page) {
   await page.getByRole('link', {name:'Retour aux espaces'}).click();
   const jura = workspace(renewalTenant.slug);
   await awaitStatus(renewalTenant.slug, 'Renouvellement refusé');
-  await filter.selectOption('a-traiter');
+  await selectInventoryFilter('a-traiter');
   await page.getByText('Aucun espace correspondant.', {exact:true}).waitFor();
   if (await jura.count()) throw Error('Renouvellement refusé présent dans la file À traiter');
   await page.goBack({waitUntil:'commit'});
-  await expectView(false);
+  await expectView(false, `#espace-${renewalTenant.slug}`);
   await jura.waitFor();
   await page.goForward({waitUntil:'commit'});
   await expectView(true);

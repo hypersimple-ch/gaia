@@ -67,7 +67,11 @@ try {
   await page.waitForURL(`${origin}/`);
   await page.waitForLoadState('networkidle');
   const search = page.getByRole('searchbox', { name: 'Rechercher un espace' });
-  const filter = page.getByLabel('État', { exact: true });
+  const filter = page.getByRole('button', { name: /État/i });
+  async function selectFilter(label) {
+    await filter.click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  }
   const companies = page.getByRole('row').filter({ hasText: /fixture-/ });
   async function expectRows(...names) {
     await page.waitForFunction(({ expected }) => {
@@ -92,7 +96,7 @@ try {
   }
   await searchFor('');
   for (const [label, names] of [['À traiter', ['Alpes', 'Jura']], ['Invitation prête', ['Alpes']], ['Déploiement bloqué', ['Jura']], ['Tous les états', ['Alpes', 'Jura', 'Léman']]]) {
-    await filter.selectOption({ label });
+    await selectFilter(label);
     await expectRows(...names);
     await searchFor('Alpes');
     await expectRows(...(names.includes('Alpes') ? ['Alpes'] : []));
@@ -100,22 +104,46 @@ try {
     await expectRows(...(names.includes('Jura') ? ['Jura'] : []));
     await searchFor('');
   }
-  await filter.selectOption({ label: 'Déploiement bloqué' });
+  await selectFilter('Déploiement bloqué');
   await searchFor('aucun résultat');
   await expectRows();
   await page.getByRole('button', { name: 'Réinitialiser la recherche et les filtres' }).click();
   await expectRows('Alpes', 'Jura', 'Léman');
   assert.equal(await search.inputValue(), '');
-  assert.equal(await filter.inputValue(), 'tous');
+  assert.match(await filter.innerText(), /Tous les états/);
   await page.setViewportSize({ width: 390, height: 844 });
   await searchFor('jura');
   await expectRows('Jura');
   console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro et recherche sur écran étroit.');
-  await filter.selectOption('deploiement-bloque');
-  await companies.getByRole('link', { name: 'Jura', exact: true }).click();
+  await selectFilter('Déploiement bloqué');
+  await companies.getByRole('link', { name: 'Renseigner le déploiement vérifié', exact: true }).click();
+  await page.waitForURL(url => url.hash === '#reprise');
+  const recovery = page.getByRole('region', {name: 'Reprise du déploiement'});
+  assert.equal(await recovery.getByRole('heading').first().getAttribute('id'), 'reprise');
   const writes = [];
   page.on('request', request => { if (request.method() === 'POST') writes.push(new URL(request.url()).pathname); });
+  const originField = recovery.getByLabel('Origine HTTPS confirmée');
+  const secretField = recovery.getByLabel('Secret de provisionnement');
+  await recovery.getByRole('button', {name:'Reprendre sur l’instance vérifiée'}).click();
+  await recovery.getByText('Indiquez le secret de provisionnement.', {exact:true}).waitFor();
+  assert.equal(await secretField.getAttribute('aria-invalid'), 'true');
+  await originField.fill('https://fixture-jura.localhost');
+  await secretField.fill('synthetic-cancelled-value');
+  await recovery.getByRole('button', {name:'Annuler'}).click();
+  assert.equal(await originField.inputValue(), '');
+  assert.equal(await secretField.inputValue(), '');
+  const refresh = recovery.getByRole('button', {name:'Actualiser le suivi'});
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/branding')),
+    refresh.click(),
+  ]);
   const settings = page.getByRole('navigation', { name: 'Réglages de l’espace' });
+  await secretField.fill('synthetic-unsaved-value');
+  await settings.getByRole('link', { name: 'Accès', exact: true }).click();
+  await page.getByRole('heading', { name: 'Accès', exact: true }).waitFor();
+  await page.goBack();
+  await recovery.waitFor();
+  assert.equal(await secretField.inputValue(), '');
   for (const name of ['Accès', 'Capacités', 'Routes IA', 'Crédits IA', 'Apparence']) {
     await settings.getByRole('link', { name, exact: true }).click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
@@ -129,7 +157,7 @@ try {
   await page.getByRole('link', { name: 'Retour aux espaces' }).click();
   await expectRows('Jura');
   assert.equal(await search.inputValue(), 'jura');
-  assert.equal(await filter.inputValue(), 'deploiement-bloque');
+  assert.match(await filter.innerText(), /Déploiement bloqué/);
   assert.deepEqual(writes, [], 'Consulter les réglages et Assistance ne déclenche aucune opération.');
   console.log('OK : cinq sections, Assistance sous identité fournisseur et retour aux mêmes critères.');
 } finally {

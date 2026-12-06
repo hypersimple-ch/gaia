@@ -1,6 +1,6 @@
 'use client';
 
-import { Column, GaiaTable, TableBody, TableHeader } from '@gaia/ui';
+import { ActionButton, Button, Column, GaiaTable, Input, Label, ListBox, ListBoxItem, Pictogram, Popover, Select, SelectValue, TextField, TableBody, TableHeader } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { inventoryHref, inventoryView, inventoryViews, type InventoryView } from '../src/inventory-view';
@@ -55,16 +55,17 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
   return (
     <>
       <div className="inventory-tools">
-        <label className="inventory-search">
-          <span className="inventory-control-label">Rechercher un espace</span>
-          <input type="search" value={query} placeholder="Nom, identifiant ou domaine" onChange={event => navigate(view, event.target.value, true)} />
-        </label>
-        <div className="inventory-state">
-          <label htmlFor="inventory-state" className="inventory-control-label">État</label>
-          <select id="inventory-state" value={view} onChange={event => navigate(inventoryView(event.target.value), query)}>
-            {Object.entries(inventoryViews).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </div>
+        <TextField className="gaia-text-field inventory-search" type="search" value={query} onChange={value => navigate(view, value, true)}>
+          <Label className="gaia-label">Rechercher un espace</Label>
+          <Input className="gaia-input" placeholder="Nom, identifiant ou domaine" />
+        </TextField>
+        <Select className="inventory-state" value={view} onChange={value => navigate(inventoryView(String(value)), query)}>
+          <Label className="gaia-label">État</Label>
+          <Button className="gaia-button provider-control provider-control-outline inventory-state-trigger"><SelectValue /><Pictogram name="chevron" /></Button>
+          <Popover className="provider-select-popover"><ListBox>
+            {Object.entries(inventoryViews).map(([value, label]) => <ListBoxItem key={value} id={value}>{label}</ListBoxItem>)}
+          </ListBox></Popover>
+        </Select>
         <a className="provider-control inventory-create" href="/workspaces/new">Créer un espace</a>
       </div>
       <div className="inventory-follow-up">
@@ -75,7 +76,7 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
       {!shown.length ? (
         <div className="inventory-empty">
           <strong>{filtered ? 'Aucun espace correspondant.' : 'Aucun espace pour l’instant.'}</strong>
-          {filtered ? <button className="provider-control provider-control-outline" type="button" onClick={() => navigate('tous', '')}>Réinitialiser la recherche et les filtres</button>
+          {filtered ? <ActionButton variant="secondary" onPress={() => navigate('tous', '')}>Réinitialiser la recherche et les filtres</ActionButton>
             : <p>Les espaces provisionnés apparaîtront ici, avec le suivi de leur déploiement et de leur première invitation.</p>}
         </div>
       ) : (

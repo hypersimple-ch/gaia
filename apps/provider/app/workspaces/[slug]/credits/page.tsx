@@ -1,6 +1,5 @@
-import { notFound } from 'next/navigation';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
-import { requireProviderSession } from '../../../../lib/session';
+import { requireWorkspace } from '../require-workspace';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { CreditEditor } from './credit-editor';
@@ -8,10 +7,7 @@ import '../branding/branding.css';
 import './credits.css';
 
 export default async function CreditsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
-  const { auth, runtime } = await requireProviderSession();
-  const { slug } = await params;
-  const workspace = runtime.workspaces.list().find((entry) => entry.slug === slug);
-  if (!workspace) notFound();
+  const { auth, runtime, workspace, slug } = await requireWorkspace(params);
   const editable = canEditWorkspaceSettings(workspace);
   let credits;
   if (editable) {

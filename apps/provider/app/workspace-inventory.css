@@ -11,22 +11,7 @@
   gap: 0.25rem;
 }
 .inventory-search { flex: 1 1 15rem; min-inline-size: 0; }
-.inventory-control-label { font-weight: 600; font-size: 0.875rem; }
-.inventory-tools :is(input, select) {
-  min-inline-size: 0;
-  min-block-size: var(--provider-control-height);
-  padding: 0.375rem 0.875rem;
-  border: 1px solid var(--field-border);
-  border-radius: 12px;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-}
-.inventory-tools :is(input, select):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
+.inventory-state button { justify-content: space-between; }
 .provider-control.inventory-create {
   align-self: end;
   margin-inline-start: auto;

@@ -3,7 +3,7 @@ import { workspaceStatuses } from '../../../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../../../src/workspaces';
 import { workspaceSheetBack, workspaceSheetHref, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
 import { ProviderConsole } from '../../provider-console';
-import { WorkspaceRecovery } from '../../recovery-actions';
+import { hasWorkspaceRecovery, WorkspaceRecovery } from '../../recovery-actions';
 import './workspace-sheet.css';
 
 const labels: Record<WorkspaceSection, string> = {
@@ -31,7 +31,7 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
           <li><a href={href(section)} aria-current="page">{labels[section]}</a></li>
         </ol>
       </nav>
-      <div className="sheet-identity" id="reprise" tabIndex={-1}>
+      <div className="sheet-identity" id={hasWorkspaceRecovery(workspace, searchParams) ? undefined : 'reprise'} tabIndex={-1}>
         <strong>{state.label}</strong>
         <p>{state.detail}</p>
         <p>{slug} · {origin ? canEditWorkspaceSettings(workspace) ? <a href={origin}>Ouvrir l’origine cliente</a> : <>{origin} (non confirmée)</> : 'Origine non confirmée'}</p>
