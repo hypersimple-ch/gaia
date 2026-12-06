@@ -1,4 +1,4 @@
-import { inventoryHref, inventoryView } from './inventory-view';
+import { inventoryHref, inventoryView } from './inventory-view.ts';
 
 export type WorkspaceSection = 'branding' | 'access' | 'capabilities' | 'catalogue' | 'credits' | 'assistance';
 export type WorkspaceSearchParams = { vue?: string | string[]; q?: string | string[] };
