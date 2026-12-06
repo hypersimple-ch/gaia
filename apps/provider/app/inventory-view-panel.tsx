@@ -66,7 +66,7 @@ export function InventoryViewPanel({ readAt, readingTime, recoveryNotice, rows }
             {Object.entries(inventoryViews).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
-        <a className="provider-control provider-control-outline inventory-create" href="/workspaces/new">Créer un espace</a>
+        <a className="provider-control inventory-create" href="/workspaces/new">Créer un espace</a>
       </div>
       <div className="inventory-follow-up">
         <p className="inventory-secondary" role="status">{shown.length} sur {rows.length} espaces</p>

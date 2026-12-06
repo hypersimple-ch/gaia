@@ -27,7 +27,14 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.inventory-create { align-self: end; margin-inline-start: auto; }
+.provider-control.inventory-create {
+  align-self: end;
+  margin-inline-start: auto;
+  border: 1px solid var(--gaia-primary-border, var(--accent));
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.provider-control.inventory-create:hover { background: var(--gaia-primary-hover, var(--accent)); }
 
 .inventory-follow-up {
   display: flex;
@@ -37,13 +44,6 @@
   justify-content: flex-end;
 }
 
-.inventory-filter > a {
-  min-block-size: var(--provider-control-height);
-  padding-block: 0;
-  font-size: 0.875rem;
-}
-
-.inventory-count { font-variant-numeric: tabular-nums; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
 .provider-content > :is(.inventory-tools, .inventory-follow-up, .inventory-table-area, .inventory-empty) {

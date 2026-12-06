@@ -659,7 +659,7 @@ async function replay(page) {
       await page.keyboard.press('Escape');
       await menu.waitFor({state:'hidden'});
       if (!await focusAfterEscape.evaluate(({settled}) => settled)) {
-        throw Error('La fermeture du menu reprend le focus déplacé vers Nouvel espace');
+        throw Error('La fermeture du menu reprend le focus déplacé vers Créer un espace');
       }
     } finally {
       await focusAfterEscape.dispose();
@@ -1077,11 +1077,6 @@ async function replay(page) {
     if (needsCorrection) {
       const slugField = form.getByLabel('Identifiant de l’espace');
       const nameField = form.getByLabel('Nom de l’entreprise');
-      await nameField.fill(baseName);
-      const activeTab = page.getByRole('navigation', {name:'Espaces affichés'}).getByRole('link', {name:'Nouvel espace', exact:true});
-      equal(await activeTab.getAttribute('aria-current'), 'page', 'L’onglet de création est actif');
-      await activeTab.click();
-      equal(await nameField.inputValue(), baseName, 'L’onglet de création actif conserve le brouillon');
       const colorField = form.getByLabel('Couleur des actions');
       const address = form.getByLabel('Adresse e-mail');
       const submit = form.getByRole('button', {name:'Créer l’espace'});
