@@ -14,11 +14,13 @@ export function ProviderConsole({ title, csrf, home, children }: {
       <aside className="provider-sidebar">
         <a className="provider-brand" href="/" aria-label="Gaia — Console fournisseur">
           <img src="/gaia.svg" alt="" />
+          <span>Console fournisseur</span>
         </a>
         <nav aria-label="Console fournisseur">
           <a className="provider-control provider-current" href="/" aria-current={home ? 'page' : undefined}>
             <Pictogram name="admin" /> Espaces
           </a>
+          <span className="provider-unavailable">Service IA · Registre indisponible</span>
         </nav>
         <form className="provider-logout" action="/api/logout" method="post">
           <input type="hidden" name="csrf" value={csrf} />
