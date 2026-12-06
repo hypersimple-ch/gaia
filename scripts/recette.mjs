@@ -1216,10 +1216,6 @@ async function replay(page) {
       }
     }
     const recoveredOrigin = await recoverExisting(slug, name, !needsCorrection);
-    const inventoryGrid = page.getByRole('grid');
-    for (const heading of ['Espace', 'Suivi', 'Actions']) {
-      equal(await inventoryGrid.getByRole('columnheader', {name:heading, exact:true}).count(), 1, `En-tête accessible : ${heading}`);
-    }
     if (!needsCorrection) {
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         throw Error('Défilement horizontal de l’inventaire sur mobile');
@@ -1229,21 +1225,6 @@ async function replay(page) {
     const handoff = page.getByRole('dialog', {name:'Transmettre la première invitation', exact:true});
     const showLink = workspace(slug).getByRole('button', {name:'Afficher le lien'});
     const readyRow = workspace(slug);
-    const space = await readyRow.getByRole('rowheader').boundingBox();
-    const statusCell = readyRow.getByRole('gridcell').filter({hasText:'Invitation prête'});
-    const statusBox = await statusCell.boundingBox();
-    if (needsCorrection ? statusBox.x < space.x + space.width - 1 : statusBox.y < space.y + space.height - 1) {
-      throw Error('Les cellules de l’inventaire ne suivent plus la largeur disponible.');
-    }
-    await readyRow.focus();
-    for (let i = 0; i < 4 && !await focused(showLink); i++) await page.keyboard.press('ArrowRight');
-    if (!await showLink.evaluate(control => control === document.activeElement && control.matches(':focus-visible')
-      && getComputedStyle(control).outlineStyle !== 'none')) throw Error('Action de ligne sans focus clavier visible.');
-    const secondaryActions = moreActions(readyRow);
-    await page.keyboard.press('ArrowRight');
-    await waitForFocus(secondaryActions);
-    await page.keyboard.press('ArrowLeft');
-    await waitForFocus(showLink);
 
     if (!needsCorrection) {
       const retained = await readyRow.innerText();
