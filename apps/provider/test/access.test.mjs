@@ -170,7 +170,9 @@ process.exitCode = 1;
   }
 
   await expectSignInRedirect(`/workspaces/${workspace.slug}/branding`);
-  await expectSignInRedirect(`/workspaces/${workspace.slug}/google-login`);
+  await expectSignInRedirect(`/workspaces/${workspace.slug}/access`);
+  await expectSignInRedirect(`/workspaces/${workspace.slug}/capabilities`);
+  await expectSignInRedirect(`/workspaces/${workspace.slug}/credits`);
   await expectStatus(await post('/api/login', credentials, { Origin: foreignOrigin }), 403);
   await expectStatus(await post('/api/login', { ...credentials, password: 'incorrect' }), 401);
   const { cookie, csrf } = await signIn();

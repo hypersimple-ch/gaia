@@ -609,12 +609,8 @@ async function replay(page) {
   }
 
   async function renewByKeyboard(slug, workspaceName) {
-    await page.goto(supplier);
-    const row = workspace(slug);
-    const trigger = moreActions(row);
-    const menu = page.getByRole('menu');
-    const renew = menu.getByRole('menuitem', {name:'Renouveler le lien…', exact:true});
-    const correct = menu.getByRole('menuitem', {name:'Corriger l’adresse e-mail…', exact:true});
+    await page.goto(`${supplier}/workspaces/${slug}/access`);
+    const trigger = page.getByRole('button', {name:'Renouveler le lien…', exact:true});
     const dialog = page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true});
     const cancel = dialog.getByRole('button', {name:'Annuler'});
     const confirm = dialog.getByRole('button', {name:/^(Renouveler le lien|Opération en cours…)$/});
@@ -626,51 +622,10 @@ async function replay(page) {
       }
     };
     page.on('request', recordOperation);
-    await trigger.press('Enter');
-    await waitForFocus(renew);
-    await page.keyboard.press('ArrowDown');
-    if (!await focused(correct)) throw Error('La flèche bas n’atteint pas l’action suivante');
-    await page.keyboard.press('ArrowUp');
-    if (!await focused(renew)) throw Error('La flèche haut ne revient pas à l’action précédente');
-    await page.keyboard.press('Escape');
-    await menu.waitFor({state:'hidden'});
-    await waitForFocus(trigger);
-    const nextControl = page.getByRole('link', {name:'Créer un espace', exact:true});
-    const focusAfterEscape = await nextControl.evaluateHandle(control => ({
-      settled: new Promise(resolve => {
-        function moveAfterEscape(event) {
-          if (event.key !== 'Escape') return;
-          window.removeEventListener('keydown', moveAfterEscape, true);
-          // Move in the first frame after Escape, before the deferred focus repair.
-          requestAnimationFrame(() => {
-            control.focus({ preventScroll:true });
-            const moved = document.activeElement === control;
-            requestAnimationFrame(() => requestAnimationFrame(() => {
-              resolve(moved && document.activeElement === control);
-            }));
-          });
-        }
-        window.addEventListener('keydown', moveAfterEscape, true);
-      }),
-    }));
-    try {
-      await trigger.press('ArrowUp');
-      await waitForFocus(menu.getByRole('menuitem').last());
-      await page.keyboard.press('Escape');
-      await menu.waitFor({state:'hidden'});
-      if (!await focusAfterEscape.evaluate(({settled}) => settled)) {
-        throw Error('La fermeture du menu reprend le focus déplacé vers Créer un espace');
-      }
-    } finally {
-      await focusAfterEscape.dispose();
-    }
-    await trigger.focus();
+    await trigger.waitFor();
     async function openRenewal() {
-      await page.keyboard.press('ArrowDown');
-      await waitForFocus(renew);
-      await page.keyboard.press('Enter');
+      await trigger.press('Enter');
       await dialog.waitFor();
-      await menu.waitFor({state:'hidden'});
       await waitForFocus(cancel);
     }
     await openRenewal();
@@ -735,7 +690,7 @@ async function replay(page) {
       release.resolve();
       equal((await posted).status(), 204, 'Confirmation du renouvellement');
       await dialog.waitFor({state:'hidden'});
-      await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+      await page.getByRole('heading', {name:'Accès', exact:true}).waitFor();
       equal(operations.length, 1, 'Opérations pendant la confirmation du renouvellement');
     } finally {
       release.resolve();
@@ -1527,13 +1482,14 @@ async function replay(page) {
     }
     await acknowledge();
     if (needsCorrection) {
-      await rowAction(slug, 'Corriger l’adresse e-mail…');
+      await page.goto(`${supplier}/workspaces/${slug}/access`);
+      await page.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true}).click();
       const correction = page.getByRole('dialog', {name:'Corriger l’adresse e-mail', exact:true});
       const address = correction.getByLabel('Nouvelle adresse e-mail');
       await waitForFocus(address);
       const submitted = 'direction+retry@example.invalid';
       const correct = correction.getByRole('button', {name:'Corriger et créer un nouveau lien'});
-      const trigger = moreActions(workspace(slug));
+      const trigger = page.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true});
       const correctionPosts = [];
       const recordCorrection = request => {
         if (request.method() === 'POST' && request.url() === `${invitationEndpoint}/correct-email`) correctionPosts.push(request);
@@ -1545,7 +1501,7 @@ async function replay(page) {
         await correction.waitFor({state:'hidden'});
         await waitForFocus(trigger);
         equal(correctionPosts.length, 0, 'Aucun POST après fermeture extérieure du brouillon de correction');
-        await rowAction(slug, 'Corriger l’adresse e-mail…');
+        await trigger.click();
         await waitForFocus(address);
         await address.fill('adresse-invalide');
         await correct.click();
@@ -1568,10 +1524,11 @@ async function replay(page) {
       equal(await address.inputValue(), submitted, 'Adresse conservée pour réessayer');
       await address.fill(email);
       await correct.click();
-      await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
+      await page.getByRole('heading', {name:'Accès', exact:true}).waitFor();
     } else {
       await renewByKeyboard(slug, name);
     }
+    await page.goto(supplier);
     const replacement = await readInvitation(email);
     if (replacement === invitation) throw Error('Le remplacement a conservé l’ancien lien');
     await acknowledge();
@@ -1976,22 +1933,23 @@ async function replay(page) {
     }
   }
   await page.setViewportSize(resolution);
-  await page.goto(supplier);
-  const jura = await rowAction(renewalTenant.slug, 'Renouveler le lien…');
+  await page.goto(`${supplier}/workspaces/${renewalTenant.slug}/access`);
+  await page.getByRole('button', {name:'Renouveler le lien…', exact:true}).click();
   await page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true})
     .getByRole('button', {name:'Renouveler le lien'}).click();
-  await awaitStatus(renewalTenant.slug, 'Renouvellement refusé');
-  const overflow = moreActions(jura);
-  if (await overflow.isVisible()) await overflow.click();
-  const forbidden = ['Renouveler le lien…', 'Corriger l’adresse e-mail…'];
-  if (await jura.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count() ||
-      (await page.getByRole('menu').getByRole('menuitem').allTextContents()).some(label => forbidden.includes(label.trim()))) {
+  await page.getByRole('dialog').waitFor({state:'hidden'});
+  const refusalDeadline = Date.now() + 120_000;
+  while (!await page.getByText('Renouvellement refusé', {exact:true}).isVisible()) {
+    if (Date.now() > refusalDeadline) throw Error('Renouvellement refusé non confirmé');
+    await page.waitForTimeout(650);
+    await page.reload();
+  }
+  if (await page.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count()) {
     throw Error('Action de remplacement encore disponible après refus');
   }
-  if (await page.getByRole('menu').isVisible()) {
-    await page.keyboard.press('Escape');
-    await page.getByRole('menu').waitFor({ state: 'hidden' });
-  }
+  await page.getByRole('link', {name:'Retour aux espaces'}).click();
+  const jura = workspace(renewalTenant.slug);
+  await awaitStatus(renewalTenant.slug, 'Renouvellement refusé');
   await filter.selectOption('a-traiter');
   await page.getByText('Aucun espace correspondant.', {exact:true}).waitFor();
   if (await jura.count()) throw Error('Renouvellement refusé présent dans la file À traiter');

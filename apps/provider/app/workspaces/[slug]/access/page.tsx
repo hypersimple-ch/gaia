@@ -1,0 +1,42 @@
+import { notFound } from 'next/navigation';
+import { canEditWorkspaceSettings, reissueStatuses } from '../../../../src/workspaces';
+import { workspaceStatuses } from '../../../../src/inventory';
+import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
+import { requireProviderSession } from '../../../../lib/session';
+import { WorkspaceSheet } from '../workspace-sheet';
+import { AccessInvitationActions } from './access-invitation-actions';
+import { GoogleLoginEditor } from './google-login-editor';
+import { InvitationRefresh } from './invitation-refresh';
+import '../branding/branding.css';
+
+export default async function AccessPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
+  const { auth, runtime } = await requireProviderSession();
+  const { slug } = await params;
+  const workspace = runtime.workspaces.list().find(entry => entry.slug === slug);
+  if (!workspace) notFound();
+  const editable = canEditWorkspaceSettings(workspace);
+  const reissuable = reissueStatuses.includes(workspace.status);
+  let setting;
+  if (editable) {
+    try { setting = await runtime.workspaces.readGoogleLoginSetting(slug); } catch { /* The instance may be temporarily unavailable. */ }
+  }
+  return (
+    <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} section="access" searchParams={await searchParams}>
+      <section className="gaia-form" aria-labelledby="invitation-title">
+        <h3 id="invitation-title">Première invitation</h3>
+        <p>{workspaceStatuses[workspace.status].detail}</p>
+        {(workspace.status === 'ready' || reissuable) && <AccessInvitationActions slug={slug} name={workspace.name} csrf={auth.session.csrf}
+          canHandoff={workspace.status === 'ready'} canReissue={reissuable} />}
+        <div className="provider-form-actions"><InvitationRefresh /></div>
+      </section>
+      <section className="gaia-form" aria-labelledby="methods-title">
+        <h3 id="methods-title">Méthodes de connexion à Gaia</h3>
+        {editable ? <>
+          <p>Les membres peuvent se connecter avec leur mot de passe. La connexion Google est indépendante de l’autorisation des outils Google.</p>
+          <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
+            initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
+        </> : <p>Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>}
+      </section>
+    </WorkspaceSheet>
+  );
+}
