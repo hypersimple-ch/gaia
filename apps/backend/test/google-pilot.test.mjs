@@ -203,6 +203,39 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       invitations.set(tenant.slug, invitation);
     }
     const [a, b] = spaces;
+    // Replacing an invitation from Accès must invalidate the previous link, not just change the console.
+    async function replaceInvitation(space, correctedEmail) {
+      const access = `${supplier}/workspaces/${space.slug}/access`;
+      await operator.goto(access);
+      await button(operator, correctedEmail ? 'Corriger l’adresse e-mail…' : 'Renouveler le lien…').click();
+      const dialog = operator.getByRole('dialog');
+      if (correctedEmail) await dialog.getByLabel('Nouvelle adresse e-mail').fill(correctedEmail);
+      await dialog.getByRole('button', { name: correctedEmail ? 'Corriger et créer un nouveau lien' : 'Renouveler le lien', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      const ready = button(operator, 'Afficher le lien');
+      await eventually(async () => {
+        if (await ready.isVisible()) return true;
+        await button(operator, 'Actualiser la première invitation').click();
+        return false;
+      });
+      await ready.click();
+      const replacement = await dialog.getByLabel('Lien d’invitation').inputValue();
+      assert.notEqual(replacement, invitations.get(space.slug));
+      await dialog.getByText(correctedEmail ?? email, { exact: true }).waitFor();
+      const guest = await context.newPage();
+      try {
+        await guest.goto(invitations.get(space.slug));
+        await guest.getByRole('alert').filter({ hasText: 'Ce lien d’invitation est incomplet ou n’est plus valable' }).waitFor();
+        await guest.goto(replacement);
+        assert.equal(await guest.getByLabel('Adresse e-mail', { exact: true }).inputValue(), correctedEmail ?? email);
+      } finally { await guest.close(); }
+      invitations.set(space.slug, replacement);
+      await dialog.getByRole('button', { name: 'Confirmer la transmission', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await operator.getByText('Transmission confirmée', { exact: true }).waitFor();
+    }
+    await replaceInvitation(a);
+    await replaceInvitation(b, 'corrige@example.invalid');
     // The three destinations are independent and keep settings under the provider identity.
     await operator.goto(`${supplier}/workspaces/${a.slug}/capabilities`);
     await heading(operator, a.name).waitFor();
