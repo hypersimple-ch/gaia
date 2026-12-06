@@ -1211,9 +1211,9 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
   le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la
   console reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
-- **Espaces.** Les onglets « Tous / À traiter / Nouvel espace » restent visibles sur la liste
-  et sur le formulaire de création. Les deux premiers conservent leurs compteurs.
-  L’onglet courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
+- **Espaces.** La recherche et le filtre d’état sont suivis de l’action principale
+  « Créer un espace », alignée à droite lorsque la largeur le permet.
+  Elle ouvre la page de création sans onglets de filtre.
   L’heure du dernier relevé et le bouton discret à pictogramme seul `refaire`
   (nom accessible « Actualiser le suivi », remplacé visuellement par un indicateur CSS
   pendant l’attente) restent groupés, y compris en disposition étroite.

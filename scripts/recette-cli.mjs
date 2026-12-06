@@ -4,7 +4,7 @@ export async function createWorkspaceInvitation(page, supplier, tenant, email, l
   const { slug, name, color } = tenant;
   const button = name => page.getByRole('button', { name, exact: true });
   await page.goto(supplier);
-  await page.getByRole('link', { name: 'Nouvel espace', exact: true }).click();
+  await page.getByRole('link', { name: 'Créer un espace', exact: true }).click();
   const form = page.getByRole('form', { name: 'Nouvel espace' });
   for (const [label, value] of [
     ['Identifiant de l’espace', slug], ['Nom de l’entreprise', name], ['Adresse e-mail', email],
