@@ -130,10 +130,10 @@ Sur le contrôleur, installer les dépendances (`pnpm install --frozen-lockfile`
 | `GAIA_PROVIDER_STATE_KEY` | Clé de 32 octets en hexadécimal (`openssl rand -hex 32`). La générer une seule fois et la conserver hors de l’inventaire. |
 | `NODE_EXTRA_CA_CERTS` | Si le provisionneur utilise une CA privée, chemin du certificat de cette CA, défini avant le démarrage de Node. |
 
-Se connecter en deux étapes, comme dans les espaces clients, avec les identifiants et la session propres au fournisseur. « Tous » affiche l’inventaire SQLite en plaçant en tête les espaces qui demandent une intervention. « À traiter » n’affiche que ces espaces. Le filtre est inscrit dans l’URL et se retrouve en revenant par l’historique. À côté de l’heure du dernier relevé, le bouton à flèche circulaire (nom accessible « Actualiser le suivi ») relit l’inventaire sans changer le filtre et efface l’éventuel avis d’erreur de reprise. Pendant l’attente, un indicateur de chargement remplace la flèche sans déplacer le bouton, dont l’activation est bloquée. Ces commandes ne rechargent pas la page. « Nouvel espace » demande l’identifiant, l’apparence et l’adresse e-mail du premier administrateur, puis lance le provisionneur configuré.
+Se connecter en deux étapes, comme dans les espaces clients, avec les identifiants et la session propres au fournisseur. L’accueil **Espaces** affiche l’inventaire SQLite en plaçant en tête les espaces qui demandent une intervention. La recherche par nom, identifiant ou domaine se combine avec Tous les états, À traiter, Invitation prête et Déploiement bloqué. La recherche et le filtre sont inscrits dans l’URL ; un résultat vide permet de réinitialiser les deux. À côté de l’heure du dernier relevé, le bouton à flèche circulaire (nom accessible « Actualiser le suivi ») relit l’inventaire sans changer les critères et efface l’éventuel avis d’erreur de reprise. Pendant l’attente, un indicateur de chargement remplace la flèche sans déplacer le bouton, dont l’activation est bloquée. Ces commandes ne rechargent pas la page. « Créer un espace » ouvre le formulaire qui demande l’identifiant, l’apparence et l’adresse e-mail du premier administrateur, puis lance le provisionneur configuré.
 Resélectionner l’onglet courant « Nouvel espace » conserve le brouillon ; le lien reste ouvrable dans un autre onglet.
 
-L’inventaire reprend le tableau « Membres » : le suivi et les actions figurent sous le nom de chaque espace lorsque la largeur disponible est inférieure à 46 rem. « Afficher le lien » est une action directe ; les commandes secondaires se trouvent dans « Autres actions » à droite de la ligne.
+L’inventaire reprend le tableau « Membres » : l’origine, l’état et les actions figurent sous le nom et l’identifiant de chaque entreprise lorsque la largeur disponible est inférieure à 46 rem. Seule une origine confirmée est cliquable. « Afficher le lien » est une action directe ; les commandes secondaires se trouvent dans « Autres actions » à droite de la ligne.
 
 Si le déploiement n’est pas confirmé, vérifier d’abord dans l’outil d’exploitation que l’instance du bon espace existe et répond. Dans l’inventaire, choisir « Renseigner le déploiement vérifié… ». Le dialogue rappelle le nom de l’espace. Y saisir le secret de provisionnement de **cette instance** et, si elle est demandée, son origine HTTPS sans barre oblique finale.
 
@@ -185,6 +185,8 @@ pnpm replay
 ```
 
 `pnpm replay` construit la console fournisseur et la démarre sur loopback avec un inventaire jetable. Pour utiliser une image client dédiée, exporter `GAIA_LOCAL_IMAGE` avant de construire l’image et de lancer la recette. `GAIA_REPLAY_PORT` change le port de la console si nécessaire.
+
+Pour vérifier uniquement la recherche et les filtres du tableau avec trois espaces de recette dans un inventaire SQLite isolé, lancer `pnpm --filter @gaia/provider build && node scripts/recette-inventory.mjs`. Cette recette navigateur ne provisionne aucun espace et ne contacte aucune instance cliente.
 
 Prévoir quatre sous-réseaux Docker disponibles simultanément : deux par espace. Si Docker refuse d’allouer un sous-réseau, consulter la [procédure de rétablissement de capacité et de qualification de la reprise](infra/README.md#refus-dallocation-de-réseau-docker). Ne pas supprimer les réseaux d’autres projets ou d’espaces simplement arrêtés.
 

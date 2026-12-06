@@ -635,7 +635,7 @@ async function replay(page) {
     await page.keyboard.press('Escape');
     await menu.waitFor({state:'hidden'});
     await waitForFocus(trigger);
-    const nextControl = page.getByRole('link', {name:'Nouvel espace', exact:true});
+    const nextControl = page.getByRole('link', {name:'Créer un espace', exact:true});
     const focusAfterEscape = await nextControl.evaluateHandle(control => ({
       settled: new Promise(resolve => {
         function moveAfterEscape(event) {
@@ -925,17 +925,15 @@ async function replay(page) {
   }
 
   await providerSignIn();
-  const filter = page.getByRole('navigation', {name:'Espaces affichés'});
-  const allSpaces = filter.getByRole('link', {name:/^Tous/});
-  const pendingSpaces = filter.getByRole('link', {name:/^À traiter/});
-  const readTime = page.locator('.inventory-tools time');
+  const filter = page.getByLabel('État', {exact:true});
+  const readTime = page.locator('.inventory-follow-up time');
   async function expectView(pending) {
     await page.waitForURL(`${supplier}/${pending ? '?vue=a-traiter' : ''}`);
-    await filter.locator('[aria-current=page]').filter({hasText:pending ? 'À traiter' : 'Tous'}).waitFor();
+    equal(await filter.inputValue(), pending ? 'a-traiter' : 'tous', 'Filtre état');
   }
   await expectView(false);
   const inventorySession = await fontSession(page);
-  const inventoryText = ['#main-title', '.inventory-filter [href="/"]'];
+  const inventoryText = ['#main-title', '.inventory-state select'];
   const initialFaces = await renderedFaces(inventorySession, inventoryText);
   async function expectInventoryFacesUnchanged(subject) {
     equal(JSON.stringify(await renderedFaces(inventorySession, inventoryText)), JSON.stringify(initialFaces), subject);
@@ -946,7 +944,7 @@ async function replay(page) {
     if (type === 'Document' || type === 'Font' || new URL(request.url).pathname.endsWith('.woff2')) assetRequests++;
   });
   const inventoryDocument = await documentIdentity();
-  await pendingSpaces.click();
+  await filter.selectOption('a-traiter');
   await expectView(true);
   equal(await documentIdentity(), inventoryDocument, 'Le filtre conserve le document');
   await expectInventoryFacesUnchanged('Polices inchangées après filtrage');
@@ -959,7 +957,7 @@ async function replay(page) {
     page.getByRole('button', {name:'Actualiser le suivi'}).click(),
   ]);
   equal(refresh.headers()['cache-control'], 'no-store', 'Actualisation exclue du cache HTTP');
-  await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, lastReading);
+  await page.waitForFunction(previous => document.querySelector('.inventory-follow-up time').dateTime > previous, lastReading);
   await expectView(true);
   equal(await documentIdentity(), inventoryDocument, 'L’actualisation conserve le document');
   await expectInventoryFacesUnchanged('Polices inchangées après actualisation');
@@ -968,7 +966,7 @@ async function replay(page) {
   await page.goForward({waitUntil:'commit'});
   await expectView(true);
   equal(await documentIdentity(), inventoryDocument, 'Précédent/Suivant conservent le document');
-  await allSpaces.click();
+  await filter.selectOption('tous');
   await expectView(false);
   await expectInventoryFacesUnchanged('Polices de l’inventaire inchangées');
   equal(assetRequests, 0, 'Aucune requête de document ou police pendant le filtrage et l’actualisation');
@@ -1017,7 +1015,7 @@ async function replay(page) {
     const {x, y, width, height} = await refreshAfterRecovery.boundingBox();
     await page.mouse.click(x + width / 2, y + height / 2);
     releaseRefresh.resolve();
-    await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, recoveryReading);
+    await page.waitForFunction(previous => document.querySelector('.inventory-follow-up time').dateTime > previous, recoveryReading);
     equal(refreshRequests, 1, 'Une seule lecture malgré les appuis répétés');
   } finally {
     releaseRefresh.resolve();
@@ -1033,7 +1031,7 @@ async function replay(page) {
   const anchorDocument = await documentIdentity();
   const anchorReading = await readTime.getAttribute('datetime');
   await refreshAfterRecovery.click();
-  await page.waitForFunction(previous => document.querySelector('.inventory-tools time').dateTime > previous, anchorReading);
+  await page.waitForFunction(previous => document.querySelector('.inventory-follow-up time').dateTime > previous, anchorReading);
   await expectView(false);
   equal(await documentIdentity(), anchorDocument, 'L’actualisation depuis une ancre conserve le document');
   await page.goto(supplier);
@@ -1073,7 +1071,7 @@ async function replay(page) {
     const name = needsCorrection ? `${baseName} ${'W'.repeat(82)}` : baseName;
     if (!needsCorrection) await page.setViewportSize({width:390, height:844});
     await page.goto(supplier);
-    await page.getByRole('link', {name:'Nouvel espace'}).click();
+    await page.getByRole('link', {name:'Créer un espace'}).click();
     const form = page.getByRole('form', {name:'Nouvel espace'});
     if (await form.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable à la création');
     if (needsCorrection) {
@@ -2002,8 +2000,8 @@ async function replay(page) {
     await page.keyboard.press('Escape');
     await page.getByRole('menu').waitFor({ state: 'hidden' });
   }
-  await page.getByRole('link', {name:'À traiter 0', exact:true}).click();
-  await page.getByText('Aucun espace à traiter.', {exact:true}).waitFor();
+  await filter.selectOption('a-traiter');
+  await page.getByText('Aucun espace correspondant.', {exact:true}).waitFor();
   if (await jura.count()) throw Error('Renouvellement refusé présent dans la file À traiter');
   await page.goBack({waitUntil:'commit'});
   await expectView(false);

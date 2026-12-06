@@ -43,10 +43,10 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
           <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
           <span className="inventory-workspace-identifiers inventory-secondary">
             <span>{slug}</span>
-            {origin && <span>{origin}</span>}
           </span>
         </>
       }
+      origin={origin ? <a href={origin}>{origin}</a> : <span className="inventory-secondary">Non confirmée</span>}
       status={
         <>
           <span className="inventory-status" data-tone={tone}>

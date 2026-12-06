@@ -5,11 +5,36 @@
   gap: 0.625rem 1rem;
 }
 
+.inventory-search,
+.inventory-state {
+  display: grid;
+  gap: 0.25rem;
+}
+.inventory-search { flex: 1 1 15rem; min-inline-size: 0; }
+.inventory-control-label { font-weight: 600; font-size: 0.875rem; }
+.inventory-tools :is(input, select) {
+  min-inline-size: 0;
+  min-block-size: var(--provider-control-height);
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+}
+.inventory-tools :is(input, select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.inventory-create { align-self: end; margin-inline-start: auto; }
+
 .inventory-follow-up {
   display: flex;
   align-items: center;
   gap: 0.625rem 1rem;
-  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .inventory-filter > a {
@@ -21,7 +46,7 @@
 .inventory-count { font-variant-numeric: tabular-nums; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
-.provider-content > :is(.inventory-tools, .inventory-table-area, .inventory-empty) {
+.provider-content > :is(.inventory-tools, .inventory-follow-up, .inventory-table-area, .inventory-empty) {
   inline-size: 100%;
   max-inline-size: 65rem;
 }
@@ -29,8 +54,9 @@
 .inventory-table { overflow-wrap: anywhere; }
 
 @container gaia-table-wide (width >= 46rem) {
-  .inventory-table thead th:first-child { width: 30%; }
-  .inventory-table thead th:nth-child(2) { width: 40%; }
+  .inventory-table thead th:first-child { width: 23%; }
+  .inventory-table thead th:nth-child(2) { width: 25%; }
+  .inventory-table thead th:nth-child(3) { width: 30%; }
 }
 
 .inventory-workspace-name { font-weight: 600; }
@@ -88,6 +114,7 @@
 }
 
 .inventory-empty p { color: var(--muted); }
+.inventory-empty button { justify-self: start; }
 .inventory-empty a { width: fit-content; color: var(--accent); }
 
 @supports (corner-shape: squircle) {
