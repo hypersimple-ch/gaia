@@ -36,26 +36,42 @@ export function readHeader(root) {
   return { tokens, lineOf };
 }
 
-// Sanctioned deviations live in DESIGN.md only, so that each one passes through the design owner: an
-// exception exempts its values in its file from every rule. No comment in the source silences a finding.
-function readExceptions(tokens, lineOf) {
+// Sanctioned deviations live in DESIGN.md only, so that each one passes through the design owner. A file
+// exception exempts its values in its file from every rule of the source check; a selector exception exempts
+// the elements it matches from every rule of the rendered check. No comment in the source silences a finding.
+// Both checks read the whole list, so that a malformed entry stops either of them.
+const shape = 'fichier et valeurs, ou selecteur, avec raison';
+export function readExceptions({ tokens, lineOf }) {
   const list = tokens.exceptions ?? [];
-  if (!Array.isArray(list)) fail('exceptions, dans DESIGN.md, doit être une liste d’entrées avec fichier, valeurs et raison.');
-  return list.map((entry, position) => {
+  if (!Array.isArray(list)) fail(`exceptions, dans DESIGN.md, doit être une liste d’entrées (${shape}).`);
+  const files = [];
+  const selectors = [];
+  for (const [position, entry] of list.entries()) {
     const where = `exception n° ${position + 1} de DESIGN.md`;
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) fail(`${where} : une entrée avec fichier, valeurs et raison est attendue.`);
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) fail(`${where} : une entrée est attendue (${shape}).`);
+    const byFile = entry.fichier !== undefined;
+    const bySelector = entry.selecteur !== undefined;
+    if (byFile && bySelector) fail(`${where} : fichier ou selecteur, pas les deux.`);
+    if (!byFile && !bySelector) fail(`${where} : fichier (avec valeurs) ou selecteur est attendu.`);
+    if (typeof entry.raison !== 'string' || !entry.raison.trim()) fail(`${where} : raison doit dire pourquoi l’écart est admis.`);
+    if (bySelector) {
+      if (typeof entry.selecteur !== 'string' || !entry.selecteur.trim()) fail(`${where} : selecteur doit donner un sélecteur CSS.`);
+      if (entry.valeurs !== undefined) fail(`${where} : valeurs ne s’emploie qu’avec fichier ; un selecteur exempte les éléments qu’il désigne de toutes les règles.`);
+      selectors.push({ selector: entry.selecteur.trim(), line: lineOf(['exceptions', position, 'selecteur']) });
+      continue;
+    }
     if (typeof entry.fichier !== 'string' || !entry.fichier.trim()) fail(`${where} : fichier doit donner le chemin d’un fichier.`);
     const { valeurs } = entry;
     if (!Array.isArray(valeurs) || valeurs.length === 0 || valeurs.some((value) => !['string', 'number'].includes(typeof value))) {
       fail(`${where} : valeurs doit être une liste non vide des valeurs exemptées.`);
     }
-    if (typeof entry.raison !== 'string' || !entry.raison.trim()) fail(`${where} : raison doit dire pourquoi l’écart est admis.`);
-    return {
+    files.push({
       // Paths are relative to the root, with forward slashes, as findings name their files.
       file: entry.fichier.trim().replaceAll('\\', '/').replace(/^(?:\.\/)+/, ''),
       values: valeurs.map((value, index) => ({ text: String(value), line: lineOf(['exceptions', position, 'valeurs', index]) })),
-    };
-  });
+    });
+  }
+  return { files, selectors };
 }
 
 // Values are compared as written, ignoring letter case and spacing: a colour is exempted in the notation
@@ -104,14 +120,15 @@ function lengthTokens(entries) {
   });
 }
 
-// The allowed values: the palette, the radii, the font sizes and the exceptions.
+// The allowed values: the palette, the radii, the font sizes and the file exceptions.
 export function readDesign(root) {
-  const { tokens, lineOf } = readHeader(root);
+  const header = readHeader(root);
+  const { tokens } = header;
   const typography = Object.entries(tokens.typography ?? {}).filter(([, style]) => style?.fontSize !== undefined);
   return {
     colours: palette(tokens),
     radii: lengthTokens(Object.entries(tokens.rounded ?? {}).map(([name, value]) => [`rounded.${name}`, name, value])),
     fontSizes: lengthTokens(typography.map(([name, style]) => [`typography.${name}.fontSize`, name, style.fontSize])),
-    exceptions: readExceptions(tokens, lineOf),
+    exceptions: readExceptions(header).files,
   };
 }
