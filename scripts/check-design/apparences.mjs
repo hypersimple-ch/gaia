@@ -3,7 +3,7 @@
 // logos live at a fictitious address that the check serves itself, by intercepting the browser's requests:
 // no logo request leaves the machine.
 import { brandShades } from '../../packages/provisioning/src/appearance.js';
-import { hexToRgb, isHexColour } from './colours.mjs';
+import { hexToRgb, isHexColour, rgbToHex } from './colours.mjs';
 
 // The fictitious address of the logos. `.invalid` is never resolved (RFC 2606).
 export const logoOrigin = 'https://logos.invalid';
@@ -62,13 +62,11 @@ export function logoResponse(url) {
     : { status: 404, contentType: 'text/plain; charset=utf-8', body: 'Logo introuvable.' };
 }
 
-const hex = (text) => `#${hexToRgb(text).map((channel) => channel.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-
 // The colours of the displayed espace that stand for the nuit palette colours of DESIGN.md: its couleur
 // primaire for nuit, and for nuit-doux the pale shade the apparence module derives from it (as the theme
 // derives its other shades from Gaia's navy). Under Gaia par défaut, they are nuit and nuit-doux themselves.
 export function shadesOf(couleurPrimaire, { 'nuit-doux': nuitDoux }) {
-  const shades = { nuit: hex(couleurPrimaire) };
-  if (typeof nuitDoux === 'string' && isHexColour(nuitDoux)) shades['nuit-doux'] = hex(brandShades(couleurPrimaire)(nuitDoux));
+  const shades = { nuit: rgbToHex(hexToRgb(couleurPrimaire)) };
+  if (typeof nuitDoux === 'string' && isHexColour(nuitDoux)) shades['nuit-doux'] = rgbToHex(hexToRgb(brandShades(couleurPrimaire)(nuitDoux)));
   return shades;
 }

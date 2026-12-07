@@ -151,10 +151,15 @@ async function inspectScreen(browser, tenant, check, screen, apparence, viewport
     const shown = await shownApparence(page);
     // Fonts and logo loaded, before the apparence can fail the screen.
     await capture();
+    // A refused request can explain an apparence not shown: it is said first.
+    const nothingLeft = () => {
+      if (escaped.length) throw Error(`l’écran a demandé des adresses hors de la machine, refusées : ${[...new Set(escaped)].join(', ')}.`);
+    };
+    nothingLeft();
     const mismatch = apparenceMismatch(shown, apparence);
     if (mismatch) throw Error(`l’écran n’affiche pas l’apparence « ${apparence.nom} » : ${mismatch}.`);
     const findings = await check.inspect(page, apparence);
-    if (escaped.length) throw Error(`l’écran a demandé des adresses hors de la machine, refusées : ${[...new Set(escaped)].join(', ')}.`);
+    nothingLeft();
     // An element without an entry is named in the message.
     return findings.map(({ component, rule, message }) => ({
       where: `${screen.nom} (${screen.etat}, ${apparence.nom}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
