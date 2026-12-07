@@ -1,7 +1,7 @@
 // Rendered design check: reports the elements of the application's screens that drift from their component
 // entries in DESIGN.md, the interactive elements no entry describes, what stays nuit under a client's
-// apparence, what can no longer be read or told apart under it, and the entries and selector exceptions
-// no screen shows. It starts the application in one
+// apparence, what can no longer be read or told apart under it, a logo that does not fit its bar, and the
+// entries and selector exceptions no screen shows. It starts the application in one
 // disposable espace d'entreprise (Docker is needed), prepares it once through its normal interfaces, and
 // opens every screen of check-design/screens.mjs in each of its states, under five fictitious apparences de
 // l'espace, and under Gaia par défaut a second time with forced colours, where it only checks the borders of
