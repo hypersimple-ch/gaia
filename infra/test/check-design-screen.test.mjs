@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
 import { answered, answerRequests, held } from '../../scripts/check-design/answers.mjs';
-import { apparences, gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
+import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { screenCheck } from '../../scripts/check-design/page.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
@@ -39,7 +39,7 @@ function designRoot(t, header) {
 // and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
 // pages are 1366 px wide unless `width` is given, and rendered under forced-colours emulation with
 // `forcedColours`. The findings of the rules that have tests of their own (contrast, distinction, errors,
-// overflow, forced colours) are left out, unless `all` is set.
+// overflow, forced colours, logo) are left out, unless `all` is set.
 async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false }) {
   const root = designRoot(t, { components, selecteurs, exceptions });
   const check = screenCheck(readHeader(root));
@@ -48,11 +48,13 @@ async function run(t, { components, selecteurs, exceptions, pages, apparence = g
     const page = await browser.newPage({ viewport: { width, height: 768 } });
     t.after(() => page.close());
     if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+    // The logo of the apparence is served at its fictitious address, as the command serves it.
+    await page.route(`${logoOrigin}/**`, (route) => route.fulfill(logoResponse(route.request().url(), [apparence])));
     await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
     found.push(...await check.inspect(page, apparence, { forcedColours }));
   }
   const { findings: coverage, planned } = check.finish();
-  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...screenRules].includes(finding.rule));
+  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...screenRules, ...logoRules].includes(finding.rule));
   return { findings, coverage, planned, root };
 }
 
@@ -1088,4 +1090,90 @@ test('couleurs-forcees: under forced colours only this rule applies; otherwise i
   const usual = (await run(t, design)).findings.map((finding) => finding.rule);
   assert.ok(!usual.includes('couleurs-forcees'), JSON.stringify(usual));
   for (const rule of ['fond', 'sans-fiche', 'contraste-texte', 'erreur-sans-phrase', 'debordement']) assert.ok(usual.includes(rule), rule);
+});
+
+// The rules of the logo, tested on their own; the tests above leave them out.
+const logoRules = ['logo-contraste', 'logo-proportions', 'logo-place', 'logo-echec'];
+
+const rouge = apparences.find((apparence) => apparence.nom === 'Rouge');
+
+// An apparence whose logo, at a fictitious address, is the given SVG drawing, or fails to load (null).
+const withLogo = (svg, apparence = rouge) => ({ ...apparence, logo: { url: `${logoOrigin}/essai.svg`, svg } });
+
+// A logo of the given size, drawing the given shapes.
+const drawing = (shapes, { width = 240, height = 96 } = {}) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${shapes}</svg>`;
+// A logo all in one colour.
+const filled = (colour) => drawing(`<rect width="240" height="96" fill="${colour}"/>`);
+
+// The bar of an espace on white: its logo, drawn with the given style, and its name.
+const bar = (apparence, { style = 'height: 44px', around = 'background: #FFFFFF' } = {}) =>
+  `<header class="barre" style="display: flex; align-items: center; gap: 14px; padding: 12px; ${around}">${apparence.logo
+    ? `<img src="${apparence.logo.url}" alt="" style="${style}">` : ''}<span>${apparence.entreprise}</span></header>`;
+
+// The findings of the rules of the logo for one static page, under `apparence`, as « rule element »; only
+// those of `rule`, if given.
+async function logoFindings(t, apparence, body = bar(apparence), { rule, ...design } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...design, apparence, pages: [body], all: true });
+  return findings.filter((finding) => (rule ? [rule] : logoRules).includes(finding.rule)).map((finding) => `${finding.rule} ${finding.element}`);
+}
+
+test('logo-contraste: a logo whose clearest pixels stay below 3:1 against the bar is reported', async (t) => {
+  for (const [label, colour, reported] of [['violation', '#FFFFFF', true], ['pass', '#0F1115', false],
+    ['exact', steps.marque.exact, false], ['past', steps.marque.past, true]]) {
+    const found = await logoFindings(t, withLogo(filled(colour)), undefined, { rule: 'logo-contraste' });
+    assert.equal(found.length, reported ? 1 : 0, `${label} (${colour}) : ${JSON.stringify(found)}`);
+  }
+});
+
+test('logo-contraste: a finding names the logo, its clearest pixels against the bar, the ratio found and the ratio expected', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, apparence: withLogo(filled(steps.marque.past)),
+    pages: [bar(withLogo(filled(steps.marque.past)))] });
+  assert.deepEqual(findings.filter((finding) => finding.rule === 'logo-contraste').map(({ message, ...finding }) => finding), [{
+    rule: 'logo-contraste', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: '#00A6A6 sur #FFFFFF (2,99:1)', expected: '3:1',
+  }]);
+});
+
+test('logo-contraste: transparent pixels are ignored, a pale shape is not saved by a dark one too faint to see', async (t) => {
+  const margins = (colour) => drawing(`<rect x="80" y="24" width="80" height="48" fill="${colour}"/>`);
+  assert.deepEqual(await logoFindings(t, withLogo(margins('#0F1115')), undefined, { rule: 'logo-contraste' }), [], 'marges transparentes, forme sombre');
+  assert.equal((await logoFindings(t, withLogo(margins('#FFFFFF')), undefined, { rule: 'logo-contraste' })).length, 1, 'marges transparentes, forme blanche');
+  const faint = drawing('<rect width="240" height="96" fill="#FFFFFF"/><rect width="240" height="96" fill="#0F1115" fill-opacity="0.1"/>');
+  assert.equal((await logoFindings(t, withLogo(faint), undefined, { rule: 'logo-contraste' })).length, 1, 'voile sombre à 10 %');
+  // The bar is that behind the logo: a dark bar makes a white logo readable.
+  assert.deepEqual(await logoFindings(t, withLogo(filled('#FFFFFF')), bar(withLogo(filled('#FFFFFF')), { around: 'background: #0F1115' }), { rule: 'logo-contraste' }), []);
+});
+
+test('logo: under the five apparences, the white logo of Rouge is reported for its contrast and the failing logo of Gris for its hole', async (t) => {
+  const found = {};
+  for (const apparence of apparences) found[apparence.nom] = (await logoFindings(t, apparence)).map((finding) => finding.split(' ')[0]);
+  assert.deepEqual(found, { 'Gaia par défaut': [], Jaune: [], 'Presque noir': [], Rouge: ['logo-contraste'], Gris: ['logo-echec'] });
+});
+
+test('logo-echec: a logo that fails to load and still takes room is reported; one that takes none is silent', async (t) => {
+  const failing = withLogo(null);
+  const inline = (style) => `<div class="barre" style="padding: 12px"><img src="${failing.logo.url}" alt="" style="display: inline-block; ${style}"><span>Nom</span></div>`;
+  for (const [label, body, reported] of [
+    ['violation : place réservée', bar(failing), true],
+    ['violation : icône d’image cassée', bar(failing).replace(' alt=""', ''), true],
+    ['pass : masqué', bar(failing, { style: 'display: none' }), false],
+    ['exact : aucune place', inline('width: 0; height: 0'), false],
+    ['past : un pixel', inline('width: 1px; height: 0'), true],
+    ['past : une marge d’un pixel', inline('width: 0; height: 0; margin-right: 1px'), true],
+    ['past : l’écart de la barre avec le nom', bar(failing, { style: 'width: 0; height: 0' }), true],
+    ['invisible, sa place réservée', bar(failing, { style: 'height: 44px; visibility: hidden' }), true],
+  ]) {
+    const found = await logoFindings(t, failing, body);
+    assert.deepEqual(found, reported ? [`logo-echec img ${logoOrigin}/essai.svg`] : [], label);
+  }
+});
+
+test('logo-echec: a finding names the logo, the room it takes and what is expected', async (t) => {
+  const failing = withLogo(null);
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, apparence: failing,
+    pages: [bar(failing, { style: 'width: 40px; height: 44px' })] });
+  assert.deepEqual(findings.filter((finding) => finding.rule === 'logo-echec').map(({ message, ...finding }) => finding), [{
+    rule: 'logo-echec', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: '40 × 44 px, écart de 14 px avec ses voisins', expected: 'aucune place',
+  }]);
+  assert.match(findings.find((finding) => finding.rule === 'logo-echec').message, /ne se charge pas/);
 });

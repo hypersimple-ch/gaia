@@ -10,6 +10,7 @@ import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './c
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings } from './contrast.mjs';
 import { DesignError, readExceptions } from './design.mjs';
+import { logoFindings } from './logo.mjs';
 
 // The computed properties the comparison reads.
 const properties = ['background-color', 'color', 'border-top-left-radius', 'border-top-right-radius',
@@ -25,9 +26,10 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // selector matches; when `surveyPaint` is set, the colours every element paints, as computed; and what the
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
 // fields marked invalid without an error sentence; when `narrow` is set, the overflow of the document and the
-// clipped texts. When `forcedColours` is set, only the exceptions and the borders of buttons and fields. A
-// hidden element is not on screen: it is left out. An exempted element is only counted.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours }) {
+// clipped texts; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only
+// the exceptions and the borders of buttons and fields. A hidden element is not on screen: it is left out.
+// An exempted element is only counted.
+async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -146,8 +148,70 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
   return {
     components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: invalidWithoutSentence(),
-    overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [],
+    overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [], logos: await logos(),
   };
+
+  // Each image of the logo's address, once it has loaded or failed, unless it is exempted. A logo that loads
+  // and is shown comes with the colours of its pixels that are not transparent, as rgba(), and the boxes
+  // behind it as nodes (see contrast.mjs); `unreadable` when the browser refuses to read them.
+  async function logos() {
+    if (!logo) return [];
+    const found = [];
+    for (const image of document.querySelectorAll('img')) {
+      if (image.src !== logo || insideExempt(image)) continue;
+      const loaded = await image.decode().then(() => true, () => false);
+      const label = `${describe(image)} ${logo}`;
+      if (!loaded) {
+        // A logo that is not rendered takes no room.
+        if (image.checkVisibility()) found.push({ label, failed: roomOf(image) });
+        continue;
+      }
+      if (!shown(image)) continue;
+      const record = recorder();
+      found.push({ label, nodes: record.nodes, node: record.node(image), ...await pixelsOf(image) });
+    }
+    return found;
+  }
+
+  // The room an element takes in the page: its box, its margins and, as an item of a flex or grid box, the
+  // gap it leaves beside the other items.
+  function roomOf(element) {
+    const { width, height } = element.getBoundingClientRect();
+    const computed = getComputedStyle(element);
+    const margin = ['Top', 'Right', 'Bottom', 'Left'].some((side) => Number.parseFloat(computed[`margin${side}`]) !== 0);
+    const parent = element.parentElement;
+    const layout = parent && getComputedStyle(parent);
+    const item = layout && /\b(flex|grid)\b/.test(layout.display) && !['absolute', 'fixed'].includes(computed.position)
+      && [...parent.childNodes].some((node) => node !== element
+        && (node.nodeType === Node.TEXT_NODE ? node.textContent.trim() : node instanceof Element && node.getClientRects().length > 0));
+    const gap = item ? Math.max(...[layout.columnGap, layout.rowGap].map((value) => Number.parseFloat(value) || 0)) : 0;
+    return { width, height, margin, gap };
+  }
+
+  // The colours of the pixels of an image that are not transparent, each once, drawn at its natural size
+  // (at most 512 px on its longer side). The image is loaded again, asking its server for the right to read it.
+  async function pixelsOf(image) {
+    const scale = Math.min(1, 512 / Math.max(image.naturalWidth, image.naturalHeight, 1));
+    const [width, height] = [image.naturalWidth, image.naturalHeight].map((side) => Math.max(1, Math.round(side * scale)));
+    const copy = new Image();
+    copy.crossOrigin = 'anonymous';
+    copy.src = image.currentSrc || image.src;
+    try {
+      await copy.decode();
+      const canvas = document.createElement('canvas');
+      Object.assign(canvas, { width, height });
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(copy, 0, 0, width, height);
+      const { data } = context.getImageData(0, 0, width, height);
+      const colours = new Set();
+      for (let index = 0; index < data.length; index += 4) {
+        if (data[index + 3] > 0) colours.add(`rgba(${data[index]}, ${data[index + 1]}, ${data[index + 2]}, ${data[index + 3] / 255})`);
+      }
+      return { colours: [...colours] };
+    } catch (error) {
+      return { unreadable: String(error?.message ?? error) };
+    }
+  }
 
   // The elements whose own text is clipped: a line of it lies beyond the box that clips it, across by more
   // than half a pixel, down by more than a quarter of its height. A line is as high as its font's ascent and
@@ -729,6 +793,7 @@ export function screenCheck(header) {
         primaries: primarySelectors,
         narrow: (page.viewportSize()?.width ?? Infinity) <= phoneWidth,
         forcedColours,
+        logo: apparence.logo?.url ?? null,
       });
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
@@ -776,6 +841,7 @@ export function screenCheck(header) {
       }
     }
     findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
+    findings.push(...logoFindings(collected.logos, { apparence }));
     const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
     const { overflow } = collected;
     const culprits = overflow?.culprits.filter((culprit) => !culprit.exempt) ?? [];

@@ -54,12 +54,14 @@ export const apparences = [
 // Gaia's own apparence, the reference: the one under which nuit is expected.
 export const [gaiaParDefaut] = apparences;
 
-// What a logo address answers, for the browser's request to it.
-export function logoResponse(url) {
-  const logo = apparences.find((apparence) => apparence.logo?.url === url)?.logo;
+// What a logo address answers, for the browser's request to it, among the logos of `known`. A logo is served
+// to any origin, so that the check can read its pixels to measure its contrast.
+export function logoResponse(url, known = apparences) {
+  const logo = known.find((apparence) => apparence.logo?.url === url)?.logo;
+  const headers = { 'Access-Control-Allow-Origin': '*' };
   return logo?.svg
-    ? { status: 200, contentType: 'image/svg+xml', body: logo.svg }
-    : { status: 404, contentType: 'text/plain; charset=utf-8', body: 'Logo introuvable.' };
+    ? { status: 200, contentType: 'image/svg+xml', headers, body: logo.svg }
+    : { status: 404, contentType: 'text/plain; charset=utf-8', headers, body: 'Logo introuvable.' };
 }
 
 // The colours of the displayed espace that stand for the nuit palette colours of DESIGN.md: its couleur

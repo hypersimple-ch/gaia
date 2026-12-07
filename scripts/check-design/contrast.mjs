@@ -81,7 +81,7 @@ function weakest(ones, others) {
 }
 
 // The nodes as the page sent them, with what their backgrounds paint.
-const withFills = (nodes) => nodes.map((node) => ({ ...node, opacity: Number(node.opacity), fills: fillsOf(node) }));
+export const withFills = (nodes) => nodes.map((node) => ({ ...node, opacity: Number(node.opacity), fills: fillsOf(node) }));
 
 // A mark as it is seen and what it is seen against, with the contrast between them; null when it cannot be
 // told (a colour that cannot be read, an image behind) or when it paints nothing.
@@ -104,9 +104,9 @@ function appearance(nodes, { node, kind, colour, over }) {
 const drawn = (measured) => measured && measured.ratio > 1.0001;
 
 // A ratio as WCAG compares it, never rounded up: 4.499 shows as 4,49:1.
-const showRatio = (ratio) => `${String(Math.floor(ratio * 100) / 100).replace('.', ',')}:1`;
+export const showRatio = (ratio) => `${String(Math.floor(ratio * 100) / 100).replace('.', ',')}:1`;
 const hexOf = (rgb) => rgbToHex(rgb.map((channel) => Math.round(channel)));
-const showPair = ({ seen: one, against }) => `${hexOf(one)} sur ${hexOf(against)}`;
+export const showPair = ({ seen: one, against }) => `${hexOf(one)} sur ${hexOf(against)}`;
 const showMark = (measured) => `${measured.kind} ${showPair(measured)} (${showRatio(measured.ratio)})`;
 
 // The findings of the rules of contrast and distinction for one surveyed page, under `apparence`.
@@ -205,7 +205,7 @@ function clearestChange(disabled, enabled) {
 
 // The mark that stands out most from what is behind it, among those that can be told from it at all; null
 // when none can: the element is then told by its text alone.
-function clearestOf(nodes, marks) {
+export function clearestOf(nodes, marks) {
   return marks.map((mark) => measure(nodes, mark)).filter(drawn)
     .reduce((clearest, measured) => (!clearest || measured.ratio > clearest.ratio ? measured : clearest), null);
 }
