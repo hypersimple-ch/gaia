@@ -168,9 +168,31 @@ async function collect({ components, exceptions, interactive, properties, survey
       }
       if (!shown(image)) continue;
       const record = recorder();
-      found.push({ label, nodes: record.nodes, node: record.node(image), ...await pixelsOf(image) });
+      found.push({ label, ...geometryOf(image), nodes: record.nodes, node: record.node(image), ...await pixelsOf(image) });
     }
     return found;
+  }
+
+  // Where an image is drawn: its natural size, its border box, its content box, how its picture fits in it
+  // (object-fit, object-position) and its place, the padding box of the box that holds it.
+  function geometryOf(image) {
+    const computed = getComputedStyle(image);
+    const length = (value) => Number.parseFloat(value) || 0;
+    const box = image.getBoundingClientRect();
+    const inset = (rect, style, kinds) => {
+      const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left']
+        .map((side) => kinds.reduce((sum, kind) => sum + length(style[kind.replace('*', side)]), 0));
+      return { left: rect.left + left, top: rect.top + top, width: rect.width - left - right, height: rect.height - top - bottom };
+    };
+    const parent = image.parentElement;
+    return {
+      natural: { width: image.naturalWidth, height: image.naturalHeight },
+      box: { left: box.left, top: box.top, width: box.width, height: box.height },
+      content: inset(box, computed, ['border*Width', 'padding*']),
+      fit: computed.objectFit,
+      position: computed.objectPosition,
+      place: parent ? inset(parent.getBoundingClientRect(), getComputedStyle(parent), ['border*Width']) : null,
+    };
   }
 
   // The room an element takes in the page: its box, its margins and, as an item of a flex or grid box, the

@@ -1177,3 +1177,56 @@ test('logo-echec: a finding names the logo, the room it takes and what is expect
   }]);
   assert.match(findings.find((finding) => finding.rule === 'logo-echec').message, /ne se charge pas/);
 });
+
+// A dark logo of 240 × 96, which reads on white: only its size and place are in question.
+const dark = withLogo(filled('#0F1115'));
+// The logo in a bar of 300 px, with its padding of 12 px, drawn with the given style.
+const narrowBar = (style) => `<div class="barre" style="width: 300px; padding: 12px; background: #FFFFFF"><img src="${dark.logo.url}" alt="" style="display: block; ${style}"></div>`;
+
+test('logo-proportions: a logo drawn with other proportions than its own, by half a pixel past its shorter side, is reported', async (t) => {
+  for (const [label, style, reported] of [['violation', 'width: 200px; height: 44px', true], ['pass', 'height: 44px', false],
+    ['exact', 'width: 110px; height: 44.5px', false], ['past', 'width: 110px; height: 45px', true],
+    ['contain', 'width: 200px; height: 44px; object-fit: contain', false], ['scale-down', 'width: 200px; height: 44px; object-fit: scale-down', false]]) {
+    const found = await logoFindings(t, dark, bar(dark, { style }));
+    assert.deepEqual(found, reported ? [`logo-proportions img ${logoOrigin}/essai.svg`] : [], `${label} (${style})`);
+  }
+  // A tall logo is measured on its width.
+  const tall = withLogo(drawing('<rect width="96" height="240" fill="#0F1115"/>', { width: 96, height: 240 }));
+  assert.deepEqual(await logoFindings(t, tall, bar(tall, { style: 'width: 40px; height: 100px' })), [], 'haut, 40 × 100');
+  assert.equal((await logoFindings(t, tall, bar(tall, { style: 'width: 41px; height: 100px' }))).length, 1, 'haut, 41 × 100');
+});
+
+test('logo-place: a logo larger than its place, past the bar by more than half a pixel or cut in its own box, is reported', async (t) => {
+  for (const [label, style, reported] of [['violation', 'width: 600px', true], ['pass', 'width: 200px', false],
+    ['exact', 'width: 288.5px', false], ['past', 'width: 289px', true],
+    ['cover', 'width: 100px; height: 100px; object-fit: cover', true], ['none', 'width: 100px; height: 44px; object-fit: none', true],
+    ['décalé', 'width: 240px; height: 96px; object-fit: none; object-position: 10px 0', true]]) {
+    const found = await logoFindings(t, dark, narrowBar(style));
+    assert.deepEqual(found, reported ? [`logo-place img ${logoOrigin}/essai.svg`] : [], `${label} (${style})`);
+  }
+});
+
+test('logo-proportions, logo-place: a finding names the size found and the size expected', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, apparence: dark,
+    pages: [bar(dark, { style: 'width: 200px; height: 44px' }), narrowBar('width: 600px; height: 240px')] });
+  assert.deepEqual(findings.filter((finding) => logoRules.includes(finding.rule)).map(({ message, ...finding }) => finding), [{
+    rule: 'logo-proportions', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: '200 × 44 px', expected: '200 × 80 px (proportions 240 × 96)',
+  }, {
+    rule: 'logo-place', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: 'dépasse sa place de 312 px', expected: 'dans sa place, entier',
+  }]);
+});
+
+test('logo: a hidden or exempted logo, transparent margins and a page without the logo of the espace are silent', async (t) => {
+  const pale = withLogo(filled('#FFFFFF'));
+  for (const [label, apparence, body, design] of [
+    ['masqué', pale, bar(pale, { style: 'display: none' })],
+    ['invisible', pale, bar(pale, { style: 'width: 200px; height: 44px; visibility: hidden' })],
+    ['transparent', pale, bar(pale, { style: 'width: 200px; height: 44px; opacity: 0' })],
+    ['exempté', pale, bar(pale, { style: 'width: 200px; height: 44px' }), { exceptions: [{ selecteur: '.barre img', raison: 'Logo fourni tel quel.' }] }],
+    ['exempté en échec', withLogo(null), bar(withLogo(null)), { exceptions: [{ selecteur: '.barre', raison: 'Barre fournie telle quelle.' }] }],
+    ['marges transparentes', withLogo(drawing('<rect x="100" y="0" width="40" height="96" fill="#0F1115"/>')), null],
+    ['Gaia par défaut, une autre image', gaiaParDefaut, `<img src="${pale.logo.url}" alt="" style="width: 200px; height: 44px">`],
+  ]) {
+    assert.deepEqual(await logoFindings(t, apparence, body ?? bar(apparence), design), [], label);
+  }
+});
