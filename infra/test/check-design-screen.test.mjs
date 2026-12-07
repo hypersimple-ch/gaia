@@ -36,8 +36,9 @@ function designRoot(t, header) {
 }
 
 // One run of the check over static pages, one after the other, given the component entries, the selectors
-// and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run.
-async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut }) {
+// and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
+// findings of contrast and distinction are left out, unless `all` is set: they have tests of their own.
+async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false }) {
   const root = designRoot(t, { components, selecteurs, exceptions });
   const check = screenCheck(readHeader(root));
   const found = [];
@@ -48,7 +49,8 @@ async function run(t, { components, selecteurs, exceptions, pages, apparence = g
     found.push(...await check.inspect(page, apparence));
   }
   const { findings: coverage, planned } = check.finish();
-  return { findings: found, coverage, planned, root };
+  const findings = all ? found : found.filter((finding) => !legibilityRules.includes(finding.rule));
+  return { findings, coverage, planned, root };
 }
 
 // The findings for one static page.
@@ -513,4 +515,104 @@ test('the browser holds or answers the requests a state names, lets the others t
   });
   assert.deepEqual(results, { outcome: 'waiting', answered: [201, { from: 'préparé' }], through: { from: 'espace' } });
   assert.deepEqual(answers.notMade(), ['GET /api/never']);
+});
+
+// The rules of contrast and distinction, tested on their own; the tests above leave them out.
+const legibilityRules = ['contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
+  'distinction-destructive', 'distinction-desactive'];
+
+// The findings of the rules of contrast and distinction for one static page, as « rule element ».
+async function legibility(t, body, { apparence = gaiaParDefaut, ...design } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...design, apparence, pages: [body], all: true });
+  return findings.filter((finding) => legibilityRules.includes(finding.rule)).map((finding) => `${finding.rule} ${finding.element}`);
+}
+
+// Colours one step on either side of each threshold, on white or obsidienne: at the threshold or just past it.
+// #158484 on white is 4.501:1, #168484 4.499:1; #23A5A5 on white 3.001:1, #00A6A6 2.998:1; #013A3A against
+// obsidienne 1.5006:1, #003A3A 1.4994:1.
+const steps = {
+  texte: { violation: '#D4574E', pass: '#0F1115', exact: '#158484', past: '#168484' },
+  marque: { violation: '#F2C94C', pass: '#263E6C', exact: '#23A5A5', past: '#00A6A6' },
+  distinction: { violation: '#111111', pass: '#263E6C', exact: '#013A3A', past: '#003A3A' },
+};
+
+// Four cases of one rule: a clear violation and a value just past the threshold are reported; a clear pass
+// and a value exactly at the threshold are silent.
+async function fourCases(t, rule, page, colours, design = {}) {
+  for (const [label, expected] of [['violation', [rule]], ['pass', []], ['exact', []], ['past', [rule]]]) {
+    const found = (await legibility(t, page(colours[label]), design)).map((finding) => finding.split(' ')[0]);
+    assert.deepEqual(found, expected, `${label} (${colours[label]})`);
+  }
+}
+
+test('contraste-texte: a text below 4.5:1 against its background is reported, one at 4.5:1 is silent', async (t) => {
+  await fourCases(t, 'contraste-texte', (colour) => `<p style="color: ${colour}">Texte</p>`, steps.texte);
+});
+
+test('contraste-texte: the background is the nearest painted ancestor, with alpha and opacity composited', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <section style="background: #0F1115"><div><p style="color: #FFFFFF">Blanc sur obsidienne</p></div></section>
+    <section style="background: #0F1115"><div><p style="color: #5B6270">Gris sur obsidienne</p></div></section>
+    <div style="background: #FFFFFF"><p style="color: rgb(15 17 21 / 60%)">Obsidienne à 60 %</p></div>
+    <div style="background: #FFFFFF"><p style="color: rgb(15 17 21 / 50%)">Obsidienne à 50 %</p></div>
+    <section style="background: #0F1115"><div style="background: rgb(255 255 255 / 90%)"><p style="color: #5B6270">Voile blanc</p></div></section>
+    <section style="background: #0F1115"><div style="background: rgb(255 255 255 / 20%)"><p style="color: #5B6270">Voile léger</p></div></section>
+    <div style="opacity: 0.4"><p style="color: #0F1115">Groupe estompé</p></div>
+    <div style="background: linear-gradient(#FFFFFF, #0F1115)"><p style="color: #5B6270">Sur un dégradé</p></div>
+    <div style="background: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) #0F1115"><p style="color: #5B6270">Sur une image</p></div>`), [
+    'contraste-texte p « Gris sur obsidienne »',
+    'contraste-texte p « Obsidienne à 50 % »',
+    'contraste-texte p « Voile léger »',
+    'contraste-texte p « Groupe estompé »',
+    'contraste-texte p « Sur un dégradé »',
+  ]);
+});
+
+test('contraste-texte: a field\'s value and placeholder are texts', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <input aria-label="Valeur" value="Valeur pâle" style="color: #C3CCD7; border: 1px solid #0F1115">
+    <input aria-label="Indication" placeholder="Indication pâle" class="pale" style="border: 1px solid #0F1115">
+    <input aria-label="Lisible" placeholder="Indication lisible" style="border: 1px solid #0F1115">
+    <style>.pale::placeholder { color: #C3CCD7 }</style>`), [
+    'contraste-texte input « Valeur »',
+    'contraste-texte input.pale « Indication »',
+  ]);
+});
+
+test('contraste-texte: a hidden text, a disabled control, an exempted element and what lies under a modal dialog are silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <p style="color: #E2E7ED; display: none">Absent</p>
+    <p style="color: #E2E7ED; visibility: hidden">Invisible</p>
+    <p style="color: #E2E7ED; opacity: 0">Transparent</p>
+    <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Pour les lecteurs d’écran</span>
+    <button disabled style="color: #E2E7ED; background: #FFFFFF; border: 1px solid #0F1115">Désactivé</button>
+    <button aria-disabled="true" style="color: #E2E7ED; background: #FFFFFF; border: 1px solid #0F1115"><span>Indisponible</span></button>
+    <fieldset disabled style="border: 0"><label style="color: #E2E7ED">Champ désactivé</label></fieldset>
+    <button class="google" style="color: #E2E7ED; background: #FFFFFF"><span>Google</span></button>
+    <div aria-hidden="true"><p style="color: #E2E7ED">Sous la fenêtre</p></div>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('contraste-texte: a finding names the two colours, the ratio found and the ratio expected', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: ['<p style="color: #168484">Texte</p>'] });
+  assert.deepEqual(findings.map(({ message, ...finding }) => finding), [{
+    rule: 'contraste-texte', element: 'p « Texte »', apparence: 'Gaia par défaut', found: '#168484 sur #FFFFFF (4,49:1)', expected: '4,5:1',
+  }]);
+  assert.match(findings[0].message, /#168484 sur #FFFFFF \(4,49:1\).*4,5:1/);
+});
+
+// The contrast of each couleur primaire against white, as computed once: Gaia par défaut 10.56:1, Jaune
+// 1.59:1, Presque noir 18.88:1, Rouge 4.57:1, Gris 3.45:1; against obsidienne: Gaia par défaut 1.79:1,
+// Presque noir 1.00:1, the others above 4:1.
+const below = {
+  texte: ['Jaune', 'Gris'],
+  marque: ['Jaune'],
+  destructive: ['Presque noir'],
+};
+
+test('contraste-texte: under each apparence, a text in the couleur primaire on white is reported below 4.5:1', async (t) => {
+  for (const apparence of apparences) {
+    const found = await legibility(t, `<p style="color: ${apparence.couleurPrimaire}">Couleur primaire</p>`, { apparence });
+    assert.deepEqual(found, below.texte.includes(apparence.nom) ? ['contraste-texte p « Couleur primaire »'] : [], apparence.nom);
+  }
 });

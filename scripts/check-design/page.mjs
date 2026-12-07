@@ -3,8 +3,9 @@
 // the interactive elements no entry describes. Over the whole run, it reports the entries and the selector
 // exceptions that matched nothing. Elements a selector exception matches are exempt from every rule.
 import { shadesOf } from './apparences.mjs';
-import { colourLiterals, hexToRgb, rgbToHex, sameRgb } from './colours.mjs';
+import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
+import { legibilityFindings } from './contrast.mjs';
 import { DesignError, readExceptions } from './design.mjs';
 
 // The computed properties the comparison reads.
@@ -20,7 +21,7 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // computed style; for each selector exception, whether it matches; the interactive elements that no
 // selector matches; and, when `surveyPaint` is set, the colours every element paints, as computed. A hidden
 // element is not on screen: it is left out. An exempted element is only counted.
-function collect({ components, exceptions, interactive, properties, surveyPaint }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -115,7 +116,80 @@ function collect({ components, exceptions, interactive, properties, surveyPaint 
       if (found.length) painted.push({ label: describe(element), paint: found });
     }
   }
-  return { components: componentsFound, exceptions: exceptionsFound, unknown, painted };
+  return { components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey() };
+
+  // What the rules of contrast and distinction measure (see contrast.mjs): the boxes as nodes and the marks
+  // they paint, as computed. The focus indicators come last: giving focus can change the page.
+  async function survey() {
+    const record = recorder();
+    const texts = [];
+    for (const element of document.querySelectorAll('body *')) {
+      if (element instanceof SVGElement || element.matches('style, script') || !shown(element) || insideExempt(element)
+        || inactive(element) || unseen(element) || tuckedAway(element)) continue;
+      const colour = textColour(element);
+      if (colour) texts.push({ label: describe(element), ...record.mark({ element, pseudo: '', kind: 'texte', colour, over: true, inside: true }) });
+    }
+    return { nodes: record.nodes, texts };
+  }
+
+  // The colour of the text an element shows itself: its own text, the value of a field, or else its
+  // placeholder. Null when it shows none.
+  function textColour(element) {
+    const computed = getComputedStyle(element);
+    if (element.matches('select')) return computed.color;
+    if (element.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"])')) {
+      if (element.value) return computed.color;
+      return element.placeholder ? getComputedStyle(element, '::placeholder').color : null;
+    }
+    const own = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    return own ? computed.color : null;
+  }
+
+  // Inside an exempted element.
+  function insideExempt(element) {
+    for (let node = element; node; node = node.parentElement) if (exempt.has(node)) return true;
+    return false;
+  }
+
+  // A disabled control and what it contains, exempt from contrast, as in WCAG.
+  function inactive(element) {
+    return Boolean(element.closest(':disabled, [aria-disabled="true"], [data-disabled]'));
+  }
+
+  // Out of reach: inert, or hidden from assistive technologies, as what lies under a modal dialog is.
+  function unseen(element) {
+    return Boolean(element.closest('[inert], [aria-hidden="true"]'));
+  }
+
+  // Inside a clipped box of at most one pixel, as a visually hidden control or text is.
+  function tuckedAway(element) {
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      const { width, height } = node.getBoundingClientRect();
+      if (width > 1 || height > 1) continue;
+      const computed = getComputedStyle(node);
+      if (computed.overflow !== 'visible' || computed.clip !== 'auto' || computed.clipPath !== 'none') return true;
+    }
+    return false;
+  }
+
+  // The boxes of a measure, each recorded once, as nodes: its parent (-1 for the root), its background and
+  // its opacity. A pseudo-element's parent is its element. A mark names its node.
+  function recorder() {
+    const ids = new Map();
+    const nodes = [];
+    const node = (element, pseudo = '') => {
+      const key = ids.get(element) ?? new Map();
+      ids.set(element, key);
+      if (key.has(pseudo)) return key.get(pseudo);
+      const parent = pseudo ? node(element) : element.parentElement ? node(element.parentElement) : -1;
+      const computed = getComputedStyle(element, pseudo || null);
+      nodes.push({ parent, background: computed.backgroundColor, image: computed.backgroundImage, opacity: computed.opacity });
+      key.set(pseudo, nodes.length - 1);
+      return nodes.length - 1;
+    };
+    const mark = ({ element, pseudo, kind, colour, over, inside }) => ({ node: node(element, pseudo), kind, colour, over, inside });
+    return { nodes, node, mark };
+  }
 }
 
 // Lengths are compared in pixels. The tolerance absorbs the rounding of layout, far below what an eye or a
@@ -129,15 +203,6 @@ const pixelsOf = (text) => {
 const showPixels = (px) => `${Number(px.toFixed(2))}px`;
 // A length DESIGN.md writes relative to the font size (1.55, -0.02em) is shown in pixels, as it is compared.
 const showRelative = ({ px, label }) => (label.endsWith('px') ? label : `${showPixels(px)}, soit ${label}`);
-
-// A computed colour as sRGB bytes and alpha, whatever notation Chromium serialises it in.
-function renderedColour(text) {
-  const [literal] = colourLiterals(text, { names: 'none' });
-  if (!literal || literal.text !== text.trim()) return null;
-  const alpha = /^rgba\(.*,\s*([^,)]+)\)$/.exec(literal.text) ?? /\/\s*([^)]+)\)$/.exec(literal.text);
-  const opacity = !alpha ? 1 : alpha[1].trim().endsWith('%') ? Number.parseFloat(alpha[1]) / 100 : Number(alpha[1]);
-  return { rgb: literal.rgb, alpha: opacity };
-}
 
 function showColour(text) {
   const colour = renderedColour(text);
@@ -342,6 +407,7 @@ export function screenCheck(header) {
         }
       }
     }
+    findings.push(...legibilityFindings(collected.legibility, { apparence }));
     return findings;
   }
 

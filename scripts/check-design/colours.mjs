@@ -184,3 +184,12 @@ export function* colourLiterals(value, { names = 'all' } = {}) {
     }
   }
 }
+
+// A computed colour as sRGB bytes and alpha, whatever notation Chromium serialises it in.
+export function renderedColour(text) {
+  const [literal] = colourLiterals(text, { names: 'none' });
+  if (!literal || literal.text !== text.trim()) return null;
+  const alpha = /^rgba\(.*,\s*([^,)]+)\)$/.exec(literal.text) ?? /\/\s*([^)]+)\)$/.exec(literal.text);
+  const opacity = !alpha ? 1 : alpha[1].trim().endsWith('%') ? Number.parseFloat(alpha[1]) / 100 : Number(alpha[1]);
+  return { rgb: literal.rgb, alpha: opacity };
+}
