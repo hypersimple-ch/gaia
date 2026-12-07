@@ -85,7 +85,8 @@ jobs:
     name: Design à l'écran (${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     # Each part renders every screen under two of the six passes (#191): the
-    # whole no longer fits in 20 minutes on one runner.
+    # whole no longer fits in 20 minutes on one runner. The console fournisseur
+    # is built and rendered in parts 1 and 2, which hold Gaia par défaut (#192).
     timeout-minutes: 20
     strategy:
       fail-fast: false
