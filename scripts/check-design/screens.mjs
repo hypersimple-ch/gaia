@@ -2,18 +2,18 @@
 // state it can take. Adding a screen or a state is adding an entry here.
 //
 // Each screen names its address, whose session it is shown in (`session`, if anyone's; a state may name its
-// own), the states it is shown in and, for each of the nine states it does not take, why. Each state says how a user brings the
-// screen there (`reached`, which also waits for what shows the state) and which requests the browser answers
-// in place of the espace (`reponses`, see answers.mjs). A state never changes the espace d'entreprise: the
+// own), the states it is shown in and, for each of the nine states it does not take, why. Each state says
+// how a user brings the screen there (`reached`, which also waits for what shows the state) and which
+// requests the browser answers in place of the espace (`reponses`, see answers.mjs). A state never changes the espace d'entreprise: the
 // command refuses any other request that would. So every state starts from the same espace, prepared once,
 // and the order of this list does not matter.
 //
 // The prepared espace (`espace`): the administrateur d'entreprise admin@example.test and the member
 // lea@example.test, each signed in (`espace.sessions`); Google sign-in enabled; a credit cycle in which both
-// have a budget, and an 80 % alert the administrateur has not read; a pending invitation for
-// ada@example.test, the one the invitation screen opens (`espace.invitation`); and the answers of the
-// administration interfaces for that espace (`espace.donnees`: users, credits, journal). The private chat
-// has no model and no conversation in it: what it shows comes from chat.mjs.
+// have a budget, and the two 80 % alerts the administrateur has not read (budget and envelope); a pending
+// invitation for ada@example.test, the one the invitation screen opens (`espace.invitation`); and the
+// answers of the administration interfaces for that espace (`espace.donnees`: users, credits, journal).
+// The private chat has no model and no conversation in it: what it shows comes from chat.mjs.
 import { answered, held, streamed } from './answers.mjs';
 import { apparences, gaiaParDefaut } from './apparences.mjs';
 import * as chat from './chat.mjs';
@@ -54,7 +54,8 @@ export const sessions = ['administrateur', 'membre'];
 export class ScreenListError extends Error {}
 
 // The renders of a list of screens, one per state and variant, each with its screen's name, its address
-// and its session (the state's own, if it has one). A screen must account for each of the nine states once: shown in it, or left out with a reason.
+// and its session (the state's own, if it has one). A screen must account for each of the nine states
+// once: shown in it, or left out with a reason.
 export function planOf(list) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
@@ -208,7 +209,8 @@ const searchRequest = `GET /api/chat/threads?q=${chat.searchQuery}`;
 const sendRequest = `POST /api/agent-controller/gaia-chat/sessions/${chat.conversationId}/messages`;
 const renameRequest = `PATCH /api/chat/threads/${chat.conversationId}`;
 const deleteRequest = `DELETE /api/chat/threads/${chat.conversationId}`;
-const acknowledgeRequest = `PUT /api/credits/alerts/${chat.creditAlertId}/acknowledge`;
+const acknowledgeRequest = `PUT /api/credits/alerts/${chat.creditAlerts.individual}/acknowledge`;
+const creditsRequest = 'GET /api/credits/me';
 
 // The history and the catalogue, as most states show them; with the conversation open, finished.
 const withHistory = { [threadsRequest]: answered(200, () => chat.threads()), [modelsRequest]: answered(200, chat.catalogue) };
@@ -269,21 +271,23 @@ async function searched(page) {
 }
 
 // The navigation of the chat, opened on a phone, where it is folded.
-async function navigation(page) {
+async function openNavigation(page) {
   const toggle = page.getByRole('button', { name: 'Navigation' });
   if (await toggle.isVisible()) await toggle.click();
 }
 
-// The credit notice of the administrateur d'entreprise, in the composer of a new conversation.
+// The credit notices of the administrateur d'entreprise, their budget's then the company's, in the composer
+// of a new conversation.
 async function creditNotice(page) {
   await newConversation(page);
   await page.getByText('Vous avez atteint 80 % de votre budget de crédits IA.').waitFor();
+  await page.getByText('L’entreprise a atteint 80 % de son enveloppe de crédits IA.').waitFor();
 }
 
-// The credit notice, marked as read.
+// The notice of the administrateur's budget, marked as read.
 async function acknowledged(page) {
   await creditNotice(page);
-  await page.getByRole('button', { name: 'Marquer comme lue' }).click();
+  await page.getByRole('button', { name: 'Marquer comme lue' }).first().click();
 }
 
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
@@ -653,7 +657,7 @@ export const screens = [
       {
         etat: 'erreur sous un champ', variante: 'budget épuisé',
         path: conversationPath,
-        reponses: { ...withConversation, 'GET /api/credits/me': answered(200, chat.exhaustedBudget) },
+        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedBudget) },
         async reached(page) {
           await openConversation(page);
           await page.getByText('Votre budget de crédits IA est épuisé.').waitFor();
@@ -738,7 +742,7 @@ export const screens = [
         reponses: withHistory,
         async reached(page) {
           await newConversation(page);
-          await navigation(page);
+          await openNavigation(page);
           await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
           await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer toutes les conversations ?' }).waitFor();
         },

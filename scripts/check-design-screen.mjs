@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { answerRequests } from './check-design/answers.mjs';
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-design/apparences.mjs';
-import { creditAlertId } from './check-design/chat.mjs';
+import { creditAlerts, creditAlertsStatement } from './check-design/chat.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
@@ -132,11 +132,11 @@ async function prepare(page, member, tenant) {
   await succeed('les budgets n’ont pas pu être réglés (PUT /api/admin/credits/allocations)', call(page,
     'PUT', '/api/admin/credits/allocations', { body: { cycleId: credits.cycle.id, reason: 'Préparation de la vérification du design', allocations } }));
 
-  // The 80 % alert of the administrateur, unread. Only credits really spent by a model bring one, and a
-  // disposable espace has no model: it is written in the database, which no interface does otherwise.
+  // The 80 % alerts of the administrateur, their own and the company's, unread. Only credits really spent by a
+  // model bring one, and a disposable espace has no model: they are written in the database, which no
+  // interface does otherwise.
   const administrateur = credits.members.find((person) => person.email === email);
-  await tenant.database(`insert into gaia_credit_alert (id, cycle_id, scope, subject) values (:'alert', :'cycle', 'individual', :'subject');`,
-    { alert: creditAlertId, cycle: credits.cycle.id, subject: administrateur.id });
+  await tenant.database(creditAlertsStatement, { ...creditAlerts, cycle: credits.cycle.id, subject: administrateur.id });
 
   // A pending invitation, the one the invitation screen opens.
   const invitation = await succeed('l’invitation n’a pas pu être créée (POST /api/admin/invitations)', call(page,

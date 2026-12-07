@@ -73,11 +73,14 @@ export const runningConversation = {
 // A member whose budget is spent (GET /api/credits/me).
 export const exhaustedBudget = { percentUsed: 100, alerts: [] };
 
-// The 80 % credit alert the administrateur d'entreprise has not read yet. It is not a made-up answer: the
-// page is rendered with it by the server, so it is written in the espace's database while it is prepared
-// (no interface creates one without credits really spent). Its id is fixed, so that the state that marks
-// it as read can name its address.
-export const creditAlertId = '6a1d9e4c-3b72-4f08-a5c9-e2f7b0d38c61';
+// The 80 % credit alerts the administrateur d'entreprise has not read yet: that of their own budget, and
+// that of the company's envelope. They are not made-up answers: the server renders the page with them, so they are
+// written in the espace's database while it is prepared (no interface creates one without credits really
+// spent), with the statement here. Their ids are fixed, so that a state that marks one as read can name
+// its address.
+export const creditAlerts = { individual: '6a1d9e4c-3b72-4f08-a5c9-e2f7b0d38c61', company: 'b94f2c07-1e5d-4a83-9f6b-7d0c3e8a2b15' };
+export const creditAlertsStatement = `insert into gaia_credit_alert (id, cycle_id, scope, subject) values
+  (:'individual', :'cycle', 'individual', :'subject'), (:'company', :'cycle', 'company', '');`;
 
 // An espace whose history is empty (GET /api/chat/threads), a search that finds nothing, and a catalogue
 // without any model (GET /api/chat/models).

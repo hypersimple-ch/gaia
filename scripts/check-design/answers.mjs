@@ -58,8 +58,9 @@ const eventsOf = ({ events }, espace) => (typeof events === 'function' ? events(
 
 // Answers, on this page, the requests that `answers` names: « METHOD /path?query » for that query only,
 // « METHOD /path » for any query, the first taking precedence; every other request goes on as usual.
-// `notMade` gives the requests the page has not made yet, once it has waited for them a while (`timeout`, in milliseconds): a page may ask once it already shows the state, as
-// React fetches in an effect, after painting. A screen that never made one has not reached its state.
+// `notMade` gives the requests the page has not made yet, once it has waited for them a while (`timeout`,
+// in milliseconds): a page may ask once it already shows the state, as React fetches in an effect, after
+// painting. A screen that never made one has not reached its state.
 export async function answerRequests(page, answers, espace) {
   const expected = new Map(Object.entries(answers));
   const made = new Set();
