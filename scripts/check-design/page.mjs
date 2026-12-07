@@ -46,13 +46,13 @@ async function collect({ components, exceptions, interactive, properties, survey
   const selectedState = '[aria-selected="true"], [aria-checked="true"], [aria-checked="mixed"], [aria-pressed="true"], '
     + '[aria-current]:not([aria-current="false"]), :checked:not(option), [data-selected]';
   const controlElements = new Set(interactive.map(({ element }) => element));
-  // The marks that draw a control's boundary, a selection indicator, and all marks.
+  // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks.
   const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
   const selectionKinds = new Set([...boundaryKinds, 'icône']);
-  const allKinds = new Set([...selectionKinds, 'soulignement', 'texte']);
+  const focusKinds = new Set([...selectionKinds, 'soulignement']);
+  const allKinds = new Set([...focusKinds, 'texte']);
   // What disables a control.
   const disabling = ['disabled', 'aria-disabled', 'data-disabled'];
-  const focusKinds = new Set([...selectionKinds, 'soulignement']);
   // A key that finds the same mark in another measure of the same page.
   const keys = new Map();
   const keyOfMark = ({ element, pseudo, kind, side }) => {
@@ -153,7 +153,7 @@ async function collect({ components, exceptions, interactive, properties, survey
 
     // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
     const controls = [];
-    for (const element of new Set(interactive.map(({ element }) => element))) {
+    for (const element of controlElements) {
       const subject = subjectOf(element);
       if (!subject || !shown(subject) || exempt.has(element) || exempt.has(subject) || inactive(element)
         || element.matches(selectedState) || subject.matches(selectedState)) continue;
@@ -198,7 +198,7 @@ async function collect({ components, exceptions, interactive, properties, survey
         disabled.push({ label: describe(subject), disabled: asDisabled, enabled: asEnabled });
       }
     });
-    return { nodes: record.nodes, texts, controls, selections, primaries: primaryFills, disabled, focus: await focusIndicators() };
+    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled, focus: await focusIndicators() };
   }
 
   // Each control that takes focus once, with the marks that change when it has keyboard focus, as they are

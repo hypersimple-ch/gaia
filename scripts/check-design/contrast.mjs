@@ -33,17 +33,20 @@ function fillsOf({ background, image }) {
 }
 
 // At most this many possible colours are followed for one point: each gradient of the chain multiplies them.
+// Beyond, the point is unknown, rather than measured on some of them.
 const candidates = 32;
 
 // The colours a point of `node` can show, as opaque sRGB channels from 0 to 255 (fractional), with `paint`
 // drawn in the node (over its own background if `over`), through the backgrounds and opacities of the node
-// and of its ancestors. Several colours when a gradient lies behind; null when an image does.
+// and of its ancestors. Several colours when a gradient lies behind; null when an image does, or too many
+// gradients.
 function seen(nodes, node, paint, over) {
   let colours = [paint];
   for (let id = node, own = true; id !== -1; id = nodes[id].parent, own = false) {
     const { fills, opacity } = nodes[id];
     if (fills === null) return null;
-    if (over || !own) colours = colours.flatMap((top) => fills.map((fill) => compose(top, fill))).slice(0, candidates);
+    if (over || !own) colours = colours.flatMap((top) => fills.map((fill) => compose(top, fill)));
+    if (colours.length > candidates) return null;
     colours = colours.map(({ rgb, alpha }) => ({ rgb, alpha: alpha * opacity }));
   }
   return colours.map((colour) => compose(colour, canvas).rgb);
@@ -78,7 +81,7 @@ function weakest(ones, others) {
 }
 
 // The nodes as the page sent them, with what their backgrounds paint.
-const read = (nodes) => nodes.map((node) => ({ ...node, opacity: Number(node.opacity), fills: fillsOf(node) }));
+const withFills = (nodes) => nodes.map((node) => ({ ...node, opacity: Number(node.opacity), fills: fillsOf(node) }));
 
 // A mark as it is seen and what it is seen against, with the contrast between them; null when it cannot be
 // told (a colour that cannot be read, an image behind) or when it paints nothing.
@@ -102,12 +105,13 @@ const drawn = (measured) => measured && measured.ratio > 1.0001;
 
 // A ratio as WCAG compares it, never rounded up: 4.499 shows as 4,49:1.
 const showRatio = (ratio) => `${String(Math.floor(ratio * 100) / 100).replace('.', ',')}:1`;
-const showColour = (rgb) => rgbToHex(rgb.map((channel) => Math.round(channel)));
-const showPair = ({ seen: one, against }) => `${showColour(one)} sur ${showColour(against)}`;
+const hexOf = (rgb) => rgbToHex(rgb.map((channel) => Math.round(channel)));
+const showPair = ({ seen: one, against }) => `${hexOf(one)} sur ${hexOf(against)}`;
+const showMark = (measured) => `${measured.kind} ${showPair(measured)} (${showRatio(measured.ratio)})`;
 
 // The findings of the rules of contrast and distinction for one surveyed page, under `apparence`.
 export function legibilityFindings(survey, { apparence, destructive }) {
-  const nodes = read(survey.nodes);
+  const nodes = withFills(survey.nodes);
   const findings = [];
   const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
 
@@ -119,35 +123,32 @@ export function legibilityFindings(survey, { apparence, destructive }) {
       `contraste du texte : ${found}, attendu ${showRatio(thresholds.texte)} au moins ; élément ${label}.`);
   }
 
-  for (const { label, marks } of survey.controls) {
-    const clearest = clearestOf(nodes, marks);
-    if (!clearest || clearest.ratio >= thresholds.marque) continue;
-    const found = `${clearest.kind} ${showPair(clearest)} (${showRatio(clearest.ratio)})`;
-    add('contraste-controle', label, found, showRatio(thresholds.marque),
-      `contour du contrôle, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
-  }
-
-  for (const { label, marks } of survey.selections) {
-    const clearest = clearestOf(nodes, marks);
-    if (!clearest || clearest.ratio >= thresholds.marque) continue;
-    const found = `${clearest.kind} ${showPair(clearest)} (${showRatio(clearest.ratio)})`;
-    add('contraste-selection', label, found, showRatio(thresholds.marque),
-      `indicateur de sélection, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+  // A control's boundary and a selection indicator, by their clearest mark; a control or a selection that
+  // paints nothing distinct is told by its text alone.
+  for (const [rule, what, list] of [['contraste-controle', 'contour du contrôle', survey.controls],
+    ['contraste-selection', 'indicateur de sélection', survey.selections]]) {
+    for (const { label, marks } of list) {
+      const clearest = clearestOf(nodes, marks);
+      if (!clearest || clearest.ratio >= thresholds.marque) continue;
+      const found = showMark(clearest);
+      add(rule, label, found, showRatio(thresholds.marque),
+        `${what}, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+    }
   }
 
   for (const { label, nodes: focused, marks } of survey.focus) {
-    const clearest = clearestOf(read(focused), marks);
+    const clearest = clearestOf(withFills(focused), marks);
     if (clearest && clearest.ratio >= thresholds.marque) continue;
-    const found = clearest ? `${clearest.kind} ${showPair(clearest)} (${showRatio(clearest.ratio)})` : 'aucune marque visible';
+    const found = clearest ? showMark(clearest) : 'aucune marque visible';
     add('contraste-focus', label, found, showRatio(thresholds.marque),
       `indicateur de focus, avec le focus du clavier, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
   }
 
-  for (const { label, node } of destructive ? survey.primaries : []) {
+  for (const { label, node } of destructive ? survey.primaryFills : []) {
     const fill = backdrop(nodes, node);
     const measured = fill && weakest(fill, [destructive.rgb]);
     if (!measured || measured.ratio >= thresholds.distinction) continue;
-    const found = `${showColour(measured.seen)} contre ${destructive.label} (${showRatio(measured.ratio)})`;
+    const found = `${hexOf(measured.seen)} contre ${destructive.label} (${showRatio(measured.ratio)})`;
     add('distinction-destructive', label, found, showRatio(thresholds.distinction),
       `l’action principale se confond avec l’action destructive : fond ${found}, attendu ${showRatio(thresholds.distinction)} au moins ; élément ${label}.`);
   }
@@ -164,7 +165,7 @@ export function legibilityFindings(survey, { apparence, destructive }) {
 // The clearest change between a control disabled and the same control enabled: a mark both show, from one
 // colour to the other, or a mark only one shows, against what is behind it. Null when it shows no mark.
 function clearestChange(disabled, enabled) {
-  const [asDisabled, asEnabled] = [disabled.nodes, enabled.nodes].map(read);
+  const [asDisabled, asEnabled] = [disabled.nodes, enabled.nodes].map(withFills);
   const enabledMarks = new Map(enabled.marks.map((mark) => [mark.key, mark]));
   const changes = [];
   const alone = (nodes, mark, state) => {
@@ -178,7 +179,7 @@ function clearestChange(disabled, enabled) {
     const [one, two] = [appearance(asDisabled, mark), appearance(asEnabled, other)];
     if (!one || !two) continue;
     const measured = weakest(one, two);
-    changes.push({ ratio: measured.ratio, found: `${mark.kind} ${showColour(measured.seen)} désactivé, ${showColour(measured.against)} actif (${showRatio(measured.ratio)})` });
+    changes.push({ ratio: measured.ratio, found: `${mark.kind} ${hexOf(measured.seen)} désactivé, ${hexOf(measured.against)} actif (${showRatio(measured.ratio)})` });
   }
   for (const mark of enabledMarks.values()) alone(asEnabled, mark, 'actif');
   return changes.reduce((clearest, change) => (!clearest || change.ratio > clearest.ratio ? change : clearest), null);
