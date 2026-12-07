@@ -125,6 +125,14 @@ export function legibilityFindings(survey, { apparence }) {
     add('contraste-controle', label, found, showRatio(thresholds.marque),
       `contour du contrôle, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
   }
+
+  for (const { label, marks } of survey.selections) {
+    const clearest = clearestOf(nodes, marks);
+    if (!clearest || clearest.ratio >= thresholds.marque) continue;
+    const found = `${clearest.kind} ${showPair(clearest)} (${showRatio(clearest.ratio)})`;
+    add('contraste-selection', label, found, showRatio(thresholds.marque),
+      `indicateur de sélection, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+  }
   return findings;
 }
 

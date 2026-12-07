@@ -667,3 +667,54 @@ test('contraste-controle: under each apparence, a control filled with the couleu
       below.marque.includes(apparence.nom) ? ['contraste-controle button « Action »'] : [], apparence.nom);
   }
 });
+
+// A navigation whose selected tab is underlined in the given colour, by its own border or, as Gaia's tab
+// navigation does, by a line the navigation draws under it.
+const underlinedTab = (colour) => `<nav><a href="/apparence" aria-current="page" style="border-bottom: 2px solid ${colour}">Apparence</a> <a href="/catalogue">Catalogue</a></nav>`;
+const slidingTab = (colour) => `<style>.onglets { position: relative } .onglets::after { content: ""; position: absolute; left: 0; width: 80px; bottom: 0; border-bottom: 2px solid ${colour} }</style>
+  <nav class="onglets"><a href="/apparence" aria-current="page">Apparence</a> <a href="/catalogue">Catalogue</a></nav>`;
+// A checkbox drawn as Gaia's: a visually hidden field, and a box filled with the given colour, checked by a
+// mark in the colour of its text.
+const checkedBox = (colour, attributes = 'data-selected') => `<label ${attributes}>
+  <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox" checked></span>
+  <span style="display: inline-grid; width: 18px; height: 18px; border: 1px solid ${colour}; background: ${colour}; color: #000000"><svg viewBox="0 0 14 14" width="14" height="14"><path d="M2 7l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+  Accepter</label>`;
+
+test('contraste-selection: a selection indicator below 3:1 against what is behind it is reported', async (t) => {
+  await fourCases(t, 'contraste-selection', underlinedTab, steps.marque);
+  await fourCases(t, 'contraste-selection', slidingTab, steps.marque);
+  await fourCases(t, 'contraste-selection', checkedBox, steps.marque);
+});
+
+test('contraste-selection: under Jaune, a selection indicator in the couleur primaire on white (about 1.6:1) is reported', async (t) => {
+  const page = `${slidingTab('#F2C94C')}${checkedBox('#F2C94C')}`;
+  assert.deepEqual(await legibility(t, page, { apparence: jaune }), [
+    'contraste-selection a « Apparence »',
+    'contraste-selection label « Accepter »',
+  ]);
+});
+
+test('contraste-selection: under each apparence, a tab underlined in the couleur primaire on white is reported below 3:1', async (t) => {
+  for (const apparence of apparences) {
+    assert.deepEqual(await legibility(t, underlinedTab(apparence.couleurPrimaire), { apparence }),
+      below.marque.includes(apparence.nom) ? ['contraste-selection a « Apparence »'] : [], apparence.nom);
+  }
+});
+
+test('contraste-selection: an icon in the colour of the text is not an indicator; a selection told by its text alone is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <nav><a href="/a" aria-current="page" style="border-bottom: 2px solid #F2C94C; color: #0F1115"><svg width="12" height="12"><rect width="12" height="12" fill="currentColor"/></svg> Avec icône</a></nav>
+    <nav><a href="/b" aria-current="page" style="font-weight: 700">En gras</a></nav>
+    <ul><li aria-selected="true" style="background: #263E6C; color: #FFFFFF"><span style="border-bottom: 2px solid #F2C94C">Imbriqué</span></li></ul>`), [
+    'contraste-selection a « Avec icône »',
+  ]);
+});
+
+test('contraste-selection: a hidden, disabled, exempted or out-of-reach selection is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <nav style="display: none">${underlinedTab('#F2C94C')}</nav>
+    ${checkedBox('#F2C94C', 'data-selected data-disabled')}
+    <nav class="google">${underlinedTab('#F2C94C')}</nav>
+    <div aria-hidden="true">${underlinedTab('#F2C94C')}</div>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});

@@ -129,6 +129,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   async function survey() {
     const record = recorder();
     const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
+    const selectionKinds = new Set([...boundaryKinds, 'icône']);
     const texts = [];
     for (const element of document.querySelectorAll('body *')) {
       if (element instanceof SVGElement || element.matches('style, script') || !shown(element) || insideExempt(element)
@@ -143,10 +144,29 @@ async function collect({ components, exceptions, interactive, properties, survey
       const subject = subjectOf(element);
       if (!subject || !shown(subject) || exempt.has(element) || exempt.has(subject) || inactive(element)
         || element.matches(selectedState) || subject.matches(selectedState)) continue;
-      const marks = familyOf(subject).flatMap((box) => marksOf(box, '', boundaryKinds));
-      controls.push({ label: describe(subject), marks: marks.map(record.mark) });
+      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(record.mark) });
     }
-    return { nodes: record.nodes, texts, controls };
+
+    // Each selected element once, by what draws it, unless it lies in another one: with what it contains
+    // and the pseudo-elements of its parent, which may draw a sliding indicator under it.
+    const selections = [];
+    const subjects = new Set();
+    for (const element of document.querySelectorAll(selectedState)) {
+      const subject = subjectOf(element);
+      if (!subject || subjects.has(subject)) continue;
+      subjects.add(subject);
+      if (!shown(subject) || insideExempt(element) || inactive(element) || unseen(subject)
+        || subject.parentElement?.closest(selectedState)) continue;
+      const marks = [...marksAround(familyOf(subject), selectionKinds),
+        ...(subject.parentElement ? marksAround([subject.parentElement], selectionKinds, ['::before', '::after']) : [])];
+      selections.push({ label: describe(subject), marks: marks.map(record.mark) });
+    }
+    return { nodes: record.nodes, texts, controls, selections };
+  }
+
+  // The marks of boxes and of their pseudo-elements.
+  function marksAround(boxes, kinds, pseudos = ['', '::before', '::after']) {
+    return boxes.flatMap((box) => pseudos.flatMap((pseudo) => marksOf(box, pseudo, kinds)));
   }
 
   // The box a control is seen as: itself, or the label of a visually hidden control.
