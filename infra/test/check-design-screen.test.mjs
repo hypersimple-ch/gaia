@@ -1,13 +1,13 @@
 // The page inspection of the rendered design check, on small static pages loaded in Chromium with a minimal
 // DESIGN.md: no backend, no Docker.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
-import { inspectPage } from '../../scripts/check-design/page.mjs';
+import { screenCheck } from '../../scripts/check-design/page.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const apparence = { nom: 'Gaia par défaut' };
@@ -35,14 +35,24 @@ function designRoot(t, header) {
   return root;
 }
 
-// The findings for a static page, given the component entries and the selectors of a minimal DESIGN.md.
-async function inspect(t, { components, selecteurs, body }) {
-  const header = readHeader(designRoot(t, { components, selecteurs }));
-  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-  t.after(() => page.close());
-  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
-  return inspectPage(page, header, apparence);
+// One run of the check over static pages, one after the other, given the component entries, the selectors
+// and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run.
+async function run(t, { components, selecteurs, exceptions, pages }) {
+  const root = designRoot(t, { components, selecteurs, exceptions });
+  const check = screenCheck(readHeader(root));
+  const found = [];
+  for (const body of pages) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    t.after(() => page.close());
+    await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
+    found.push(...await check.inspect(page, apparence));
+  }
+  const { findings: coverage, planned } = check.finish();
+  return { findings: found, coverage, planned, root };
 }
+
+// The findings for one static page.
+const inspect = async (t, { body, ...design }) => (await run(t, { ...design, pages: [body] })).findings;
 
 // One component entry, « piece », carried by the elements of class « piece ».
 const piece = (t, entry, ...styles) => inspect(t, {
@@ -177,7 +187,8 @@ test('every property an entry declares is compared, on every element its selecto
       <section style="background: #F1F4F8; color: #5B6270; border-radius: 8px; padding: 12px">Autre</section>`,
   });
 
-  assert.deepEqual(findings.map(({ component, selector, rule }) => `${component} ${selector} ${rule}`).sort(), [
+  const compared = findings.filter((finding) => finding.component);
+  assert.deepEqual(compared.map(({ component, selector, rule }) => `${component} ${selector} ${rule}`).sort(), [
     'action button[data-variant="primary"] fond',
     'action button[data-variant="primary"] hauteur-min',
     'card section fond',
@@ -186,6 +197,8 @@ test('every property an entry declares is compared, on every element its selecto
     'card section texte',
   ]);
   assert.ok(findings.filter((finding) => finding.component === 'action').every((finding) => finding.element.includes('Continuer')));
+  // The secondary button is matched by no selector.
+  assert.deepEqual(findings.filter((finding) => !finding.component).map(({ rule, element }) => `${rule} ${element}`), ['sans-fiche button « Annuler »']);
 });
 
 test('a hidden element is silent', async (t) => {
@@ -211,14 +224,113 @@ test('an entry marked prevue is silent, whatever the page shows', async (t) => {
     body: '<button class="button-destructive" style="background: #D4574E; height: 20px">Retirer définitivement</button>',
   });
 
+  // Nothing is compared; the button shown is only an interactive element no selector matches.
+  assert.deepEqual(findings.map(({ rule, component }) => `${rule} ${component}`), ['sans-fiche undefined']);
+});
+
+// One component entry for every button of class « piece », whose text must be obsidienne.
+const known = { components: { piece: { textColor: '{colors.obsidienne}' } }, selecteurs: { piece: ['.piece'] } };
+
+test('an interactive element without an entry or an exception is reported with its role; other elements are silent', async (t) => {
+  const findings = await inspect(t, {
+    ...known,
+    body: `
+      <button class="piece" style="color: #0F1115">Connu</button>
+      <button>Inconnu</button>
+      <a href="/aide">Aide</a>
+      <a>Ancre sans destination</a>
+      <input type="email" aria-label="Adresse e-mail">
+      <label><input type="checkbox"> Accepter</label>
+      <select aria-label="Modèle"><option>Un</option></select>
+      <div role="tab">Onglet</div>
+      <div role="menuitem">Renommer</div>
+      <div role="switch" aria-checked="false">Activer</div>
+      <section><h2>Titre</h2><p>Un paragraphe sans fiche.</p><img alt="Logo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></section>
+      <button style="display: none">Caché</button>
+      <button disabled>Désactivé</button>`,
+  });
+
+  assert.deepEqual(findings.map((finding) => `${finding.rule} ${finding.found}`).sort(), [
+    'sans-fiche button', 'sans-fiche button', 'sans-fiche checkbox', 'sans-fiche combobox', 'sans-fiche link',
+    'sans-fiche menuitem', 'sans-fiche switch', 'sans-fiche tab', 'sans-fiche textbox',
+  ]);
+  const named = findings.map((finding) => finding.element).join(' | ');
+  for (const text of ['Inconnu', 'Aide', 'Désactivé', 'Onglet', 'Renommer', 'Activer']) assert.match(named, new RegExp(text));
+  assert.doesNotMatch(named, /Connu »|Caché|Ancre|Titre|paragraphe/);
+  assert.ok(findings.every((finding) => finding.apparence === 'Gaia par défaut' && finding.component === undefined));
+});
+
+test('a selector exception exempts the elements it matches from every rule, and only them', async (t) => {
+  const { findings, coverage } = await run(t, {
+    ...known,
+    exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }],
+    pages: [`
+      <button class="piece google" style="color: #D4574E">Se connecter avec Google</button>
+      <a class="google" href="/google">Google</a>
+      <button class="piece" style="color: #D4574E">Continuer</button>
+      <div class="google"><button>Dans une zone exemptée</button></div>`],
+  });
+
+  assert.deepEqual(findings.map(({ rule, element }) => `${rule} ${element}`).sort(), [
+    'sans-fiche button « Dans une zone exemptée »',
+    'texte button.piece « Continuer »',
+  ]);
+  assert.deepEqual(coverage, []);
+});
+
+test('over a run, an entry and a selector exception shown on no page are reported on their DESIGN.md line; prevue entries are listed', async (t) => {
+  const { findings, coverage, planned, root } = await run(t, {
+    components: {
+      premiere: { textColor: '{colors.obsidienne}' },
+      seconde: { textColor: '{colors.obsidienne}' },
+      absente: { textColor: '{colors.obsidienne}' },
+      cachee: { textColor: '{colors.obsidienne}' },
+      future: { textColor: '{colors.obsidienne}' },
+    },
+    selecteurs: { premiere: ['.premiere'], seconde: ['.seconde'], absente: ['.absente'], cachee: ['.cachee'], future: 'prevue' },
+    exceptions: [
+      { selecteur: '.plus-tard', raison: 'Sur la seconde page.' },
+      { selecteur: '.jamais', raison: 'Sur aucune page.' },
+      { selecteur: '.invisible', raison: 'Caché.' },
+    ],
+    pages: [
+      '<p class="premiere" style="color: #0F1115">Première</p><p class="cachee" style="display: none">Cachée</p><p class="invisible" hidden>Caché</p>',
+      '<p class="seconde" style="color: #0F1115">Seconde</p><p class="plus-tard">Plus tard</p>',
+    ],
+  });
+
   assert.deepEqual(findings, []);
+  // Each is reported on the DESIGN.md line that names it.
+  const lines = readFileSync(join(root, 'DESIGN.md'), 'utf8').split('\n');
+  assert.deepEqual(coverage.map(({ rule, component, file, line }) => [rule, component, file, lines[line - 1].trim()]), [
+    ['non-affichee', 'absente', 'DESIGN.md', 'absente:'],
+    ['non-affichee', 'cachee', 'DESIGN.md', 'cachee:'],
+    ['exception', undefined, 'DESIGN.md', '- selecteur: .jamais'],
+    ['exception', undefined, 'DESIGN.md', '- selecteur: .invisible'],
+  ]);
+  assert.deepEqual(planned, ['future']);
+});
+
+test('a malformed exception and an exception selector Chromium cannot read stop the inspection', async (t) => {
+  for (const exceptions of [
+    [{ selecteur: '.google' }],
+    [{ selecteur: '.google', fichier: 'apps/web/app/page.tsx', raison: 'Les deux.' }],
+    [{ raison: 'Ni l’un ni l’autre.' }],
+    [{ selecteur: '', raison: 'Vide.' }],
+    [{ selecteur: '.google', valeurs: ['#fff'], raison: 'Valeurs.' }],
+    [{ fichier: 'apps/web/app/page.tsx', raison: 'Sans valeurs.' }],
+    [{ selecteur: '.google[', raison: 'Illisible.' }],
+  ]) {
+    await unreadable(t, { ...known, exceptions });
+  }
 });
 
 const unreadable = (t, header) => assert.rejects(async () => {
+  const check = screenCheck(readHeader(designRoot(t, header)));
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.setContent('<div class="piece">Texte</div>');
-  return inspectPage(page, readHeader(designRoot(t, header)), apparence);
+  return check.inspect(page, apparence);
 }, DesignError);
 
 test('an unreadable DESIGN.md header stops the inspection', async (t) => {

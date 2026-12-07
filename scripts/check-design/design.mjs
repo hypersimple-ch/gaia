@@ -2,7 +2,7 @@
 // checks, then the allowed values and the exceptions of the source check.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LineCounter, parseDocument } from 'yaml';
+import { isMap, LineCounter, parseDocument } from 'yaml';
 import { hexToRgb, isHexColour } from './colours.mjs';
 import { pixels } from './lengths.mjs';
 
@@ -28,9 +28,12 @@ export function readHeader(root) {
   if (tokens === null || typeof tokens !== 'object' || Array.isArray(tokens)) {
     fail('l’en-tête YAML de DESIGN.md doit être une table de clés (colors, rounded, typography…).');
   }
-  // The DESIGN.md line of a value of the header, given by its path (['exceptions', 0, 'valeurs', 1]).
+  // The DESIGN.md line of a value of the header, given by its path (['exceptions', 0, 'valeurs', 1]). A value
+  // of a table is found on the line of its key, where a list written below its key still reads.
   const lineOf = (path) => {
-    const node = document.getIn(path, true);
+    const parent = document.getIn(path.slice(0, -1), true);
+    const pair = isMap(parent) ? parent.items.find((item) => item.key?.value === path.at(-1)) : undefined;
+    const node = pair?.key ?? document.getIn(path, true);
     return node?.range ? lineCounter.linePos(node.range[0]).line : 1;
   };
   return { tokens, lineOf };

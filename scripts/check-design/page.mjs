@@ -1,44 +1,81 @@
-// Inspects one rendered page: compares the computed style of every element matched by a component's
-// selectors with every property its DESIGN.md entry declares, and returns each mismatch as a finding.
+// The rendered design check, over the pages of one run. On each page, it compares the computed style of every
+// element matched by a component's selectors with every property its DESIGN.md entry declares, and reports
+// the interactive elements no entry describes. Over the whole run, it reports the entries and the selector
+// exceptions that matched nothing. Elements a selector exception matches are exempt from every rule.
 import { colourLiterals } from './colours.mjs';
 import { readComponents } from './components.mjs';
-import { DesignError } from './design.mjs';
+import { DesignError, readExceptions } from './design.mjs';
 
 // The computed properties the comparison reads.
 const properties = ['background-color', 'color', 'border-top-left-radius', 'border-top-right-radius',
   'border-bottom-right-radius', 'border-bottom-left-radius', 'font-family', 'font-size', 'font-weight', 'line-height',
   'letter-spacing', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left'];
 
+// The accessible roles of the elements a user acts on. An element with one of them must be described by a
+// component entry, or exempted.
+const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menuitem', 'combobox', 'switch'];
+
+// Where the elements found by role wait, in the page, for `collect`.
+const rolesKey = '__gaiaDesignRoles';
+
 // Runs in the page. For each component, the elements its selectors match, each once, with their box and
-// computed style. A hidden element is not on screen: it is left out.
-function collect({ components, properties }) {
+// computed style; for each selector exception, whether it matches; and the interactive elements that no
+// selector matches. A hidden element is not on screen: it is left out. An exempted element is only counted.
+function collect({ components, exceptions, properties, rolesKey }) {
+  const shown = (element) => {
+    const { width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0
+      && element.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true });
+  };
+  const matching = (selector) => {
+    try { return [...document.querySelectorAll(selector)]; }
+    catch { return null; }
+  };
   const describe = (element) => {
     const classes = [...element.classList].slice(0, 2).map((name) => `.${name}`).join('');
     const text = (element.getAttribute('aria-label') ?? element.innerText ?? '').trim().replace(/\s+/g, ' ');
     const name = `${element.localName}${element.id ? `#${element.id}` : ''}${classes}`;
     return text ? `${name} « ${text.length > 40 ? `${text.slice(0, 40)}…` : text} »` : name;
   };
-  return components.map(({ selectors }) => {
+
+  const exempt = new Set();
+  const exempting = exceptions.map(({ selector }) => {
+    const matched = matching(selector);
+    if (!matched) return { unreadable: true };
+    const elements = matched.filter(shown);
+    for (const element of elements) exempt.add(element);
+    return { matched: elements.length > 0 };
+  });
+
+  const described = new Set();
+  const found = components.map(({ selectors }) => {
     const seen = new Set();
-    return selectors.map((selector) => {
-      let matched;
-      try { matched = document.querySelectorAll(selector); }
-      catch { return { selector, unreadable: true }; }
+    let matched = false;
+    const bySelector = selectors.map((selector) => {
+      const candidates = matching(selector);
+      if (!candidates) return { selector, unreadable: true };
       const elements = [];
-      for (const element of matched) {
-        if (seen.has(element)) continue;
+      for (const element of candidates) {
+        if (seen.has(element) || !shown(element)) continue;
         seen.add(element);
+        described.add(element);
+        matched = true;
+        if (exempt.has(element)) continue;
         const { width, height } = element.getBoundingClientRect();
-        const shown = width > 0 && height > 0
-          && element.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true });
-        if (!shown) continue;
         const computed = getComputedStyle(element);
         const style = Object.fromEntries(properties.map((property) => [property, computed.getPropertyValue(property)]));
         elements.push({ label: describe(element), width, height, style });
       }
       return { selector, elements };
     });
+    return { matched, selectors: bySelector };
   });
+
+  const roles = globalThis[rolesKey] ?? new Map();
+  delete globalThis[rolesKey];
+  const unknown = [...roles].filter(([element]) => !described.has(element) && !exempt.has(element) && shown(element))
+    .map(([element, role]) => ({ role, label: describe(element) }));
+  return { components: found, exceptions: exempting, unknown };
 }
 
 // Lengths are compared in pixels. The tolerance absorbs the rounding of layout, far below what an eye or a
@@ -154,34 +191,84 @@ function* mismatches(expected, { style, width, height }) {
   }
 }
 
-// The component entries of a header are read once, however many pages are inspected with it.
-const componentsByHeader = new WeakMap();
-export function componentsOf(header) {
-  if (!componentsByHeader.has(header)) componentsByHeader.set(header, readComponents(header));
-  return componentsByHeader.get(header);
-}
+// The rendered design check of a DESIGN.md header (as `readHeader` returns it), for one run over several
+// pages. Reading the header checks it: an unreadable component entry, `selecteurs` key or exception is a
+// DesignError, before any page is opened.
+//
+// `inspect(page, apparence)` returns the findings of one page open in Chromium, rendered with the given
+// apparence de l'espace. Each finding names its rule, the element, the value found and what is expected; a
+// component finding also names its component and selector. Height, width and size are those of the element's
+// border box as it is drawn: a transform still running would change them, so a page is inspected at rest. A
+// selector Chromium cannot read is a DesignError, not a finding.
+//
+// `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed
+// and the selector exceptions that matched nothing. It also lists the entries marked prevue, for information.
+export function screenCheck(header) {
+  const components = readComponents(header);
+  const exceptions = readExceptions(header).selectors;
+  const compared = components.filter((component) => !component.planned);
+  const shown = new Set();
+  const used = new Set();
 
-// The findings of one page open in Chromium, given the DESIGN.md header (as `readHeader` returns it) and the
-// apparence de l'espace the page is rendered with. Each finding names its component, the selector and the
-// element, the rule, the value found and the value DESIGN.md expects. Height, width and size are those of
-// the element's border box as it is drawn: a transform still running would change them, so a page is
-// inspected at rest. An unreadable `selecteurs` key is a DesignError, not a finding.
-export async function inspectPage(page, header, apparence) {
-  const components = componentsOf(header).filter((component) => !component.planned);
-  const matched = await page.evaluate(collect, { components: components.map(({ selectors }) => ({ selectors })), properties });
-  const findings = [];
-  for (const [index, component] of components.entries()) {
-    for (const { selector, unreadable, elements } of matched[index]) {
-      if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
-      for (const element of elements) {
-        for (const { rule, what, found, expected } of mismatches(component.expected, element)) {
-          findings.push({
-            rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
-            message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
-          });
+  async function inspect(page, apparence) {
+    // Roles are those Playwright computes, as `getByRole` finds them.
+    for (const role of interactiveRoles) {
+      await page.getByRole(role).evaluateAll((elements, { role, rolesKey }) => {
+        const roles = (globalThis[rolesKey] ??= new Map());
+        for (const element of elements) if (!roles.has(element)) roles.set(element, role);
+      }, { role, rolesKey });
+    }
+    const matched = await page.evaluate(collect, {
+      components: compared.map(({ selectors }) => ({ selectors })),
+      exceptions: exceptions.map(({ selector }) => ({ selector })),
+      properties,
+      rolesKey,
+    });
+    const findings = [];
+    for (const [index, exception] of exceptions.entries()) {
+      const { unreadable, matched: matches } = matched.exceptions[index];
+      if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
+      if (matches) used.add(exception);
+    }
+    for (const [index, component] of compared.entries()) {
+      if (matched.components[index].matched) shown.add(component);
+      for (const { selector, unreadable, elements } of matched.components[index].selectors) {
+        if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
+        for (const element of elements) {
+          for (const { rule, what, found, expected } of mismatches(component.expected, element)) {
+            findings.push({
+              rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
+              message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
+            });
+          }
         }
       }
     }
+    for (const { role, label } of matched.unknown) {
+      findings.push({
+        rule: 'sans-fiche', element: label, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
+        message: `élément interactif (rôle ${role}) sans fiche ni exception : ${label} ; à relier à une fiche dans selecteurs, ou à inscrire dans exceptions.`,
+      });
+    }
+    return findings;
   }
-  return findings;
+
+  function finish() {
+    const findings = [];
+    for (const component of compared.filter((entry) => !shown.has(entry))) {
+      findings.push({
+        rule: 'non-affichee', component: component.name, file: 'DESIGN.md', line: header.lineOf(['selecteurs', component.name]),
+        message: `fiche « ${component.name} » : ses sélecteurs ne désignent aucun élément des écrans ouverts ; à corriger, ou à marquer prevue.`,
+      });
+    }
+    for (const exception of exceptions.filter((entry) => !used.has(entry))) {
+      findings.push({
+        rule: 'exception', file: 'DESIGN.md', line: exception.line,
+        message: `exception sans effet : « ${exception.selector} » ne désigne aucun élément des écrans ouverts ; à retirer de DESIGN.md, ou à corriger.`,
+      });
+    }
+    return { findings, planned: components.filter((component) => component.planned).map((component) => component.name) };
+  }
+
+  return { inspect, finish };
 }
