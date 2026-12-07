@@ -135,6 +135,14 @@ export function legibilityFindings(survey, { apparence, destructive }) {
       `indicateur de sélection, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
   }
 
+  for (const { label, nodes: focused, marks } of survey.focus) {
+    const clearest = clearestOf(read(focused), marks);
+    if (clearest && clearest.ratio >= thresholds.marque) continue;
+    const found = clearest ? `${clearest.kind} ${showPair(clearest)} (${showRatio(clearest.ratio)})` : 'aucune marque visible';
+    add('contraste-focus', label, found, showRatio(thresholds.marque),
+      `indicateur de focus, avec le focus du clavier, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+  }
+
   for (const { label, node } of destructive ? survey.primaries : []) {
     const fill = backdrop(nodes, node);
     const measured = fill && weakest(fill, [destructive.rgb]);

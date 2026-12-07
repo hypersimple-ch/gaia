@@ -647,7 +647,8 @@ test('contraste-controle: the clearer of fill, border and ring counts; a control
 
 test('contraste-controle: a visually hidden control is drawn by its label', async (t) => {
   const checkbox = (border, text) => `<label><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox"></span><span class="case" style="display: inline-block; width: 18px; height: 18px; border: 1px solid ${border}"></span> ${text}</label>`;
-  assert.deepEqual(await legibility(t, checkbox('#8A92A0', 'Lisible') + checkbox('#C3CCD7', 'Pâle')), ['contraste-controle label « Pâle »']);
+  assert.deepEqual(await legibility(t, checkbox('#8A92A0', 'Lisible') + checkbox('#C3CCD7', 'Pâle'), { rules: ['contraste-controle'] }),
+    ['contraste-controle label « Pâle »']);
 });
 
 test('contraste-controle: a hidden, disabled, exempted or selected control is silent', async (t) => {
@@ -688,7 +689,7 @@ test('contraste-selection: a selection indicator below 3:1 against what is behin
 
 test('contraste-selection: under Jaune, a selection indicator in the couleur primaire on white (about 1.6:1) is reported', async (t) => {
   const page = `${slidingTab('#F2C94C')}${checkedBox('#F2C94C')}`;
-  assert.deepEqual(await legibility(t, page, { apparence: jaune }), [
+  assert.deepEqual(await legibility(t, page, { apparence: jaune, rules: ['contraste-selection'] }), [
     'contraste-selection a « Apparence »',
     'contraste-selection label « Accepter »',
   ]);
@@ -805,4 +806,75 @@ test('distinction-desactive: the clearest change counts, a disabled checkbox is 
   const findings = (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'distinction-desactive');
   assert.deepEqual(findings.map(({ element }) => element), ['label.case « Pâle »']);
   assert.equal(await page.content(), before);
+});
+
+// A button on white whose keyboard focus draws an outline in the given colour.
+const focusRing = (colour) => `<style>.anneau:focus-visible { outline: 2px solid ${colour}; outline-offset: 2px }</style>
+  <button class="anneau" style="border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115">Action</button>`;
+
+test('contraste-focus: a focus indicator below 3:1 against what is behind it is reported, with keyboard focus on the element', async (t) => {
+  await fourCases(t, 'contraste-focus', focusRing, steps.marque);
+});
+
+test('contraste-focus: under each apparence, a focus outline in the couleur primaire on white is reported below 3:1', async (t) => {
+  for (const apparence of apparences) {
+    assert.deepEqual(await legibility(t, focusRing(apparence.couleurPrimaire), { apparence, rules: ['contraste-focus'] }),
+      below.marque.includes(apparence.nom) ? ['contraste-focus button.anneau « Action »'] : [], apparence.nom);
+  }
+});
+
+test('contraste-focus: the indicator may be drawn late, by a parent, around a visually hidden field or with a transition', async (t) => {
+  assert.deepEqual(await legibility(t, `<style>
+      :is(button, input):focus-visible { outline: none }
+      .tardif[data-focus-visible] { outline: 2px solid #263E6C }
+      .boite:focus-within { box-shadow: 0 0 0 2px #263E6C }
+      .case:has(input:focus-visible) .carre { outline: 2px solid #263E6C }
+      .lent { transition: outline-color 2s } .lent:focus-visible { outline: 2px solid #263E6C }
+      .pale:focus-visible { outline: 2px solid #C3CCD7 }
+      .fond:focus-visible { background: #F1F4F8; outline: 2px solid #263E6C; outline-offset: -2px }
+      .terne:focus-visible { background: #F1F4F8 }
+      .rien:focus { outline: none }
+    </style>
+    <button class="tardif" style="border: 0; background: none">Tardif</button>
+    <div class="boite"><textarea aria-label="Message" style="border: 0; outline: none"></textarea></div>
+    <label class="case"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox"></span><span class="carre" style="display: inline-block; width: 18px; height: 18px; border: 1px solid #8A92A0"></span> Option</label>
+    <button class="lent" style="border: 0; background: none">Lent</button>
+    <button class="pale" style="border: 0; background: none">Pâle</button>
+    <button class="fond" style="border: 0; background: none">Fond et contour</button>
+    <button class="terne" style="border: 0; background: none">Fond seul</button>
+    <button class="rien" style="border: 0; background: none">Rien</button>
+    <script>
+      const tardif = document.querySelector('.tardif');
+      tardif.addEventListener('focus', () => queueMicrotask(() => { tardif.dataset.focusVisible = ''; }));
+      tardif.addEventListener('blur', () => queueMicrotask(() => { delete tardif.dataset.focusVisible; }));
+    </script>`, { rules: ['contraste-focus'] }), [
+    'contraste-focus button.pale « Pâle »',
+    'contraste-focus button.terne « Fond seul »',
+    'contraste-focus button.rien « Rien »',
+  ]);
+});
+
+test('contraste-focus: a control that takes no focus, a hidden, disabled or exempted one is silent; the focus is put back', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>button:focus { outline: none }</style>
+    <div role="tab">Onglet</div>
+    <button style="display: none">Absent</button>
+    <button aria-disabled="true">Indisponible</button>
+    <button class="google">Google</button>
+    <input aria-label="Nom" autofocus>`);
+  await page.click('input');
+  const check = screenCheck(readHeader(designRoot(t, { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] })));
+  const findings = (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus');
+  assert.deepEqual(findings, []);
+  assert.equal(await page.evaluate(() => document.activeElement.localName), 'input');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('style').length), 1);
+});
+
+test('contraste-focus: a finding names the two colours, the ratio found and the ratio expected, or that nothing shows', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [`${focusRing('#00A6A6')}<a href="/aide" style="outline: none">Aide</a>`] });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'contraste-focus').map(({ message, ...finding }) => finding), [
+    { rule: 'contraste-focus', element: 'button.anneau « Action »', apparence: 'Gaia par défaut', found: 'contour extérieur #00A6A6 sur #FFFFFF (2,99:1)', expected: '3:1' },
+    { rule: 'contraste-focus', element: 'a « Aide »', apparence: 'Gaia par défaut', found: 'aucune marque visible', expected: '3:1' },
+  ]);
 });

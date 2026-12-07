@@ -50,8 +50,13 @@ async function collect({ components, exceptions, interactive, properties, survey
   const allKinds = new Set([...selectionKinds, 'soulignement', 'texte']);
   // What disables a control.
   const disabling = ['disabled', 'aria-disabled', 'data-disabled'];
+  const focusKinds = new Set([...selectionKinds, 'soulignement']);
+  // A key that finds the same mark in another measure of the same page.
   const keys = new Map();
-  const keyOf = (element) => keys.get(element) ?? keys.set(element, keys.size).get(element);
+  const keyOfMark = ({ element, pseudo, kind, side }) => {
+    if (!keys.has(element)) keys.set(element, keys.size);
+    return `${keys.get(element)}${pseudo}|${kind}|${side}`;
+  };
 
   const exempt = new Set();
   const exceptionsFound = exceptions.map(({ selector }) => {
@@ -191,7 +196,40 @@ async function collect({ components, exceptions, interactive, properties, survey
         disabled.push({ label: describe(subject), disabled: asDisabled, enabled: asEnabled });
       }
     });
-    return { nodes: record.nodes, texts, controls, selections, primaries: primaryFills, disabled };
+    return { nodes: record.nodes, texts, controls, selections, primaries: primaryFills, disabled, focus: await focusIndicators() };
+  }
+
+  // Each control that takes focus once, with the marks that change when it has keyboard focus, as they are
+  // then: its own, those of what it contains, and those of its ancestors, which may draw the indicator for
+  // it. The focus is then put back where it was.
+  async function focusIndicators() {
+    const candidates = [...controlElements].filter((element) => {
+      const subject = subjectOf(element);
+      return subject && shown(subject) && !exempt.has(element) && !exempt.has(subject) && !inactive(element);
+    });
+    const marksNear = (subject) => marksAround([...familyOf(subject), ...ancestry(subject).slice(1)], focusKinds);
+    // A state set on focus, by a framework, is set before the next task.
+    const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+    const before = document.activeElement;
+    return withoutTransitions(async () => {
+      before?.blur();
+      await settle();
+      const atRest = new Map(candidates.map((element) => [element, new Map(marksNear(subjectOf(element)).map((mark) => [keyOfMark(mark), mark.signature]))]));
+      const found = [];
+      for (const element of candidates) {
+        element.focus({ preventScroll: true, focusVisible: true });
+        await settle();
+        if (document.activeElement !== element) continue;
+        const subject = subjectOf(element);
+        const own = recorder();
+        const changed = marksNear(subject).filter((mark) => atRest.get(element).get(keyOfMark(mark)) !== mark.signature);
+        found.push({ label: describe(subject), nodes: own.nodes, marks: changed.map(own.mark) });
+      }
+      if (before && before !== document.body) before.focus({ preventScroll: true });
+      else document.activeElement?.blur();
+      await settle();
+      return found;
+    });
   }
 
   // An element and its ancestors.
@@ -201,12 +239,10 @@ async function collect({ components, exceptions, interactive, properties, survey
     return chain;
   }
 
-  // All the marks of a box and of what it contains, with their own nodes, each with a key that finds the
-  // same mark in another measure of the same page.
+  // All the marks of a box and of what it contains, with their own nodes, each with its key.
   function keyedMarks(subject) {
     const own = recorder();
-    const marks = marksAround(familyOf(subject), allKinds)
-      .map((mark) => ({ key: `${keyOf(mark.element)}${mark.pseudo}|${mark.kind}|${mark.side}`, ...own.mark(mark) }));
+    const marks = marksAround(familyOf(subject), allKinds).map((mark) => ({ key: keyOfMark(mark), ...own.mark(mark) }));
     return { nodes: own.nodes, marks };
   }
 
