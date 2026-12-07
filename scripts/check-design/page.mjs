@@ -213,6 +213,12 @@ async function collect({ components, exceptions, interactive, properties, survey
     const marksNear = (subject) => marksAround([...familyOf(subject), ...ancestry(subject).slice(1)], focusKinds);
     // A state set on focus, by a framework, is set before the next task.
     const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+    // A framework that shows the focus only after a key press (React Aria keeps the last pointer or key press,
+    // and a focus given by a script does not change it) is told that the keyboard is in use, as a Tab would.
+    // The key is sent to the document alone: no control on the page receives it.
+    const pressTab = () => {
+      for (const type of ['keydown', 'keyup']) document.dispatchEvent(new KeyboardEvent(type, { key: 'Tab', code: 'Tab', bubbles: true }));
+    };
     const before = document.activeElement;
     return withoutTransitions(async () => {
       // A control is seen at rest while the focus is out of it: a page may take the focus back as soon as it
@@ -236,6 +242,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       }
       const found = [];
       for (const element of candidates.filter((candidate) => atRest.has(candidate))) {
+        pressTab();
         element.focus({ preventScroll: true, focusVisible: true });
         await settle();
         if (document.activeElement !== element) continue;

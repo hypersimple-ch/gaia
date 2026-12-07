@@ -903,3 +903,21 @@ test('contraste-focus: a control that takes the focus back when it loses it is s
 test('distinction-desactive: a pending action, which shows that it waits by its label, is silent', async (t) => {
   assert.deepEqual(await legibility(t, disabledFill('#111111', 'aria-disabled="true" data-pending'), { rules: ['distinction-desactive'] }), []);
 });
+
+test('contraste-focus: an indicator a framework shows only once a key is pressed, as React Aria does after a click, is seen', async (t) => {
+  assert.deepEqual(await legibility(t, `<style>
+      button { border: 0; background: none } button:focus-visible { outline: none }
+      button[data-focus-visible] { outline: 2px solid #263E6C }
+    </style>
+    <button class="ouvrir">Ouvrir</button><button class="case">Case</button>
+    <script>
+      // As React Aria: the last pointer or key press decides, and a focus given by a script keeps it.
+      let modality = 'pointer';
+      document.addEventListener('pointerdown', () => { modality = 'pointer'; }, true);
+      document.addEventListener('keydown', () => { modality = 'keyboard'; }, true);
+      for (const button of document.querySelectorAll('button')) {
+        button.addEventListener('focus', () => { if (modality === 'keyboard') button.dataset.focusVisible = ''; });
+        button.addEventListener('blur', () => { delete button.dataset.focusVisible; });
+      }
+    </script>`, { rules: ['contraste-focus'] }), []);
+});
