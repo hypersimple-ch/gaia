@@ -223,7 +223,7 @@ async function inspectScreen(browser, tenant, espace, check, render, pass, viewp
     try {
       await render.reached(page);
       // A state the browser answers for is reached only once the page has asked.
-      const notMade = answers.notMade();
+      const notMade = await answers.notMade();
       if (notMade.length) throw Error(`la page n’a pas fait la requête ${notMade.join(', ')}.`);
     } catch (error) {
       // A page that cannot even be captured must not hide why the state was not reached.

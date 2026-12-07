@@ -519,7 +519,18 @@ test('the browser holds or answers the requests a state names, lets the others t
     return { outcome, answered: [answered.status, await answered.json()], through: await through.json() };
   });
   assert.deepEqual(results, { outcome: 'waiting', answered: [201, { from: 'préparé' }], through: { from: 'espace' } });
-  assert.deepEqual(answers.notMade(), ['GET /api/never']);
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
+});
+
+test('the requests a state names are awaited a while: a page may ask once it already shows the state', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const answers = await answerRequests(page, { 'GET /api/late': held, 'GET /api/never': held }, {});
+  await page.goto('https://espace.invalid/');
+  // As React fetches in an effect, after the skeleton it shows is painted.
+  await page.evaluate(() => { setTimeout(() => { fetch('/api/late'); }, 300); });
+  assert.deepEqual(await answers.notMade({ timeout: 1500 }), ['GET /api/never']);
 });
 
 // The rules of contrast and distinction, tested on their own; the tests above leave them out.
