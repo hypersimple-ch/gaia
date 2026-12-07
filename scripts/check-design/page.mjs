@@ -183,12 +183,13 @@ async function collect({ components, exceptions, interactive, properties, survey
     }
 
     // Each disabled control once, as it is and as it would be enabled: what disables it is taken away for
-    // the time of a measure, then put back as it was.
+    // the time of a measure, then put back as it was. A pending action is left out.
     const disabled = [];
     await withoutTransitions(() => {
       for (const element of controlElements) {
         const subject = subjectOf(element);
-        if (!inactive(element) || !subject || !shown(subject) || exempt.has(element) || exempt.has(subject)) continue;
+        // A pending action shows that it waits by its label, not as a disabled control.
+        if (!inactive(element) || element.matches('[data-pending]') || !subject || !shown(subject) || exempt.has(element) || exempt.has(subject)) continue;
         const holders = [subject, ...ancestry(element)].filter((node) => disabling.some((name) => node.hasAttribute(name)));
         const saved = holders.map((node) => [node, [...node.attributes].map(({ name, value }) => [name, value])]);
         const asDisabled = keyedMarks(subject);
@@ -214,11 +215,27 @@ async function collect({ components, exceptions, interactive, properties, survey
     const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
     const before = document.activeElement;
     return withoutTransitions(async () => {
+      // A control is seen at rest while the focus is out of it: a page may take the focus back as soon as it
+      // loses it, as a modal dialog does. Then another control is given the focus for the time of it.
+      const atRest = new Map();
+      const recordRest = () => {
+        for (const element of candidates) {
+          const subject = subjectOf(element);
+          if (atRest.has(element) || subject.contains(document.activeElement)) continue;
+          atRest.set(element, new Map(marksNear(subject).map((mark) => [keyOfMark(mark), mark.signature])));
+        }
+      };
       before?.blur();
       await settle();
-      const atRest = new Map(candidates.map((element) => [element, new Map(marksNear(subjectOf(element)).map((mark) => [keyOfMark(mark), mark.signature]))]));
+      recordRest();
+      for (const other of candidates) {
+        if (atRest.size === candidates.length) break;
+        other.focus({ preventScroll: true, focusVisible: true });
+        await settle();
+        recordRest();
+      }
       const found = [];
-      for (const element of candidates) {
+      for (const element of candidates.filter((candidate) => atRest.has(candidate))) {
         element.focus({ preventScroll: true, focusVisible: true });
         await settle();
         if (document.activeElement !== element) continue;

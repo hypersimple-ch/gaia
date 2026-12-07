@@ -878,3 +878,28 @@ test('contraste-focus: a finding names the two colours, the ratio found and the 
     { rule: 'contraste-focus', element: 'a « Aide »', apparence: 'Gaia par défaut', found: 'aucune marque visible', expected: '3:1' },
   ]);
 });
+
+test('contraste-focus: a control that takes the focus back when it loses it is still seen at rest', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>
+    button { outline: none } button.anneau { outline: 2px solid #263E6C }
+  </style>
+  <button class="retenu">Retenu</button><button>Autre</button>
+  <script>
+    const retenu = document.querySelector('.retenu');
+    for (const button of document.querySelectorAll('button')) {
+      button.addEventListener('focus', () => button.classList.add('anneau'));
+      button.addEventListener('blur', () => button.classList.remove('anneau'));
+    }
+    // As a modal dialog does: the focus that leaves for nowhere comes back.
+    retenu.addEventListener('focusout', (event) => { if (!event.relatedTarget) queueMicrotask(() => retenu.focus()); });
+    retenu.focus();
+  </script>`);
+  const check = screenCheck(readHeader(designRoot(t, {})));
+  assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
+});
+
+test('distinction-desactive: a pending action, which shows that it waits by its label, is silent', async (t) => {
+  assert.deepEqual(await legibility(t, disabledFill('#111111', 'aria-disabled="true" data-pending'), { rules: ['distinction-desactive'] }), []);
+});
