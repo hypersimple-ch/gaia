@@ -67,16 +67,21 @@ async function inspectScreen(browser, { origin }, header, screen, apparence, vie
     page.setDefaultTimeout(30_000);
     const response = await page.goto(`${origin}${screen.path}`);
     if (!response?.ok()) throw Error(`l’écran ne répond pas (HTTP ${response?.status() ?? 'inconnu'}).`);
+    // The whole page, as it is inspected or as it stands when it fails, so that it shows what went wrong.
+    const capture = () => page.screenshot({ path: captureOf(screen, apparence, viewport), fullPage: true });
     try { await screen.reached(page); }
-    catch (error) { throw Error(`l’état « ${screen.etat} » n’a pas été atteint : ${error.message.split('\n')[0]}`); }
+    catch (error) {
+      // A page that cannot even be captured must not hide why the state was not reached.
+      await capture().catch(() => {});
+      throw Error(`l’état « ${screen.etat} » n’a pas été atteint : ${error.message.split('\n')[0]}`);
+    }
     // The theme of the espace reaches the page as the accent property (packages/ui/src/theme.ts).
     const accent = await page.evaluate(async () => {
       await document.fonts.ready;
       return getComputedStyle(document.querySelector('.gaia-screen') ?? document.body).getPropertyValue('--gaia-accent').trim();
     });
-    // The whole page as it is inspected, fonts loaded. Taken before the page can fail a check, so that it
-    // still shows what went wrong.
-    await page.screenshot({ path: captureOf(screen, apparence, viewport), fullPage: true });
+    // Fonts loaded, before the apparence can fail the screen.
+    await capture();
     if (accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
       throw Error(`l’écran n’affiche pas l’apparence « ${apparence.nom} » (couleur primaire « ${accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »).`);
     }
