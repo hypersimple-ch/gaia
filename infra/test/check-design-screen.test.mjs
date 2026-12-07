@@ -643,7 +643,7 @@ test('contraste-controle: the clearer of fill, border and ring counts; a control
     <section style="background: #0F1115; padding: 8px">${control('background: #263E6C; color: #FFFFFF', 'Sur obsidienne')}</section>
     <section style="background: #0F1115; padding: 8px">${control('background: #FFFFFF', 'Blanc sur obsidienne')}</section>
     ${control('background: #FFFFFF; box-shadow: 0 0 0 1px #8A92A0', 'Anneau lisible')}
-    ${control('background: #FFFFFF; box-shadow: 0 4px 12px #0F1115', 'Ombre portée')}`), [
+    ${control('background: #FFFFFF; box-shadow: 0 4px 12px #0F1115', 'Ombre portée')}`, { rules: ['contraste-controle'] }), [
     'contraste-controle button « Fond pâle »',
     'contraste-controle button « Contour pâle »',
     'contraste-controle button « Sur obsidienne »',
