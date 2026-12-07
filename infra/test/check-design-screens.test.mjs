@@ -40,7 +40,8 @@ test('the check opens connexion, invitation, the three administration tabs and t
 test('the console fournisseur opens connexion, its espaces, a new espace, and the apparence, catalogue and credits of an espace, each accounting for every state', () => {
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
-    ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console catalogue', 'console crédits']);
+    ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console catalogue', 'console crédits',
+      'console connexion Google']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -234,6 +235,10 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   assert.deepEqual([fournisseur.catalogueVide.models, fournisseur.catalogueVide.routes], [[], []]);
 
   for (const espace of fournisseur.inventaire) assert.deepEqual(brandingInput.parse(fournisseur.branding(espace)), fournisseur.branding(espace));
+  const google = declaredKeys(provider('workspaces.ts'), 'export type GoogleLoginSetting = {');
+  hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
+  hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
+  assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);
 });
 
 test('the console fournisseur lists one espace for each kind of follow-up: to do, problem, in progress, done and information', () => {

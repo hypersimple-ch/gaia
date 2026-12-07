@@ -67,3 +67,8 @@ export const catalogue = {
 
 // The catalogue of an espace for which no route is qualified, as in an environment without models.
 export const catalogueVide = { revision: '00000000-0000-4000-8000-000000000000', defaultName: '', models: [], routes: [] };
+
+// The Google login of an espace (GET /api/auth/google/setting): enabled, changed three times already; and
+// the same, disabled.
+export const connexionGoogle = { google: true, revision: 3 };
+export const connexionGoogleDesactivee = { google: false, revision: 3 };

@@ -348,6 +348,17 @@ try {
       consoles = { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };
     }
     const found = [];
+    // Every state of a plan at each width, in one pass, each on the site `siteOf` gives for it.
+    async function inspectPlan(list, siteOf, pass) {
+      for (const render of list) {
+        for (const viewport of viewports) {
+          // An interruption stops the check here, instead of opening the screens that remain.
+          tenant.signal.throwIfAborted();
+          tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
+          found.push(...await inspectScreen(browser, siteOf(render), check, render, pass, viewport));
+        }
+      }
+    }
     for (const apparence of apparences) {
       const own = shard.passes.filter((pass) => pass.apparence === apparence);
       if (!own.length) continue;
@@ -355,22 +366,8 @@ try {
       tenant.stage(`apparence ${apparence.nom}`);
       await setApparence(admin, tenant, apparence);
       for (const pass of own) {
-        for (const render of plan) {
-          for (const viewport of viewports) {
-            // An interruption stops the check here, instead of opening the screens that remain.
-            tenant.signal.throwIfAborted();
-            tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
-            found.push(...await inspectScreen(browser, site, check, render, pass, viewport));
-          }
-        }
-        if (apparence !== gaiaParDefaut) continue;
-        for (const render of consolePlan) {
-          for (const viewport of viewports) {
-            tenant.signal.throwIfAborted();
-            tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
-            found.push(...await inspectScreen(browser, consoles[render.inventaire ?? 'remplie'], check, render, pass, viewport));
-          }
-        }
+        await inspectPlan(plan, () => site, pass);
+        if (apparence === gaiaParDefaut) await inspectPlan(consolePlan, (render) => consoles[render.inventaire ?? 'remplie'], pass);
       }
     }
     return found;

@@ -170,6 +170,26 @@ async function adjusted(page) {
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
 }
 
+// The Google login of the espace, read, enabled.
+async function googleShown(page) {
+  await page.getByText('Connexion Google : Activée').waitFor();
+  await hydrated(page, '.provider-form-actions button');
+}
+
+// The dialog that confirms disabling the Google login.
+async function disableDialog(page) {
+  await googleShown(page);
+  await page.getByRole('button', { name: 'Désactiver la connexion Google' }).click();
+  return dialog(page, 'Désactiver la connexion Google ?');
+}
+
+// The Google login disabled, confirmed in its dialog.
+async function disabled(page) {
+  const shown = await disableDialog(page);
+  await shown.getByRole('button', { name: 'Désactiver', exact: true }).click();
+  return shown;
+}
+
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 const noList = 'aucune liste ne s’y affiche.';
@@ -577,6 +597,72 @@ export const consoleScreens = [
     exclus: {
       'accès retiré': sessionLapsed,
       'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'console connexion Google',
+    path: pageOf('google-login'),
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: googleShown },
+      {
+        etat: 'repos', variante: 'désactivée',
+        espaceFictif: { 'GET /api/auth/google/setting': answered(200, fournisseur.connexionGoogleDesactivee) },
+        async reached(page) {
+          await page.getByText('Connexion Google : Désactivée').waitFor();
+          await hydrated(page, '.provider-form-actions button');
+        },
+      },
+      {
+        etat: 'chargement', variante: 'actualisation',
+        reponses: { [`GET ${pageOf('google-login')}?_rsc`]: held },
+        async reached(page) {
+          await googleShown(page);
+          await page.getByRole('button', { name: 'Actualiser la connexion Google' }).click();
+          await refreshing(page, 'Actualiser la connexion Google');
+        },
+      },
+      {
+        // The espace does not answer: the console cannot tell the state of its Google login.
+        etat: 'erreur sous un champ', variante: 'état indisponible',
+        espaceFictif: { 'GET /api/auth/google/setting': answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByText('Connexion Google : État indisponible').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'modification non confirmée',
+        reponses: { [`POST ${api}/google-login`]: answered(503, {}) },
+        async reached(page) {
+          await disabled(page);
+          await page.locator('.gaia-action-toast').filter({ hasText: 'Impossible de confirmer la modification.' }).waitFor();
+        },
+      },
+      { etat: 'dialogue ouvert', variante: 'désactiver', reached: disableDialog },
+      {
+        etat: 'attente',
+        reponses: { [`POST ${api}/google-login`]: held },
+        async reached(page) {
+          const shown = await disabled(page);
+          await shown.getByRole('button', { name: 'Désactivation…' }).waitFor();
+        },
+      },
+      {
+        // The espace confirms the change: the next revision, disabled.
+        etat: 'réussite',
+        reponses: { [`POST ${api}/google-login`]: answered(200, { google: false, revision: fournisseur.connexionGoogle.revision + 1 }) },
+        async reached(page) {
+          await disabled(page);
+          await page.getByText('Connexion Google : Désactivée').waitFor();
+          await page.getByRole('dialog').waitFor({ state: 'detached' });
+        },
+      },
+    ],
+    exclus: {
+      vide: noList,
+      'accès retiré': sessionLapsed,
       'menu ouvert': noMenu,
     },
   },

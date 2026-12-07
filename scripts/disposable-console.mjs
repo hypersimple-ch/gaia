@@ -10,6 +10,7 @@ import { createServer } from 'node:https';
 import { createServer as createProbe } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { gaiaParDefaut } from './check-design/apparences.mjs';
 import * as fournisseur from './check-design/console.mjs';
@@ -122,7 +123,7 @@ async function serveEspaces(directory) {
         case 'GET /api/branding': return send(200, fournisseur.branding(espace));
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
         case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
-        case 'GET /api/auth/google/setting': return send(200, { google: false, revision: 0 });
+        case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
         default: return send(404, { error: 'not_found' });
       }
     });
@@ -153,6 +154,9 @@ async function startConsole(directory, { command, certificate, resolution, signa
     GAIA_PROVIDER_ORIGIN: origin, GAIA_PROVIDER_EMAIL: fournisseurEmail, GAIA_PROVIDER_PASSWORD: password,
     GAIA_PROVIDER_STATE_DIR: join(directory, 'etat'), GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex'),
     GAIA_TENANT_ORIGIN_SUFFIX: 'localhost', GAIA_PROVISION_COMMAND: command, NODE_EXTRA_CA_CERTS: certificate,
+    // A Google login configured at the fournisseur, as in production, with fictitious identifiers: the console
+    // asks Google nothing until someone signs in with it, which no state does.
+    GOOGLE_LOGIN_CLIENT_ID: 'gaia-design-fictif.apps.googleusercontent.com', GOOGLE_LOGIN_CLIENT_SECRET: randomBytes(24).toString('base64url'),
   };
   const child = spawn(process.execPath, ['--import', resolution, 'server.mjs'], {
     cwd: consoleDirectory, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -160,25 +164,30 @@ async function startConsole(directory, { command, certificate, resolution, signa
   let log = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { log = `${log}${chunk}`.slice(-8192); });
   const exited = once(child, 'exit');
-  // The console and the deployments it waits for, which it starts in its own process group.
+  // The console and the deployments it waits for, which it starts in its own process group: the group is
+  // stopped even when the console has exited, as a deployment it started may still run.
+  const ended = () => child.exitCode !== null || child.signalCode !== null;
   async function stop() {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-    const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }, 5_000);
-    await exited;
+    const signalGroup = (name) => { try { process.kill(-child.pid, name); } catch (error) { if (error.code !== 'ESRCH') throw error; } };
+    signalGroup('SIGTERM');
+    const timer = setTimeout(() => signalGroup('SIGKILL'), 5_000);
+    if (!ended()) await exited;
     clearTimeout(timer);
+    // What remains of the group once the console has gone.
+    signalGroup('SIGKILL');
   }
   try {
     const deadline = Date.now() + 60_000;
     for (;;) {
       signal.throwIfAborted();
-      if (child.exitCode !== null || child.signalCode !== null) throw Error(`la console s’est arrêtée au démarrage :\n${log.trim()}`);
-      if ((await fetch(`${origin}/connexion`, { redirect: 'manual' }).catch(() => null))?.ok) break;
+      if (ended()) throw Error(`la console s’est arrêtée au démarrage :\n${log.trim()}`);
+      if ((await fetch(`${origin}/connexion`, { redirect: 'manual', signal: AbortSignal.timeout(5_000) }).catch(() => null))?.ok) break;
       if (Date.now() > deadline) throw Error(`la console ne répond pas après 60 s :\n${log.trim()}`);
-      await new Promise((resolve) => { setTimeout(resolve, 200); });
+      await delay(200);
     }
     const signedIn = await fetch(`${origin}/api/login`, {
       method: 'POST', headers: { Origin: origin }, body: new URLSearchParams({ email: fournisseurEmail, password }),
+      signal: AbortSignal.timeout(requestTimeout),
     });
     const cookie = signedIn.headers.get('set-cookie')?.split(';')[0];
     if (signedIn.status !== 204 || !cookie) throw Error(`le fournisseur fictif n’a pas pu se connecter (POST /api/login : HTTP ${signedIn.status}).`);
@@ -194,14 +203,17 @@ async function startConsole(directory, { command, certificate, resolution, signa
   }
 }
 
+// How long the check waits for one answer of the console.
+const requestTimeout = 30_000;
+
 // Calls an interface of the console with the fournisseur's session and the form's protection, as its pages do.
 async function post(instance, path, fields) {
-  const page = await fetch(`${instance.origin}/`, { headers: { Cookie: instance.cookie } });
+  const page = await fetch(`${instance.origin}/`, { headers: { Cookie: instance.cookie }, signal: AbortSignal.timeout(requestTimeout) });
   const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(await page.text())?.[1];
   if (!csrf) throw Error('la console n’a pas donné de jeton de formulaire.');
   const response = await fetch(`${instance.origin}${path}`, {
     method: 'POST', headers: { Origin: instance.origin, Cookie: instance.cookie, Accept: 'application/json' },
-    body: new URLSearchParams({ csrf, ...fields }),
+    body: new URLSearchParams({ csrf, ...fields }), signal: AbortSignal.timeout(requestTimeout),
   });
   if (response.status < 200 || response.status > 299) throw Error(`la console a refusé POST ${path} (HTTP ${response.status}).`);
   return response.headers.get('content-type')?.includes('application/json') ? response.json() : null;
@@ -212,16 +224,18 @@ async function followed(instance, expected) {
   const deadline = Date.now() + 30_000;
   let missing;
   for (;;) {
-    const html = await (await fetch(`${instance.origin}/`, { headers: { Cookie: instance.cookie } })).text();
+    const list = await fetch(`${instance.origin}/`, { headers: { Cookie: instance.cookie }, signal: AbortSignal.timeout(requestTimeout) });
+    const html = await list.text();
     // The row of an espace, from its name to the end of the row.
     const rowOf = (slug) => {
       const start = html.indexOf(`id="espace-${slug}"`);
-      return start < 0 ? '' : html.slice(start, html.indexOf('</tr>', start));
+      const end = html.indexOf('</tr>', start);
+      return start < 0 || end < 0 ? '' : html.slice(start, end);
     };
     missing = Object.entries(expected).filter(([slug, suivi]) => !rowOf(slug).includes(suivi));
     if (!missing.length) return;
     if (Date.now() > deadline) break;
-    await new Promise((resolve) => { setTimeout(resolve, 250); });
+    await delay(250);
   }
   throw Error(`la console n’a pas atteint le suivi attendu : ${missing.map(([slug, suivi]) => `${slug} « ${suivi} »`).join(', ')}.`);
 }
