@@ -4,7 +4,8 @@
 // no screen shows. It starts the application in one
 // disposable espace d'entreprise (Docker is needed), prepares it once through its normal interfaces, and
 // opens every screen of check-design/screens.mjs in each of its states, under five fictitious apparences de
-// l'espace. It saves a screenshot of every screen it renders, in captures/design-ecran/.
+// l'espace, and under Gaia par défaut a second time with forced colours, where it only checks the borders of
+// buttons and fields. It saves a screenshot of every screen it renders, in captures/design-ecran/.
 // Usage: pnpm check:design:screen [--strict]
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -25,11 +26,19 @@ const name = 'Vérification du design à l’écran';
 // The screenshots of the last run, one per screen, state, apparence and width. CI uploads this directory.
 const captures = fileURLToPath(new URL('../captures/design-ecran/', import.meta.url));
 
-// A file name that reads as screen, state (and its variant), apparence and width, without accents, spaces or
-// punctuation.
+// A pass over the screens, as findings and screenshots name it: an apparence, with forced colours or not.
+const passLabel = ({ apparence, forcedColours }) => (forcedColours ? `${apparence.nom}, couleurs forcées` : apparence.nom);
+
+// A file name that reads as screen, state (and its variant), apparence (and forced colours) and width,
+// without accents, spaces or punctuation.
 const slug = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const captureOf = (render, apparence, viewport) =>
-  join(captures, `${[render.ecran, stateLabel(render), apparence.nom].map(slug).join('_')}_${viewport.width}px.png`);
+const captureOf = (render, pass, viewport) =>
+  join(captures, `${[render.ecran, stateLabel(render), pass.apparence.nom, ...(pass.forcedColours ? ['couleurs forcées'] : [])]
+    .map(slug).join('_')}_${viewport.width}px.png`);
+
+// Each apparence once, and Gaia par défaut a second time under forced-colours emulation, as Windows shows it
+// to those who need it: backgrounds disappear, and only the rule of forced colours applies.
+const passesOf = (apparence) => [{ apparence, forcedColours: false }, ...(apparence === gaiaParDefaut ? [{ apparence, forcedColours: true }] : [])];
 
 // A phone and a laptop.
 const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
@@ -193,22 +202,24 @@ function apparenceMismatch(shown, apparence) {
   return problems.length ? problems.join(', ') : null;
 }
 
-// Opens a screen in one state at one width, and returns its findings. A screen or a state that cannot be
-// reached, a screen that does not show the apparence, that requests something outside the machine or that
-// tries to change the espace is an error: it must never pass as « no finding ».
-async function inspectScreen(browser, tenant, espace, check, render, apparence, viewport) {
+// Opens a screen in one state at one width, in one pass, and returns its findings. A screen or a state that
+// cannot be reached, a screen that does not show the apparence, that requests something outside the machine
+// or that tries to change the espace is an error: it must never pass as « no finding ».
+async function inspectScreen(browser, tenant, espace, check, render, pass, viewport) {
   const { origin } = tenant;
+  const { apparence, forcedColours } = pass;
   const { context, escaped, writes } = await isolatedContext(browser, tenant,
     { viewport, storageState: render.session ? espace.session : undefined }, { readOnly: true });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
+    if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
     const answers = await answerRequests(page, render.reponses, espace);
     const path = typeof render.path === 'function' ? render.path(espace) : render.path;
     const response = await page.goto(`${origin}${path}`);
     if (!response?.ok()) throw Error(`l’écran ne répond pas (HTTP ${response?.status() ?? 'inconnu'}).`);
     // The whole page, as it is inspected or as it stands when it fails, so that it shows what went wrong.
-    const capture = () => page.screenshot({ path: captureOf(render, apparence, viewport), fullPage: true });
+    const capture = () => page.screenshot({ path: captureOf(render, pass, viewport), fullPage: true });
     try {
       await render.reached(page);
       // A state the browser answers for is reached only once the page has asked.
@@ -231,11 +242,11 @@ async function inspectScreen(browser, tenant, espace, check, render, apparence, 
     nothingLeft();
     const mismatch = apparenceMismatch(shown, apparence);
     if (mismatch) throw Error(`l’écran n’affiche pas l’apparence « ${apparence.nom} » : ${mismatch}.`);
-    const findings = await check.inspect(page, apparence);
+    const findings = await check.inspect(page, apparence, { forcedColours });
     nothingLeft();
     // An element without an entry is named in the message.
     return findings.map(({ component, rule, message }) => ({
-      where: `${render.ecran} (${stateLabel(render)}, ${apparence.nom}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
+      where: `${render.ecran} (${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
     }));
   } finally {
     await context.close();
@@ -278,12 +289,14 @@ try {
       tenant.signal.throwIfAborted();
       tenant.stage(`apparence ${apparence.nom}`);
       await setApparence(admin, tenant, apparence);
-      for (const render of plan) {
-        for (const viewport of viewports) {
-          // An interruption stops the check here, instead of opening the screens that remain.
-          tenant.signal.throwIfAborted();
-          tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${apparence.nom}, ${viewport.width} px`);
-          found.push(...await inspectScreen(browser, tenant, espace, check, render, apparence, viewport));
+      for (const pass of passesOf(apparence)) {
+        for (const render of plan) {
+          for (const viewport of viewports) {
+            // An interruption stops the check here, instead of opening the screens that remain.
+            tenant.signal.throwIfAborted();
+            tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
+            found.push(...await inspectScreen(browser, tenant, espace, check, render, pass, viewport));
+          }
         }
       }
     }

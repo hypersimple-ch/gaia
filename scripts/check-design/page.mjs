@@ -1,8 +1,10 @@
 // The rendered design check, over the pages of one run. On each page, it compares the computed style of every
 // element matched by a component's selectors with every property its DESIGN.md entry declares, and reports
 // the interactive elements no entry describes, and measures what the rules of contrast and distinction need
-// (contrast.mjs). Over the whole run, it reports the entries and the selector exceptions that matched nothing.
-// Elements a selector exception matches are exempt from every rule.
+// (contrast.mjs); it reports the fields marked invalid that no error sentence explains and, at a phone's
+// width, a document that scrolls horizontally and the texts a box clips. Under forced colours, it only
+// measures the borders of buttons and fields. Over the whole run, it reports the entries and the selector
+// exceptions that matched nothing. Elements a selector exception matches are exempt from every rule.
 import { shadesOf } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
@@ -21,8 +23,10 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // Runs in the page. For each component, the elements its selectors match, each once, with their box and
 // computed style; for each selector exception, whether it matches; the interactive elements that no
 // selector matches; when `surveyPaint` is set, the colours every element paints, as computed; and what the
-// rules of contrast and distinction measure, `primaries` being the selectors of the primary actions. A hidden
-// element is not on screen: it is left out. An exempted element is only counted.
+// rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
+// fields marked invalid without an error sentence; when `narrow` is set, the overflow of the document and the
+// clipped texts. When `forcedColours` is set, only the exceptions and the borders of buttons and fields. A
+// hidden element is not on screen: it is left out. An exempted element is only counted.
 async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
@@ -673,8 +677,10 @@ const phoneWidth = 390;
 // pages. Reading the header checks it: an unreadable component entry, `selecteurs` key or exception is a
 // DesignError, before any page is opened.
 //
-// `inspect(page, apparence)` returns the findings of one page open in Chromium, rendered with the given
-// apparence de l'espace. Each finding names its rule, the element, the value found and what is expected; a
+// `inspect(page, apparence, { forcedColours })` returns the findings of one page open in Chromium, rendered
+// with the given apparence de l'espace; with `forcedColours`, the page is rendered under forced-colours
+// emulation and only the rule of forced colours applies. The rules of overflow apply when the page is at most
+// 390 px wide. Each finding names its rule, the element, the value found and what is expected; a
 // component finding also names its component and selector. Height, width and size are those of the element's
 // border box as it is drawn: a transform still running would change them, so a page is inspected at rest. A
 // selector Chromium cannot read is a DesignError, not a finding.
