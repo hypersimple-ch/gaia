@@ -990,6 +990,10 @@ test('debordement: a region that scrolls on its own, a hidden element and an exe
     <p style="position: absolute; left: -10000px; width: 900px">Pour lecteur d’écran</p>
     <div class="carte" style="width: 900px">Carte</div>`,
   { exceptions: [{ selecteur: '.carte', raison: 'Carte qui se parcourt à la main.' }] }), []);
+  // A page held still across, as an open dialog may hold it, does not scroll: its texts are clipped instead.
+  for (const box of ['html', 'body']) {
+    assert.deepEqual(await screenRule(t, 'debordement', `<style>${box} { overflow: hidden }</style><div style="width: 900px">Large</div>`), [], box);
+  }
 });
 
 // A box that clips its text: its width (or height) is that of the text plus `delta` pixels, measured once the
@@ -1030,7 +1034,6 @@ test('texte-coupe: an ellipsis, a disabled control and the edge of the screen cl
     'texte-coupe p « Coupé par le bord de l’écran, qui ne déf… »',
   ]);
 });
-
 
 // A button on white under forced colours, drawn with the given style.
 const forcedButton = (style) => `<button style="background: #FFFFFF; color: #0F1115; ${style}">Envoyer</button>`;

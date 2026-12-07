@@ -145,7 +145,7 @@ async function collect({ components, exceptions, interactive, properties, survey
     }
   }
   return {
-    components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: unexplained(),
+    components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: invalidWithoutSentence(),
     overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [],
   };
 
@@ -199,9 +199,12 @@ async function collect({ components, exceptions, interactive, properties, survey
 
   // How far the document scrolls horizontally, with the outermost elements that stick out past its right
   // edge, each with whether it is exempted. What lies in a region that clips or scrolls on its own, or in a
-  // fixed box, does not make the document scroll.
+  // fixed box, does not make the document scroll. A root or a body that clips across, as an open dialog may
+  // hold the page still, does not scroll: what it cuts off is a clipped text.
   function overflowing() {
     const root = document.scrollingElement ?? document.documentElement;
+    const held = [document.documentElement, document.body].some((box) => ['hidden', 'clip'].includes(getComputedStyle(box).overflowX));
+    if (held) return { scroll: 0, culprits: [] };
     const edge = root.clientWidth;
     const culprits = [];
     const visit = (parent) => {
@@ -239,7 +242,7 @@ async function collect({ components, exceptions, interactive, properties, survey
 
   // Each field marked invalid that no error sentence explains: none is associated with it (aria-describedby,
   // aria-errormessage), or none of them shows a text. A field disabled, hidden or exempted is left out.
-  function unexplained() {
+  function invalidWithoutSentence() {
     const found = [];
     for (const field of document.querySelectorAll('[aria-invalid]:not([aria-invalid="false"])')) {
       const subject = subjectOf(field);
@@ -765,26 +768,22 @@ export function screenCheck(header) {
       }
     }
     findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
+    const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
     const { overflow } = collected;
     const culprits = overflow?.culprits.filter((culprit) => !culprit.exempt) ?? [];
+    // A document that only exempted elements make scroll is silent.
     if (overflow?.scroll > 0 && (culprits.length || !overflow.culprits.length)) {
       const label = culprits.map((culprit) => culprit.label).join(', ') || 'document';
-      findings.push({
-        rule: 'debordement', element: label, apparence: apparence.nom, found: `${overflow.scroll}px`, expected: '0px',
-        message: `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`,
-      });
+      add('debordement', label, `${overflow.scroll}px`, '0px',
+        `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`);
     }
     for (const { label } of collected.clipped) {
-      findings.push({
-        rule: 'texte-coupe', element: label, apparence: apparence.nom, found: 'texte coupé', expected: 'texte entier',
-        message: `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`,
-      });
+      add('texte-coupe', label, 'texte coupé', 'texte entier',
+        `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
     }
     for (const { label } of collected.errors) {
-      findings.push({
-        rule: 'erreur-sans-phrase', element: label, apparence: apparence.nom, found: 'aucune phrase d’erreur', expected: 'une phrase d’erreur reliée au champ',
-        message: `champ marqué invalide sans phrase d’erreur visible qui lui soit reliée (aria-describedby ou aria-errormessage) : ${label} ; une erreur signalée par la couleur seule ne se lit pas.`,
-      });
+      add('erreur-sans-phrase', label, 'aucune phrase d’erreur', 'une phrase d’erreur reliée au champ',
+        `champ marqué invalide sans phrase d’erreur visible qui lui soit reliée (aria-describedby ou aria-errormessage) : ${label} ; une erreur signalée par la couleur seule ne se lit pas.`);
     }
     return findings;
   }
