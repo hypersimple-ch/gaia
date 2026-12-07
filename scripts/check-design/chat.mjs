@@ -78,3 +78,14 @@ export const exhaustedBudget = { percentUsed: 100, alerts: [] };
 // (no interface creates one without credits really spent). Its id is fixed, so that the state that marks
 // it as read can name its address.
 export const creditAlertId = '6a1d9e4c-3b72-4f08-a5c9-e2f7b0d38c61';
+
+// An espace whose history is empty (GET /api/chat/threads), a search that finds nothing, and a catalogue
+// without any model (GET /api/chat/models).
+export const noThreads = [];
+export const noModel = { models: [] };
+
+// The errors of the chat's interfaces: no chat or no model to answer (HTTP 503), a session that is no
+// longer a member's (HTTP 401), a conversation busy elsewhere (HTTP 409).
+export const unavailable = { error: 'unavailable' };
+export const unauthorized = { error: 'unauthorized' };
+export const busy = { error: 'busy' };

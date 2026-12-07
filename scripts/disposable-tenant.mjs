@@ -17,7 +17,9 @@ const provisioner = join(checkout, 'infra/provision-local.mjs');
 // `use` receives the provisioner's connection (origin, provisionSecret…), the local CA (`ca`, `caPath`),
 // the private work directory, the Chromium arguments that trust this espace only (`browserArgs`), an
 // abort `signal` raised by an interruption, `stage(name)` to name what is running in a failure message, and
-// `onCleanup(label, action)` for what must be closed before the espace is removed.
+// `onCleanup(label, action)` for what must be closed before the espace is removed, and
+// `database(statement, variables)` to run SQL in the espace's database, for what none of its interfaces
+// prepares: psql reads the statement, which names each variable as :'name', and prints its rows unaligned.
 //
 // With `googleLoginBrokerOrigin`, the espace can offer Google sign-in through that broker, once its setting
 // is enabled; the broker is only contacted when someone signs in with Google.
@@ -62,6 +64,16 @@ export async function withDisposableTenant(use, { googleLoginBrokerOrigin } = {}
   }
   const provision = (args, options) => run(process.execPath, [provisioner, ...args], options);
 
+  async function database(statement, variables = {}) {
+    const { project } = JSON.parse(readFileSync(join(root, slug, 'state.json'), 'utf8'));
+    const container = await run('docker', ['ps', '--quiet', '--filter', `label=com.docker.compose.project=${project}`,
+      '--filter', 'label=com.docker.compose.service=postgres'], { capture: true });
+    if (!/^[0-9a-f]+$/.test(container)) throw Error(`la base de données de l’espace est introuvable (${container ? 'plusieurs conteneurs' : 'aucun conteneur'}).`);
+    const names = Object.entries(variables).map(([name, value]) => `--set=${name}=${value}`);
+    return run('docker', ['exec', '--interactive', container, 'psql', '--username=gaia', '--dbname=gaia', '--no-psqlrc',
+      '--quiet', '--tuples-only', '--no-align', '--set=ON_ERROR_STOP=1', ...names], { input: statement, capture: true });
+  }
+
   try {
     await run('docker', ['build', '--pull=false', '-f', join(checkout, 'infra/Dockerfile'),
       '--label', `ch.hypersimple.gaia.preview.checkout=${checkout}`, '-t', image, checkout]);
@@ -75,7 +87,7 @@ export async function withDisposableTenant(use, { googleLoginBrokerOrigin } = {}
     const certificate = new X509Certificate(readFileSync(join(root, slug, 'tls/tenant.crt')));
     const pin = createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
     const browserArgs = [`--ignore-certificate-errors-spki-list=${pin}`];
-    const result = await use({ ...connection, ca, caPath, work, browserArgs, signal: controller.signal,
+    const result = await use({ ...connection, ca, caPath, work, browserArgs, signal: controller.signal, database,
       stage: (name) => { stage = name; },
       onCleanup: (label, action) => { closers.push([label, action]); } });
     if (signal) return;

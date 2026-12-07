@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { held } from '../../scripts/check-design/answers.mjs';
+import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
 import * as chat from '../../scripts/check-design/chat.mjs';
-import { planOf, ScreenListError, screens, states } from '../../scripts/check-design/screens.mjs';
+import { passes, planOf, ScreenListError, screens, sessions, shardOf, states } from '../../scripts/check-design/screens.mjs';
 
 const reach = async () => {};
 
@@ -22,10 +23,10 @@ test('the nine states are rest, loading, pending, error under a field, empty, su
     'dialogue ouvert', 'menu ouvert']);
 });
 
-test('the check opens connexion, invitation and the three administration tabs, each accounting for every state', () => {
+test('the check opens connexion, invitation, the three administration tabs and the private chat, each accounting for every state', () => {
   const plan = planOf(screens);
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
-    ['connexion', 'invitation', 'administration utilisateurs', 'administration crédits', 'administration journal']);
+    ['connexion', 'invitation', 'administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé']);
   for (const { nom, etats, exclus } of screens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -33,12 +34,36 @@ test('the check opens connexion, invitation and the three administration tabs, e
   }
 });
 
-test('every loading and pending state holds a server response in the browser', () => {
+test('every loading and pending state holds a server response in the browser, or keeps its stream open', () => {
   const frozen = planOf(screens).filter(({ etat }) => etat === 'chargement' || etat === 'attente');
   assert.ok(frozen.length > 0);
-  for (const { ecran, etat, reponses } of frozen) {
-    assert.ok(Object.values(reponses ?? {}).includes(held), `${ecran}, ${etat}`);
+  for (const { ecran, etat, variante, reponses } of frozen) {
+    assert.ok(Object.values(reponses ?? {}).some((answer) => answer === held || answer.events), `${ecran}, ${etat}, ${variante}`);
   }
+});
+
+test('the private chat shows each state the ticket lists, signed in as a member, and its credit notice as the administrateur', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  const shown = chat.map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['vide, historique', 'repos, conversation', 'repos, recherche', 'repos, renommage', 'menu ouvert, choix du modèle',
+    'vide, aucun modèle', 'erreur sous un champ, catalogue indisponible', 'repos, nouvelle conversation', 'attente, envoi',
+    'attente, réponse en cours', 'erreur sous un champ, envoi refusé', 'repos, avis de crédits']) {
+    assert.ok(shown.includes(state), state);
+  }
+  for (const { etat, variante, session } of chat) {
+    assert.equal(session, variante?.includes('avis de crédits') ? 'administrateur' : 'membre', `${etat}, ${variante}`);
+  }
+});
+
+test('a screen or a state signed in as someone the espace does not prepare is refused', () => {
+  assert.deepEqual(sessions, ['administrateur', 'membre']);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: 'invité' })]), ScreenListError);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: true })]), ScreenListError);
+  assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', session: 'invité', reached: reach }] })]), ScreenListError);
+  assert.deepEqual(planOf([screen('premier', ['repos', 'vide'], {
+    session: 'membre', etats: [{ etat: 'repos', reached: reach }, { etat: 'vide', session: 'administrateur', reached: reach }],
+  })]).map(({ session }) => session), ['membre', 'administrateur']);
+  assert.equal(planOf([screen('premier', ['repos'])])[0].session, undefined);
 });
 
 test('a plan lists each state of each screen once, with its variant', () => {
@@ -142,4 +167,25 @@ test('the chat responses the browser gives have the shapes the backend returns',
   assert.equal(chat.catalogue.models.filter((item) => item.default).length, 1);
   // GET /api/credits/me (credits.ts, ownView).
   assert.deepEqual(Object.keys(chat.exhaustedBudget).sort(), ['alerts', 'percentUsed']);
+});
+
+test('the passes are each apparence once, and Gaia par défaut a second time with forced colours', () => {
+  assert.deepEqual(passes.map(({ apparence, forcedColours }) => `${apparence.nom}${forcedColours ? ', couleurs forcées' : ''}`),
+    ['Gaia par défaut', 'Gaia par défaut, couleurs forcées', 'Jaune', 'Presque noir', 'Rouge', 'Gris']);
+});
+
+test('shards share the passes out, each pass to one shard, and the first holds Gaia par défaut', () => {
+  for (const count of [1, 2, 3, 6]) {
+    const shared = Array.from({ length: count }, (_, index) => shardOf(`${index + 1}/${count}`));
+    assert.deepEqual(shared.flatMap(({ passes: own }) => own).sort((a, b) => passes.indexOf(a) - passes.indexOf(b)), passes, `${count}`);
+    assert.ok(shared.every(({ passes: own }) => own.length > 0), `${count}`);
+    assert.deepEqual(shared.map(({ first }) => first), shared.map((_, index) => index === 0));
+    assert.ok(shared[0].passes.some(({ apparence, forcedColours }) => apparence === gaiaParDefaut && !forcedColours));
+  }
+  assert.deepEqual(shardOf(undefined), { passes, first: true, label: '' });
+  assert.equal(shardOf('2/3').label, ' (partie 2/3)');
+});
+
+test('a shard that is not a part of the passes is refused', () => {
+  for (const text of ['0/3', '4/3', '1/0', '1/7', 'deux', '1/', '/3', '1.5/3']) assert.throws(() => shardOf(text), ScreenListError, text);
 });

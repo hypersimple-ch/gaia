@@ -2,21 +2,24 @@
 // entries in DESIGN.md, the interactive elements no entry describes, what stays nuit under a client's
 // apparence, what can no longer be read or told apart under it, a logo that does not fit its bar, and the
 // entries and selector exceptions no screen shows. It starts the application in one
-// disposable espace d'entreprise (Docker is needed), prepares it once through its normal interfaces, and
-// opens every screen of check-design/screens.mjs in each of its states, under five fictitious apparences de
+// disposable espace d'entreprise (Docker is needed), prepares it once through its normal interfaces (and its
+// database, for the one thing none prepares: an unread credit alert), and opens every screen of
+// check-design/screens.mjs in each of its states, under five fictitious apparences de
 // l'espace, and under Gaia par défaut a second time with forced colours, where it only checks the borders of
 // buttons and fields. It saves a screenshot of every screen it renders, in captures/design-ecran/.
-// Usage: pnpm check:design:screen [--strict]
+// With --shard=n/m, it renders only part n of m of the passes (see shardOf in check-design/screens.mjs).
+// Usage: pnpm check:design:screen [--strict] [--shard=n/m]
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { answerRequests } from './check-design/answers.mjs';
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-design/apparences.mjs';
+import { creditAlertId } from './check-design/chat.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
-import { coverageOf, planOf, ScreenListError, screens, stateLabel } from './check-design/screens.mjs';
+import { coverageOf, planOf, ScreenListError, screens, shardOf, stateLabel } from './check-design/screens.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
 import { parseInvitation } from './preview-fixtures/invitation.mjs';
@@ -35,10 +38,6 @@ const slug = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLo
 const captureOf = (render, pass, viewport) =>
   join(captures, `${[render.ecran, stateLabel(render), pass.apparence.nom, ...(pass.forcedColours ? ['couleurs forcées'] : [])]
     .map(slug).join('_')}_${viewport.width}px.png`);
-
-// Each apparence once, and Gaia par défaut a second time under forced-colours emulation, as Windows shows it
-// to those who need it: backgrounds disappear, and only the rule of forced colours applies.
-const passesOf = (apparence) => [{ apparence, forcedColours: false }, ...(apparence === gaiaParDefaut ? [{ apparence, forcedColours: true }] : [])];
 
 // A phone and a laptop.
 const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
@@ -86,10 +85,24 @@ async function enableGoogleLogin(page, tenant) {
 // The apparence as the espace stores it.
 const brandingOf = (apparence) => ({ name: apparence.entreprise, logoUrl: apparence.logo?.url ?? '', color: apparence.couleurPrimaire });
 
+// Signs in at the espace, in the context of this page, which then keeps the session.
+const signIn = (page, email, password) => succeed(`${email} n’a pas pu se connecter (POST /api/auth/sign-in/email)`,
+  call(page, 'POST', '/api/auth/sign-in/email', { body: { email, password } }));
+
+// Invites someone as the administrateur, and accepts the invitation with this password. No email is sent:
+// the administrateur passes the link on.
+async function admit(page, tenant, email, password) {
+  const { invitationUrl } = await succeed(`${email} n’a pas pu être invité (POST /api/admin/invitations)`, call(page,
+    'POST', '/api/admin/invitations', { body: { email, role: 'member', designer: false } }));
+  const { token } = parseInvitation(invitationUrl, tenant.origin);
+  await succeed(`${email} n’a pas pu accepter son invitation (POST /api/invitations/accept)`,
+    call(page, 'POST', '/api/invitations/accept', { body: { token, password } }));
+}
+
 // Prepares the espace d'entreprise the screens are shown with, once, through its normal interfaces, as the
 // isolated previews do: what screens.mjs describes as `espace`. `page` is on the espace, in a context of its
-// own, which keeps the administrateur's session.
-async function prepare(page, tenant) {
+// own, which keeps the administrateur's session; `member`, in another, keeps the member's.
+async function prepare(page, member, tenant) {
   const email = 'admin@example.test';
   const password = randomBytes(24).toString('base64url');
   // With Gaia's apparence: a fresh espace has no apparence yet.
@@ -98,24 +111,34 @@ async function prepare(page, tenant) {
   const { token } = parseInvitation(invitationUrl, tenant.origin);
   await succeed('l’administrateur n’a pas pu accepter son invitation (POST /api/invitations/accept)',
     call(page, 'POST', '/api/invitations/accept', { body: { token, password } }));
-  await succeed('l’administrateur n’a pas pu se connecter (POST /api/auth/sign-in/email)',
-    call(page, 'POST', '/api/auth/sign-in/email', { body: { email, password } }));
+  await signIn(page, email, password);
   await enableGoogleLogin(page, tenant);
 
-  // A credit cycle under way, from today, in which the administrateur has a budget.
+  // A member, who uses the chat.
+  const memberEmail = 'lea@example.test';
+  const memberPassword = randomBytes(24).toString('base64url');
+  await admit(page, tenant, memberEmail, memberPassword);
+  await signIn(member, memberEmail, memberPassword);
+
+  // A credit cycle under way, from today, in which the administrateur and the member have a budget.
   const day = 24 * 3600 * 1000;
   const date = (time) => new Date(time).toISOString().slice(0, 10);
   await succeed('le cycle de crédits n’a pas pu être ouvert (POST /api/credits/initialize)', provisioning(page, tenant,
     'POST', '/api/credits/initialize', { startsOn: date(Date.now()), endsOn: date(Date.now() + 30 * day), envelope: 1000 }));
   const credits = await succeed('les crédits n’ont pas pu être lus (GET /api/admin/credits)', call(page, 'GET', '/api/admin/credits'));
-  const administrateur = credits.members.find((member) => member.email === email);
-  await succeed('le budget de l’administrateur n’a pas pu être réglé (PUT /api/admin/credits/allocations)', call(page,
-    'PUT', '/api/admin/credits/allocations', { body: {
-      cycleId: credits.cycle.id, reason: 'Préparation de la vérification du design',
-      allocations: [{ memberId: administrateur.id, previousBudget: administrateur.budget, budget: 400 }],
-    } }));
+  const budgets = { [email]: 400, [memberEmail]: 100 };
+  const allocations = credits.members.filter((person) => person.email in budgets)
+    .map((person) => ({ memberId: person.id, previousBudget: person.budget, budget: budgets[person.email] }));
+  await succeed('les budgets n’ont pas pu être réglés (PUT /api/admin/credits/allocations)', call(page,
+    'PUT', '/api/admin/credits/allocations', { body: { cycleId: credits.cycle.id, reason: 'Préparation de la vérification du design', allocations } }));
 
-  // A pending invitation. No email is sent: the administrateur passes the link on.
+  // The 80 % alert of the administrateur, unread. Only credits really spent by a model bring one, and a
+  // disposable espace has no model: it is written in the database, which no interface does otherwise.
+  const administrateur = credits.members.find((person) => person.email === email);
+  await tenant.database(`insert into gaia_credit_alert (id, cycle_id, scope, subject) values (:'alert', :'cycle', 'individual', :'subject');`,
+    { alert: creditAlertId, cycle: credits.cycle.id, subject: administrateur.id });
+
+  // A pending invitation, the one the invitation screen opens.
   const invitation = await succeed('l’invitation n’a pas pu être créée (POST /api/admin/invitations)', call(page,
     'POST', '/api/admin/invitations', { body: { email: 'ada@example.test', role: 'member', designer: true } }));
   const { url } = parseInvitation(invitation.invitationUrl, tenant.origin);
@@ -128,7 +151,7 @@ async function prepare(page, tenant) {
       call(page, 'GET', `/api/admin/${section}`));
   }
   return {
-    session: await page.context().storageState(),
+    sessions: { administrateur: await page.context().storageState(), membre: await member.context().storageState() },
     invitation: { url, path: `${parsed.pathname}${parsed.hash}`, expiresAt: invitation.expiresAt },
     donnees,
   };
@@ -209,7 +232,7 @@ async function inspectScreen(browser, tenant, espace, check, render, pass, viewp
   const { origin } = tenant;
   const { apparence, forcedColours } = pass;
   const { context, escaped, writes } = await isolatedContext(browser, tenant,
-    { viewport, storageState: render.session ? espace.session : undefined }, { readOnly: true });
+    { viewport, storageState: render.session ? espace.sessions[render.session] : undefined }, { readOnly: true });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -253,14 +276,16 @@ async function inspectScreen(browser, tenant, espace, check, render, pass, viewp
   }
 }
 
-const { strict, operands } = readOptions(name, 'pnpm check:design:screen [--strict]');
-if (operands.length) stop(name, `argument inattendu ${operands.join(', ')}. Usage : pnpm check:design:screen [--strict]`);
+const usage = 'pnpm check:design:screen [--strict] [--shard=n/m]';
+const { strict, values, operands } = readOptions(name, usage, process.argv.slice(2), ['shard']);
+if (operands.length) stop(name, `argument inattendu ${operands.join(', ')}. Usage : ${usage}`);
 
 // An unreadable design or list of screens stops the check before anything is started.
-let check, plan;
+let check, plan, shard;
 try {
   check = screenCheck(readHeader(fileURLToPath(new URL('../', import.meta.url))));
   plan = planOf(screens);
+  shard = shardOf(values.shard);
 } catch (error) {
   if (error instanceof DesignError || error instanceof ScreenListError) stop(name, error.message);
   throw error;
@@ -281,15 +306,23 @@ try {
     const { context } = await isolatedContext(browser, tenant);
     tenant.onCleanup('page d’administration', () => context.close());
     const admin = await context.newPage();
+    // The member's, in a context of its own: a session is a cookie of the context.
+    const { context: memberContext } = await isolatedContext(browser, tenant);
+    tenant.onCleanup('page du membre', () => memberContext.close());
+    const member = await memberContext.newPage();
     tenant.stage('préparation de l’espace');
-    if (!(await admin.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
-    const espace = await prepare(admin, tenant);
+    for (const page of [admin, member]) {
+      if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
+    }
+    const espace = await prepare(admin, member, tenant);
     const found = [];
     for (const apparence of apparences) {
+      const own = shard.passes.filter((pass) => pass.apparence === apparence);
+      if (!own.length) continue;
       tenant.signal.throwIfAborted();
       tenant.stage(`apparence ${apparence.nom}`);
       await setApparence(admin, tenant, apparence);
-      for (const pass of passesOf(apparence)) {
+      for (const pass of own) {
         for (const render of plan) {
           for (const viewport of viewports) {
             // An interruption stops the check here, instead of opening the screens that remain.
@@ -309,12 +342,13 @@ try {
 }
 // After a failure or an interruption, the exit status is already set and nothing is reported.
 if (findings) {
-  // What no screen showed concerns DESIGN.md, on the line that names it.
-  const { findings: coverage, planned } = check.finish();
+  // What no screen showed concerns DESIGN.md, on the line that names it. Only the first part sees every
+  // screen under Gaia par défaut: it alone says it, once.
+  const { findings: coverage, planned } = shard.first ? check.finish() : { findings: [], planned: [] };
   const unseen = coverage.map((finding) => ({ where: `${finding.file}:${finding.line}`, ...finding }));
-  report(name, [...findings, ...unseen], { strict, title: 'Design à l’écran' });
+  report(`${name}${shard.label}`, [...findings, ...unseen], { strict, title: 'Design à l’écran' });
   if (planned.length) console.log(`Fiches prévues, sur aucun écran (pour information) : ${planned.join(', ')}.`);
-  console.log(`\nÉcrans et états vérifiés :\n${coverageOf(screens).join('\n')}`);
+  console.log(`\nÉcrans et états vérifiés${shard.label}, sous ${shard.passes.map(passLabel).join(' ; ')} :\n${coverageOf(screens).join('\n')}`);
 }
 const saved = readdirSync(captures).length;
 if (saved) console.log(`Captures d’écran (${saved}) : ${captures}`);

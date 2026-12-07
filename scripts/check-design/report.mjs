@@ -7,11 +7,14 @@ export function stop(name, message) {
   process.exit(2);
 }
 
-// The command line of a check: --strict, and its operands.
-export function readOptions(name, usage, options = process.argv.slice(2)) {
-  const unknown = options.filter((option) => option.startsWith('-') && option !== '--strict');
+// The command line of a check: --strict, the options with a value it names (`--name=value`, in `values`),
+// and its operands.
+export function readOptions(name, usage, options = process.argv.slice(2), valued = []) {
+  const value = (option) => valued.find((key) => option.startsWith(`--${key}=`));
+  const unknown = options.filter((option) => option.startsWith('-') && option !== '--strict' && !value(option));
   if (unknown.length) stop(name, `option inconnue ${unknown.join(', ')}. Usage : ${usage}`);
-  return { strict: options.includes('--strict'), operands: options.filter((option) => !option.startsWith('-')) };
+  const values = Object.fromEntries(options.filter(value).map((option) => [value(option), option.slice(value(option).length + 3)]));
+  return { strict: options.includes('--strict'), values, operands: options.filter((option) => !option.startsWith('-')) };
 }
 
 // Workflow commands escape their data and, more strictly, their properties.

@@ -1,18 +1,22 @@
 // The screens of the application the rendered design check opens, outside the private chat, each in every
 // state it can take. Adding a screen or a state is adding an entry here.
 //
-// Each screen names its address, whether it needs the administrateur d'entreprise's session, the states it
-// is shown in and, for each of the nine states it does not take, why. Each state says how a user brings the
+// Each screen names its address, whose session it is shown in (`session`, if anyone's; a state may name its
+// own), the states it is shown in and, for each of the nine states it does not take, why. Each state says how a user brings the
 // screen there (`reached`, which also waits for what shows the state) and which requests the browser answers
 // in place of the espace (`reponses`, see answers.mjs). A state never changes the espace d'entreprise: the
 // command refuses any other request that would. So every state starts from the same espace, prepared once,
 // and the order of this list does not matter.
 //
-// The prepared espace (`espace`): the administrateur d'entreprise admin@example.test, signed in; Google
-// sign-in enabled; a credit cycle in which the administrateur has a budget; a pending invitation for
+// The prepared espace (`espace`): the administrateur d'entreprise admin@example.test and the member
+// lea@example.test, each signed in (`espace.sessions`); Google sign-in enabled; a credit cycle in which both
+// have a budget, and an 80 % alert the administrateur has not read; a pending invitation for
 // ada@example.test, the one the invitation screen opens (`espace.invitation`); and the answers of the
-// administration interfaces for that espace (`espace.donnees`: users, credits, journal).
-import { answered, held } from './answers.mjs';
+// administration interfaces for that espace (`espace.donnees`: users, credits, journal). The private chat
+// has no model and no conversation in it: what it shows comes from chat.mjs.
+import { answered, held, streamed } from './answers.mjs';
+import { apparences, gaiaParDefaut } from './apparences.mjs';
+import * as chat from './chat.mjs';
 
 // Every state a screen can take.
 export const states = ['repos', 'chargement', 'attente', 'erreur sous un champ', 'vide', 'réussite', 'accès retiré',
@@ -21,27 +25,55 @@ export const states = ['repos', 'chargement', 'attente', 'erreur sous un champ',
 // How a state is named, with its variant if it has one: « erreur sous un champ, adresse ».
 export const stateLabel = ({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat);
 
+// The passes over the screens: each apparence once, and Gaia par défaut a second time under forced-colours
+// emulation, as Windows shows it to those who need it: backgrounds disappear, and only the rule of forced
+// colours applies.
+export const passes = apparences.flatMap((apparence) => [{ apparence, forcedColours: false },
+  ...(apparence === gaiaParDefaut ? [{ apparence, forcedColours: true }] : [])]);
+
+// The passes of one part of the check (« 2/3 », as --shard gives it), so that CI runs the parts side by side
+// within its time limit; without a part, every pass. Pass i goes to part i modulo the number of parts. The
+// first part holds Gaia par défaut and sees every screen: it alone says what no screen showed.
+export function shardOf(text) {
+  if (text === undefined) return { passes, first: true, label: '' };
+  const [, number, count] = /^(\d+)\/(\d+)$/.exec(text) ?? [];
+  if (!(Number(number) >= 1 && Number(number) <= Number(count) && Number(count) <= passes.length)) {
+    throw new ScreenListError(`partie « ${text} » : attendu n/m, de 1/1 à ${passes.length}/${passes.length}.`);
+  }
+  return {
+    passes: passes.filter((_, index) => index % Number(count) === Number(number) - 1),
+    first: Number(number) === 1,
+    label: ` (partie ${number}/${count})`,
+  };
+}
+
+// Who a screen can be shown to, signed in: the people the espace is prepared with.
+export const sessions = ['administrateur', 'membre'];
+
 // A list of screens that cannot be followed: the check stops in every mode rather than leave a gap.
 export class ScreenListError extends Error {}
 
 // The renders of a list of screens, one per state and variant, each with its screen's name, its address
-// (the state's own, if it has one) and its session. A screen must account for each of the nine states once: shown in it, or left out with a reason.
+// and its session (the state's own, if it has one). A screen must account for each of the nine states once: shown in it, or left out with a reason.
 export function planOf(list) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
-  return list.flatMap(({ nom, path, session = false, etats, exclus }) => {
+  const known = (session) => session === undefined || sessions.includes(session);
+  return list.flatMap(({ nom, path, session, etats, exclus }) => {
     if (typeof nom !== 'string' || !nom) fail('un écran n’a pas de nom.');
     if (names.has(nom)) fail(`l’écran « ${nom} » figure deux fois.`);
     names.add(nom);
     if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
+    if (!known(session)) fail(`l’écran « ${nom} » est montré à une session inconnue « ${session} ».`);
     const shown = new Set();
-    const renders = etats.map(({ etat, variante, path: own, reached, reponses = {} }) => {
+    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, reponses = {} }) => {
       const label = `« ${stateLabel({ etat, variante })} »`;
       if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
       if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
       if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
+      if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
       shown.add(label);
-      return { ecran: nom, path: own ?? path, session, etat, variante, reached, reponses };
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, reponses };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
     for (const [etat, raison] of Object.entries(exclus)) {
@@ -167,6 +199,93 @@ async function budgetSaved(page, cycle) {
   return section;
 }
 
+// The private chat. Its interfaces, as the browser asks them.
+const conversationPath = `/?thread=${chat.conversationId}`;
+const threadsRequest = 'GET /api/chat/threads';
+const modelsRequest = 'GET /api/chat/models';
+const eventsRequest = `GET /api/chat/threads/${chat.conversationId}/events`;
+const searchRequest = `GET /api/chat/threads?q=${chat.searchQuery}`;
+const sendRequest = `POST /api/agent-controller/gaia-chat/sessions/${chat.conversationId}/messages`;
+const renameRequest = `PATCH /api/chat/threads/${chat.conversationId}`;
+const deleteRequest = `DELETE /api/chat/threads/${chat.conversationId}`;
+const acknowledgeRequest = `PUT /api/credits/alerts/${chat.creditAlertId}/acknowledge`;
+
+// The history and the catalogue, as most states show them; with the conversation open, finished.
+const withHistory = { [threadsRequest]: answered(200, () => chat.threads()), [modelsRequest]: answered(200, chat.catalogue) };
+const withConversation = { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.conversation]]) };
+
+// The model the composer has chosen, once the catalogue is read.
+const modelChosen = (page) => page.locator('.chat-model-trigger').filter({ hasText: chat.catalogue.models[0].name }).waitFor();
+
+// A new conversation: the question Gaia asks, the composer and the ideas under it.
+async function newConversation(page) {
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await modelChosen(page);
+}
+
+// The conversation open: its title, the question, Gaia's answer and its variants.
+async function openConversation(page) {
+  await page.getByRole('heading', { name: chat.conversation.title, level: 1 }).waitFor();
+  await page.getByRole('article', { name: 'Gaia' }).getByText(/^Voici les cinq points essentiels/).waitFor();
+  await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
+  await modelChosen(page);
+}
+
+// The menu of the open conversation, from its header, then one of its items.
+async function conversationMenu(page, item) {
+  await openConversation(page);
+  await page.locator('.chat-header').getByRole('button', { name: /^Actions sur / }).click();
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  if (item) await menu.getByRole('menuitem', { name: item }).click();
+}
+
+// The title of the open conversation in edition.
+async function renaming(page) {
+  await conversationMenu(page, 'Renommer');
+  await page.getByRole('textbox', { name: 'Titre' }).waitFor();
+}
+
+// The dialog that deletes the open conversation.
+async function deleteDialog(page) {
+  await conversationMenu(page, 'Supprimer');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'Supprimer cette conversation ?' }).waitFor();
+  return dialog;
+}
+
+// A message typed in the open conversation, and sent.
+async function sent(page) {
+  await openConversation(page);
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Peux-tu détailler le troisième point ?');
+  await page.getByRole('button', { name: 'Envoyer', exact: true }).click();
+}
+
+// The search of the history, its word typed in.
+async function searched(page) {
+  await page.getByRole('heading', { name: 'Recherche', level: 1 }).waitFor();
+  // The field of the sidebar on a laptop, that of the page on a phone.
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).filter({ visible: true }).fill(chat.searchQuery);
+}
+
+// The navigation of the chat, opened on a phone, where it is folded.
+async function navigation(page) {
+  const toggle = page.getByRole('button', { name: 'Navigation' });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
+// The credit notice of the administrateur d'entreprise, in the composer of a new conversation.
+async function creditNotice(page) {
+  await newConversation(page);
+  await page.getByText('Vous avez atteint 80 % de votre budget de crédits IA.').waitFor();
+}
+
+// The credit notice, marked as read.
+async function acknowledged(page) {
+  await creditNotice(page);
+  await page.getByRole('button', { name: 'Marquer comme lue' }).click();
+}
+
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 
@@ -273,7 +392,7 @@ export const screens = [
   {
     nom: 'administration utilisateurs',
     path: '/administration',
-    session: true,
+    session: 'administrateur',
     etats: [
       {
         etat: 'chargement',
@@ -348,7 +467,7 @@ export const screens = [
   {
     nom: 'administration crédits',
     path: '/administration?onglet=credits',
-    session: true,
+    session: 'administrateur',
     etats: [
       {
         etat: 'chargement',
@@ -411,7 +530,7 @@ export const screens = [
   {
     nom: 'administration journal',
     path: '/administration?onglet=journal',
-    session: true,
+    session: 'administrateur',
     etats: [
       {
         etat: 'chargement',
@@ -447,5 +566,199 @@ export const screens = [
       réussite: 'aucune action ne s’y fait.',
       'dialogue ouvert': noDialog,
     },
+  },
+  {
+    // Signed in as a member, the most common user of the chat; the credit notice is the administrateur's.
+    nom: 'chat privé',
+    path: '/?new=1',
+    session: 'membre',
+    etats: [
+      { etat: 'repos', variante: 'nouvelle conversation', reponses: withHistory, reached: newConversation },
+      { etat: 'repos', variante: 'conversation', path: conversationPath, reponses: withConversation, reached: openConversation },
+      {
+        etat: 'repos', variante: 'recherche',
+        path: '/?search=1&new=1',
+        reponses: { ...withHistory, [searchRequest]: answered(200, () => chat.searchResults()) },
+        async reached(page) {
+          await searched(page);
+          await page.locator('.chat-results-list mark').filter({ hasText: chat.searchQuery }).first().waitFor();
+        },
+      },
+      { etat: 'repos', variante: 'renommage', path: conversationPath, reponses: withConversation, reached: renaming },
+      { etat: 'repos', variante: 'avis de crédits', session: 'administrateur', reponses: withHistory, reached: creditNotice },
+      {
+        // The history is still asked: nothing can be written yet.
+        etat: 'chargement', variante: 'historique',
+        reponses: { ...withHistory, [threadsRequest]: held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.locator('.chat-field textarea[disabled]').waitFor();
+        },
+      },
+      {
+        etat: 'chargement', variante: 'conversation',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Conversation privée', level: 1 }).waitFor();
+          await modelChosen(page);
+        },
+      },
+      {
+        etat: 'chargement', variante: 'recherche',
+        path: '/?search=1&new=1',
+        reponses: { ...withHistory, [searchRequest]: held },
+        async reached(page) {
+          await searched(page);
+          await page.getByText('Recherche…', { exact: true }).waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'envoi',
+        path: conversationPath,
+        reponses: { ...withConversation, [sendRequest]: held },
+        async reached(page) {
+          await sent(page);
+          await page.getByRole('button', { name: 'Envoi…' }).waitFor();
+        },
+      },
+      {
+        // Gaia writes its answer: the start of it, its cursor, and the action that stops it.
+        etat: 'attente', variante: 'réponse en cours',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.runningConversation]]) },
+        async reached(page) {
+          await page.getByRole('button', { name: 'Arrêter' }).waitFor();
+          await page.locator('.chat-writing-cursor').waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'avis de crédits', session: 'administrateur',
+        reponses: { ...withHistory, [acknowledgeRequest]: held },
+        async reached(page) {
+          await acknowledged(page);
+          await page.getByRole('button', { name: 'Enregistrement…' }).waitFor();
+        },
+      },
+      {
+        // No model can answer: the draft is kept.
+        etat: 'erreur sous un champ', variante: 'envoi refusé',
+        path: conversationPath,
+        reponses: { ...withConversation, [sendRequest]: answered(503, chat.unavailable) },
+        async reached(page) {
+          await sent(page);
+          await page.getByText('Génération indisponible. Votre brouillon est conservé.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'budget épuisé',
+        path: conversationPath,
+        reponses: { ...withConversation, 'GET /api/credits/me': answered(200, chat.exhaustedBudget) },
+        async reached(page) {
+          await openConversation(page);
+          await page.getByText('Votre budget de crédits IA est épuisé.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'catalogue indisponible',
+        reponses: { ...withHistory, [modelsRequest]: answered(503, chat.unavailable) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByText('Catalogue indisponible.').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        // The conversation is busy elsewhere: its title is not changed.
+        etat: 'erreur sous un champ', variante: 'renommage refusé',
+        path: conversationPath,
+        reponses: { ...withConversation, [renameRequest]: answered(409, chat.busy) },
+        async reached(page) {
+          await renaming(page);
+          await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+          await page.getByRole('alert').getByText('Renommage non confirmé. Réessayez.').waitFor();
+        },
+      },
+      {
+        // The session has lapsed meanwhile.
+        etat: 'erreur sous un champ', variante: 'avis de crédits', session: 'administrateur',
+        reponses: { ...withHistory, [acknowledgeRequest]: answered(401, chat.unauthorized) },
+        async reached(page) {
+          await acknowledged(page);
+          await page.getByText('Impossible de marquer cette alerte comme lue. Réessayez.').waitFor();
+        },
+      },
+      {
+        etat: 'vide', variante: 'historique',
+        reponses: { ...withHistory, [threadsRequest]: answered(200, chat.noThreads) },
+        async reached(page) {
+          await newConversation(page);
+          await page.getByText('Vos conversations apparaîtront ici.').waitFor({ state: 'attached' });
+        },
+      },
+      {
+        etat: 'vide', variante: 'aucun modèle',
+        reponses: { ...withHistory, [modelsRequest]: answered(200, chat.noModel) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByText('Aucun modèle disponible.').waitFor();
+        },
+      },
+      {
+        etat: 'vide', variante: 'recherche',
+        path: '/?search=1&new=1',
+        reponses: { ...withHistory, [searchRequest]: answered(200, chat.noThreads) },
+        async reached(page) {
+          await searched(page);
+          await page.getByText('Aucune conversation trouvée.').waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'conversation supprimée',
+        path: conversationPath,
+        reponses: { ...withConversation, [deleteRequest]: answered(204) },
+        async reached(page) {
+          const dialog = await deleteDialog(page);
+          await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await page.getByText('Conversation supprimée.').waitFor();
+        },
+      },
+      {
+        // The member is no longer one: every interface of the chat refuses the session.
+        etat: 'accès retiré',
+        reponses: { [threadsRequest]: answered(401, chat.unauthorized), [modelsRequest]: answered(401, chat.unauthorized) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByText('Historique indisponible.').waitFor();
+        },
+      },
+      { etat: 'dialogue ouvert', variante: 'supprimer la conversation', path: conversationPath, reponses: withConversation, reached: deleteDialog },
+      {
+        etat: 'dialogue ouvert', variante: 'supprimer toutes les conversations',
+        reponses: withHistory,
+        async reached(page) {
+          await newConversation(page);
+          await navigation(page);
+          await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
+          await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer toutes les conversations ?' }).waitFor();
+        },
+      },
+      {
+        etat: 'menu ouvert', variante: 'actions de la conversation',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) { await conversationMenu(page); },
+      },
+      {
+        etat: 'menu ouvert', variante: 'choix du modèle',
+        reponses: withHistory,
+        async reached(page) {
+          await newConversation(page);
+          await page.locator('.chat-model-trigger').click();
+          await page.getByRole('listbox').getByRole('option', { name: new RegExp(chat.catalogue.models[1].name) }).waitFor();
+        },
+      },
+      { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
+    ],
+    exclus: {},
   },
 ];
