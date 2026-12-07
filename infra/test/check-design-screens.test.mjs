@@ -7,6 +7,7 @@ import { held } from '../../scripts/check-design/answers.mjs';
 import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
 import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
+import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
 import { passes, planOf, ScreenListError, screens, sessions, shardOf, states } from '../../scripts/check-design/screens.mjs';
 
@@ -36,8 +37,40 @@ test('the check opens connexion, invitation, the three administration tabs and t
   }
 });
 
+test('the console fournisseur opens connexion, its espaces, a new espace, and the apparence, catalogue and credits of an espace, each accounting for every state', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
+    ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console catalogue', 'console crédits']);
+  for (const { nom, etats, exclus } of consoleScreens) {
+    const covered = new Set(etats.map(({ etat }) => etat));
+    assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
+  }
+  // Every state but the connexion is shown signed in as the fournisseur.
+  for (const { ecran, etat, variante, session } of plan) {
+    assert.equal(session, ecran === 'console connexion' ? undefined : 'fournisseur', `${ecran}, ${etat}, ${variante}`);
+  }
+});
+
+test('the espaces of the console open the invitation and recovery dialogs, each in its variants, and the action menu', () => {
+  const espaces = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console espaces');
+  const shown = espaces.map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
+    'dialogue ouvert, déploiement vérifié', 'dialogue ouvert, secret de provisionnement', 'menu ouvert, autres actions', 'vide, undefined']) {
+    assert.ok(shown.includes(state), state);
+  }
+  // The empty list is that of a console without espace; the others list the prepared inventory.
+  assert.deepEqual(espaces.filter(({ inventaire }) => inventaire === 'vide').map(({ etat }) => etat), ['vide']);
+});
+
+test('a console screen is shown signed in as the fournisseur or to nobody, an espace screen never as the fournisseur', () => {
+  assert.deepEqual(consoleSessions, ['fournisseur']);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: 'administrateur' })], { sessions: consoleSessions }), ScreenListError);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: 'fournisseur' })]), ScreenListError);
+});
+
 test('every loading and pending state holds a server response in the browser, or keeps its stream open', () => {
-  const frozen = planOf(screens).filter(({ etat }) => etat === 'chargement' || etat === 'attente');
+  const frozen = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })]
+    .filter(({ etat }) => etat === 'chargement' || etat === 'attente');
   assert.ok(frozen.length > 0);
   for (const { ecran, etat, variante, reponses } of frozen) {
     assert.ok(Object.values(reponses ?? {}).some((answer) => answer === held || answer.events), `${ecran}, ${etat}, ${variante}`);
