@@ -62,7 +62,9 @@ async function provisioning(page, { provisionSecret }, method, path, body) {
 // changes.
 async function enableGoogleLogin(page, tenant) {
   const current = await provisioning(page, tenant, 'GET', '/api/auth/google/setting');
-  if (current.status !== 200) throw Error(`la connexion Google n’a pas pu être lue (/api/auth/google/setting : HTTP ${current.status}).`);
+  if (current.status !== 200 || typeof current.body?.google !== 'boolean') {
+    throw Error(`la connexion Google n’a pas pu être lue (/api/auth/google/setting : HTTP ${current.status}).`);
+  }
   if (current.body.google) return;
   const { status } = await provisioning(page, tenant, 'POST', '/api/auth/google/setting', { google: true, revision: current.body.revision });
   if (status !== 200) throw Error(`la connexion Google n’a pas pu être activée (/api/auth/google/setting : HTTP ${status}).`);

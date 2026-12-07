@@ -15,13 +15,10 @@ const properties = ['background-color', 'color', 'border-top-left-radius', 'bord
 // component entry, or exempted.
 const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menuitem', 'combobox', 'switch'];
 
-// Where the elements found by role wait, in the page, for `collect`.
-const rolesKey = '__gaiaDesignRoles';
-
 // Runs in the page. For each component, the elements its selectors match, each once, with their box and
 // computed style; for each selector exception, whether it matches; and the interactive elements that no
 // selector matches. A hidden element is not on screen: it is left out. An exempted element is only counted.
-function collect({ components, exceptions, properties, rolesKey }) {
+function collect({ components, exceptions, interactive, properties }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -39,16 +36,16 @@ function collect({ components, exceptions, properties, rolesKey }) {
   };
 
   const exempt = new Set();
-  const exempting = exceptions.map(({ selector }) => {
-    const matched = matching(selector);
-    if (!matched) return { unreadable: true };
-    const elements = matched.filter(shown);
+  const exceptionsFound = exceptions.map(({ selector }) => {
+    const candidates = matching(selector);
+    if (!candidates) return { unreadable: true };
+    const elements = candidates.filter(shown);
     for (const element of elements) exempt.add(element);
     return { matched: elements.length > 0 };
   });
 
   const described = new Set();
-  const found = components.map(({ selectors }) => {
+  const componentsFound = components.map(({ selectors }) => {
     const seen = new Set();
     let matched = false;
     const bySelector = selectors.map((selector) => {
@@ -71,11 +68,12 @@ function collect({ components, exceptions, properties, rolesKey }) {
     return { matched, selectors: bySelector };
   });
 
-  const roles = globalThis[rolesKey] ?? new Map();
-  delete globalThis[rolesKey];
-  const unknown = [...roles].filter(([element]) => !described.has(element) && !exempt.has(element) && shown(element))
-    .map(([element, role]) => ({ role, label: describe(element) }));
-  return { components: found, exceptions: exempting, unknown };
+  // An element with several roles is reported once, under the first.
+  const reported = new Set();
+  const unknown = interactive.filter(({ element }) => !reported.has(element) && reported.add(element)
+    && !described.has(element) && !exempt.has(element) && shown(element))
+    .map(({ element, role }) => ({ role, label: describe(element) }));
+  return { components: componentsFound, exceptions: exceptionsFound, unknown };
 }
 
 // Lengths are compared in pixels. The tolerance absorbs the rounding of layout, far below what an eye or a
@@ -207,32 +205,35 @@ export function screenCheck(header) {
   const components = readComponents(header);
   const exceptions = readExceptions(header).selectors;
   const compared = components.filter((component) => !component.planned);
-  const shown = new Set();
-  const used = new Set();
+  const shownComponents = new Set();
+  const usedExceptions = new Set();
 
   async function inspect(page, apparence) {
     // Roles are those Playwright computes, as `getByRole` finds them.
+    const interactive = [];
     for (const role of interactiveRoles) {
-      await page.getByRole(role).evaluateAll((elements, { role, rolesKey }) => {
-        const roles = (globalThis[rolesKey] ??= new Map());
-        for (const element of elements) if (!roles.has(element)) roles.set(element, role);
-      }, { role, rolesKey });
+      for (const element of await page.getByRole(role).elementHandles()) interactive.push({ element, role });
     }
-    const matched = await page.evaluate(collect, {
-      components: compared.map(({ selectors }) => ({ selectors })),
-      exceptions: exceptions.map(({ selector }) => ({ selector })),
-      properties,
-      rolesKey,
-    });
+    let collected;
+    try {
+      collected = await page.evaluate(collect, {
+        components: compared.map(({ selectors }) => ({ selectors })),
+        exceptions: exceptions.map(({ selector }) => ({ selector })),
+        interactive,
+        properties,
+      });
+    } finally {
+      await Promise.all(interactive.map(({ element }) => element.dispose()));
+    }
     const findings = [];
     for (const [index, exception] of exceptions.entries()) {
-      const { unreadable, matched: matches } = matched.exceptions[index];
+      const { unreadable, matched } = collected.exceptions[index];
       if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
-      if (matches) used.add(exception);
+      if (matched) usedExceptions.add(exception);
     }
     for (const [index, component] of compared.entries()) {
-      if (matched.components[index].matched) shown.add(component);
-      for (const { selector, unreadable, elements } of matched.components[index].selectors) {
+      if (collected.components[index].matched) shownComponents.add(component);
+      for (const { selector, unreadable, elements } of collected.components[index].selectors) {
         if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
         for (const element of elements) {
           for (const { rule, what, found, expected } of mismatches(component.expected, element)) {
@@ -244,7 +245,7 @@ export function screenCheck(header) {
         }
       }
     }
-    for (const { role, label } of matched.unknown) {
+    for (const { role, label } of collected.unknown) {
       findings.push({
         rule: 'sans-fiche', element: label, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
         message: `élément interactif (rôle ${role}) sans fiche ni exception : ${label} ; à relier à une fiche dans selecteurs, ou à inscrire dans exceptions.`,
@@ -255,13 +256,13 @@ export function screenCheck(header) {
 
   function finish() {
     const findings = [];
-    for (const component of compared.filter((entry) => !shown.has(entry))) {
+    for (const component of compared.filter((entry) => !shownComponents.has(entry))) {
       findings.push({
         rule: 'non-affichee', component: component.name, file: 'DESIGN.md', line: header.lineOf(['selecteurs', component.name]),
         message: `fiche « ${component.name} » : ses sélecteurs ne désignent aucun élément des écrans ouverts ; à corriger, ou à marquer prevue.`,
       });
     }
-    for (const exception of exceptions.filter((entry) => !used.has(entry))) {
+    for (const exception of exceptions.filter((entry) => !usedExceptions.has(entry))) {
       findings.push({
         rule: 'exception', file: 'DESIGN.md', line: exception.line,
         message: `exception sans effet : « ${exception.selector} » ne désigne aucun élément des écrans ouverts ; à retirer de DESIGN.md, ou à corriger.`,
