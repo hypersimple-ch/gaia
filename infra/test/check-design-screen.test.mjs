@@ -1,11 +1,12 @@
-// The page inspection of the rendered design check, on small static pages loaded in Chromium with a minimal
-// DESIGN.md: no backend, no Docker.
+// The page inspection of the rendered design check, and the requests it answers in the browser, on small
+// static pages loaded in Chromium with a minimal DESIGN.md: no backend, no Docker.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
+import { answered, answerRequests, held } from '../../scripts/check-design/answers.mjs';
 import { apparences, gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { screenCheck } from '../../scripts/check-design/page.mjs';
@@ -487,4 +488,29 @@ test('a component entry without selecteurs, a selector Chromium cannot read and 
   await unreadable(t, { components: { piece: { height: '44px' }, autre: { height: '44px' } }, selecteurs: { piece: ['.piece'] } });
   await unreadable(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece['] } });
   await unreadable(t, { components: { piece: { rounded: '{rounded.absent}' } }, selecteurs: { piece: ['.piece'] } });
+});
+
+test('the browser holds or answers the requests a state names, lets the others through, and says which were not made', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  // A fictitious espace: its page, and an interface that answers « espace ».
+  await page.route('https://espace.invalid/**', (route) => (new URL(route.request().url()).pathname === '/'
+    ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' })
+    : route.fulfill({ json: { from: 'espace' } })));
+  const answers = await answerRequests(page, {
+    'GET /api/held': held,
+    'POST /api/answered': answered(201, (espace) => ({ from: espace.name })),
+    'GET /api/never': held,
+  }, { name: 'préparé' });
+  await page.goto('https://espace.invalid/');
+
+  const results = await page.evaluate(async () => {
+    const held = fetch('/api/held').then(() => 'answered', () => 'failed');
+    const outcome = await Promise.race([held, new Promise((resolve) => { setTimeout(() => resolve('waiting'), 500); })]);
+    const answered = await fetch('/api/answered?x=1', { method: 'POST' });
+    const through = await fetch('/api/answered', { method: 'GET' });
+    return { outcome, answered: [answered.status, await answered.json()], through: await through.json() };
+  });
+  assert.deepEqual(results, { outcome: 'waiting', answered: [201, { from: 'préparé' }], through: { from: 'espace' } });
+  assert.deepEqual(answers.notMade(), ['GET /api/never']);
 });
