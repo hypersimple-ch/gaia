@@ -537,10 +537,11 @@ const steps = {
 };
 
 // Four cases of one rule: a clear violation and a value just past the threshold are reported; a clear pass
-// and a value exactly at the threshold are silent.
+// and a value exactly at the threshold are silent. Only that rule is looked at.
 async function fourCases(t, rule, page, colours, design = {}) {
   for (const [label, expected] of [['violation', [rule]], ['pass', []], ['exact', []], ['past', [rule]]]) {
-    const found = (await legibility(t, page(colours[label]), design)).map((finding) => finding.split(' ')[0]);
+    const found = (await legibility(t, page(colours[label]), design)).map((finding) => finding.split(' ')[0])
+      .filter((found) => found === rule);
     assert.deepEqual(found, expected, `${label} (${colours[label]})`);
   }
 }
@@ -614,5 +615,55 @@ test('contraste-texte: under each apparence, a text in the couleur primaire on w
   for (const apparence of apparences) {
     const found = await legibility(t, `<p style="color: ${apparence.couleurPrimaire}">Couleur primaire</p>`, { apparence });
     assert.deepEqual(found, below.texte.includes(apparence.nom) ? ['contraste-texte p « Couleur primaire »'] : [], apparence.nom);
+  }
+});
+
+// A control drawn with the given style, its label in obsidienne or white, whichever reads.
+const control = (style, text = 'Action') => `<button style="border: 0; color: #0F1115; ${style}">${text}</button>`;
+
+test('contraste-controle: a control whose fill or border stays below 3:1 against the surface is reported', async (t) => {
+  await fourCases(t, 'contraste-controle', (colour) => control(`background: ${colour}`), steps.marque);
+  await fourCases(t, 'contraste-controle', (colour) => control(`background: #FFFFFF; border: 1px solid ${colour}`), steps.marque);
+});
+
+test('contraste-controle: the clearer of fill, border and ring counts; a control that paints none is told by its text, even with a shadow', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    ${control('background: #FFFFFF; border: 1px solid #8A92A0', 'Contour lisible')}
+    ${control('background: #263E6C; color: #FFFFFF; border: 1px solid #E2E7ED', 'Fond lisible')}
+    ${control('background: #F1F4F8', 'Fond pâle')}
+    ${control('background: #FFFFFF; border: 1px solid #C3CCD7', 'Contour pâle')}
+    ${control('background: transparent', 'Sans fond')}
+    <a href="/aide">Lien</a>
+    <section style="background: #0F1115; padding: 8px">${control('background: #263E6C; color: #FFFFFF', 'Sur obsidienne')}</section>
+    <section style="background: #0F1115; padding: 8px">${control('background: #FFFFFF', 'Blanc sur obsidienne')}</section>
+    ${control('background: #FFFFFF; box-shadow: 0 0 0 1px #8A92A0', 'Anneau lisible')}
+    ${control('background: #FFFFFF; box-shadow: 0 4px 12px #0F1115', 'Ombre portée')}`), [
+    'contraste-controle button « Fond pâle »',
+    'contraste-controle button « Contour pâle »',
+    'contraste-controle button « Sur obsidienne »',
+  ]);
+});
+
+test('contraste-controle: a visually hidden control is drawn by its label', async (t) => {
+  const checkbox = (border, text) => `<label><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox"></span><span class="case" style="display: inline-block; width: 18px; height: 18px; border: 1px solid ${border}"></span> ${text}</label>`;
+  assert.deepEqual(await legibility(t, checkbox('#8A92A0', 'Lisible') + checkbox('#C3CCD7', 'Pâle')), ['contraste-controle label « Pâle »']);
+});
+
+test('contraste-controle: a hidden, disabled, exempted or selected control is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    ${control('background: #F1F4F8; display: none', 'Absent')}
+    ${control('background: #F1F4F8; visibility: hidden', 'Invisible')}
+    <button disabled style="border: 0; background: #F1F4F8; color: #0F1115">Désactivé</button>
+    <button aria-disabled="true" style="border: 0; background: #F1F4F8; color: #0F1115">Indisponible</button>
+    <button class="google" style="border: 0; background: #F1F4F8; color: #0F1115">Google</button>
+    <button aria-pressed="true" style="border: 0; background: #263E6C; color: #FFFFFF">Activé</button>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('contraste-controle: under each apparence, a control filled with the couleur primaire on white is reported below 3:1', async (t) => {
+  for (const apparence of apparences) {
+    const found = await legibility(t, control(`background: ${apparence.couleurPrimaire}`), { apparence });
+    assert.deepEqual(found.filter((finding) => finding.startsWith('contraste-controle')),
+      below.marque.includes(apparence.nom) ? ['contraste-controle button « Action »'] : [], apparence.nom);
   }
 });

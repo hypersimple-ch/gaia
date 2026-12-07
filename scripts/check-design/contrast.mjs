@@ -117,5 +117,20 @@ export function legibilityFindings(survey, { apparence }) {
     add('contraste-texte', label, found, showRatio(thresholds.texte),
       `contraste du texte : ${found}, attendu ${showRatio(thresholds.texte)} au moins ; élément ${label}.`);
   }
+
+  for (const { label, marks } of survey.controls) {
+    const clearest = clearestOf(nodes, marks);
+    if (!clearest || clearest.ratio >= thresholds.marque) continue;
+    const found = `${clearest.kind} ${showPair(clearest)} (${showRatio(clearest.ratio)})`;
+    add('contraste-controle', label, found, showRatio(thresholds.marque),
+      `contour du contrôle, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+  }
   return findings;
+}
+
+// The mark that stands out most from what is behind it, among those that can be told from it at all; null
+// when none can: the element is then told by its text alone.
+function clearestOf(nodes, marks) {
+  return marks.map((mark) => measure(nodes, mark)).filter(drawn)
+    .reduce((clearest, measured) => (!clearest || measured.ratio > clearest.ratio ? measured : clearest), null);
 }

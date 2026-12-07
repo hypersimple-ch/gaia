@@ -38,6 +38,13 @@ async function collect({ components, exceptions, interactive, properties, survey
     return text ? `${name} « ${text.length > 40 ? `${text.slice(0, 40)}…` : text} »` : name;
   };
 
+  // A border or an outline paints when it has a style and a width.
+  const painting = (style, width) => !['none', 'hidden'].includes(style) && Number.parseFloat(width) > 0;
+  // The states that mark an element as selected, checked, pressed or current.
+  const selectedState = '[aria-selected="true"], [aria-checked="true"], [aria-checked="mixed"], [aria-pressed="true"], '
+    + '[aria-current]:not([aria-current="false"]), :checked:not(option), [data-selected]';
+  const controlElements = new Set(interactive.map(({ element }) => element));
+
   const exempt = new Set();
   const exceptionsFound = exceptions.map(({ selector }) => {
     const candidates = matching(selector);
@@ -83,7 +90,6 @@ async function collect({ components, exceptions, interactive, properties, survey
   if (surveyPaint) {
     const ownText = (element) => element.matches('input, textarea, select')
       || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-    const drawn = (style, width) => !['none', 'hidden'].includes(style) && Number.parseFloat(width) > 0;
     const coloursOf = (computed, { text, shape }) => {
       const found = [];
       const add = (property, value) => { if (value && value !== 'none') found.push({ property, value }); };
@@ -91,9 +97,9 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (computed.backgroundImage.includes('gradient')) add('fond', computed.backgroundImage);
       if (text) add('texte', computed.color);
       for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
-        if (drawn(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`]);
+        if (painting(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`]);
       }
-      if (drawn(computed.outlineStyle, computed.outlineWidth)) add('contour extérieur', computed.outlineColor);
+      if (painting(computed.outlineStyle, computed.outlineWidth)) add('contour extérieur', computed.outlineColor);
       if (text && computed.textDecorationLine !== 'none') add('soulignement', computed.textDecorationColor);
       add('ombre', computed.boxShadow);
       if (text) add('ombre', computed.textShadow);
@@ -122,6 +128,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   // they paint, as computed. The focus indicators come last: giving focus can change the page.
   async function survey() {
     const record = recorder();
+    const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
     const texts = [];
     for (const element of document.querySelectorAll('body *')) {
       if (element instanceof SVGElement || element.matches('style, script') || !shown(element) || insideExempt(element)
@@ -129,7 +136,72 @@ async function collect({ components, exceptions, interactive, properties, survey
       const colour = textColour(element);
       if (colour) texts.push({ label: describe(element), ...record.mark({ element, pseudo: '', kind: 'texte', colour, over: true, inside: true }) });
     }
-    return { nodes: record.nodes, texts };
+
+    // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
+    const controls = [];
+    for (const element of new Set(interactive.map(({ element }) => element))) {
+      const subject = subjectOf(element);
+      if (!subject || !shown(subject) || exempt.has(element) || exempt.has(subject) || inactive(element)
+        || element.matches(selectedState) || subject.matches(selectedState)) continue;
+      const marks = familyOf(subject).flatMap((box) => marksOf(box, '', boundaryKinds));
+      controls.push({ label: describe(subject), marks: marks.map(record.mark) });
+    }
+    return { nodes: record.nodes, texts, controls };
+  }
+
+  // The box a control is seen as: itself, or the label of a visually hidden control.
+  function subjectOf(element) {
+    return tuckedAway(element) ? element.labels?.[0] ?? element.closest('label') : element;
+  }
+
+  // A box and what it contains, shown, except other controls and what they contain.
+  function familyOf(root) {
+    const family = [root];
+    const walk = (parent) => {
+      for (const child of parent.children) {
+        if (controlElements.has(child) || !shown(child) || tuckedAway(child)) continue;
+        family.push(child);
+        walk(child);
+      }
+    };
+    walk(root);
+    return family;
+  }
+
+  // The marks a box (an element or one of its pseudo-elements) paints, among `kinds`: its fill, the sides of
+  // its border, its outline, its rings (shadows without blur that spread), its underline and the paint of an
+  // icon shape that is not in the colour of its text. A mark says whether it is drawn over the box's own fill
+  // and seen against it (inside) or against what is behind the box. `signature` tells a mark that changes.
+  function marksOf(element, pseudo, kinds) {
+    const computed = getComputedStyle(element, pseudo || null);
+    if (pseudo && (['none', 'normal'].includes(computed.content) || computed.display === 'none')) return [];
+    const marks = [];
+    const add = (kind, colour, { over = true, inside = false, signature = colour, side = '' } = {}) => {
+      if (kinds.has(kind) && colour && colour !== 'none') marks.push({ element, pseudo, kind, colour, over, inside, signature, side });
+    };
+    if (computed.backgroundColor !== 'rgba(0, 0, 0, 0)' || computed.backgroundImage !== 'none') {
+      add('fond', computed.backgroundColor, { over: false, signature: `${computed.backgroundColor} ${computed.backgroundImage}` });
+    }
+    for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+      if (painting(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`], { side });
+    }
+    if (painting(computed.outlineStyle, computed.outlineWidth)) {
+      const within = Number.parseFloat(computed.outlineOffset) < 0;
+      add('contour extérieur', computed.outlineColor, { over: within, inside: within, signature: `${computed.outlineColor} ${computed.outlineWidth} ${computed.outlineOffset}` });
+    }
+    for (const [index, shadow] of computed.boxShadow.split(/,(?![^(]*\))/).entries()) {
+      if (shadow.trim() === 'none') continue;
+      const [, , blur = 0, spread = 0] = [...shadow.matchAll(/(-?[\d.]+)px/g)].map(([, length]) => Number(length));
+      const colour = /^\s*([a-z-]+\([^)]*\)|#[\da-f]+|[a-z]+)/i.exec(shadow)?.[1];
+      const inset = /\binset\b/.test(shadow);
+      if (blur === 0 && spread > 0) add('anneau', colour, { over: inset, inside: inset, signature: shadow.trim(), side: String(index) });
+    }
+    if (!pseudo && computed.textDecorationLine !== 'none' && textColour(element)) add('soulignement', computed.textDecorationColor, { inside: true });
+    if (!pseudo && element instanceof SVGGeometryElement) {
+      if (computed.fill !== computed.color) add('icône', computed.fill, { inside: true, side: 'fill' });
+      if (Number.parseFloat(computed.strokeWidth) > 0 && computed.stroke !== computed.color) add('icône', computed.stroke, { inside: true, side: 'stroke' });
+    }
+    return marks;
   }
 
   // The colour of the text an element shows itself: its own text, the value of a field, or else its
