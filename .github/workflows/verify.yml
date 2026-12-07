@@ -81,6 +81,30 @@ jobs:
       # Exercise the production build replay just created, not a second build.
       - run: pnpm --filter @gaia/provider test
 
+  design-screen:
+    name: Design à l'écran
+    runs-on: ubuntu-24.04
+    # When the screens no longer fit in 20 minutes, split this job into shards,
+    # as the isolated previews below are.
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: ./.github/actions/install
+      # Reads the tenant image layers the previews and main publish; writes none.
+      - uses: ./.github/actions/tenant-image
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      # Warns on design drift (#177): findings are annotations, not a failure.
+      - run: pnpm check:design:screen
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: captures-design-ecran
+          path: captures/design-ecran/
+          retention-days: 7
+
   preview:
     name: Aperçus isolés (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04

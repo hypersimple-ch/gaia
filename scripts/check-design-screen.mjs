@@ -1,6 +1,9 @@
 // Rendered design check: reports the elements of the application's screens that drift from their component
 // entries in DESIGN.md. It starts the application in one disposable espace d'entreprise (Docker is needed).
+// It saves a screenshot of every screen it renders, in captures/design-ecran/.
 // Usage: pnpm check:design:screen [--strict]
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { componentsOf, inspectPage } from './check-design/page.mjs';
@@ -12,6 +15,14 @@ const name = 'Vérification du design à l’écran';
 
 // Gaia's own apparence de l'espace: nuit, no logo.
 const gaiaParDefaut = { nom: 'Gaia par défaut', entreprise: 'Gaia', couleurPrimaire: '#263E6C', logo: '' };
+
+// The screenshots of the last run, one per screen, state, apparence and width. CI uploads this directory.
+const captures = fileURLToPath(new URL('../captures/design-ecran/', import.meta.url));
+
+// A file name that reads as screen, state, apparence and width, without accents, spaces or punctuation.
+const slug = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const captureOf = (screen, apparence, viewport) =>
+  join(captures, `${[screen.nom, screen.etat, apparence.nom].map(slug).join('_')}_${viewport.width}px.png`);
 
 // A phone and a laptop.
 const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
@@ -63,6 +74,9 @@ async function inspectScreen(browser, { origin }, header, screen, apparence, vie
       await document.fonts.ready;
       return getComputedStyle(document.querySelector('.gaia-screen') ?? document.body).getPropertyValue('--gaia-accent').trim();
     });
+    // The whole page as it is inspected, fonts loaded. Taken before the page can fail a check, so that it
+    // still shows what went wrong.
+    await page.screenshot({ path: captureOf(screen, apparence, viewport), fullPage: true });
     if (accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
       throw Error(`l’écran n’affiche pas l’apparence « ${apparence.nom} » (couleur primaire « ${accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »).`);
     }
@@ -84,6 +98,10 @@ try {
   header = readHeader(fileURLToPath(new URL('../', import.meta.url)));
   componentsOf(header);
 } catch (error) { if (error instanceof DesignError) stop(name, error.message); throw error; }
+
+// Screenshots of an earlier run would pass for this one's.
+rmSync(captures, { recursive: true, force: true });
+mkdirSync(captures, { recursive: true });
 
 let findings;
 try {
@@ -113,3 +131,5 @@ try {
 }
 // After a failure or an interruption, the exit status is already set and nothing is reported.
 if (findings) report(name, findings, { strict, title: 'Design à l’écran' });
+const saved = readdirSync(captures).length;
+if (saved) console.log(`Captures d’écran (${saved}) : ${captures}`);
