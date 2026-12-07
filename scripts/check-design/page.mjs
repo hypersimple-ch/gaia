@@ -21,7 +21,7 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // computed style; for each selector exception, whether it matches; the interactive elements that no
 // selector matches; and, when `surveyPaint` is set, the colours every element paints, as computed. A hidden
 // element is not on screen: it is left out. An exempted element is only counted.
-async function collect({ components, exceptions, interactive, properties, surveyPaint }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -44,6 +44,14 @@ async function collect({ components, exceptions, interactive, properties, survey
   const selectedState = '[aria-selected="true"], [aria-checked="true"], [aria-checked="mixed"], [aria-pressed="true"], '
     + '[aria-current]:not([aria-current="false"]), :checked:not(option), [data-selected]';
   const controlElements = new Set(interactive.map(({ element }) => element));
+  // The marks that draw a control's boundary, a selection indicator, and all marks.
+  const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
+  const selectionKinds = new Set([...boundaryKinds, 'icône']);
+  const allKinds = new Set([...selectionKinds, 'soulignement', 'texte']);
+  // What disables a control.
+  const disabling = ['disabled', 'aria-disabled', 'data-disabled'];
+  const keys = new Map();
+  const keyOf = (element) => keys.get(element) ?? keys.set(element, keys.size).get(element);
 
   const exempt = new Set();
   const exceptionsFound = exceptions.map(({ selector }) => {
@@ -128,8 +136,6 @@ async function collect({ components, exceptions, interactive, properties, survey
   // they paint, as computed. The focus indicators come last: giving focus can change the page.
   async function survey() {
     const record = recorder();
-    const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
-    const selectionKinds = new Set([...boundaryKinds, 'icône']);
     const texts = [];
     for (const element of document.querySelectorAll('body *')) {
       if (element instanceof SVGElement || element.matches('style, script') || !shown(element) || insideExempt(element)
@@ -161,7 +167,67 @@ async function collect({ components, exceptions, interactive, properties, survey
         ...(subject.parentElement ? marksAround([subject.parentElement], selectionKinds, ['::before', '::after']) : [])];
       selections.push({ label: describe(subject), marks: marks.map(record.mark) });
     }
-    return { nodes: record.nodes, texts, controls, selections };
+
+    // The primary actions, by their fill.
+    const primaryFills = [];
+    for (const element of new Set(primaries.flatMap((selector) => matching(selector) ?? []))) {
+      if (!shown(element) || exempt.has(element) || inactive(element) || unseen(element)) continue;
+      primaryFills.push({ label: describe(element), node: record.node(element) });
+    }
+
+    // Each disabled control once, as it is and as it would be enabled: what disables it is taken away for
+    // the time of a measure, then put back as it was.
+    const disabled = [];
+    await withoutTransitions(() => {
+      for (const element of controlElements) {
+        const subject = subjectOf(element);
+        if (!inactive(element) || !subject || !shown(subject) || exempt.has(element) || exempt.has(subject)) continue;
+        const holders = [subject, ...ancestry(element)].filter((node) => disabling.some((name) => node.hasAttribute(name)));
+        const saved = holders.map((node) => [node, [...node.attributes].map(({ name, value }) => [name, value])]);
+        const asDisabled = keyedMarks(subject);
+        for (const node of holders) for (const name of disabling) node.removeAttribute(name);
+        const asEnabled = keyedMarks(subject);
+        for (const [node, attributes] of saved) putBack(node, attributes);
+        disabled.push({ label: describe(subject), disabled: asDisabled, enabled: asEnabled });
+      }
+    });
+    return { nodes: record.nodes, texts, controls, selections, primaries: primaryFills, disabled };
+  }
+
+  // An element and its ancestors.
+  function ancestry(element) {
+    const chain = [];
+    for (let node = element; node; node = node.parentElement) chain.push(node);
+    return chain;
+  }
+
+  // All the marks of a box and of what it contains, with their own nodes, each with a key that finds the
+  // same mark in another measure of the same page.
+  function keyedMarks(subject) {
+    const own = recorder();
+    const marks = marksAround(familyOf(subject), allKinds)
+      .map((mark) => ({ key: `${keyOf(mark.element)}${mark.pseudo}|${mark.kind}|${mark.side}`, ...own.mark(mark) }));
+    return { nodes: own.nodes, marks };
+  }
+
+  // Puts the attributes of an element back as they were, in their order.
+  function putBack(node, attributes) {
+    for (const { name } of [...node.attributes]) node.removeAttribute(name);
+    for (const [name, value] of attributes) node.setAttribute(name, value);
+  }
+
+  // Measures with every transition turned off, so that a change of state shows at once, as it ends.
+  async function withoutTransitions(measure) {
+    const style = document.createElement('style');
+    style.textContent = '*, *::before, *::after { transition: none !important; }';
+    document.head.append(style);
+    try {
+      return await measure();
+    } finally {
+      // The page is restyled as it was before the transitions come back.
+      document.documentElement.getBoundingClientRect();
+      style.remove();
+    }
   }
 
   // The marks of boxes and of their pseudo-elements.
@@ -217,6 +283,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (blur === 0 && spread > 0) add('anneau', colour, { over: inset, inside: inset, signature: shadow.trim(), side: String(index) });
     }
     if (!pseudo && computed.textDecorationLine !== 'none' && textColour(element)) add('soulignement', computed.textDecorationColor, { inside: true });
+    if (!pseudo && textColour(element)) add('texte', textColour(element), { inside: true });
     if (!pseudo && element instanceof SVGGeometryElement) {
       if (computed.fill !== computed.color) add('icône', computed.fill, { inside: true, side: 'fill' });
       if (Number.parseFloat(computed.strokeWidth) > 0 && computed.stroke !== computed.color) add('icône', computed.stroke, { inside: true, side: 'stroke' });
@@ -435,6 +502,10 @@ export function screenCheck(header) {
   const exceptions = readExceptions(header).selectors;
   const compared = components.filter((component) => !component.planned);
   const colors = header.tokens.colors ?? {};
+  // The primary actions, which must stay apart from the destructive action, by the background of its entry:
+  // a colour it will have once built, while it is still prevue.
+  const primarySelectors = compared.filter(({ name }) => name.startsWith('button-primary')).flatMap(({ selectors }) => selectors);
+  const destructive = components.find(({ name }) => name === 'button-destructive')?.expected.backgroundColor;
   const shownComponents = new Set();
   const usedExceptions = new Set();
 
@@ -454,6 +525,7 @@ export function screenCheck(header) {
         interactive,
         properties,
         surveyPaint: nuitTokens.length > 0,
+        primaries: primarySelectors,
       });
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
@@ -499,7 +571,7 @@ export function screenCheck(header) {
         }
       }
     }
-    findings.push(...legibilityFindings(collected.legibility, { apparence }));
+    findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
     return findings;
   }
 

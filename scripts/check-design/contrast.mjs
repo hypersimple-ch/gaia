@@ -82,18 +82,19 @@ const read = (nodes) => nodes.map((node) => ({ ...node, opacity: Number(node.opa
 
 // A mark as it is seen and what it is seen against, with the contrast between them; null when it cannot be
 // told (a colour that cannot be read, an image behind) or when it paints nothing.
-function measure(nodes, { node, kind, colour, over, inside }) {
-  const { parent } = nodes[node];
-  let shown;
-  if (kind === 'fond') shown = backdrop(nodes, node);
-  else {
-    const paint = renderedColour(colour);
-    if (!paint || paint.alpha === 0) return null;
-    shown = seen(nodes, node, paint, over);
-  }
-  const behind = backdrop(nodes, inside ? node : parent);
+function measure(nodes, mark) {
+  const shown = appearance(nodes, mark);
+  const behind = backdrop(nodes, mark.inside ? mark.node : nodes[mark.node].parent);
   if (!shown || !behind) return null;
-  return { kind, ...weakest(shown, behind) };
+  return { kind: mark.kind, ...weakest(shown, behind) };
+}
+
+// The colours a mark shows; null when they cannot be told, or when it paints nothing.
+function appearance(nodes, { node, kind, colour, over }) {
+  if (kind === 'fond') return backdrop(nodes, node);
+  const paint = renderedColour(colour);
+  if (!paint || paint.alpha === 0) return null;
+  return seen(nodes, node, paint, over);
 }
 
 // A mark is drawn when it can be told from what is behind it at all.
@@ -105,7 +106,7 @@ const showColour = (rgb) => rgbToHex(rgb.map((channel) => Math.round(channel)));
 const showPair = ({ seen: one, against }) => `${showColour(one)} sur ${showColour(against)}`;
 
 // The findings of the rules of contrast and distinction for one surveyed page, under `apparence`.
-export function legibilityFindings(survey, { apparence }) {
+export function legibilityFindings(survey, { apparence, destructive }) {
   const nodes = read(survey.nodes);
   const findings = [];
   const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
@@ -133,7 +134,46 @@ export function legibilityFindings(survey, { apparence }) {
     add('contraste-selection', label, found, showRatio(thresholds.marque),
       `indicateur de sélection, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
   }
+
+  for (const { label, node } of destructive ? survey.primaries : []) {
+    const fill = backdrop(nodes, node);
+    const measured = fill && weakest(fill, [destructive.rgb]);
+    if (!measured || measured.ratio >= thresholds.distinction) continue;
+    const found = `${showColour(measured.seen)} contre ${destructive.label} (${showRatio(measured.ratio)})`;
+    add('distinction-destructive', label, found, showRatio(thresholds.distinction),
+      `l’action principale se confond avec l’action destructive : fond ${found}, attendu ${showRatio(thresholds.distinction)} au moins ; élément ${label}.`);
+  }
+
+  for (const { label, disabled, enabled } of survey.disabled) {
+    const clearest = clearestChange(disabled, enabled);
+    if (!clearest || clearest.ratio >= thresholds.distinction) continue;
+    add('distinction-desactive', label, clearest.found, showRatio(thresholds.distinction),
+      `le contrôle désactivé se confond avec le même contrôle actif, son changement le plus net : ${clearest.found}, attendu ${showRatio(thresholds.distinction)} au moins ; élément ${label}.`);
+  }
   return findings;
+}
+
+// The clearest change between a control disabled and the same control enabled: a mark both show, from one
+// colour to the other, or a mark only one shows, against what is behind it. Null when it shows no mark.
+function clearestChange(disabled, enabled) {
+  const [asDisabled, asEnabled] = [disabled.nodes, enabled.nodes].map(read);
+  const enabledMarks = new Map(enabled.marks.map((mark) => [mark.key, mark]));
+  const changes = [];
+  const alone = (nodes, mark, state) => {
+    const measured = measure(nodes, mark);
+    if (measured) changes.push({ ratio: measured.ratio, found: `${mark.kind} ${showPair(measured)}, ${state} seulement (${showRatio(measured.ratio)})` });
+  };
+  for (const mark of disabled.marks) {
+    const other = enabledMarks.get(mark.key);
+    enabledMarks.delete(mark.key);
+    if (!other) { alone(asDisabled, mark, 'désactivé'); continue; }
+    const [one, two] = [appearance(asDisabled, mark), appearance(asEnabled, other)];
+    if (!one || !two) continue;
+    const measured = weakest(one, two);
+    changes.push({ ratio: measured.ratio, found: `${mark.kind} ${showColour(measured.seen)} désactivé, ${showColour(measured.against)} actif (${showRatio(measured.ratio)})` });
+  }
+  for (const mark of enabledMarks.values()) alone(asEnabled, mark, 'actif');
+  return changes.reduce((clearest, change) => (!clearest || change.ratio > clearest.ratio ? change : clearest), null);
 }
 
 // The mark that stands out most from what is behind it, among those that can be told from it at all; null

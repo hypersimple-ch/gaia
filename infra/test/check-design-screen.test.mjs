@@ -521,10 +521,11 @@ test('the browser holds or answers the requests a state names, lets the others t
 const legibilityRules = ['contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
   'distinction-destructive', 'distinction-desactive'];
 
-// The findings of the rules of contrast and distinction for one static page, as « rule element ».
-async function legibility(t, body, { apparence = gaiaParDefaut, ...design } = {}) {
+// The findings of the rules of contrast and distinction for one static page, as « rule element »; only those
+// of `rules`, if given.
+async function legibility(t, body, { apparence = gaiaParDefaut, rules = legibilityRules, ...design } = {}) {
   const { findings } = await run(t, { components: {}, selecteurs: {}, ...design, apparence, pages: [body], all: true });
-  return findings.filter((finding) => legibilityRules.includes(finding.rule)).map((finding) => `${finding.rule} ${finding.element}`);
+  return findings.filter((finding) => rules.includes(finding.rule)).map((finding) => `${finding.rule} ${finding.element}`);
 }
 
 // Colours one step on either side of each threshold, on white or obsidienne: at the threshold or just past it.
@@ -591,7 +592,7 @@ test('contraste-texte: a hidden text, a disabled control, an exempted element an
     <fieldset disabled style="border: 0"><label style="color: #E2E7ED">Champ désactivé</label></fieldset>
     <button class="google" style="color: #E2E7ED; background: #FFFFFF"><span>Google</span></button>
     <div aria-hidden="true"><p style="color: #E2E7ED">Sous la fenêtre</p></div>`,
-  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+  { rules: ['contraste-texte'], exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
 });
 
 test('contraste-texte: a finding names the two colours, the ratio found and the ratio expected', async (t) => {
@@ -657,13 +658,12 @@ test('contraste-controle: a hidden, disabled, exempted or selected control is si
     <button aria-disabled="true" style="border: 0; background: #F1F4F8; color: #0F1115">Indisponible</button>
     <button class="google" style="border: 0; background: #F1F4F8; color: #0F1115">Google</button>
     <button aria-pressed="true" style="border: 0; background: #263E6C; color: #FFFFFF">Activé</button>`,
-  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+  { rules: ['contraste-controle'], exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
 });
 
 test('contraste-controle: under each apparence, a control filled with the couleur primaire on white is reported below 3:1', async (t) => {
   for (const apparence of apparences) {
-    const found = await legibility(t, control(`background: ${apparence.couleurPrimaire}`), { apparence });
-    assert.deepEqual(found.filter((finding) => finding.startsWith('contraste-controle')),
+    assert.deepEqual(await legibility(t, control(`background: ${apparence.couleurPrimaire}`), { apparence, rules: ['contraste-controle'] }),
       below.marque.includes(apparence.nom) ? ['contraste-controle button « Action »'] : [], apparence.nom);
   }
 });
@@ -716,5 +716,93 @@ test('contraste-selection: a hidden, disabled, exempted or out-of-reach selectio
     ${checkedBox('#F2C94C', 'data-selected data-disabled')}
     <nav class="google">${underlinedTab('#F2C94C')}</nav>
     <div aria-hidden="true">${underlinedTab('#F2C94C')}</div>`,
-  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+  { rules: ['contraste-selection'], exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+// A DESIGN.md with a primary action carried by « primaire », and the destructive action, still prevue, in
+// obsidienne.
+const actions = {
+  components: { 'button-primary': {}, 'button-destructive': { backgroundColor: '{colors.obsidienne}' } },
+  selecteurs: { 'button-primary': ['.primaire'], 'button-destructive': 'prevue' },
+};
+const primary = (fill, attributes = '') => `<button class="primaire" ${attributes} style="border: 0; color: #FFFFFF; background: ${fill}">Confirmer</button>`;
+
+test('distinction-destructive: a primary action whose fill differs from the destructive action by less than 1.5:1 is reported', async (t) => {
+  await fourCases(t, 'distinction-destructive', (colour) => primary(colour), steps.distinction, actions);
+});
+
+test('distinction-destructive: under each apparence, a primary action in the couleur primaire is reported only for Presque noir, not for Gaia', async (t) => {
+  for (const apparence of apparences) {
+    const found = await legibility(t, primary(apparence.couleurPrimaire), { apparence, ...actions });
+    assert.deepEqual(found.filter((finding) => finding.startsWith('distinction')),
+      below.destructive.includes(apparence.nom) ? ['distinction-destructive button.primaire « Confirmer »'] : [], apparence.nom);
+  }
+});
+
+test('distinction-destructive: a translucent fill is composited; a hidden, disabled or exempted primary action, or no destructive colour, is silent', async (t) => {
+  const found = await legibility(t, `
+    ${primary('rgb(17 17 17 / 90%)')}
+    ${primary('#111111', 'hidden')}
+    ${primary('#111111', 'disabled')}
+    ${primary('#111111', 'data-exempt')}`, { ...actions, exceptions: [{ selecteur: '[data-exempt]', raison: 'Essai.' }] });
+  assert.deepEqual(found.filter((finding) => finding.startsWith('distinction-destructive')), ['distinction-destructive button.primaire « Confirmer »']);
+  const { components, selecteurs } = actions;
+  for (const destructive of [undefined, { height: '36px' }]) {
+    const design = { components: { ...components, 'button-destructive': destructive }, selecteurs: { ...selecteurs, 'button-destructive': destructive && 'prevue' } };
+    if (!destructive) { delete design.components['button-destructive']; delete design.selecteurs['button-destructive']; }
+    assert.deepEqual((await legibility(t, primary('#111111'), design)).filter((finding) => finding.startsWith('distinction')), []);
+  }
+});
+
+test('distinction-destructive: a finding names the two colours, the ratio found and the ratio expected', async (t) => {
+  const { findings } = await run(t, { ...actions, all: true, pages: [primary('#003A3A')] });
+  const [{ message, ...finding }] = findings.filter(({ rule }) => rule === 'distinction-destructive');
+  assert.deepEqual(finding, {
+    rule: 'distinction-destructive', element: 'button.primaire « Confirmer »', apparence: 'Gaia par défaut',
+    found: '#003A3A contre obsidienne #0F1115 (1,49:1)', expected: '1,5:1',
+  });
+  assert.match(message, /#003A3A.*#0F1115.*1,49:1.*1,5:1/);
+});
+
+// A button disabled by `attribute`, whose fill is obsidienne when enabled and `colour` when disabled.
+const disabledFill = (colour, attribute = 'disabled') => `<style>
+  .envoyer { border: 0; color: #FFFFFF; background: #0F1115; transition: background 1s }
+  .envoyer:is(:disabled, [aria-disabled="true"], [data-disabled]) { background: ${colour} }
+</style><button class="envoyer" ${attribute}>Envoyer</button>`;
+
+test('distinction-desactive: a disabled control that differs from the same control enabled by less than 1.5:1 is reported', async (t) => {
+  await fourCases(t, 'distinction-desactive', disabledFill, steps.distinction);
+  for (const attribute of ['aria-disabled="true"', 'data-disabled']) {
+    assert.deepEqual(await legibility(t, disabledFill('#111111', attribute)), ['distinction-desactive button.envoyer « Envoyer »'], attribute);
+  }
+});
+
+// The contrast between a couleur primaire and the same at half opacity on white, as computed once: Gaia par
+// défaut 3.96:1, Jaune 1.26:1, Presque noir 5.33:1, Rouge 2.19:1, Gris 2.00:1.
+test('distinction-desactive: under each apparence, a primary action at half opacity when disabled is reported only for Jaune', async (t) => {
+  for (const apparence of apparences) {
+    const page = `<style>.primaire:disabled { opacity: 0.5 }</style>${primary(apparence.couleurPrimaire, 'disabled')}`;
+    const found = await legibility(t, page, { apparence });
+    assert.deepEqual(found.filter((finding) => finding.startsWith('distinction')),
+      apparence.nom === 'Jaune' ? ['distinction-desactive button.primaire « Confirmer »'] : [], apparence.nom);
+  }
+});
+
+test('distinction-desactive: the clearest change counts, a disabled checkbox is drawn by its label, and the page is left as it was', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>
+    .case[data-disabled] .boite { opacity: 0.55 }
+    .texte { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 } .texte:disabled { color: #8A92A0 }
+  </style>
+  <button class="texte" disabled>Texte grisé</button>
+  <label class="case" data-disabled><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox" disabled></span>
+    <span class="boite" style="display: inline-block; width: 18px; height: 18px; border: 1px solid #8A92A0"></span> Option</label>
+  <label class="case" data-disabled><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox" disabled></span>
+    <span class="boite" style="display: inline-block; width: 18px; height: 18px; border: 1px solid #E2E7ED"></span> Pâle</label>`);
+  const before = await page.content();
+  const check = screenCheck(readHeader(designRoot(t, {})));
+  const findings = (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'distinction-desactive');
+  assert.deepEqual(findings.map(({ element }) => element), ['label.case « Pâle »']);
+  assert.equal(await page.content(), before);
 });
