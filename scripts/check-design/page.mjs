@@ -139,8 +139,56 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
   return {
     components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: unexplained(),
-    overflow: narrow ? overflowing() : null,
+    overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [],
   };
+
+  // The elements whose own text is clipped: a line of it lies beyond the box that clips it, by more than
+  // half a pixel. A line is its line box, as high as the line height, which a tight line height lets the
+  // glyphs exceed. A hidden, visually hidden or exempted text, and the value of a field, are left out.
+  function clippedTexts() {
+    const found = [];
+    const range = document.createRange();
+    for (const element of document.querySelectorAll('body, body *')) {
+      if (element instanceof SVGElement || element.matches('style, script, input, textarea, select, option') || !shown(element)
+        || insideExempt(element) || tuckedAway(element)) continue;
+      const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (!texts.length) continue;
+      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+      const lines = texts.flatMap((text) => {
+        range.selectNodeContents(text);
+        return [...range.getClientRects()];
+      });
+      const cut = lines.some((line) => {
+        const half = (Number.isFinite(lineHeight) ? lineHeight : line.height) / 2;
+        const middle = (line.top + line.bottom) / 2;
+        const across = clipOf(element, 'x');
+        const down = clipOf(element, 'y');
+        return (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5))
+          || (down && (middle - half < down.top - 0.5 || middle + half > down.bottom + 0.5));
+      });
+      if (cut) found.push({ label: describe(element) });
+    }
+    return found;
+  }
+
+  // The padding box that clips an element's content along an axis: that of the nearest box, itself
+  // included, whose overflow on that axis is not visible, when it clips rather than scrolls. The root and
+  // the body clip across at the edges of the screen; down, the page scrolls, or is held still for a while
+  // by an open dialog. Null when the content can be scrolled to.
+  function clipOf(element, axis) {
+    for (let node = element; node; node = node.parentElement) {
+      const overflow = getComputedStyle(node)[axis === 'x' ? 'overflowX' : 'overflowY'];
+      if (overflow === 'visible') continue;
+      if (!['hidden', 'clip'].includes(overflow)) return null;
+      if (node === document.documentElement || node === document.body) {
+        return axis === 'x' ? { left: -window.scrollX, right: document.documentElement.clientWidth - window.scrollX } : null;
+      }
+      const { left, top } = node.getBoundingClientRect();
+      const [x, y] = [left + node.clientLeft, top + node.clientTop];
+      return { left: x, right: x + node.clientWidth, top: y, bottom: y + node.clientHeight };
+    }
+    return null;
+  }
 
   // How far the document scrolls horizontally, with the outermost elements that stick out past its right
   // edge, each with whether it is exempted. What lies in a region that clips or scrolls on its own, or in a
@@ -696,6 +744,12 @@ export function screenCheck(header) {
       findings.push({
         rule: 'debordement', element: label, apparence: apparence.nom, found: `${overflow.scroll}px`, expected: '0px',
         message: `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`,
+      });
+    }
+    for (const { label } of collected.clipped) {
+      findings.push({
+        rule: 'texte-coupe', element: label, apparence: apparence.nom, found: 'texte coupé', expected: 'texte entier',
+        message: `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`,
       });
     }
     for (const { label } of collected.errors) {

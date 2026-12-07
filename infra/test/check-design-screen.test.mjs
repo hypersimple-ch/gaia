@@ -991,3 +991,43 @@ test('debordement: a region that scrolls on its own, a hidden element and an exe
     <div class="carte" style="width: 900px">Carte</div>`,
   { exceptions: [{ selecteur: '.carte', raison: 'Carte qui se parcourt à la main.' }] }), []);
 });
+
+// A box that clips its text: its width (or height) is that of the text plus `delta` pixels, measured once the
+// page is laid out.
+const clipped = (delta, { axis = 'width' } = {}) => {
+  const text = axis === 'width'
+    ? '<div class="nom" style="overflow: hidden; white-space: nowrap; font: 16px/1.5 sans-serif"><span style="display: inline-block">Fiduciaire et Gérance du Léman SA</span></div>'
+    : '<div class="nom" style="overflow: hidden; width: 200px; font: 16px/24px sans-serif"><span style="display: inline-block">Fiduciaire et Gérance<br>du Léman SA</span></div>';
+  return `${text}<script>
+    const box = document.querySelector('.nom');
+    box.style.${axis} = \`\${box.firstElementChild.getBoundingClientRect().${axis} + ${delta}}px\`;
+  </script>`;
+};
+
+test('texte-coupe: at 390 px, a text that a box clips, even by 1 px, is reported, across or down', async (t) => {
+  for (const axis of ['width', 'height']) {
+    await fourLimits(t, 'texte-coupe', { violation: clipped(-20, { axis }), pass: clipped(40, { axis }), exact: clipped(0, { axis }), past: clipped(-1, { axis }) });
+  }
+  assert.deepEqual(await screenRule(t, 'texte-coupe', clipped(-80)), ['texte-coupe span « Fiduciaire et Gérance du Léman SA »']);
+  assert.deepEqual(await screenRule(t, 'texte-coupe', clipped(-80), { width: 1366 }), [], 'à 1366 px');
+});
+
+test('texte-coupe: an ellipsis, a disabled control and the edge of the screen clip a text; a region that scrolls, a tight line, a hidden or exempted text do not', async (t) => {
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap';
+  assert.deepEqual(await screenRule(t, 'texte-coupe', `
+    <style>body { overflow-x: hidden }</style>
+    <p style="width: 100px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">Points de suspension au bout</p>
+    <button disabled style="width: 60px; overflow: hidden; white-space: nowrap">Bouton désactivé</button>
+    <p style="margin-left: 300px; white-space: nowrap">Coupé par le bord de l’écran, qui ne défile pas</p>
+    <div style="width: 100px; overflow-x: auto; white-space: nowrap">Une région qui défile d’elle-même</div>
+    <button style="height: 16px; overflow: hidden; font: 16px/1 sans-serif; padding: 0; border: 0">Interligne serré</button>
+    <p style="width: 100px; overflow: hidden; white-space: nowrap; visibility: hidden">Invisible et coupé</p>
+    <p style="${tucked}">Pour lecteur d’écran</p>
+    <p class="carte" style="width: 100px; overflow: hidden; white-space: nowrap">Exempté et coupé</p>`,
+  { exceptions: [{ selecteur: '.carte', raison: 'Aspect imposé.' }] }), [
+    'texte-coupe p « Points de suspension au bout »',
+    'texte-coupe button « Bouton désactivé »',
+    'texte-coupe p « Coupé par le bord de l’écran, qui ne déf… »',
+  ]);
+});
+
