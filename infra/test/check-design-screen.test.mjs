@@ -1060,9 +1060,12 @@ test('couleurs-forcees: under forced colours, a button or field without a visibl
     <input aria-label="Courriel" style="border: 0; border-bottom: 1px solid #C3CCD7">
     <label><span style="${tucked}"><input type="checkbox"></span><span style="display: inline-block; width: 18px; height: 18px; border: 1px solid #C3CCD7"></span> Case dessinée</label>
     <label><span style="${tucked}"><input type="checkbox"></span><span style="display: inline-block; width: 18px; height: 18px; background: #C3CCD7"></span> Case sans contour</label>
-    <a href="/aide">Lien sans contour</a>`, { forcedColours: true }), [
+    <a href="/aide">Lien sans contour</a>
+    <div style="display: flex; border: 1px solid #C3CCD7"><input aria-label="Adresse e-mail" style="border: 0"><button style="border: 1px solid #C3CCD7">Modifier</button></div>
+    <div style="border: 1px solid #C3CCD7; padding: 40px"><input aria-label="Dans une carte" style="border: 0"></div>`, { forcedColours: true }), [
     'couleurs-forcees button « Envoyer »',
     'couleurs-forcees input « Nom »',
+    'couleurs-forcees input « Dans une carte »',
     'couleurs-forcees label « Case sans contour »',
   ]);
 });

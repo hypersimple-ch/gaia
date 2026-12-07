@@ -221,18 +221,29 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
 
   // Each button and field once, by the borders and outlines that draw it, its own and those of what it
-  // contains, as forced colours leave them. A hidden, disabled or exempted control is left out.
+  // contains, as forced colours leave them; a field also by those of the boxes just around it, no taller
+  // than half again the field, as a field with an action beside it is drawn. A hidden, disabled or exempted
+  // control is left out.
   function forcedBorders() {
     const record = recorder();
     const controls = [];
     const seen = new Set();
     const borderKinds = new Set(['contour', 'contour extérieur']);
+    const framing = (field) => {
+      const { height } = field.getBoundingClientRect();
+      const boxes = [];
+      for (let node = field.parentElement; node && node !== document.body && node.getBoundingClientRect().height <= height * 1.5; node = node.parentElement) {
+        boxes.push(node);
+      }
+      return boxes;
+    };
     for (const { element, role } of interactive) {
       if (!['button', 'textbox', 'combobox', 'checkbox', 'switch'].includes(role) || seen.has(element)) continue;
       seen.add(element);
       const subject = subjectOf(element);
       if (!subject || !shown(subject) || insideExempt(element) || exempt.has(subject) || inactive(element)) continue;
-      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), borderKinds).map(record.mark) });
+      const boxes = [...familyOf(subject), ...(['textbox', 'combobox'].includes(role) ? framing(subject) : [])];
+      controls.push({ label: describe(subject), marks: marksAround(boxes, borderKinds).map(record.mark) });
     }
     return { nodes: record.nodes, controls };
   }
