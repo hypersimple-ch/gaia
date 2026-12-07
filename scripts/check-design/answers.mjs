@@ -56,8 +56,21 @@ function answerStreams({ streams, opened }) {
 const eventsOf = ({ events }, espace) => (typeof events === 'function' ? events(espace) : events)
   .map(([type, data]) => [type, JSON.stringify(data)]);
 
-// Answers, on this page, the requests that `answers` names: « METHOD /path?query » for that query only,
-// « METHOD /path » for any query, the first taking precedence; every other request goes on as usual.
+// The name of an answer a request takes, among `names`: « METHOD /path?query » for that query only, then
+// « METHOD /path?parameter » for any query that has this parameter, whatever its value (as Next.js adds
+// `_rsc` to the page it refreshes), then « METHOD /path » for any query; undefined if none.
+function answerFor(names, method, { pathname, search, searchParams }) {
+  const own = names.filter((name) => name.startsWith(`${method} ${pathname}`));
+  return own.find((name) => name === `${method} ${pathname}${search}`)
+    ?? own.find((name) => {
+      const query = name.slice(`${method} ${pathname}`.length);
+      return /^\?[^=&]+$/.test(query) && searchParams.has(query.slice(1));
+    })
+    ?? own.find((name) => name === `${method} ${pathname}`);
+}
+
+// Answers, on this page, the requests that `answers` names (see answerFor); every other request goes on as
+// usual.
 // `notMade` gives the requests the page has not made yet, once it has waited for them a while (`timeout`,
 // in milliseconds): a page may ask once it already shows the state, as React fetches in an effect, after
 // painting. A screen that never made one has not reached its state.
@@ -79,8 +92,7 @@ export async function answerRequests(page, answers, espace) {
   }
   await page.route('**/*', (route) => {
     const request = route.request();
-    const { pathname, search } = new URL(request.url());
-    const key = [`${request.method()} ${pathname}${search}`, `${request.method()} ${pathname}`].find((name) => expected.has(name));
+    const key = answerFor([...expected.keys()], request.method(), new URL(request.url()));
     if (!key) return route.fallback();
     const answer = expected.get(key);
     record(key);

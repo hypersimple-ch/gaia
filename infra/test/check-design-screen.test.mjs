@@ -548,6 +548,21 @@ test('a request named with its query is answered for that query only; named with
   assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
 });
 
+test('a request named with a query parameter alone is answered whatever its value, and only when the query has it', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => (new URL(route.request().url()).pathname === '/'
+    ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' })
+    : route.fulfill({ json: ['serveur'] })));
+  // As Next.js refreshes a page: the same address, with a parameter whose value changes.
+  const answers = await answerRequests(page, { 'GET /api/page?_rsc': answered(200, ['actualisée']) }, {});
+  await page.goto('https://espace.invalid/');
+  const results = await page.evaluate(() => Promise.all(['/api/page?_rsc=1a2b', '/api/page?vue=tous&_rsc=3c4d', '/api/page', '/api/page?vue=tous']
+    .map(async (path) => (await fetch(path)).json())));
+  assert.deepEqual(results, [['actualisée'], ['actualisée'], ['serveur'], ['serveur']]);
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
+});
+
 test('an event stream is answered with its events and stays open, as a server that has not finished', async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
