@@ -6,7 +6,7 @@
 import { shadesOf } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
-import { legibilityFindings } from './contrast.mjs';
+import { forcedColoursFindings, legibilityFindings } from './contrast.mjs';
 import { DesignError, readExceptions } from './design.mjs';
 
 // The computed properties the comparison reads.
@@ -23,7 +23,7 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // selector matches; when `surveyPaint` is set, the colours every element paints, as computed; and what the
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions. A hidden
 // element is not on screen: it is left out. An exempted element is only counted.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -68,6 +68,9 @@ async function collect({ components, exceptions, interactive, properties, survey
     for (const element of elements) exempt.add(element);
     return { matched: elements.length > 0 };
   });
+
+  // Under forced colours, only the borders of buttons and fields are measured.
+  if (forcedColours) return { exceptions: exceptionsFound, forced: forcedBorders() };
 
   const described = new Set();
   const componentsFound = components.map(({ selectors }) => {
@@ -211,6 +214,23 @@ async function collect({ components, exceptions, interactive, properties, survey
     };
     visit(document.body);
     return { scroll: root.scrollWidth - root.clientWidth, culprits };
+  }
+
+  // Each button and field once, by the borders and outlines that draw it, its own and those of what it
+  // contains, as forced colours leave them. A hidden, disabled or exempted control is left out.
+  function forcedBorders() {
+    const record = recorder();
+    const controls = [];
+    const seen = new Set();
+    const borderKinds = new Set(['contour', 'contour extérieur']);
+    for (const { element, role } of interactive) {
+      if (!['button', 'textbox', 'combobox', 'checkbox', 'switch'].includes(role) || seen.has(element)) continue;
+      seen.add(element);
+      const subject = subjectOf(element);
+      if (!subject || !shown(subject) || insideExempt(element) || exempt.has(subject) || inactive(element)) continue;
+      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), borderKinds).map(record.mark) });
+    }
+    return { nodes: record.nodes, controls };
   }
 
   // Each field marked invalid that no error sentence explains: none is associated with it (aria-describedby,
@@ -673,7 +693,7 @@ export function screenCheck(header) {
   const shownComponents = new Set();
   const usedExceptions = new Set();
 
-  async function inspect(page, apparence) {
+  async function inspect(page, apparence, { forcedColours = false } = {}) {
     const espace = espaceColours(colors, apparence);
     const nuitTokens = stayingNuit(colors, espace);
     // Roles are those Playwright computes, as `getByRole` finds them.
@@ -691,6 +711,7 @@ export function screenCheck(header) {
         surveyPaint: nuitTokens.length > 0,
         primaries: primarySelectors,
         narrow: (page.viewportSize()?.width ?? Infinity) <= phoneWidth,
+        forcedColours,
       });
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
@@ -701,6 +722,7 @@ export function screenCheck(header) {
       if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
       if (matched) usedExceptions.add(exception);
     }
+    if (forcedColours) return forcedColoursFindings(collected.forced, { apparence });
     for (const [index, component] of compared.entries()) {
       if (collected.components[index].matched) shownComponents.add(component);
       for (const { selector, unreadable, elements } of collected.components[index].selectors) {

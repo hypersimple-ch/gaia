@@ -162,6 +162,24 @@ export function legibilityFindings(survey, { apparence, destructive }) {
   return findings;
 }
 
+// The findings of the rule of forced colours for one surveyed page, rendered under forced-colours emulation:
+// a button or a field whose clearest border or outline stays below 3:1 against what is behind it, or that
+// shows none. Backgrounds and shadows are gone there: a border is what still draws a control.
+export function forcedColoursFindings({ nodes, controls }, { apparence }) {
+  const withNodes = withFills(nodes);
+  const findings = [];
+  for (const { label, marks } of controls) {
+    const clearest = clearestOf(withNodes, marks);
+    if (clearest && clearest.ratio >= thresholds.marque) continue;
+    const found = clearest ? showMark(clearest) : 'aucun contour visible';
+    findings.push({
+      rule: 'couleurs-forcees', element: label, apparence: apparence.nom, found, expected: showRatio(thresholds.marque),
+      message: `en couleurs forcées, contour du bouton ou du champ, sa marque la plus nette : ${found}, attendu un contour à ${showRatio(thresholds.marque)} au moins ; élément ${label}.`,
+    });
+  }
+  return findings;
+}
+
 // The clearest change between a control disabled and the same control enabled: a mark both show, from one
 // colour to the other, or a mark only one shows, against what is behind it. Null when it shows no mark.
 function clearestChange(disabled, enabled) {

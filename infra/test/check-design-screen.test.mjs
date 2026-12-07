@@ -1031,3 +1031,49 @@ test('texte-coupe: an ellipsis, a disabled control and the edge of the screen cl
   ]);
 });
 
+
+// A button on white under forced colours, drawn with the given style.
+const forcedButton = (style) => `<button style="background: #FFFFFF; color: #0F1115; ${style}">Envoyer</button>`;
+
+test('couleurs-forcees: under forced colours, a button or field without a visible border is reported', async (t) => {
+  const kept = 'forced-color-adjust: none; border: 1px solid';
+  await fourLimits(t, 'couleurs-forcees', {
+    violation: forcedButton('border: 0'),
+    pass: forcedButton('border: 1px solid #263E6C'),
+    exact: forcedButton(`${kept} ${steps.marque.exact}`),
+    past: forcedButton(`${kept} ${steps.marque.past}`),
+  }, { forcedColours: true });
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)';
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', `
+    ${forcedButton('border: 0; box-shadow: 0 0 0 1px #8A92A0')}
+    <button style="border: 1px solid transparent">Contour transparent</button>
+    <input aria-label="Nom" style="border: 0; background: #F1F4F8">
+    <input aria-label="Courriel" style="border: 0; border-bottom: 1px solid #C3CCD7">
+    <label><span style="${tucked}"><input type="checkbox"></span><span style="display: inline-block; width: 18px; height: 18px; border: 1px solid #C3CCD7"></span> Case dessinée</label>
+    <label><span style="${tucked}"><input type="checkbox"></span><span style="display: inline-block; width: 18px; height: 18px; background: #C3CCD7"></span> Case sans contour</label>
+    <a href="/aide">Lien sans contour</a>`, { forcedColours: true }), [
+    'couleurs-forcees button « Envoyer »',
+    'couleurs-forcees input « Nom »',
+    'couleurs-forcees label « Case sans contour »',
+  ]);
+});
+
+test('couleurs-forcees: a hidden, disabled or exempted control is silent', async (t) => {
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', `
+    <button style="border: 0; display: none">Absent</button>
+    <button style="border: 0; visibility: hidden">Invisible</button>
+    <button style="border: 0" disabled>Désactivé</button>
+    <button class="google" style="border: 0">Google</button>`,
+  { forcedColours: true, exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('couleurs-forcees: under forced colours only this rule applies; otherwise it does not', async (t) => {
+  const page = `<div style="width: 600px"><p style="color: #C3CCD7">Pâle</p>
+    <input aria-label="Adresse" aria-invalid="true"><button class="piece" style="border: 0; background: #F1F4F8">Envoyer</button></div>`;
+  const design = { components: { piece: { backgroundColor: '{colors.blanc}' } }, selecteurs: { piece: ['.piece'] }, width: 390, pages: [page], all: true };
+  const forced = (await run(t, { ...design, forcedColours: true })).findings.map((finding) => finding.rule);
+  assert.deepEqual([...new Set(forced)], ['couleurs-forcees']);
+  const usual = (await run(t, design)).findings.map((finding) => finding.rule);
+  assert.ok(!usual.includes('couleurs-forcees'), JSON.stringify(usual));
+  for (const rule of ['fond', 'sans-fiche', 'contraste-texte', 'erreur-sans-phrase', 'debordement']) assert.ok(usual.includes(rule), rule);
+});
