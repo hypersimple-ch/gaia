@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
-import { answered, answerRequests, held, streamed } from '../../scripts/check-design/answers.mjs';
+import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { screenCheck } from '../../scripts/check-design/page.mjs';
@@ -546,6 +546,24 @@ test('a request named with its query is answered for that query only; named with
     .map(async (path) => (await fetch(path)).json())));
   assert.deepEqual(results, [['recherche'], ['liste'], ['liste']]);
   assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
+});
+
+test('a form submitted natively and kept stays on its page, as it shows itself once submitted, without navigating', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html>
+    <form method="post" action="/api/reprise" onsubmit="this.querySelector('button').textContent = 'Reprise en cours…'">
+      <button>Reprendre</button></form>` }));
+  const answers = await answerRequests(page, { 'POST /api/reprise': kept }, {});
+  await page.goto('https://espace.invalid/');
+  await page.getByRole('button', { name: 'Reprendre' }).click();
+  await page.getByRole('button', { name: 'Reprise en cours…' }).waitFor();
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
+  // The page is the one submitted, still reachable, and can be captured.
+  await page.waitForTimeout(300);
+  assert.equal(page.url(), 'https://espace.invalid/');
+  assert.equal(await page.getByRole('button', { name: 'Reprise en cours…' }).count(), 1);
+  assert.ok((await page.screenshot()).length > 0);
 });
 
 test('a request named with a query parameter alone is answered whatever its value, and only when the query has it', async (t) => {

@@ -6,6 +6,12 @@
 // A request held: it is never answered, and the screen waits for it as long as it is inspected.
 export const held = Object.freeze({ held: true });
 
+// A form submitted natively, kept on its page: the browser answers 204 No Content, which ends the navigation
+// without leaving the page (HTML: a 204 response is not shown). The page stays as it shows itself once
+// submitted, as a held request would leave it. A held native navigation cannot serve: while it is pending,
+// Playwright's click waits for it, and the page can be neither captured nor inspected (seen on #192).
+export const kept = Object.freeze({ status: 204, kept: true });
+
 // A request answered with this status and this JSON body, or with the body this function gives from the
 // prepared espace d'entreprise.
 export const answered = (status, body) => Object.freeze({ status, body });
@@ -102,6 +108,7 @@ export async function answerRequests(page, answers, espace) {
       return route.fulfill({ status: 200, contentType: 'text/event-stream',
         body: eventsOf(answer, espace).map(([type, data]) => `event: ${type}\ndata: ${data}\n\n`).join('') });
     }
+    if (answer.kept) return route.fulfill({ status: 204 });
     const body = typeof answer.body === 'function' ? answer.body(espace) : answer.body;
     return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(body) });
   });

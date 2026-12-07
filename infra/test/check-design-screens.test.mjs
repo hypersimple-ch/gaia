@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { held } from '../../scripts/check-design/answers.mjs';
+import { held, kept } from '../../scripts/check-design/answers.mjs';
 import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
 import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
@@ -68,12 +68,12 @@ test('a console screen is shown signed in as the fournisseur or to nobody, an es
   assert.throws(() => planOf([screen('premier', ['repos'], { session: 'fournisseur' })]), ScreenListError);
 });
 
-test('every loading and pending state holds a server response in the browser, or keeps its stream open', () => {
+test('every loading and pending state holds a server response in the browser, keeps a native form on its page, or keeps its stream open', () => {
   const frozen = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })]
     .filter(({ etat }) => etat === 'chargement' || etat === 'attente');
   assert.ok(frozen.length > 0);
   for (const { ecran, etat, variante, reponses } of frozen) {
-    assert.ok(Object.values(reponses ?? {}).some((answer) => answer === held || answer.events), `${ecran}, ${etat}, ${variante}`);
+    assert.ok(Object.values(reponses ?? {}).some((answer) => answer === held || answer === kept || answer.events), `${ecran}, ${etat}, ${variante}`);
   }
 });
 

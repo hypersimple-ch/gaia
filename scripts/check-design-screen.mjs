@@ -6,7 +6,10 @@
 // database, for the one thing none prepares: an unread credit alert), and opens every screen of
 // check-design/screens.mjs in each of its states, under five fictitious apparences de
 // l'espace, and under Gaia par défaut a second time with forced colours, where it only checks the borders of
-// buttons and fields. It saves a screenshot of every screen it renders, in captures/design-ecran/.
+// buttons and fields. It also opens the console fournisseur of this checkout, started with a disposable state
+// (disposable-console.mjs), on every screen of check-design/console-screens.mjs in each of its states, under
+// Gaia's theme only, which is the console's: with and without forced colours, in the passes of Gaia par
+// défaut. It saves a screenshot of every screen it renders, in captures/design-ecran/.
 // With --shard=n/m, it renders only part n of m of the passes (see shardOf in check-design/screens.mjs).
 // Usage: pnpm check:design:screen [--strict] [--shard=n/m]
 import { randomBytes } from 'node:crypto';
@@ -16,10 +19,12 @@ import { fileURLToPath } from 'node:url';
 import { answerRequests } from './check-design/answers.mjs';
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-design/apparences.mjs';
 import { creditAlerts, creditAlertsStatement } from './check-design/chat.mjs';
+import { consoleReaders, consoleScreens, consoleSessions } from './check-design/console-screens.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { coverageOf, planOf, ScreenListError, screens, shardOf, stateLabel } from './check-design/screens.mjs';
+import { startDisposableConsoles } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
 import { parseInvitation } from './preview-fixtures/invitation.mjs';
@@ -167,10 +172,10 @@ async function setApparence(page, tenant, apparence) {
 const readers = ['/api/invitations/preview'];
 
 // A browser context in which nothing leaves the machine: the logos are served here, at their fictitious
-// address, and any other request outside the espace is refused, and recorded in `escaped`. With `readOnly`,
-// a request that could change the espace is refused too, and recorded in `writes`: a state that the browser
-// does not answer for must leave the espace as it was prepared.
-async function isolatedContext(browser, { origin }, options, { readOnly = false } = {}) {
+// address, and any other request outside the application at `origin` is refused, and recorded in `escaped`.
+// With `readOnly`, a request that could change the application is refused too, but for its `readers`, and
+// recorded in `writes`: a state that the browser does not answer for must leave it as it was prepared.
+async function isolatedContext(browser, { origin }, options, { readOnly = false, readers: reading = readers } = {}) {
   const context = await browser.newContext(options);
   const escaped = [];
   const writes = [];
@@ -178,7 +183,7 @@ async function isolatedContext(browser, { origin }, options, { readOnly = false 
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin === origin) {
-      if (!readOnly || ['GET', 'HEAD'].includes(request.method()) || readers.includes(url.pathname)) return route.continue();
+      if (!readOnly || ['GET', 'HEAD'].includes(request.method()) || reading.includes(url.pathname)) return route.continue();
       writes.push(`${request.method()} ${url.pathname}`);
       return route.abort('blockedbyclient');
     }
@@ -222,23 +227,36 @@ function apparenceMismatch(shown, apparence) {
   if (shown.accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
     problems.push(`couleur primaire « ${shown.accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »`);
   }
-  return problems.length ? problems.join(', ') : null;
+  return problems.length ? `l’apparence « ${apparence.nom} » : ${problems.join(', ')}` : null;
 }
 
-// Opens a screen in one state at one width, in one pass, and returns its findings. A screen or a state that
-// cannot be reached, a screen that does not show the apparence, that requests something outside the machine
-// or that tries to change the espace is an error: it must never pass as « no finding ».
-async function inspectScreen(browser, tenant, espace, check, render, pass, viewport) {
-  const { origin } = tenant;
+// Why a screen of the console fournisseur does not show Gaia's theme, or null when it does: whatever the
+// pass, its couleur primaire is nuit.
+function consoleMismatch(shown) {
+  const nuit = gaiaParDefaut.couleurPrimaire;
+  return shown.accent.toLowerCase() === nuit.toLowerCase() ? null
+    : `le thème de Gaia : couleur primaire « ${shown.accent || 'absente'} », attendu « ${nuit} »`;
+}
+
+// Opens a screen in one state at one width, in one pass, and returns its findings. `site` is the application
+// the screen belongs to: its origin, the sessions it is shown in, the data its answers are made from, its
+// readers, the options of its browser contexts, what its fictitious espaces answer (the console's), and why
+// a screen does not show its apparence (`mismatch`). A screen or a state that cannot be reached, a screen that
+// does not show its apparence, that requests something outside the machine or that tries to change the
+// application is an error: it must never pass as « no finding ».
+async function inspectScreen(browser, site, check, render, pass, viewport) {
+  const { origin, donnees } = site;
   const { apparence, forcedColours } = pass;
-  const { context, escaped, writes } = await isolatedContext(browser, tenant,
-    { viewport, storageState: render.session ? espace.sessions[render.session] : undefined }, { readOnly: true });
+  const { context, escaped, writes } = await isolatedContext(browser, site,
+    { viewport, storageState: render.session ? site.sessions[render.session] : undefined, ...site.contextOptions },
+    { readOnly: true, readers: site.readers });
+  site.espacesFictifs?.answer(render.espaceFictif);
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
-    const answers = await answerRequests(page, render.reponses, espace);
-    const path = typeof render.path === 'function' ? render.path(espace) : render.path;
+    const answers = await answerRequests(page, render.reponses, donnees);
+    const path = typeof render.path === 'function' ? render.path(donnees) : render.path;
     const response = await page.goto(`${origin}${path}`);
     if (!response?.ok()) throw Error(`l’écran ne répond pas (HTTP ${response?.status() ?? 'inconnu'}).`);
     // The whole page, as it is inspected or as it stands when it fails, so that it shows what went wrong.
@@ -263,8 +281,8 @@ async function inspectScreen(browser, tenant, espace, check, render, pass, viewp
       if (writes.length) throw Error(`l’écran a voulu modifier l’espace, refusé : ${[...new Set(writes)].join(', ')}.`);
     };
     nothingLeft();
-    const mismatch = apparenceMismatch(shown, apparence);
-    if (mismatch) throw Error(`l’écran n’affiche pas l’apparence « ${apparence.nom} » : ${mismatch}.`);
+    const mismatch = site.mismatch(shown, apparence);
+    if (mismatch) throw Error(`l’écran n’affiche pas ${mismatch}.`);
     const findings = await check.inspect(page, apparence, { forcedColours });
     nothingLeft();
     // An element without an entry is named in the message.
@@ -272,6 +290,7 @@ async function inspectScreen(browser, tenant, espace, check, render, pass, viewp
       where: `${render.ecran} (${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
     }));
   } finally {
+    site.espacesFictifs?.answer();
     await context.close();
   }
 }
@@ -281,10 +300,11 @@ const { strict, values, operands } = readOptions(name, usage, process.argv.slice
 if (operands.length) stop(name, `argument inattendu ${operands.join(', ')}. Usage : ${usage}`);
 
 // An unreadable design or list of screens stops the check before anything is started.
-let check, plan, shard;
+let check, plan, consolePlan, shard;
 try {
   check = screenCheck(readHeader(fileURLToPath(new URL('../', import.meta.url))));
   plan = planOf(screens);
+  consolePlan = planOf(consoleScreens, { sessions: consoleSessions });
   shard = shardOf(values.shard);
 } catch (error) {
   if (error instanceof DesignError || error instanceof ScreenListError) stop(name, error.message);
@@ -315,6 +335,18 @@ try {
       if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
     }
     const espace = await prepare(admin, member, tenant);
+    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, mismatch: apparenceMismatch };
+    // The console fournisseur, shown under Gaia's theme only: in the parts that hold a pass of Gaia par défaut.
+    let consoles;
+    if (shard.passes.some((pass) => pass.apparence === gaiaParDefaut)) {
+      const started = await startDisposableConsoles(tenant);
+      // The page writes the invitation link to its clipboard, as the fournisseur copies it.
+      const consoleSite = ({ origin, session }) => ({
+        origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, mismatch: consoleMismatch,
+        espacesFictifs: started.espaces, contextOptions: { permissions: ['clipboard-read', 'clipboard-write'] },
+      });
+      consoles = { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };
+    }
     const found = [];
     for (const apparence of apparences) {
       const own = shard.passes.filter((pass) => pass.apparence === apparence);
@@ -328,7 +360,15 @@ try {
             // An interruption stops the check here, instead of opening the screens that remain.
             tenant.signal.throwIfAborted();
             tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
-            found.push(...await inspectScreen(browser, tenant, espace, check, render, pass, viewport));
+            found.push(...await inspectScreen(browser, site, check, render, pass, viewport));
+          }
+        }
+        if (apparence !== gaiaParDefaut) continue;
+        for (const render of consolePlan) {
+          for (const viewport of viewports) {
+            tenant.signal.throwIfAborted();
+            tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
+            found.push(...await inspectScreen(browser, consoles[render.inventaire ?? 'remplie'], check, render, pass, viewport));
           }
         }
       }
@@ -349,6 +389,10 @@ if (findings) {
   report(`${name}${shard.label}`, [...findings, ...unseen], { strict, title: 'Design à l’écran' });
   if (planned.length) console.log(`Fiches prévues, sur aucun écran (pour information) : ${planned.join(', ')}.`);
   console.log(`\nÉcrans et états vérifiés${shard.label}, sous ${shard.passes.map(passLabel).join(' ; ')} :\n${coverageOf(screens).join('\n')}`);
+  const consolePasses = shard.passes.filter((pass) => pass.apparence === gaiaParDefaut);
+  if (consolePasses.length) {
+    console.log(`\nÉcrans de la console fournisseur vérifiés${shard.label}, sous ${consolePasses.map(passLabel).join(' ; ')} :\n${coverageOf(consoleScreens).join('\n')}`);
+  }
 }
 const saved = readdirSync(captures).length;
 if (saved) console.log(`Captures d’écran (${saved}) : ${captures}`);

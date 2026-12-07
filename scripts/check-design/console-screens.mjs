@@ -8,7 +8,7 @@
 // `reponses` (see answers.mjs); by default, it answers what console.mjs describes. As for the espace, a state
 // changes nothing: the browser holds or answers every request that would change the console, and the
 // command refuses the others, but for the reads the console makes with POST (consoleReaders).
-import { answered, held } from './answers.mjs';
+import { answered, held, kept } from './answers.mjs';
 import * as fournisseur from './console.mjs';
 
 // Who a console screen can be shown to, signed in.
@@ -286,7 +286,8 @@ export const consoleScreens = [
       },
       {
         etat: 'attente', variante: 'reprise de l’invitation',
-        reponses: { [`POST /api/workspaces/${enAttente.slug}/recovery`]: held },
+        // A native form: its request kept, the page stays as it shows itself once submitted.
+        reponses: { [`POST /api/workspaces/${enAttente.slug}/recovery`]: kept },
         async reached(page) {
           await listed(page);
           await row(page, enAttente).getByRole('button', { name: 'Reprendre l’invitation' }).click();
@@ -304,7 +305,7 @@ export const consoleScreens = [
       },
       {
         etat: 'attente', variante: 'déploiement vérifié',
-        reponses: { [`POST /api/workspaces/${enEchec.slug}/recovery`]: held },
+        reponses: { [`POST /api/workspaces/${enEchec.slug}/recovery`]: kept },
         async reached(page) {
           const shown = await recoveryDialog(page);
           await shown.getByLabel('Origine HTTPS confirmée').fill(`https://${enEchec.slug}.localhost`);
