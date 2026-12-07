@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import { held } from '../../scripts/check-design/answers.mjs';
 import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
 import * as chat from '../../scripts/check-design/chat.mjs';
+import * as fournisseur from '../../scripts/check-design/console.mjs';
+import { brandingInput } from '../../packages/provisioning/src/index.js';
 import { passes, planOf, ScreenListError, screens, sessions, shardOf, states } from '../../scripts/check-design/screens.mjs';
 
 const reach = async () => {};
@@ -114,10 +116,10 @@ test('a left-out state without a reason, a repeated state or screen, and a state
   }
 });
 
-// The keys of the first object type or object literal after `anchor` in a source file of the backend, each
-// with whether it is required: what the backend returns, read where it is declared.
+// The keys of the first object type or object literal after `anchor` in a source file (from the root of the
+// repository), each with whether it is required: what a server returns, read where it is declared.
 function declaredKeys(file, anchor) {
-  const source = readFileSync(new URL(`../../apps/backend/src/${file}`, import.meta.url), 'utf8');
+  const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
   const at = source.indexOf(anchor);
   assert.ok(at >= 0, `${file} : « ${anchor} » introuvable`);
   const start = source.indexOf('{', at + anchor.length - 1);
@@ -140,13 +142,13 @@ function hasShape(value, keys, what) {
 }
 
 test('the chat responses the browser gives have the shapes the backend returns', () => {
-  const thread = declaredKeys('chat.ts', 'const result: {');
-  const snapshot = declaredKeys('chat.ts', 'read(userId: string, id: string): Promise<{');
-  const message = declaredKeys('chat.ts', 'type ChatMessage = {');
-  const variant = declaredKeys('chat.ts', 'type Variant = {');
-  const answerModel = declaredKeys('model-catalogue.ts', 'export type ModelTrace = {');
+  const thread = declaredKeys('apps/backend/src/chat.ts', 'const result: {');
+  const snapshot = declaredKeys('apps/backend/src/chat.ts', 'read(userId: string, id: string): Promise<{');
+  const message = declaredKeys('apps/backend/src/chat.ts', 'type ChatMessage = {');
+  const variant = declaredKeys('apps/backend/src/chat.ts', 'type Variant = {');
+  const answerModel = declaredKeys('apps/backend/src/model-catalogue.ts', 'export type ModelTrace = {');
   answerModel.delete('maxPrice');
-  const model = declaredKeys('model-catalogue.ts', 'return route ? [{');
+  const model = declaredKeys('apps/backend/src/model-catalogue.ts', 'return route ? [{');
 
   const now = Date.parse('2026-12-07T10:00:00Z');
   for (const item of [...chat.threads(now), ...chat.searchResults(now)]) hasShape(item, thread, 'conversation de l’historique');
@@ -167,6 +169,51 @@ test('the chat responses the browser gives have the shapes the backend returns',
   assert.equal(chat.catalogue.models.filter((item) => item.default).length, 1);
   // GET /api/credits/me (credits.ts, ownView).
   assert.deepEqual(Object.keys(chat.exhaustedBudget).sort(), ['alerts', 'percentUsed']);
+});
+
+// What the console fournisseur reads from an espace d'entreprise, as it declares it.
+const provider = (file) => `apps/provider/src/${file}`;
+
+test('the fictitious espaces behind the console fournisseur answer in the shapes the console reads', () => {
+  const credits = declaredKeys(provider('workspaces.ts'), 'export type ProviderCredits = {');
+  const cycle = declaredKeys(provider('workspaces.ts'), 'cycle: {');
+  const next = declaredKeys(provider('workspaces.ts'), 'next?: {');
+  hasShape(fournisseur.credits, credits, 'crédits');
+  hasShape(fournisseur.credits.cycle, cycle, 'cycle de crédits');
+  hasShape(fournisseur.credits.next, next, 'prochain cycle');
+  hasShape(fournisseur.sansCycle, credits, 'crédits sans cycle');
+  assert.equal(fournisseur.sansCycle.cycle, null);
+
+  const catalogue = declaredKeys(provider('model-catalogue.ts'), 'export type ProviderCatalogue = {');
+  const entry = declaredKeys(provider('model-catalogue.ts'), 'export type CatalogueEntry = {');
+  const route = declaredKeys(provider('model-catalogue.ts'), 'export type CatalogueRoute = {');
+  for (const [name, view] of Object.entries({ complet: fournisseur.catalogue, vide: fournisseur.catalogueVide })) {
+    hasShape(view, catalogue, `catalogue ${name}`);
+    for (const item of view.models) hasShape(item, entry, `modèle du catalogue ${name}`);
+    for (const item of [...view.routes, ...(view.condensationRoute ? [view.condensationRoute] : [])]) hasShape(item, route, `route du catalogue ${name}`);
+  }
+  // Each model is on a route of the catalogue, by its id and its fingerprint, as the console requires.
+  const { models, routes, defaultName, fallbackNames } = fournisseur.catalogue;
+  assert.ok(models.length > 1 && routes.length > 1);
+  for (const model of models) assert.ok(routes.some((item) => item.id === model.routeId && item.fingerprint === model.fingerprint), model.name);
+  assert.ok(models.some((model) => model.name === defaultName));
+  assert.ok(fallbackNames.every((name) => models.some((model) => model.name === name)));
+  assert.deepEqual([fournisseur.catalogueVide.models, fournisseur.catalogueVide.routes], [[], []]);
+
+  for (const espace of fournisseur.inventaire) assert.deepEqual(brandingInput.parse(fournisseur.branding(espace)), fournisseur.branding(espace));
+});
+
+test('the console fournisseur lists one espace for each kind of follow-up: to do, problem, in progress, done and information', () => {
+  // The follow-up the console shows for each status, with its tone (src/inventory.ts).
+  const source = readFileSync(new URL(`../../${provider('inventory.ts')}`, import.meta.url), 'utf8');
+  const tones = new Map([...source.matchAll(/label: '([^']+)', detail: '[^']*', tone: '(\w+)'/g)].map(([, label, tone]) => [label, tone]));
+  const { inventaire } = fournisseur;
+  for (const { suivi } of inventaire) assert.ok(tones.has(suivi), suivi);
+  assert.deepEqual(new Set(inventaire.map(({ suivi }) => tones.get(suivi))), new Set(['todo', 'problem', 'progress', 'done', 'info']));
+  assert.equal(new Set(inventaire.map(({ slug }) => slug)).size, inventaire.length);
+  // Identifiers the console accepts (src/workspaces.ts, slugPattern).
+  for (const { slug } of inventaire) assert.match(slug, /^[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*$/);
+  assert.equal(fournisseur.espaceOuvert.suivi, 'Invitation prête');
 });
 
 test('the passes are each apparence once, and Gaia par défaut a second time with forced colours', () => {
