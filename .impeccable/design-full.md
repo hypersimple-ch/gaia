@@ -318,6 +318,8 @@ exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
     raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
+  - selecteur: ".google-login-button"
+    raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
 ---
 
 # Design System: Gaia
@@ -477,8 +479,10 @@ fait accompli est une coche grise.
 
 **La règle « une exception s'écrit dans DESIGN.md ».** Une valeur hors des jetons admise pour
 une bonne raison (les couleurs de marque du logo Google) s'inscrit dans la liste `exceptions`
-de l'en-tête de `DESIGN.md` : `fichier`, `valeurs`, `raison`. `pnpm check:design` n'accepte
-aucun autre moyen de taire un écart, et signale une exception qui ne couvre plus rien.
+de l'en-tête de `DESIGN.md` : `fichier`, `valeurs`, `raison`. Un élément affiché dont l'aspect
+est imposé (le bouton de connexion Google) s'y inscrit par `selecteur` et `raison` : `pnpm
+check:design:screen` ne le compare à aucune règle. Aucun autre moyen ne tait un écart, et une
+exception qui ne couvre plus rien est signalée.
 
 ## Typography
 
@@ -669,7 +673,10 @@ la clé `selecteurs` de l'en-tête de `DESIGN.md` : la liste des sélecteurs CSS
 portent, ou `prevue` tant qu'aucun écran ne la montre. Une variante d'état s'écrit avec l'attribut
 que pose React Aria (`[data-selected]`, `[data-hovered]`) ou avec l'attribut ARIA de l'élément
 (`[aria-current="page"]`). `pnpm check:design:screen` compare chaque élément ainsi désigné à sa
-fiche ; une fiche absente de `selecteurs` arrête la vérification.
+fiche ; une fiche absente de `selecteurs` arrête la vérification. Elle signale aussi une fiche que
+ses sélecteurs ne désignent sur aucun écran, et un élément interactif (bouton, lien, champ, case,
+onglet, élément de menu, liste déroulante, interrupteur) qu'aucun sélecteur ni aucune exception ne
+désigne ; les fiches `prevue` sont seulement listées.
 
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris

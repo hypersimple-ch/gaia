@@ -318,6 +318,8 @@ exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
     raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
+  - selecteur: ".google-login-button"
+    raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
 ---
 
 # Design System: Gaia

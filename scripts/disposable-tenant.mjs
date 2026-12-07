@@ -18,7 +18,10 @@ const provisioner = join(checkout, 'infra/provision-local.mjs');
 // the private work directory, the Chromium arguments that trust this espace only (`browserArgs`), an
 // abort `signal` raised by an interruption, `stage(name)` to name what is running in a failure message, and
 // `onCleanup(label, action)` for what must be closed before the espace is removed.
-export async function withDisposableTenant(use) {
+//
+// With `googleLoginBrokerOrigin`, the espace can offer Google sign-in through that broker, once its setting
+// is enabled; the broker is only contacted when someone signs in with Google.
+export async function withDisposableTenant(use, { googleLoginBrokerOrigin } = {}) {
   requireLocalDocker(process.env);
 
   process.umask(0o077);
@@ -32,6 +35,7 @@ export async function withDisposableTenant(use) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|POSTGRES_PASSWORD$|BETTER_AUTH_SECRET$|PROVISION_SECRET$|PUBLIC_ORIGIN$|TENANT_HOST$|NODE_EXTRA_CA_CERTS$)/.test(key)));
   Object.assign(env, { GAIA_LOCAL_STATE_DIR: root, GAIA_LOCAL_IMAGE: image, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost' });
+  if (googleLoginBrokerOrigin) env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN = googleLoginBrokerOrigin;
 
   let stage = 'construction', signal, provisionAttempted = false;
   const closers = [];
