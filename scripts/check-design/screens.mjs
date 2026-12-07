@@ -18,6 +18,9 @@ import { answered, held } from './answers.mjs';
 export const states = ['repos', 'chargement', 'attente', 'erreur sous un champ', 'vide', 'réussite', 'accès retiré',
   'dialogue ouvert', 'menu ouvert'];
 
+// How a state is named, with its variant if it has one: « erreur sous un champ, adresse ».
+export const stateLabel = ({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat);
+
 // A list of screens that cannot be followed: the check stops in every mode rather than leave a gap.
 export class ScreenListError extends Error {}
 
@@ -33,11 +36,11 @@ export function planOf(list) {
     if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
     const shown = new Set();
     const renders = etats.map(({ etat, variante, path: own, reached, reponses = {} }) => {
-      const label = variante ? `« ${etat} » (${variante})` : `« ${etat} »`;
+      const label = `« ${stateLabel({ etat, variante })} »`;
       if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
-      if (shown.has(`${etat}\0${variante}`)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
+      if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
       if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
-      shown.add(`${etat}\0${variante}`);
+      shown.add(label);
       return { ecran: nom, path: own ?? path, session, etat, variante, reached, reponses };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
@@ -55,7 +58,7 @@ export function planOf(list) {
 // The lines that say, per screen, the states shown and those left out with why.
 export function coverageOf(list) {
   return list.flatMap(({ nom, etats, exclus }) => [
-    `${nom} : ${etats.map(({ etat, variante }) => (variante ? `${etat} (${variante})` : etat)).join(', ')}.`,
+    `${nom} : ${etats.map((etat) => stateLabel(etat)).join(' ; ')}.`,
     ...Object.entries(exclus).map(([etat, raison]) => `  sans « ${etat} » : ${raison}`),
   ]);
 }
@@ -126,10 +129,24 @@ async function invitationDialog(page, address) {
   return dialog;
 }
 
-// The budgets of a cycle, the current one or the next, each in its own section of the credits tab.
+// The dialog a row action of the users tab opens, for the member or the invitation of this address.
+async function rowDialog(page, address, action, heading) {
+  await usersTab(page);
+  await page.getByRole('row').filter({ hasText: address }).getByRole('button', { name: action, exact: true }).click();
+  await page.getByRole('dialog').getByRole('heading', { name: heading, exact: true }).waitFor();
+}
+
+// The budgets of a cycle, the current one or the next, each in its own section of the credits tab: its
+// buttons, the interface that saves it and the message once saved.
 const cycles = {
-  courant: { section: 'Budgets individuels', edit: 'Modifier les budgets', save: 'Enregistrer les budgets' },
-  prochain: { section: 'Prochain cycle', edit: 'Modifier les budgets du prochain cycle', save: 'Enregistrer les budgets du prochain cycle' },
+  courant: {
+    section: 'Budgets individuels', edit: 'Modifier les budgets', save: 'Enregistrer les budgets',
+    request: 'PUT /api/admin/credits/allocations', saved: 'Budgets enregistrés',
+  },
+  prochain: {
+    section: 'Prochain cycle', edit: 'Modifier les budgets du prochain cycle', save: 'Enregistrer les budgets du prochain cycle',
+    request: 'PUT /api/admin/credits/next-allocations', saved: 'Budgets du prochain cycle enregistrés.',
+  },
 };
 
 // The budgets of a cycle in edition, the administrateur's budget typed in. Returns the cycle's section.
@@ -279,9 +296,19 @@ export const screens = [
         },
       },
       {
-        etat: 'dialogue ouvert',
+        etat: 'dialogue ouvert', variante: 'inviter une personne',
         async reached(page) { await invitationDialog(page); },
       },
+      // The administrateur is the last one: the dialog shows the administrateur right checked and disabled.
+      ...[
+        ['droits du membre', 'admin@example.test', 'Modifier les droits', 'Modifier les droits'],
+        ['droits de l’invitation', 'ada@example.test', 'Modifier les droits', 'Modifier les droits de l’invitation'],
+        ['renvoyer l’invitation', 'ada@example.test', 'Renvoyer', 'Renvoyer l’invitation ?'],
+        ['annuler l’invitation', 'ada@example.test', 'Annuler l’invitation', 'Annuler l’invitation ?'],
+      ].map(([variante, address, action, heading]) => ({
+        etat: 'dialogue ouvert', variante,
+        async reached(page) { await rowDialog(page, address, action, heading); },
+      })),
       {
         etat: 'erreur sous un champ',
         async reached(page) {
@@ -344,9 +371,7 @@ export const screens = [
           await page.getByText(/^Aucun cycle de crédits n’est en cours\./).waitFor();
         },
       },
-      ...Object.entries(cycles).flatMap(([variante, cycle]) => {
-        const save = `PUT /api/admin/credits/${variante === 'courant' ? 'allocations' : 'next-allocations'}`;
-        return [
+      ...Object.entries(cycles).flatMap(([variante, cycle]) => [
           {
             etat: 'erreur sous un champ', variante: `cycle ${variante}`,
             async reached(page) {
@@ -356,7 +381,7 @@ export const screens = [
           },
           {
             etat: 'attente', variante: `cycle ${variante}`,
-            reponses: { [save]: held },
+            reponses: { [cycle.request]: held },
             async reached(page) {
               const section = await budgetSaved(page, cycle);
               await section.getByRole('button', { name: 'Enregistrement…' }).waitFor();
@@ -365,14 +390,13 @@ export const screens = [
           {
             // The budgets the espace gives back, as after a save.
             etat: 'réussite', variante: `cycle ${variante}`,
-            reponses: { [save]: answered(200, ({ donnees }) => donnees.credits) },
+            reponses: { [cycle.request]: answered(200, ({ donnees }) => donnees.credits) },
             async reached(page) {
               await budgetSaved(page, cycle);
-              await page.getByText(variante === 'courant' ? 'Budgets enregistrés' : 'Budgets du prochain cycle enregistrés.', { exact: true }).waitFor();
+              await page.getByText(cycle.saved, { exact: true }).waitFor();
             },
           },
-        ];
-      }),
+      ]),
       {
         etat: 'accès retiré',
         reponses: { 'GET /api/admin/credits': forbidden },

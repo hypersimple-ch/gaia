@@ -14,7 +14,7 @@ import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-des
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
-import { coverageOf, planOf, ScreenListError, screens } from './check-design/screens.mjs';
+import { coverageOf, planOf, ScreenListError, screens, stateLabel } from './check-design/screens.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
 import { parseInvitation } from './preview-fixtures/invitation.mjs';
@@ -27,11 +27,8 @@ const captures = fileURLToPath(new URL('../captures/design-ecran/', import.meta.
 // A file name that reads as screen, state (and its variant), apparence and width, without accents, spaces or
 // punctuation.
 const slug = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const captureOf = (render, apparence, viewport) => join(captures,
-  `${[render.ecran, render.variante ? `${render.etat} ${render.variante}` : render.etat, apparence.nom].map(slug).join('_')}_${viewport.width}px.png`);
-
-// How a render is named in a finding or a failure.
-const stateOf = ({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat);
+const captureOf = (render, apparence, viewport) =>
+  join(captures, `${[render.ecran, stateLabel(render), apparence.nom].map(slug).join('_')}_${viewport.width}px.png`);
 
 // A phone and a laptop.
 const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
@@ -219,7 +216,7 @@ async function inspectScreen(browser, tenant, espace, check, render, apparence, 
     } catch (error) {
       // A page that cannot even be captured must not hide why the state was not reached.
       await capture().catch(() => {});
-      throw Error(`l’état « ${stateOf(render)} » n’a pas été atteint : ${error.message.split('\n')[0]}`);
+      throw Error(`l’état « ${stateLabel(render)} » n’a pas été atteint : ${error.message.split('\n')[0]}`);
     }
     await settled(page);
     const shown = await shownApparence(page);
@@ -237,7 +234,7 @@ async function inspectScreen(browser, tenant, espace, check, render, apparence, 
     nothingLeft();
     // An element without an entry is named in the message.
     return findings.map(({ component, rule, message }) => ({
-      where: `${render.ecran} (${stateOf(render)}, ${apparence.nom}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
+      where: `${render.ecran} (${stateLabel(render)}, ${apparence.nom}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
     }));
   } finally {
     await context.close();
@@ -284,7 +281,7 @@ try {
         for (const viewport of viewports) {
           // An interruption stops the check here, instead of opening the screens that remain.
           tenant.signal.throwIfAborted();
-          tenant.stage(`écran ${render.ecran}, ${stateOf(render)}, ${apparence.nom}, ${viewport.width} px`);
+          tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${apparence.nom}, ${viewport.width} px`);
           found.push(...await inspectScreen(browser, tenant, espace, check, render, apparence, viewport));
         }
       }
