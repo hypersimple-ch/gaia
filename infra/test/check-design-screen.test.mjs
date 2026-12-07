@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
-import { answered, answerRequests, held } from '../../scripts/check-design/answers.mjs';
+import { answered, answerRequests, held, streamed } from '../../scripts/check-design/answers.mjs';
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { screenCheck } from '../../scripts/check-design/page.mjs';
@@ -532,6 +532,43 @@ test('the requests a state names are awaited a while: a page may ask once it alr
   await page.evaluate(() => { setTimeout(() => { fetch('/api/late'); }, 300); });
   assert.deepEqual(await answers.notMade({ timeout: 1500 }), ['GET /api/never']);
 });
+
+test('a request named with its query is answered for that query only; named without, for any query', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const answers = await answerRequests(page, {
+    'GET /api/list?q=budget': answered(200, ['recherche']),
+    'GET /api/list': answered(200, ['liste']),
+  }, {});
+  await page.goto('https://espace.invalid/');
+  const results = await page.evaluate(() => Promise.all(['/api/list?q=budget', '/api/list?q=autre', '/api/list']
+    .map(async (path) => (await fetch(path)).json())));
+  assert.deepEqual(results, [['recherche'], ['liste'], ['liste']]);
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
+});
+
+test('an event stream is answered with its events and stays open, as a server that has not finished', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const answers = await answerRequests(page, {
+    'GET /api/events': streamed((espace) => [['snapshot', { status: 'running', from: espace.name }]]),
+    'GET /api/never': streamed([]),
+  }, { name: 'préparé' });
+  await page.goto('https://espace.invalid/');
+  const seen = await page.evaluate(() => new Promise((resolve) => {
+    const source = new EventSource('/api/events');
+    const seen = { events: [], errors: 0, opened: 0 };
+    source.onopen = () => { seen.opened += 1; };
+    source.onerror = () => { seen.errors += 1; };
+    source.addEventListener('snapshot', (event) => seen.events.push(JSON.parse(event.data)));
+    setTimeout(() => resolve({ ...seen, state: source.readyState }), 800);
+  }));
+  assert.deepEqual(seen, { events: [{ status: 'running', from: 'préparé' }], errors: 0, opened: 1, state: EventSourceOpen });
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
+});
+const EventSourceOpen = 1;
 
 // The rules of contrast and distinction, tested on their own; the tests above leave them out.
 const legibilityRules = ['contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',

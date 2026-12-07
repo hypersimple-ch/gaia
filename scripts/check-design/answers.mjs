@@ -10,9 +10,55 @@ export const held = Object.freeze({ held: true });
 // prepared espace d'entreprise.
 export const answered = (status, body) => Object.freeze({ status, body });
 
-// Answers, on this page, the requests that `answers` names (« METHOD /path », query left aside); every
-// other request goes on as usual. `notMade` gives the requests the page has not made yet, once it has
-// waited for them a while (`timeout`, in milliseconds): a page may ask once it already shows the state, as
+// An event stream answered with these events (`[type, data]`, the data as JSON), or with those this function
+// gives from the prepared espace, and kept open after them, as a server still streaming: the page reads it
+// with EventSource. Playwright can only answer a request whole, and a stream that ends makes EventSource
+// report a lost connection, then reconnect; so the page's own EventSource gives these events, in the page,
+// for the addresses streamed here, and only those.
+export const streamed = (events) => Object.freeze({ events });
+
+// What replaces EventSource in the page, given the events of each stream answered (« GET /path?query » or
+// « GET /path », as in answerRequests), and the binding that tells which streams the page opened.
+function answerStreams({ streams, opened }) {
+  const Native = window.EventSource;
+  const states = { CONNECTING: 0, OPEN: 1, CLOSED: 2 };
+  const handled = ['open', 'message', 'error'];
+  class AnsweredEventSource extends EventTarget {
+    constructor(url, events, key) {
+      super();
+      Object.assign(this, states, { url: new URL(url, location.href).href, withCredentials: false, readyState: states.CONNECTING,
+        onopen: null, onmessage: null, onerror: null });
+      window[opened](key);
+      setTimeout(() => {
+        if (this.readyState === states.CLOSED) return;
+        this.readyState = states.OPEN;
+        this.emit(new Event('open'));
+        for (const [type, data] of events) {
+          if (this.readyState === states.CLOSED) return;
+          this.emit(new MessageEvent(type, { data, origin: location.origin }));
+        }
+      });
+    }
+    emit(event) {
+      this.dispatchEvent(event);
+      if (handled.includes(event.type)) this[`on${event.type}`]?.call(this, event);
+    }
+    close() { this.readyState = states.CLOSED; }
+  }
+  window.EventSource = Object.assign(function EventSource(url, init) {
+    const { pathname, search } = new URL(url, location.href);
+    const key = [`GET ${pathname}${search}`, `GET ${pathname}`].find((name) => Object.hasOwn(streams, name));
+    return key ? new AnsweredEventSource(url, streams[key], key) : new Native(url, init);
+  }, states);
+}
+
+// The events of a stream, as EventSource gives them: their type, and their data written as JSON.
+const eventsOf = ({ events }, espace) => (typeof events === 'function' ? events(espace) : events)
+  .map(([type, data]) => [type, JSON.stringify(data)]);
+
+// Answers, on this page, the requests that `answers` names: « METHOD /path?query » for that query only,
+// « METHOD /path » for any query, the first taking precedence; every other request goes on as usual.
+// `notMade` gives the requests the page has not made yet, once it has waited for them a while (`timeout`, in milliseconds): a page may ask once it already shows the state, as
 // React fetches in an effect, after painting. A screen that never made one has not reached its state.
 export async function answerRequests(page, answers, espace) {
   const expected = new Map(Object.entries(answers));
@@ -24,13 +70,25 @@ export async function answerRequests(page, answers, espace) {
     if (made.size === expected.size) allMade();
   };
   if (!expected.size) allMade();
+  const streams = Object.fromEntries([...expected].filter(([, answer]) => answer.events).map(([key, answer]) => [key, eventsOf(answer, espace)]));
+  if (Object.keys(streams).length) {
+    const opened = '__gaiaDesignCheckStreamOpened';
+    await page.exposeFunction(opened, record);
+    await page.addInitScript(answerStreams, { streams, opened });
+  }
   await page.route('**/*', (route) => {
     const request = route.request();
-    const key = `${request.method()} ${new URL(request.url()).pathname}`;
+    const { pathname, search } = new URL(request.url());
+    const key = [`${request.method()} ${pathname}${search}`, `${request.method()} ${pathname}`].find((name) => expected.has(name));
+    if (!key) return route.fallback();
     const answer = expected.get(key);
-    if (!answer) return route.fallback();
     record(key);
     if (answer === held) return undefined;
+    // A stream fetched rather than opened with EventSource: its events, whole.
+    if (answer.events) {
+      return route.fulfill({ status: 200, contentType: 'text/event-stream',
+        body: eventsOf(answer, espace).map(([type, data]) => `event: ${type}\ndata: ${data}\n\n`).join('') });
+    }
     const body = typeof answer.body === 'function' ? answer.body(espace) : answer.body;
     return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(body) });
   });
