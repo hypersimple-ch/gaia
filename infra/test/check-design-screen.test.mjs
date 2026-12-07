@@ -37,19 +37,22 @@ function designRoot(t, header) {
 
 // One run of the check over static pages, one after the other, given the component entries, the selectors
 // and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
-// findings of contrast and distinction are left out, unless `all` is set: they have tests of their own.
-async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false }) {
+// pages are 1366 px wide unless `width` is given, and rendered under forced-colours emulation with
+// `forcedColours`. The findings of the rules that have tests of their own (contrast, distinction, errors,
+// overflow, forced colours) are left out, unless `all` is set.
+async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false }) {
   const root = designRoot(t, { components, selecteurs, exceptions });
   const check = screenCheck(readHeader(root));
   const found = [];
   for (const body of pages) {
-    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    const page = await browser.newPage({ viewport: { width, height: 768 } });
     t.after(() => page.close());
+    if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
     await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
-    found.push(...await check.inspect(page, apparence));
+    found.push(...await check.inspect(page, apparence, { forcedColours }));
   }
   const { findings: coverage, planned } = check.finish();
-  const findings = all ? found : found.filter((finding) => !legibilityRules.includes(finding.rule));
+  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...screenRules].includes(finding.rule));
   return { findings, coverage, planned, root };
 }
 
@@ -920,4 +923,55 @@ test('contraste-focus: an indicator a framework shows only once a key is pressed
         button.addEventListener('blur', () => { delete button.dataset.focusVisible; });
       }
     </script>`, { rules: ['contraste-focus'] }), []);
+});
+
+// The rules of errors, overflow and forced colours, tested on their own; the tests above leave them out.
+const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees'];
+
+// The findings of one of these rules for one static page, as « rule element ».
+async function screenRule(t, rule, body, { width = 390, ...options } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...options, width, pages: [body], all: true });
+  return findings.filter((finding) => finding.rule === rule).map((finding) => `${finding.rule} ${finding.element}`);
+}
+
+// Four cases of one of these rules, each a page: a clear violation and a value just past the limit are
+// reported; a clear pass and a value exactly at the limit are silent.
+async function fourLimits(t, rule, pages, options) {
+  for (const [label, reported] of [['violation', true], ['pass', false], ['exact', false], ['past', true]]) {
+    const found = await screenRule(t, rule, pages[label], options);
+    assert.equal(found.length, reported ? 1 : 0, `${label} : ${JSON.stringify(found)}`);
+  }
+}
+
+// A field marked invalid, labelled « Adresse e-mail », described by the given sentences.
+const invalidField = (sentences = '', attributes = 'aria-describedby="erreur"') => `<label for="champ">Adresse e-mail</label>
+  <input id="champ" aria-invalid="true" ${attributes}>${sentences}`;
+
+test('erreur-sans-phrase: a field marked invalid without a non-empty error sentence associated with it is reported', async (t) => {
+  await fourLimits(t, 'erreur-sans-phrase', {
+    violation: invalidField('', ''),
+    pass: invalidField('<p id="erreur">Saisissez une adresse e-mail valide.</p>'),
+    exact: invalidField('<p id="erreur">!</p>'),
+    past: invalidField('<p id="erreur">  </p>'),
+  });
+});
+
+test('erreur-sans-phrase: a hidden, disabled or exempted field is silent; a sentence hidden or missing does not explain an error', async (t) => {
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)';
+  assert.deepEqual(await screenRule(t, 'erreur-sans-phrase', `
+    <input aria-label="Absent" aria-invalid="true" style="display: none">
+    <input aria-label="Désactivé" aria-invalid="true" disabled>
+    <input aria-label="Google" class="google" aria-invalid="true">
+    <input aria-label="Valide" aria-invalid="false">
+    <input aria-label="Message d’erreur" aria-invalid="true" aria-errormessage="message"><p id="message">Trop court.</p>
+    <input aria-label="Phrase masquée" aria-invalid="true" aria-describedby="masquee"><p id="masquee" style="display: none">Trop court.</p>
+    <input aria-label="Phrase pour lecteur d’écran" aria-invalid="true" aria-describedby="lecteur"><p id="lecteur" style="${tucked}">Trop court.</p>
+    <input aria-label="Phrase introuvable" aria-invalid="true" aria-describedby="introuvable">
+    <label><span style="${tucked}"><input type="checkbox" aria-invalid="true"></span> Accepter les conditions</label>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), [
+    'erreur-sans-phrase input « Phrase masquée »',
+    'erreur-sans-phrase input « Phrase pour lecteur d’écran »',
+    'erreur-sans-phrase input « Phrase introuvable »',
+    'erreur-sans-phrase input « Accepter les conditions »',
+  ]);
 });

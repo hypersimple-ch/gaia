@@ -137,7 +137,32 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (found.length) painted.push({ label: describe(element), paint: found });
     }
   }
-  return { components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey() };
+  return { components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: unexplained() };
+
+  // Each field marked invalid that no error sentence explains: none is associated with it (aria-describedby,
+  // aria-errormessage), or none of them shows a text. A field disabled, hidden or exempted is left out.
+  function unexplained() {
+    const found = [];
+    for (const field of document.querySelectorAll('[aria-invalid]:not([aria-invalid="false"])')) {
+      const subject = subjectOf(field);
+      if (!subject || !shown(subject) || insideExempt(field) || exempt.has(subject) || inactive(field)) continue;
+      const ids = ['aria-describedby', 'aria-errormessage'].flatMap((name) => (field.getAttribute(name) ?? '').split(/\s+/)).filter(Boolean);
+      const sentences = ids.map((id) => document.getElementById(id))
+        .filter((sentence) => sentence && shown(sentence) && !tuckedAway(sentence) && sentence.innerText.trim());
+      if (!sentences.length) found.push({ label: nameOfField(field) });
+    }
+    return found;
+  }
+
+  // A field as describe names it, with its accessible name: its aria-label, the texts it is labelled by, or
+  // its label.
+  function nameOfField(field) {
+    if (field.hasAttribute('aria-label')) return describe(field);
+    const labelledBy = (field.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)
+      .map((id) => document.getElementById(id)?.innerText.trim()).filter(Boolean).join(' ');
+    const name = (labelledBy || field.labels?.[0]?.innerText || '').trim().replace(/\s+/g, ' ');
+    return name ? `${describe(field)} « ${name} »` : describe(field);
+  }
 
   // What the rules of contrast and distinction measure (see contrast.mjs): the boxes as nodes and the marks
   // they paint, as computed. The focus indicators come last: giving focus can change the page.
@@ -634,6 +659,12 @@ export function screenCheck(header) {
       }
     }
     findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
+    for (const { label } of collected.errors) {
+      findings.push({
+        rule: 'erreur-sans-phrase', element: label, apparence: apparence.nom, found: 'aucune phrase d’erreur', expected: 'une phrase d’erreur reliée au champ',
+        message: `champ marqué invalide sans phrase d’erreur visible qui lui soit reliée (aria-describedby ou aria-errormessage) : ${label} ; une erreur signalée par la couleur seule ne se lit pas.`,
+      });
+    }
     return findings;
   }
 
