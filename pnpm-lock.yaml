@@ -196,9 +196,6 @@ importers:
       better-auth:
         specifier: ^1.7.28
         version: 1.7.28(next@16.4.6(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      google-auth-library:
-        specifier: ^11.3.4
-        version: 11.3.4
       hono:
         specifier: ^4.13.21
         version: 4.13.21
@@ -230,6 +227,9 @@ importers:
       '@gaia/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      google-auth-library:
+        specifier: ^11.3.4
+        version: 11.3.4
       next:
         specifier: ^16.4.6
         version: 16.4.6(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

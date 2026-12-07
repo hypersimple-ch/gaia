@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from '@gaia/provisioning/password';
-import { betterAuth } from 'better-auth';
+import { betterAuth, type Session, type User } from 'better-auth';
 import type { Kysely, Transaction } from 'kysely';
 import type { TenantDatabase } from './store.js';
 
@@ -47,4 +47,18 @@ export async function createInvitedGoogleUser(
     method: 'oauth', oauth: { providerId: 'google', profile: { email } },
   });
   return user.id;
+}
+
+export type GoogleSession = { user: User; session: Session };
+
+export async function createGoogleSession(
+  transaction: Transaction<TenantDatabase>, origin: string, secret: string, id: string,
+): Promise<GoogleSession> {
+  const admission = betterAuth(authOptions(transaction, origin, secret, true));
+  const { internalAdapter } = await admission.$context;
+  const user = await internalAdapter.findUserById(id);
+  if (!user) throw new Error('Google member missing');
+  const session = await internalAdapter.createSession(id);
+  if (!session) throw new Error('Google session could not be created');
+  return { user, session };
 }

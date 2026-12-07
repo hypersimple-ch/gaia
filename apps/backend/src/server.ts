@@ -3,7 +3,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { privateChat } from './chat.js';
 import { tenantApp } from './app.js';
-import { googleLogin } from './google-login.js';
+import { googleLoginBroker } from './google-login.js';
 import { purgeExpiredAdminEvents } from './journal-retention.js';
 import { migrate } from './migrate.js';
 import type { TenantDatabase } from './store.js';
@@ -23,13 +23,8 @@ const origin = publicUrl.origin;
 const authSecret = required('BETTER_AUTH_SECRET');
 if (authSecret.length < 32) throw new Error('BETTER_AUTH_SECRET must contain at least 32 characters');
 const provisionSecret = required('PROVISION_SECRET');
-const googleEnabled = process.env.GOOGLE_LOGIN_ENABLED ?? 'false';
-if (googleEnabled !== 'true' && googleEnabled !== 'false') {
-  throw new Error('GOOGLE_LOGIN_ENABLED must be true or false');
-}
-const google = googleEnabled === 'true'
-  ? googleLogin(origin, required('GOOGLE_LOGIN_CLIENT_ID'), required('GOOGLE_LOGIN_CLIENT_SECRET'))
-  : undefined;
+const brokerOrigin = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
+const google = brokerOrigin ? googleLoginBroker(brokerOrigin, origin, provisionSecret) : undefined;
 const rawPort = process.env.PORT ?? '3001';
 const port = Number(rawPort);
 if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 0 || port > 65535) {

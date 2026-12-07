@@ -33,6 +33,29 @@ function invitationToken() {
   return new URLSearchParams(window.location.hash.slice(1)).get("token");
 }
 
+// The invitation fragment is never sent in a redirect. Retain it only across
+// the OAuth round trip in this tab, and only for the lifetime of an attempt.
+const retryKey = "gaia-invitation-google-retry";
+function rememberRetry(token: string) {
+  try {
+    window.sessionStorage.setItem(retryKey, JSON.stringify({ token, expiresAt: Date.now() + 600_000 }));
+  } catch { /* A browser that blocks storage can reopen the original link. */ }
+}
+
+function forgetRetry() {
+  try { window.sessionStorage.removeItem(retryKey); } catch { /* Storage unavailable. */ }
+}
+
+function invitationRetryToken(): string | null {
+  try {
+    const retry = JSON.parse(window.sessionStorage.getItem(retryKey) ?? "null");
+    if (retry && typeof retry.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(retry.token)
+      && typeof retry.expiresAt === "number" && retry.expiresAt > Date.now()) return retry.token;
+  } catch { /* Invalid or unavailable storage. */ }
+  forgetRetry();
+  return null;
+}
+
 function InvalidInvitation() {
   return (
     <>
@@ -42,8 +65,20 @@ function InvalidInvitation() {
   );
 }
 
-export function InvitationForm({ googleEnabled }: { googleEnabled: boolean }) {
-  const token = useSyncExternalStore(subscribeToFragment, invitationToken, () => undefined);
+export function InvitationForm({ googleEnabled, googleRefused }: { googleEnabled: boolean; googleRefused: boolean }) {
+  const fragmentToken = useSyncExternalStore(subscribeToFragment, invitationToken, () => undefined);
+  const [recover] = useState(googleRefused);
+  const [retry, setRetry] = useState<string | null>();
+  useEffect(() => {
+    if (fragmentToken) {
+      forgetRetry();
+      setRetry(null);
+    } else if (fragmentToken === null) {
+      setRetry(recover ? invitationRetryToken() : null);
+      if (!recover) forgetRetry();
+    }
+  }, [fragmentToken, recover]);
+  const token = fragmentToken || retry;
   if (token === undefined) return <p className="secondary" role="status">Lecture du lien d’invitation…</p>;
   if (!token) return <InvalidInvitation />;
   return <InvitationAttempt key={token} token={token} googleEnabled={googleEnabled} />;
@@ -83,6 +118,7 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
           const { email } = await response.json() as { email: string };
           setPreview({ status: "ready", email });
         } else {
+          if (response.status === 404) forgetRetry();
           setPreview({ status: response.status === 404 ? "invalid" : "unavailable" });
         }
       } catch {
@@ -127,10 +163,14 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
     try {
       const response = await postAuth(invitationPath, { token, password });
       if (response.ok) {
+        forgetRetry();
         window.location.replace("/connexion?invitation=acceptee");
         return;
       }
-      if (response.status === 404) setRejected(true);
+      if (response.status === 404) {
+        forgetRetry();
+        setRejected(true);
+      }
       else if (response.status === 400) setError({
         title: "Demande refusée",
         description: "Vérifiez votre lien et votre mot de passe.",
@@ -169,7 +209,10 @@ function InvitationAttempt({ token, googleEnabled }: { token: string; googleEnab
       />
       <SubmitButton size="lg" fullWidth pending={pending} label="Créer mon accès" pendingLabel="Activation…" />
     </form>
-    {googleEnabled && <GoogleLoginButton token={token} onInvalid={() => setRejected(true)} />}
+    {googleEnabled && <GoogleLoginButton token={token} beforeRedirect={() => rememberRetry(token)} onInvalid={() => {
+      forgetRetry();
+      setRejected(true);
+    }} />}
     </>
   );
 }

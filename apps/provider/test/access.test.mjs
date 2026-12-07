@@ -120,6 +120,8 @@ process.exitCode = 1;
       GAIA_PROVIDER_STATE_KEY: 'a4'.repeat(32),
       GAIA_PROVISION_COMMAND: command,
       GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+      GOOGLE_LOGIN_CLIENT_ID: '',
+      GOOGLE_LOGIN_CLIENT_SECRET: '',
     },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -168,6 +170,7 @@ process.exitCode = 1;
   }
 
   await expectSignInRedirect(`/workspaces/${workspace.slug}/branding`);
+  await expectSignInRedirect(`/workspaces/${workspace.slug}/google-login`);
   await expectStatus(await post('/api/login', credentials, { Origin: foreignOrigin }), 403);
   await expectStatus(await post('/api/login', { ...credentials, password: 'incorrect' }), 401);
   const { cookie, csrf } = await signIn();
@@ -181,12 +184,16 @@ process.exitCode = 1;
     [createPath, workspace],
     [correctEmailPath, { email: 'corrige@example.test' }],
     [`${createPath}/${workspace.slug}/branding`, { name: 'Nouvelle marque', logoUrl: '', color: '#24624d' }],
+    [`${createPath}/${workspace.slug}/google-login`, { google: 'true', revision: '0' }],
     ['/api/logout', {}],
   ]) {
     await expectStatus(await post(path, { ...fields, csrf }), 401, `${path}: signed out`);
     await expectStatus(await post(path, fields, headers), 403, `${path}: missing CSRF token`);
     await expectStatus(await post(path, { ...fields, csrf }, { ...headers, Origin: foreignOrigin }), 403, `${path}: foreign origin`);
   }
+  const googlePath = `${createPath}/${workspace.slug}/google-login`;
+  await expectStatus(await post(googlePath, { google: 'true', revision: '0', csrf }, { Cookie: tenantCookie }), 401);
+  await expectStatus(await post(googlePath, { google: 'true', revision: '0', csrf }, headers), 503, 'A provider without a configured broker cannot enable Google');
   const otherSession = await signIn();
   await expectStatus(await post(createPath, { ...workspace, csrf: otherSession.csrf }, headers), 403, 'A token belongs to its own session');
   await expectStatus(await post(createPath, { ...workspace, csrf, logoUrl: '/team logo.svg' }, headers), 422, 'Invalid branding is refused');

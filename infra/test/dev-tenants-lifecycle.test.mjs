@@ -93,6 +93,9 @@ async function fixture(t) {
   for (const file of readdirSync(source)) {
     if (file.endsWith('.mjs')) copyFileSync(join(source, file), join(infra, file));
   }
+  const shared = join(checkout, 'packages/provisioning/src');
+  mkdirSync(shared, { recursive: true });
+  copyFileSync(new URL('../../packages/provisioning/src/broker-origin.js', import.meta.url), join(shared, 'broker-origin.js'));
   // A root with a space exercises the exact-path label comparisons end to end.
   const root = join(checkout, 'tenants local');
   mkdirSync(root, { recursive: true, mode: 0o700 });

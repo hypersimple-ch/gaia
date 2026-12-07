@@ -8,22 +8,64 @@ Un même slug, avec le même répertoire d’état, conserve son origine, sa cl�
 
 En cas de réponse perdue, vérifier dans l’outil d’exploitation que l’instance attendue existe et répond. `inspect <slug>` renvoie le dernier couple origine/secret marqué prêt ; il ne contrôle pas la disponibilité de l’instance. Une fois l’instance vérifiée, reprendre depuis [l’inventaire de la console](../README.md#exploiter-la-console-fournisseur) avec ce couple, sans redéployer. Si l’adaptateur n’a pas marqué l’instance prête, reprendre l’opération d’infrastructure avec le même JSON et le même état. Ne pas supprimer les fichiers d’état à la main avant d’avoir fait le nettoyage.
 
-## Connexion Google facultative (#39)
+## Connexion Google facultative (#169)
 
-Le fournisseur active la connexion Google **sur chaque instance**, après déploiement de cette version, avec `GOOGLE_LOGIN_ENABLED=true`, `GOOGLE_LOGIN_CLIENT_ID` et `GOOGLE_LOGIN_CLIENT_SECRET`. Par défaut (`false`), la connexion Google est absente de l’interface et ses routes ne sont pas exposées. Sur une VM Infomaniak, régler ces variables dans le `.env` privé de l’instance (`/opt/gaia/.env`). En local, ne pas modifier le `.env` généré de l’espace : le provisionneur le compare à l’état enregistré et le réécrit à chaque provisionnement. Créer à côté de lui un fichier `google-login.env` (répertoire `<GAIA_LOCAL_STATE_DIR>/<slug>`, propriétaire du compte, mode `600`) ne contenant que ces trois variables. Provisionnement, `local:update-web`, reprise et récupération le conservent et le transmettent à Compose ; absent, la connexion Google reste désactivée. Les variables `GOOGLE_LOGIN_*` exportées dans le shell du contrôleur sont ignorées : chaque espace ne lit que son propre fichier.
+### Inventaire préalable à la bascule (#170)
 
-Pour appliquer une modification sur une VM existante, depuis un accès opérateur autorisé à **cette VM uniquement**, recréer son backend :
+Avant de remplacer le réglage historique, geler les changements de connexion Google et de provisionnement. Comparer l'inventaire fournisseur à la liste des déploiements réellement en service dans l'outil d'exploitation : tout espace absent de l'inventaire doit être réconcilié avant sa bascule. L'inventaire fournisseur seul ne prouve pas l'exhaustivité des déploiements.
+
+Depuis le contrôleur autorisé, utiliser la base `provider.sqlite` de la console (avec celle-ci arrêtée proprement, car elle détient un verrou SQLite exclusif), ou une sauvegarde SQLite cohérente et actuelle, en lecture seule. Ne pas copier la base ouverte ni désactiver la validation TLS. Avec le suffixe des espaces configuré et les backends encore dans leur version historique :
 
 ```sh
-docker compose --project-name gaia --project-directory /opt/gaia --env-file /opt/gaia/.env \
-  -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml up -d --no-deps --force-recreate backend
+node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite > inventaire-google.json
 ```
 
-Pour un espace local, relancer le provisionnement du même slug avec le même répertoire d’état (`echo '{"slug":"societe-a"}' | infra/provision-local.mjs`) : `up -d` recrée le backend avec les réglages de `google-login.env`, sans toucher au reste. Ne pas réinitialiser l’espace : les membres, invitations et volumes PostgreSQL restent intacts ; les autres espaces ne changent pas. Vérifier `/api/auth/methods` sur l’origine publique de cet espace (`{"google":true}` ou `{"google":false}`). Pour désactiver, remettre `GOOGLE_LOGIN_ENABLED=false` puis appliquer la même opération.
+La commande ne lit que les identifiants et origines, puis interroge `GET /api/auth/methods` sur chaque origine enregistrée. Le rapport contient l'instant de lecture, `effectiveGoogle` (état effectif observé) et `settingToPreserve` (réglage à reprendre), sans secret. `true` et `false` sont tous deux des observations valides ; `null` avec une raison signifie non vérifié et bloque la bascule de cet espace. Un code de sortie non nul signale au moins un espace bloqué ou l'impossibilité de lire l'inventaire. Une origine manquante, un espace inaccessible ou une réponse invalide ne sont jamais interprétés comme désactivés. Conserver le rapport dans un emplacement opérateur privé, le renouveler avant toute bascule différée et appliquer uniquement les réglages vérifiés ; ne jamais substituer un rapport vide ou périmé à une observation.
 
-Configurer un client OAuth Google de type application Web **réservé à la connexion**, distinct de celui des outils. Déclarer comme URI de redirection exacte `https://<origine-de-l’espace>/api/auth/google/callback` (une URI par espace, avec son port le cas échéant). Ne pas utiliser ce client pour autoriser Drive, Gmail ou Sheets ; seuls `openid` et `email` sont demandés. Les jetons retournés pendant la connexion ne sont pas conservés.
+État de la recette de migration : aucun relevé d'un environnement en service n'est fourni avec le code. L'inventaire réel et sa réconciliation restent donc un prérequis de bascule, pas une affirmation que tous les espaces sont désactivés.
 
-Un invité peut choisir Google au moment de l’acceptation de son invitation : le backend vérifie l’adresse certifiée et conserve uniquement le sujet Google stable comme identité de connexion. Chaque acceptation est nominative, à usage unique ; un utilisateur ayant choisi le mot de passe ne peut pas rattacher Google ultérieurement. Les sessions restent locales à l’instance. Désactiver le login Google ne convertit pas les comptes qui l’utilisent en comptes avec mot de passe. Avant ouverture pilote, vérifier avec de véritables comptes fictifs l’acceptation, la reconnexion et la séparation de deux espaces ; les tests automatisés ne nécessitent pas de client Google réel.
+### Retour commun
+
+Préparer une fois un client OAuth Google de type application Web **réservé à la connexion**, distinct de celui des outils. Déclarer comme seule URI de redirection exacte `${GAIA_PROVIDER_ORIGIN}/api/google/callback` (par exemple `https://console.example.ch/api/google/callback`). Configurer `GOOGLE_LOGIN_CLIENT_ID` et `GOOGLE_LOGIN_CLIENT_SECRET` dans l’environnement privé du processus fournisseur ; ces valeurs ne doivent jamais être fournies aux espaces ni à leurs provisionneurs. Le retour commun ne demande que `openid` et `email` et ne conserve aucun jeton Google.
+
+Le provisionneur appelé depuis la console HTTPS transmet automatiquement son origine publique aux nouveaux backends via `GAIA_GOOGLE_LOGIN_BROKER_ORIGIN`. Pour une recette locale, configurer cette variable avec l’origine de la console accessible depuis les backends et les navigateurs ; la console liée à la boucle locale du poste n’est pas accessible directement depuis un conteneur Docker. Le réglage par espace est persistant dans sa base et désactivé par défaut. L’activation et la désactivation se font dans la console fournisseur, sans intervention sur les VM.
+
+Avant la mise à niveau initiale des instances existantes, inventorier les espaces ayant l’ancien `GOOGLE_LOGIN_ENABLED=true`, conserver leurs bases et les identités déjà liées, retirer les anciens secrets OAuth et `google-login.env`, et configurer une fois le nouveau `GAIA_GOOGLE_LOGIN_BROKER_ORIGIN` dans le `.env` privé de la VM (en local, reprovisionner le même slug avec cette variable). Appliquer la nouvelle version du backend ; les espaces commencent désactivés. Réactiver depuis la console uniquement les espaces dont l’état effectif a été vérifié. Ne jamais réinitialiser les espaces.
+
+Sur une VM existante, remplacer `/opt/gaia/compose.yaml` par la version de `infra/tenant.compose.yaml` correspondant à l'image mise à niveau (conserver `/opt/gaia/public.yaml`, le projet Compose, ses volumes et son `.env`). Vérifier que le service `backend` transmet `GAIA_GOOGLE_LOGIN_BROKER_ORIGIN` depuis `/opt/gaia/.env` et ne référence plus l'ancien fichier d'environnement Google. Après avoir mis à jour `GAIA_TENANT_IMAGE` et récupéré l'image, recréer uniquement le backend avec la même définition de projet :
+
+```sh
+docker compose --project-name gaia --project-directory /opt/gaia \
+  --env-file /opt/gaia/.env -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml \
+  up -d --no-deps backend
+```
+
+Une simple modification du `.env` sans mise à jour du Compose installé ne suffit pas. Vérifier ensuite la découverte HTTP puis procéder à la réconciliation ci-dessous.
+
+Un invité peut choisir Google au moment de l’acceptation de son invitation : le backend vérifie l’adresse certifiée et conserve uniquement le sujet Google stable comme identité de connexion. Chaque acceptation est nominative, à usage unique ; un utilisateur ayant choisi le mot de passe ne peut pas rattacher Google ultérieurement. Les sessions restent locales à l’instance. Une panne du retour commun empêche une nouvelle connexion Google mais n’affecte ni la connexion par mot de passe ni les sessions existantes. Avant ouverture pilote, vérifier avec de véritables comptes fictifs l’acceptation, la reconnexion et la séparation de deux espaces ; les tests automatisés ne prouvent pas la configuration Google réelle.
+
+### Réconciliation et feu vert pilote (#175)
+
+Après la mise à niveau et l'application des réglages vérifiés depuis la console, arrêter proprement la console (ou prendre une sauvegarde SQLite cohérente) et relancer une observation HTTP indépendante :
+
+```sh
+node infra/google-login-inventory.mjs /chemin/absolu/provider.sqlite \
+  --reconcile inventaire-google.json > reconciliation-google.json
+```
+
+Conserver le rapport initial et le rapport de réconciliation ; un code non nul bloque la décision. La comparaison exige les mêmes slugs, origines et réglages effectivement observés, même lorsqu'ils sont désactivés. Examiner tout espace absent, nouveau, déplacé ou non vérifié avec l'inventaire de déploiement avant de poursuivre. Ne pas modifier directement les bases ni effacer les comptes Google lors d'une divergence : corriger depuis la console puis refaire la comparaison. Pour chaque espace déjà activé, conserver sa base, sa clé de session et son sujet Google stable ; vérifier avec un membre déjà lié que sa reconnexion retrouve la même adhésion (sans nouvelle invitation). Ne pas consigner les jetons, les secrets, les liens d'invitation ni les identifiants de session dans les rapports.
+
+**Recette automatisée locale :** depuis la racine, avec les dépendances installées, Docker local, OpenSSL, Chrome et les noms `recette-alpe.localhost` / `recette-jura.localhost` résolvant en loopback, lancer `pnpm replay:google`. Elle construit l'image et la console, puis le provisionneur local crée réellement deux compositions et deux bases PostgreSQL jetables. Le navigateur utilise le retour commun réel ; seuls les points d'accès Google externes (autorisation, échange du code, certificats) sont substitués par une fixture locale, avec des jetons signés vérifiés par le vérificateur de production. Le test d'inventaire se lance avec `node --test infra/test/google-login-inventory.test.mjs`.
+
+Relevé local du 4 décembre 2026 : `pnpm replay:google` (1 scénario navigateur réussi avec le provisionneur réel, réconciliation A activé / B fermé, refus d'une adresse incorrecte, d'un e-mail non vérifié et de claims nonce/audience incompatibles, récupération d'un réglage concurrent non confirmé). Aucune configuration Google Cloud ni instance en service n'a été vérifiée.
+
+**Feu vert opérationnel : EN ATTENTE.** Aucun espace pilote, compte Google réel ni relevé de production n'a été fourni. L'opérateur autorisé doit compléter et conserver les preuves suivantes avant ouverture :
+
+- Inventaire exhaustif comparé aux déploiements, rapport initial horodaté et réconciliation sans blocage, confirmation de la conservation des adhésions et sujets préexistants.
+- Client OAuth de connexion et URI exacte du retour commun vérifiés dans Google Cloud ; date, opérateur, version déployée et origines des deux espaces pilotes relevés, sans secrets.
+- Sur A : activation depuis la console, état après rechargement, essai avec un vrai compte Google correspondant à une invitation nominative, retour enregistré sur A, accès à A, déconnexion puis reconnexion du même membre. Vérifier le refus d'une adresse Google différente sans consommation de l'invitation. Sur B : état fermé, absence de connexion Google et absence de session créée par le parcours A.
+- Fermer A après lecture de l'avertissement, confirmer une session déjà ouverte encore active et une nouvelle tentative refusée ; réactiver puis confirmer le retour du même membre. Pour vérifier le retour enregistré sur les deux origines, répéter le parcours avec B activé et A fermé (sans changer les réglages Google Cloud), puis restaurer les réglages convenus et refaire la réconciliation.
+- Consigner pour chaque étape le résultat réel (succès/refus attendu, origine de départ, origine de retour, date), les anomalies et la décision explicite de l'opérateur. Toute preuve manquante ou échec maintient le feu vert en attente. Le résultat automatisé local n'est pas une preuve de configuration Google Cloud.
 
 ## Recette locale jetable (Linux)
 
