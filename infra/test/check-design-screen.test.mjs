@@ -6,15 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
+import { apparences, gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { screenCheck } from '../../scripts/check-design/page.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
-const apparence = { nom: 'Gaia par défaut' };
-
 const tokens = {
   name: 'Gaia — essai',
-  colors: { obsidienne: '#0F1115', blanc: '#FFFFFF', nuit: '#263E6C' },
+  colors: { obsidienne: '#0F1115', blanc: '#FFFFFF', nuit: '#263E6C', 'nuit-doux': '#E5E8ED' },
   typography: {
     headline: { fontFamily: 'Outfit, system-ui, sans-serif', fontSize: '1.625rem', fontWeight: 600, lineHeight: 1.15, letterSpacing: '-0.02em' },
     body: { fontFamily: 'Geist, system-ui, sans-serif', fontSize: '0.9375rem', fontWeight: 400, lineHeight: 1.55 },
@@ -37,7 +36,7 @@ function designRoot(t, header) {
 
 // One run of the check over static pages, one after the other, given the component entries, the selectors
 // and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run.
-async function run(t, { components, selecteurs, exceptions, pages }) {
+async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut }) {
   const root = designRoot(t, { components, selecteurs, exceptions });
   const check = screenCheck(readHeader(root));
   const found = [];
@@ -151,6 +150,141 @@ compares('width', {
 compares('padding', {
   entry: { padding: '32px 32px 28px' }, rule: 'marge-interne',
   violation: 'padding: 8px', pass: 'padding: 32px 32px 28px', exact: 'padding: 2rem 2rem 1.75rem 2rem', past: 'padding: 32px 32px 29px',
+});
+
+// The five apparences, with their couleur primaire and the pale shade the apparence module derives from it
+// for nuit-doux, as it derived them once, written here by hand.
+const shades = {
+  'Gaia par défaut': { nuit: '#263E6C', 'nuit-doux': '#E5E8ED', next: '#263E6D' },
+  Jaune: { nuit: '#F2C94C', 'nuit-doux': '#F2EDE0', next: '#F2C94D' },
+  'Presque noir': { nuit: '#111111', 'nuit-doux': '#E9E9E9', next: '#111112' },
+  Rouge: { nuit: '#D0453B', 'nuit-doux': '#F2E1E0', next: '#D0453C' },
+  Gris: { nuit: '#8A8A8A', 'nuit-doux': '#E9E9E9', next: '#8A8A8B' },
+};
+
+test('the five apparences are Gaia par défaut, Jaune, Presque noir, Rouge and Gris, with their couleurs primaires', () => {
+  assert.deepEqual(apparences.map(({ nom, couleurPrimaire }) => [nom, couleurPrimaire]),
+    Object.entries(shades).map(([nom, { nuit }]) => [nom, nuit]));
+});
+
+// Under each apparence, {colors.nuit} is its couleur primaire and {colors.nuit-doux} its pale shade; other
+// palette colours stay literal.
+for (const apparence of apparences) {
+  const { nuit, 'nuit-doux': pale, next } = shades[apparence.nom];
+  const gaia = apparence === gaiaParDefaut;
+
+  test(`under ${apparence.nom}, nuit and nuit-doux in an entry are the espace's couleur primaire and its pale shade`, async (t) => {
+    const cases = [
+      [{ backgroundColor: '{colors.nuit}' }, `background: ${nuit}`, []],
+      [{ backgroundColor: '{colors.nuit}' }, `background: ${next}`, ['fond']],
+      [{ backgroundColor: '{colors.nuit}' }, 'background: #263E6C', gaia ? [] : ['fond']],
+      [{ backgroundColor: '{colors.nuit}' }, 'background: #D4574E', ['fond']],
+      [{ textColor: '{colors.nuit}' }, `color: ${nuit}`, []],
+      [{ textColor: '{colors.nuit}' }, 'color: #263E6C', gaia ? [] : ['texte']],
+      [{ backgroundColor: '{colors.nuit-doux}' }, `background: ${pale}`, []],
+      [{ backgroundColor: '{colors.nuit-doux}' }, 'background: #E5E8ED', gaia ? [] : ['fond']],
+      [{ backgroundColor: '{colors.blanc}' }, 'background: #FFFFFF', []],
+      [{ backgroundColor: '{colors.blanc}' }, `background: ${nuit}`, ['fond']],
+    ];
+    for (const [entry, style, expected] of cases) {
+      const findings = (await run(t, {
+        components: { piece: entry }, selecteurs: { piece: ['.piece'] }, apparence,
+        pages: [`<div class="piece" style="${style}; color: ${entry.textColor ? '' : '#0F1115'}">Texte</div>`],
+      })).findings.filter((finding) => finding.component === 'piece');
+      assert.deepEqual(findings.map((finding) => finding.rule), expected, `${JSON.stringify(entry)} (${style}) : ${JSON.stringify(findings)}`);
+      for (const finding of findings) assert.equal(finding.apparence, apparence.nom);
+    }
+  });
+}
+
+test('a finding under another apparence names the couleur primaire it expects', async (t) => {
+  const jaune = apparences.find((apparence) => apparence.nom === 'Jaune');
+  const { findings } = await run(t, {
+    components: { piece: { backgroundColor: '{colors.nuit}' } }, selecteurs: { piece: ['.piece'] }, apparence: jaune,
+    pages: ['<div class="piece" style="background: #D4574E">Texte</div>'],
+  });
+  assert.deepEqual(findings.map(({ rule, found, apparence }) => [rule, found, apparence]), [['fond', '#D4574E', 'Jaune']]);
+  assert.match(findings[0].expected, /#F2C94C/);
+});
+
+// The rule « apparence » over one static page with no component entry, under the given apparence: what stays
+// nuit or nuit-doux, as « property element ».
+const jaune = apparences.find((apparence) => apparence.nom === 'Jaune');
+async function stayingNuit(t, body, { apparence = jaune, ...design } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...design, apparence, pages: [body] });
+  return findings.filter((finding) => finding.rule === 'apparence').map((finding) => `${finding.property} ${finding.element}`);
+}
+
+test('under another apparence, a colour exactly nuit or nuit-doux is reported with its element and property', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: #263E6C">Fond nuit</div>
+    <p style="color: rgb(38 62 108)">Texte nuit</p>
+    <div style="border: 2px solid #E5E8ED">Contour nuit doux</div>
+    <div style="outline: 2px solid #263E6C">Contour extérieur</div>
+    <p style="text-decoration: underline #263E6C">Souligné</p>
+    <div style="box-shadow: 0 0 0 2px #263E6C">Ombre</div>
+    <div style="background-image: linear-gradient(#FFFFFF, #263E6C)">Dégradé</div>
+    <svg width="10" height="10"><rect class="forme" width="10" height="10" fill="#263E6C" stroke="#E5E8ED"/></svg>
+    <span class="onglet">Onglet</span><style>.onglet::after { content: ""; display: block; height: 2px; background: #263E6C }</style>`), [
+    'fond div « Fond nuit »',
+    'texte p « Texte nuit »',
+    'contour div « Contour nuit doux »',
+    'contour extérieur div « Contour extérieur »',
+    'soulignement p « Souligné »',
+    'ombre div « Ombre »',
+    'fond div « Dégradé »',
+    'remplissage rect.forme',
+    'trait rect.forme',
+    'fond (::after) span.onglet « Onglet »',
+  ]);
+});
+
+test('under another apparence, its own colours, a colour one step away and other colours are silent', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: #F2C94C; color: #0F1115">Couleur primaire</div>
+    <div style="background: #F2EDE0">Teinte pâle</div>
+    <div style="background: #263E6D">Un cran à côté</div>
+    <p style="color: #263E6B">Un cran à côté</p>
+    <div style="background: #D4574E; color: #FFFFFF">Rouge</div>`), []);
+});
+
+test('under Gaia par défaut, nuit and nuit-doux are silent', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: #263E6C; color: #FFFFFF">Fond nuit</div>
+    <div style="background: #E5E8ED; color: #263E6C">Nuit doux</div>`, { apparence: gaiaParDefaut }), []);
+});
+
+test('every other apparence reports nuit and nuit-doux', async (t) => {
+  for (const apparence of apparences.filter((other) => other !== gaiaParDefaut)) {
+    assert.deepEqual(await stayingNuit(t, '<div style="background: #263E6C">Nuit</div><div style="background: #E5E8ED">Nuit doux</div>', { apparence }),
+      ['fond div « Nuit »', 'fond div « Nuit doux »'], apparence.nom);
+  }
+});
+
+test('a translucent nuit, a hidden element, an invisible border, inherited text and an exempted element are silent', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: rgb(38 62 108 / 50%)">Nuit translucide</div>
+    <div style="background: #263E6C80">Nuit translucide</div>
+    <div style="background: #263E6C; display: none">Absent</div>
+    <div style="background: #263E6C; visibility: hidden">Invisible</div>
+    <div style="background: #263E6C; opacity: 0">Transparent</div>
+    <div style="border: 0 solid #263E6C; outline: 0 none #263E6C">Sans contour</div>
+    <section style="color: #263E6C"><p style="color: #0F1115">Texte d’une autre couleur</p></section>
+    <button class="google" style="background: #263E6C">Se connecter avec Google</button>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('a text colour is reported once, on the element whose own text shows it', async (t) => {
+  assert.deepEqual(await stayingNuit(t, '<section style="color: #263E6C"><div><p>Texte nuit</p></div></section>'), ['texte p « Texte nuit »']);
+});
+
+test('a finding of the rule names the apparence, the colour found and the couleur primaire', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, apparence: jaune, pages: ['<div style="background: #263E6C">Nuit</div>'] });
+  assert.equal(findings.length, 1);
+  const [{ message, ...finding }] = findings;
+  assert.deepEqual(finding, { rule: 'apparence', element: 'div « Nuit »', property: 'fond', apparence: 'Jaune', found: 'nuit #263E6C', expected: 'couleur primaire de l’espace #F2C94C, ou une couleur hors de nuit et nuit-doux' });
+  assert.match(message, /nuit #263E6C/);
+  assert.match(message, /#F2C94C/);
 });
 
 test('a transparent or translucent colour is not its token', async (t) => {
@@ -330,7 +464,7 @@ const unreadable = (t, header) => assert.rejects(async () => {
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.setContent('<div class="piece">Texte</div>');
-  return check.inspect(page, apparence);
+  return check.inspect(page, gaiaParDefaut);
 }, DesignError);
 
 test('an unreadable DESIGN.md header stops the inspection', async (t) => {

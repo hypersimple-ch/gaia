@@ -2,7 +2,8 @@
 // element matched by a component's selectors with every property its DESIGN.md entry declares, and reports
 // the interactive elements no entry describes. Over the whole run, it reports the entries and the selector
 // exceptions that matched nothing. Elements a selector exception matches are exempt from every rule.
-import { colourLiterals } from './colours.mjs';
+import { shadesOf } from './apparences.mjs';
+import { colourLiterals, hexToRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { DesignError, readExceptions } from './design.mjs';
 
@@ -16,9 +17,10 @@ const properties = ['background-color', 'color', 'border-top-left-radius', 'bord
 const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menuitem', 'combobox', 'switch'];
 
 // Runs in the page. For each component, the elements its selectors match, each once, with their box and
-// computed style; for each selector exception, whether it matches; and the interactive elements that no
-// selector matches. A hidden element is not on screen: it is left out. An exempted element is only counted.
-function collect({ components, exceptions, interactive, properties }) {
+// computed style; for each selector exception, whether it matches; the interactive elements that no
+// selector matches; and, when `colours` is set, the colours every element paints, as computed. A hidden
+// element is not on screen: it is left out. An exempted element is only counted.
+function collect({ components, exceptions, interactive, properties, colours }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -73,7 +75,47 @@ function collect({ components, exceptions, interactive, properties }) {
   const unknown = interactive.filter(({ element }) => !reported.has(element) && reported.add(element)
     && !described.has(element) && !exempt.has(element) && shown(element))
     .map(({ element, role }) => ({ role, label: describe(element) }));
-  return { components: componentsFound, exceptions: exceptionsFound, unknown };
+  // The colours an element or one of its pseudo-elements paints, each with what it colours. A colour that
+  // paints nothing is left out: a text colour without text of its own, which only passes to the children, a
+  // border or an outline without width, a decoration without a line.
+  const painted = [];
+  if (colours) {
+    const ownText = (element) => element.matches('input, textarea, select')
+      || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    const drawn = (style, width) => !['none', 'hidden'].includes(style) && Number.parseFloat(width) > 0;
+    const coloursOf = (computed, { text, shape }) => {
+      const found = [];
+      const add = (property, value) => { if (value && value !== 'none') found.push({ property, value }); };
+      add('fond', computed.backgroundColor);
+      if (computed.backgroundImage.includes('gradient')) add('fond', computed.backgroundImage);
+      if (text) add('texte', computed.color);
+      for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+        if (drawn(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`]);
+      }
+      if (drawn(computed.outlineStyle, computed.outlineWidth)) add('contour extérieur', computed.outlineColor);
+      if (text && computed.textDecorationLine !== 'none') add('soulignement', computed.textDecorationColor);
+      add('ombre', computed.boxShadow);
+      if (text) add('ombre', computed.textShadow);
+      if (shape) {
+        add('remplissage', computed.fill);
+        if (Number.parseFloat(computed.strokeWidth) > 0) add('trait', computed.stroke);
+      }
+      return found;
+    };
+    for (const element of document.querySelectorAll('body *')) {
+      if (exempt.has(element) || !shown(element) || element.matches('style, script')) continue;
+      const shape = element instanceof SVGGeometryElement || element instanceof SVGTextContentElement;
+      const found = coloursOf(getComputedStyle(element), { text: ownText(element), shape });
+      for (const pseudo of ['::before', '::after']) {
+        const computed = getComputedStyle(element, pseudo);
+        if (['none', 'normal'].includes(computed.content) || computed.display === 'none') continue;
+        const text = !['""', "''"].includes(computed.content);
+        for (const { property, value } of coloursOf(computed, { text, shape: false })) found.push({ property: `${property} (${pseudo})`, value });
+      }
+      if (found.length) painted.push({ label: describe(element), colours: found });
+    }
+  }
+  return { components: componentsFound, exceptions: exceptionsFound, unknown, painted };
 }
 
 // Lengths are compared in pixels. The tolerance absorbs the rounding of layout, far below what an eye or a
@@ -130,10 +172,40 @@ function drawnRadii(corners, width, height) {
 // The family a text is set in: the first of the list, whatever its quotes and letter case.
 const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').toLowerCase();
 
+// The colours of the displayed espace that nuit and nuit-doux stand for, as expected colours. Under Gaia par
+// défaut, they are the tokens themselves, named as DESIGN.md names them.
+function espaceColours(colors, apparence) {
+  const labels = { nuit: 'couleur primaire de l’espace', 'nuit-doux': 'teinte pâle de la couleur primaire' };
+  return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors)).map(([token, hex]) => {
+    const own = typeof colors[token] === 'string' && colors[token].toUpperCase() === hex;
+    return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labels[token]} ${hex} (${token})` }];
+  }));
+}
+
+// The nuit tokens of DESIGN.md that the displayed espace must not show, given the colours that stand for them
+// there: none when its couleur primaire is nuit, as under Gaia par défaut and in the console fournisseur.
+function stayingNuit(colors, colours) {
+  if (colours.nuit && sameColour(String(colors.nuit), colours.nuit)) return [];
+  return ['nuit', 'nuit-doux'].filter((token) => typeof colors[token] === 'string' && renderedColour(colors[token]))
+    .map((token) => ({ token, hex: colors[token], rgb: renderedColour(colors[token]).rgb }))
+    .filter(({ rgb }) => !Object.values(colours).some((own) => own.rgb.every((channel, index) => channel === rgb[index])));
+}
+
+// The opaque colours of a computed value (a colour, a shadow, a gradient) that are one of `tokens`.
+function* tokensIn(value, tokens) {
+  for (const literal of colourLiterals(value, { names: 'none' })) {
+    const colour = renderedColour(literal.text);
+    if (colour?.alpha !== 1) continue;
+    yield* tokens.filter(({ rgb }) => rgb.every((channel, index) => channel === colour.rgb[index]));
+  }
+}
+
 // The mismatches between what a component entry expects and one element: rule, what is compared, the value
-// found and the value DESIGN.md expects.
-function* mismatches(expected, { style, width, height }) {
-  const { backgroundColor, textColor, rounded, typography, minHeight, size, padding } = expected;
+// found and the value DESIGN.md expects. A colour of the nuit tokens is that of the displayed espace.
+function* mismatches(expected, { style, width, height }, colours) {
+  const { rounded, typography, minHeight, size, padding } = expected;
+  const [backgroundColor, textColor] = [expected.backgroundColor, expected.textColor]
+    .map((colour) => (colour && colours[colour.token]) ?? colour);
   if (backgroundColor && !sameColour(style['background-color'], backgroundColor)) {
     yield { rule: 'fond', what: 'fond', found: showColour(style['background-color']), expected: backgroundColor.label };
   }
@@ -205,10 +277,13 @@ export function screenCheck(header) {
   const components = readComponents(header);
   const exceptions = readExceptions(header).selectors;
   const compared = components.filter((component) => !component.planned);
+  const colors = header.tokens.colors ?? {};
   const shownComponents = new Set();
   const usedExceptions = new Set();
 
   async function inspect(page, apparence) {
+    const colours = espaceColours(colors, apparence);
+    const forbidden = stayingNuit(colors, colours);
     // Roles are those Playwright computes, as `getByRole` finds them.
     const interactive = [];
     for (const role of interactiveRoles) {
@@ -221,6 +296,7 @@ export function screenCheck(header) {
         exceptions: exceptions.map(({ selector }) => ({ selector })),
         interactive,
         properties,
+        colours: forbidden.length > 0,
       });
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
@@ -236,7 +312,7 @@ export function screenCheck(header) {
       for (const { selector, unreadable, elements } of collected.components[index].selectors) {
         if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
         for (const element of elements) {
-          for (const { rule, what, found, expected } of mismatches(component.expected, element)) {
+          for (const { rule, what, found, expected } of mismatches(component.expected, element, colours)) {
             findings.push({
               rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
               message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
@@ -250,6 +326,21 @@ export function screenCheck(header) {
         rule: 'sans-fiche', element: label, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
         message: `élément interactif (rôle ${role}) sans fiche ni exception : ${label} ; à relier à une fiche dans selecteurs, ou à inscrire dans exceptions.`,
       });
+    }
+    // An element is reported once for each thing it colours nuit.
+    const primary = `couleur primaire de l’espace ${apparence.couleurPrimaire.toUpperCase()}, ou une couleur hors de nuit et nuit-doux`;
+    for (const { label, colours: paintedColours } of collected.painted) {
+      const reported = new Set();
+      for (const { property, value } of paintedColours) {
+        for (const { token, hex } of tokensIn(value, forbidden)) {
+          if (reported.has(property)) continue;
+          reported.add(property);
+          findings.push({
+            rule: 'apparence', element: label, property, apparence: apparence.nom, found: `${token} ${hex}`, expected: primary,
+            message: `${property} en ${token} ${hex} sous l’apparence « ${apparence.nom} » : ${label} ; attendu ${primary}.`,
+          });
+        }
+      }
     }
     return findings;
   }

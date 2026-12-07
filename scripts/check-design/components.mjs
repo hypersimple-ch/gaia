@@ -26,7 +26,8 @@ const named = (token, text) => (token ? `${token} ${text}` : String(text));
 function colour(tokens, value, where) {
   const { token, value: hex } = tokenOf(tokens, 'colors', value, where);
   if (typeof hex !== 'string' || !isHexColour(hex)) fail(`${where}, dans DESIGN.md, doit être une couleur en hexadécimal (#RRGGBB), reçu « ${hex} ».`);
-  return { rgb: hexToRgb(hex), label: named(token, hex) };
+  // The token is kept: nuit and nuit-doux stand for colours of the displayed espace.
+  return { token, rgb: hexToRgb(hex), label: named(token, hex) };
 }
 
 function length(value, where) {
