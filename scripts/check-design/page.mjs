@@ -149,9 +149,11 @@ async function collect({ components, exceptions, interactive, properties, survey
     overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [],
   };
 
-  // The elements whose own text is clipped: a line of it lies beyond the box that clips it, by more than
-  // half a pixel. A line is its line box, as high as the line height, which a tight line height lets the
-  // glyphs exceed. A hidden, visually hidden or exempted text, and the value of a field, are left out.
+  // The elements whose own text is clipped: a line of it lies beyond the box that clips it, across by more
+  // than half a pixel, down by more than a quarter of its height. A line is as high as its font's ascent and
+  // descent, which leave room above and below the letters: a tight line height, or a line Chromium sets a
+  // pixel off the middle of its box, eats into that room without cutting a letter. A hidden, visually hidden
+  // or exempted text, and the value of a field, are left out.
   function clippedTexts() {
     const found = [];
     const range = document.createRange();
@@ -160,19 +162,14 @@ async function collect({ components, exceptions, interactive, properties, survey
         || insideExempt(element) || tuckedAway(element)) continue;
       const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
       if (!texts.length) continue;
-      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
       const lines = texts.flatMap((text) => {
         range.selectNodeContents(text);
         return [...range.getClientRects()];
       });
-      const cut = lines.some((line) => {
-        const half = (Number.isFinite(lineHeight) ? lineHeight : line.height) / 2;
-        const middle = (line.top + line.bottom) / 2;
-        const across = clipOf(element, 'x');
-        const down = clipOf(element, 'y');
-        return (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5))
-          || (down && (middle - half < down.top - 0.5 || middle + half > down.bottom + 0.5));
-      });
+      const across = clipOf(element, 'x');
+      const down = clipOf(element, 'y');
+      const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5))
+        || (down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05));
       if (cut) found.push({ label: describe(element) });
     }
     return found;

@@ -996,19 +996,25 @@ test('debordement: a region that scrolls on its own, a hidden element and an exe
   }
 });
 
-// A box that clips its text: its width (or height) is that of the text plus `delta` pixels, measured once the
-// page is laid out.
-const clipped = (delta, { axis = 'width' } = {}) => {
-  const text = axis === 'width'
-    ? '<div class="nom" style="overflow: hidden; white-space: nowrap; font: 16px/1.5 sans-serif"><span style="display: inline-block">Fiduciaire et Gérance du Léman SA</span></div>'
-    : '<div class="nom" style="overflow: hidden; width: 200px; font: 16px/24px sans-serif"><span style="display: inline-block">Fiduciaire et Gérance<br>du Léman SA</span></div>';
-  return `${text}<script>
-    const box = document.querySelector('.nom');
-    box.style.${axis} = \`\${box.firstElementChild.getBoundingClientRect().${axis} + ${delta}}px\`;
-  </script>`;
-};
+// A box that clips its text by `delta` pixels, measured once the page is laid out: across, its width is that
+// of the text plus `delta`; down, its height leaves out a quarter of the last line's height (the room the font
+// keeps below its letters), plus `-delta`.
+const clipped = (delta, { axis = 'width' } = {}) => (axis === 'width'
+  ? `<div class="nom" style="overflow: hidden; white-space: nowrap; font: 16px/1.5 sans-serif"><span style="display: inline-block">Fiduciaire et Gérance du Léman SA</span></div>
+    <script>
+      const box = document.querySelector('.nom');
+      box.style.width = \`\${box.firstElementChild.getBoundingClientRect().width + ${delta}}px\`;
+    </script>`
+  : `<div class="nom" style="overflow: hidden; width: 200px; font: 16px/24px sans-serif">Fiduciaire et Gérance<br>du Léman SA</div>
+    <script>
+      const box = document.querySelector('.nom');
+      const range = document.createRange();
+      range.selectNodeContents(box.lastChild);
+      const line = range.getBoundingClientRect();
+      box.style.height = \`\${line.bottom - box.getBoundingClientRect().top - line.height / 4 + ${delta}}px\`;
+    </script>`);
 
-test('texte-coupe: at 390 px, a text that a box clips, even by 1 px, is reported, across or down', async (t) => {
+test('texte-coupe: at 390 px, a text that a box clips across by 1 px, or down by 1 px past a quarter of its line, is reported', async (t) => {
   for (const axis of ['width', 'height']) {
     await fourLimits(t, 'texte-coupe', { violation: clipped(-20, { axis }), pass: clipped(40, { axis }), exact: clipped(0, { axis }), past: clipped(-1, { axis }) });
   }
