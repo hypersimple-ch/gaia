@@ -1,11 +1,13 @@
 // Rendered design check: reports the elements of the application's screens that drift from their component
-// entries in DESIGN.md, the interactive elements no entry describes, and the entries and selector exceptions
-// no screen shows. It starts the application in one disposable espace d'entreprise (Docker is needed).
+// entries in DESIGN.md, the interactive elements no entry describes, what stays nuit under a client's
+// apparence, and the entries and selector exceptions no screen shows. It starts the application in one
+// disposable espace d'entreprise (Docker is needed) and shows it under five fictitious apparences de l'espace.
 // It saves a screenshot of every screen it renders, in captures/design-ecran/.
 // Usage: pnpm check:design:screen [--strict]
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-design/apparences.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
@@ -13,9 +15,6 @@ import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
 
 const name = 'Vérification du design à l’écran';
-
-// Gaia's own apparence de l'espace: nuit, no logo.
-const gaiaParDefaut = { nom: 'Gaia par défaut', entreprise: 'Gaia', couleurPrimaire: '#263E6C', logo: '' };
 
 // The screenshots of the last run, one per screen, state, apparence and width. CI uploads this directory.
 const captures = fileURLToPath(new URL('../captures/design-ecran/', import.meta.url));
@@ -70,18 +69,72 @@ async function enableGoogleLogin(page, tenant) {
   if (status !== 200) throw Error(`la connexion Google n’a pas pu être activée (/api/auth/google/setting : HTTP ${status}).`);
 }
 
-// Gives the disposable espace d'entreprise its apparence, through the provisioning interface of the espace:
-// a fresh espace has no couleur primaire of its own yet.
-async function setApparence(page, tenant, apparence) {
-  const { status } = await provisioning(page, tenant, 'POST', '/api/provision',
-    { name: apparence.entreprise, logoUrl: apparence.logo, color: apparence.couleurPrimaire, email: 'admin@example.test' });
-  if (status !== 200) throw Error(`l’apparence « ${apparence.nom} » n’a pas pu être réglée (/api/provision : HTTP ${status}).`);
+// The apparence as the espace stores it.
+const brandingOf = (apparence) => ({ name: apparence.entreprise, logoUrl: apparence.logo?.url ?? '', color: apparence.couleurPrimaire });
+
+// Provisions the disposable espace d'entreprise, with Gaia's apparence: a fresh espace has no apparence yet.
+async function provision(page, tenant) {
+  const { status } = await provisioning(page, tenant, 'POST', '/api/provision', { ...brandingOf(gaiaParDefaut), email: 'admin@example.test' });
+  if (status !== 200) throw Error(`l’espace n’a pas pu être provisionné (/api/provision : HTTP ${status}).`);
 }
 
-// Opens a screen in its state at one width, and returns its findings. A screen that cannot be reached, or
-// that does not show the apparence, is an error: it must never pass as « no finding ».
-async function inspectScreen(browser, { origin }, check, screen, apparence, viewport) {
-  const context = await browser.newContext({ viewport });
+// Gives the espace an apparence through the branding interface the console fournisseur uses.
+async function setApparence(page, tenant, apparence) {
+  const { status } = await provisioning(page, tenant, 'PATCH', '/api/branding', brandingOf(apparence));
+  if (status !== 200) throw Error(`l’apparence « ${apparence.nom} » n’a pas pu être réglée (/api/branding : HTTP ${status}).`);
+}
+
+// A browser context in which nothing leaves the machine: the logos are served here, at their fictitious
+// address, and any other request outside the espace is refused, and recorded in `escaped`.
+async function isolatedContext(browser, { origin }, options) {
+  const context = await browser.newContext(options);
+  const escaped = [];
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    if (url.origin === logoOrigin) return route.fulfill(logoResponse(url.href));
+    escaped.push(url.href);
+    return route.abort('blockedbyclient');
+  });
+  return { context, escaped };
+}
+
+// What the screen shows of the apparence: the company name, the logo (its address, and whether it loaded,
+// once every image has finished loading or failing) and the couleur primaire, which the theme of the espace
+// passes to the page as the accent property (packages/ui/src/theme.ts).
+const shownApparence = (page) => page.evaluate(async () => {
+  await document.fonts.ready;
+  const brand = document.querySelector('.gaia-brand');
+  const logo = brand?.querySelector('img');
+  if (logo) await logo.decode().catch(() => {});
+  return {
+    name: brand?.querySelector('span')?.textContent.trim() ?? null,
+    logo: logo ? { src: logo.src, loaded: logo.complete && logo.naturalWidth > 0 } : null,
+    accent: getComputedStyle(document.querySelector('.gaia-screen') ?? document.body).getPropertyValue('--gaia-accent').trim(),
+  };
+});
+
+// Why the screen does not show the apparence, or null when it does: its name, its logo (one that loads, or
+// one whose address fails), and its couleur primaire.
+function apparenceMismatch(shown, apparence) {
+  const problems = [];
+  if (shown.name !== apparence.entreprise) problems.push(`nom « ${shown.name ?? 'absent'} », attendu « ${apparence.entreprise} »`);
+  const { logo } = apparence;
+  if (!logo && shown.logo) problems.push(`logo « ${shown.logo.src} », attendu aucun`);
+  if (logo && shown.logo?.src !== logo.url) problems.push(`logo « ${shown.logo?.src ?? 'absent'} », attendu « ${logo.url} »`);
+  else if (logo && shown.logo.loaded !== Boolean(logo.svg)) problems.push(`logo ${shown.logo.loaded ? 'chargé' : 'non chargé'}, attendu ${logo.svg ? 'chargé' : 'en échec (HTTP 404)'}`);
+  if (shown.accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
+    problems.push(`couleur primaire « ${shown.accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »`);
+  }
+  return problems.length ? problems.join(', ') : null;
+}
+
+// Opens a screen in its state at one width, and returns its findings. A screen that cannot be reached, that
+// does not show the apparence, or that requests something outside the machine is an error: it must never
+// pass as « no finding ».
+async function inspectScreen(browser, tenant, check, screen, apparence, viewport) {
+  const { origin } = tenant;
+  const { context, escaped } = await isolatedContext(browser, tenant, { viewport });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -95,17 +148,13 @@ async function inspectScreen(browser, { origin }, check, screen, apparence, view
       await capture().catch(() => {});
       throw Error(`l’état « ${screen.etat} » n’a pas été atteint : ${error.message.split('\n')[0]}`);
     }
-    // The theme of the espace reaches the page as the accent property (packages/ui/src/theme.ts).
-    const accent = await page.evaluate(async () => {
-      await document.fonts.ready;
-      return getComputedStyle(document.querySelector('.gaia-screen') ?? document.body).getPropertyValue('--gaia-accent').trim();
-    });
-    // Fonts loaded, before the apparence can fail the screen.
+    const shown = await shownApparence(page);
+    // Fonts and logo loaded, before the apparence can fail the screen.
     await capture();
-    if (accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
-      throw Error(`l’écran n’affiche pas l’apparence « ${apparence.nom} » (couleur primaire « ${accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »).`);
-    }
+    const mismatch = apparenceMismatch(shown, apparence);
+    if (mismatch) throw Error(`l’écran n’affiche pas l’apparence « ${apparence.nom} » : ${mismatch}.`);
     const findings = await check.inspect(page, apparence);
+    if (escaped.length) throw Error(`l’écran a demandé des adresses hors de la machine, refusées : ${[...new Set(escaped)].join(', ')}.`);
     // An element without an entry is named in the message.
     return findings.map(({ component, rule, message }) => ({
       where: `${screen.nom} (${screen.etat}, ${apparence.nom}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
@@ -134,21 +183,26 @@ try {
     tenant.stage('navigateur');
     const browser = await launchPreviewBrowser({ args: tenant.browserArgs, signal: tenant.signal });
     tenant.onCleanup('navigateur', () => browser.close());
-    tenant.stage(`apparence ${gaiaParDefaut.nom} et connexion Google`);
-    const context = await browser.newContext();
-    try {
-      const page = await context.newPage();
-      if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
-      await setApparence(page, tenant, gaiaParDefaut);
-      await enableGoogleLogin(page, tenant);
-    } finally { await context.close(); }
+    // The page that talks to the espace's interfaces, from its own origin, as the console fournisseur does.
+    const { context } = await isolatedContext(browser, tenant);
+    tenant.onCleanup('page d’administration', () => context.close());
+    const admin = await context.newPage();
+    tenant.stage('provisionnement et connexion Google');
+    if (!(await admin.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
+    await provision(admin, tenant);
+    await enableGoogleLogin(admin, tenant);
     const found = [];
-    for (const screen of screens) {
-      for (const viewport of viewports) {
-        // An interruption stops the check here, instead of opening the screens that remain.
-        tenant.signal.throwIfAborted();
-        tenant.stage(`écran ${screen.nom}, ${screen.etat}, ${gaiaParDefaut.nom}, ${viewport.width} px`);
-        found.push(...await inspectScreen(browser, tenant, check, screen, gaiaParDefaut, viewport));
+    for (const apparence of apparences) {
+      tenant.signal.throwIfAborted();
+      tenant.stage(`apparence ${apparence.nom}`);
+      await setApparence(admin, tenant, apparence);
+      for (const screen of screens) {
+        for (const viewport of viewports) {
+          // An interruption stops the check here, instead of opening the screens that remain.
+          tenant.signal.throwIfAborted();
+          tenant.stage(`écran ${screen.nom}, ${screen.etat}, ${apparence.nom}, ${viewport.width} px`);
+          found.push(...await inspectScreen(browser, tenant, check, screen, apparence, viewport));
+        }
       }
     }
     return found;
