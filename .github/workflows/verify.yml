@@ -82,11 +82,15 @@ jobs:
       - run: pnpm --filter @gaia/provider test
 
   design-screen:
-    name: Design à l'écran
+    name: Design à l'écran (${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
-    # When the screens no longer fit in 20 minutes, split this job into shards,
-    # as the isolated previews below are.
+    # Each part renders every screen under two of the six passes (#191): the
+    # whole no longer fits in 20 minutes on one runner.
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - uses: ./.github/actions/install
@@ -97,11 +101,11 @@ jobs:
           path: ~/.cache/ms-playwright
           key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       # Warns on design drift (#177): findings are annotations, not a failure.
-      - run: pnpm check:design:screen
+      - run: pnpm check:design:screen --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: captures-design-ecran
+          name: captures-design-ecran-${{ matrix.shard }}
           path: captures/design-ecran/
           retention-days: 7
 
