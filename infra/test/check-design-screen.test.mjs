@@ -975,3 +975,19 @@ test('erreur-sans-phrase: a hidden, disabled or exempted field is silent; a sent
     'erreur-sans-phrase input « Accepter les conditions »',
   ]);
 });
+
+test('debordement: at 390 px, a document that scrolls horizontally, even by 1 px, is reported, naming what sticks out', async (t) => {
+  const wide = (width) => `<main><h1>Titre</h1><div class="bandeau" style="width: ${width}; height: 20px">Bandeau</div></main>`;
+  await fourLimits(t, 'debordement', { violation: wide('600px'), pass: wide('100%'), exact: wide('390px'), past: wide('391px') });
+  assert.deepEqual(await screenRule(t, 'debordement', wide('600px')), ['debordement div.bandeau « Bandeau »']);
+  assert.deepEqual(await screenRule(t, 'debordement', wide('2000px'), { width: 1366 }), [], 'à 1366 px');
+});
+
+test('debordement: a region that scrolls on its own, a hidden element and an exempted one are not an overflow of the document', async (t) => {
+  assert.deepEqual(await screenRule(t, 'debordement', `
+    <div style="overflow-x: auto"><table style="width: 900px"><tr><td>Tableau large</td></tr></table></div>
+    <div style="display: none; width: 900px">Absent</div>
+    <p style="position: absolute; left: -10000px; width: 900px">Pour lecteur d’écran</p>
+    <div class="carte" style="width: 900px">Carte</div>`,
+  { exceptions: [{ selecteur: '.carte', raison: 'Carte qui se parcourt à la main.' }] }), []);
+});

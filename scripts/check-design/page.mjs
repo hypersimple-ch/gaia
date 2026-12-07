@@ -23,7 +23,7 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // selector matches; when `surveyPaint` is set, the colours every element paints, as computed; and what the
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions. A hidden
 // element is not on screen: it is left out. An exempted element is only counted.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -137,7 +137,33 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (found.length) painted.push({ label: describe(element), paint: found });
     }
   }
-  return { components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: unexplained() };
+  return {
+    components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: unexplained(),
+    overflow: narrow ? overflowing() : null,
+  };
+
+  // How far the document scrolls horizontally, with the outermost elements that stick out past its right
+  // edge, each with whether it is exempted. What lies in a region that clips or scrolls on its own, or in a
+  // fixed box, does not make the document scroll.
+  function overflowing() {
+    const root = document.scrollingElement ?? document.documentElement;
+    const edge = root.clientWidth;
+    const culprits = [];
+    const visit = (parent) => {
+      for (const element of parent.children) {
+        if (element.matches('style, script') || !element.checkVisibility({ visibilityProperty: true })) continue;
+        const { width, right } = element.getBoundingClientRect();
+        if (width > 0 && right + window.scrollX > edge + 0.5) {
+          culprits.push({ label: describe(element), exempt: insideExempt(element) });
+          continue;
+        }
+        const computed = getComputedStyle(element);
+        if (computed.overflowX === 'visible' && computed.position !== 'fixed') visit(element);
+      }
+    };
+    visit(document.body);
+    return { scroll: root.scrollWidth - root.clientWidth, culprits };
+  }
 
   // Each field marked invalid that no error sentence explains: none is associated with it (aria-describedby,
   // aria-errormessage), or none of them shows a text. A field disabled, hidden or exempted is left out.
@@ -572,6 +598,9 @@ function* mismatches(expected, { style, width, height }, espace) {
   }
 }
 
+// The width of a phone, at which the document must not scroll horizontally and no text may be clipped.
+const phoneWidth = 390;
+
 // The rendered design check of a DESIGN.md header (as `readHeader` returns it), for one run over several
 // pages. Reading the header checks it: an unreadable component entry, `selecteurs` key or exception is a
 // DesignError, before any page is opened.
@@ -613,6 +642,7 @@ export function screenCheck(header) {
         properties,
         surveyPaint: nuitTokens.length > 0,
         primaries: primarySelectors,
+        narrow: (page.viewportSize()?.width ?? Infinity) <= phoneWidth,
       });
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
@@ -659,6 +689,15 @@ export function screenCheck(header) {
       }
     }
     findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
+    const { overflow } = collected;
+    const culprits = overflow?.culprits.filter((culprit) => !culprit.exempt) ?? [];
+    if (overflow?.scroll > 0 && (culprits.length || !overflow.culprits.length)) {
+      const label = culprits.map((culprit) => culprit.label).join(', ') || 'document';
+      findings.push({
+        rule: 'debordement', element: label, apparence: apparence.nom, found: `${overflow.scroll}px`, expected: '0px',
+        message: `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`,
+      });
+    }
     for (const { label } of collected.errors) {
       findings.push({
         rule: 'erreur-sans-phrase', element: label, apparence: apparence.nom, found: 'aucune phrase d’erreur', expected: 'une phrase d’erreur reliée au champ',
