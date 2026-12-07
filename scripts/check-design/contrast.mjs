@@ -85,7 +85,7 @@ export const withFills = (nodes) => nodes.map((node) => ({ ...node, opacity: Num
 
 // A mark as it is seen and what it is seen against, with the contrast between them; null when it cannot be
 // told (a colour that cannot be read, an image behind) or when it paints nothing.
-function measure(nodes, mark) {
+export function measure(nodes, mark) {
   const shown = appearance(nodes, mark);
   const behind = backdrop(nodes, mark.inside ? mark.node : nodes[mark.node].parent);
   if (!shown || !behind) return null;
@@ -205,7 +205,7 @@ function clearestChange(disabled, enabled) {
 
 // The mark that stands out most from what is behind it, among those that can be told from it at all; null
 // when none can: the element is then told by its text alone.
-export function clearestOf(nodes, marks) {
+function clearestOf(nodes, marks) {
   return marks.map((mark) => measure(nodes, mark)).filter(drawn)
     .reduce((clearest, measured) => (!clearest || measured.ratio > clearest.ratio ? measured : clearest), null);
 }

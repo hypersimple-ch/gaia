@@ -1230,3 +1230,29 @@ test('logo: a hidden or exempted logo, transparent margins and a page without th
     assert.deepEqual(await logoFindings(t, apparence, body ?? bar(apparence), design), [], label);
   }
 });
+
+test('logo-contraste: a logo white on white gives 1:1, a transparent one shows nothing, and a bar painted with an image is not measured', async (t) => {
+  const white = withLogo(filled('#FFFFFF'));
+  const found = async (apparence, body) => (await run(t, { components: {}, selecteurs: {}, all: true, apparence, pages: [body] }))
+    .findings.filter((finding) => finding.rule === 'logo-contraste').map((finding) => finding.found);
+  assert.deepEqual(await found(white, bar(white)), ['#FFFFFF sur #FFFFFF (1:1)']);
+  const empty = withLogo(drawing(''));
+  assert.deepEqual(await found(empty, bar(empty)), ['aucun pixel visible']);
+  // What is behind cannot be told from an image: nothing is measured, as for a text.
+  assert.deepEqual(await found(white, bar(white, { around: 'background: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) #0F1115' })), []);
+  // A gradient is measured on its least favourable colour.
+  assert.deepEqual(await found(white, bar(white, { around: 'background: linear-gradient(#0F1115, #FFFFFF)' })), ['#FFFFFF sur #FFFFFF (1:1)']);
+});
+
+test('logo-contraste: a logo whose pixels the browser refuses to read stops the inspection', async (t) => {
+  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  // Served with the right to read it given to another origin only.
+  await page.route(`${logoOrigin}/**`, (route) => route.fulfill({
+    status: 200, contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': 'https://autre.invalid' }, body: filled('#0F1115'),
+  }));
+  const apparence = withLogo(filled('#0F1115'));
+  await page.setContent(bar(apparence));
+  await assert.rejects(check.inspect(page, apparence), /pixels du logo .* n’ont pas pu être lus/);
+});

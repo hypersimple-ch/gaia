@@ -4,7 +4,8 @@
 // (contrast.mjs); it reports the fields marked invalid that no error sentence explains and, at a phone's
 // width, a document that scrolls horizontally and the texts a box clips; and it measures the logo of the
 // apparence (logo.mjs). Under forced colours, it only measures the borders of buttons and fields. Over the
-// whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector exception matches are exempt from every rule.
+// whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
+// exception matches are exempt from every rule.
 import { shadesOf } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
