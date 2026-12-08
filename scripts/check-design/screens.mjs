@@ -106,25 +106,55 @@ export const pagesLeftOut = { web: {}, console: {} };
 
 // The addresses of an application (a Next.js `app` folder) that no screen of `list` opens, nor any of its
 // states, and that `leftOut` does not leave out with a reason. A page is told by the address it serves, its
-// route groups left out and its dynamic segments as written (`/workspaces/[slug]/branding`). So a new page
+// dynamic segments as written (`/workspaces/[slug]/branding`). An address opened belongs to the page Next.js
+// would serve it with: a static page before a dynamic one, a dynamic one before a catch-all. So a new page
 // cannot go unchecked: it gets a screen, or a reason. An address given as a function is not counted.
 export function unopenedPages(appDir, list, leftOut = {}) {
-  const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
-  const routes = readdirSync(appDir, { recursive: true }).map((file) => file.split(sep))
-    .filter((segments) => /^page\.(tsx|ts|jsx|js)$/.test(segments.at(-1)))
-    .map((segments) => `/${segments.slice(0, -1).filter((segment) => !/^\(.*\)$/.test(segment)).join('/')}`);
+  const routes = routesOf(appDir);
   for (const [route, raison] of Object.entries(leftOut)) {
-    if (typeof raison !== 'string' || !raison.trim()) fail(`la page « ${route} » est laissée de côté sans dire pourquoi.`);
-    if (!routes.includes(route)) fail(`la page « ${route} » est laissée de côté, mais elle n’existe plus.`);
+    if (typeof raison !== 'string' || !raison.trim()) throw new ScreenListError(`liste des écrans : la page « ${route} » est laissée de côté sans dire pourquoi.`);
+    if (!routes.includes(route)) throw new ScreenListError(`liste des écrans : la page « ${route} » est laissée de côté, mais elle n’existe plus.`);
   }
-  const opened = list.flatMap(({ path, etats }) => [path, ...etats.map(({ path: own }) => own)])
-    .filter((path) => typeof path === 'string').map((path) => new URL(path, 'https://ecran.invalid').pathname);
-  const pattern = (route) => new RegExp(`^${route.split('/').map((segment) => {
-    if (/^\[\[?\.\.\./.test(segment)) return '.*';
-    if (/^\[.+\]$/.test(segment)) return '[^/]+';
-    return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }).join('/')}$`);
-  return routes.filter((route) => !(route in leftOut) && !opened.some((path) => pattern(route).test(path))).sort();
+  const patterns = routes.map((route) => ({ route, pattern: patternOf(route) }));
+  const opened = new Set(list.flatMap(({ path, etats }) => [path, ...etats.map(({ path: statePath }) => statePath)])
+    .filter((path) => typeof path === 'string')
+    .map((path) => decodeURIComponent(new URL(path, 'https://ecran.invalid').pathname))
+    .map((path) => patterns.filter(({ pattern }) => pattern.test(path)).map(({ route }) => route).sort(byPrecedence)[0]));
+  return routes.filter((route) => !opened.has(route) && !(route in leftOut)).sort();
+}
+
+// The addresses Next.js serves the pages of an `app` folder at, each once. A route group `(x)` and a slot
+// `@x` add nothing to the address; a private folder `_x` serves nothing; an interception `(.)x` only shows,
+// in place, a page that has an address of its own.
+function routesOf(appDir) {
+  const pages = readdirSync(appDir, { recursive: true }).map((file) => file.split(sep))
+    .filter((segments) => /^page\.(tsx|ts|jsx|js)$/.test(segments.at(-1)))
+    .map((segments) => segments.slice(0, -1))
+    .filter((folders) => !folders.some((folder) => folder.startsWith('_') || /^\(\.{1,3}\)/.test(folder)));
+  return [...new Set(pages.map((folders) => `/${folders.filter((folder) => !/^\(.*\)$/.test(folder) && !folder.startsWith('@')).join('/')}`))];
+}
+
+// The addresses a page serves: a dynamic segment `[x]` is any one segment, a catch-all `[...x]` one or more,
+// an optional catch-all `[[...x]]` none or more.
+function patternOf(route) {
+  const body = route.split('/').filter(Boolean).map((segment) => {
+    if (/^\[\[\.\.\..+\]\]$/.test(segment)) return '(?:/.+)?';
+    if (/^\[\.\.\..+\]$/.test(segment)) return '/.+';
+    if (/^\[.+\]$/.test(segment)) return '/[^/]+';
+    return `/${segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
+  }).join('');
+  return new RegExp(`^${body}/?$`);
+}
+
+// How late Next.js tries a page for an address, segment by segment from the start: a static segment
+// first, then a dynamic one, then a catch-all.
+function byPrecedence(a, b) {
+  const kind = (segment = '') => (/^\[\[\.\.\./.test(segment) ? 3 : /^\[\.\.\./.test(segment) ? 2 : /^\[/.test(segment) ? 1 : 0);
+  const [left, right] = [a, b].map((route) => route.split('/').filter(Boolean));
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    if (kind(left[index]) !== kind(right[index])) return kind(left[index]) - kind(right[index]);
+  }
+  return 0;
 }
 
 // What shows the connexion screen at its first step.

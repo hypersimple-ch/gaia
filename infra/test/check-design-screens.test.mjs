@@ -278,9 +278,10 @@ test('a shard that is not a part of the passes is refused', () => {
   for (const text of ['0/3', '4/3', '1/0', '1/7', 'deux', '1/', '/3', '1.5/3']) assert.throws(() => shardOf(text), ScreenListError, text);
 });
 
-// An application folder holding the pages given, as Next.js reads them.
-function appWith(pages) {
+// An application folder holding the pages given, as Next.js reads them, removed once the test ends.
+function appWith(t, pages) {
   const root = mkdtempSync(join(tmpdir(), 'gaia-pages-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const page of pages) {
     mkdirSync(dirname(join(root, page)), { recursive: true });
     writeFileSync(join(root, page), 'export default function Page() { return null; }\n');
@@ -289,28 +290,39 @@ function appWith(pages) {
 }
 
 test('a page no screen opens is reported by its address; a page opened by a screen or one of its states, or left out with a reason, is not', (t) => {
-  const app = appWith(['(tenant)/page.tsx', '(tenant)/administration/page.tsx', 'workspaces/[slug]/branding/page.tsx',
-    'invitation/page.tsx', 'aide/page.tsx', 'factures/page.tsx', 'workspaces/[slug]/factures/page.tsx', 'layout.tsx']);
-  t.after(() => rmSync(app, { recursive: true, force: true }));
+  const app = appWith(t, ['(tenant)/page.tsx', '(tenant)/administration/page.tsx', 'workspaces/[slug]/branding/page.tsx',
+    'invitation/page.tsx', 'aide/page.tsx', 'factures/page.tsx', 'workspaces/[slug]/factures/page.tsx', 'layout.tsx', 'é/page.tsx']);
   const list = [
     screen('chat', ['repos'], { path: '/?new=1' }),
     screen('administration', ['repos'], { path: '/administration?onglet=credits' }),
     screen('apparence', ['repos'], { path: '/workspaces/acme/branding#apercu' }),
     screen('invitation', ['repos'], { path: () => '/invitation', etats: [{ etat: 'repos', path: '/invitation#token=annulee', reached: reach }] }),
+    screen('accent', ['repos'], { path: '/é' }),
   ];
   assert.deepEqual(unopenedPages(app, list, { '/aide': 'Redirige vers la connexion.' }), ['/factures', '/workspaces/[slug]/factures']);
 });
 
+test('a page is told by the address Next.js serves it at: slots, private folders and interceptions are read as Next.js reads them', (t) => {
+  const app = appWith(t, ['page.tsx', '@modal/page.tsx', '_composants/page.tsx', 'photos/page.tsx', '@modal/(.)photos/page.tsx',
+    '[slug]/page.tsx', 'docs/[...chemin]/page.tsx', 'guide/[[...chemin]]/page.tsx']);
+  const list = [screen('accueil', ['repos'], { path: '/' }), screen('photos', ['repos'], { path: '/photos' }),
+    screen('guide', ['repos'], { path: '/guide' })];
+  // /photos opens the page of photos, not the page of any [slug]; /docs alone is not a page of docs/[...chemin].
+  assert.deepEqual(unopenedPages(app, list), ['/[slug]', '/docs/[...chemin]']);
+});
+
 test('a page left out without a reason, or one that no longer exists, stops the check', (t) => {
-  const app = appWith(['aide/page.tsx']);
-  t.after(() => rmSync(app, { recursive: true, force: true }));
+  const app = appWith(t, ['aide/page.tsx']);
   assert.throws(() => unopenedPages(app, [], { '/aide': ' ' }), ScreenListError);
   assert.throws(() => unopenedPages(app, [], { '/aide': 'Redirige.', '/ancienne': 'Retirée.' }), /ancienne/);
 });
 
 test('every page of the application and of the console fournisseur is opened by the check, or left out with a reason', () => {
-  assert.deepEqual(unopenedPages(fileURLToPath(new URL('../../apps/web/app', import.meta.url)), screens, pagesLeftOut.web), [],
-    'pages de l’application sans écran dans scripts/check-design/screens.mjs');
-  assert.deepEqual(unopenedPages(fileURLToPath(new URL('../../apps/provider/app', import.meta.url)), consoleScreens, pagesLeftOut.console), [],
-    'pages de la console sans écran dans scripts/check-design/console-screens.mjs');
+  const unopened = [
+    ...unopenedPages(fileURLToPath(new URL('../../apps/web/app', import.meta.url)), screens, pagesLeftOut.web)
+      .map((route) => `la page « ${route} » de l’application n’est ouverte par aucun écran de scripts/check-design/screens.mjs`),
+    ...unopenedPages(fileURLToPath(new URL('../../apps/provider/app', import.meta.url)), consoleScreens, pagesLeftOut.console)
+      .map((route) => `la page « ${route} » de la console n’est ouverte par aucun écran de scripts/check-design/console-screens.mjs`),
+  ];
+  assert.deepEqual(unopened, [], `${unopened.join(' ; ')}. Ajoute-la à la liste, ou laisse-la de côté avec une raison dans pagesLeftOut (screens.mjs).`);
 });
