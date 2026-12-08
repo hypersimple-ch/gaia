@@ -60,6 +60,13 @@ test('an element is the same whatever the numbers it shows: a time or a date cha
   assert.deepEqual(result, { missing: [], extra: [], masked: [] });
 });
 
+test('an element is the same whatever id React gives it: planting changes the ids of the elements around it', () => {
+  const field = (id) => finding({ rule: 'couleurs-forcees', ecran: 'connexion', apparence: 'Gaia par défaut', couleursForcees: true,
+    element: `button#${id}.gaia-button.gaia-icon-button « Afficher : mot de passe »` });
+  const result = compareDrift({ baseline: [field('react-aria6616837711-_r_c_')], planted: [field('react-aria5996891352-_r_d_'), field('_R_4uav5uivb_')], expected: [] });
+  assert.deepEqual(result, { missing: [], extra: [], masked: [] });
+});
+
 test('a planted finding the unmodified copy already reports cannot be told: it is masked, and missing', () => {
   const result = compareDrift({ baseline: [finding(radius)], planted: [finding(radius)], expected: [radius] });
   assert.deepEqual(result.masked, ['rayon · connexion · button-primary-large · Jaune']);
