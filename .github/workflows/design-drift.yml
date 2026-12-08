@@ -1,0 +1,47 @@
+name: Dérive plantée du design
+
+# The planted-drift test of the rendered design check (#193) renders every
+# screen twice: it runs only when a pull request changes the check, its tests
+# or DESIGN.md.
+on:
+  pull_request:
+    paths:
+      - DESIGN.md
+      - scripts/check-design-screen.mjs
+      - scripts/check-design/**
+      - scripts/disposable-console.mjs
+      - scripts/disposable-tenant.mjs
+      - scripts/preview-browser.mjs
+      - infra/test/check-design*.mjs
+      - infra/test/design-drift*.mjs
+      - infra/test/preview-harness.mjs
+      - .github/workflows/design-drift.yml
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Dérive plantée (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    # Each part runs one part of the check twice, as « Design à l'écran »
+    # parts it, once on an unmodified copy and once on a planted copy.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install
+      # Reads the tenant image layers the previews and main publish; writes none.
+      - uses: ./.github/actions/tenant-image
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm test:design-drift
+        env:
+          DESIGN_DRIFT_SHARD: ${{ matrix.shard }}/3
