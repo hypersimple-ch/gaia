@@ -47,6 +47,10 @@ const captureOf = (render, pass, viewport) =>
 // A phone and a laptop.
 const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
 
+// Two image pixels per CSS pixel, as on the screens the captures are looked at: at one, they show blurred.
+// The rules measure in CSS pixels, whatever the density.
+const deviceScaleFactor = 2;
+
 // The espace offers Google sign-in, as most will: its button is on the connexion screen. Nothing is signed
 // in with Google, so this broker, which does not exist, is never contacted.
 const googleLoginBrokerOrigin = 'https://google-login.invalid';
@@ -248,7 +252,7 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
   const { origin, donnees } = site;
   const { apparence, forcedColours } = pass;
   const { context, escaped, writes } = await isolatedContext(browser, site,
-    { viewport, storageState: render.session ? site.sessions[render.session] : undefined, ...site.contextOptions },
+    { viewport, deviceScaleFactor, storageState: render.session ? site.sessions[render.session] : undefined, ...site.contextOptions },
     { readOnly: true, readers: site.readers });
   site.espacesFictifs?.answer(render.espaceFictif);
   try {
