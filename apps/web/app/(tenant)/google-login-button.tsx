@@ -53,6 +53,7 @@ export function GoogleLoginButton({ token, onInvalid, beforeRedirect }: {
         error
       />
       <p className="secondary google-login-divider">ou</p>
+      {/* google-login-button has no style: it is the selector of this button's exception in DESIGN.md. */}
       <ActionButton className="google-login-button" type="button" variant="secondary" size="lg" fullWidth isPending={pending} pendingLabel="Connexion…" onPress={start}>
         <svg className="auth-pictogram" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
           <path fill="#4285F4" d="M43.61 24.46c0-1.36-.12-2.66-.35-3.91H24v7.4h11.04a9.44 9.44 0 0 1-4.1 6.19v5.16h6.63c3.88-3.58 6.04-8.85 6.04-14.84Z" />
