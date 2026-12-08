@@ -318,11 +318,19 @@ test('a page left out without a reason, or one that no longer exists, stops the 
 });
 
 test('every page of the application and of the console fournisseur is opened by the check, or left out with a reason', () => {
-  const unopened = [
-    ...unopenedPages(fileURLToPath(new URL('../../apps/web/app', import.meta.url)), screens, pagesLeftOut.web)
-      .map((route) => `la page « ${route} » de l’application n’est ouverte par aucun écran de scripts/check-design/screens.mjs`),
-    ...unopenedPages(fileURLToPath(new URL('../../apps/provider/app', import.meta.url)), consoleScreens, pagesLeftOut.console)
-      .map((route) => `la page « ${route} » de la console n’est ouverte par aucun écran de scripts/check-design/console-screens.mjs`),
+  const apps = [
+    { app: 'apps/web/app', list: screens, leftOut: 'web', of: 'l’application', file: 'scripts/check-design/screens.mjs' },
+    { app: 'apps/provider/app', list: consoleScreens, leftOut: 'console', of: 'la console fournisseur', file: 'scripts/check-design/console-screens.mjs' },
   ];
-  assert.deepEqual(unopened, [], `${unopened.join(' ; ')}. Ajoute-la à la liste, ou laisse-la de côté avec une raison dans pagesLeftOut (screens.mjs).`);
+  const help = apps.flatMap(({ app, list, leftOut, of, file }) => unopenedPages(fileURLToPath(new URL(`../../${app}`, import.meta.url)), list, pagesLeftOut[leftOut])
+    .map((route) => [
+      `La page « ${route} » de ${of} n’est ouverte par aucun écran de la vérification du design à l’écran (pnpm check:design:screen) :`,
+      `elle ne serait jamais comparée à DESIGN.md. Deux façons de régler cela :`,
+      `  1. Ajouter un écran pour elle dans ${file} : copier une entrée de la liste et changer « nom », « path » (son adresse),`,
+      `     « etats » (comment l’amener dans chaque état) et « exclus » (les états qu’elle ne prend pas, chacun avec une raison).`,
+      `  2. Si elle ne montre rien à vérifier (une simple redirection, par exemple) : l’ajouter à pagesLeftOut.${leftOut},`,
+      `     dans scripts/check-design/screens.mjs, avec la raison : { '${route}': 'Redirige vers …' }.`,
+      `Voir le README, « Vérification du design à l’écran ». Pour vérifier : node --test infra/test/check-design-screens.test.mjs`,
+    ].join('\n')));
+  assert.deepEqual(help, [], `\n${help.join('\n\n')}\n`);
 });
