@@ -14,6 +14,8 @@
 // invitation for ada@example.test, the one the invitation screen opens (`espace.invitation`); and the
 // answers of the administration interfaces for that espace (`espace.donnees`: users, credits, journal).
 // The private chat has no model and no conversation in it: what it shows comes from chat.mjs.
+import { readdirSync } from 'node:fs';
+import { sep } from 'node:path';
 import { answered, held, streamed } from './answers.mjs';
 import { apparences, gaiaParDefaut } from './apparences.mjs';
 import * as chat from './chat.mjs';
@@ -96,6 +98,33 @@ export function coverageOf(list) {
     `${nom} : ${etats.map((etat) => stateLabel(etat)).join(' ; ')}.`,
     ...Object.entries(exclus).map(([etat, raison]) => `  sans « ${etat} » : ${raison}`),
   ]);
+}
+
+// The pages the check does not open, by application, each with why: an address that shows no screen of its
+// own. Today, none.
+export const pagesLeftOut = { web: {}, console: {} };
+
+// The addresses of an application (a Next.js `app` folder) that no screen of `list` opens, nor any of its
+// states, and that `leftOut` does not leave out with a reason. A page is told by the address it serves, its
+// route groups left out and its dynamic segments as written (`/workspaces/[slug]/branding`). So a new page
+// cannot go unchecked: it gets a screen, or a reason. An address given as a function is not counted.
+export function unopenedPages(appDir, list, leftOut = {}) {
+  const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
+  const routes = readdirSync(appDir, { recursive: true }).map((file) => file.split(sep))
+    .filter((segments) => /^page\.(tsx|ts|jsx|js)$/.test(segments.at(-1)))
+    .map((segments) => `/${segments.slice(0, -1).filter((segment) => !/^\(.*\)$/.test(segment)).join('/')}`);
+  for (const [route, raison] of Object.entries(leftOut)) {
+    if (typeof raison !== 'string' || !raison.trim()) fail(`la page « ${route} » est laissée de côté sans dire pourquoi.`);
+    if (!routes.includes(route)) fail(`la page « ${route} » est laissée de côté, mais elle n’existe plus.`);
+  }
+  const opened = list.flatMap(({ path, etats }) => [path, ...etats.map(({ path: own }) => own)])
+    .filter((path) => typeof path === 'string').map((path) => new URL(path, 'https://ecran.invalid').pathname);
+  const pattern = (route) => new RegExp(`^${route.split('/').map((segment) => {
+    if (/^\[\[?\.\.\./.test(segment)) return '.*';
+    if (/^\[.+\]$/.test(segment)) return '[^/]+';
+    return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }).join('/')}$`);
+  return routes.filter((route) => !(route in leftOut) && !opened.some((path) => pattern(route).test(path))).sort();
 }
 
 // What shows the connexion screen at its first step.

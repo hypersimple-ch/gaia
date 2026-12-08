@@ -1,7 +1,10 @@
 // The list of screens and states the rendered design check opens: what it covers, what it leaves out and why,
 // and how it reaches loading and pending states. No browser, no backend.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { held, kept } from '../../scripts/check-design/answers.mjs';
 import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
@@ -9,7 +12,7 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { passes, planOf, ScreenListError, screens, sessions, shardOf, states } from '../../scripts/check-design/screens.mjs';
+import { pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
 
 const reach = async () => {};
 
@@ -273,4 +276,41 @@ test('shards share the passes out, each pass to one shard, and the first holds G
 
 test('a shard that is not a part of the passes is refused', () => {
   for (const text of ['0/3', '4/3', '1/0', '1/7', 'deux', '1/', '/3', '1.5/3']) assert.throws(() => shardOf(text), ScreenListError, text);
+});
+
+// An application folder holding the pages given, as Next.js reads them.
+function appWith(pages) {
+  const root = mkdtempSync(join(tmpdir(), 'gaia-pages-'));
+  for (const page of pages) {
+    mkdirSync(dirname(join(root, page)), { recursive: true });
+    writeFileSync(join(root, page), 'export default function Page() { return null; }\n');
+  }
+  return root;
+}
+
+test('a page no screen opens is reported by its address; a page opened by a screen or one of its states, or left out with a reason, is not', (t) => {
+  const app = appWith(['(tenant)/page.tsx', '(tenant)/administration/page.tsx', 'workspaces/[slug]/branding/page.tsx',
+    'invitation/page.tsx', 'aide/page.tsx', 'factures/page.tsx', 'workspaces/[slug]/factures/page.tsx', 'layout.tsx']);
+  t.after(() => rmSync(app, { recursive: true, force: true }));
+  const list = [
+    screen('chat', ['repos'], { path: '/?new=1' }),
+    screen('administration', ['repos'], { path: '/administration?onglet=credits' }),
+    screen('apparence', ['repos'], { path: '/workspaces/acme/branding#apercu' }),
+    screen('invitation', ['repos'], { path: () => '/invitation', etats: [{ etat: 'repos', path: '/invitation#token=annulee', reached: reach }] }),
+  ];
+  assert.deepEqual(unopenedPages(app, list, { '/aide': 'Redirige vers la connexion.' }), ['/factures', '/workspaces/[slug]/factures']);
+});
+
+test('a page left out without a reason, or one that no longer exists, stops the check', (t) => {
+  const app = appWith(['aide/page.tsx']);
+  t.after(() => rmSync(app, { recursive: true, force: true }));
+  assert.throws(() => unopenedPages(app, [], { '/aide': ' ' }), ScreenListError);
+  assert.throws(() => unopenedPages(app, [], { '/aide': 'Redirige.', '/ancienne': 'Retirée.' }), /ancienne/);
+});
+
+test('every page of the application and of the console fournisseur is opened by the check, or left out with a reason', () => {
+  assert.deepEqual(unopenedPages(fileURLToPath(new URL('../../apps/web/app', import.meta.url)), screens, pagesLeftOut.web), [],
+    'pages de l’application sans écran dans scripts/check-design/screens.mjs');
+  assert.deepEqual(unopenedPages(fileURLToPath(new URL('../../apps/provider/app', import.meta.url)), consoleScreens, pagesLeftOut.console), [],
+    'pages de la console sans écran dans scripts/check-design/console-screens.mjs');
 });
