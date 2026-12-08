@@ -34,12 +34,11 @@ async function check(checkout, findingsFile, sessions) {
 function sweep(checkout) {
   for (const project of projects(checkout)) {
     const filter = `label=com.docker.compose.project=${project}`;
-    const containers = lines(docker('ps', '-aq', '--filter', filter));
-    if (containers.length) docker('rm', '-f', '-v', ...containers);
-    const networks = lines(docker('network', 'ls', '-q', '--filter', filter));
-    if (networks.length) docker('network', 'rm', ...networks);
-    const volumes = lines(docker('volume', 'ls', '-q', '--filter', filter));
-    if (volumes.length) docker('volume', 'rm', '-f', ...volumes);
+    // Containers first: a network or a volume in use cannot be removed.
+    for (const [list, remove] of [[['ps', '-a'], ['rm', '-f', '-v']], [['network', 'ls'], ['network', 'rm']], [['volume', 'ls'], ['volume', 'rm', '-f']]]) {
+      const ids = lines(docker(...list, '-q', '--filter', filter));
+      if (ids.length) docker(...remove, ...ids);
+    }
   }
   const images = previewImages(checkout);
   if (images.length) docker('image', 'rm', '-f', ...images);

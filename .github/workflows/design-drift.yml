@@ -24,8 +24,10 @@ jobs:
   drift:
     name: Dérive plantée (${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
-    # Each part runs one part of the check twice, as « Design à l'écran »
-    # parts it, once on an unmodified copy and once on a planted copy.
+    # Each part renders the same two passes as the same part of « Design à
+    # l'écran » (about 10 minutes), twice: on the unmodified copy, then on the
+    # planted copy. The planted page itself is covered by pnpm test
+    # (design-drift.test.mjs), which fails as soon as the drift cannot be planted.
     timeout-minutes: 45
     strategy:
       fail-fast: false
