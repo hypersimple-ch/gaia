@@ -49,6 +49,9 @@ async function collect({ components, exceptions, interactive, properties, survey
 
   // A border or an outline paints when it has a style and a width.
   const painting = (style, width) => !['none', 'hidden'].includes(style) && Number.parseFloat(width) > 0;
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  // Text of the element itself, not only of its children.
+  const hasOwnText = (element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
   // The states that mark an element as selected, checked, pressed or current.
   const selectedState = '[aria-selected="true"], [aria-checked="true"], [aria-checked="mixed"], [aria-pressed="true"], '
     + '[aria-current]:not([aria-current="false"]), :checked:not(option), [data-selected]';
@@ -113,15 +116,14 @@ async function collect({ components, exceptions, interactive, properties, survey
   // border or an outline without width, a decoration without a line.
   const painted = [];
   if (surveyPaint) {
-    const ownText = (element) => element.matches('input, textarea, select')
-      || [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    const ownText = (element) => element.matches('input, textarea, select') || hasOwnText(element);
     const coloursOf = (computed, { text, shape }) => {
       const found = [];
       const add = (property, value) => { if (value && value !== 'none') found.push({ property, value }); };
       add('fond', computed.backgroundColor);
       if (computed.backgroundImage.includes('gradient')) add('fond', computed.backgroundImage);
       if (text) add('texte', computed.color);
-      for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+      for (const side of sides) {
         if (painting(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`]);
       }
       if (painting(computed.outlineStyle, computed.outlineWidth)) add('contour extérieur', computed.outlineColor);
@@ -181,7 +183,7 @@ async function collect({ components, exceptions, interactive, properties, survey
     const length = (value) => Number.parseFloat(value) || 0;
     const box = image.getBoundingClientRect();
     const inset = (rect, style, kinds) => {
-      const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left']
+      const [top, right, bottom, left] = sides
         .map((side) => kinds.reduce((sum, kind) => sum + length(style[kind.replace('*', side)]), 0));
       return { left: rect.left + left, top: rect.top + top, width: rect.width - left - right, height: rect.height - top - bottom };
     };
@@ -201,7 +203,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   function roomOf(element) {
     const { width, height } = element.getBoundingClientRect();
     const computed = getComputedStyle(element);
-    const margin = ['Top', 'Right', 'Bottom', 'Left'].some((side) => Number.parseFloat(computed[`margin${side}`]) !== 0);
+    const margin = sides.some((side) => Number.parseFloat(computed[`margin${side}`]) !== 0);
     const parent = element.parentElement;
     const layout = parent && getComputedStyle(parent);
     const item = layout && /\b(flex|grid)\b/.test(layout.display) && !['absolute', 'fixed'].includes(computed.position)
@@ -551,7 +553,7 @@ async function collect({ components, exceptions, interactive, properties, survey
     if (computed.backgroundColor !== 'rgba(0, 0, 0, 0)' || computed.backgroundImage !== 'none') {
       add('fond', computed.backgroundColor, { over: false, signature: `${computed.backgroundColor} ${computed.backgroundImage}` });
     }
-    for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    for (const side of sides) {
       if (painting(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`], { side });
     }
     if (painting(computed.outlineStyle, computed.outlineWidth)) {
@@ -583,8 +585,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (element.value) return computed.color;
       return element.placeholder ? getComputedStyle(element, '::placeholder').color : null;
     }
-    const own = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-    return own ? computed.color : null;
+    return hasOwnText(element) ? computed.color : null;
   }
 
   // Inside an exempted element.
@@ -636,9 +637,9 @@ async function collect({ components, exceptions, interactive, properties, survey
 
 // Lengths are compared in pixels. The tolerance absorbs the rounding of layout, far below what an eye or a
 // 1px drift can show.
-const tolerance = 0.05;
-const near = (found, expected) => Math.abs(found - expected) <= tolerance;
-const pixelsOf = (text) => {
+const layoutTolerance = 0.05;
+const near = (found, expected) => Math.abs(found - expected) <= layoutTolerance;
+const pixelLength = (text) => {
   const match = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)px$/.exec(text.trim());
   return match ? Number(match[1]) : Number.NaN;
 };
@@ -666,7 +667,7 @@ function sameColour(text, expected) {
 function drawnRadii(corners, width, height) {
   const sized = corners.map((text) => {
     const [horizontal, vertical = horizontal] = text.trim().split(/\s+/);
-    const size = (part, full) => (part.endsWith('%') ? (Number.parseFloat(part) / 100) * full : pixelsOf(part));
+    const size = (part, full) => (part.endsWith('%') ? (Number.parseFloat(part) / 100) * full : pixelLength(part));
     return [size(horizontal, width), size(vertical, height)];
   });
   const [topLeft, topRight, bottomRight, bottomLeft] = sized;
@@ -733,17 +734,17 @@ function* mismatches(expected, { style, width, height }, espace) {
     if (typography.fontFamily !== undefined && firstFamily(style['font-family']) !== firstFamily(typography.fontFamily)) {
       yield typographic('police', style['font-family'], typography.fontFamily);
     }
-    if (typography.fontSize !== undefined && !near(pixelsOf(style['font-size']), typography.fontSize)) {
+    if (typography.fontSize !== undefined && !near(pixelLength(style['font-size']), typography.fontSize)) {
       yield typographic('taille du texte', style['font-size'], showPixels(typography.fontSize));
     }
     if (typography.fontWeight !== undefined && Number(style['font-weight']) !== typography.fontWeight) {
       yield typographic('graisse', style['font-weight'], typography.fontWeight);
     }
-    if (typography.lineHeight && !near(pixelsOf(style['line-height']), typography.lineHeight.px)) {
+    if (typography.lineHeight && !near(pixelLength(style['line-height']), typography.lineHeight.px)) {
       yield typographic('interligne', style['line-height'], showRelative(typography.lineHeight));
     }
     // « normal » adds no space between letters.
-    const spacing = style['letter-spacing'] === 'normal' ? 0 : pixelsOf(style['letter-spacing']);
+    const spacing = style['letter-spacing'] === 'normal' ? 0 : pixelLength(style['letter-spacing']);
     if (typography.letterSpacing && !near(spacing, typography.letterSpacing.px)) {
       yield typographic('interlettrage', style['letter-spacing'], showRelative(typography.letterSpacing));
     }
@@ -751,7 +752,7 @@ function* mismatches(expected, { style, width, height }, espace) {
   if (expected.height && !near(height, expected.height.px)) {
     yield { rule: 'hauteur', what: 'hauteur', found: showPixels(height), expected: expected.height.label };
   }
-  if (minHeight && !near(pixelsOf(style['min-height']), minHeight.px)) {
+  if (minHeight && !near(pixelLength(style['min-height']), minHeight.px)) {
     yield { rule: 'hauteur-min', what: 'hauteur minimale', found: style['min-height'], expected: minHeight.label };
   }
   if (size && !(near(width, size.px) && near(height, size.px))) {
@@ -762,7 +763,7 @@ function* mismatches(expected, { style, width, height }, espace) {
   }
   if (padding) {
     const sides = ['top', 'right', 'bottom', 'left'].map((side) => style[`padding-${side}`]);
-    if (!sides.every((side, index) => near(pixelsOf(side), padding.sides[index]))) {
+    if (!sides.every((side, index) => near(pixelLength(side), padding.sides[index]))) {
       yield { rule: 'marge-interne', what: 'marge intérieure', found: sides.join(' '), expected: padding.label };
     }
   }
@@ -801,10 +802,8 @@ export function screenCheck(header) {
     const espace = espaceColours(colors, apparence);
     const nuitTokens = stayingNuit(colors, espace);
     // Roles are those Playwright computes, as `getByRole` finds them.
-    const interactive = [];
-    for (const role of interactiveRoles) {
-      for (const element of await page.getByRole(role).elementHandles()) interactive.push({ element, role });
-    }
+    const interactive = (await Promise.all(interactiveRoles.map(async (role) => (await page.getByRole(role).elementHandles())
+      .map((element) => ({ element, role }))))).flat();
     let collected;
     try {
       collected = await page.evaluate(collect, {
