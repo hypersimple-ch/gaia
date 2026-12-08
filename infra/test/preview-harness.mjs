@@ -25,9 +25,12 @@ export function disposableCheckout(root, name) {
   return checkout;
 }
 
-export function launch(checkout, fixture) {
-  const child = spawn('pnpm', ['preview:tenant', ...(fixture ? ['--fixture', fixture] : [])], {
-    cwd: checkout, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+export const launch = (checkout, fixture) => start(checkout, ['preview:tenant', ...(fixture ? ['--fixture', fixture] : [])]);
+
+// Starts a root command of the checkout in a process group of its own, which `stop` interrupts.
+export function start(checkout, args, extraEnv = {}) {
+  const child = spawn('pnpm', args, {
+    cwd: checkout, env: { ...env, ...extraEnv }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const session = { child, output: '', checkout };
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { session.output += chunk; });

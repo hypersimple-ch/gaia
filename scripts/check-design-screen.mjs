@@ -11,9 +11,11 @@
 // Gaia's theme only, which is the console's: with and without forced colours, in the passes of Gaia par
 // défaut. It saves a screenshot of every screen it renders, in captures/design-ecran/.
 // With --shard=n/m, it renders only part n of m of the passes (see shardOf in check-design/screens.mjs).
-// Usage: pnpm check:design:screen [--strict] [--shard=n/m]
+// With --json=<file>, it also writes its findings to that file, one object per finding, for a program to
+// read: see `record`.
+// Usage: pnpm check:design:screen [--strict] [--shard=n/m] [--json=<file>]
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { answerRequests } from './check-design/answers.mjs';
@@ -290,8 +292,10 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
     const findings = await check.inspect(page, apparence, { forcedColours });
     nothingLeft();
     // An element without an entry is named in the message.
-    return findings.map(({ component, rule, message }) => ({
+    return findings.map(({ component, element, rule, message }) => ({
       where: `${render.ecran} (${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
+      ecran: render.ecran, etat: render.etat, variante: render.variante ?? null, apparence: apparence.nom, couleursForcees: forcedColours,
+      largeur: viewport.width, component: component ?? null, element: element ?? null,
     }));
   } finally {
     site.espacesFictifs?.answer();
@@ -299,9 +303,18 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
   }
 }
 
-const usage = 'pnpm check:design:screen [--strict] [--shard=n/m]';
-const { strict, values, operands } = readOptions(name, usage, process.argv.slice(2), ['shard']);
+const usage = 'pnpm check:design:screen [--strict] [--shard=n/m] [--json=<fichier>]';
+const { strict, values, operands } = readOptions(name, usage, process.argv.slice(2), ['shard', 'json']);
 if (operands.length) stop(name, `argument inattendu ${operands.join(', ')}. Usage : ${usage}`);
+if (values.json === '') stop(name, `--json sans fichier. Usage : ${usage}`);
+
+// A finding as --json writes it: its rule; on a screen, the screen, its state and variant, the apparence,
+// whether colours are forced, the width, the component entry (null for an element without one) and the
+// element; on a line of DESIGN.md, the file, the line and the component entry; and the message, in French.
+// What does not apply is null.
+const record = ({ rule, ecran = null, etat = null, variante = null, apparence = null, couleursForcees = null, largeur = null,
+  component = null, element = null, file = null, line = null, message }) =>
+  ({ rule, ecran, etat, variante, apparence, couleursForcees, largeur, component, element, file, line, message });
 
 // An unreadable design or list of screens stops the check before anything is started.
 let check, plan, consolePlan, shard;
@@ -388,6 +401,7 @@ if (findings) {
   const { findings: coverage, planned } = shard.first ? check.finish() : { findings: [], planned: [] };
   const unseen = coverage.map((finding) => ({ where: `${finding.file}:${finding.line}`, ...finding }));
   report(`${name}${shard.label}`, [...findings, ...unseen], { strict, title: 'Design à l’écran' });
+  if (values.json) writeFileSync(values.json, `${JSON.stringify([...findings, ...unseen].map(record), null, 2)}\n`);
   if (planned.length) console.log(`Fiches prévues, sur aucun écran (pour information) : ${planned.join(', ')}.`);
   console.log(`\nÉcrans et états vérifiés${shard.label}, sous ${shard.passes.map(passLabel).join(' ; ')} :\n${coverageOf(screens).join('\n')}`);
   const consolePasses = shard.passes.filter((pass) => pass.apparence === gaiaParDefaut);

@@ -17,6 +17,7 @@
     "test:backend-command": "node --test infra/test/backend-command.integration.mjs",
     "test:dev-docker": "node --test infra/test/dev-docker.integration.mjs",
     "test:preview-docker": "node --test --test-concurrency=1 infra/test/preview-*.integration.mjs",
+    "test:design-drift": "node --test infra/test/design-drift.integration.mjs",
     "replay": "bash scripts/replay.sh",
     "replay:cli": "bash scripts/replay.sh --cli",
     "replay:google": "pnpm --filter @gaia/provider build && GAIA_GOOGLE_WEB_RECIPE=yes node --test apps/backend/test/google-pilot.test.mjs"
