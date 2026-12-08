@@ -20,6 +20,12 @@ on:
 permissions:
   contents: read
 
+# A new push to the pull request cancels the run it replaces: only the last
+# commit's result counts, and the design parts take up to 20 minutes each.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   drift:
     name: Dérive plantée (${{ matrix.shard }}/3)
@@ -40,10 +46,7 @@ jobs:
       - uses: ./.github/actions/install
       # Reads the tenant image layers the previews and main publish; writes none.
       - uses: ./.github/actions/tenant-image
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - uses: ./.github/actions/chromium
       - run: pnpm test:design-drift
         env:
           DESIGN_DRIFT_SHARD: ${{ matrix.shard }}/3
