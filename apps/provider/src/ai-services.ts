@@ -65,6 +65,14 @@ export type AiModelDiscovery = {
   models: DiscoveredModel[];
 };
 
+// An espace d'entreprise concerned by a connection or a pre-registered model: one whose assignments use it.
+export type RegistrySpace = { slug: string; name: string };
+
+// The refusal of a deletion still assigned in at least one espace (ticket #215): the spaces are named.
+function refusal(what: string, spaces: RegistrySpace[]) {
+  return `${what} dans au moins un espace : ${spaces.map((space) => `« ${space.name} » (${space.slug})`).join(', ')}. Retirez d’abord ces affectations.`;
+}
+
 export type AiServiceRegistry = {
   services(): AiService[];
   connections(serviceId: string): AiConnection[];
@@ -80,6 +88,11 @@ export type AiServiceRegistry = {
   // immutable endpoint its service declares, and its key decrypted on the fly for the one request that
   // carries it. The payload is write-only: it is never returned by a read nor logged.
   connectionPush(connectionId: string): { id: string; label: string; endpoint: string; key: string };
+  // Deleting a pre-registered model or an inference connection (ticket #215). `assignedIn` names the espaces
+  // whose assignments still use the target: a non-empty answer refuses the deletion, which the caller turns
+  // into a conflict naming those spaces. A disappeared model stays refused while it is still assigned.
+  deleteModel(modelId: string, assignedIn: (target: { connectionId: string; model: string }) => RegistrySpace[]): void;
+  deleteConnection(connectionId: string, assignedIn: (target: { connectionId: string }) => RegistrySpace[]): void;
 };
 
 export class AiRegistryError extends Error {
@@ -430,6 +443,30 @@ export function openAiServices(): AiServiceRegistry {
       // The key is decrypted for this one push and never kept, returned by a read, nor logged. The label the
       // instance traces names the service and the connection: « A/clé 1 ».
       return { id: connectionId, label: `${row.serviceLabel}/${row.label}`, endpoint: row.endpoint, key };
+    },
+    deleteModel(modelId, assignedIn) {
+      transaction(() => {
+        const model = database.prepare('SELECT connection_id, model_id FROM ai_model WHERE id = ?')
+          .get(modelId) as { connection_id: string; model_id: string } | undefined;
+        if (!model) throw new AiRegistryError('Ce modèle préenregistré est introuvable.', 'model');
+        const spaces = assignedIn({ connectionId: model.connection_id, model: model.model_id });
+        if (spaces.length) throw new AiRegistryError(refusal('Ce modèle préenregistré est encore affecté', spaces), 'model');
+        database.prepare('DELETE FROM ai_model WHERE id = ?').run(modelId);
+      });
+    },
+    deleteConnection(connectionId, assignedIn) {
+      transaction(() => {
+        const connection = database.prepare('SELECT id FROM ai_connection WHERE id = ?').get(connectionId);
+        if (!connection) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+        const spaces = assignedIn({ connectionId });
+        if (spaces.length) throw new AiRegistryError(refusal('Cette connexion d’inférence est encore affectée', spaces));
+        // The models pre-registered through this connection go with it: none is assigned, none is kept
+        // without the key that gave access to it. What the service declared is discovery state, and goes too.
+        database.prepare('DELETE FROM ai_model WHERE connection_id = ?').run(connectionId);
+        database.prepare('DELETE FROM ai_discovered_model WHERE connection_id = ?').run(connectionId);
+        database.prepare('DELETE FROM ai_model_discovery WHERE connection_id = ?').run(connectionId);
+        database.prepare('DELETE FROM ai_connection WHERE id = ?').run(connectionId);
+      });
     },
   };
 }
