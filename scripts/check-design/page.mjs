@@ -1,0 +1,946 @@
+// The rendered design check, over the pages of one run. On each page, it compares the computed style of every
+// element matched by a component's selectors with every property its DESIGN.md entry declares, and reports
+// the interactive elements no entry describes, and measures what the rules of contrast and distinction need
+// (contrast.mjs); it reports the fields marked invalid that no error sentence explains and, at a phone's
+// width, a document that scrolls horizontally and the texts a box clips; and it measures the logo of the
+// apparence (logo.mjs). Under forced colours, it only measures the borders of buttons and fields. Over the
+// whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
+// exception matches are exempt from every rule.
+import { shadesOf } from './apparences.mjs';
+import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
+import { readComponents } from './components.mjs';
+import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
+import { DesignError, readExceptions } from './design.mjs';
+import { logoFindings } from './logo.mjs';
+
+// The computed properties the comparison reads.
+const properties = ['background-color', 'color', 'border-top-left-radius', 'border-top-right-radius',
+  'border-bottom-right-radius', 'border-bottom-left-radius', 'font-family', 'font-size', 'font-weight', 'line-height',
+  'letter-spacing', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left'];
+
+// The accessible roles of the elements a user acts on. An element with one of them must be described by a
+// component entry, or exempted.
+const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menuitem', 'combobox', 'switch'];
+
+// Runs in the page. For each component, the elements its selectors match, each once, with their box and
+// computed style, and the boxes behind them as nodes (`surfaces`, see contrast.mjs), each element naming its
+// own; for each selector exception, whether it matches; the interactive elements that no selector matches;
+// when `surveyPaint` is set, the colours every element paints, as computed; and what the
+// rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
+// fields marked invalid without an error sentence; when `narrow` is set, the overflow of the document and the
+// clipped texts; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only
+// the exceptions and the borders of buttons and fields. A hidden element is not on screen: it is left out.
+// An exempted element is only counted.
+async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo }) {
+  const shown = (element) => {
+    const { width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0
+      && element.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true });
+  };
+  const matching = (selector) => {
+    try { return [...document.querySelectorAll(selector)]; }
+    catch { return null; }
+  };
+  const describe = (element) => {
+    const classes = [...element.classList].slice(0, 2).map((name) => `.${name}`).join('');
+    const text = (element.getAttribute('aria-label') ?? element.innerText ?? '').trim().replace(/\s+/g, ' ');
+    const name = `${element.localName}${element.id ? `#${element.id}` : ''}${classes}`;
+    return text ? `${name} « ${text.length > 40 ? `${text.slice(0, 40)}…` : text} »` : name;
+  };
+
+  // A border or an outline paints when it has a style and a width.
+  const painting = (style, width) => !['none', 'hidden'].includes(style) && Number.parseFloat(width) > 0;
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  // Text of the element itself, not only of its children.
+  const hasOwnText = (element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+  // The states that mark an element as selected, checked, pressed or current.
+  const selectedState = '[aria-selected="true"], [aria-checked="true"], [aria-checked="mixed"], [aria-pressed="true"], '
+    + '[aria-current]:not([aria-current="false"]), :checked:not(option), [data-selected]';
+  const controlElements = new Set(interactive.map(({ element }) => element));
+  // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks.
+  const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
+  const selectionKinds = new Set([...boundaryKinds, 'icône']);
+  const focusKinds = new Set([...selectionKinds, 'soulignement']);
+  const allKinds = new Set([...focusKinds, 'texte']);
+  // What disables a control.
+  const disabling = ['disabled', 'aria-disabled', 'data-disabled'];
+  // A key that finds the same mark in another measure of the same page.
+  const keys = new Map();
+  const keyOfMark = ({ element, pseudo, kind, side }) => {
+    if (!keys.has(element)) keys.set(element, keys.size);
+    return `${keys.get(element)}${pseudo}|${kind}|${side}`;
+  };
+
+  const exempt = new Set();
+  const exceptionsFound = exceptions.map(({ selector }) => {
+    const candidates = matching(selector);
+    if (!candidates) return { unreadable: true };
+    const elements = candidates.filter(shown);
+    for (const element of elements) exempt.add(element);
+    return { matched: elements.length > 0 };
+  });
+
+  // Under forced colours, only the borders of buttons and fields are measured.
+  if (forcedColours) return { exceptions: exceptionsFound, forced: forcedBorders() };
+
+  const described = new Set();
+  const surfaces = recorder();
+  const componentsFound = components.map(({ selectors }) => {
+    const seen = new Set();
+    let matched = false;
+    const bySelector = selectors.map((selector) => {
+      const candidates = matching(selector);
+      if (!candidates) return { selector, unreadable: true };
+      const elements = [];
+      for (const element of candidates) {
+        if (seen.has(element) || !shown(element)) continue;
+        seen.add(element);
+        described.add(element);
+        matched = true;
+        if (exempt.has(element)) continue;
+        const { width, height } = element.getBoundingClientRect();
+        const computed = getComputedStyle(element);
+        const style = Object.fromEntries(properties.map((property) => [property, computed.getPropertyValue(property)]));
+        elements.push({ label: describe(element), width, height, style, node: surfaces.node(element) });
+      }
+      return { selector, elements };
+    });
+    return { matched, selectors: bySelector };
+  });
+
+  // An element with several roles is reported once, under the first.
+  const reported = new Set();
+  const unknown = interactive.filter(({ element }) => !reported.has(element) && reported.add(element)
+    && !described.has(element) && !exempt.has(element) && shown(element))
+    .map(({ element, role }) => ({ role, label: describe(element) }));
+  // The colours an element or one of its pseudo-elements paints, each with what it colours. A colour that
+  // paints nothing is left out: a text colour without text of its own, which only passes to the children, a
+  // border or an outline without width, a decoration without a line.
+  const painted = [];
+  if (surveyPaint) {
+    const ownText = (element) => element.matches('input, textarea, select') || hasOwnText(element);
+    const coloursOf = (computed, { text, shape }) => {
+      const found = [];
+      const add = (property, value) => { if (value && value !== 'none') found.push({ property, value }); };
+      add('fond', computed.backgroundColor);
+      if (computed.backgroundImage.includes('gradient')) add('fond', computed.backgroundImage);
+      if (text) add('texte', computed.color);
+      for (const side of sides) {
+        if (painting(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`]);
+      }
+      if (painting(computed.outlineStyle, computed.outlineWidth)) add('contour extérieur', computed.outlineColor);
+      if (text && computed.textDecorationLine !== 'none') add('soulignement', computed.textDecorationColor);
+      add('ombre', computed.boxShadow);
+      if (text) add('ombre', computed.textShadow);
+      if (shape) {
+        add('remplissage', computed.fill);
+        if (Number.parseFloat(computed.strokeWidth) > 0) add('trait', computed.stroke);
+      }
+      return found;
+    };
+    for (const element of document.querySelectorAll('body *')) {
+      if (exempt.has(element) || !shown(element) || element.matches('style, script')) continue;
+      const shape = element instanceof SVGGeometryElement || element instanceof SVGTextContentElement;
+      const found = coloursOf(getComputedStyle(element), { text: ownText(element), shape });
+      for (const pseudo of ['::before', '::after']) {
+        const computed = getComputedStyle(element, pseudo);
+        if (['none', 'normal'].includes(computed.content) || computed.display === 'none') continue;
+        const text = !['""', "''"].includes(computed.content);
+        for (const { property, value } of coloursOf(computed, { text, shape: false })) found.push({ property: `${property} (${pseudo})`, value });
+      }
+      if (found.length) painted.push({ label: describe(element), paint: found });
+    }
+  }
+  return {
+    components: componentsFound, surfaces: surfaces.nodes, exceptions: exceptionsFound, unknown, painted,
+    legibility: await survey(), errors: invalidWithoutSentence(),
+    overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [], logos: await logos(),
+  };
+
+  // Each image of the logo's address, once it has loaded or failed, unless it is exempted. A logo that loads
+  // and is shown comes with the colours of its pixels that are not transparent, as rgba(), and the boxes
+  // behind it as nodes (see contrast.mjs); `unreadable` when the browser refuses to read them.
+  async function logos() {
+    if (!logo) return [];
+    const found = [];
+    for (const image of document.querySelectorAll('img')) {
+      if (image.src !== logo || insideExempt(image)) continue;
+      const loaded = await image.decode().then(() => true, () => false);
+      const label = `${describe(image)} ${logo}`;
+      if (!loaded) {
+        // A logo that is not rendered takes no room.
+        if (image.checkVisibility()) found.push({ label, failed: roomOf(image) });
+        continue;
+      }
+      if (!shown(image)) continue;
+      const record = recorder();
+      found.push({ label, ...geometryOf(image), nodes: record.nodes, node: record.node(image), ...await pixelsOf(image) });
+    }
+    return found;
+  }
+
+  // Where an image is drawn: its natural size, its border box, its content box, how its picture fits in it
+  // (object-fit, object-position) and its place, the padding box of the box that holds it.
+  function geometryOf(image) {
+    const computed = getComputedStyle(image);
+    const length = (value) => Number.parseFloat(value) || 0;
+    const box = image.getBoundingClientRect();
+    const inset = (rect, style, kinds) => {
+      const [top, right, bottom, left] = sides
+        .map((side) => kinds.reduce((sum, kind) => sum + length(style[kind.replace('*', side)]), 0));
+      return { left: rect.left + left, top: rect.top + top, width: rect.width - left - right, height: rect.height - top - bottom };
+    };
+    const parent = image.parentElement;
+    return {
+      natural: { width: image.naturalWidth, height: image.naturalHeight },
+      box: { left: box.left, top: box.top, width: box.width, height: box.height },
+      content: inset(box, computed, ['border*Width', 'padding*']),
+      fit: computed.objectFit,
+      position: computed.objectPosition,
+      place: parent ? inset(parent.getBoundingClientRect(), getComputedStyle(parent), ['border*Width']) : null,
+    };
+  }
+
+  // The room an element takes in the page: its box, its margins and, as an item of a flex or grid box, the
+  // gap it leaves beside the other items.
+  function roomOf(element) {
+    const { width, height } = element.getBoundingClientRect();
+    const computed = getComputedStyle(element);
+    const margin = sides.some((side) => Number.parseFloat(computed[`margin${side}`]) !== 0);
+    const parent = element.parentElement;
+    const layout = parent && getComputedStyle(parent);
+    const item = layout && /\b(flex|grid)\b/.test(layout.display) && !['absolute', 'fixed'].includes(computed.position)
+      && [...parent.childNodes].some((node) => node !== element
+        && (node.nodeType === Node.TEXT_NODE ? node.textContent.trim() : node instanceof Element && node.getClientRects().length > 0));
+    const gap = item ? Math.max(...[layout.columnGap, layout.rowGap].map((value) => Number.parseFloat(value) || 0)) : 0;
+    return { width, height, margin, gap };
+  }
+
+  // The colours of the pixels of an image that are not transparent, each once, drawn at its natural size
+  // (at most 512 px on its longer side). The image is loaded again, asking its server for the right to read it.
+  async function pixelsOf(image) {
+    const scale = Math.min(1, 512 / Math.max(image.naturalWidth, image.naturalHeight, 1));
+    const [width, height] = [image.naturalWidth, image.naturalHeight].map((side) => Math.max(1, Math.round(side * scale)));
+    const copy = new Image();
+    copy.crossOrigin = 'anonymous';
+    copy.src = image.currentSrc || image.src;
+    try {
+      await copy.decode();
+      const canvas = document.createElement('canvas');
+      Object.assign(canvas, { width, height });
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(copy, 0, 0, width, height);
+      const { data } = context.getImageData(0, 0, width, height);
+      const colours = new Set();
+      for (let index = 0; index < data.length; index += 4) {
+        if (data[index + 3] > 0) colours.add(`rgba(${data[index]}, ${data[index + 1]}, ${data[index + 2]}, ${data[index + 3] / 255})`);
+      }
+      return { colours: [...colours] };
+    } catch (error) {
+      return { unreadable: String(error?.message ?? error) };
+    }
+  }
+
+  // The elements whose own text is clipped: a line of it lies beyond the box that clips it, across by more
+  // than half a pixel, down by more than a quarter of its height. A line is as high as its font's ascent and
+  // descent, which leave room above and below the letters: a tight line height, or a line Chromium sets a
+  // pixel off the middle of its box, eats into that room without cutting a letter. A hidden, visually hidden
+  // or exempted text, and the value of a field, are left out.
+  function clippedTexts() {
+    const found = [];
+    const range = document.createRange();
+    for (const element of document.querySelectorAll('body, body *')) {
+      if (element instanceof SVGElement || element.matches('style, script, input, textarea, select, option') || !shown(element)
+        || insideExempt(element) || tuckedAway(element)) continue;
+      const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (!texts.length) continue;
+      const lines = texts.flatMap((text) => {
+        range.selectNodeContents(text);
+        return [...range.getClientRects()];
+      });
+      const across = clipOf(element, 'x');
+      const down = clipOf(element, 'y');
+      const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5))
+        || (down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05));
+      if (cut) found.push({ label: describe(element) });
+    }
+    return found;
+  }
+
+  // The padding box that clips an element's content along an axis: that of the nearest box, itself
+  // included, whose overflow on that axis is not visible, when it clips rather than scrolls. The root and
+  // the body clip across at the edges of the screen; down, the page scrolls, or is held still for a while
+  // by an open dialog. Null when the content can be scrolled to.
+  function clipOf(element, axis) {
+    for (let node = element; node; node = node.parentElement) {
+      const overflow = getComputedStyle(node)[axis === 'x' ? 'overflowX' : 'overflowY'];
+      if (overflow === 'visible') continue;
+      if (!['hidden', 'clip'].includes(overflow)) return null;
+      if (node === document.documentElement || node === document.body) {
+        return axis === 'x' ? { left: -window.scrollX, right: document.documentElement.clientWidth - window.scrollX } : null;
+      }
+      const { left, top } = node.getBoundingClientRect();
+      const [x, y] = [left + node.clientLeft, top + node.clientTop];
+      return { left: x, right: x + node.clientWidth, top: y, bottom: y + node.clientHeight };
+    }
+    return null;
+  }
+
+  // How far the document scrolls horizontally, with the outermost elements that stick out past its right
+  // edge, each with whether it is exempted. What lies in a region that clips or scrolls on its own, or in a
+  // fixed box, does not make the document scroll. A root or a body that clips across, as an open dialog may
+  // hold the page still, does not scroll: what it cuts off is a clipped text.
+  function overflowing() {
+    const root = document.scrollingElement ?? document.documentElement;
+    const held = [document.documentElement, document.body].some((box) => ['hidden', 'clip'].includes(getComputedStyle(box).overflowX));
+    if (held) return { scroll: 0, culprits: [] };
+    const edge = root.clientWidth;
+    const culprits = [];
+    const visit = (parent) => {
+      for (const element of parent.children) {
+        if (element.matches('style, script') || !element.checkVisibility({ visibilityProperty: true })) continue;
+        const { width, right } = element.getBoundingClientRect();
+        if (width > 0 && right + window.scrollX > edge + 0.5) {
+          culprits.push({ label: describe(element), exempt: insideExempt(element) });
+          continue;
+        }
+        const computed = getComputedStyle(element);
+        if (computed.overflowX === 'visible' && computed.position !== 'fixed') visit(element);
+      }
+    };
+    visit(document.body);
+    return { scroll: root.scrollWidth - root.clientWidth, culprits };
+  }
+
+  // Each button and field once, by the borders and outlines that draw it, its own and those of what it
+  // contains, as forced colours leave them; a field also by those of the boxes just around it, no taller
+  // than half again the field, as a field with an action beside it is drawn. A hidden, disabled or exempted
+  // control is left out.
+  function forcedBorders() {
+    const record = recorder();
+    const controls = [];
+    const seen = new Set();
+    const borderKinds = new Set(['contour', 'contour extérieur']);
+    const framing = (field) => {
+      const { height } = field.getBoundingClientRect();
+      const boxes = [];
+      for (let node = field.parentElement; node && node !== document.body && node.getBoundingClientRect().height <= height * 1.5; node = node.parentElement) {
+        boxes.push(node);
+      }
+      return boxes;
+    };
+    for (const { element, role } of interactive) {
+      if (!['button', 'textbox', 'combobox', 'checkbox', 'switch'].includes(role) || seen.has(element)) continue;
+      seen.add(element);
+      const subject = subjectOf(element);
+      if (!subject || !shown(subject) || insideExempt(element) || exempt.has(subject) || inactive(element)) continue;
+      const boxes = [...familyOf(subject), ...(['textbox', 'combobox'].includes(role) ? framing(subject) : [])];
+      controls.push({ label: describe(subject), marks: marksAround(boxes, borderKinds).map(record.mark) });
+    }
+    return { nodes: record.nodes, controls };
+  }
+
+  // Each field marked invalid that no error sentence explains: none is associated with it (aria-describedby,
+  // aria-errormessage), or none of them shows a text. A field disabled, hidden or exempted is left out.
+  function invalidWithoutSentence() {
+    const found = [];
+    for (const field of document.querySelectorAll('[aria-invalid]:not([aria-invalid="false"])')) {
+      const subject = subjectOf(field);
+      if (!subject || !shown(subject) || insideExempt(field) || exempt.has(subject) || inactive(field)) continue;
+      const ids = ['aria-describedby', 'aria-errormessage'].flatMap((name) => (field.getAttribute(name) ?? '').split(/\s+/)).filter(Boolean);
+      const sentences = ids.map((id) => document.getElementById(id))
+        .filter((sentence) => sentence && shown(sentence) && !tuckedAway(sentence) && sentence.innerText.trim());
+      if (!sentences.length) found.push({ label: nameOfField(field) });
+    }
+    return found;
+  }
+
+  // A field as describe names it, with its accessible name: its aria-label, the texts it is labelled by, or
+  // its label.
+  function nameOfField(field) {
+    if (field.hasAttribute('aria-label')) return describe(field);
+    const labelledBy = (field.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)
+      .map((id) => document.getElementById(id)?.innerText.trim()).filter(Boolean).join(' ');
+    const name = (labelledBy || field.labels?.[0]?.innerText || '').trim().replace(/\s+/g, ' ');
+    return name ? `${describe(field)} « ${name} »` : describe(field);
+  }
+
+  // What the rules of contrast and distinction measure (see contrast.mjs): the boxes as nodes and the marks
+  // they paint, as computed. The focus indicators come last: giving focus can change the page.
+  async function survey() {
+    const record = recorder();
+    const texts = [];
+    for (const element of document.querySelectorAll('body *')) {
+      if (element instanceof SVGElement || element.matches('style, script') || !shown(element) || insideExempt(element)
+        || inactive(element) || unseen(element) || tuckedAway(element)) continue;
+      const colour = textColour(element);
+      if (colour) texts.push({ label: describe(element), ...record.mark({ element, pseudo: '', kind: 'texte', colour, over: true, inside: true }) });
+    }
+
+    // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
+    const controls = [];
+    for (const element of controlElements) {
+      const subject = subjectOf(element);
+      if (!subject || !shown(subject) || exempt.has(element) || exempt.has(subject) || inactive(element)
+        || element.matches(selectedState) || subject.matches(selectedState)) continue;
+      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(record.mark) });
+    }
+
+    // Each selected element once, by what draws it, unless it lies in another one: with what it contains
+    // and the pseudo-elements of its parent, which may draw a sliding indicator under it.
+    const selections = [];
+    const subjects = new Set();
+    for (const element of document.querySelectorAll(selectedState)) {
+      const subject = subjectOf(element);
+      if (!subject || subjects.has(subject)) continue;
+      subjects.add(subject);
+      if (!shown(subject) || insideExempt(element) || inactive(element) || unseen(subject)
+        || subject.parentElement?.closest(selectedState)) continue;
+      const marks = [...marksAround(familyOf(subject), selectionKinds),
+        ...(subject.parentElement ? marksAround([subject.parentElement], selectionKinds, ['::before', '::after']) : [])];
+      selections.push({ label: describe(subject), marks: marks.map(record.mark) });
+    }
+
+    // The primary actions, by their fill.
+    const primaryFills = [];
+    for (const element of new Set(primaries.flatMap((selector) => matching(selector) ?? []))) {
+      if (!shown(element) || exempt.has(element) || inactive(element) || unseen(element)) continue;
+      primaryFills.push({ label: describe(element), node: record.node(element) });
+    }
+
+    // Each disabled control once, as it is and as it would be enabled: what disables it is taken away for
+    // the time of a measure, then put back as it was. A pending action is left out.
+    const disabled = [];
+    await withoutTransitions(() => {
+      for (const element of controlElements) {
+        const subject = subjectOf(element);
+        // A pending action shows that it waits by its label, not as a disabled control.
+        if (!inactive(element) || element.matches('[data-pending]') || !subject || !shown(subject) || exempt.has(element) || exempt.has(subject)) continue;
+        const holders = [subject, ...ancestry(element)].filter((node) => disabling.some((name) => node.hasAttribute(name)));
+        const saved = holders.map((node) => [node, [...node.attributes].map(({ name, value }) => [name, value])]);
+        const asDisabled = keyedMarks(subject);
+        for (const node of holders) for (const name of disabling) node.removeAttribute(name);
+        const asEnabled = keyedMarks(subject);
+        for (const [node, attributes] of saved) putBack(node, attributes);
+        disabled.push({ label: describe(subject), disabled: asDisabled, enabled: asEnabled });
+      }
+    });
+    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled, focus: await focusIndicators() };
+  }
+
+  // Each control that takes focus once, with the marks that change when it has keyboard focus, as they are
+  // then: its own, those of what it contains, and those of its ancestors, which may draw the indicator for
+  // it. The focus is then put back where it was.
+  async function focusIndicators() {
+    const candidates = [...controlElements].filter((element) => {
+      const subject = subjectOf(element);
+      return subject && shown(subject) && !exempt.has(element) && !exempt.has(subject) && !inactive(element);
+    });
+    const marksNear = (subject) => marksAround([...familyOf(subject), ...ancestry(subject).slice(1)], focusKinds);
+    // A state set on focus, by a framework, is set before the next task.
+    const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+    // A framework that shows the focus only after a key press (React Aria keeps the last pointer or key press,
+    // and a focus given by a script does not change it) is told that the keyboard is in use, as a Tab would.
+    // The key is sent to the document alone: no control on the page receives it.
+    const pressTab = () => {
+      for (const type of ['keydown', 'keyup']) document.dispatchEvent(new KeyboardEvent(type, { key: 'Tab', code: 'Tab', bubbles: true }));
+    };
+    const before = document.activeElement;
+    return withoutTransitions(async () => {
+      // A control is seen at rest while the focus is out of it: a page may take the focus back as soon as it
+      // loses it, as a modal dialog does. Then another control is given the focus for the time of it.
+      const atRest = new Map();
+      const recordRest = () => {
+        for (const element of candidates) {
+          const subject = subjectOf(element);
+          if (atRest.has(element) || subject.contains(document.activeElement)) continue;
+          atRest.set(element, new Map(marksNear(subject).map((mark) => [keyOfMark(mark), mark.signature])));
+        }
+      };
+      before?.blur();
+      await settle();
+      recordRest();
+      for (const other of candidates) {
+        if (atRest.size === candidates.length) break;
+        other.focus({ preventScroll: true, focusVisible: true });
+        await settle();
+        recordRest();
+      }
+      const found = [];
+      for (const element of candidates.filter((candidate) => atRest.has(candidate))) {
+        pressTab();
+        element.focus({ preventScroll: true, focusVisible: true });
+        await settle();
+        if (document.activeElement !== element) continue;
+        const subject = subjectOf(element);
+        const own = recorder();
+        const changed = marksNear(subject).filter((mark) => atRest.get(element).get(keyOfMark(mark)) !== mark.signature);
+        found.push({ label: describe(subject), nodes: own.nodes, marks: changed.map(own.mark) });
+      }
+      if (before && before !== document.body) before.focus({ preventScroll: true });
+      else document.activeElement?.blur();
+      await settle();
+      return found;
+    });
+  }
+
+  // An element and its ancestors.
+  function ancestry(element) {
+    const chain = [];
+    for (let node = element; node; node = node.parentElement) chain.push(node);
+    return chain;
+  }
+
+  // All the marks of a box and of what it contains, with their own nodes, each with its key.
+  function keyedMarks(subject) {
+    const own = recorder();
+    const marks = marksAround(familyOf(subject), allKinds).map((mark) => ({ key: keyOfMark(mark), ...own.mark(mark) }));
+    return { nodes: own.nodes, marks };
+  }
+
+  // Puts the attributes of an element back as they were, in their order.
+  function putBack(node, attributes) {
+    for (const { name } of [...node.attributes]) node.removeAttribute(name);
+    for (const [name, value] of attributes) node.setAttribute(name, value);
+  }
+
+  // Measures with every transition turned off, so that a change of state shows at once, as it ends.
+  async function withoutTransitions(measure) {
+    const style = document.createElement('style');
+    style.textContent = '*, *::before, *::after { transition: none !important; }';
+    document.head.append(style);
+    try {
+      return await measure();
+    } finally {
+      // The page is restyled as it was before the transitions come back.
+      document.documentElement.getBoundingClientRect();
+      style.remove();
+    }
+  }
+
+  // The marks of boxes and of their pseudo-elements.
+  function marksAround(boxes, kinds, pseudos = ['', '::before', '::after']) {
+    return boxes.flatMap((box) => pseudos.flatMap((pseudo) => marksOf(box, pseudo, kinds)));
+  }
+
+  // The box a control is seen as: itself, or the label of a visually hidden control.
+  function subjectOf(element) {
+    return tuckedAway(element) ? element.labels?.[0] ?? element.closest('label') : element;
+  }
+
+  // A box and what it contains, shown, except other controls and what they contain.
+  function familyOf(root) {
+    const family = [root];
+    const walk = (parent) => {
+      for (const child of parent.children) {
+        if (controlElements.has(child) || !shown(child) || tuckedAway(child)) continue;
+        family.push(child);
+        walk(child);
+      }
+    };
+    walk(root);
+    return family;
+  }
+
+  // The marks a box (an element or one of its pseudo-elements) paints, among `kinds`: its fill, the sides of
+  // its border, its outline, its rings (shadows without blur that spread), its underline and the paint of an
+  // icon shape that is not in the colour of its text. A mark says whether it is drawn over the box's own fill
+  // and seen against it (inside) or against what is behind the box. `signature` tells a mark that changes.
+  function marksOf(element, pseudo, kinds) {
+    const computed = getComputedStyle(element, pseudo || null);
+    if (pseudo && (['none', 'normal'].includes(computed.content) || computed.display === 'none')) return [];
+    const marks = [];
+    const add = (kind, colour, { over = true, inside = false, signature = colour, side = '' } = {}) => {
+      if (kinds.has(kind) && colour && colour !== 'none') marks.push({ element, pseudo, kind, colour, over, inside, signature, side });
+    };
+    if (computed.backgroundColor !== 'rgba(0, 0, 0, 0)' || computed.backgroundImage !== 'none') {
+      add('fond', computed.backgroundColor, { over: false, signature: `${computed.backgroundColor} ${computed.backgroundImage}` });
+    }
+    for (const side of sides) {
+      if (painting(computed[`border${side}Style`], computed[`border${side}Width`])) add('contour', computed[`border${side}Color`], { side });
+    }
+    if (painting(computed.outlineStyle, computed.outlineWidth)) {
+      const within = Number.parseFloat(computed.outlineOffset) < 0;
+      add('contour extérieur', computed.outlineColor, { over: within, inside: within, signature: `${computed.outlineColor} ${computed.outlineWidth} ${computed.outlineOffset}` });
+    }
+    for (const [index, shadow] of computed.boxShadow.split(/,(?![^(]*\))/).entries()) {
+      if (shadow.trim() === 'none') continue;
+      const [, , blur = 0, spread = 0] = [...shadow.matchAll(/(-?[\d.]+)px/g)].map(([, length]) => Number(length));
+      const colour = /^\s*([a-z-]+\([^)]*\)|#[\da-f]+|[a-z]+)/i.exec(shadow)?.[1];
+      const inset = /\binset\b/.test(shadow);
+      if (blur === 0 && spread > 0) add('anneau', colour, { over: inset, inside: inset, signature: shadow.trim(), side: String(index) });
+    }
+    if (!pseudo && computed.textDecorationLine !== 'none' && textColour(element)) add('soulignement', computed.textDecorationColor, { inside: true });
+    if (!pseudo && textColour(element)) add('texte', textColour(element), { inside: true });
+    if (!pseudo && element instanceof SVGGeometryElement) {
+      if (computed.fill !== computed.color) add('icône', computed.fill, { inside: true, side: 'fill' });
+      if (Number.parseFloat(computed.strokeWidth) > 0 && computed.stroke !== computed.color) add('icône', computed.stroke, { inside: true, side: 'stroke' });
+    }
+    return marks;
+  }
+
+  // The colour of the text an element shows itself: its own text, the value of a field, or else its
+  // placeholder. Null when it shows none.
+  function textColour(element) {
+    const computed = getComputedStyle(element);
+    if (element.matches('select')) return computed.color;
+    if (element.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"])')) {
+      if (element.value) return computed.color;
+      return element.placeholder ? getComputedStyle(element, '::placeholder').color : null;
+    }
+    return hasOwnText(element) ? computed.color : null;
+  }
+
+  // Inside an exempted element.
+  function insideExempt(element) {
+    for (let node = element; node; node = node.parentElement) if (exempt.has(node)) return true;
+    return false;
+  }
+
+  // A disabled control and what it contains, exempt from contrast, as in WCAG.
+  function inactive(element) {
+    return Boolean(element.closest(':disabled, [aria-disabled="true"], [data-disabled]'));
+  }
+
+  // Out of reach: inert, or hidden from assistive technologies, as what lies under a modal dialog is.
+  function unseen(element) {
+    return Boolean(element.closest('[inert], [aria-hidden="true"]'));
+  }
+
+  // Inside a clipped box of at most one pixel, as a visually hidden control or text is.
+  function tuckedAway(element) {
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      const { width, height } = node.getBoundingClientRect();
+      if (width > 1 || height > 1) continue;
+      const computed = getComputedStyle(node);
+      if (computed.overflow !== 'visible' || computed.clip !== 'auto' || computed.clipPath !== 'none') return true;
+    }
+    return false;
+  }
+
+  // The boxes of a measure, each recorded once, as nodes: its parent (-1 for the root), its background and
+  // its opacity. A pseudo-element's parent is its element. A mark names its node.
+  function recorder() {
+    const ids = new Map();
+    const nodes = [];
+    const node = (element, pseudo = '') => {
+      const key = ids.get(element) ?? new Map();
+      ids.set(element, key);
+      if (key.has(pseudo)) return key.get(pseudo);
+      const parent = pseudo ? node(element) : element.parentElement ? node(element.parentElement) : -1;
+      const computed = getComputedStyle(element, pseudo || null);
+      nodes.push({ parent, background: computed.backgroundColor, image: computed.backgroundImage, opacity: computed.opacity });
+      key.set(pseudo, nodes.length - 1);
+      return nodes.length - 1;
+    };
+    const mark = ({ element, pseudo, kind, colour, over, inside }) => ({ node: node(element, pseudo), kind, colour, over, inside });
+    return { nodes, node, mark };
+  }
+}
+
+// Lengths are compared in pixels. The tolerance absorbs the rounding of layout, far below what an eye or a
+// 1px drift can show.
+const layoutTolerance = 0.05;
+const near = (found, expected) => Math.abs(found - expected) <= layoutTolerance;
+const pixelLength = (text) => {
+  const match = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)px$/.exec(text.trim());
+  return match ? Number(match[1]) : Number.NaN;
+};
+const showPixels = (px) => `${Number(px.toFixed(2))}px`;
+// A length DESIGN.md writes relative to the font size (1.55, -0.02em) is shown in pixels, as it is compared.
+const showRelative = ({ px, label }) => (label.endsWith('px') ? label : `${showPixels(px)}, soit ${label}`);
+
+function showColour(text) {
+  const colour = renderedColour(text);
+  if (!colour) return text;
+  if (colour.alpha === 0) return 'transparent';
+  if (colour.alpha < 1) return text;
+  return rgbToHex(colour.rgb);
+}
+
+// A colour follows its token only when it is opaque and equal to it, channel for channel.
+function sameColour(text, expected) {
+  const colour = renderedColour(text);
+  return Boolean(colour) && colour.alpha === 1 && sameRgb(colour.rgb, expected.rgb);
+}
+
+// The radii of the four corners as they are drawn, horizontal then vertical: a percentage is taken of the
+// box, and corners that would overlap are all scaled down by the same factor, as CSS does. A control whose
+// radius is at least half its height is thus drawn like the 999px token.
+function drawnRadii(corners, width, height) {
+  const sized = corners.map((text) => {
+    const [horizontal, vertical = horizontal] = text.trim().split(/\s+/);
+    const size = (part, full) => (part.endsWith('%') ? (Number.parseFloat(part) / 100) * full : pixelLength(part));
+    return [size(horizontal, width), size(vertical, height)];
+  });
+  const [topLeft, topRight, bottomRight, bottomLeft] = sized;
+  const fit = (side, a, b) => (a + b > 0 ? side / (a + b) : 1);
+  const factor = Math.min(1, fit(width, topLeft[0], topRight[0]), fit(width, bottomLeft[0], bottomRight[0]),
+    fit(height, topLeft[1], bottomLeft[1]), fit(height, topRight[1], bottomRight[1]));
+  return sized.flat().map((radius) => radius * factor);
+}
+
+// The family a text is set in: the first of the list, whatever its quotes and letter case.
+const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').toLowerCase();
+
+// The colours of the displayed espace that nuit and nuit-doux stand for, as expected colours. Under Gaia par
+// défaut, they are the tokens themselves, named as DESIGN.md names them.
+function espaceColours(colors, apparence) {
+  const labels = { nuit: 'couleur primaire de l’espace', 'nuit-doux': 'teinte pâle de la couleur primaire' };
+  return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors)).map(([token, hex]) => {
+    const own = typeof colors[token] === 'string' && colors[token].toUpperCase() === hex;
+    return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labels[token]} ${hex} (${token})` }];
+  }));
+}
+
+// The nuit tokens of DESIGN.md that the displayed espace must not show, given its own colours that stand for
+// them: none when its couleur primaire is nuit, as under Gaia par défaut and in the console fournisseur.
+function stayingNuit(colors, espace) {
+  if (sameColour(String(colors.nuit), espace.nuit)) return [];
+  return ['nuit', 'nuit-doux'].filter((token) => typeof colors[token] === 'string' && renderedColour(colors[token]))
+    .map((token) => ({ token, hex: colors[token], rgb: renderedColour(colors[token]).rgb }))
+    .filter(({ rgb }) => !Object.values(espace).some((own) => sameRgb(own.rgb, rgb)));
+}
+
+// The opaque colours of a computed value (a colour, a shadow, a gradient) that are one of `tokens`.
+function* tokensIn(value, tokens) {
+  for (const literal of colourLiterals(value, { names: 'none' })) {
+    const colour = renderedColour(literal.text);
+    if (colour?.alpha !== 1) continue;
+    yield* tokens.filter(({ rgb }) => sameRgb(rgb, colour.rgb));
+  }
+}
+
+// What an element that paints no background of its own shows through it: the colours behind it, as
+// contrast.mjs composes them, each as whole channels (null when they cannot be told); undefined for an
+// element that paints one.
+function shownThrough(surfaces, node) {
+  const { background, image } = surfaces[node];
+  if (image !== 'none' || renderedColour(background)?.alpha !== 0) return undefined;
+  return surfaceBehind(surfaces, node)?.map((rgb) => rgb.map(Math.round)) ?? null;
+}
+
+// The background of an element, as a finding shows it, when it is not the colour expected; null when it is.
+// An element that paints none shows the surface it lies on: it follows its token when that surface is the
+// token, whatever element paints it, and is reported with what it lets through otherwise.
+function otherBackground(style, through, expected) {
+  if (through === undefined) return sameColour(style['background-color'], expected) ? null : showColour(style['background-color']);
+  if (through === null) return 'transparent, sur une image ou trop de dégradés';
+  if (through.every((rgb) => sameRgb(rgb, expected.rgb))) return null;
+  return `transparent, sur ${[...new Set(through.map(rgbToHex))].join(', ')}`;
+}
+
+// The mismatches between what a component entry expects and one element: rule, what is compared, the value
+// found and the value DESIGN.md expects. A colour of the nuit tokens is that of the displayed espace.
+// `through` is what the element shows where it paints no background (see shownThrough).
+function* mismatches(expected, { style, width, height, through }, espace) {
+  const { rounded, typography, minHeight, size, padding } = expected;
+  const [backgroundColor, textColor] = [expected.backgroundColor, expected.textColor]
+    .map((colour) => (colour && espace[colour.token]) ?? colour);
+  const background = backgroundColor && otherBackground(style, through, backgroundColor);
+  if (background) yield { rule: 'fond', what: 'fond', found: background, expected: backgroundColor.label };
+  if (textColor && !sameColour(style.color, textColor)) {
+    yield { rule: 'texte', what: 'couleur du texte', found: showColour(style.color), expected: textColor.label };
+  }
+  if (rounded) {
+    const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((corner) => style[`border-${corner}-radius`]);
+    const drawn = drawnRadii(corners, width, height);
+    const token = drawnRadii(corners.map(() => `${rounded.px}px`), width, height);
+    if (!drawn.every((radius, index) => near(radius, token[index]))) {
+      const found = corners.every((corner) => corner === corners[0]) ? corners[0] : corners.join(' ');
+      yield { rule: 'rayon', what: 'rayon', found, expected: rounded.label };
+    }
+  }
+  if (typography) {
+    const typographic = (what, found, wanted) => ({ rule: 'typographie', what, found, expected: `${wanted} (typography.${typography.token})` });
+    if (typography.fontFamily !== undefined && firstFamily(style['font-family']) !== firstFamily(typography.fontFamily)) {
+      yield typographic('police', style['font-family'], typography.fontFamily);
+    }
+    if (typography.fontSize !== undefined && !near(pixelLength(style['font-size']), typography.fontSize)) {
+      yield typographic('taille du texte', style['font-size'], showPixels(typography.fontSize));
+    }
+    if (typography.fontWeight !== undefined && Number(style['font-weight']) !== typography.fontWeight) {
+      yield typographic('graisse', style['font-weight'], typography.fontWeight);
+    }
+    if (typography.lineHeight && !near(pixelLength(style['line-height']), typography.lineHeight.px)) {
+      yield typographic('interligne', style['line-height'], showRelative(typography.lineHeight));
+    }
+    // « normal » adds no space between letters.
+    const spacing = style['letter-spacing'] === 'normal' ? 0 : pixelLength(style['letter-spacing']);
+    if (typography.letterSpacing && !near(spacing, typography.letterSpacing.px)) {
+      yield typographic('interlettrage', style['letter-spacing'], showRelative(typography.letterSpacing));
+    }
+  }
+  if (expected.height && !near(height, expected.height.px)) {
+    yield { rule: 'hauteur', what: 'hauteur', found: showPixels(height), expected: expected.height.label };
+  }
+  if (minHeight && !near(pixelLength(style['min-height']), minHeight.px)) {
+    yield { rule: 'hauteur-min', what: 'hauteur minimale', found: style['min-height'], expected: minHeight.label };
+  }
+  if (size && !(near(width, size.px) && near(height, size.px))) {
+    yield { rule: 'dimensions', what: 'largeur × hauteur', found: `${showPixels(width)} × ${showPixels(height)}`, expected: `${size.label} × ${size.label}` };
+  }
+  if (expected.width && !near(width, expected.width.px)) {
+    yield { rule: 'largeur', what: 'largeur', found: showPixels(width), expected: expected.width.label };
+  }
+  if (padding) {
+    const sides = ['top', 'right', 'bottom', 'left'].map((side) => style[`padding-${side}`]);
+    if (!sides.every((side, index) => near(pixelLength(side), padding.sides[index]))) {
+      yield { rule: 'marge-interne', what: 'marge intérieure', found: sides.join(' '), expected: padding.label };
+    }
+  }
+}
+
+// Brings a page to rest, as it is captured and inspected. A state is reached with gestures, which leave the
+// pointer on the last action clicked: it goes to the corner of the page, so that no control shows its hover
+// in place of what its entry describes, unless the pointer holds the state (`survol`). What follows the
+// pointer may do so a moment later, as React does: two frames are left for it. Then every animation that
+// ends has ended: an element that appears is inspected as it stays, not halfway through its entrance, nor a
+// fill halfway back from its hover. A skeleton's shimmer or a spinner never ends: they are inspected as they
+// are.
+export async function atRest(page, { survol = false } = {}) {
+  if (!survol) await page.mouse.move(0, 0);
+  await page.evaluate(async () => {
+    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+    await Promise.all(document.getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map((animation) => animation.finished.catch(() => {})));
+  });
+}
+
+// The width of a phone, at which the document must not scroll horizontally and no text may be clipped.
+const phoneWidth = 390;
+
+// The rendered design check of a DESIGN.md header (as `readHeader` returns it), for one run over several
+// pages. Reading the header checks it: an unreadable component entry, `selecteurs` key or exception is a
+// DesignError, before any page is opened.
+//
+// `inspect(page, apparence, { forcedColours })` returns the findings of one page open in Chromium, rendered
+// with the given apparence de l'espace; with `forcedColours`, the page is rendered under forced-colours
+// emulation and only the rule of forced colours applies. The rules of overflow apply when the page is at most
+// 390 px wide. Each finding names its rule, the element, the value found and what is expected; a
+// component finding also names its component and selector. Height, width and size are those of the element's
+// border box as it is drawn: a transform still running would change them, so a page is inspected at rest
+// (`atRest`). A selector Chromium cannot read is a DesignError, not a finding.
+//
+// `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed
+// and the selector exceptions that matched nothing. It also lists the entries marked prevue, for information.
+export function screenCheck(header) {
+  const components = readComponents(header);
+  const exceptions = readExceptions(header).selectors;
+  const compared = components.filter((component) => !component.planned);
+  const colors = header.tokens.colors ?? {};
+  // The primary actions, which must stay apart from the destructive action, by the background of its entry:
+  // a colour it will have once built, while it is still prevue.
+  const primarySelectors = compared.filter(({ name }) => name.startsWith('button-primary')).flatMap(({ selectors }) => selectors);
+  const destructive = components.find(({ name }) => name === 'button-destructive')?.expected.backgroundColor;
+  const shownComponents = new Set();
+  const usedExceptions = new Set();
+
+  async function inspect(page, apparence, { forcedColours = false } = {}) {
+    const espace = espaceColours(colors, apparence);
+    const nuitTokens = stayingNuit(colors, espace);
+    // Roles are those Playwright computes, as `getByRole` finds them.
+    const interactive = (await Promise.all(interactiveRoles.map(async (role) => (await page.getByRole(role).elementHandles())
+      .map((element) => ({ element, role }))))).flat();
+    let collected;
+    try {
+      collected = await page.evaluate(collect, {
+        components: compared.map(({ selectors }) => ({ selectors })),
+        exceptions: exceptions.map(({ selector }) => ({ selector })),
+        interactive,
+        properties,
+        surveyPaint: nuitTokens.length > 0,
+        primaries: primarySelectors,
+        narrow: (page.viewportSize()?.width ?? Infinity) <= phoneWidth,
+        forcedColours,
+        logo: apparence.logo?.url ?? null,
+      });
+    } finally {
+      await Promise.all(interactive.map(({ element }) => element.dispose()));
+    }
+    const findings = [];
+    for (const [index, exception] of exceptions.entries()) {
+      const { unreadable, matched } = collected.exceptions[index];
+      if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
+      if (matched) usedExceptions.add(exception);
+    }
+    if (forcedColours) return forcedColoursFindings(collected.forced, { apparence });
+    const surfaces = withFills(collected.surfaces);
+    for (const [index, component] of compared.entries()) {
+      if (collected.components[index].matched) shownComponents.add(component);
+      for (const { selector, unreadable, elements } of collected.components[index].selectors) {
+        if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
+        for (const element of elements) {
+          const through = shownThrough(surfaces, element.node);
+          for (const { rule, what, found, expected } of mismatches(component.expected, { ...element, through }, espace)) {
+            findings.push({
+              rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
+              message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
+            });
+          }
+        }
+      }
+    }
+    for (const { role, label } of collected.unknown) {
+      findings.push({
+        rule: 'sans-fiche', element: label, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
+        message: `élément interactif (rôle ${role}) sans fiche ni exception : ${label} ; à relier à une fiche dans selecteurs, ou à inscrire dans exceptions.`,
+      });
+    }
+    // An element is reported once for each property it paints nuit or nuit-doux, whichever it shows first.
+    const primary = `couleur primaire de l’espace ${apparence.couleurPrimaire.toUpperCase()}, ou une couleur hors de nuit et nuit-doux`;
+    for (const { label, paint } of collected.painted) {
+      const reported = new Set();
+      for (const { property, value } of paint) {
+        for (const { token, hex } of tokensIn(value, nuitTokens)) {
+          if (reported.has(property)) continue;
+          reported.add(property);
+          findings.push({
+            rule: 'apparence', element: label, property, apparence: apparence.nom, found: `${token} ${hex}`, expected: primary,
+            message: `${property} en ${token} ${hex} sous l’apparence « ${apparence.nom} » : ${label} ; attendu ${primary}.`,
+          });
+        }
+      }
+    }
+    findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
+    findings.push(...logoFindings(collected.logos, { apparence }));
+    const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
+    const { overflow } = collected;
+    const culprits = overflow?.culprits.filter((culprit) => !culprit.exempt) ?? [];
+    // A document that only exempted elements make scroll is silent.
+    if (overflow?.scroll > 0 && (culprits.length || !overflow.culprits.length)) {
+      const label = culprits.map((culprit) => culprit.label).join(', ') || 'document';
+      add('debordement', label, `${overflow.scroll}px`, '0px',
+        `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`);
+    }
+    for (const { label } of collected.clipped) {
+      add('texte-coupe', label, 'texte coupé', 'texte entier',
+        `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
+    }
+    for (const { label } of collected.errors) {
+      add('erreur-sans-phrase', label, 'aucune phrase d’erreur', 'une phrase d’erreur reliée au champ',
+        `champ marqué invalide sans phrase d’erreur visible qui lui soit reliée (aria-describedby ou aria-errormessage) : ${label} ; une erreur signalée par la couleur seule ne se lit pas.`);
+    }
+    return findings;
+  }
+
+  function finish() {
+    const findings = [];
+    for (const component of compared.filter((entry) => !shownComponents.has(entry))) {
+      findings.push({
+        rule: 'non-affichee', component: component.name, file: 'DESIGN.md', line: header.lineOf(['selecteurs', component.name]),
+        message: `fiche « ${component.name} » : ses sélecteurs ne désignent aucun élément des écrans ouverts ; à corriger, ou à marquer prevue.`,
+      });
+    }
+    for (const exception of exceptions.filter((entry) => !usedExceptions.has(entry))) {
+      findings.push({
+        rule: 'exception', file: 'DESIGN.md', line: exception.line,
+        message: `exception sans effet : « ${exception.selector} » ne désigne aucun élément des écrans ouverts ; à retirer de DESIGN.md, ou à corriger.`,
+      });
+    }
+    return { findings, planned: components.filter((component) => component.planned).map((component) => component.name) };
+  }
+
+  return { inspect, finish };
+}

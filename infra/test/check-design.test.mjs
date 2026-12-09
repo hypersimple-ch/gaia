@@ -678,6 +678,24 @@ test('reports an exception that no longer matches anything, and no comment silen
   ]);
 });
 
+test('ignores a selector exception, which belongs to the rendered check, and keeps file exceptions working', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithExceptions([
+      '  - selecteur: ".google-login-button"',
+      '    raison: Bouton de connexion Google.',
+      '  - fichier: apps/web/app/logo.tsx',
+      '    valeurs: ["#4285F4"]',
+      '    raison: Couleurs de marque du logo Google.',
+    ].join('\n')),
+    'apps/web/app/logo.tsx': 'export const Logo = () => <path fill="#4285F4" stroke="#123456" />;\n',
+  });
+
+  const result = check(root, { strict: true });
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(sorted(result.findings), [{ file: 'apps/web/app/logo.tsx', line: 1, rule: 'couleur' }]);
+});
+
 test('fails in every mode on a malformed exception', (t) => {
   const page = { 'apps/web/app/page.tsx': "import { Card } from '@gaia/ui';\n" };
   const broken = {
@@ -688,6 +706,10 @@ test('fails in every mode on a malformed exception', (t) => {
     'valeurs not a list': '  - fichier: apps/web/app/page.tsx\n    valeurs: "#fff"\n    raison: Essai.',
     'empty valeurs': '  - fichier: apps/web/app/page.tsx\n    valeurs: []\n    raison: Essai.',
     'fichier not a string': '  - fichier: [apps/web/app/page.tsx]\n    valeurs: ["#fff"]\n    raison: Essai.',
+    'both fichier and selecteur': '  - fichier: apps/web/app/page.tsx\n    selecteur: .google\n    valeurs: ["#fff"]\n    raison: Essai.',
+    'selecteur without raison': '  - selecteur: .google',
+    'empty selecteur': '  - selecteur: ""\n    raison: Essai.',
+    'selecteur with valeurs': '  - selecteur: .google\n    valeurs: ["#fff"]\n    raison: Essai.',
   };
 
   for (const [name, exceptions] of Object.entries(broken)) {

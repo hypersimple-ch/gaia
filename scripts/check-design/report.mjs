@@ -1,0 +1,46 @@
+// The output shared by the design checks: their options, one French line per finding, a workflow warning in
+// GitHub Actions, a count per rule and the exit status.
+
+// A check that cannot run stops in every mode, rather than pass as « no finding ».
+export function stop(name, message) {
+  console.error(`${name} impossible : ${message}`);
+  process.exit(2);
+}
+
+// The command line of a check: --strict, the options with a value it names (`--name=value`, in `values`),
+// and its operands.
+export function readOptions(name, usage, options = process.argv.slice(2), valued = []) {
+  const value = (option) => valued.find((key) => option.startsWith(`--${key}=`));
+  const unknown = options.filter((option) => option.startsWith('-') && option !== '--strict' && !value(option));
+  if (unknown.length) stop(name, `option inconnue ${unknown.join(', ')}. Usage : ${usage}`);
+  const values = Object.fromEntries(options.filter(value).map((option) => [value(option), option.slice(value(option).length + 3)]));
+  return { strict: options.includes('--strict'), values, operands: options.filter((option) => !option.startsWith('-')) };
+}
+
+// Workflow commands escape their data and, more strictly, their properties.
+const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const escapeProperty = (value) => escapeData(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
+
+// Prints the findings of a check, each with the place it was found (`where`), its rule and its message. A
+// finding with a file and a line is annotated there on the pull request; a finding without a source line
+// (a rendered screen) carries its place in the annotation. Findings only fail the check with --strict.
+export function report(name, findings, { strict, title }) {
+  const inGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+  for (const { where, rule, message, file, line } of findings) {
+    console.log(`${where} [${rule}] ${message}`);
+    if (inGitHubActions) {
+      const source = file === undefined ? '' : `file=${escapeProperty(file)},line=${line},`;
+      const text = file === undefined ? `${where} ${message}` : message;
+      console.log(`::warning ${source}title=${escapeProperty(`${title} : ${rule}`)}::${escapeData(text)}`);
+    }
+  }
+
+  if (findings.length === 0) {
+    console.log(`${name} : aucun écart.`);
+  } else {
+    const counts = Map.groupBy(findings, (finding) => finding.rule);
+    console.log(`\n${name} : ${findings.length} écart${findings.length > 1 ? 's' : ''}.`);
+    for (const [rule, list] of counts) console.log(`  ${rule} : ${list.length}`);
+  }
+  if (strict && findings.length) process.exitCode = 1;
+}

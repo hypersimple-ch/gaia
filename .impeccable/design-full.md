@@ -270,10 +270,56 @@ components:
     rounded: "{rounded.controle}"
     height: "48px"
     padding: "6px 8px 6px 6px"
+selecteurs:
+  button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"])']
+  button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
+  button-secondary: ['.gaia-action-button[data-variant="secondary"]', ".chat-new", ".workspace-admin-new"]
+  button-tertiary: ['.gaia-action-button[data-variant="ghost"]']
+  button-destructive: prevue
+  button-send: [".chat-send"]
+  button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
+  field: ["input.gaia-input:not([readonly])"]
+  field-multiline: ["textarea.gaia-input"]
+  field-readonly: [".locked-email .gaia-input"]
+  chat-input: [".chat-composer-box"]
+  user-bubble: [".chat-user .chat-message-text"]
+  source-chip: prevue
+  source-number: prevue
+  sidebar-item: [".chat-history-row:not([data-selected])", ".workspace-nav-link:not([aria-current])"]
+  sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]"]
+  confirmation-card: prevue
+  dialog: [".gaia-modal"]
+  login-card: [".auth-panel"]
+  alert: [".chat-credit-notices .credit-notice-content"]
+  alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
+  tooltip: [".chat-tooltip"]
+  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".provider-catalogue-popover"]
+  menu-item:
+    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible])"
+    - '.chat-history-popover [role="menuitem"]:not([data-focused])'
+    - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
+    - ".provider-catalogue-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
+  menu-item-selected:
+    - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible])"
+    - '.chat-history-popover [role="menuitem"][data-focused]'
+    - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+    - ".provider-catalogue-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+  tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
+  tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
+  avatar: [".workspace-avatar"]
+  search-highlight: [".chat-result mark"]
+  alert-info: [".notice:not([data-error])", ".chat-composer-status:not([data-error])"]
+  table-row: [".gaia-table tbody tr"]
+  settings-row: prevue
+  action-confirmation: [".gaia-action-toast:not([data-error])"]
+  list-search-field: [".chat-history-search"]
+  account-button: [".workspace-account summary"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
     raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
+  - selecteur: ".google-login-button"
+    raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
 ---
 
 # Design System: Gaia
@@ -433,8 +479,10 @@ fait accompli est une coche grise.
 
 **La règle « une exception s'écrit dans DESIGN.md ».** Une valeur hors des jetons admise pour
 une bonne raison (les couleurs de marque du logo Google) s'inscrit dans la liste `exceptions`
-de l'en-tête de `DESIGN.md` : `fichier`, `valeurs`, `raison`. `pnpm check:design` n'accepte
-aucun autre moyen de taire un écart, et signale une exception qui ne couvre plus rien.
+de l'en-tête de `DESIGN.md` : `fichier`, `valeurs`, `raison`. Un élément affiché dont l'aspect
+est imposé (le bouton de connexion Google) s'y inscrit par `selecteur` et `raison` : `pnpm
+check:design:screen` ne le compare à aucune règle. Aucun autre moyen ne tait un écart, et une
+exception qui ne couvre plus rien est signalée.
 
 ## Typography
 
@@ -619,6 +667,16 @@ structure et les champs cachés natifs (`csrf`, `action`). Les menus et dialogue
 portalisés reprennent le thème de l’espace affiché.
 Dans une navigation, le marqueur de page courante et le focus visible restent distincts ;
 ne pas ajouter de soulignement au survol. Garder les liens dans le texte reconnaissables.
+
+**La règle « une fiche, ses sélecteurs ».** Chaque fiche de `components` est reliée à l'écran par
+la clé `selecteurs` de l'en-tête de `DESIGN.md` : la liste des sélecteurs CSS des éléments qui la
+portent, ou `prevue` tant qu'aucun écran ne la montre. Une variante d'état s'écrit avec l'attribut
+que pose React Aria (`[data-selected]`, `[data-hovered]`) ou avec l'attribut ARIA de l'élément
+(`[aria-current="page"]`). `pnpm check:design:screen` compare chaque élément ainsi désigné à sa
+fiche ; une fiche absente de `selecteurs` arrête la vérification. Elle signale aussi une fiche que
+ses sélecteurs ne désignent sur aucun écran, et un élément interactif (bouton, lien, champ, case,
+onglet, élément de menu, liste déroulante, interrupteur) qu'aucun sélecteur ni aucune exception ne
+désigne ; les fiches `prevue` sont seulement listées.
 
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris

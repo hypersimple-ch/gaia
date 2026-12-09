@@ -5,6 +5,12 @@ on: pull_request
 permissions:
   contents: read
 
+# A new push to the pull request cancels the run it replaces: only the last
+# commit's result counts, and the design parts take up to 20 minutes each.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     name: Types, infrastructure et journal
@@ -23,6 +29,8 @@ jobs:
       # its own host backend binary and a disposable PostgreSQL image.
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/web' -r run build
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/backend' -r --if-present run test
+      # The page inspection of the rendered design check (#179) loads static pages in Chromium.
+      - uses: ./.github/actions/chromium
       - run: node --test infra/test/*.test.mjs
       - run: docker pull postgres:17-alpine && node --test infra/test/journal-retention.integration.mjs
 
@@ -76,6 +84,32 @@ jobs:
       # Exercise the production build replay just created, not a second build.
       - run: pnpm --filter @gaia/provider test
 
+  design-screen:
+    name: Design à l'écran (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    # Each part renders every screen under two of the six passes (#191): the
+    # whole no longer fits in 20 minutes on one runner. The console fournisseur
+    # is built and rendered in parts 1 and 2, which hold Gaia par défaut (#192).
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - *checkout
+      - uses: ./.github/actions/install
+      # Reads the tenant image layers the previews and main publish; writes none.
+      - uses: ./.github/actions/tenant-image
+      - uses: ./.github/actions/chromium
+      # Warns on design drift (#177): findings are annotations, not a failure.
+      - run: pnpm check:design:screen --shard=${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: captures-design-ecran-${{ matrix.shard }}
+          path: captures/design-ecran/
+          retention-days: 7
+
   preview:
     name: Aperçus isolés (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
@@ -91,10 +125,7 @@ jobs:
         with:
           # One writer per PR. Keep cache upload off the full replay path.
           export-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: preview-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - uses: ./.github/actions/chromium
       # Shard files, not interactions: both simultaneous tenants in an isolation
       # test still share the same Docker daemon and browser on the same runner.
       - run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/4 infra/test/preview-*.integration.mjs

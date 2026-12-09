@@ -1,0 +1,215 @@
+// The rules of contrast and distinction of the rendered design check, from what the page survey measured:
+// every text reaches 4.5:1 against its background; a control's boundary, a selection indicator and a focus
+// indicator reach 3:1 against what is behind them; the primary action and a disabled control stay apart from
+// the destructive action and from the same control enabled by 1.5:1. Ratios are those of WCAG.
+//
+// The page sends computed values only. Each box (an element or a pseudo-element) is a node: its parent, its
+// background (colour and image) and its opacity. Each mark (a text, a fill, a border, an outline, a ring, an
+// underline, an icon) names its node, its colour, whether it is drawn over the node's own background and
+// whether it is seen against that background (inside) or against what is behind the node (outside). Here the
+// nodes are composed as Chromium paints them, alpha and opacity included, down to the white canvas.
+import { colourLiterals, renderedColour, rgbToHex } from './colours.mjs';
+
+export const thresholds = { texte: 4.5, marque: 3, distinction: 1.5 };
+
+const transparent = { rgb: [0, 0, 0], alpha: 0 };
+const canvas = { rgb: [255, 255, 255], alpha: 1 };
+
+// One colour over another, both with straight alpha.
+function compose(top, bottom) {
+  const alpha = top.alpha + bottom.alpha * (1 - top.alpha);
+  if (alpha === 0) return transparent;
+  return { rgb: top.rgb.map((channel, index) => (channel * top.alpha + bottom.rgb[index] * bottom.alpha * (1 - top.alpha)) / alpha), alpha };
+}
+
+// What a node's background paints: its colour, or each stop of its gradients over that colour. An image
+// cannot be read from computed values: such a background is unknown (null), and so is all that is seen on it.
+function fillsOf({ background, image }) {
+  const colour = renderedColour(background) ?? transparent;
+  if (image === 'none') return [colour];
+  if (/url\(/.test(image) || !/gradient\(/.test(image)) return null;
+  const stops = [...colourLiterals(image, { names: 'none' })].map((literal) => renderedColour(literal.text)).filter(Boolean);
+  return stops.length ? stops.map((stop) => compose(stop, colour)) : [colour];
+}
+
+// At most this many possible colours are followed for one point: each gradient of the chain multiplies them.
+// Beyond, the point is unknown, rather than measured on some of them.
+const candidates = 32;
+
+// The colours a point of `node` can show, as opaque sRGB channels from 0 to 255 (fractional), with `paint`
+// drawn in the node (over its own background if `over`), through the backgrounds and opacities of the node
+// and of its ancestors. Several colours when a gradient lies behind; null when an image does, or too many
+// gradients.
+function seen(nodes, node, paint, over) {
+  let colours = [paint];
+  for (let id = node, own = true; id !== -1; id = nodes[id].parent, own = false) {
+    const { fills, opacity } = nodes[id];
+    if (fills === null) return null;
+    if (over || !own) colours = colours.flatMap((top) => fills.map((fill) => compose(top, fill)));
+    if (colours.length > candidates) return null;
+    colours = colours.map(({ rgb, alpha }) => ({ rgb, alpha: alpha * opacity }));
+  }
+  return colours.map((colour) => compose(colour, canvas).rgb);
+}
+
+// What lies behind everything a node paints: its background and those of its ancestors.
+const backdrop = (nodes, node) => (node === -1 ? [canvas.rgb] : seen(nodes, node, transparent, true));
+
+// What shows behind a node, where it paints nothing: the backgrounds of its ancestors, down to the canvas.
+// Several colours under a gradient; null under an image, or under too many gradients.
+export const surfaceBehind = (nodes, node) => backdrop(nodes, nodes[node].parent);
+
+const linear = (channel) => {
+  const value = channel / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+};
+const luminance = (rgb) => {
+  const [red, green, blue] = rgb.map(linear);
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+const ratioOf = (one, other) => {
+  const [lighter, darker] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+};
+
+// The weakest contrast between two sets of possible colours, with the two colours that give it.
+function weakest(ones, others) {
+  let found = null;
+  for (const one of ones) {
+    for (const other of others) {
+      const ratio = ratioOf(one, other);
+      if (!found || ratio < found.ratio) found = { ratio, seen: one, against: other };
+    }
+  }
+  return found;
+}
+
+// The nodes as the page sent them, with what their backgrounds paint.
+export const withFills = (nodes) => nodes.map((node) => ({ ...node, opacity: Number(node.opacity), fills: fillsOf(node) }));
+
+// A mark as it is seen and what it is seen against, with the contrast between them; null when it cannot be
+// told (a colour that cannot be read, an image behind) or when it paints nothing.
+export function measure(nodes, mark) {
+  const shown = appearance(nodes, mark);
+  const behind = backdrop(nodes, mark.inside ? mark.node : nodes[mark.node].parent);
+  if (!shown || !behind) return null;
+  return { kind: mark.kind, ...weakest(shown, behind) };
+}
+
+// The colours a mark shows; null when they cannot be told, or when it paints nothing.
+function appearance(nodes, { node, kind, colour, over }) {
+  if (kind === 'fond') return backdrop(nodes, node);
+  const paint = renderedColour(colour);
+  if (!paint || paint.alpha === 0) return null;
+  return seen(nodes, node, paint, over);
+}
+
+// A mark is drawn when it can be told from what is behind it at all.
+const drawn = (measured) => measured && measured.ratio > 1.0001;
+
+// A ratio as WCAG compares it, never rounded up: 4.499 shows as 4,49:1.
+export const showRatio = (ratio) => `${String(Math.floor(ratio * 100) / 100).replace('.', ',')}:1`;
+const hexOf = (rgb) => rgbToHex(rgb.map((channel) => Math.round(channel)));
+export const showPair = ({ seen: one, against }) => `${hexOf(one)} sur ${hexOf(against)}`;
+const showMark = (measured) => `${measured.kind} ${showPair(measured)} (${showRatio(measured.ratio)})`;
+
+// The findings of the rules of contrast and distinction for one surveyed page, under `apparence`.
+export function legibilityFindings(survey, { apparence, destructive }) {
+  const nodes = withFills(survey.nodes);
+  const findings = [];
+  const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
+
+  for (const { label, ...mark } of survey.texts) {
+    const measured = measure(nodes, mark);
+    if (!measured || measured.ratio >= thresholds.texte) continue;
+    const found = `${showPair(measured)} (${showRatio(measured.ratio)})`;
+    add('contraste-texte', label, found, showRatio(thresholds.texte),
+      `contraste du texte : ${found}, attendu ${showRatio(thresholds.texte)} au moins ; élément ${label}.`);
+  }
+
+  // A control's boundary and a selection indicator, by their clearest mark; a control or a selection that
+  // paints nothing distinct is told by its text alone.
+  for (const [rule, what, list] of [['contraste-controle', 'contour du contrôle', survey.controls],
+    ['contraste-selection', 'indicateur de sélection', survey.selections]]) {
+    for (const { label, marks } of list) {
+      const clearest = clearestOf(nodes, marks);
+      if (!clearest || clearest.ratio >= thresholds.marque) continue;
+      const found = showMark(clearest);
+      add(rule, label, found, showRatio(thresholds.marque),
+        `${what}, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+    }
+  }
+
+  for (const { label, nodes: focused, marks } of survey.focus) {
+    const clearest = clearestOf(withFills(focused), marks);
+    if (clearest && clearest.ratio >= thresholds.marque) continue;
+    const found = clearest ? showMark(clearest) : 'aucune marque visible';
+    add('contraste-focus', label, found, showRatio(thresholds.marque),
+      `indicateur de focus, avec le focus du clavier, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+  }
+
+  for (const { label, node } of destructive ? survey.primaryFills : []) {
+    const fill = backdrop(nodes, node);
+    const measured = fill && weakest(fill, [destructive.rgb]);
+    if (!measured || measured.ratio >= thresholds.distinction) continue;
+    const found = `${hexOf(measured.seen)} contre ${destructive.label} (${showRatio(measured.ratio)})`;
+    add('distinction-destructive', label, found, showRatio(thresholds.distinction),
+      `l’action principale se confond avec l’action destructive : fond ${found}, attendu ${showRatio(thresholds.distinction)} au moins ; élément ${label}.`);
+  }
+
+  for (const { label, disabled, enabled } of survey.disabled) {
+    const clearest = clearestChange(disabled, enabled);
+    if (!clearest || clearest.ratio >= thresholds.distinction) continue;
+    add('distinction-desactive', label, clearest.found, showRatio(thresholds.distinction),
+      `le contrôle désactivé se confond avec le même contrôle actif, son changement le plus net : ${clearest.found}, attendu ${showRatio(thresholds.distinction)} au moins ; élément ${label}.`);
+  }
+  return findings;
+}
+
+// The findings of the rule of forced colours for one surveyed page, rendered under forced-colours emulation:
+// a button or a field whose clearest border or outline stays below 3:1 against what is behind it, or that
+// shows none. Backgrounds and shadows are gone there: a border is what still draws a control.
+export function forcedColoursFindings({ nodes, controls }, { apparence }) {
+  const withNodes = withFills(nodes);
+  const findings = [];
+  for (const { label, marks } of controls) {
+    const clearest = clearestOf(withNodes, marks);
+    if (clearest && clearest.ratio >= thresholds.marque) continue;
+    const found = clearest ? showMark(clearest) : 'aucun contour visible';
+    findings.push({
+      rule: 'couleurs-forcees', element: label, apparence: apparence.nom, found, expected: showRatio(thresholds.marque),
+      message: `en couleurs forcées, contour du bouton ou du champ, sa marque la plus nette : ${found}, attendu un contour à ${showRatio(thresholds.marque)} au moins ; élément ${label}.`,
+    });
+  }
+  return findings;
+}
+
+// The clearest change between a control disabled and the same control enabled: a mark both show, from one
+// colour to the other, or a mark only one shows, against what is behind it. Null when it shows no mark.
+function clearestChange(disabled, enabled) {
+  const [asDisabled, asEnabled] = [disabled.nodes, enabled.nodes].map(withFills);
+  const enabledMarks = new Map(enabled.marks.map((mark) => [mark.key, mark]));
+  const changes = [];
+  const alone = (nodes, mark, state) => {
+    const measured = measure(nodes, mark);
+    if (measured) changes.push({ ratio: measured.ratio, found: `${mark.kind} ${showPair(measured)}, ${state} seulement (${showRatio(measured.ratio)})` });
+  };
+  for (const mark of disabled.marks) {
+    const other = enabledMarks.get(mark.key);
+    enabledMarks.delete(mark.key);
+    if (!other) { alone(asDisabled, mark, 'désactivé'); continue; }
+    const [one, two] = [appearance(asDisabled, mark), appearance(asEnabled, other)];
+    if (!one || !two) continue;
+    const measured = weakest(one, two);
+    changes.push({ ratio: measured.ratio, found: `${mark.kind} ${hexOf(measured.seen)} désactivé, ${hexOf(measured.against)} actif (${showRatio(measured.ratio)})` });
+  }
+  for (const mark of enabledMarks.values()) alone(asEnabled, mark, 'actif');
+  return changes.reduce((clearest, change) => (!clearest || change.ratio > clearest.ratio ? change : clearest), null);
+}
+
+// The mark that stands out most from what is behind it, among those that can be told from it at all; null
+// when none can: the element is then told by its text alone.
+function clearestOf(nodes, marks) {
+  return marks.map((mark) => measure(nodes, mark)).filter(drawn)
+    .reduce((clearest, measured) => (!clearest || measured.ratio > clearest.ratio ? measured : clearest), null);
+}
