@@ -265,16 +265,14 @@ async function prepareInventory(instance) {
 
 // Fills the common registry of AI services of a console through its normal interfaces: each service of
 // console.mjs is declared by its endpoint, then each of its named inference connections is recorded with a
-// fictitious key, which the console never reads back.
+// fictitious key, which the console never reads back. No discovery is asked here: the endpoints are
+// fictitious, and a console runs in production, where no synthetic origin is allowed. What a discovery
+// knows, and the models pre-registered, are shown by the states of the screen (console-screens.mjs).
 async function prepareRegistry(instance) {
   for (const service of fournisseur.registreServices) {
-    await post(instance, '/api/ai-services', { label: service.label, endpoint: service.endpoint });
-    const declared = await (await fetch(`${instance.origin}/modeles`, { headers: { Cookie: instance.cookie },
-      signal: AbortSignal.timeout(requestTimeout) })).text();
-    const id = /id="modeles-([0-9a-f]{24})"/.exec(declared)?.[1];
-    if (!id) throw Error(`la console n’a pas déclaré le service « ${service.label} ».`);
+    const declared = await post(instance, '/api/ai-services', { label: service.label, endpoint: service.endpoint });
     for (const connection of service.connections) {
-      await post(instance, `/api/ai-services/${id}/connections`, { label: connection.label, key: `cle-fictive-${connection.id}` });
+      await post(instance, `/api/ai-services/${declared.id}/connections`, { label: connection.label, key: `cle-fictive-${connection.id}` });
     }
   }
 }

@@ -271,6 +271,48 @@ test('the common registry of AI services the console shows answers in the shapes
   assert.ok(!/key|secret|cle-/i.test(JSON.stringify(fournisseur.registreServices).replace(/clé/g, '')), 'aucune clé dans ce que la console lit');
 });
 
+test('the models of the common registry answer in the shapes the registry declares, with published prices only', () => {
+  const discovery = declaredKeys(provider('ai-services.ts'), 'export type AiModelDiscovery = {');
+  const discovered = declaredKeys(provider('ai-services.ts'), 'export type DiscoveredModel = {');
+  const registered = declaredKeys(provider('ai-services.ts'), 'export type AiRegisteredModel = {');
+  const price = declaredKeys(provider('ai-services.ts'), 'export type PublishedPrice = {');
+  const connections = fournisseur.registre.flatMap(({ connections: own }) => own);
+  assert.ok(connections.length > 1);
+  for (const connection of connections) {
+    hasShape(connection.discovery, discovery, 'découverte d’une connexion');
+    assert.equal(connection.discovery.connectionId, connection.id, connection.label);
+    for (const model of connection.discovery.models) {
+      hasShape(model, discovered, 'modèle découvert');
+      for (const own of model.prices) hasShape(own, price, 'prix publié');
+    }
+    for (const model of connection.models) {
+      hasShape(model, registered, 'modèle préenregistré');
+      assert.equal(model.connectionId, connection.id, model.modelId);
+      for (const own of model.prices) hasShape(own, price, 'prix publié');
+      // The common registry carries what a service published, and no Gaia credit scale.
+      assert.ok(!/credit|crédit|tarif|gaia/i.test(JSON.stringify(model)), `aucun barème en crédits Gaia pour ${model.modelId}`);
+      // A model whose price is missing says so; a published price is told with its currency and its unit.
+      if (!model.prices.length) assert.equal(model.priceLabel, 'non communiqué', model.modelId);
+      for (const { amount, currency, unit } of model.prices) assert.ok(model.priceLabel.includes(`${amount} ${currency}`) && model.priceLabel.includes(unit === 'per_million_tokens' ? 'million de tokens' : unit), model.modelId);
+    }
+    // A model is pre-registered only among those its connection discovered.
+    const found = new Set(connection.discovery.models.map(({ id }) => id));
+    for (const model of connection.models) assert.ok(found.has(model.modelId) || !model.available, model.modelId);
+  }
+  // The same model id through two connections would be two models; two models through one connection stay distinct.
+  const alpha = connections.flatMap(({ models }) => models).filter(({ modelId }) => modelId === 'alpha-v2');
+  assert.equal(alpha.length, 1);
+  assert.ok(connections.some(({ models }) => models.length > 1), 'deux modèles via la même connexion');
+  // A discovery in outage keeps what was discovered, and a disappeared model is flagged, never deleted.
+  const outage = connections.find(({ discovery: own }) => own.failure);
+  assert.ok(outage, 'une connexion dont la découverte est en panne');
+  assert.ok(outage.discovery.models.length > 0, 'ce qui était découvert reste affiché');
+  const missing = outage.models.find(({ available }) => !available);
+  assert.ok(missing, 'un modèle disparu est signalé');
+  assert.ok(Date.parse(missing.missingSince) > 0);
+  assert.ok(!/key|secret|cle-/i.test(JSON.stringify(fournisseur.registre).replace(/clé/g, '')), 'aucune clé dans ce que la console lit');
+});
+
 test('the console fournisseur lists one espace for each kind of follow-up: to do, problem, in progress, done and information', () => {
   // The follow-up the console shows for each status, with its tone (src/inventory.ts).
   const source = readFileSync(new URL(`../../${provider('inventory.ts')}`, import.meta.url), 'utf8');

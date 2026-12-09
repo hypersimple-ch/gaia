@@ -86,3 +86,73 @@ export const registreServices = [
       { id: 'e4f6a8b0c2d4e6f8a0b2c4d6', serviceId: 'd3e5f7a9b1c3d5e7f9a1b3c5', label: 'clé 1', createdAt: '2026-12-02T09:00:00.000Z' },
     ] },
 ];
+
+// What a model of the registry is, as the console reads it (apps/provider/src/ai-services.ts), with what
+// its service published of it. No Gaia credit scale is held here: the common registry carries published
+// prices only, and says « non communiqué » when a service publishes none.
+const modele = (connectionId, serviceId, id, modelId, extra = {}) => ({
+  id, connectionId, serviceId, modelId,
+  ownedBy: 'synthetique', capabilities: [], contextWindow: null, maxOutputTokens: null, prices: [],
+  priceLabel: 'non communiqué', available: true, missingSince: null, createdAt: '2026-12-03T10:00:00.000Z',
+  ...extra,
+});
+
+// What each connection of the registry knows of its models (ticket #210), as the recette names them:
+// alpha-v2 and beta-v3 through A/clé 1, memo-v1 through A/clé 2, flash-v4 through B/clé 1. The console of
+// the rendered check declares the services and their connections, but asks no discovery: its endpoints are
+// fictitious. These are the answers the browser gives in its place, for the states of the « Modèles »
+// screen. B/clé 1 shows a connection whose last discovery failed: what it discovered before is still shown,
+// and its pre-registered flash-v4, which the last successful discovery no longer listed, is flagged.
+const [aCle1, aCle2, bCle1] = registreServices.flatMap(({ connections }) => connections);
+const alpha = { id: 'alpha-v2', ownedBy: 'synthetique', capabilities: ['chat', 'tools'], contextWindow: 262_144, maxOutputTokens: 8_192,
+  prices: [
+    { direction: 'input', amount: '1.50', currency: 'CHF', unit: 'per_million_tokens' },
+    { direction: 'output', amount: '6', currency: 'CHF', unit: 'per_million_tokens' },
+  ] };
+const beta = { id: 'beta-v3', ownedBy: 'synthetique', capabilities: ['chat'], contextWindow: 131_072, maxOutputTokens: null, prices: [] };
+const gamma = { id: 'gamma-v1', ownedBy: 'synthetique', capabilities: [], contextWindow: null, maxOutputTokens: null, prices: [] };
+const memo = { id: 'memo-v1', ownedBy: 'synthetique', capabilities: [], contextWindow: null, maxOutputTokens: null, prices: [] };
+const flash = { id: 'flash-v4', ownedBy: 'synthetique', capabilities: ['chat'], contextWindow: 32_768, maxOutputTokens: 4_096, prices: [] };
+const flashSuivant = { id: 'flash-v5', ownedBy: 'synthetique', capabilities: ['chat'], contextWindow: 65_536, maxOutputTokens: 8_192, prices: [] };
+const label = (prices) => (prices.length
+  ? prices.map(({ direction, amount, currency }) => `${amount} ${currency} par million de tokens (${direction === 'input' ? 'entrée' : 'sortie'})`).join(' · ')
+  : 'non communiqué');
+const decouverte = (connectionId, refreshedAt, models, failure = null) => ({
+  connectionId, refreshedAt, failedAt: failure ? '2026-12-03T11:00:00.000Z' : null, failure,
+  models: models.map(({ prices, ...rest }) => ({ ...rest, prices, priceLabel: label(prices) })),
+});
+export const registreModeles = [
+  { connectionId: aCle1.id, serviceId: aCle1.serviceId,
+    discovery: decouverte(aCle1.id, '2026-12-03T10:00:00.000Z', [alpha, beta, gamma]),
+    models: [
+      modele(aCle1.id, aCle1.serviceId, 'f1a2b3c4d5e6f7a8b9c0d1e2', 'alpha-v2', { ...alpha, priceLabel: label(alpha.prices) }),
+      modele(aCle1.id, aCle1.serviceId, 'a2b3c4d5e6f7a8b9c0d1e2f3', 'beta-v3', { ...beta, priceLabel: label(beta.prices) }),
+    ] },
+  { connectionId: aCle2.id, serviceId: aCle2.serviceId,
+    discovery: decouverte(aCle2.id, '2026-12-03T10:05:00.000Z', [memo]),
+    models: [modele(aCle2.id, aCle2.serviceId, 'b3c4d5e6f7a8b9c0d1e2f3a4', 'memo-v1', { ...memo, priceLabel: label(memo.prices) })] },
+  { connectionId: bCle1.id, serviceId: bCle1.serviceId,
+    discovery: decouverte(bCle1.id, '2026-12-02T09:30:00.000Z', [flashSuivant], 'Le service a refusé la liste des modèles (HTTP 503).'),
+    models: [modele(bCle1.id, bCle1.serviceId, 'c4d5e6f7a8b9c0d1e2f3a4b5', 'flash-v4',
+      { ...flash, priceLabel: label(flash.prices), available: false, missingSince: '2026-12-02T09:30:00.000Z' })] },
+];
+
+// The model A/clé 1 discovered and did not pre-register yet, as the console answers its pre-registration.
+export const modeleGamma = modele(aCle1.id, aCle1.serviceId, 'e6f7a8b9c0d1e2f3a4b5c6d7', 'gamma-v1', { ...gamma, priceLabel: label(gamma.prices) });
+
+// What the console answers when a connection is asked for its models: what its discovery knows, and the
+// models it pre-registered, as they now stand.
+export const reponseDecouverte = (connectionId) => {
+  const { discovery, models } = registreModeles.find((entry) => entry.connectionId === connectionId);
+  return { discovery, models };
+};
+
+// The common registry as the console shows it: each service, its connections, and for each connection what
+// its discovery knows and the models it pre-registered.
+export const registre = registreServices.map((service) => ({
+  ...service,
+  connections: service.connections.map((connection) => {
+    const { discovery, models } = registreModeles.find(({ connectionId }) => connectionId === connection.id);
+    return { ...connection, discovery, models };
+  }),
+}));

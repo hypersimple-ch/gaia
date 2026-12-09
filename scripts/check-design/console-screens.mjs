@@ -201,14 +201,35 @@ const noList = 'aucune liste ne s’y affiche.';
 const serverRendered = 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.';
 const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « repos ».';
 
-// The common registry of AI services (« Modèles »), its services and their connections shown.
+// The common registry of AI services (« Modèles »), its services and their connections shown. A console
+// asks no discovery of its own: its endpoints are fictitious, and the states below give it the answers of
+// the services, as the browser does for the fictitious espaces.
 async function modelesShown(page) {
   await page.getByRole('heading', { name: 'Modèles', level: 1 }).waitFor();
   await page.getByRole('heading', { name: 'Service A', level: 2 }).waitFor();
   await page.getByRole('heading', { name: 'Service B', level: 2 }).waitFor();
   await page.getByText('clé 2', { exact: true }).waitFor();
+  await page.getByText('Aucun modèle découvert pour cette connexion.').first().waitFor();
   await hydrated(page, '.modeles-registry');
 }
+
+// The connection A/clé 1 asked for the models its key gives access to: alpha-v2 and beta-v3 are
+// pre-registered, gamma-v1 is discovered and offered, and a price the service does not publish is said so.
+async function modelesDecouverts(page) {
+  await modelesShown(page);
+  await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Préenregistrer gamma-v1' }).waitFor();
+  await page.getByText('Prix publié : non communiqué').first().waitFor();
+}
+
+// The model A/clé 1 discovered and did not pre-register yet: its pre-registration asked.
+async function modelRegister(page) {
+  await modelesDecouverts(page);
+  await page.getByRole('button', { name: 'Préenregistrer gamma-v1' }).click();
+}
+
+const decouverteA1 = fournisseur.reponseDecouverte(fournisseur.registreModeles[0].connectionId);
+const decouverteB1 = fournisseur.reponseDecouverte(fournisseur.registreModeles[2].connectionId);
 
 // A service declared in the registry: its form filled in and sent.
 async function serviceDeclare(page) {
@@ -717,6 +738,65 @@ export const consoleScreens = [
         etat: 'réussite', variante: 'service déclaré',
         reponses: { 'POST /api/ai-services': answered(201, { id: 'f5a7b9c1d3e5f7a9b1c3d5e7', label: 'Service C', endpoint: 'https://service-c.example.test/v1' }) },
         ...withKeptToast('Service IA déclaré.', serviceDeclare),
+      },
+      {
+        // A connection asked for its models: those it discovered are offered, and those the operator
+        // pre-registered are shown with what their service published.
+        etat: 'repos', variante: 'modèles découverts',
+        reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteA1) },
+        reached: modelesDecouverts,
+      },
+      {
+        // A discovery that failed: nothing of what was discovered or pre-registered is erased, and the
+        // model the last successful discovery no longer listed is flagged as disappeared.
+        etat: 'erreur sous un champ', variante: 'découverte en panne',
+        reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteB1) },
+        async reached(page) {
+          await modelesShown(page);
+          await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).nth(1).click();
+          await page.getByText('Découverte impossible : Le service a refusé la liste des modèles (HTTP 503).').waitFor();
+          await page.getByText('Disparu du service depuis le').waitFor();
+        },
+      },
+      {
+        // The console refuses a model this connection did not discover: nothing free is pre-registered.
+        etat: 'erreur sous un champ', variante: 'modèle refusé',
+        reponses: {
+          'POST /api/ai-models/discovery': answered(200, decouverteA1),
+          'POST /api/ai-models': answered(422, {
+            error: 'Ce modèle n’a pas été découvert pour cette connexion : choisissez un modèle que sa clé donne accès.', field: 'model',
+          }),
+        },
+        async reached(page) {
+          await modelRegister(page);
+          await page.getByText('Ce modèle n’a pas été découvert pour cette connexion : choisissez un modèle que sa clé donne accès.').waitFor();
+        },
+      },
+      {
+        // The discovery is asked, and held: nothing of what was discovered is erased meanwhile.
+        etat: 'attente', variante: 'découverte',
+        reponses: { 'POST /api/ai-models/discovery': held },
+        async reached(page) {
+          await modelesShown(page);
+          await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
+          await page.getByRole('button', { name: 'Découverte…' }).waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'préenregistrement',
+        reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteA1), 'POST /api/ai-models': held },
+        async reached(page) {
+          await modelRegister(page);
+          await page.getByRole('button', { name: 'Préenregistrement…' }).waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'modèle préenregistré',
+        reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteA1), 'POST /api/ai-models': answered(201, fournisseur.modeleGamma) },
+        async reached(page) {
+          await modelRegister(page);
+          await page.getByText('gamma-v1 préenregistré pour cette connexion.').waitFor();
+        },
       },
     ],
     exclus: {

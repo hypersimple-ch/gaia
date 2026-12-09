@@ -19,6 +19,52 @@ import { providerLog } from './log.ts';
 export type AiService = { id: string; label: string; endpoint: string };
 export type AiConnection = { id: string; serviceId: string; label: string; createdAt: string };
 
+// A price as a service publishes it: an amount, in a currency, for a unit of what is billed. A model whose
+// service publishes no usable price has none: its price is « non communiqué ».
+export type PublishedPrice = { direction: 'input' | 'output'; amount: string; currency: string; unit: string };
+
+// What a service declares of a model for a key: its identifier, and the metadata it publishes with it. A
+// limit or a capability the service does not publish is null or absent; nothing is guessed. `priceLabel`
+// tells the published prices in words; it is « non communiqué » when the service publishes none.
+export type DiscoveredModel = {
+  id: string;
+  ownedBy: string | null;
+  capabilities: string[];
+  contextWindow: number | null;
+  maxOutputTokens: number | null;
+  prices: PublishedPrice[];
+  priceLabel: string;
+};
+
+// A model the operator pre-registered in the common registry, for one connection: what its service
+// published of it at the time, and whether the last successful discovery still listed it. A model that
+// disappeared is kept, unavailable, and said to be missing since the discovery that no longer saw it.
+export type AiRegisteredModel = {
+  id: string;
+  connectionId: string;
+  serviceId: string;
+  modelId: string;
+  ownedBy: string | null;
+  capabilities: string[];
+  contextWindow: number | null;
+  maxOutputTokens: number | null;
+  prices: PublishedPrice[];
+  priceLabel: string;
+  available: boolean;
+  missingSince: string | null;
+  createdAt: string;
+};
+
+// What the registry knows of the models a connection's key gives access to: the last list the service
+// answered, when it answered it, and the last failure, which never erases the list.
+export type AiModelDiscovery = {
+  connectionId: string;
+  refreshedAt: string | null;
+  failedAt: string | null;
+  failure: string | null;
+  models: DiscoveredModel[];
+};
+
 export type AiServiceRegistry = {
   services(): AiService[];
   connections(serviceId: string): AiConnection[];
@@ -26,11 +72,15 @@ export type AiServiceRegistry = {
   changeEndpoint(serviceId: string, endpoint: string): never;
   registerConnection(serviceId: string, form: URLSearchParams): AiConnection;
   send(connectionId: string, target: string, init?: { method?: string; body?: string; headers?: Record<string, string> }): Promise<Response>;
+  discovery(connectionId: string): AiModelDiscovery;
+  discoverModels(connectionId: string): Promise<AiModelDiscovery>;
+  models(connectionId?: string): AiRegisteredModel[];
+  registerModel(connectionId: string, form: URLSearchParams): AiRegisteredModel;
 };
 
 export class AiRegistryError extends Error {
-  readonly field?: 'label' | 'endpoint' | 'key';
-  constructor(message: string, field?: 'label' | 'endpoint' | 'key') {
+  readonly field?: 'label' | 'endpoint' | 'key' | 'model';
+  constructor(message: string, field?: 'label' | 'endpoint' | 'key' | 'model') {
     super(message);
     this.field = field;
   }
@@ -41,6 +91,9 @@ const labelRE = /^[^\u0000-\u001f\u007f]{1,80}$/;
 // Names that are never a public service: loopback and private-use names.
 const privateSuffixes = ['localhost', 'local', 'internal', 'home.arpa'];
 const maxOutput = 16 * 1024;
+// A list of models is larger than any other answer a service gives: it is read whole, up to this many bytes.
+const maxModelList = 2 * 1024 * 1024;
+const modelIdRE = /^[\x21-\x7e]{1,200}$/;
 
 function requiredEnv(name: string) {
   const value = process.env[name];
@@ -109,6 +162,20 @@ export function openAiServices(): AiServiceRegistry {
       secret BLOB NOT NULL, created_at TEXT NOT NULL
     ) STRICT;
     CREATE UNIQUE INDEX IF NOT EXISTS ai_connection_label ON ai_connection(service_id, label);
+    CREATE TABLE IF NOT EXISTS ai_model_discovery (
+      connection_id TEXT PRIMARY KEY REFERENCES ai_connection(id), refreshed_at TEXT, failed_at TEXT, failure TEXT
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS ai_model (
+      id TEXT PRIMARY KEY, connection_id TEXT NOT NULL REFERENCES ai_connection(id), service_id TEXT NOT NULL REFERENCES ai_service(id),
+      model_id TEXT NOT NULL, owned_by TEXT, capabilities TEXT NOT NULL, context_window INTEGER, max_output_tokens INTEGER,
+      prices TEXT NOT NULL, available INTEGER NOT NULL DEFAULT 1, missing_since TEXT, created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS ai_model_connection_model ON ai_model(connection_id, model_id);
+    CREATE TABLE IF NOT EXISTS ai_discovered_model (
+      connection_id TEXT NOT NULL REFERENCES ai_connection(id), model_id TEXT NOT NULL, position INTEGER NOT NULL,
+      metadata TEXT NOT NULL,
+      PRIMARY KEY (connection_id, model_id)
+    ) STRICT;
     -- The endpoint of a declared service never changes, whatever writes to the registry.
     CREATE TRIGGER IF NOT EXISTS ai_service_endpoint_immutable BEFORE UPDATE ON ai_service
       WHEN NEW.endpoint <> OLD.endpoint
@@ -153,6 +220,56 @@ export function openAiServices(): AiServiceRegistry {
     const value = form.get('label')?.trim() ?? '';
     if (!labelRE.test(value)) throw new AiRegistryError(`Saisissez un nom de ${what} de 1 à 80 caractères, sans caractère de contrôle.`, 'label');
     return value;
+  }
+
+  // What the registry knows of the models a connection's key gives access to.
+  function discovery(connectionId: string): AiModelDiscovery {
+    const state = database.prepare('SELECT refreshed_at AS refreshedAt, failed_at AS failedAt, failure FROM ai_model_discovery WHERE connection_id = ?')
+      .get(connectionId) as { refreshedAt: string | null; failedAt: string | null; failure: string | null } | undefined;
+    const models = (database.prepare('SELECT metadata FROM ai_discovered_model WHERE connection_id = ? ORDER BY position')
+      .all(connectionId) as { metadata: string }[]).map(({ metadata }) => JSON.parse(metadata) as DiscoveredModel);
+    return {
+      connectionId,
+      refreshedAt: state?.refreshedAt ?? null,
+      failedAt: state?.failedAt ?? null,
+      failure: state?.failure ?? null,
+      models,
+    };
+  }
+
+  // The models the operator pre-registered, all of them or those of one connection, in the order they were registered.
+  function models(connectionId?: string): AiRegisteredModel[] {
+    const rows = (connectionId === undefined
+      ? database.prepare('SELECT * FROM ai_model ORDER BY rowid').all()
+      : database.prepare('SELECT * FROM ai_model WHERE connection_id = ? ORDER BY rowid').all(connectionId)) as Record<string, unknown>[];
+    return rows.map((row) => {
+      const prices = JSON.parse(String(row.prices)) as PublishedPrice[];
+      return {
+        id: String(row.id),
+        connectionId: String(row.connection_id),
+        serviceId: String(row.service_id),
+        modelId: String(row.model_id),
+        ownedBy: row.owned_by === null ? null : String(row.owned_by),
+        capabilities: JSON.parse(String(row.capabilities)) as string[],
+        contextWindow: row.context_window === null ? null : Number(row.context_window),
+        maxOutputTokens: row.max_output_tokens === null ? null : Number(row.max_output_tokens),
+        prices,
+        priceLabel: publishedPriceLabel(prices),
+        available: row.available === 1,
+        missingSince: row.missing_since === null ? null : String(row.missing_since),
+        createdAt: String(row.created_at),
+      };
+    });
+  }
+
+  // A failure of the discovery, kept as such: what was discovered before stays as it was.
+  function recordFailure(connectionId: string, failure: string) {
+    transaction(() => {
+      database.prepare(`INSERT INTO ai_model_discovery (connection_id, refreshed_at, failed_at, failure) VALUES (?, NULL, ?, ?)
+        ON CONFLICT (connection_id) DO UPDATE SET failed_at = excluded.failed_at, failure = excluded.failure`)
+        .run(connectionId, new Date().toISOString(), failure);
+    });
+    return discovery(connectionId);
   }
 
   return {
@@ -221,11 +338,149 @@ export function openAiServices(): AiServiceRegistry {
         signal: AbortSignal.timeout(20_000),
       });
     },
+    discovery,
+    models,
+    registerModel(connectionId, form) {
+      // Exactly as the service declared it: a model id is never cleaned up nor guessed.
+      const modelId = form.get('model') ?? '';
+      const id = randomBytes(12).toString('hex');
+      const createdAt = new Date().toISOString();
+      transaction(() => {
+        const connection = database.prepare('SELECT service_id FROM ai_connection WHERE id = ?').get(connectionId) as { service_id: string } | undefined;
+        if (!connection) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+        // Only a model this connection's key discovered can be pre-registered: no free identifier.
+        const found = database.prepare('SELECT metadata FROM ai_discovered_model WHERE connection_id = ? AND model_id = ?')
+          .get(connectionId, modelId) as { metadata: string } | undefined;
+        if (!found) {
+          throw new AiRegistryError('Ce modèle n’a pas été découvert pour cette connexion : choisissez un modèle que sa clé donne accès.', 'model');
+        }
+        if (database.prepare('SELECT id FROM ai_model WHERE connection_id = ? AND model_id = ?').get(connectionId, modelId)) {
+          throw new AiRegistryError('Ce modèle est déjà préenregistré pour cette connexion.', 'model');
+        }
+        const model = JSON.parse(found.metadata) as DiscoveredModel;
+        database.prepare(`INSERT INTO ai_model (id, connection_id, service_id, model_id, owned_by, capabilities, context_window, max_output_tokens,
+          prices, available, missing_since, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?)`)
+          .run(id, connectionId, connection.service_id, model.id, model.ownedBy, JSON.stringify(model.capabilities), model.contextWindow,
+            model.maxOutputTokens, JSON.stringify(model.prices), createdAt);
+      });
+      return models(connectionId).find((model) => model.id === id)!;
+    },
+    async discoverModels(connectionId) {
+      const row = database.prepare('SELECT ai_service.endpoint AS endpoint FROM ai_connection JOIN ai_service ON ai_service.id = ai_connection.service_id WHERE ai_connection.id = ?')
+        .get(connectionId) as { endpoint: string } | undefined;
+      if (!row) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+      // The list of models, and nothing else: asking it triggers no generation. A destination the service
+      // never declared is refused outright; any other failure of the service is a failed discovery, which
+      // leaves what was discovered before as it was.
+      let response: Response;
+      try {
+        response = await this.send(connectionId, `${row.endpoint}/models`);
+      } catch (error) {
+        if (error instanceof AiRegistryError) throw error;
+        return recordFailure(connectionId, 'Le service n’a pas répondu à la demande des modèles.');
+      }
+      if (!response.ok) {
+        return recordFailure(connectionId, `Le service a refusé la liste des modèles (HTTP ${response.status}).`);
+      }
+      let found: DiscoveredModel[];
+      try {
+        found = parseModelList(await readServiceJson(response, maxModelList));
+      } catch (error) {
+        // A refusal of the destination, or a key that cannot be read, is not a failure of the service.
+        if (error instanceof AiRegistryError && error.field !== undefined) throw error;
+        return recordFailure(connectionId, error instanceof AiRegistryError
+          ? error.message
+          : 'Le service n’a pas donné de liste de modèles lisible.');
+      }
+      const refreshedAt = new Date().toISOString();
+      transaction(() => {
+        database.prepare('DELETE FROM ai_discovered_model WHERE connection_id = ?').run(connectionId);
+        const insert = database.prepare('INSERT INTO ai_discovered_model (connection_id, model_id, position, metadata) VALUES (?, ?, ?, ?)');
+        found.forEach((model, position) => insert.run(connectionId, model.id, position, JSON.stringify(model)));
+        database.prepare(`INSERT INTO ai_model_discovery (connection_id, refreshed_at, failed_at, failure) VALUES (?, ?, NULL, NULL)
+          ON CONFLICT (connection_id) DO UPDATE SET refreshed_at = excluded.refreshed_at, failed_at = NULL, failure = NULL`)
+          .run(connectionId, refreshedAt);
+        // A pre-registered model the service no longer declares is flagged, never deleted; one that is
+        // declared again is available again.
+        database.prepare(`UPDATE ai_model SET available = 1, missing_since = NULL WHERE connection_id = ? AND model_id IN (
+          SELECT model_id FROM ai_discovered_model WHERE connection_id = ?)`).run(connectionId, connectionId);
+        database.prepare(`UPDATE ai_model SET available = 0, missing_since = ? WHERE connection_id = ? AND available = 1
+          AND model_id NOT IN (SELECT model_id FROM ai_discovered_model WHERE connection_id = ?)`)
+          .run(refreshedAt, connectionId, connectionId);
+      });
+      return discovery(connectionId);
+    },
   };
 }
 
-// What a caller may read of a response of a service: its body, capped, as JSON.
-export async function readServiceJson(response: Response): Promise<unknown> {
+// A published limit: a whole number of tokens, or nothing.
+function publishedLimit(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+// What a service publishes of the capabilities of a model: the names it gives them, as a list or as the keys
+// it sets to true. Nothing else is read: a capability that is not published is not one.
+function publishedCapabilities(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((capability): capability is string => typeof capability === 'string' && capability.trim() !== '');
+  if (value && typeof value === 'object') {
+    return Object.entries(value).filter(([, enabled]) => enabled === true).map(([capability]) => capability);
+  }
+  return [];
+}
+
+// An amount as the service writes it: a number or a decimal string, never negative.
+function publishedAmount(value: unknown): string | null {
+  const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
+  return /^(?:\d+\.?\d*|\.\d+)$/.test(text) ? text : null;
+}
+
+// The prices a service publishes for a model: each with its amount, its currency and its unit, as published.
+// A price without a currency or without a unit is not a published price, and nothing is deduced from it.
+function publishedPrices(value: unknown): PublishedPrice[] {
+  if (!value || typeof value !== 'object') return [];
+  const { currency, unit, input, output } = value as Record<string, unknown>;
+  if (typeof currency !== 'string' || !/^[a-z]{3}$/i.test(currency) || typeof unit !== 'string' || !/^[\x21-\x7e]{1,64}$/.test(unit)) return [];
+  const prices: PublishedPrice[] = [];
+  for (const [direction, amount] of [['input', input], ['output', output]] as const) {
+    const published = publishedAmount(amount);
+    if (published !== null) prices.push({ direction, amount: published, currency: currency.toUpperCase(), unit });
+  }
+  return prices;
+}
+
+// The models of a list a service answers, as it declares them; a model without a usable identifier is left out.
+function parseModelList(payload: unknown): DiscoveredModel[] {
+  const data = (payload as { data?: unknown })?.data;
+  if (!Array.isArray(data)) throw new AiRegistryError('Le service n’a pas donné de liste de modèles.');
+  const models = new Map<string, DiscoveredModel>();
+  for (const entry of data) {
+    const declared = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+    const id = declared.id;
+    if (typeof id !== 'string' || !modelIdRE.test(id) || models.has(id)) continue;
+    const prices = publishedPrices(declared.pricing);
+    models.set(id, {
+      id,
+      ownedBy: typeof declared.owned_by === 'string' ? declared.owned_by : null,
+      capabilities: publishedCapabilities(declared.capabilities),
+      contextWindow: publishedLimit(declared.context_window) ?? publishedLimit(declared.context_length),
+      maxOutputTokens: publishedLimit(declared.max_output_tokens) ?? publishedLimit(declared.max_completion_tokens),
+      prices,
+      priceLabel: publishedPriceLabel(prices),
+    });
+  }
+  return [...models.values()];
+}
+
+// How the published prices of a model are told, in words; « non communiqué » when the service publishes none.
+export function publishedPriceLabel(prices: PublishedPrice[]): string {
+  if (!prices.length) return 'non communiqué';
+  const units: Record<string, string> = { per_token: 'token', per_million_tokens: 'million de tokens', per_thousand_tokens: 'millier de tokens' };
+  const directions: Record<string, string> = { input: 'entrée', output: 'sortie' };
+  return prices.map(({ direction, amount, currency, unit }) => `${amount} ${currency} par ${units[unit] ?? unit} (${directions[direction] ?? direction})`).join(' · ');
+}
+
+// What a caller may read of a response of a service: its body, capped at `limit` bytes, as JSON.
+export async function readServiceJson(response: Response, limit = maxOutput): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new AiRegistryError('Réponse du service IA vide.');
   const chunks: Uint8Array[] = [];
@@ -235,7 +490,7 @@ export async function readServiceJson(response: Response): Promise<unknown> {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > maxOutput) throw new AiRegistryError('Réponse du service IA trop grande.');
+      if (size > limit) throw new AiRegistryError('Réponse du service IA trop grande.');
       chunks.push(value);
     }
   } finally {
