@@ -1,0 +1,249 @@
+// The inference connections and AI routes the supplier console pushes to this instance (ticket #211).
+//
+// A connection is a named access to an OpenAI-compatible service: its id, its label, the immutable endpoint
+// its service declares, and a key. The key is written once, encrypted at rest with a secret of this
+// instance, never returned by a read, never logged, and only ever sent to the declared endpoint of its
+// connection. An AI route names a connection and the exact model id to call through it: resolving a route
+// reads the endpoint, the key and the model id from what is stored here, never from deployment constants.
+//
+// Outbound destinations are restricted to the declared endpoint of the connection: a request to any other
+// origin, or to another path of the same origin, is refused before it leaves the instance, and redirects are
+// never followed. The only exception is a test-only allowlist of origins (GAIA_INFERENCE_TEST_ORIGINS), for
+// synthetic services on this machine: it is read outside production only, and it opens no destination a
+// declared endpoint does not name.
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { sql, type Kysely, type Transaction } from 'kysely';
+import { z } from 'zod';
+import type { TenantDatabase } from './store.js';
+
+export type InferenceConnection = { id: string; label: string; endpoint: string; createdAt: string; updatedAt: string };
+export type InferenceRoute = { id: string; connectionId: string; model: string; createdAt: string; updatedAt: string };
+// What one authorized request needs, and nothing else: the key exists only for the call that sends it.
+export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string };
+
+export class InferenceError extends Error {
+  readonly kind: 'not_found' | 'destination_refused' | 'key_unreadable';
+  constructor(message: string, kind: InferenceError['kind']) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+const labelInput = z.string().trim().min(1).max(80).refine(label => !/[\u0000-\u001f\u007f]/.test(label));
+const keyInput = z.string().regex(/^[\x21-\x7e]{16,512}$/);
+const idInput = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+const modelInput = z.string().trim().min(1).max(200).refine(model => !/[\u0000-\u001f\u007f]/.test(model));
+export const inferenceConnectionInput = z.object({ label: labelInput, endpoint: z.string().trim().min(1).max(2048), key: keyInput }).strict();
+export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput }).strict();
+export const inferenceIdInput = idInput;
+
+// Names that are never a public service: loopback and private-use names.
+const privateSuffixes = ['localhost', 'local', 'internal', 'home.arpa'];
+
+// The origins of synthetic services, named for tests and recipes on this machine; none in production.
+function testOrigins() {
+  if (process.env.NODE_ENV === 'production') return new Set<string>();
+  return new Set((process.env.GAIA_INFERENCE_TEST_ORIGINS ?? '').split(',').map(origin => origin.trim()).filter(Boolean));
+}
+
+// The declared endpoint of a connection, as it is stored: its origin and its base path, without a trailing
+// slash. Null when the address is not a public HTTPS endpoint (or an origin the tests allow).
+export function declaredEndpoint(input: string) {
+  const url = URL.parse(input);
+  if (!url) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  if (!testOrigins().has(url.origin)) {
+    if (url.protocol !== 'https:') return null;
+    if (url.port && url.port !== '443') return null;
+    const host = url.hostname.toLowerCase();
+    // An IP literal (v4 or v6), a single-label name or a private-use name is not a public service.
+    const publicName = !host.startsWith('[') && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && host.includes('.') &&
+      /^[a-z]{2,}$/.test(host.slice(host.lastIndexOf('.') + 1)) && !privateSuffixes.includes(host.slice(host.lastIndexOf('.') + 1));
+    if (!publicName) return null;
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  return `${url.origin}${path === '/' ? '' : path}`;
+}
+
+// Whether an outbound target is the declared endpoint of the connection, or a path below it.
+export function withinEndpoint(endpoint: string, target: string) {
+  const declared = new URL(endpoint);
+  const url = URL.parse(target);
+  if (!url || url.username || url.password) return false;
+  if (url.origin !== declared.origin) return false;
+  const base = declared.pathname.replace(/\/+$/, '');
+  return base === '' || url.pathname === base || url.pathname.startsWith(`${base}/`);
+}
+
+// The model a generic OpenAI-compatible service reports must be the exact model the route names: a service
+// that answers with another identity is never silently accepted, and no suffix is stripped to make it fit.
+export function reportedModelIs(route: { model: string }, reported: unknown) {
+  return typeof reported === 'string' && reported === route.model;
+}
+
+// The one place a key of this instance is decrypted and sent: the destination must be the declared endpoint
+// of the connection, and a redirect is never followed, since it would carry the key to another address.
+export function sealRequest(endpoint: string, key: string, target: string, init: { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
+  if (!withinEndpoint(endpoint, target)) {
+    throw new InferenceError('Destination refusée : la clé n’est envoyée qu’à l’endpoint déclaré de la connexion.', 'destination_refused');
+  }
+  const headers = new Headers(init.headers);
+  headers.set('authorization', `Bearer ${key}`);
+  return fetch(target, {
+    method: init.method ?? 'GET', body: init.body, headers, redirect: 'error', cache: 'no-store',
+    signal: init.signal ?? AbortSignal.timeout(20_000),
+  });
+}
+
+export interface InferenceStore {
+  connections(): Promise<InferenceConnection[]>;
+  connection(id: string): Promise<InferenceConnection | undefined>;
+  // Write-only: the key is sealed before it reaches the database, and the applied state is returned
+  // without it. The endpoint of a connection id never changes; a new key for the same endpoint is a
+  // rotation of the same connection.
+  pushConnection(id: string, value: unknown): Promise<InferenceConnection | 'invalid_request' | 'endpoint_immutable'>;
+  routes(): Promise<InferenceRoute[]>;
+  route(id: string): Promise<InferenceRoute | undefined>;
+  pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found'>;
+  // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
+  // deployment constant.
+  resolve(routeId: string): Promise<ResolvedRoute>;
+  // The only way a key leaves this instance, to the declared endpoint of its connection.
+  send(routeId: string, target: string, init?: { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal }): Promise<Response>;
+}
+
+export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret: string): InferenceStore {
+  if (instanceSecret.length < 32) throw new Error('Le secret de l’instance doit compter au moins 32 caractères.');
+  // The encryption key of this instance, derived from a secret the supplier console does not hold.
+  const key = createHash('sha256').update(`gaia-inference-connection\0${instanceSecret}`).digest();
+
+  function seal(connectionId: string, secret: string) {
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(Buffer.from(`inference-connection:${connectionId}`));
+    const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
+    return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
+  }
+
+  // The key of a connection, for the one request that sends it; it is never kept, returned nor logged.
+  function unseal(connectionId: string, blob: Buffer) {
+    const decipher = createDecipheriv('aes-256-gcm', key, blob.subarray(0, 12))
+      .setAAD(Buffer.from(`inference-connection:${connectionId}`)).setAuthTag(blob.subarray(12, 28));
+    return Buffer.concat([decipher.update(blob.subarray(28)), decipher.final()]).toString('utf8');
+  }
+
+  const connectionColumns = sql`id, label, endpoint, created_at, updated_at`;
+  const routeColumns = sql`id, connection_id, model, created_at, updated_at`;
+  type ConnectionRow = { id: string; label: string; endpoint: string; created_at: Date; updated_at: Date };
+  type RouteRow = { id: string; connection_id: string; model: string; created_at: Date; updated_at: Date };
+  const connection = (row: ConnectionRow): InferenceConnection =>
+    ({ id: row.id, label: row.label, endpoint: row.endpoint, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
+  const route = (row: RouteRow): InferenceRoute =>
+    ({ id: row.id, connectionId: row.connection_id, model: row.model, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
+
+  // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
+  // deployment constant.
+  async function resolve(routeId: string): Promise<ResolvedRoute> {
+    const rows = await sql<{ id: string; connection_id: string; model: string; label: string; endpoint: string; secret: Buffer }>`
+      select route.id, route.connection_id, route.model, connection.label, connection.endpoint, connection.secret
+      from gaia_inference_route route join gaia_inference_connection connection on connection.id = route.connection_id
+      where route.id = ${routeId}`.execute(database);
+    const row = rows.rows[0];
+    if (!row) throw new InferenceError('Cette route IA est introuvable.', 'not_found');
+    let secret: string;
+    try {
+      secret = unseal(row.connection_id, row.secret);
+    } catch {
+      throw new InferenceError('La clé de cette connexion est illisible. Vérifiez le secret de l’instance.', 'key_unreadable');
+    }
+    return { id: row.id, connectionId: row.connection_id, connectionLabel: row.label, endpoint: row.endpoint, key: secret, model: row.model };
+  }
+
+  return {
+    async connections(): Promise<InferenceConnection[]> {
+      const rows = await sql<ConnectionRow>`select ${connectionColumns} from gaia_inference_connection order by created_at, id`.execute(database);
+      return rows.rows.map(connection);
+    },
+    async connection(id: string): Promise<InferenceConnection | undefined> {
+      const rows = await sql<ConnectionRow>`select ${connectionColumns} from gaia_inference_connection where id = ${id}`.execute(database);
+      return rows.rows[0] ? connection(rows.rows[0]) : undefined;
+    },
+    async pushConnection(id: string, value: unknown): Promise<InferenceConnection | 'invalid_request' | 'endpoint_immutable'> {
+      if (!idInput.safeParse(id).success) return 'invalid_request';
+      const parsed = inferenceConnectionInput.safeParse(value);
+      if (!parsed.success) return 'invalid_request';
+      const endpoint = declaredEndpoint(parsed.data.endpoint);
+      if (!endpoint) return 'invalid_request';
+      const secret = seal(id, parsed.data.key);
+      return database.transaction().execute(async transaction => {
+        const existing = await sql<{ endpoint: string }>`select endpoint from gaia_inference_connection where id = ${id} for update`.execute(transaction);
+        if (existing.rows[0] && existing.rows[0].endpoint !== endpoint) return 'endpoint_immutable' as const;
+        const rows = await sql<ConnectionRow>`insert into gaia_inference_connection (id, label, endpoint, secret)
+          values (${id}, ${parsed.data.label}, ${endpoint}, ${secret})
+          on conflict (id) do update set label = excluded.label, secret = excluded.secret, updated_at = clock_timestamp()
+          returning ${connectionColumns}`.execute(transaction);
+        return connection(rows.rows[0]);
+      });
+    },
+    async routes(): Promise<InferenceRoute[]> {
+      const rows = await sql<RouteRow>`select ${routeColumns} from gaia_inference_route order by created_at, id`.execute(database);
+      return rows.rows.map(route);
+    },
+    async route(id: string): Promise<InferenceRoute | undefined> {
+      const rows = await sql<RouteRow>`select ${routeColumns} from gaia_inference_route where id = ${id}`.execute(database);
+      return rows.rows[0] ? route(rows.rows[0]) : undefined;
+    },
+    async pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found'> {
+      if (!idInput.safeParse(id).success) return 'invalid_request';
+      const parsed = inferenceRouteInput.safeParse(value);
+      if (!parsed.success) return 'invalid_request';
+      return database.transaction().execute(async transaction => {
+        const connection = await sql<{ id: string }>`select id from gaia_inference_connection where id = ${parsed.data.connectionId}`.execute(transaction);
+        if (!connection.rows.length) return 'connection_not_found' as const;
+        const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model)
+          values (${id}, ${parsed.data.connectionId}, ${parsed.data.model})
+          on conflict (id) do update set connection_id = excluded.connection_id, model = excluded.model, updated_at = clock_timestamp()
+          returning ${routeColumns}`.execute(transaction);
+        return route(rows.rows[0]);
+      });
+    },
+    resolve,
+    async send(routeId: string, target: string, init: { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
+      const resolved = await resolve(routeId);
+      return sealRequest(resolved.endpoint, resolved.key, target, init);
+    },
+  };
+}
+
+export async function migrateInferenceConnections(transaction: Transaction<TenantDatabase>) {
+  // Named migrations are independent of the historical integer sequence and of one another.
+  await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('inference-connections') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`create table if not exists gaia_inference_connection (
+    id text primary key,
+    label text not null,
+    endpoint text not null,
+    secret bytea not null,
+    created_at timestamptz not null default clock_timestamp(),
+    updated_at timestamptz not null default clock_timestamp()
+  )`.execute(transaction);
+  await sql`create table if not exists gaia_inference_route (
+    id text primary key,
+    connection_id text not null references gaia_inference_connection (id),
+    model text not null,
+    created_at timestamptz not null default clock_timestamp(),
+    updated_at timestamptz not null default clock_timestamp()
+  )`.execute(transaction);
+  // The endpoint of a connection never changes, whatever writes to the instance.
+  await sql`create or replace function gaia_inference_connection_endpoint_immutable() returns trigger language plpgsql as $$
+    begin
+      if new.endpoint <> old.endpoint then
+        raise exception 'L’endpoint d’une connexion d’inférence est immuable.';
+      end if;
+      return new;
+    end;
+  $$`.execute(transaction);
+  await sql`create or replace trigger gaia_inference_connection_endpoint_immutable before update on gaia_inference_connection
+    for each row execute function gaia_inference_connection_endpoint_immutable()`.execute(transaction);
+}

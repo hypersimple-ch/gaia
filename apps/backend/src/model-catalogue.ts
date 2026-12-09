@@ -32,7 +32,7 @@ type Route = typeof developmentRoute | typeof testRoute | typeof testReserveRout
 const routeFingerprint = (route: Route) => createHash('sha256').update(JSON.stringify(route)).digest('hex');
 const configuredModel = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().min(1).max(300), routeId: z.string().min(1).max(120), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 const approval = z.object({ approve: z.literal(true), expectedRevision: z.string(), defaultName: z.string(), models: z.array(configuredModel).max(20), fallbackNames: z.array(z.string()).max(20).default([]), condensationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(), actor: z.string().email().max(254).optional() }).strict();
-export type ModelTrace = { id: string; name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number; maxPrice: Route['maxPrice']; generationId?: string };
+export type ModelTrace = { id: string; name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number; maxPrice: Route['maxPrice']; generationId?: string; connectionId?: string; connectionLabel?: string };
 type Entry = z.infer<typeof configuredModel> & { id: string };
 type Catalogue = { revision: string; defaultName: string; models: Entry[]; fallbackNames?: string[]; condensationFingerprint?: string; approvedBy?: string; approvedAt?: string };
 // #33's explicitly opted-in development route is the initial approved catalogue.
