@@ -4,6 +4,7 @@ import { authOptions } from './auth.js';
 import type { TenantDatabase } from './store.js';
 import { migrateModelCatalogue } from './model-catalogue.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
+import { migrateFractionalCreditUsage } from './credit-usage-migration.js';
 import { migrateInferenceAssignments, migrateInferenceConnections } from './inference.js';
 
 const adminEventActionCheck = sql`check (action in (
@@ -83,13 +84,14 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         primary key (cycle_id, user_id)
       )`.execute(transaction);
       // Usage outlives a member account and carries no conversation or other private content.
+      // Amounts are exact microcredits (1e-6 credit): no per-call rounding (ticket #216).
       await sql`create table gaia_credit_usage (
         event_id uuid primary key,
         cycle_id uuid not null references gaia_credit_cycle (id),
         user_id text not null,
         model text not null,
-        weighted_credits integer not null check (weighted_credits > 0),
-        charged integer not null check (charged between 0 and weighted_credits),
+        weighted_microcredits numeric(26,6) not null check (weighted_microcredits > 0),
+        charged_microcredits numeric(26,6) not null check (charged_microcredits between 0 and weighted_microcredits),
         occurred_at timestamptz not null default clock_timestamp()
       )`.execute(transaction);
       await sql`create index on gaia_credit_usage (cycle_id, user_id)`.execute(transaction);
@@ -147,6 +149,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateModelCatalogue(transaction);
     await migrateInferenceConnections(transaction);
     await migrateInferenceAssignments(transaction);
+    await migrateFractionalCreditUsage(transaction);
     if (await migrateCreditRenewal(transaction)) {
       await sql`alter table gaia_journal.gaia_admin_event
         drop constraint gaia_admin_event_action_check,

@@ -9,21 +9,24 @@ import { Memory, summarizeConversation } from '@mastra/memory';
 import { PostgresStore } from '@mastra/pg';
 import { MastraCompositeStore } from '@mastra/core/storage';
 import { sql, type Kysely } from 'kysely';
-import { creditsStore } from './credits.js';
+import { creditsStore, MICRO_PER_CREDIT } from './credits.js';
 import type { TenantDatabase } from './store.js';
 import { approvedReceipt, developmentRoute, modelCatalogue, recordModelAttempt, recordModelReceipt, type ModelTrace, type SelectedModel } from './model-catalogue.js';
 import { InferenceError, inferenceStore, reportedModelIs, sealRequest, type ResolvedRoute } from './inference.js';
 
 // Completion tokens include reasoning tokens when the provider includes them in its usage.
+// The debit is exact microcredits (1e-6 credit), never rounded per call (ticket #216).
 function weightedUsage(input: unknown, output: unknown, model: ModelTrace) {
   if (typeof input !== 'number' || typeof output !== 'number' || !Number.isSafeInteger(input) ||
     !Number.isSafeInteger(output) || input < 0 || output < 0) return 0;
   // A stored assignment is tarified in AI credits per million tokens, input and output independently
-  // (ticket #212). The integer ledger keeps whole credits until #216 moves it to fractional debits.
+  // (ticket #212). At T credits per million tokens, one token costs exactly T microcredits, so the
+  // products below are exact integers: two calls of 1000 tokens at 500/M consume together 1 credit.
   if (model.inputCreditsPerMillion !== undefined && model.outputCreditsPerMillion !== undefined) {
-    return Math.round((model.inputCreditsPerMillion * input + model.outputCreditsPerMillion * output) / 1_000_000);
+    return model.inputCreditsPerMillion * input + model.outputCreditsPerMillion * output;
   }
-  return model.inputCredits * input + model.outputCredits * output;
+  // Legacy per-token tariffs stay in whole credits per token, scaled to the same exact unit.
+  return (model.inputCredits * input + model.outputCredits * output) * MICRO_PER_CREDIT;
 }
 
 type InferenceReceipt = { selection: SelectedModel; stored?: ResolvedRoute; eventId: string; record: () => Promise<void>; inputReady: Promise<boolean>; attempted?: boolean; generationId?: string; reportedModel?: string; weighted?: number; substituted?: boolean; fallback?: boolean; refused?: boolean; incompatible?: boolean; auxiliary?: boolean; summary?: string; recentCount?: number; requiredBytes: number; retry?: () => Promise<boolean> };
@@ -617,7 +620,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
               if (!aux.substituted) {
                 if (abort.signal.aborted && !usage) usage = await cancelledUsage(aux, testUrl ? undefined : key);
                 if (usage > 0) {
-                  const settlement = await credits.recordUsage(step, { id: aux.eventId, model: `${auxiliary.trace.gateway}/${auxiliary.trace.model}@${auxiliary.trace.provider}`, weightedCredits: usage });
+                  const settlement = await credits.recordUsage(step, { id: aux.eventId, model: `${auxiliary.trace.gateway}/${auxiliary.trace.model}@${auxiliary.trace.provider}`, weightedMicrocredits: usage });
                   if (settlement.exhausted) {
                     outcome.reason = 'limited';
                     limitOtherRuns(run, step.cycleId);
@@ -666,7 +669,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           async function settleConfirmedUsage() {
             if (!weighted || !authorizedStep) return;
             const { gateway, provider, model: version } = receipt.selection.trace;
-            const settlement = await credits.recordUsage(authorizedStep, { id: receipt.eventId, model: `${gateway}/${version}@${provider}`, weightedCredits: weighted });
+            const settlement = await credits.recordUsage(authorizedStep, { id: receipt.eventId, model: `${gateway}/${version}@${provider}`, weightedMicrocredits: weighted });
             exhausted = settlement.exhausted;
             if (exhausted) limitOtherRuns(run, authorizedStep.cycleId);
           }
