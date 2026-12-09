@@ -176,6 +176,14 @@ export const affectations = [
 ];
 export const affectationsVides = [];
 
+// The conversational settings of the chat assignments of the opened espace (GET /api/inference/chat-catalogue,
+// ticket #213): a description per assignment, the default chat model and the order of the reserves, by route id.
+export const reglagesChat = {
+  descriptions: { 'route-good': 'Rédaction soignée', 'route-fast': 'Réponses rapides' },
+  defaultRouteId: 'route-good', fallbackOrder: ['route-fast'],
+};
+export const reglagesChatVides = { descriptions: {}, fallbackOrder: [] };
+
 // The applied state the instance answers when the console pushes a connection (no key comes back): it echoes
 // the id, label and immutable endpoint it was given.
 export const reponseConnexionPoussee = (connectionId, body) => ({

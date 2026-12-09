@@ -26,7 +26,7 @@ function weightedUsage(input: unknown, output: unknown, model: ModelTrace) {
   return model.inputCredits * input + model.outputCredits * output;
 }
 
-type InferenceReceipt = { selection: SelectedModel; stored?: ResolvedRoute; eventId: string; record: () => Promise<void>; inputReady: Promise<boolean>; attempted?: boolean; generationId?: string; reportedModel?: string; weighted?: number; substituted?: boolean; fallback?: boolean; refused?: boolean; incompatible?: boolean; auxiliary?: boolean; summary?: string; recentCount?: number; requiredBytes: number; retry?: () => Promise<boolean> };
+type InferenceReceipt = { selection: SelectedModel; stored?: ResolvedRoute; eventId: string; record: () => Promise<void>; inputReady: Promise<boolean>; attempted?: boolean; generationId?: string; reportedModel?: string; weighted?: number; substituted?: boolean; fallback?: boolean; refused?: boolean; incompatible?: boolean; auxiliary?: boolean; summary?: string; recentCount?: number; requiredBytes: number; triedRouteIds: string[]; retry?: () => Promise<boolean> };
 const inferenceReceipt = new AsyncLocalStorage<InferenceReceipt>();
 
 // Cancellation can interrupt the SDK before its final usage event reaches AgentController.
@@ -56,20 +56,29 @@ const meteredFetch: typeof fetch = async (input, init) => {
       throw new Error('Context incompatible with the authorized route');
     }
     receipt.refused = receipt.incompatible = false;
+    receipt.triedRouteIds.push(route.id);
     await receipt.record();
     if (init?.signal?.aborted) throw init.signal.reason;
-    if (receipt.stored) {
-      // A stored route names the generic OpenAI-compatible service to call: its endpoint, its key and its
-      // model id. The destination is derived from the declared endpoint itself, never from the request the
-      // SDK prepared for another gateway, and no gateway-specific pinning is sent to a service that does
-      // not declare it.
-      const { endpoint, key, model } = receipt.stored;
-      response = await sealRequest(endpoint, key, `${endpoint}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: init?.signal ?? undefined, body: JSON.stringify({ ...previous, model }) });
-    } else {
-      response = await fetch(input, route.model === previous.model && route.provider === previous.provider?.only?.[0] ? init : {
-        ...init, body: JSON.stringify({ ...previous, model: route.model,
-          provider: { only: [route.provider], order: [route.provider], allow_fallbacks: false, require_parameters: true, max_price: route.maxPrice } }),
-      });
+    try {
+      if (receipt.stored) {
+        // A stored route names the generic OpenAI-compatible service to call: its endpoint, its key and its
+        // model id. The destination is derived from the declared endpoint itself, never from the request the
+        // SDK prepared for another gateway, and no gateway-specific pinning is sent to a service that does
+        // not declare it.
+        const { endpoint, key, model } = receipt.stored;
+        response = await sealRequest(endpoint, key, `${endpoint}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: init?.signal ?? undefined, body: JSON.stringify({ ...previous, model }) });
+      } else {
+        response = await fetch(input, route.model === previous.model && route.provider === previous.provider?.only?.[0] ? init : {
+          ...init, body: JSON.stringify({ ...previous, model: route.model,
+            provider: { only: [route.provider], order: [route.provider], allow_fallbacks: false, require_parameters: true, max_price: route.maxPrice } }),
+        });
+      }
+    } catch (error) {
+      // An unreachable stored endpoint produced no answer: the conversational fallback may take over, in
+      // the configured order. An abort is the user's own cancellation, never a provider failure.
+      if (init?.signal?.aborted) throw error;
+      if (receipt.stored && canRetry && await receipt.retry?.()) continue;
+      throw error;
     }
     // Only the trusted gateway's explicit no-endpoint rejection establishes
     // that no provider received this request. Never infer safety from a
@@ -83,6 +92,14 @@ const meteredFetch: typeof fetch = async (input, init) => {
         await response.body?.cancel();
         continue;
       }
+    }
+    // A stored assignment that fails with a retryable provider error (HTTP 429 or 5xx) releases the
+    // conversational fallback in the configured order — never a model substitution, never an ambiguous or
+    // partial outcome (ticket #213). The error response itself proves no answer was produced.
+    if (receipt.stored && canRetry && (response.status === 429 || response.status >= 500) &&
+      !init?.signal?.aborted && await receipt.retry?.()) {
+      await response.body?.cancel();
+      continue;
     }
     break;
   }
@@ -544,12 +561,13 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       let resolveInput!: (saved: boolean) => void;
       const inputReady = new Promise<boolean>(resolve => { resolveInput = resolve; });
       let authorizedStep: typeof step | undefined;
-      const receipt: InferenceReceipt = { selection, stored, eventId: randomUUID(), fallback: !primary, requiredBytes, recentCount, record: () => recordModelAttempt(database, receipt.eventId, receipt.selection.trace), inputReady };
+      const receipt: InferenceReceipt = { selection, stored, eventId: randomUUID(), fallback: !primary, requiredBytes, recentCount, triedRouteIds: [], record: () => recordModelAttempt(database, receipt.eventId, receipt.selection.trace), inputReady };
       if (primary) receipt.retry = async () => {
-        // A certified refusal or a preflight incompatibility releases the
-        // old authorization before the replacement step is admitted.
+        // A certified refusal, a preflight incompatibility or a retryable provider error releases the
+        // old authorization before the replacement step is admitted. The reserves are tried in the
+        // configured order; an assignment already tried is never tried again.
         run.cycleId = undefined;
-        const alternative = await catalogue.fallback(primary.route.id, receipt.requiredBytes);
+        const alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
         if (!alternative || abort.signal.aborted || deleted.has(id)) return false;
         const step = await credits.startStep(userId);
         if (!step || abort.signal.aborted) return false;
@@ -590,7 +608,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
             if (!step) { outcome.reason = 'limited'; return; }
             if (abort.signal.aborted) { outcome.reason = 'stopped'; return; }
             run.cycleId = step.cycleId;
-            const aux: InferenceReceipt = { selection: auxiliary, stored: auxiliaryStored, eventId: randomUUID(), record: () => recordModelAttempt(database, aux.eventId, auxiliary.trace), inputReady: Promise.resolve(true), auxiliary: true, requiredBytes: 0 };
+            const aux: InferenceReceipt = { selection: auxiliary, stored: auxiliaryStored, eventId: randomUUID(), record: () => recordModelAttempt(database, aux.eventId, auxiliary.trace), inputReady: Promise.resolve(true), auxiliary: true, requiredBytes: 0, triedRouteIds: [] };
             let usage = 0;
             try {
               const result = await inferenceReceipt.run(aux, () => summarizeConversation({

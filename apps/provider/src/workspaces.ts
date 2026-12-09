@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
 import { providerLog } from './log.ts';
 import type { ProviderCatalogue } from './model-catalogue.ts';
-import type { StoredAssignment } from './ai-assignments.ts';
+import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
@@ -47,6 +47,10 @@ export type WorkspaceStore = {
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
   pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }): Promise<StoredAssignment>;
+  // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
+  // order, pushed by route id and confirmed against the applied state.
+  readChatSettings(slug: string): Promise<StoredChatSettings>;
+  pushChatSettings(slug: string, settings: StoredChatSettings): Promise<StoredChatSettings>;
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -276,7 +280,7 @@ async function requestCatalogue(target: Deployment, body?: object) {
 
 // Reading or pushing the inference configuration of an espace (tickets #211/#212): connections and AI routes
 // over the authenticated administration channel. A push carries a write-only key; it is never logged.
-async function requestInference(target: Deployment, path: string, body?: object) {
+async function requestInference(target: Deployment, path: string, body?: object, conflict?: string) {
   const response = await fetch(`${target.origin}/api/inference/${path}`, {
     method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
     headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
@@ -285,7 +289,7 @@ async function requestInference(target: Deployment, path: string, body?: object)
   if (!response.ok) {
     await response.body?.cancel();
     throw new InputError(response.status === 409
-      ? 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.'
+      ? conflict ?? 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.'
       : 'La configuration d’inférence a été refusée par l’instance.');
   }
   return readTenantJson(response);
@@ -694,11 +698,28 @@ export function openWorkspaces(): WorkspaceStore {
     },
     async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      const applied = await requestInference(target, `routes/${routeId}`, route) as StoredAssignment;
+      const applied = await requestInference(target, `routes/${routeId}`, route,
+        'Ce nom de chat est déjà utilisé dans l’espace. Choisissez un nom distinct.') as StoredAssignment;
       if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
         applied.usage !== route.usage || applied.name !== route.name ||
         applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
         throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
+      }
+      return applied;
+    },
+    async readChatSettings(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const data = await requestInference(target, 'chat-catalogue') as Partial<StoredChatSettings> | null;
+      return { descriptions: data?.descriptions ?? {}, ...(data?.defaultRouteId ? { defaultRouteId: data.defaultRouteId } : {}), fallbackOrder: data?.fallbackOrder ?? [] };
+    },
+    async pushChatSettings(slug: string, settings: StoredChatSettings) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const applied = await requestInference(target, 'chat-catalogue', settings) as StoredChatSettings;
+      // The applied state must be exactly what was pushed: descriptions, default and fallback order.
+      if (JSON.stringify(applied.descriptions ?? {}) !== JSON.stringify(settings.descriptions) ||
+        (applied.defaultRouteId ?? '') !== (settings.defaultRouteId ?? '') ||
+        JSON.stringify(applied.fallbackOrder ?? []) !== JSON.stringify(settings.fallbackOrder)) {
+        throw new InputError('Réglages du chat non confirmés par l’instance. Actualisez avant de réessayer.');
       }
       return applied;
     },

@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { TenantDatabase } from './store.js';
-import type { InferenceRoute } from './inference.js';
+import type { ChatCatalogueSettings, InferenceRoute } from './inference.js';
 
 // Routes are a deployment allowlist, not provider-supplied URLs or model aliases.
 // Client routes remain inactive until their capability and deployment are justified.
@@ -67,14 +67,21 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
   function trace(entry: Entry, route: Route): ModelTrace {
     return { id: entry.id, name: entry.name, gateway: test ? 'loopback' : route.gateway, provider: route.provider, model: route.model, inputCredits: route.inputCredits, outputCredits: route.outputCredits, maxPrice: route.maxPrice };
   }
-  // The chat assignments the supplier console pushed to this instance (ticket #212): each names an exact
-  // pre-registered model through a stored connection, with its local name and its own per-million tariffs.
+  // The chat assignments the supplier console pushed to this instance (tickets #212/#213): each names an
+  // exact pre-registered model through a stored connection, with its local name and its own per-million
+  // tariffs. Several assignments may name the same model; only chat assignments enter the chat catalogue.
   async function storedChatRoutes(): Promise<InferenceRoute[]> {
     const rows = await sql<InferenceRoute>`select id, connection_id as "connectionId", model, usage, name,
       input_credits_per_million as "inputCreditsPerMillion", output_credits_per_million as "outputCreditsPerMillion",
       created_at as "createdAt", updated_at as "updatedAt"
       from gaia_inference_route where usage = 'chat' and name <> '' order by created_at, id`.execute(database);
     return rows.rows;
+  }
+  // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
+  // order, stored by route id.
+  async function storedSettings(): Promise<ChatCatalogueSettings> {
+    const rows = await sql<{ settings: ChatCatalogueSettings }>`select settings from gaia_chat_catalogue where singleton`.execute(database);
+    return rows.rows[0]?.settings ?? { descriptions: {}, fallbackOrder: [] };
   }
   // A stored assignment is selected by its route id; the call resolves endpoint, key and model from it.
   function storedSelection(stored: InferenceRoute): SelectedModel {
@@ -88,7 +95,9 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
     async view() {
       const stored = await storedChatRoutes();
       if (stored.length) {
-        return { models: stored.map((assignment, index) => ({ id: assignment.id, name: assignment.name, description: '', default: index === 0,
+        const settings = await storedSettings();
+        const defaultAssignment = stored.find(assignment => assignment.id === settings.defaultRouteId) ?? stored[0];
+        return { models: stored.map(assignment => ({ id: assignment.id, name: assignment.name, description: settings.descriptions[assignment.id] ?? '', default: assignment.id === defaultAssignment?.id,
           relativeCost: `${assignment.inputCreditsPerMillion} / ${assignment.outputCreditsPerMillion}`, costUnit: 'million' })) };
       }
       const catalogue = await read();
@@ -126,7 +135,8 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
     async select(id?: string) {
       const stored = await storedChatRoutes();
       if (stored.length) {
-        const assignment = id === undefined ? stored[0] : stored.find(candidate => candidate.id === id);
+        const settings = await storedSettings();
+        const assignment = id === undefined ? stored.find(candidate => candidate.id === settings.defaultRouteId) ?? stored[0] : stored.find(candidate => candidate.id === id);
         return assignment ? storedSelection(assignment) : undefined;
       }
       const catalogue = await read();
@@ -143,12 +153,25 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
       const previous = await sql<{ model: Entry }>`select model from gaia_model_catalogue_approval, lateral jsonb_array_elements(catalogue->'models') as model where model->>'id' = ${id} limit 1`.execute(database);
       return previous.rows[0]?.model;
     },
-    async fallback(excludedRouteId: string, requiredBytes: number) {
+    // The conversational reserves, in the configured order. A stored chat assignment falls back to the
+    // next stored chat assignment — possibly on another connection or service; a development catalogue
+    // entry keeps its approved reserve routes.
+    async fallback(excludedRouteIds: string | string[], requiredBytes: number) {
+      const excluded = new Set(Array.isArray(excludedRouteIds) ? excludedRouteIds : [excludedRouteIds]);
+      const stored = await storedChatRoutes();
+      if (stored.length) {
+        const settings = await storedSettings();
+        for (const id of settings.fallbackOrder) {
+          const assignment = stored.find(candidate => candidate.id === id);
+          if (assignment && !excluded.has(assignment.id) && requiredBytes <= developmentRoute.contextBytes) return storedSelection(assignment);
+        }
+        return;
+      }
       const catalogue = await read();
       for (const name of catalogue.fallbackNames ?? []) {
         const entry = catalogue.models.find(model => model.name === name);
         const route = entry && routeFor(entry);
-        if (entry && route && route.id !== excludedRouteId && requiredBytes <= route.contextBytes) return { route, trace: trace(entry, route) };
+        if (entry && route && !excluded.has(route.id) && requiredBytes <= route.contextBytes) return { route, trace: trace(entry, route) };
       }
     },
     async condensation() {

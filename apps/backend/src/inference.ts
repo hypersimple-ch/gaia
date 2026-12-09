@@ -19,11 +19,17 @@ import type { TenantDatabase } from './store.js';
 export type InferenceConnection = { id: string; label: string; endpoint: string; createdAt: string; updatedAt: string };
 // An AI route is a per-space assignment of an exact pre-registered model to a usage (ticket #212): its
 // local displayed name and two independent tariffs in AI credits per million tokens, never derived from
-// the supplier's published price. `usage` is 'chat' here; #214 adds 'condensation' and 'memory'.
-export type InferenceUsage = 'chat';
+// the supplier's published price. Several assignments of one espace may name the same pre-registered
+// model, through the same or another connection: each keeps its own name and tariffs (ticket #213).
+// `usage` is 'chat' here; #214 adds 'condensation' and 'memory' to the chat catalogue's exclusions.
+export type InferenceUsage = string;
 export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; createdAt: string; updatedAt: string };
 // What one authorized request needs, and nothing else: the key exists only for the call that sends it.
 export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
+// The conversational settings of the chat assignments of an espace (ticket #213): a description per
+// assignment, the default chat assignment and the order of the conversational reserves, all by route id.
+// « Good » and « Fast » are free operator-chosen names, never automatic routing roles.
+export type ChatCatalogueSettings = { descriptions: Record<string, string>; defaultRouteId?: string; fallbackOrder: string[] };
 
 export class InferenceError extends Error {
   readonly kind: 'not_found' | 'destination_refused' | 'key_unreadable';
@@ -41,7 +47,12 @@ const nameInput = z.string().trim().min(1).max(120).refine(name => !/[\u0000-\u0
 // Two independent tariffs in AI credits per million tokens, set by the operator, never deduced from a price.
 const tariffInput = z.number().int().min(0).max(2_147_483_647);
 export const inferenceConnectionInput = z.object({ label: labelInput, endpoint: z.string().trim().min(1).max(2048), key: keyInput }).strict();
-export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput, usage: z.enum(['chat']), name: nameInput, inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput }).strict();
+export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput, usage: z.string().trim().min(1).max(40), name: nameInput, inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput }).strict();
+export const chatCatalogueInput = z.object({
+  descriptions: z.record(idInput, z.string().trim().max(300).refine(text => !/[\u0000-\u001f\u007f]/.test(text))).default({}),
+  defaultRouteId: idInput.optional(),
+  fallbackOrder: z.array(idInput).max(20).default([]),
+}).strict();
 export const inferenceIdInput = idInput;
 
 // Names that are never a public service: loopback and private-use names.
@@ -111,7 +122,11 @@ export interface InferenceStore {
   pushConnection(id: string, value: unknown): Promise<InferenceConnection | 'invalid_request' | 'endpoint_immutable'>;
   routes(): Promise<InferenceRoute[]>;
   route(id: string): Promise<InferenceRoute | undefined>;
-  pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found'>;
+  pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found' | 'name_conflict'>;
+  // The conversational settings of the chat assignments, and their applied state after a push. Only chat
+  // assignments are named: the default and the reserves never point at another usage.
+  chatSettings(): Promise<ChatCatalogueSettings>;
+  pushChatSettings(value: unknown): Promise<ChatCatalogueSettings | 'invalid_request'>;
   // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
   // deployment constant.
   resolve(routeId: string): Promise<ResolvedRoute>;
@@ -200,19 +215,50 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
       const rows = await sql<RouteRow>`select ${routeColumns} from gaia_inference_route where id = ${id}`.execute(database);
       return rows.rows[0] ? route(rows.rows[0]) : undefined;
     },
-    async pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found'> {
+    async pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found' | 'name_conflict'> {
       if (!idInput.safeParse(id).success) return 'invalid_request';
       const parsed = inferenceRouteInput.safeParse(value);
       if (!parsed.success) return 'invalid_request';
       return database.transaction().execute(async transaction => {
+        // Serialize with the conversational settings so a name clash check and a settings push never race.
+        await sql`select pg_advisory_xact_lock(452193371749548323::bigint)`.execute(transaction);
         const connection = await sql<{ id: string }>`select id from gaia_inference_connection where id = ${parsed.data.connectionId}`.execute(transaction);
         if (!connection.rows.length) return 'connection_not_found' as const;
+        // Chat names are distinct within the espace (ticket #213), whatever the case. The same
+        // pre-registered model may serve several assignments: only the name must differ, never the model.
+        if (parsed.data.usage === 'chat' && parsed.data.name !== '') {
+          const clash = await sql<{ id: string }>`select id from gaia_inference_route
+            where usage = 'chat' and id <> ${id} and lower(name) = lower(${parsed.data.name})`.execute(transaction);
+          if (clash.rows.length) return 'name_conflict' as const;
+        }
         const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million)
           values (${id}, ${parsed.data.connectionId}, ${parsed.data.model}, ${parsed.data.usage}, ${parsed.data.name}, ${parsed.data.inputCreditsPerMillion}, ${parsed.data.outputCreditsPerMillion})
           on conflict (id) do update set connection_id = excluded.connection_id, model = excluded.model, usage = excluded.usage, name = excluded.name,
             input_credits_per_million = excluded.input_credits_per_million, output_credits_per_million = excluded.output_credits_per_million, updated_at = clock_timestamp()
           returning ${routeColumns}`.execute(transaction);
         return route(rows.rows[0]);
+      });
+    },
+    async chatSettings(): Promise<ChatCatalogueSettings> {
+      const rows = await sql<{ settings: ChatCatalogueSettings }>`select settings from gaia_chat_catalogue where singleton`.execute(database);
+      return rows.rows[0]?.settings ?? { descriptions: {}, fallbackOrder: [] };
+    },
+    async pushChatSettings(value: unknown): Promise<ChatCatalogueSettings | 'invalid_request'> {
+      const parsed = chatCatalogueInput.safeParse(value);
+      if (!parsed.success) return 'invalid_request';
+      const { descriptions, defaultRouteId, fallbackOrder } = parsed.data;
+      return database.transaction().execute(async transaction => {
+        // Serialize with route pushes so a setting never names an assignment that is being renamed away.
+        await sql`select pg_advisory_xact_lock(452193371749548323::bigint)`.execute(transaction);
+        const rows = await sql<{ id: string }>`select id from gaia_inference_route where usage = 'chat'`.execute(transaction);
+        const ids = new Set(rows.rows.map(row => row.id));
+        if (Object.keys(descriptions).some(id => !ids.has(id)) ||
+          defaultRouteId !== undefined && !ids.has(defaultRouteId) ||
+          new Set(fallbackOrder).size !== fallbackOrder.length || fallbackOrder.some(id => !ids.has(id))) return 'invalid_request' as const;
+        const settings: ChatCatalogueSettings = { descriptions, ...(defaultRouteId !== undefined ? { defaultRouteId } : {}), fallbackOrder };
+        await sql`insert into gaia_chat_catalogue (singleton, settings) values (true, ${JSON.stringify(settings)}::jsonb)
+          on conflict (singleton) do update set settings = excluded.settings`.execute(transaction);
+        return settings;
       });
     },
     resolve,
@@ -273,4 +319,17 @@ export async function migrateInferenceAssignments(transaction: Transaction<Tenan
     add column if not exists name text not null default '',
     add column if not exists input_credits_per_million integer not null default 0 check (input_credits_per_million >= 0),
     add column if not exists output_credits_per_million integer not null default 0 check (output_credits_per_million >= 0)`.execute(transaction);
+}
+
+// The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
+// order, stored by route id. Idempotent on instances where the assignments table predates them.
+export async function migrateChatCatalogue(transaction: Transaction<TenantDatabase>) {
+  await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('chat-catalogue') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`create table if not exists gaia_chat_catalogue (
+    singleton boolean primary key check (singleton),
+    settings jsonb not null
+  )`.execute(transaction);
 }
