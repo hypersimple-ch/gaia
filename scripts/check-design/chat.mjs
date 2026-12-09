@@ -1,0 +1,94 @@
+// The private chat as the rendered design check shows it: the answers the browser gives in place of the
+// espace d'entreprise, in the shapes its backend returns (apps/backend/src/chat.ts, model-catalogue.ts and
+// credits.ts; check-design-screens.test.mjs compares them). A disposable espace has no model, since its
+// catalogue is only filled in test and development modes, so it can neither answer nor keep a conversation
+// with messages: the check judges how the chat looks, it never exercises inference. Every made-up answer of
+// the chat lives here.
+
+const day = 24 * 3600 * 1000;
+
+// The conversation the chat opens, and its other variant.
+export const conversationId = '3f0c2a6e-8d1b-4c57-9a2e-61b0d4f7c935';
+const variantId = '8b4e1d93-27c6-4f0a-b5d8-0e9a6c3f12d4';
+const title = 'Synthèse du rapport annuel';
+
+// The history, one conversation from today, one from two days ago and one from 40 days ago, as the espace
+// lists them (GET /api/chat/threads), most recent first. The oldest has a long title.
+export const threads = (now = Date.now()) => [
+  { id: conversationId, title, updatedAt: new Date(now).toISOString() },
+  { id: '5d27a8c1-0f4e-4b93-8e6a-3c9b1f2d7a05', title: 'Traduction d’un courrier client', updatedAt: new Date(now - 2 * day).toISOString() },
+  {
+    id: 'c81f6e2b-4a39-4d0e-9b7c-2e5a8d1f6c43',
+    title: 'Préparation de l’assemblée générale de la Fiduciaire et Gérance du Léman SA',
+    updatedAt: new Date(now - 40 * day).toISOString(),
+  },
+];
+
+// What is searched in the history, and the conversation that contains it, with the excerpt the espace
+// cuts around the match (GET /api/chat/threads?q=budget).
+export const searchQuery = 'budget';
+export const searchResults = (now = Date.now()) => [{
+  id: conversationId, title, updatedAt: new Date(now).toISOString(),
+  snippet: '… le budget de formation augmente de 12 % et celui de l’informatique reste stable…',
+}];
+
+// The catalogue the espace offers (GET /api/chat/models): two models, one by default.
+export const catalogue = {
+  models: [
+    { id: 'modele-redaction', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.', default: true, relativeCost: '1 / 2' },
+    { id: 'modele-analyse', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.', default: false, relativeCost: '2 / 4' },
+  ],
+};
+
+// The model that gave an answer, as a conversation shows it under the answer.
+const answerModel = {
+  id: 'modele-redaction', name: 'Gaia Rédaction', gateway: 'openrouter', provider: 'deepinfra/fp8',
+  model: 'deepseek/deepseek-v4.1-flash-20260910', inputCredits: 1, outputCredits: 2,
+};
+
+const question = { id: 'f2a9c4e1-6b3d-4e8a-9c0f-1d7b5e3a8c26', role: 'user', text: 'Résume ce rapport annuel en cinq points pour le conseil d’administration.' };
+
+// The conversation, finished: a question, its answer and the model that gave it, and two variants, the
+// first shown (GET /api/chat/threads/:id/events, event « snapshot »).
+export const conversation = {
+  id: conversationId, title, status: 'complete', preferredModel: 'modele-redaction', variantId: conversationId,
+  variants: [{ id: conversationId, title }, { id: variantId, title }],
+  messages: [question, {
+    id: '0c6e3b8f-a1d4-4f27-8e59-b2c7d0a4f913', role: 'assistant', model: answerModel,
+    text: 'Voici les cinq points essentiels du rapport annuel : le chiffre d’affaires progresse de 4 %, trois nouveaux mandats '
+      + 'ont été signés, le budget de formation augmente de 12 %, l’équipe compte deux collaborateurs de plus, et la migration '
+      + 'informatique s’achèvera au printemps.',
+  }],
+  unattachedContexts: [],
+};
+
+// The same conversation while Gaia writes its answer: the start of the answer, the stream still open.
+export const runningConversation = {
+  id: conversationId, title, status: 'running', preferredModel: 'modele-redaction', variantId: conversationId,
+  variants: [{ id: conversationId, title }],
+  messages: [question, { id: '0c6e3b8f-a1d4-4f27-8e59-b2c7d0a4f913', role: 'assistant', text: 'Voici les cinq points essentiels du rapport annuel :' }],
+  unattachedContexts: [],
+};
+
+// A member whose budget is spent (GET /api/credits/me).
+export const exhaustedBudget = { percentUsed: 100, alerts: [] };
+
+// The 80 % credit alerts the administrateur d'entreprise has not read yet: that of their own budget, and
+// that of the company's envelope. They are not made-up answers: the server renders the page with them, so they are
+// written in the espace's database while it is prepared (no interface creates one without credits really
+// spent), with the statement here. Their ids are fixed, so that a state that marks one as read can name
+// its address.
+export const creditAlerts = { individual: '6a1d9e4c-3b72-4f08-a5c9-e2f7b0d38c61', company: 'b94f2c07-1e5d-4a83-9f6b-7d0c3e8a2b15' };
+export const creditAlertsStatement = `insert into gaia_credit_alert (id, cycle_id, scope, subject) values
+  (:'individual', :'cycle', 'individual', :'subject'), (:'company', :'cycle', 'company', '');`;
+
+// An espace whose history is empty (GET /api/chat/threads), a search that finds nothing, and a catalogue
+// without any model (GET /api/chat/models).
+export const noThreads = [];
+export const noModel = { models: [] };
+
+// The errors of the chat's interfaces: no chat or no model to answer (HTTP 503), a session that is no
+// longer a member's (HTTP 401), a conversation busy elsewhere (HTTP 409).
+export const unavailable = { error: 'unavailable' };
+export const unauthorized = { error: 'unauthorized' };
+export const busy = { error: 'busy' };

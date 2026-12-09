@@ -1,0 +1,74 @@
+// The five fictitious apparences de l'espace the rendered design check shows the application with, as five
+// different clients would set it: Gaia's own, then four that break the interface in different ways. Their
+// logos live at a fictitious address that the check serves itself, by intercepting the browser's requests:
+// no logo request leaves the machine.
+import { brandShades } from '../../packages/provisioning/src/appearance.js';
+import { hexToRgb, isHexColour, rgbToHex } from './colours.mjs';
+
+// The fictitious address of the logos. `.invalid` is never resolved (RFC 2606).
+export const logoOrigin = 'https://logos.invalid';
+
+// Logos as SVG drawings, without text, so that no font changes their look.
+const wideBanner = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="96" viewBox="0 0 480 96">
+  <rect width="480" height="96" rx="12" fill="#3B2F0B"/>
+  <circle cx="48" cy="48" r="28" fill="#F2C94C"/>
+  <rect x="96" y="30" width="340" height="14" rx="7" fill="#F2C94C"/>
+  <rect x="96" y="54" width="220" height="12" rx="6" fill="#FFFFFF"/>
+</svg>`;
+
+const square = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect width="256" height="256" fill="#111111"/>
+  <path d="M64 64h128v128H64z" fill="none" stroke="#FFFFFF" stroke-width="20"/>
+  <circle cx="128" cy="128" r="24" fill="#FFFFFF"/>
+</svg>`;
+
+// White shapes on nothing: on the white bar, the logo disappears.
+const whiteOnTransparent = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">
+  <circle cx="48" cy="48" r="32" fill="#FFFFFF"/>
+  <rect x="96" y="34" width="128" height="28" rx="14" fill="#FFFFFF"/>
+</svg>`;
+
+// Each apparence: its name in findings and screenshots, the company name the screen shows, its couleur
+// primaire, and its logo, if any: the address set in the espace, and what that address answers (an SVG
+// drawing, or nothing with HTTP 404).
+export const apparences = [
+  { nom: 'Gaia par défaut', entreprise: 'Gaia', couleurPrimaire: '#263E6C', logo: null },
+  {
+    nom: 'Jaune', entreprise: 'Boulangerie du Soleil', couleurPrimaire: '#F2C94C',
+    logo: { url: `${logoOrigin}/banniere-large.svg`, svg: wideBanner },
+  },
+  {
+    nom: 'Presque noir', entreprise: 'Carbone Architectes', couleurPrimaire: '#111111',
+    logo: { url: `${logoOrigin}/carre.svg`, svg: square },
+  },
+  {
+    nom: 'Rouge', entreprise: 'Rouge Conseil', couleurPrimaire: '#D0453B',
+    logo: { url: `${logoOrigin}/blanc-sur-transparent.svg`, svg: whiteOnTransparent },
+  },
+  {
+    nom: 'Gris', entreprise: 'Fiduciaire et Gérance du Léman SA', couleurPrimaire: '#8A8A8A',
+    logo: { url: `${logoOrigin}/introuvable.png`, svg: null },
+  },
+];
+
+// Gaia's own apparence, the reference: the one under which nuit is expected.
+export const [gaiaParDefaut] = apparences;
+
+// What a logo address answers, for the browser's request to it, among the logos of `known`. A logo is served
+// to any origin, so that the check can read its pixels to measure its contrast.
+export function logoResponse(url, known = apparences) {
+  const logo = known.find((apparence) => apparence.logo?.url === url)?.logo;
+  const headers = { 'Access-Control-Allow-Origin': '*' };
+  return logo?.svg
+    ? { status: 200, contentType: 'image/svg+xml', headers, body: logo.svg }
+    : { status: 404, contentType: 'text/plain; charset=utf-8', headers, body: 'Logo introuvable.' };
+}
+
+// The colours of the displayed espace that stand for the nuit palette colours of DESIGN.md: its couleur
+// primaire for nuit, and for nuit-doux the pale shade the apparence module derives from it (as the theme
+// derives its other shades from Gaia's navy). Under Gaia par défaut, they are nuit and nuit-doux themselves.
+export function shadesOf(couleurPrimaire, { 'nuit-doux': nuitDoux }) {
+  const shades = { nuit: rgbToHex(hexToRgb(couleurPrimaire)) };
+  if (typeof nuitDoux === 'string' && isHexColour(nuitDoux)) shades['nuit-doux'] = rgbToHex(hexToRgb(brandShades(couleurPrimaire)(nuitDoux)));
+  return shades;
+}

@@ -7,3 +7,5 @@ dist/
 .env
 .env.*
 /.gaia-local/
+# Screenshots of pnpm check:design:screen.
+/captures/

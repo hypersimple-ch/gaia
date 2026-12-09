@@ -1,0 +1,336 @@
+// The list of screens and states the rendered design check opens: what it covers, what it leaves out and why,
+// and how it reaches loading and pending states. No browser, no backend.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { held, kept } from '../../scripts/check-design/answers.mjs';
+import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
+import * as chat from '../../scripts/check-design/chat.mjs';
+import * as fournisseur from '../../scripts/check-design/console.mjs';
+import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
+import { brandingInput } from '../../packages/provisioning/src/index.js';
+import { pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
+
+const reach = async () => {};
+
+// A screen that takes the states given, and leaves out every other state with a reason.
+const screen = (nom, covered, extra = {}) => ({
+  nom, path: `/${nom}`,
+  etats: covered.map((etat) => ({ etat, reached: reach })),
+  exclus: Object.fromEntries(states.filter((etat) => !covered.includes(etat)).map((etat) => [etat, 'Sans objet.'])),
+  ...extra,
+});
+
+test('the nine states are rest, loading, pending, error under a field, empty, success, access removed, open dialog and open menu', () => {
+  assert.deepEqual(states, ['repos', 'chargement', 'attente', 'erreur sous un champ', 'vide', 'réussite', 'accès retiré',
+    'dialogue ouvert', 'menu ouvert']);
+});
+
+test('the check opens connexion, invitation, the three administration tabs and the private chat, each accounting for every state', () => {
+  const plan = planOf(screens);
+  assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
+    ['connexion', 'invitation', 'administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé']);
+  for (const { nom, etats, exclus } of screens) {
+    const covered = new Set(etats.map(({ etat }) => etat));
+    assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
+    for (const [etat, raison] of Object.entries(exclus)) assert.ok(raison.trim(), `${nom}, ${etat}`);
+  }
+});
+
+test('the console fournisseur opens connexion, its espaces, a new espace, and the apparence, catalogue and credits of an espace, each accounting for every state', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
+    ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console catalogue', 'console crédits',
+      'console connexion Google']);
+  for (const { nom, etats, exclus } of consoleScreens) {
+    const covered = new Set(etats.map(({ etat }) => etat));
+    assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
+  }
+  // Every state but the connexion is shown signed in as the fournisseur.
+  for (const { ecran, etat, variante, session } of plan) {
+    assert.equal(session, ecran === 'console connexion' ? undefined : 'fournisseur', `${ecran}, ${etat}, ${variante}`);
+  }
+});
+
+test('the espaces of the console open the invitation and recovery dialogs, each in its variants, and the action menu', () => {
+  const espaces = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console espaces');
+  const shown = espaces.map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
+    'dialogue ouvert, déploiement vérifié', 'dialogue ouvert, secret de provisionnement', 'menu ouvert, autres actions', 'vide, undefined']) {
+    assert.ok(shown.includes(state), state);
+  }
+  // The empty list is that of a console without espace; the others list the prepared inventory.
+  assert.deepEqual(espaces.filter(({ inventaire }) => inventaire === 'vide').map(({ etat }) => etat), ['vide']);
+});
+
+test('a console screen is shown signed in as the fournisseur or to nobody, an espace screen never as the fournisseur', () => {
+  assert.deepEqual(consoleSessions, ['fournisseur']);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: 'administrateur' })], { sessions: consoleSessions }), ScreenListError);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: 'fournisseur' })]), ScreenListError);
+});
+
+test('every loading and pending state holds a server response in the browser, keeps a native form on its page, or keeps its stream open', () => {
+  const frozen = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })]
+    .filter(({ etat }) => etat === 'chargement' || etat === 'attente');
+  assert.ok(frozen.length > 0);
+  for (const { ecran, etat, variante, reponses } of frozen) {
+    assert.ok(Object.values(reponses ?? {}).some((answer) => answer === held || answer === kept || answer.events), `${ecran}, ${etat}, ${variante}`);
+  }
+});
+
+test('the private chat shows each state the ticket lists, signed in as a member, and its credit notice as the administrateur', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  const shown = chat.map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['vide, historique', 'repos, conversation', 'repos, recherche', 'repos, renommage', 'menu ouvert, choix du modèle',
+    'vide, aucun modèle', 'erreur sous un champ, catalogue indisponible', 'repos, nouvelle conversation', 'attente, envoi',
+    'attente, réponse en cours', 'erreur sous un champ, envoi refusé', 'repos, avis de crédits']) {
+    assert.ok(shown.includes(state), state);
+  }
+  for (const { etat, variante, session } of chat) {
+    assert.equal(session, variante?.includes('avis de crédits') ? 'administrateur' : 'membre', `${etat}, ${variante}`);
+  }
+});
+
+test('a screen or a state signed in as someone the espace does not prepare is refused', () => {
+  assert.deepEqual(sessions, ['administrateur', 'membre']);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: 'invité' })]), ScreenListError);
+  assert.throws(() => planOf([screen('premier', ['repos'], { session: true })]), ScreenListError);
+  assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', session: 'invité', reached: reach }] })]), ScreenListError);
+  assert.deepEqual(planOf([screen('premier', ['repos', 'vide'], {
+    session: 'membre', etats: [{ etat: 'repos', reached: reach }, { etat: 'vide', session: 'administrateur', reached: reach }],
+  })]).map(({ session }) => session), ['membre', 'administrateur']);
+  assert.equal(planOf([screen('premier', ['repos'])])[0].session, undefined);
+});
+
+test('a plan lists each state of each screen once, with its variant', () => {
+  const plan = planOf([
+    screen('premier', ['repos', 'erreur sous un champ'], {
+      etats: [
+        { etat: 'repos', reached: reach },
+        { etat: 'erreur sous un champ', variante: 'adresse', reached: reach },
+        { etat: 'erreur sous un champ', variante: 'mot de passe', reached: reach },
+      ],
+    }),
+    screen('second', ['vide']),
+  ]);
+  assert.deepEqual(plan.map(({ ecran, etat, variante }) => [ecran, etat, variante]), [
+    ['premier', 'repos', undefined],
+    ['premier', 'erreur sous un champ', 'adresse'],
+    ['premier', 'erreur sous un champ', 'mot de passe'],
+    ['second', 'vide', undefined],
+  ]);
+});
+
+test('a list that leaves a state unaccounted, covers and leaves out the same state, or names an unknown state is refused', () => {
+  const unaccounted = screen('premier', ['repos']);
+  delete unaccounted.exclus.vide;
+  const both = screen('premier', ['repos']);
+  both.exclus.repos = 'Sans objet.';
+  for (const list of [
+    [unaccounted],
+    [both],
+    [screen('premier', ['repos'], { etats: [{ etat: 'ouvert', reached: reach }, { etat: 'repos', reached: reach }] })],
+    [{ ...screen('premier', ['repos']), exclus: { ...screen('premier', ['repos']).exclus, ferme: 'Sans objet.' } }],
+  ]) {
+    assert.throws(() => planOf(list), ScreenListError);
+  }
+});
+
+test('a left-out state without a reason, a repeated state or screen, and a state that cannot be reached are refused', () => {
+  const noReason = screen('premier', ['repos']);
+  noReason.exclus.vide = ' ';
+  for (const list of [
+    [noReason],
+    [screen('premier', ['repos'], { etats: [{ etat: 'repos', reached: reach }, { etat: 'repos', reached: reach }] })],
+    [screen('premier', ['repos']), screen('premier', ['vide'])],
+    [screen('premier', ['repos'], { etats: [{ etat: 'repos' }] })],
+    [screen('premier', ['repos'], { path: undefined })],
+  ]) {
+    assert.throws(() => planOf(list), ScreenListError);
+  }
+});
+
+// The keys of the first object type or object literal after `anchor` in a source file (from the root of the
+// repository), each with whether it is required: what a server returns, read where it is declared.
+function declaredKeys(file, anchor) {
+  const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+  const at = source.indexOf(anchor);
+  assert.ok(at >= 0, `${file} : « ${anchor} » introuvable`);
+  const start = source.indexOf('{', at + anchor.length - 1);
+  const entries = [];
+  let depth = 0, entry = '';
+  for (const character of source.slice(start + 1)) {
+    if ('{([<'.includes(character)) depth += 1;
+    if ('})]>'.includes(character)) depth -= 1;
+    if (depth < 0) break;
+    if (depth === 0 && (character === ';' || character === ',')) { entries.push(entry); entry = ''; } else entry += character;
+  }
+  entries.push(entry);
+  return new Map(entries.map((text) => /^\s*(\w+)(\??):/.exec(text)).filter(Boolean).map(([, key, optional]) => [key, !optional]));
+}
+
+// Asserts that `value` has every required key the backend declares, and no other key.
+function hasShape(value, keys, what) {
+  for (const key of Object.keys(value)) assert.ok(keys.has(key), `${what} : clé « ${key} » que le serveur ne renvoie pas`);
+  for (const [key, required] of keys) if (required) assert.ok(key in value, `${what} : clé « ${key} » manquante`);
+}
+
+test('the chat responses the browser gives have the shapes the backend returns', () => {
+  const thread = declaredKeys('apps/backend/src/chat.ts', 'const result: {');
+  const snapshot = declaredKeys('apps/backend/src/chat.ts', 'read(userId: string, id: string): Promise<{');
+  const message = declaredKeys('apps/backend/src/chat.ts', 'type ChatMessage = {');
+  const variant = declaredKeys('apps/backend/src/chat.ts', 'type Variant = {');
+  const answerModel = declaredKeys('apps/backend/src/model-catalogue.ts', 'export type ModelTrace = {');
+  answerModel.delete('maxPrice');
+  const model = declaredKeys('apps/backend/src/model-catalogue.ts', 'return route ? [{');
+
+  const now = Date.parse('2026-12-07T10:00:00Z');
+  for (const item of [...chat.threads(now), ...chat.searchResults(now)]) hasShape(item, thread, 'conversation de l’historique');
+  assert.ok(chat.searchResults(now).every((item) => `${item.title} ${item.snippet}`.includes(chat.searchQuery)));
+  for (const [name, view] of Object.entries({ terminée: chat.conversation, 'en cours': chat.runningConversation })) {
+    hasShape(view, snapshot, `conversation ${name}`);
+    for (const item of view.messages) {
+      hasShape(item, message, `message de la conversation ${name}`);
+      if (item.model) hasShape(item.model, answerModel, `modèle d’une réponse de la conversation ${name}`);
+    }
+    for (const item of view.variants) hasShape(item, variant, `variante de la conversation ${name}`);
+  }
+  assert.equal(chat.runningConversation.status, 'running');
+  assert.ok(chat.conversation.variants.length > 1);
+  assert.deepEqual(Object.keys(chat.catalogue), ['models']);
+  assert.ok(chat.catalogue.models.length > 1);
+  for (const item of chat.catalogue.models) hasShape(item, model, 'modèle du catalogue');
+  assert.equal(chat.catalogue.models.filter((item) => item.default).length, 1);
+  // GET /api/credits/me (credits.ts, ownView).
+  assert.deepEqual(Object.keys(chat.exhaustedBudget).sort(), ['alerts', 'percentUsed']);
+});
+
+// What the console fournisseur reads from an espace d'entreprise, as it declares it.
+const provider = (file) => `apps/provider/src/${file}`;
+
+test('the fictitious espaces behind the console fournisseur answer in the shapes the console reads', () => {
+  const credits = declaredKeys(provider('workspaces.ts'), 'export type ProviderCredits = {');
+  const cycle = declaredKeys(provider('workspaces.ts'), 'cycle: {');
+  const next = declaredKeys(provider('workspaces.ts'), 'next?: {');
+  hasShape(fournisseur.credits, credits, 'crédits');
+  hasShape(fournisseur.credits.cycle, cycle, 'cycle de crédits');
+  hasShape(fournisseur.credits.next, next, 'prochain cycle');
+  hasShape(fournisseur.sansCycle, credits, 'crédits sans cycle');
+  assert.equal(fournisseur.sansCycle.cycle, null);
+
+  const catalogue = declaredKeys(provider('model-catalogue.ts'), 'export type ProviderCatalogue = {');
+  const entry = declaredKeys(provider('model-catalogue.ts'), 'export type CatalogueEntry = {');
+  const route = declaredKeys(provider('model-catalogue.ts'), 'export type CatalogueRoute = {');
+  for (const [name, view] of Object.entries({ complet: fournisseur.catalogue, vide: fournisseur.catalogueVide })) {
+    hasShape(view, catalogue, `catalogue ${name}`);
+    for (const item of view.models) hasShape(item, entry, `modèle du catalogue ${name}`);
+    for (const item of [...view.routes, ...(view.condensationRoute ? [view.condensationRoute] : [])]) hasShape(item, route, `route du catalogue ${name}`);
+  }
+  // Each model is on a route of the catalogue, by its id and its fingerprint, as the console requires.
+  const { models, routes, defaultName, fallbackNames } = fournisseur.catalogue;
+  assert.ok(models.length > 1 && routes.length > 1);
+  for (const model of models) assert.ok(routes.some((item) => item.id === model.routeId && item.fingerprint === model.fingerprint), model.name);
+  assert.ok(models.some((model) => model.name === defaultName));
+  assert.ok(fallbackNames.every((name) => models.some((model) => model.name === name)));
+  assert.deepEqual([fournisseur.catalogueVide.models, fournisseur.catalogueVide.routes], [[], []]);
+
+  for (const espace of fournisseur.inventaire) assert.deepEqual(brandingInput.parse(fournisseur.branding(espace)), fournisseur.branding(espace));
+  const google = declaredKeys(provider('workspaces.ts'), 'export type GoogleLoginSetting = {');
+  hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
+  hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
+  assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);
+});
+
+test('the console fournisseur lists one espace for each kind of follow-up: to do, problem, in progress, done and information', () => {
+  // The follow-up the console shows for each status, with its tone (src/inventory.ts).
+  const source = readFileSync(new URL(`../../${provider('inventory.ts')}`, import.meta.url), 'utf8');
+  const tones = new Map([...source.matchAll(/label: '([^']+)', detail: '[^']*', tone: '(\w+)'/g)].map(([, label, tone]) => [label, tone]));
+  const { inventaire } = fournisseur;
+  for (const { suivi } of inventaire) assert.ok(tones.has(suivi), suivi);
+  assert.deepEqual(new Set(inventaire.map(({ suivi }) => tones.get(suivi))), new Set(['todo', 'problem', 'progress', 'done', 'info']));
+  assert.equal(new Set(inventaire.map(({ slug }) => slug)).size, inventaire.length);
+  // Identifiers the console accepts (src/workspaces.ts, slugPattern).
+  for (const { slug } of inventaire) assert.match(slug, /^[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*$/);
+  assert.equal(fournisseur.espaceOuvert.suivi, 'Invitation prête');
+});
+
+test('the passes are each apparence once, and Gaia par défaut a second time with forced colours', () => {
+  assert.deepEqual(passes.map(({ apparence, forcedColours }) => `${apparence.nom}${forcedColours ? ', couleurs forcées' : ''}`),
+    ['Gaia par défaut', 'Gaia par défaut, couleurs forcées', 'Jaune', 'Presque noir', 'Rouge', 'Gris']);
+});
+
+test('shards share the passes out, each pass to one shard, and the first holds Gaia par défaut', () => {
+  for (const count of [1, 2, 3, 6]) {
+    const shared = Array.from({ length: count }, (_, index) => shardOf(`${index + 1}/${count}`));
+    assert.deepEqual(shared.flatMap(({ passes: own }) => own).sort((a, b) => passes.indexOf(a) - passes.indexOf(b)), passes, `${count}`);
+    assert.ok(shared.every(({ passes: own }) => own.length > 0), `${count}`);
+    assert.deepEqual(shared.map(({ first }) => first), shared.map((_, index) => index === 0));
+    assert.ok(shared[0].passes.some(({ apparence, forcedColours }) => apparence === gaiaParDefaut && !forcedColours));
+  }
+  assert.deepEqual(shardOf(undefined), { passes, first: true, label: '' });
+  assert.equal(shardOf('2/3').label, ' (partie 2/3)');
+});
+
+test('a shard that is not a part of the passes is refused', () => {
+  for (const text of ['0/3', '4/3', '1/0', '1/7', 'deux', '1/', '/3', '1.5/3']) assert.throws(() => shardOf(text), ScreenListError, text);
+});
+
+// An application folder holding the pages given, as Next.js reads them, removed once the test ends.
+function appWith(t, pages) {
+  const root = mkdtempSync(join(tmpdir(), 'gaia-pages-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const page of pages) {
+    mkdirSync(dirname(join(root, page)), { recursive: true });
+    writeFileSync(join(root, page), 'export default function Page() { return null; }\n');
+  }
+  return root;
+}
+
+test('a page no screen opens is reported by its address; a page opened by a screen or one of its states, or left out with a reason, is not', (t) => {
+  const app = appWith(t, ['(tenant)/page.tsx', '(tenant)/administration/page.tsx', 'workspaces/[slug]/branding/page.tsx',
+    'invitation/page.tsx', 'aide/page.tsx', 'factures/page.tsx', 'workspaces/[slug]/factures/page.tsx', 'layout.tsx', 'é/page.tsx']);
+  const list = [
+    screen('chat', ['repos'], { path: '/?new=1' }),
+    screen('administration', ['repos'], { path: '/administration?onglet=credits' }),
+    screen('apparence', ['repos'], { path: '/workspaces/acme/branding#apercu' }),
+    screen('invitation', ['repos'], { path: () => '/invitation', etats: [{ etat: 'repos', path: '/invitation#token=annulee', reached: reach }] }),
+    screen('accent', ['repos'], { path: '/é' }),
+  ];
+  assert.deepEqual(unopenedPages(app, list, { '/aide': 'Redirige vers la connexion.' }), ['/factures', '/workspaces/[slug]/factures']);
+});
+
+test('a page is told by the address Next.js serves it at: slots, private folders and interceptions are read as Next.js reads them', (t) => {
+  const app = appWith(t, ['page.tsx', '@modal/page.tsx', '_composants/page.tsx', 'photos/page.tsx', '@modal/(.)photos/page.tsx',
+    '[slug]/page.tsx', 'docs/[...chemin]/page.tsx', 'guide/[[...chemin]]/page.tsx']);
+  const list = [screen('accueil', ['repos'], { path: '/' }), screen('photos', ['repos'], { path: '/photos' }),
+    screen('guide', ['repos'], { path: '/guide' })];
+  // /photos opens the page of photos, not the page of any [slug]; /docs alone is not a page of docs/[...chemin].
+  assert.deepEqual(unopenedPages(app, list), ['/[slug]', '/docs/[...chemin]']);
+});
+
+test('a page left out without a reason, or one that no longer exists, stops the check', (t) => {
+  const app = appWith(t, ['aide/page.tsx']);
+  assert.throws(() => unopenedPages(app, [], { '/aide': ' ' }), ScreenListError);
+  assert.throws(() => unopenedPages(app, [], { '/aide': 'Redirige.', '/ancienne': 'Retirée.' }), /ancienne/);
+});
+
+test('every page of the application and of the console fournisseur is opened by the check, or left out with a reason', () => {
+  const apps = [
+    { app: 'apps/web/app', list: screens, leftOut: 'web', of: 'l’application', file: 'scripts/check-design/screens.mjs' },
+    { app: 'apps/provider/app', list: consoleScreens, leftOut: 'console', of: 'la console fournisseur', file: 'scripts/check-design/console-screens.mjs' },
+  ];
+  const help = apps.flatMap(({ app, list, leftOut, of, file }) => unopenedPages(fileURLToPath(new URL(`../../${app}`, import.meta.url)), list, pagesLeftOut[leftOut])
+    .map((route) => [
+      `La page « ${route} » de ${of} n’est ouverte par aucun écran de la vérification du design à l’écran (pnpm check:design:screen) :`,
+      `elle ne serait jamais comparée à DESIGN.md. Deux façons de régler cela :`,
+      `  1. Ajouter un écran pour elle dans ${file} : copier une entrée de la liste et changer « nom », « path » (son adresse),`,
+      `     « etats » (comment l’amener dans chaque état) et « exclus » (les états qu’elle ne prend pas, chacun avec une raison).`,
+      `  2. Si elle ne montre rien à vérifier (une simple redirection, par exemple) : l’ajouter à pagesLeftOut.${leftOut},`,
+      `     dans scripts/check-design/screens.mjs, avec la raison : { '${route}': 'Redirige vers …' }.`,
+      `Voir le README, « Vérification du design à l’écran ». Pour vérifier : node --test infra/test/check-design-screens.test.mjs`,
+    ].join('\n')));
+  assert.deepEqual(help, [], `\n${help.join('\n\n')}\n`);
+});

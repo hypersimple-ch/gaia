@@ -1,0 +1,829 @@
+// The screens of the application the rendered design check opens, outside the private chat, each in every
+// state it can take. Adding a screen or a state is adding an entry here.
+//
+// Each screen names its address, whose session it is shown in (`session`, if anyone's; a state may name its
+// own), the states it is shown in and, for each of the nine states it does not take, why. Each state says
+// how a user brings the screen there (`reached`, which also waits for what shows the state) and which
+// requests the browser answers in place of the espace (`reponses`, see answers.mjs). A state never changes the espace d'entreprise: the
+// command refuses any other request that would. So every state starts from the same espace, prepared once,
+// and the order of this list does not matter.
+//
+// The prepared espace (`espace`): the administrateur d'entreprise admin@example.test and the member
+// lea@example.test, each signed in (`espace.sessions`); Google sign-in enabled; a credit cycle in which both
+// have a budget, and the two 80 % alerts the administrateur has not read (budget and envelope); a pending
+// invitation for ada@example.test, the one the invitation screen opens (`espace.invitation`); and the
+// answers of the administration interfaces for that espace (`espace.donnees`: users, credits, journal).
+// The private chat has no model and no conversation in it: what it shows comes from chat.mjs.
+import { readdirSync } from 'node:fs';
+import { sep } from 'node:path';
+import { answered, held, streamed } from './answers.mjs';
+import { apparences, gaiaParDefaut } from './apparences.mjs';
+import * as chat from './chat.mjs';
+
+// Every state a screen can take.
+export const states = ['repos', 'chargement', 'attente', 'erreur sous un champ', 'vide', 'réussite', 'accès retiré',
+  'dialogue ouvert', 'menu ouvert'];
+
+// How a state is named, with its variant if it has one: « erreur sous un champ, adresse ».
+export const stateLabel = ({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat);
+
+// The passes over the screens: each apparence once, and Gaia par défaut a second time under forced-colours
+// emulation, as Windows shows it to those who need it: backgrounds disappear, and only the rule of forced
+// colours applies.
+export const passes = apparences.flatMap((apparence) => [{ apparence, forcedColours: false },
+  ...(apparence === gaiaParDefaut ? [{ apparence, forcedColours: true }] : [])]);
+
+// The passes of one part of the check (« 2/3 », as --shard gives it), so that CI runs the parts side by side
+// within its time limit; without a part, every pass. Pass i goes to part i modulo the number of parts. The
+// first part holds Gaia par défaut and sees every screen: it alone says what no screen showed.
+export function shardOf(text) {
+  if (text === undefined) return { passes, first: true, label: '' };
+  const [, number, count] = /^(\d+)\/(\d+)$/.exec(text) ?? [];
+  if (!(Number(number) >= 1 && Number(number) <= Number(count) && Number(count) <= passes.length)) {
+    throw new ScreenListError(`partie « ${text} » : attendu n/m, de 1/1 à ${passes.length}/${passes.length}.`);
+  }
+  return {
+    passes: passes.filter((_, index) => index % Number(count) === Number(number) - 1),
+    first: Number(number) === 1,
+    label: ` (partie ${number}/${count})`,
+  };
+}
+
+// Who a screen can be shown to, signed in: the people the espace is prepared with.
+export const sessions = ['administrateur', 'membre'];
+
+// A list of screens that cannot be followed: the check stops in every mode rather than leave a gap.
+export class ScreenListError extends Error {}
+
+// The renders of a list of screens, one per state and variant, each with its screen's name, its address
+// and its session (the state's own, if it has one), among `sessions` (by default, the espace's). A screen
+// must account for each of the nine states once: shown in it, or left out with a reason. The console
+// fournisseur's states may also name their inventory and what its fictitious espaces answer
+// (console-screens.mjs).
+export function planOf(list, { sessions: allowed = sessions } = {}) {
+  const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
+  const names = new Set();
+  const known = (session) => session === undefined || allowed.includes(session);
+  return list.flatMap(({ nom, path, session, etats, exclus }) => {
+    if (typeof nom !== 'string' || !nom) fail('un écran n’a pas de nom.');
+    if (names.has(nom)) fail(`l’écran « ${nom} » figure deux fois.`);
+    names.add(nom);
+    if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
+    if (!known(session)) fail(`l’écran « ${nom} » est montré à une session inconnue « ${session} ».`);
+    const shown = new Set();
+    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, reponses = {}, espaceFictif = {}, inventaire }) => {
+      const label = `« ${stateLabel({ etat, variante })} »`;
+      if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
+      if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
+      if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
+      if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
+      shown.add(label);
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, reponses, espaceFictif, inventaire };
+    });
+    const covered = new Set(etats.map(({ etat }) => etat));
+    for (const [etat, raison] of Object.entries(exclus)) {
+      if (!states.includes(etat)) fail(`l’écran « ${nom} » laisse de côté un état inconnu « ${etat} ».`);
+      if (covered.has(etat)) fail(`l’écran « ${nom} » est montré dans l’état « ${etat} » et le laisse de côté.`);
+      if (typeof raison !== 'string' || !raison.trim()) fail(`l’écran « ${nom} » laisse de côté l’état « ${etat} » sans dire pourquoi.`);
+    }
+    const missing = states.filter((etat) => !covered.has(etat) && !(etat in exclus));
+    if (missing.length) fail(`l’écran « ${nom} » ne dit rien des états ${missing.map((etat) => `« ${etat} »`).join(', ')}.`);
+    return renders;
+  });
+}
+
+// The lines that say, per screen, the states shown and those left out with why.
+export function coverageOf(list) {
+  return list.flatMap(({ nom, etats, exclus }) => [
+    `${nom} : ${etats.map((etat) => stateLabel(etat)).join(' ; ')}.`,
+    ...Object.entries(exclus).map(([etat, raison]) => `  sans « ${etat} » : ${raison}`),
+  ]);
+}
+
+// The pages the check does not open, by application, each with why: an address that shows no screen of its
+// own. Today, none.
+export const pagesLeftOut = { web: {}, console: {} };
+
+// The addresses of an application (a Next.js `app` folder) that no screen of `list` opens, nor any of its
+// states, and that `leftOut` does not leave out with a reason. A page is told by the address it serves, its
+// dynamic segments as written (`/workspaces/[slug]/branding`). An address opened belongs to the page Next.js
+// would serve it with: a static page before a dynamic one, a dynamic one before a catch-all. So a new page
+// cannot go unchecked: it gets a screen, or a reason. An address given as a function is not counted.
+export function unopenedPages(appDir, list, leftOut = {}) {
+  const routes = routesOf(appDir);
+  for (const [route, raison] of Object.entries(leftOut)) {
+    if (typeof raison !== 'string' || !raison.trim()) throw new ScreenListError(`liste des écrans : la page « ${route} » est laissée de côté sans dire pourquoi.`);
+    if (!routes.includes(route)) throw new ScreenListError(`liste des écrans : la page « ${route} » est laissée de côté, mais elle n’existe plus.`);
+  }
+  const patterns = routes.map((route) => ({ route, pattern: patternOf(route) }));
+  const opened = new Set(list.flatMap(({ path, etats }) => [path, ...etats.map(({ path: statePath }) => statePath)])
+    .filter((path) => typeof path === 'string')
+    .map((path) => decodeURIComponent(new URL(path, 'https://ecran.invalid').pathname))
+    .map((path) => patterns.filter(({ pattern }) => pattern.test(path)).map(({ route }) => route).sort(byPrecedence)[0]));
+  return routes.filter((route) => !opened.has(route) && !(route in leftOut)).sort();
+}
+
+// The addresses Next.js serves the pages of an `app` folder at, each once. A route group `(x)` and a slot
+// `@x` add nothing to the address; a private folder `_x` serves nothing; an interception `(.)x` only shows,
+// in place, a page that has an address of its own.
+function routesOf(appDir) {
+  const pages = readdirSync(appDir, { recursive: true }).map((file) => file.split(sep))
+    .filter((segments) => /^page\.(tsx|ts|jsx|js)$/.test(segments.at(-1)))
+    .map((segments) => segments.slice(0, -1))
+    .filter((folders) => !folders.some((folder) => folder.startsWith('_') || /^\(\.{1,3}\)/.test(folder)));
+  return [...new Set(pages.map((folders) => `/${folders.filter((folder) => !/^\(.*\)$/.test(folder) && !folder.startsWith('@')).join('/')}`))];
+}
+
+// The addresses a page serves: a dynamic segment `[x]` is any one segment, a catch-all `[...x]` one or more,
+// an optional catch-all `[[...x]]` none or more.
+function patternOf(route) {
+  const body = route.split('/').filter(Boolean).map((segment) => {
+    if (/^\[\[\.\.\..+\]\]$/.test(segment)) return '(?:/.+)?';
+    if (/^\[\.\.\..+\]$/.test(segment)) return '/.+';
+    if (/^\[.+\]$/.test(segment)) return '/[^/]+';
+    return `/${segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
+  }).join('');
+  return new RegExp(`^${body}/?$`);
+}
+
+// How late Next.js tries a page for an address, segment by segment from the start: a static segment
+// first, then a dynamic one, then a catch-all.
+function byPrecedence(a, b) {
+  const kind = (segment = '') => (/^\[\[\.\.\./.test(segment) ? 3 : /^\[\.\.\./.test(segment) ? 2 : /^\[/.test(segment) ? 1 : 0);
+  const [left, right] = [a, b].map((route) => route.split('/').filter(Boolean));
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    if (kind(left[index]) !== kind(right[index])) return kind(left[index]) - kind(right[index]);
+  }
+  return 0;
+}
+
+// What shows the connexion screen at its first step.
+async function addressStep(page) {
+  await page.getByRole('heading', { name: 'Connexion', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Continuer' }).waitFor();
+  await page.getByRole('button', { name: 'Se connecter avec Google' }).waitFor();
+}
+
+// The connexion screen at its second step, for the administrateur d'entreprise.
+async function passwordStep(page) {
+  await addressStep(page);
+  await page.getByLabel('Adresse e-mail').fill('admin@example.test');
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).waitFor();
+}
+
+// The invitation screen, once the link is verified.
+async function invitationForm(page) {
+  await page.getByRole('heading', { name: 'Bienvenue' }).waitFor();
+  await page.getByRole('button', { name: 'Créer mon accès' }).waitFor();
+  await page.getByRole('button', { name: 'Activer mon accès avec Google' }).waitFor();
+}
+
+// An administration tab once its content is shown, by the heading only it shows.
+const tab = (heading) => async (page) => {
+  await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
+  await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+};
+const usersTab = tab('Membres');
+const creditsTab = tab('Budgets individuels');
+const journalTab = tab('Journal des changements');
+
+// A loading state: the skeleton and the message that names what loads.
+const loading = (message) => async (page) => {
+  await page.getByRole('status').filter({ hasText: message }).waitFor({ state: 'attached' });
+  await page.locator('.tenant-admin-skeleton').waitFor();
+};
+
+// The account menu of the sidebar, opened; on a phone, the sidebar is opened first.
+const accountMenu = (shown) => async (page) => {
+  await shown(page);
+  const navigation = page.getByRole('button', { name: 'Navigation' });
+  if (await navigation.isVisible()) await navigation.click();
+  await page.locator('.workspace-account > summary').click();
+  await page.getByRole('button', { name: 'Se déconnecter' }).waitFor();
+};
+
+// The message an administration tab shows once the administrateur d'entreprise has lost access to it.
+async function accessRemoved(page) {
+  await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
+  await page.getByText('Vous n’avez plus accès à l’administration.').waitFor();
+}
+// The answer of an administration interface to someone who is no longer administrateur d'entreprise.
+const forbidden = answered(403, { error: 'forbidden' });
+
+// The invitation dialog, open, with the address typed in.
+async function invitationDialog(page, address) {
+  await usersTab(page);
+  await page.getByRole('button', { name: 'Inviter une personne' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'Inviter une personne' }).waitFor();
+  if (address === undefined) return dialog;
+  await dialog.getByLabel('Adresse e-mail').fill(address);
+  await dialog.getByRole('button', { name: 'Créer l’invitation' }).click();
+  return dialog;
+}
+
+// The dialog a row action of the users tab opens, for the member or the invitation of this address.
+async function rowDialog(page, address, action, heading) {
+  await usersTab(page);
+  await page.getByRole('row').filter({ hasText: address }).getByRole('button', { name: action, exact: true }).click();
+  await page.getByRole('dialog').getByRole('heading', { name: heading, exact: true }).waitFor();
+}
+
+// The budgets of a cycle, the current one or the next, each in its own section of the credits tab: its
+// buttons, the interface that saves it and the message once saved.
+const cycles = {
+  courant: {
+    section: 'Budgets individuels', edit: 'Modifier les budgets', save: 'Enregistrer les budgets',
+    request: 'PUT /api/admin/credits/allocations', saved: 'Budgets enregistrés',
+  },
+  prochain: {
+    section: 'Prochain cycle', edit: 'Modifier les budgets du prochain cycle', save: 'Enregistrer les budgets du prochain cycle',
+    request: 'PUT /api/admin/credits/next-allocations', saved: 'Budgets du prochain cycle enregistrés.',
+  },
+};
+
+// The budgets of a cycle in edition, the administrateur's budget typed in. Returns the cycle's section.
+async function budgetEdition(page, cycle, budget) {
+  await creditsTab(page);
+  // The section first: the table it holds is a region of the same name.
+  const section = page.getByRole('region', { name: cycle.section, exact: true }).first();
+  await section.getByRole('button', { name: cycle.edit, exact: true }).click();
+  await section.getByLabel(/^Budget en crédits/).first().fill(budget);
+  return section;
+}
+
+// The budgets of a cycle, changed and saved with their reason. Returns the cycle's section.
+async function budgetSaved(page, cycle) {
+  const section = await budgetEdition(page, cycle, '300');
+  await section.getByLabel('Motif de la modification (obligatoire)').fill('Vérification du design');
+  await section.getByRole('button', { name: cycle.save, exact: true }).click();
+  return section;
+}
+
+// The private chat. Its interfaces, as the browser asks them.
+const conversationPath = `/?thread=${chat.conversationId}`;
+const threadsRequest = 'GET /api/chat/threads';
+const modelsRequest = 'GET /api/chat/models';
+const eventsRequest = `GET /api/chat/threads/${chat.conversationId}/events`;
+const searchRequest = `GET /api/chat/threads?q=${chat.searchQuery}`;
+const sendRequest = `POST /api/agent-controller/gaia-chat/sessions/${chat.conversationId}/messages`;
+const renameRequest = `PATCH /api/chat/threads/${chat.conversationId}`;
+const deleteRequest = `DELETE /api/chat/threads/${chat.conversationId}`;
+const acknowledgeRequest = `PUT /api/credits/alerts/${chat.creditAlerts.individual}/acknowledge`;
+const creditsRequest = 'GET /api/credits/me';
+
+// The history and the catalogue, as most states show them; with the conversation open, finished.
+const withHistory = { [threadsRequest]: answered(200, () => chat.threads()), [modelsRequest]: answered(200, chat.catalogue) };
+const withConversation = { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.conversation]]) };
+
+// The model the composer has chosen, once the catalogue is read.
+const modelChosen = (page) => page.locator('.chat-model-trigger').filter({ hasText: chat.catalogue.models[0].name }).waitFor();
+
+// A new conversation: the question Gaia asks, the composer and the ideas under it.
+async function newConversation(page) {
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await modelChosen(page);
+}
+
+// The conversation open: its title, the question, Gaia's answer and its variants.
+async function openConversation(page) {
+  await page.getByRole('heading', { name: chat.conversation.title, level: 1 }).waitFor();
+  await page.getByRole('article', { name: 'Gaia' }).getByText(/^Voici les cinq points essentiels/).waitFor();
+  await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
+  await modelChosen(page);
+}
+
+// The menu of the open conversation, from its header, then one of its items.
+async function conversationMenu(page, item) {
+  await openConversation(page);
+  await page.locator('.chat-header').getByRole('button', { name: /^Actions sur / }).click();
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  if (item) await menu.getByRole('menuitem', { name: item }).click();
+}
+
+// The title of the open conversation in edition.
+async function renaming(page) {
+  await conversationMenu(page, 'Renommer');
+  await page.getByRole('textbox', { name: 'Titre' }).waitFor();
+}
+
+// The dialog that deletes the open conversation.
+async function deleteDialog(page) {
+  await conversationMenu(page, 'Supprimer');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'Supprimer cette conversation ?' }).waitFor();
+  return dialog;
+}
+
+// A message typed in the open conversation, and sent.
+async function sent(page) {
+  await openConversation(page);
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Peux-tu détailler le troisième point ?');
+  await page.getByRole('button', { name: 'Envoyer', exact: true }).click();
+}
+
+// The search of the history, its word typed in.
+async function searched(page) {
+  await page.getByRole('heading', { name: 'Recherche', level: 1 }).waitFor();
+  // The field of the sidebar on a laptop, that of the page on a phone.
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).filter({ visible: true }).fill(chat.searchQuery);
+}
+
+// The navigation of the chat, opened on a phone, where it is folded.
+async function openNavigation(page) {
+  const toggle = page.getByRole('button', { name: 'Navigation' });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
+// The credit notices of the administrateur d'entreprise, their budget's then the company's, in the composer
+// of a new conversation.
+async function creditNotice(page) {
+  await newConversation(page);
+  await page.getByText('Vous avez atteint 80 % de votre budget de crédits IA.').waitFor();
+  await page.getByText('L’entreprise a atteint 80 % de son enveloppe de crédits IA.').waitFor();
+}
+
+// The notice of the administrateur's budget, marked as read.
+async function acknowledged(page) {
+  await creditNotice(page);
+  await page.getByRole('button', { name: 'Marquer comme lue' }).first().click();
+}
+
+const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
+const noMenu = 'aucun menu ne s’y ouvre.';
+
+export const screens = [
+  {
+    nom: 'connexion',
+    path: '/connexion',
+    etats: [
+      { etat: 'repos', reached: addressStep },
+      {
+        etat: 'erreur sous un champ', variante: 'adresse',
+        async reached(page) {
+          await addressStep(page);
+          await page.getByLabel('Adresse e-mail').fill('adresse-invalide');
+          await page.getByRole('button', { name: 'Continuer' }).click();
+          await page.getByText('Saisissez une adresse e-mail valide.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'mot de passe',
+        async reached(page) {
+          await passwordStep(page);
+          await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+          await page.getByText('Saisissez votre mot de passe.').waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { 'POST /api/auth/sign-in/email': held },
+        async reached(page) {
+          await passwordStep(page);
+          await page.getByLabel('Mot de passe', { exact: true }).fill('mot-de-passe-fictif');
+          await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+          await page.getByRole('button', { name: 'Connexion…' }).waitFor();
+        },
+      },
+      {
+        etat: 'réussite',
+        path: '/connexion?invitation=acceptee',
+        async reached(page) {
+          await addressStep(page);
+          await page.getByText('Votre accès a été activé. Vous pouvez vous connecter.').waitFor();
+        },
+      },
+    ],
+    exclus: {
+      chargement: 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.',
+      vide: 'aucune liste ne s’y affiche.',
+      'accès retiré': 'personne n’y est encore connecté : il n’y a pas d’accès à retirer.',
+      'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'invitation',
+    path: (espace) => espace.invitation.path,
+    etats: [
+      {
+        etat: 'chargement',
+        reponses: { 'POST /api/invitations/preview': held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Bienvenue' }).waitFor();
+          await page.getByText('Vérification du lien d’invitation…').waitFor();
+        },
+      },
+      { etat: 'repos', reached: invitationForm },
+      {
+        etat: 'erreur sous un champ',
+        async reached(page) {
+          await invitationForm(page);
+          await page.getByLabel('Choisissez un mot de passe', { exact: true }).fill('court');
+          await page.getByRole('button', { name: 'Créer mon accès' }).click();
+          await page.getByText(/^Minimum : \d+ caractères\.$/).waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { 'POST /api/invitations/accept': held },
+        async reached(page) {
+          await invitationForm(page);
+          await page.getByLabel('Choisissez un mot de passe', { exact: true }).fill('mot-de-passe-fictif');
+          await page.getByLabel('Répétez-le', { exact: true }).fill('mot-de-passe-fictif');
+          await page.getByRole('button', { name: 'Créer mon accès' }).click();
+          await page.getByRole('button', { name: 'Activation…' }).waitFor();
+        },
+      },
+      {
+        // A link whose invitation was cancelled, as the espace answers it.
+        etat: 'accès retiré',
+        path: '/invitation#token=invitation-annulee',
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Bienvenue' }).waitFor();
+          await page.getByText('Ce lien d’invitation est incomplet ou n’est plus valable.', { exact: false }).waitFor();
+        },
+      },
+    ],
+    exclus: {
+      vide: 'aucune liste ne s’y affiche.',
+      réussite: 'l’accès activé ouvre l’écran de connexion, vérifié dans son état « réussite ».',
+      'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'administration utilisateurs',
+    path: '/administration',
+    session: 'administrateur',
+    etats: [
+      {
+        etat: 'chargement',
+        reponses: { 'GET /api/admin/users': held },
+        reached: loading('Chargement des membres et des invitations…'),
+      },
+      {
+        etat: 'repos',
+        async reached(page) {
+          await usersTab(page);
+          await page.getByText('ada@example.test').first().waitFor();
+        },
+      },
+      {
+        etat: 'vide',
+        reponses: { 'GET /api/admin/users': answered(200, (espace) => ({ ...espace.donnees.users, invitations: [] })) },
+        async reached(page) {
+          await usersTab(page);
+          await page.getByText('Aucune invitation n’attend de réponse.').waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'inviter une personne',
+        async reached(page) { await invitationDialog(page); },
+      },
+      // The administrateur is the last one: the dialog shows the administrateur right checked and disabled.
+      ...[
+        ['droits du membre', 'admin@example.test', 'Modifier les droits', 'Modifier les droits'],
+        ['droits de l’invitation', 'ada@example.test', 'Modifier les droits', 'Modifier les droits de l’invitation'],
+        ['renvoyer l’invitation', 'ada@example.test', 'Renvoyer', 'Renvoyer l’invitation ?'],
+        ['annuler l’invitation', 'ada@example.test', 'Annuler l’invitation', 'Annuler l’invitation ?'],
+      ].map(([variante, address, action, heading]) => ({
+        etat: 'dialogue ouvert', variante,
+        async reached(page) { await rowDialog(page, address, action, heading); },
+      })),
+      {
+        etat: 'erreur sous un champ',
+        async reached(page) {
+          const dialog = await invitationDialog(page, 'adresse-invalide');
+          await dialog.getByRole('alert').getByText('Saisissez une adresse e-mail valide.').waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { 'POST /api/admin/invitations': held },
+        async reached(page) {
+          const dialog = await invitationDialog(page, 'nouvelle.personne@example.test');
+          await dialog.getByRole('button', { name: 'En cours…' }).waitFor();
+        },
+      },
+      {
+        // The invitation link the espace would give: that of the pending invitation.
+        etat: 'réussite',
+        reponses: {
+          'POST /api/admin/invitations': answered(201, ({ invitation }) => ({ invitationUrl: invitation.url, expiresAt: invitation.expiresAt })),
+        },
+        async reached(page) {
+          const dialog = await invitationDialog(page, 'nouvelle.personne@example.test');
+          await dialog.getByRole('heading', { name: 'Invitation créée.' }).waitFor();
+          await dialog.getByRole('button', { name: 'Copier le lien' }).waitFor();
+        },
+      },
+      {
+        etat: 'accès retiré',
+        reponses: { 'GET /api/admin/users': forbidden },
+        reached: accessRemoved,
+      },
+      { etat: 'menu ouvert', reached: accountMenu(usersTab) },
+    ],
+    exclus: {},
+  },
+  {
+    nom: 'administration crédits',
+    path: '/administration?onglet=credits',
+    session: 'administrateur',
+    etats: [
+      {
+        etat: 'chargement',
+        reponses: { 'GET /api/admin/credits': held },
+        reached: loading('Chargement des crédits…'),
+      },
+      {
+        etat: 'repos',
+        async reached(page) {
+          await creditsTab(page);
+          await page.getByRole('button', { name: 'Modifier les budgets', exact: true }).waitFor();
+        },
+      },
+      {
+        // No credit cycle under way, as in an espace whose envelope Gaia has not set yet.
+        etat: 'vide',
+        reponses: { 'GET /api/admin/credits': answered(200, ({ donnees }) => ({ cycle: null, alerts: donnees.credits.alerts })) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Enveloppe de crédits IA' }).waitFor();
+          await page.getByText(/^Aucun cycle de crédits n’est en cours\./).waitFor();
+        },
+      },
+      ...Object.entries(cycles).flatMap(([variante, cycle]) => [
+          {
+            etat: 'erreur sous un champ', variante: `cycle ${variante}`,
+            async reached(page) {
+              const section = await budgetEdition(page, cycle, '-1');
+              await section.getByText(/^Saisissez un nombre entier entre/).waitFor();
+            },
+          },
+          {
+            etat: 'attente', variante: `cycle ${variante}`,
+            reponses: { [cycle.request]: held },
+            async reached(page) {
+              const section = await budgetSaved(page, cycle);
+              await section.getByRole('button', { name: 'Enregistrement…' }).waitFor();
+            },
+          },
+          {
+            // The budgets the espace gives back, as after a save.
+            etat: 'réussite', variante: `cycle ${variante}`,
+            reponses: { [cycle.request]: answered(200, ({ donnees }) => donnees.credits) },
+            async reached(page) {
+              await budgetSaved(page, cycle);
+              await page.getByText(cycle.saved, { exact: true }).waitFor();
+            },
+          },
+      ]),
+      {
+        etat: 'accès retiré',
+        reponses: { 'GET /api/admin/credits': forbidden },
+        reached: accessRemoved,
+      },
+      { etat: 'menu ouvert', reached: accountMenu(creditsTab) },
+    ],
+    exclus: {
+      'dialogue ouvert': 'aucune boîte de dialogue ne s’y ouvre : les budgets se modifient dans la page.',
+    },
+  },
+  {
+    nom: 'administration journal',
+    path: '/administration?onglet=journal',
+    session: 'administrateur',
+    etats: [
+      {
+        etat: 'chargement',
+        reponses: { 'GET /api/admin/journal': held },
+        reached: loading('Chargement du journal…'),
+      },
+      {
+        etat: 'repos',
+        async reached(page) {
+          await journalTab(page);
+          await page.getByText('Invitation acceptée').first().waitFor();
+        },
+      },
+      {
+        // An espace whose changes are all older than 90 days.
+        etat: 'vide',
+        reponses: { 'GET /api/admin/journal': answered(200, ({ donnees }) => ({ ...donnees.journal, events: [] })) },
+        async reached(page) {
+          await journalTab(page);
+          await page.getByText('Aucun changement administratif n’a encore été enregistré.').waitFor();
+        },
+      },
+      {
+        etat: 'accès retiré',
+        reponses: { 'GET /api/admin/journal': forbidden },
+        reached: accessRemoved,
+      },
+      { etat: 'menu ouvert', reached: accountMenu(journalTab) },
+    ],
+    exclus: {
+      attente: 'rien ne s’y enregistre : le journal se lit seulement.',
+      'erreur sous un champ': 'aucun champ ne s’y remplit.',
+      réussite: 'aucune action ne s’y fait.',
+      'dialogue ouvert': noDialog,
+    },
+  },
+  {
+    // Signed in as a member, the most common user of the chat; the credit notice is the administrateur's.
+    nom: 'chat privé',
+    path: '/?new=1',
+    session: 'membre',
+    etats: [
+      { etat: 'repos', variante: 'nouvelle conversation', reponses: withHistory, reached: newConversation },
+      { etat: 'repos', variante: 'conversation', path: conversationPath, reponses: withConversation, reached: openConversation },
+      {
+        etat: 'repos', variante: 'recherche',
+        path: '/?search=1&new=1',
+        reponses: { ...withHistory, [searchRequest]: answered(200, () => chat.searchResults()) },
+        async reached(page) {
+          await searched(page);
+          await page.locator('.chat-results-list mark').filter({ hasText: chat.searchQuery }).first().waitFor();
+        },
+      },
+      { etat: 'repos', variante: 'renommage', path: conversationPath, reponses: withConversation, reached: renaming },
+      { etat: 'repos', variante: 'avis de crédits', session: 'administrateur', reponses: withHistory, reached: creditNotice },
+      {
+        // The history is still asked: nothing can be written yet.
+        etat: 'chargement', variante: 'historique',
+        reponses: { ...withHistory, [threadsRequest]: held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.locator('.chat-field textarea[disabled]').waitFor();
+        },
+      },
+      {
+        etat: 'chargement', variante: 'conversation',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Conversation privée', level: 1 }).waitFor();
+          await modelChosen(page);
+        },
+      },
+      {
+        etat: 'chargement', variante: 'recherche',
+        path: '/?search=1&new=1',
+        reponses: { ...withHistory, [searchRequest]: held },
+        async reached(page) {
+          await searched(page);
+          await page.getByText('Recherche…', { exact: true }).waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'envoi',
+        path: conversationPath,
+        reponses: { ...withConversation, [sendRequest]: held },
+        async reached(page) {
+          await sent(page);
+          await page.getByRole('button', { name: 'Envoi…' }).waitFor();
+        },
+      },
+      {
+        // Gaia writes its answer: the start of it, its cursor, and the action that stops it.
+        etat: 'attente', variante: 'réponse en cours',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.runningConversation]]) },
+        async reached(page) {
+          await page.getByRole('button', { name: 'Arrêter' }).waitFor();
+          await page.locator('.chat-writing-cursor').waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'avis de crédits', session: 'administrateur',
+        reponses: { ...withHistory, [acknowledgeRequest]: held },
+        async reached(page) {
+          await acknowledged(page);
+          await page.getByRole('button', { name: 'Enregistrement…' }).waitFor();
+        },
+      },
+      {
+        // No model can answer: the draft is kept.
+        etat: 'erreur sous un champ', variante: 'envoi refusé',
+        path: conversationPath,
+        reponses: { ...withConversation, [sendRequest]: answered(503, chat.unavailable) },
+        async reached(page) {
+          await sent(page);
+          await page.getByText('Génération indisponible. Votre brouillon est conservé.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'budget épuisé',
+        path: conversationPath,
+        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedBudget) },
+        async reached(page) {
+          await openConversation(page);
+          await page.getByText('Votre budget de crédits IA est épuisé.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'catalogue indisponible',
+        reponses: { ...withHistory, [modelsRequest]: answered(503, chat.unavailable) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByText('Catalogue indisponible.').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        // The conversation is busy elsewhere: its title is not changed.
+        etat: 'erreur sous un champ', variante: 'renommage refusé',
+        path: conversationPath,
+        reponses: { ...withConversation, [renameRequest]: answered(409, chat.busy) },
+        async reached(page) {
+          await renaming(page);
+          await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+          await page.getByRole('alert').getByText('Renommage non confirmé. Réessayez.').waitFor();
+        },
+      },
+      {
+        // The session has lapsed meanwhile.
+        etat: 'erreur sous un champ', variante: 'avis de crédits', session: 'administrateur',
+        reponses: { ...withHistory, [acknowledgeRequest]: answered(401, chat.unauthorized) },
+        async reached(page) {
+          await acknowledged(page);
+          await page.getByText('Impossible de marquer cette alerte comme lue. Réessayez.').waitFor();
+        },
+      },
+      {
+        etat: 'vide', variante: 'historique',
+        reponses: { ...withHistory, [threadsRequest]: answered(200, chat.noThreads) },
+        async reached(page) {
+          await newConversation(page);
+          await page.getByText('Vos conversations apparaîtront ici.').waitFor({ state: 'attached' });
+        },
+      },
+      {
+        etat: 'vide', variante: 'aucun modèle',
+        reponses: { ...withHistory, [modelsRequest]: answered(200, chat.noModel) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByText('Aucun modèle disponible.').waitFor();
+        },
+      },
+      {
+        etat: 'vide', variante: 'recherche',
+        path: '/?search=1&new=1',
+        reponses: { ...withHistory, [searchRequest]: answered(200, chat.noThreads) },
+        async reached(page) {
+          await searched(page);
+          await page.getByText('Aucune conversation trouvée.').waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'conversation supprimée',
+        path: conversationPath,
+        reponses: { ...withConversation, [deleteRequest]: answered(204) },
+        async reached(page) {
+          const dialog = await deleteDialog(page);
+          await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await page.getByText('Conversation supprimée.').waitFor();
+        },
+      },
+      {
+        // The member is no longer one: every interface of the chat refuses the session.
+        etat: 'accès retiré',
+        reponses: { [threadsRequest]: answered(401, chat.unauthorized), [modelsRequest]: answered(401, chat.unauthorized) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByText('Historique indisponible.').waitFor();
+        },
+      },
+      { etat: 'dialogue ouvert', variante: 'supprimer la conversation', path: conversationPath, reponses: withConversation, reached: deleteDialog },
+      {
+        etat: 'dialogue ouvert', variante: 'supprimer toutes les conversations',
+        reponses: withHistory,
+        async reached(page) {
+          await newConversation(page);
+          await openNavigation(page);
+          await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
+          await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer toutes les conversations ?' }).waitFor();
+        },
+      },
+      {
+        etat: 'menu ouvert', variante: 'actions de la conversation',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) { await conversationMenu(page); },
+      },
+      {
+        etat: 'menu ouvert', variante: 'choix du modèle',
+        reponses: withHistory,
+        async reached(page) {
+          await newConversation(page);
+          await page.locator('.chat-model-trigger').click();
+          await page.getByRole('listbox').getByRole('option', { name: new RegExp(chat.catalogue.models[1].name) }).waitFor();
+        },
+      },
+      { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
+    ],
+    exclus: {},
+  },
+];

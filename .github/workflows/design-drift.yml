@@ -1,0 +1,63 @@
+name: Dérive plantée du design
+
+# The planted-drift test of the rendered design check (#193) renders every
+# screen twice. It tests the check itself, so it runs only when a pull request
+# changes what decides what the check sees and reports: its code, the browser it
+# looks through, the shades it expects of a couleur primaire, or this test.
+# The disposable console is part of its code: it serves the made-up answers of
+# the fictitious espaces, which the console fournisseur shows.
+# DESIGN.md and the interface leave the check as it is: « Design à l'écran »
+# already reports a DESIGN.md entry whose selectors no longer match anything,
+# as a warning in the log of its first part, not as a failure.
+# What only sets the scene (the disposable espace, Docker, invitations, the
+# test's copies) fails loudly in « Design à l'écran » or « Aperçus isolés »,
+# which run on every pull request.
+# The price: a change of DESIGN.md or of @gaia/ui that undoes a planted drift
+# (the entry of the large primary button matches another element, the button
+# changes class, a radius of 4px becomes allowed) shows only in the next pull
+# request that changes the check, where this test then fails through no fault
+# of that pull request.
+on:
+  pull_request:
+    paths:
+      - scripts/check-design-screen.mjs
+      - scripts/check-design/**
+      - scripts/disposable-console.mjs
+      - scripts/preview-browser.mjs
+      - packages/provisioning/src/appearance.js
+      - infra/test/design-drift*.mjs
+      - .github/workflows/design-drift.yml
+
+permissions:
+  contents: read
+
+# A new push to the pull request cancels the run it replaces: only the last
+# commit's result counts, and the design parts take up to 20 minutes each.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: Dérive plantée (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    # Each part renders the same two passes as the same part of « Design à
+    # l'écran » (about 10 minutes), twice: on the unmodified copy, then on the
+    # planted copy. The planted page itself is covered by pnpm test
+    # (design-drift.test.mjs), which fails as soon as the drift cannot be planted.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install
+      # Reads the tenant image layers the previews and main publish; writes none.
+      - uses: ./.github/actions/tenant-image
+      - uses: ./.github/actions/chromium
+      - run: pnpm test:design-drift
+        env:
+          DESIGN_DRIFT_SHARD: ${{ matrix.shard }}/3

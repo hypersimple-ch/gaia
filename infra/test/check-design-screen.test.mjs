@@ -1,0 +1,1339 @@
+// The page inspection of the rendered design check, and the requests it answers in the browser, on small
+// static pages loaded in Chromium with a minimal DESIGN.md: no backend, no Docker.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { stringify } from 'yaml';
+import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
+import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
+import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
+import { screenCheck } from '../../scripts/check-design/page.mjs';
+import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
+
+const tokens = {
+  name: 'Gaia — essai',
+  colors: { obsidienne: '#0F1115', blanc: '#FFFFFF', nuit: '#263E6C', 'nuit-doux': '#E5E8ED' },
+  typography: {
+    headline: { fontFamily: 'Outfit, system-ui, sans-serif', fontSize: '1.625rem', fontWeight: 600, lineHeight: 1.15, letterSpacing: '-0.02em' },
+    body: { fontFamily: 'Geist, system-ui, sans-serif', fontSize: '0.9375rem', fontWeight: 400, lineHeight: 1.55 },
+  },
+  rounded: { controle: '999px', surface: '26px' },
+};
+
+let browser;
+before(async () => { browser = await launchPreviewBrowser(); });
+after(() => browser?.close());
+
+// A disposable checkout holding only a DESIGN.md with the given header, written as YAML or as raw text.
+function designRoot(t, header) {
+  const root = mkdtempSync(join(tmpdir(), 'gaia check-design-screen-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const text = typeof header === 'string' ? header : `---\n${stringify({ ...tokens, ...header })}---\n\n# Gaia — essai\n`;
+  writeFileSync(join(root, 'DESIGN.md'), text);
+  return root;
+}
+
+// One run of the check over static pages, one after the other, given the component entries, the selectors
+// and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
+// pages are 1366 px wide unless `width` is given, and rendered under forced-colours emulation with
+// `forcedColours`. The findings of the rules that have tests of their own (contrast, distinction, errors,
+// overflow, forced colours, logo) are left out, unless `all` is set.
+async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false }) {
+  const root = designRoot(t, { components, selecteurs, exceptions });
+  const check = screenCheck(readHeader(root));
+  const found = [];
+  for (const body of pages) {
+    const page = await browser.newPage({ viewport: { width, height: 768 } });
+    t.after(() => page.close());
+    if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+    // The logo of the apparence is served at its fictitious address, as the command serves it.
+    await page.route(`${logoOrigin}/**`, (route) => route.fulfill(logoResponse(route.request().url(), [apparence])));
+    await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
+    found.push(...await check.inspect(page, apparence, { forcedColours }));
+  }
+  const { findings: coverage, planned } = check.finish();
+  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...screenRules, ...logoRules].includes(finding.rule));
+  return { findings, coverage, planned, root };
+}
+
+// The findings for one static page.
+const inspect = async (t, { body, ...design }) => (await run(t, { ...design, pages: [body] })).findings;
+
+// One component entry, « piece », carried by the elements of class « piece ».
+const piece = (t, entry, ...styles) => inspect(t, {
+  components: { piece: entry },
+  selecteurs: { piece: ['.piece'] },
+  body: styles.map((style) => `<div class="piece" style="${style}">Texte</div>`).join(''),
+});
+
+// For one property of a component entry: a clear violation and a value just past the token are reported;
+// a clear pass and a value exactly on the token, written another way, are silent.
+function compares(property, { entry, rule, base = '', violation, pass, exact, past }) {
+  test(`${property}: reports a violation and a value just past the token, and accepts the token however it is written`, async (t) => {
+    for (const [label, style, expected] of [['violation', violation, [rule]], ['pass', pass, []], ['exact', exact, []], ['past', past, [rule]]]) {
+      const findings = await piece(t, entry, `${base}; ${style}`);
+      assert.deepEqual(findings.map((finding) => finding.rule), expected, `${label} (${style}) : ${JSON.stringify(findings)}`);
+      for (const finding of findings) {
+        assert.equal(finding.component, 'piece');
+        assert.equal(finding.apparence, 'Gaia par défaut');
+      }
+    }
+  });
+}
+
+compares('backgroundColor', {
+  entry: { backgroundColor: '{colors.blanc}' }, rule: 'fond',
+  violation: 'background: #D4574E', pass: 'background: #FFFFFF', exact: 'background: hsl(0 0% 100%)', past: 'background: #FEFFFF',
+});
+
+compares('textColor', {
+  entry: { textColor: '{colors.obsidienne}' }, rule: 'texte',
+  violation: 'color: #D4574E', pass: 'color: #0F1115', exact: 'color: rgb(15 17 21)', past: 'color: #0F1116',
+});
+
+compares('rounded', {
+  entry: { rounded: '{rounded.surface}' }, rule: 'rayon', base: 'width: 300px; height: 200px',
+  violation: 'border-radius: 4px', pass: 'border-radius: 26px', exact: 'border-radius: 1.625rem', past: 'border-radius: 27px',
+});
+
+// The 999px token draws half the height of a control: any radius that draws the same is the token.
+compares('rounded, on a control', {
+  entry: { rounded: '{rounded.controle}' }, rule: 'rayon', base: 'width: 200px; height: 40px',
+  violation: 'border-radius: 4px', pass: 'border-radius: 999px', exact: 'border-radius: 20px', past: 'border-radius: 19px',
+});
+
+const body = 'font: 400 15px/1.55 Geist, system-ui, sans-serif';
+const headline = 'font: 600 26px/1.15 Outfit, system-ui, sans-serif; letter-spacing: -0.02em';
+
+compares('typography, font family', {
+  entry: { typography: '{typography.body}' }, rule: 'typographie', base: body,
+  violation: 'font-family: Georgia, serif', pass: 'font-family: Geist, system-ui, sans-serif',
+  exact: "font-family: 'geist', sans-serif", past: 'font-family: Geist Mono, Geist, sans-serif',
+});
+
+compares('typography, font size', {
+  entry: { typography: '{typography.body}' }, rule: 'typographie', base: body,
+  violation: 'font-size: 20px; line-height: 23.25px', pass: 'font-size: 15px',
+  exact: 'font-size: 0.9375rem', past: 'font-size: 16px; line-height: 23.25px',
+});
+
+compares('typography, font weight', {
+  entry: { typography: '{typography.body}' }, rule: 'typographie', base: body,
+  violation: 'font-weight: 700', pass: 'font-weight: 400', exact: 'font-weight: normal', past: 'font-weight: 500',
+});
+
+compares('typography, line height', {
+  entry: { typography: '{typography.body}' }, rule: 'typographie', base: body,
+  violation: 'line-height: 1', pass: 'line-height: 1.55', exact: 'line-height: 23.25px', past: 'line-height: 24.25px',
+});
+
+compares('typography, letter spacing', {
+  entry: { typography: '{typography.headline}' }, rule: 'typographie', base: headline,
+  violation: 'letter-spacing: 0.1em', pass: 'letter-spacing: -0.02em', exact: 'letter-spacing: -0.52px', past: 'letter-spacing: 0.48px',
+});
+
+compares('height', {
+  entry: { height: '44px' }, rule: 'hauteur',
+  violation: 'height: 30px', pass: 'height: 44px', exact: 'padding: 0.75rem 0; height: 2.75rem', past: 'height: 45px',
+});
+
+compares('minHeight', {
+  entry: { minHeight: '40px' }, rule: 'hauteur-min',
+  violation: 'height: 40px', pass: 'min-height: 40px', exact: 'min-height: 2.5rem', past: 'min-height: 41px',
+});
+
+compares('size', {
+  entry: { size: '32px' }, rule: 'dimensions',
+  violation: 'width: 40px; height: 40px', pass: 'width: 32px; height: 32px',
+  exact: 'width: 2rem; height: 2rem; padding: 4px', past: 'width: 32px; height: 33px',
+});
+
+compares('width', {
+  entry: { width: '420px' }, rule: 'largeur',
+  violation: 'width: 300px', pass: 'width: 420px', exact: 'width: 26.25rem; padding: 0 32px', past: 'width: 421px',
+});
+
+compares('padding', {
+  entry: { padding: '32px 32px 28px' }, rule: 'marge-interne',
+  violation: 'padding: 8px', pass: 'padding: 32px 32px 28px', exact: 'padding: 2rem 2rem 1.75rem 2rem', past: 'padding: 32px 32px 29px',
+});
+
+// The five apparences, with their couleur primaire and the pale shade the apparence module derives from it
+// for nuit-doux, as it derived them once, written here by hand.
+const shades = {
+  'Gaia par défaut': { nuit: '#263E6C', 'nuit-doux': '#E5E8ED', next: '#263E6D' },
+  Jaune: { nuit: '#F2C94C', 'nuit-doux': '#F2EDE0', next: '#F2C94D' },
+  'Presque noir': { nuit: '#111111', 'nuit-doux': '#E9E9E9', next: '#111112' },
+  Rouge: { nuit: '#D0453B', 'nuit-doux': '#F2E1E0', next: '#D0453C' },
+  Gris: { nuit: '#8A8A8A', 'nuit-doux': '#E9E9E9', next: '#8A8A8B' },
+};
+
+test('the five apparences are Gaia par défaut, Jaune, Presque noir, Rouge and Gris, with their couleurs primaires', () => {
+  assert.deepEqual(apparences.map(({ nom, couleurPrimaire }) => [nom, couleurPrimaire]),
+    Object.entries(shades).map(([nom, { nuit }]) => [nom, nuit]));
+});
+
+// Under each apparence, {colors.nuit} is its couleur primaire and {colors.nuit-doux} its pale shade; other
+// palette colours stay literal.
+for (const apparence of apparences) {
+  const { nuit, 'nuit-doux': pale, next } = shades[apparence.nom];
+  const gaia = apparence === gaiaParDefaut;
+
+  test(`under ${apparence.nom}, nuit and nuit-doux in an entry are the espace's couleur primaire and its pale shade`, async (t) => {
+    const cases = [
+      [{ backgroundColor: '{colors.nuit}' }, `background: ${nuit}`, []],
+      [{ backgroundColor: '{colors.nuit}' }, `background: ${next}`, ['fond']],
+      [{ backgroundColor: '{colors.nuit}' }, 'background: #263E6C', gaia ? [] : ['fond']],
+      [{ backgroundColor: '{colors.nuit}' }, 'background: #D4574E', ['fond']],
+      [{ textColor: '{colors.nuit}' }, `color: ${nuit}`, []],
+      [{ textColor: '{colors.nuit}' }, 'color: #263E6C', gaia ? [] : ['texte']],
+      [{ backgroundColor: '{colors.nuit-doux}' }, `background: ${pale}`, []],
+      [{ backgroundColor: '{colors.nuit-doux}' }, 'background: #E5E8ED', gaia ? [] : ['fond']],
+      [{ backgroundColor: '{colors.blanc}' }, 'background: #FFFFFF', []],
+      [{ backgroundColor: '{colors.blanc}' }, `background: ${nuit}`, ['fond']],
+    ];
+    for (const [entry, style, expected] of cases) {
+      const findings = (await run(t, {
+        components: { piece: entry }, selecteurs: { piece: ['.piece'] }, apparence,
+        pages: [`<div class="piece" style="${style}; color: ${entry.textColor ? '' : '#0F1115'}">Texte</div>`],
+      })).findings.filter((finding) => finding.component === 'piece');
+      assert.deepEqual(findings.map((finding) => finding.rule), expected, `${JSON.stringify(entry)} (${style}) : ${JSON.stringify(findings)}`);
+      for (const finding of findings) assert.equal(finding.apparence, apparence.nom);
+    }
+  });
+}
+
+test('a finding under another apparence names the couleur primaire it expects', async (t) => {
+  const jaune = apparences.find((apparence) => apparence.nom === 'Jaune');
+  const { findings } = await run(t, {
+    components: { piece: { backgroundColor: '{colors.nuit}' } }, selecteurs: { piece: ['.piece'] }, apparence: jaune,
+    pages: ['<div class="piece" style="background: #D4574E">Texte</div>'],
+  });
+  assert.deepEqual(findings.map(({ rule, found, apparence }) => [rule, found, apparence]), [['fond', '#D4574E', 'Jaune']]);
+  assert.match(findings[0].expected, /#F2C94C/);
+});
+
+// The rule « apparence » over one static page with no component entry, under the given apparence: what stays
+// nuit or nuit-doux, as « property element ».
+const jaune = apparences.find((apparence) => apparence.nom === 'Jaune');
+async function stayingNuit(t, body, { apparence = jaune, ...design } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...design, apparence, pages: [body] });
+  return findings.filter((finding) => finding.rule === 'apparence').map((finding) => `${finding.property} ${finding.element}`);
+}
+
+test('under another apparence, a colour exactly nuit or nuit-doux is reported with its element and property', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: #263E6C">Fond nuit</div>
+    <p style="color: rgb(38 62 108)">Texte nuit</p>
+    <div style="border: 2px solid #E5E8ED">Contour nuit doux</div>
+    <div style="outline: 2px solid #263E6C">Contour extérieur</div>
+    <p style="text-decoration: underline #263E6C">Souligné</p>
+    <div style="box-shadow: 0 0 0 2px #263E6C">Ombre</div>
+    <div style="background-image: linear-gradient(#FFFFFF, #263E6C)">Dégradé</div>
+    <svg width="10" height="10"><rect class="forme" width="10" height="10" fill="#263E6C" stroke="#E5E8ED"/></svg>
+    <span class="onglet">Onglet</span><style>.onglet::after { content: ""; display: block; height: 2px; background: #263E6C }</style>`), [
+    'fond div « Fond nuit »',
+    'texte p « Texte nuit »',
+    'contour div « Contour nuit doux »',
+    'contour extérieur div « Contour extérieur »',
+    'soulignement p « Souligné »',
+    'ombre div « Ombre »',
+    'fond div « Dégradé »',
+    'remplissage rect.forme',
+    'trait rect.forme',
+    'fond (::after) span.onglet « Onglet »',
+  ]);
+});
+
+test('under another apparence, its own colours, a colour one step away and other colours are silent', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: #F2C94C; color: #0F1115">Couleur primaire</div>
+    <div style="background: #F2EDE0">Teinte pâle</div>
+    <div style="background: #263E6D">Un cran à côté</div>
+    <p style="color: #263E6B">Un cran à côté</p>
+    <div style="background: #D4574E; color: #FFFFFF">Rouge</div>`), []);
+});
+
+test('under Gaia par défaut, nuit and nuit-doux are silent', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: #263E6C; color: #FFFFFF">Fond nuit</div>
+    <div style="background: #E5E8ED; color: #263E6C">Nuit doux</div>`, { apparence: gaiaParDefaut }), []);
+});
+
+test('every other apparence reports nuit and nuit-doux', async (t) => {
+  for (const apparence of apparences.filter((other) => other !== gaiaParDefaut)) {
+    assert.deepEqual(await stayingNuit(t, '<div style="background: #263E6C">Nuit</div><div style="background: #E5E8ED">Nuit doux</div>', { apparence }),
+      ['fond div « Nuit »', 'fond div « Nuit doux »'], apparence.nom);
+  }
+});
+
+test('a translucent nuit, a hidden element, an invisible border, inherited text and an exempted element are silent', async (t) => {
+  assert.deepEqual(await stayingNuit(t, `
+    <div style="background: rgb(38 62 108 / 50%)">Nuit translucide</div>
+    <div style="background: #263E6C80">Nuit translucide</div>
+    <div style="background: #263E6C; display: none">Absent</div>
+    <div style="background: #263E6C; visibility: hidden">Invisible</div>
+    <div style="background: #263E6C; opacity: 0">Transparent</div>
+    <div style="border: 0 solid #263E6C; outline: 0 none #263E6C">Sans contour</div>
+    <section style="color: #263E6C"><p style="color: #0F1115">Texte d’une autre couleur</p></section>
+    <button class="google" style="background: #263E6C">Se connecter avec Google</button>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('a text colour is reported once, on the element whose own text shows it', async (t) => {
+  assert.deepEqual(await stayingNuit(t, '<section style="color: #263E6C"><div><p>Texte nuit</p></div></section>'), ['texte p « Texte nuit »']);
+});
+
+test('a finding of the rule names the apparence, the colour found and the couleur primaire', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, apparence: jaune, pages: ['<div style="background: #263E6C">Nuit</div>'] });
+  assert.equal(findings.length, 1);
+  const [{ message, ...finding }] = findings;
+  assert.deepEqual(finding, { rule: 'apparence', element: 'div « Nuit »', property: 'fond', apparence: 'Jaune', found: 'nuit #263E6C', expected: 'couleur primaire de l’espace #F2C94C, ou une couleur hors de nuit et nuit-doux' });
+  assert.match(message, /nuit #263E6C/);
+  assert.match(message, /#F2C94C/);
+});
+
+test('a transparent or translucent colour is not its token', async (t) => {
+  const findings = await piece(t, { backgroundColor: '{colors.blanc}' },
+    'background: transparent', 'background: rgb(255 255 255 / 50%)', 'background: #FFFFFF');
+
+  assert.deepEqual(findings.map((finding) => [finding.rule, finding.found]), [['fond', 'transparent'], ['fond', 'rgba(255, 255, 255, 0.5)']]);
+});
+
+test('a finding names its component, selector, rule, value found and value DESIGN.md expects', async (t) => {
+  const findings = await piece(t, { rounded: '{rounded.surface}', height: '44px' }, 'width: 300px; height: 44px; border-radius: 12px');
+
+  assert.equal(findings.length, 1);
+  const [{ message, element, ...finding }] = findings;
+  assert.deepEqual(finding, { rule: 'rayon', component: 'piece', selector: '.piece', apparence: 'Gaia par défaut', found: '12px', expected: 'surface 26px' });
+  assert.match(element, /^div\.piece/);
+  assert.match(message, /12px/);
+  assert.match(message, /surface 26px/);
+});
+
+test('every property an entry declares is compared, on every element its selectors match, once', async (t) => {
+  const findings = await inspect(t, {
+    components: {
+      card: { backgroundColor: '{colors.blanc}', textColor: '{colors.obsidienne}', rounded: '{rounded.surface}', padding: '24px' },
+      action: { backgroundColor: '{colors.nuit}', minHeight: '40px' },
+    },
+    selecteurs: { card: ['.card', 'section'], action: ['button[data-variant="primary"]'] },
+    body: `
+      <section class="card" style="background: #FFFFFF; color: #0F1115; border-radius: 26px; padding: 24px">
+        <button data-variant="primary" style="background: #263E6C; min-height: 40px">Enregistrer</button>
+        <button data-variant="primary" style="background: #315C49; min-height: 32px">Continuer</button>
+        <button data-variant="secondary" style="background: #315C49">Annuler</button>
+      </section>
+      <section style="background: #F1F4F8; color: #5B6270; border-radius: 8px; padding: 12px">Autre</section>`,
+  });
+
+  const compared = findings.filter((finding) => finding.component);
+  assert.deepEqual(compared.map(({ component, selector, rule }) => `${component} ${selector} ${rule}`).sort(), [
+    'action button[data-variant="primary"] fond',
+    'action button[data-variant="primary"] hauteur-min',
+    'card section fond',
+    'card section marge-interne',
+    'card section rayon',
+    'card section texte',
+  ]);
+  assert.ok(findings.filter((finding) => finding.component === 'action').every((finding) => finding.element.includes('Continuer')));
+  // The secondary button is matched by no selector.
+  assert.deepEqual(findings.filter((finding) => !finding.component).map(({ rule, element }) => `${rule} ${element}`), ['sans-fiche button « Annuler »']);
+});
+
+test('a hidden element is silent', async (t) => {
+  const findings = await inspect(t, {
+    components: { piece: { backgroundColor: '{colors.blanc}', height: '44px' } },
+    selecteurs: { piece: ['.piece'] },
+    body: `
+      <div class="piece" style="background: #D4574E; height: 30px; display: none">Absent</div>
+      <div class="piece" style="background: #D4574E; height: 30px; visibility: hidden">Invisible</div>
+      <div class="piece" style="background: #D4574E; height: 30px; opacity: 0">Transparent</div>
+      <div class="piece" style="background: #D4574E; height: 30px" hidden>Caché</div>
+      <div style="display: none"><div class="piece" style="background: #D4574E; height: 30px">Dans un parent absent</div></div>
+      <div class="piece" style="background: #D4574E; height: 0"></div>`,
+  });
+
+  assert.deepEqual(findings, []);
+});
+
+test('an entry marked prevue is silent, whatever the page shows', async (t) => {
+  const findings = await inspect(t, {
+    components: { 'button-destructive': { backgroundColor: '{colors.obsidienne}', height: '36px' } },
+    selecteurs: { 'button-destructive': 'prevue' },
+    body: '<button class="button-destructive" style="background: #D4574E; height: 20px">Retirer définitivement</button>',
+  });
+
+  // Nothing is compared; the button shown is only an interactive element no selector matches.
+  assert.deepEqual(findings.map(({ rule, component }) => `${rule} ${component}`), ['sans-fiche undefined']);
+});
+
+// One component entry for every button of class « piece », whose text must be obsidienne.
+const known = { components: { piece: { textColor: '{colors.obsidienne}' } }, selecteurs: { piece: ['.piece'] } };
+
+test('an interactive element without an entry or an exception is reported with its role; other elements are silent', async (t) => {
+  const findings = await inspect(t, {
+    ...known,
+    body: `
+      <button class="piece" style="color: #0F1115">Connu</button>
+      <button>Inconnu</button>
+      <a href="/aide">Aide</a>
+      <a>Ancre sans destination</a>
+      <input type="email" aria-label="Adresse e-mail">
+      <label><input type="checkbox"> Accepter</label>
+      <select aria-label="Modèle"><option>Un</option></select>
+      <div role="tab">Onglet</div>
+      <div role="menuitem">Renommer</div>
+      <div role="switch" aria-checked="false">Activer</div>
+      <section><h2>Titre</h2><p>Un paragraphe sans fiche.</p><img alt="Logo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></section>
+      <button style="display: none">Caché</button>
+      <button disabled>Désactivé</button>`,
+  });
+
+  assert.deepEqual(findings.map((finding) => `${finding.rule} ${finding.found}`).sort(), [
+    'sans-fiche button', 'sans-fiche button', 'sans-fiche checkbox', 'sans-fiche combobox', 'sans-fiche link',
+    'sans-fiche menuitem', 'sans-fiche switch', 'sans-fiche tab', 'sans-fiche textbox',
+  ]);
+  const named = findings.map((finding) => finding.element).join(' | ');
+  for (const text of ['Inconnu', 'Aide', 'Désactivé', 'Onglet', 'Renommer', 'Activer']) assert.match(named, new RegExp(text));
+  assert.doesNotMatch(named, /Connu »|Caché|Ancre|Titre|paragraphe/);
+  assert.ok(findings.every((finding) => finding.apparence === 'Gaia par défaut' && finding.component === undefined));
+});
+
+test('a selector exception exempts the elements it matches from every rule, and only them', async (t) => {
+  const { findings, coverage } = await run(t, {
+    ...known,
+    exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }],
+    pages: [`
+      <button class="piece google" style="color: #D4574E">Se connecter avec Google</button>
+      <a class="google" href="/google">Google</a>
+      <button class="piece" style="color: #D4574E">Continuer</button>
+      <div class="google"><button>Dans une zone exemptée</button></div>`],
+  });
+
+  assert.deepEqual(findings.map(({ rule, element }) => `${rule} ${element}`).sort(), [
+    'sans-fiche button « Dans une zone exemptée »',
+    'texte button.piece « Continuer »',
+  ]);
+  assert.deepEqual(coverage, []);
+});
+
+test('over a run, an entry and a selector exception shown on no page are reported on their DESIGN.md line; prevue entries are listed', async (t) => {
+  const { findings, coverage, planned, root } = await run(t, {
+    components: {
+      premiere: { textColor: '{colors.obsidienne}' },
+      seconde: { textColor: '{colors.obsidienne}' },
+      absente: { textColor: '{colors.obsidienne}' },
+      cachee: { textColor: '{colors.obsidienne}' },
+      future: { textColor: '{colors.obsidienne}' },
+    },
+    selecteurs: { premiere: ['.premiere'], seconde: ['.seconde'], absente: ['.absente'], cachee: ['.cachee'], future: 'prevue' },
+    exceptions: [
+      { selecteur: '.plus-tard', raison: 'Sur la seconde page.' },
+      { selecteur: '.jamais', raison: 'Sur aucune page.' },
+      { selecteur: '.invisible', raison: 'Caché.' },
+    ],
+    pages: [
+      '<p class="premiere" style="color: #0F1115">Première</p><p class="cachee" style="display: none">Cachée</p><p class="invisible" hidden>Caché</p>',
+      '<p class="seconde" style="color: #0F1115">Seconde</p><p class="plus-tard">Plus tard</p>',
+    ],
+  });
+
+  assert.deepEqual(findings, []);
+  // Each is reported on the DESIGN.md line that names it.
+  const lines = readFileSync(join(root, 'DESIGN.md'), 'utf8').split('\n');
+  assert.deepEqual(coverage.map(({ rule, component, file, line }) => [rule, component, file, lines[line - 1].trim()]), [
+    ['non-affichee', 'absente', 'DESIGN.md', 'absente:'],
+    ['non-affichee', 'cachee', 'DESIGN.md', 'cachee:'],
+    ['exception', undefined, 'DESIGN.md', '- selecteur: .jamais'],
+    ['exception', undefined, 'DESIGN.md', '- selecteur: .invisible'],
+  ]);
+  assert.deepEqual(planned, ['future']);
+});
+
+test('a malformed exception and an exception selector Chromium cannot read stop the inspection', async (t) => {
+  for (const exceptions of [
+    [{ selecteur: '.google' }],
+    [{ selecteur: '.google', fichier: 'apps/web/app/page.tsx', raison: 'Les deux.' }],
+    [{ raison: 'Ni l’un ni l’autre.' }],
+    [{ selecteur: '', raison: 'Vide.' }],
+    [{ selecteur: '.google', valeurs: ['#fff'], raison: 'Valeurs.' }],
+    [{ fichier: 'apps/web/app/page.tsx', raison: 'Sans valeurs.' }],
+    [{ selecteur: '.google[', raison: 'Illisible.' }],
+  ]) {
+    await unreadable(t, { ...known, exceptions });
+  }
+});
+
+const unreadable = (t, header) => assert.rejects(async () => {
+  const check = screenCheck(readHeader(designRoot(t, header)));
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent('<div class="piece">Texte</div>');
+  return check.inspect(page, gaiaParDefaut);
+}, DesignError);
+
+test('an unreadable DESIGN.md header stops the inspection', async (t) => {
+  await unreadable(t, '# Gaia — essai\n\nSans en-tête.\n');
+  await unreadable(t, '---\ncolors: [\n---\n');
+});
+
+test('a selecteurs key naming an unknown component entry stops the inspection', async (t) => {
+  await unreadable(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece'], pice: ['.piece'] } });
+});
+
+test('a selecteurs value that is neither a list of selectors nor prevue stops the inspection', async (t) => {
+  for (const value of ['.piece', 'prévue', [], [''], [4], { classe: '.piece' }, null]) {
+    await unreadable(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: value } });
+  }
+  await unreadable(t, { components: { piece: { height: '44px' } }, selecteurs: ['.piece'] });
+});
+
+test('a component entry without selecteurs, a selector Chromium cannot read and a broken token reference stop the inspection', async (t) => {
+  await unreadable(t, { components: { piece: { height: '44px' }, autre: { height: '44px' } }, selecteurs: { piece: ['.piece'] } });
+  await unreadable(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece['] } });
+  await unreadable(t, { components: { piece: { rounded: '{rounded.absent}' } }, selecteurs: { piece: ['.piece'] } });
+});
+
+test('the browser holds or answers the requests a state names, lets the others through, and says which were not made', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  // A fictitious espace: its page, and an interface that answers « espace ».
+  await page.route('https://espace.invalid/**', (route) => (new URL(route.request().url()).pathname === '/'
+    ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' })
+    : route.fulfill({ json: { from: 'espace' } })));
+  const answers = await answerRequests(page, {
+    'GET /api/held': held,
+    'POST /api/answered': answered(201, (espace) => ({ from: espace.name })),
+    'GET /api/never': held,
+  }, { name: 'préparé' });
+  await page.goto('https://espace.invalid/');
+
+  const results = await page.evaluate(async () => {
+    const held = fetch('/api/held').then(() => 'answered', () => 'failed');
+    const outcome = await Promise.race([held, new Promise((resolve) => { setTimeout(() => resolve('waiting'), 500); })]);
+    const answered = await fetch('/api/answered?x=1', { method: 'POST' });
+    const through = await fetch('/api/answered', { method: 'GET' });
+    return { outcome, answered: [answered.status, await answered.json()], through: await through.json() };
+  });
+  assert.deepEqual(results, { outcome: 'waiting', answered: [201, { from: 'préparé' }], through: { from: 'espace' } });
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
+});
+
+test('the requests a state names are awaited a while: a page may ask once it already shows the state', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const answers = await answerRequests(page, { 'GET /api/late': held, 'GET /api/never': held }, {});
+  await page.goto('https://espace.invalid/');
+  // As React fetches in an effect, after the skeleton it shows is painted.
+  await page.evaluate(() => { setTimeout(() => { fetch('/api/late'); }, 300); });
+  assert.deepEqual(await answers.notMade({ timeout: 1500 }), ['GET /api/never']);
+});
+
+test('a request named with its query is answered for that query only; named without, for any query', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const answers = await answerRequests(page, {
+    'GET /api/list?q=budget': answered(200, ['recherche']),
+    'GET /api/list': answered(200, ['liste']),
+  }, {});
+  await page.goto('https://espace.invalid/');
+  const results = await page.evaluate(() => Promise.all(['/api/list?q=budget', '/api/list?q=autre', '/api/list']
+    .map(async (path) => (await fetch(path)).json())));
+  assert.deepEqual(results, [['recherche'], ['liste'], ['liste']]);
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
+});
+
+test('a form submitted natively and kept stays on its page, as it shows itself once submitted, without navigating', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html>
+    <form method="post" action="/api/reprise" onsubmit="this.querySelector('button').textContent = 'Reprise en cours…'">
+      <button>Reprendre</button></form>` }));
+  const answers = await answerRequests(page, { 'POST /api/reprise': kept }, {});
+  await page.goto('https://espace.invalid/');
+  await page.getByRole('button', { name: 'Reprendre' }).click();
+  await page.getByRole('button', { name: 'Reprise en cours…' }).waitFor();
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
+  // The page is the one submitted, still reachable, and can be captured.
+  await page.waitForTimeout(300);
+  assert.equal(page.url(), 'https://espace.invalid/');
+  assert.equal(await page.getByRole('button', { name: 'Reprise en cours…' }).count(), 1);
+  assert.ok((await page.screenshot()).length > 0);
+});
+
+test('a request named with a query parameter alone is answered whatever its value, and only when the query has it', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => (new URL(route.request().url()).pathname === '/'
+    ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' })
+    : route.fulfill({ json: ['serveur'] })));
+  // As Next.js refreshes a page: the same address, with a parameter whose value changes.
+  const answers = await answerRequests(page, { 'GET /api/page?_rsc': answered(200, ['actualisée']) }, {});
+  await page.goto('https://espace.invalid/');
+  const results = await page.evaluate(() => Promise.all(['/api/page?_rsc=1a2b', '/api/page?vue=tous&_rsc=3c4d', '/api/page', '/api/page?vue=tous']
+    .map(async (path) => (await fetch(path)).json())));
+  assert.deepEqual(results, [['actualisée'], ['actualisée'], ['serveur'], ['serveur']]);
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), []);
+});
+
+test('an event stream is answered with its events and stays open, as a server that has not finished', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const answers = await answerRequests(page, {
+    'GET /api/events': streamed((espace) => [['snapshot', { status: 'running', from: espace.name }]]),
+    'GET /api/never': streamed([]),
+  }, { name: 'préparé' });
+  await page.goto('https://espace.invalid/');
+  const seen = await page.evaluate(() => new Promise((resolve) => {
+    const source = new EventSource('/api/events');
+    const seen = { events: [], errors: 0, opened: 0 };
+    source.onopen = () => { seen.opened += 1; };
+    source.onerror = () => { seen.errors += 1; };
+    source.addEventListener('snapshot', (event) => seen.events.push(JSON.parse(event.data)));
+    setTimeout(() => resolve({ ...seen, state: source.readyState }), 800);
+  }));
+  assert.deepEqual(seen, { events: [{ status: 'running', from: 'préparé' }], errors: 0, opened: 1, state: EventSourceOpen });
+  assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
+});
+const EventSourceOpen = 1;
+
+// The rules of contrast and distinction, tested on their own; the tests above leave them out.
+const legibilityRules = ['contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
+  'distinction-destructive', 'distinction-desactive'];
+
+// The findings of the rules of contrast and distinction for one static page, as « rule element »; only those
+// of `rules`, if given.
+async function legibility(t, body, { apparence = gaiaParDefaut, rules = legibilityRules, ...design } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...design, apparence, pages: [body], all: true });
+  return findings.filter((finding) => rules.includes(finding.rule)).map((finding) => `${finding.rule} ${finding.element}`);
+}
+
+// Colours one step on either side of each threshold, on white or obsidienne: at the threshold or just past it.
+// #158484 on white is 4.501:1, #168484 4.499:1; #23A5A5 on white 3.001:1, #00A6A6 2.998:1; #013A3A against
+// obsidienne 1.5006:1, #003A3A 1.4994:1.
+const steps = {
+  texte: { violation: '#D4574E', pass: '#0F1115', exact: '#158484', past: '#168484' },
+  marque: { violation: '#F2C94C', pass: '#263E6C', exact: '#23A5A5', past: '#00A6A6' },
+  distinction: { violation: '#111111', pass: '#263E6C', exact: '#013A3A', past: '#003A3A' },
+};
+
+// Four cases of one rule: a clear violation and a value just past the threshold are reported; a clear pass
+// and a value exactly at the threshold are silent. Only that rule is looked at.
+async function fourCases(t, rule, page, colours, design = {}) {
+  for (const [label, expected] of [['violation', [rule]], ['pass', []], ['exact', []], ['past', [rule]]]) {
+    const found = (await legibility(t, page(colours[label]), design)).map((finding) => finding.split(' ')[0])
+      .filter((found) => found === rule);
+    assert.deepEqual(found, expected, `${label} (${colours[label]})`);
+  }
+}
+
+test('contraste-texte: a text below 4.5:1 against its background is reported, one at 4.5:1 is silent', async (t) => {
+  await fourCases(t, 'contraste-texte', (colour) => `<p style="color: ${colour}">Texte</p>`, steps.texte);
+});
+
+test('contraste-texte: the background is the nearest painted ancestor, with alpha and opacity composited', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <section style="background: #0F1115"><div><p style="color: #FFFFFF">Blanc sur obsidienne</p></div></section>
+    <section style="background: #0F1115"><div><p style="color: #5B6270">Gris sur obsidienne</p></div></section>
+    <div style="background: #FFFFFF"><p style="color: rgb(15 17 21 / 60%)">Obsidienne à 60 %</p></div>
+    <div style="background: #FFFFFF"><p style="color: rgb(15 17 21 / 50%)">Obsidienne à 50 %</p></div>
+    <section style="background: #0F1115"><div style="background: rgb(255 255 255 / 90%)"><p style="color: #5B6270">Voile blanc</p></div></section>
+    <section style="background: #0F1115"><div style="background: rgb(255 255 255 / 20%)"><p style="color: #5B6270">Voile léger</p></div></section>
+    <div style="opacity: 0.4"><p style="color: #0F1115">Groupe estompé</p></div>
+    <div style="background: linear-gradient(#FFFFFF, #0F1115)"><p style="color: #5B6270">Sur un dégradé</p></div>
+    <div style="background: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) #0F1115"><p style="color: #5B6270">Sur une image</p></div>`), [
+    'contraste-texte p « Gris sur obsidienne »',
+    'contraste-texte p « Obsidienne à 50 % »',
+    'contraste-texte p « Voile léger »',
+    'contraste-texte p « Groupe estompé »',
+    'contraste-texte p « Sur un dégradé »',
+  ]);
+});
+
+test('contraste-texte: a field\'s value and placeholder are texts', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <input aria-label="Valeur" value="Valeur pâle" style="color: #C3CCD7; border: 1px solid #0F1115">
+    <input aria-label="Indication" placeholder="Indication pâle" class="pale" style="border: 1px solid #0F1115">
+    <input aria-label="Lisible" placeholder="Indication lisible" style="border: 1px solid #0F1115">
+    <style>.pale::placeholder { color: #C3CCD7 }</style>`), [
+    'contraste-texte input « Valeur »',
+    'contraste-texte input.pale « Indication »',
+  ]);
+});
+
+test('contraste-texte: a hidden text, a disabled control, an exempted element and what lies under a modal dialog are silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <p style="color: #E2E7ED; display: none">Absent</p>
+    <p style="color: #E2E7ED; visibility: hidden">Invisible</p>
+    <p style="color: #E2E7ED; opacity: 0">Transparent</p>
+    <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Pour les lecteurs d’écran</span>
+    <button disabled style="color: #E2E7ED; background: #FFFFFF; border: 1px solid #0F1115">Désactivé</button>
+    <button aria-disabled="true" style="color: #E2E7ED; background: #FFFFFF; border: 1px solid #0F1115"><span>Indisponible</span></button>
+    <fieldset disabled style="border: 0"><label style="color: #E2E7ED">Champ désactivé</label></fieldset>
+    <button class="google" style="color: #E2E7ED; background: #FFFFFF"><span>Google</span></button>
+    <div aria-hidden="true"><p style="color: #E2E7ED">Sous la fenêtre</p></div>`,
+  { rules: ['contraste-texte'], exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('contraste-texte: a finding names the two colours, the ratio found and the ratio expected', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: ['<p style="color: #168484">Texte</p>'] });
+  assert.deepEqual(findings.map(({ message, ...finding }) => finding), [{
+    rule: 'contraste-texte', element: 'p « Texte »', apparence: 'Gaia par défaut', found: '#168484 sur #FFFFFF (4,49:1)', expected: '4,5:1',
+  }]);
+  assert.match(findings[0].message, /#168484 sur #FFFFFF \(4,49:1\).*4,5:1/);
+});
+
+// The contrast of each couleur primaire against white, as computed once: Gaia par défaut 10.56:1, Jaune
+// 1.59:1, Presque noir 18.88:1, Rouge 4.57:1, Gris 3.45:1; against obsidienne: Gaia par défaut 1.79:1,
+// Presque noir 1.00:1, the others above 4:1.
+const below = {
+  texte: ['Jaune', 'Gris'],
+  marque: ['Jaune'],
+  destructive: ['Presque noir'],
+};
+
+test('contraste-texte: under each apparence, a text in the couleur primaire on white is reported below 4.5:1', async (t) => {
+  for (const apparence of apparences) {
+    const found = await legibility(t, `<p style="color: ${apparence.couleurPrimaire}">Couleur primaire</p>`, { apparence });
+    assert.deepEqual(found, below.texte.includes(apparence.nom) ? ['contraste-texte p « Couleur primaire »'] : [], apparence.nom);
+  }
+});
+
+// A control drawn with the given style, its label in obsidienne or white, whichever reads.
+const control = (style, text = 'Action') => `<button style="border: 0; color: #0F1115; ${style}">${text}</button>`;
+
+test('contraste-controle: a control whose fill or border stays below 3:1 against the surface is reported', async (t) => {
+  await fourCases(t, 'contraste-controle', (colour) => control(`background: ${colour}`), steps.marque);
+  await fourCases(t, 'contraste-controle', (colour) => control(`background: #FFFFFF; border: 1px solid ${colour}`), steps.marque);
+});
+
+test('contraste-controle: the clearer of fill, border and ring counts; a control that paints none is told by its text, even with a shadow', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    ${control('background: #FFFFFF; border: 1px solid #8A92A0', 'Contour lisible')}
+    ${control('background: #263E6C; color: #FFFFFF; border: 1px solid #E2E7ED', 'Fond lisible')}
+    ${control('background: #F1F4F8', 'Fond pâle')}
+    ${control('background: #FFFFFF; border: 1px solid #C3CCD7', 'Contour pâle')}
+    ${control('background: transparent', 'Sans fond')}
+    <a href="/aide">Lien</a>
+    <section style="background: #0F1115; padding: 8px">${control('background: #263E6C; color: #FFFFFF', 'Sur obsidienne')}</section>
+    <section style="background: #0F1115; padding: 8px">${control('background: #FFFFFF', 'Blanc sur obsidienne')}</section>
+    ${control('background: #FFFFFF; box-shadow: 0 0 0 1px #8A92A0', 'Anneau lisible')}
+    ${control('background: #FFFFFF; box-shadow: 0 4px 12px #0F1115', 'Ombre portée')}`, { rules: ['contraste-controle'] }), [
+    'contraste-controle button « Fond pâle »',
+    'contraste-controle button « Contour pâle »',
+    'contraste-controle button « Sur obsidienne »',
+  ]);
+});
+
+test('contraste-controle: a visually hidden control is drawn by its label', async (t) => {
+  const checkbox = (border, text) => `<label><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox"></span><span class="case" style="display: inline-block; width: 18px; height: 18px; border: 1px solid ${border}"></span> ${text}</label>`;
+  assert.deepEqual(await legibility(t, checkbox('#8A92A0', 'Lisible') + checkbox('#C3CCD7', 'Pâle'), { rules: ['contraste-controle'] }),
+    ['contraste-controle label « Pâle »']);
+});
+
+test('contraste-controle: a hidden, disabled, exempted or selected control is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    ${control('background: #F1F4F8; display: none', 'Absent')}
+    ${control('background: #F1F4F8; visibility: hidden', 'Invisible')}
+    <button disabled style="border: 0; background: #F1F4F8; color: #0F1115">Désactivé</button>
+    <button aria-disabled="true" style="border: 0; background: #F1F4F8; color: #0F1115">Indisponible</button>
+    <button class="google" style="border: 0; background: #F1F4F8; color: #0F1115">Google</button>
+    <button aria-pressed="true" style="border: 0; background: #263E6C; color: #FFFFFF">Activé</button>`,
+  { rules: ['contraste-controle'], exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('contraste-controle: under each apparence, a control filled with the couleur primaire on white is reported below 3:1', async (t) => {
+  for (const apparence of apparences) {
+    assert.deepEqual(await legibility(t, control(`background: ${apparence.couleurPrimaire}`), { apparence, rules: ['contraste-controle'] }),
+      below.marque.includes(apparence.nom) ? ['contraste-controle button « Action »'] : [], apparence.nom);
+  }
+});
+
+// A navigation whose selected tab is underlined in the given colour, by its own border or, as Gaia's tab
+// navigation does, by a line the navigation draws under it.
+const underlinedTab = (colour) => `<nav><a href="/apparence" aria-current="page" style="border-bottom: 2px solid ${colour}">Apparence</a> <a href="/catalogue">Catalogue</a></nav>`;
+const slidingTab = (colour) => `<style>.onglets { position: relative } .onglets::after { content: ""; position: absolute; left: 0; width: 80px; bottom: 0; border-bottom: 2px solid ${colour} }</style>
+  <nav class="onglets"><a href="/apparence" aria-current="page">Apparence</a> <a href="/catalogue">Catalogue</a></nav>`;
+// A checkbox drawn as Gaia's: a visually hidden field, and a box filled with the given colour, checked by a
+// mark in the colour of its text.
+const checkedBox = (colour, attributes = 'data-selected') => `<label ${attributes}>
+  <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox" checked></span>
+  <span style="display: inline-grid; width: 18px; height: 18px; border: 1px solid ${colour}; background: ${colour}; color: #000000"><svg viewBox="0 0 14 14" width="14" height="14"><path d="M2 7l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+  Accepter</label>`;
+
+test('contraste-selection: a selection indicator below 3:1 against what is behind it is reported', async (t) => {
+  await fourCases(t, 'contraste-selection', underlinedTab, steps.marque);
+  await fourCases(t, 'contraste-selection', slidingTab, steps.marque);
+  await fourCases(t, 'contraste-selection', checkedBox, steps.marque);
+});
+
+test('contraste-selection: under Jaune, a selection indicator in the couleur primaire on white (about 1.6:1) is reported', async (t) => {
+  const page = `${slidingTab('#F2C94C')}${checkedBox('#F2C94C')}`;
+  assert.deepEqual(await legibility(t, page, { apparence: jaune, rules: ['contraste-selection'] }), [
+    'contraste-selection a « Apparence »',
+    'contraste-selection label « Accepter »',
+  ]);
+});
+
+test('contraste-selection: under each apparence, a tab underlined in the couleur primaire on white is reported below 3:1', async (t) => {
+  for (const apparence of apparences) {
+    assert.deepEqual(await legibility(t, underlinedTab(apparence.couleurPrimaire), { apparence }),
+      below.marque.includes(apparence.nom) ? ['contraste-selection a « Apparence »'] : [], apparence.nom);
+  }
+});
+
+test('contraste-selection: an icon in the colour of the text is not an indicator; a selection told by its text alone is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <nav><a href="/a" aria-current="page" style="border-bottom: 2px solid #F2C94C; color: #0F1115"><svg width="12" height="12"><rect width="12" height="12" fill="currentColor"/></svg> Avec icône</a></nav>
+    <nav><a href="/b" aria-current="page" style="font-weight: 700">En gras</a></nav>
+    <ul><li aria-selected="true" style="background: #263E6C; color: #FFFFFF"><span style="border-bottom: 2px solid #F2C94C">Imbriqué</span></li></ul>`), [
+    'contraste-selection a « Avec icône »',
+  ]);
+});
+
+test('contraste-selection: a hidden, disabled, exempted or out-of-reach selection is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    <nav style="display: none">${underlinedTab('#F2C94C')}</nav>
+    ${checkedBox('#F2C94C', 'data-selected data-disabled')}
+    <nav class="google">${underlinedTab('#F2C94C')}</nav>
+    <div aria-hidden="true">${underlinedTab('#F2C94C')}</div>`,
+  { rules: ['contraste-selection'], exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+// A DESIGN.md with a primary action carried by « primaire », and the destructive action, still prevue, in
+// obsidienne.
+const actions = {
+  components: { 'button-primary': {}, 'button-destructive': { backgroundColor: '{colors.obsidienne}' } },
+  selecteurs: { 'button-primary': ['.primaire'], 'button-destructive': 'prevue' },
+};
+const primary = (fill, attributes = '') => `<button class="primaire" ${attributes} style="border: 0; color: #FFFFFF; background: ${fill}">Confirmer</button>`;
+
+test('distinction-destructive: a primary action whose fill differs from the destructive action by less than 1.5:1 is reported', async (t) => {
+  await fourCases(t, 'distinction-destructive', (colour) => primary(colour), steps.distinction, actions);
+});
+
+test('distinction-destructive: under each apparence, a primary action in the couleur primaire is reported only for Presque noir, not for Gaia', async (t) => {
+  for (const apparence of apparences) {
+    const found = await legibility(t, primary(apparence.couleurPrimaire), { apparence, ...actions });
+    assert.deepEqual(found.filter((finding) => finding.startsWith('distinction')),
+      below.destructive.includes(apparence.nom) ? ['distinction-destructive button.primaire « Confirmer »'] : [], apparence.nom);
+  }
+});
+
+test('distinction-destructive: a translucent fill is composited; a hidden, disabled or exempted primary action, or no destructive colour, is silent', async (t) => {
+  const found = await legibility(t, `
+    ${primary('rgb(17 17 17 / 90%)')}
+    ${primary('#111111', 'hidden')}
+    ${primary('#111111', 'disabled')}
+    ${primary('#111111', 'data-exempt')}`, { ...actions, exceptions: [{ selecteur: '[data-exempt]', raison: 'Essai.' }] });
+  assert.deepEqual(found.filter((finding) => finding.startsWith('distinction-destructive')), ['distinction-destructive button.primaire « Confirmer »']);
+  const { components, selecteurs } = actions;
+  for (const destructive of [undefined, { height: '36px' }]) {
+    const design = { components: { ...components, 'button-destructive': destructive }, selecteurs: { ...selecteurs, 'button-destructive': destructive && 'prevue' } };
+    if (!destructive) { delete design.components['button-destructive']; delete design.selecteurs['button-destructive']; }
+    assert.deepEqual((await legibility(t, primary('#111111'), design)).filter((finding) => finding.startsWith('distinction')), []);
+  }
+});
+
+test('distinction-destructive: a finding names the two colours, the ratio found and the ratio expected', async (t) => {
+  const { findings } = await run(t, { ...actions, all: true, pages: [primary('#003A3A')] });
+  const [{ message, ...finding }] = findings.filter(({ rule }) => rule === 'distinction-destructive');
+  assert.deepEqual(finding, {
+    rule: 'distinction-destructive', element: 'button.primaire « Confirmer »', apparence: 'Gaia par défaut',
+    found: '#003A3A contre obsidienne #0F1115 (1,49:1)', expected: '1,5:1',
+  });
+  assert.match(message, /#003A3A.*#0F1115.*1,49:1.*1,5:1/);
+});
+
+// A button disabled by `attribute`, whose fill is obsidienne when enabled and `colour` when disabled.
+const disabledFill = (colour, attribute = 'disabled') => `<style>
+  .envoyer { border: 0; color: #FFFFFF; background: #0F1115; transition: background 1s }
+  .envoyer:is(:disabled, [aria-disabled="true"], [data-disabled]) { background: ${colour} }
+</style><button class="envoyer" ${attribute}>Envoyer</button>`;
+
+test('distinction-desactive: a disabled control that differs from the same control enabled by less than 1.5:1 is reported', async (t) => {
+  await fourCases(t, 'distinction-desactive', disabledFill, steps.distinction);
+  for (const attribute of ['aria-disabled="true"', 'data-disabled']) {
+    assert.deepEqual(await legibility(t, disabledFill('#111111', attribute)), ['distinction-desactive button.envoyer « Envoyer »'], attribute);
+  }
+});
+
+// The contrast between a couleur primaire and the same at half opacity on white, as computed once: Gaia par
+// défaut 3.96:1, Jaune 1.26:1, Presque noir 5.33:1, Rouge 2.19:1, Gris 2.00:1.
+test('distinction-desactive: under each apparence, a primary action at half opacity when disabled is reported only for Jaune', async (t) => {
+  for (const apparence of apparences) {
+    const page = `<style>.primaire:disabled { opacity: 0.5 }</style>${primary(apparence.couleurPrimaire, 'disabled')}`;
+    const found = await legibility(t, page, { apparence });
+    assert.deepEqual(found.filter((finding) => finding.startsWith('distinction')),
+      apparence.nom === 'Jaune' ? ['distinction-desactive button.primaire « Confirmer »'] : [], apparence.nom);
+  }
+});
+
+test('distinction-desactive: the clearest change counts, a disabled checkbox is drawn by its label, and the page is left as it was', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>
+    .case[data-disabled] .boite { opacity: 0.55 }
+    .texte { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 } .texte:disabled { color: #8A92A0 }
+  </style>
+  <button class="texte" disabled>Texte grisé</button>
+  <label class="case" data-disabled><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox" disabled></span>
+    <span class="boite" style="display: inline-block; width: 18px; height: 18px; border: 1px solid #8A92A0"></span> Option</label>
+  <label class="case" data-disabled><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox" disabled></span>
+    <span class="boite" style="display: inline-block; width: 18px; height: 18px; border: 1px solid #E2E7ED"></span> Pâle</label>`);
+  const before = await page.content();
+  const check = screenCheck(readHeader(designRoot(t, {})));
+  const findings = (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'distinction-desactive');
+  assert.deepEqual(findings.map(({ element }) => element), ['label.case « Pâle »']);
+  assert.equal(await page.content(), before);
+});
+
+// A button on white whose keyboard focus draws an outline in the given colour.
+const focusRing = (colour) => `<style>.anneau:focus-visible { outline: 2px solid ${colour}; outline-offset: 2px }</style>
+  <button class="anneau" style="border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115">Action</button>`;
+
+test('contraste-focus: a focus indicator below 3:1 against what is behind it is reported, with keyboard focus on the element', async (t) => {
+  await fourCases(t, 'contraste-focus', focusRing, steps.marque);
+});
+
+test('contraste-focus: under each apparence, a focus outline in the couleur primaire on white is reported below 3:1', async (t) => {
+  for (const apparence of apparences) {
+    assert.deepEqual(await legibility(t, focusRing(apparence.couleurPrimaire), { apparence, rules: ['contraste-focus'] }),
+      below.marque.includes(apparence.nom) ? ['contraste-focus button.anneau « Action »'] : [], apparence.nom);
+  }
+});
+
+test('contraste-focus: the indicator may be drawn late, by a parent, around a visually hidden field or with a transition', async (t) => {
+  assert.deepEqual(await legibility(t, `<style>
+      :is(button, input):focus-visible { outline: none }
+      .tardif[data-focus-visible] { outline: 2px solid #263E6C }
+      .boite:focus-within { box-shadow: 0 0 0 2px #263E6C }
+      .case:has(input:focus-visible) .carre { outline: 2px solid #263E6C }
+      .lent { transition: outline-color 2s } .lent:focus-visible { outline: 2px solid #263E6C }
+      .pale:focus-visible { outline: 2px solid #C3CCD7 }
+      .fond:focus-visible { background: #F1F4F8; outline: 2px solid #263E6C; outline-offset: -2px }
+      .terne:focus-visible { background: #F1F4F8 }
+      .rien:focus { outline: none }
+    </style>
+    <button class="tardif" style="border: 0; background: none">Tardif</button>
+    <div class="boite"><textarea aria-label="Message" style="border: 0; outline: none"></textarea></div>
+    <label class="case"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox"></span><span class="carre" style="display: inline-block; width: 18px; height: 18px; border: 1px solid #8A92A0"></span> Option</label>
+    <button class="lent" style="border: 0; background: none">Lent</button>
+    <button class="pale" style="border: 0; background: none">Pâle</button>
+    <button class="fond" style="border: 0; background: none">Fond et contour</button>
+    <button class="terne" style="border: 0; background: none">Fond seul</button>
+    <button class="rien" style="border: 0; background: none">Rien</button>
+    <script>
+      const tardif = document.querySelector('.tardif');
+      tardif.addEventListener('focus', () => queueMicrotask(() => { tardif.dataset.focusVisible = ''; }));
+      tardif.addEventListener('blur', () => queueMicrotask(() => { delete tardif.dataset.focusVisible; }));
+    </script>`, { rules: ['contraste-focus'] }), [
+    'contraste-focus button.pale « Pâle »',
+    'contraste-focus button.terne « Fond seul »',
+    'contraste-focus button.rien « Rien »',
+  ]);
+});
+
+test('contraste-focus: a control that takes no focus, a hidden, disabled or exempted one is silent; the focus is put back', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>button:focus { outline: none }</style>
+    <div role="tab">Onglet</div>
+    <button style="display: none">Absent</button>
+    <button aria-disabled="true">Indisponible</button>
+    <button class="google">Google</button>
+    <input aria-label="Nom" autofocus>`);
+  await page.click('input');
+  const check = screenCheck(readHeader(designRoot(t, { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] })));
+  const findings = (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus');
+  assert.deepEqual(findings, []);
+  assert.equal(await page.evaluate(() => document.activeElement.localName), 'input');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('style').length), 1);
+});
+
+test('contraste-focus: a finding names the two colours, the ratio found and the ratio expected, or that nothing shows', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [`${focusRing('#00A6A6')}<a href="/aide" style="outline: none">Aide</a>`] });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'contraste-focus').map(({ message, ...finding }) => finding), [
+    { rule: 'contraste-focus', element: 'button.anneau « Action »', apparence: 'Gaia par défaut', found: 'contour extérieur #00A6A6 sur #FFFFFF (2,99:1)', expected: '3:1' },
+    { rule: 'contraste-focus', element: 'a « Aide »', apparence: 'Gaia par défaut', found: 'aucune marque visible', expected: '3:1' },
+  ]);
+});
+
+test('contraste-focus: a control that takes the focus back when it loses it is still seen at rest', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>
+    button { outline: none } button.anneau { outline: 2px solid #263E6C }
+  </style>
+  <button class="retenu">Retenu</button><button>Autre</button>
+  <script>
+    const retenu = document.querySelector('.retenu');
+    for (const button of document.querySelectorAll('button')) {
+      button.addEventListener('focus', () => button.classList.add('anneau'));
+      button.addEventListener('blur', () => button.classList.remove('anneau'));
+    }
+    // As a modal dialog does: the focus that leaves for nowhere comes back.
+    retenu.addEventListener('focusout', (event) => { if (!event.relatedTarget) queueMicrotask(() => retenu.focus()); });
+    retenu.focus();
+  </script>`);
+  const check = screenCheck(readHeader(designRoot(t, {})));
+  assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
+});
+
+test('distinction-desactive: a pending action, which shows that it waits by its label, is silent', async (t) => {
+  assert.deepEqual(await legibility(t, disabledFill('#111111', 'aria-disabled="true" data-pending'), { rules: ['distinction-desactive'] }), []);
+});
+
+test('contraste-focus: an indicator a framework shows only once a key is pressed, as React Aria does after a click, is seen', async (t) => {
+  assert.deepEqual(await legibility(t, `<style>
+      button { border: 0; background: none } button:focus-visible { outline: none }
+      button[data-focus-visible] { outline: 2px solid #263E6C }
+    </style>
+    <button class="ouvrir">Ouvrir</button><button class="case">Case</button>
+    <script>
+      // As React Aria: the last pointer or key press decides, and a focus given by a script keeps it.
+      let modality = 'pointer';
+      document.addEventListener('pointerdown', () => { modality = 'pointer'; }, true);
+      document.addEventListener('keydown', () => { modality = 'keyboard'; }, true);
+      for (const button of document.querySelectorAll('button')) {
+        button.addEventListener('focus', () => { if (modality === 'keyboard') button.dataset.focusVisible = ''; });
+        button.addEventListener('blur', () => { delete button.dataset.focusVisible; });
+      }
+    </script>`, { rules: ['contraste-focus'] }), []);
+});
+
+// The rules of errors, overflow and forced colours, tested on their own; the tests above leave them out.
+const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees'];
+
+// The findings of one of these rules for one static page, as « rule element ».
+async function screenRule(t, rule, body, { width = 390, ...options } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...options, width, pages: [body], all: true });
+  return findings.filter((finding) => finding.rule === rule).map((finding) => `${finding.rule} ${finding.element}`);
+}
+
+// Four cases of one of these rules, each a page: a clear violation and a value just past the limit are
+// reported; a clear pass and a value exactly at the limit are silent.
+async function fourLimits(t, rule, pages, options) {
+  for (const [label, reported] of [['violation', true], ['pass', false], ['exact', false], ['past', true]]) {
+    const found = await screenRule(t, rule, pages[label], options);
+    assert.equal(found.length, reported ? 1 : 0, `${label} : ${JSON.stringify(found)}`);
+  }
+}
+
+// A field marked invalid, labelled « Adresse e-mail », described by the given sentences.
+const invalidField = (sentences = '', attributes = 'aria-describedby="erreur"') => `<label for="champ">Adresse e-mail</label>
+  <input id="champ" aria-invalid="true" ${attributes}>${sentences}`;
+
+test('erreur-sans-phrase: a field marked invalid without a non-empty error sentence associated with it is reported', async (t) => {
+  await fourLimits(t, 'erreur-sans-phrase', {
+    violation: invalidField('', ''),
+    pass: invalidField('<p id="erreur">Saisissez une adresse e-mail valide.</p>'),
+    exact: invalidField('<p id="erreur">!</p>'),
+    past: invalidField('<p id="erreur">  </p>'),
+  });
+});
+
+test('erreur-sans-phrase: a hidden, disabled or exempted field is silent; a sentence hidden or missing does not explain an error', async (t) => {
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)';
+  assert.deepEqual(await screenRule(t, 'erreur-sans-phrase', `
+    <input aria-label="Absent" aria-invalid="true" style="display: none">
+    <input aria-label="Désactivé" aria-invalid="true" disabled>
+    <input aria-label="Google" class="google" aria-invalid="true">
+    <input aria-label="Valide" aria-invalid="false">
+    <input aria-label="Message d’erreur" aria-invalid="true" aria-errormessage="message"><p id="message">Trop court.</p>
+    <input aria-label="Phrase masquée" aria-invalid="true" aria-describedby="masquee"><p id="masquee" style="display: none">Trop court.</p>
+    <input aria-label="Phrase pour lecteur d’écran" aria-invalid="true" aria-describedby="lecteur"><p id="lecteur" style="${tucked}">Trop court.</p>
+    <input aria-label="Phrase introuvable" aria-invalid="true" aria-describedby="introuvable">
+    <label><span style="${tucked}"><input type="checkbox" aria-invalid="true"></span> Accepter les conditions</label>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), [
+    'erreur-sans-phrase input « Phrase masquée »',
+    'erreur-sans-phrase input « Phrase pour lecteur d’écran »',
+    'erreur-sans-phrase input « Phrase introuvable »',
+    'erreur-sans-phrase input « Accepter les conditions »',
+  ]);
+});
+
+test('debordement: at 390 px, a document that scrolls horizontally, even by 1 px, is reported, naming what sticks out', async (t) => {
+  const wide = (width) => `<main><h1>Titre</h1><div class="bandeau" style="width: ${width}; height: 20px">Bandeau</div></main>`;
+  await fourLimits(t, 'debordement', { violation: wide('600px'), pass: wide('100%'), exact: wide('390px'), past: wide('391px') });
+  assert.deepEqual(await screenRule(t, 'debordement', wide('600px')), ['debordement div.bandeau « Bandeau »']);
+  assert.deepEqual(await screenRule(t, 'debordement', wide('2000px'), { width: 1366 }), [], 'à 1366 px');
+});
+
+test('debordement: a region that scrolls on its own, a hidden element and an exempted one are not an overflow of the document', async (t) => {
+  assert.deepEqual(await screenRule(t, 'debordement', `
+    <div style="overflow-x: auto"><table style="width: 900px"><tr><td>Tableau large</td></tr></table></div>
+    <div style="display: none; width: 900px">Absent</div>
+    <p style="position: absolute; left: -10000px; width: 900px">Pour lecteur d’écran</p>
+    <div class="carte" style="width: 900px">Carte</div>`,
+  { exceptions: [{ selecteur: '.carte', raison: 'Carte qui se parcourt à la main.' }] }), []);
+  // A page held still across, as an open dialog may hold it, does not scroll: its texts are clipped instead.
+  for (const box of ['html', 'body']) {
+    assert.deepEqual(await screenRule(t, 'debordement', `<style>${box} { overflow: hidden }</style><div style="width: 900px">Large</div>`), [], box);
+  }
+});
+
+// A box that clips its text by `delta` pixels, measured once the page is laid out: across, its width is that
+// of the text plus `delta`; down, its height leaves out a quarter of the last line's height (the room the font
+// keeps below its letters), plus `-delta`.
+const clipped = (delta, { axis = 'width' } = {}) => (axis === 'width'
+  ? `<div class="nom" style="overflow: hidden; white-space: nowrap; font: 16px/1.5 sans-serif"><span style="display: inline-block">Fiduciaire et Gérance du Léman SA</span></div>
+    <script>
+      const box = document.querySelector('.nom');
+      box.style.width = \`\${box.firstElementChild.getBoundingClientRect().width + ${delta}}px\`;
+    </script>`
+  : `<div class="nom" style="overflow: hidden; width: 200px; font: 16px/24px sans-serif">Fiduciaire et Gérance<br>du Léman SA</div>
+    <script>
+      const box = document.querySelector('.nom');
+      const range = document.createRange();
+      range.selectNodeContents(box.lastChild);
+      const line = range.getBoundingClientRect();
+      box.style.height = \`\${line.bottom - box.getBoundingClientRect().top - line.height / 4 + ${delta}}px\`;
+    </script>`);
+
+test('texte-coupe: at 390 px, a text that a box clips across by 1 px, or down by 1 px past a quarter of its line, is reported', async (t) => {
+  for (const axis of ['width', 'height']) {
+    await fourLimits(t, 'texte-coupe', { violation: clipped(-20, { axis }), pass: clipped(40, { axis }), exact: clipped(0, { axis }), past: clipped(-1, { axis }) });
+  }
+  assert.deepEqual(await screenRule(t, 'texte-coupe', clipped(-80)), ['texte-coupe span « Fiduciaire et Gérance du Léman SA »']);
+  assert.deepEqual(await screenRule(t, 'texte-coupe', clipped(-80), { width: 1366 }), [], 'à 1366 px');
+});
+
+test('texte-coupe: an ellipsis, a disabled control and the edge of the screen clip a text; a region that scrolls, a tight line, a hidden or exempted text do not', async (t) => {
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap';
+  assert.deepEqual(await screenRule(t, 'texte-coupe', `
+    <style>body { overflow-x: hidden }</style>
+    <p style="width: 100px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">Points de suspension au bout</p>
+    <button disabled style="width: 60px; overflow: hidden; white-space: nowrap">Bouton désactivé</button>
+    <p style="margin-left: 300px; white-space: nowrap">Coupé par le bord de l’écran, qui ne défile pas</p>
+    <div style="width: 100px; overflow-x: auto; white-space: nowrap">Une région qui défile d’elle-même</div>
+    <button style="height: 16px; overflow: hidden; font: 16px/1 sans-serif; padding: 0; border: 0">Interligne serré</button>
+    <p style="width: 100px; overflow: hidden; white-space: nowrap; visibility: hidden">Invisible et coupé</p>
+    <p style="${tucked}">Pour lecteur d’écran</p>
+    <p class="carte" style="width: 100px; overflow: hidden; white-space: nowrap">Exempté et coupé</p>`,
+  { exceptions: [{ selecteur: '.carte', raison: 'Aspect imposé.' }] }), [
+    'texte-coupe p « Points de suspension au bout »',
+    'texte-coupe button « Bouton désactivé »',
+    'texte-coupe p « Coupé par le bord de l’écran, qui ne déf… »',
+  ]);
+});
+
+// A button on white under forced colours, drawn with the given style.
+const forcedButton = (style) => `<button style="background: #FFFFFF; color: #0F1115; ${style}">Envoyer</button>`;
+
+test('couleurs-forcees: under forced colours, a button or field without a visible border is reported', async (t) => {
+  const kept = 'forced-color-adjust: none; border: 1px solid';
+  await fourLimits(t, 'couleurs-forcees', {
+    violation: forcedButton('border: 0'),
+    pass: forcedButton('border: 1px solid #263E6C'),
+    exact: forcedButton(`${kept} ${steps.marque.exact}`),
+    past: forcedButton(`${kept} ${steps.marque.past}`),
+  }, { forcedColours: true });
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)';
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', `
+    ${forcedButton('border: 0; box-shadow: 0 0 0 1px #8A92A0')}
+    <button style="border: 1px solid transparent">Contour transparent</button>
+    <input aria-label="Nom" style="border: 0; background: #F1F4F8">
+    <input aria-label="Courriel" style="border: 0; border-bottom: 1px solid #C3CCD7">
+    <label><span style="${tucked}"><input type="checkbox"></span><span style="display: inline-block; width: 18px; height: 18px; border: 1px solid #C3CCD7"></span> Case dessinée</label>
+    <label><span style="${tucked}"><input type="checkbox"></span><span style="display: inline-block; width: 18px; height: 18px; background: #C3CCD7"></span> Case sans contour</label>
+    <a href="/aide">Lien sans contour</a>
+    <div style="display: flex; border: 1px solid #C3CCD7"><input aria-label="Adresse e-mail" style="border: 0"><button style="border: 1px solid #C3CCD7">Modifier</button></div>
+    <div style="border: 1px solid #C3CCD7; padding: 40px"><input aria-label="Dans une carte" style="border: 0"></div>`, { forcedColours: true }), [
+    'couleurs-forcees button « Envoyer »',
+    'couleurs-forcees input « Nom »',
+    'couleurs-forcees input « Dans une carte »',
+    'couleurs-forcees label « Case sans contour »',
+  ]);
+});
+
+test('couleurs-forcees: a hidden, disabled or exempted control is silent', async (t) => {
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', `
+    <button style="border: 0; display: none">Absent</button>
+    <button style="border: 0; visibility: hidden">Invisible</button>
+    <button style="border: 0" disabled>Désactivé</button>
+    <button class="google" style="border: 0">Google</button>`,
+  { forcedColours: true, exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('couleurs-forcees: under forced colours only this rule applies; otherwise it does not', async (t) => {
+  const page = `<div style="width: 600px"><p style="color: #C3CCD7">Pâle</p>
+    <input aria-label="Adresse" aria-invalid="true"><button class="piece" style="border: 0; background: #F1F4F8">Envoyer</button></div>`;
+  const design = { components: { piece: { backgroundColor: '{colors.blanc}' } }, selecteurs: { piece: ['.piece'] }, width: 390, pages: [page], all: true };
+  const forced = (await run(t, { ...design, forcedColours: true })).findings.map((finding) => finding.rule);
+  assert.deepEqual([...new Set(forced)], ['couleurs-forcees']);
+  const usual = (await run(t, design)).findings.map((finding) => finding.rule);
+  assert.ok(!usual.includes('couleurs-forcees'), JSON.stringify(usual));
+  for (const rule of ['fond', 'sans-fiche', 'contraste-texte', 'erreur-sans-phrase', 'debordement']) assert.ok(usual.includes(rule), rule);
+});
+
+// The rules of the logo, tested on their own; the tests above leave them out.
+const logoRules = ['logo-contraste', 'logo-proportions', 'logo-place', 'logo-echec'];
+
+const rouge = apparences.find((apparence) => apparence.nom === 'Rouge');
+
+// An apparence whose logo, at a fictitious address, is the given SVG drawing, or fails to load (null).
+const withLogo = (svg, apparence = rouge) => ({ ...apparence, logo: { url: `${logoOrigin}/essai.svg`, svg } });
+
+// A logo of the given size, drawing the given shapes.
+const drawing = (shapes, { width = 240, height = 96 } = {}) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${shapes}</svg>`;
+// A logo all in one colour.
+const filled = (colour) => drawing(`<rect width="240" height="96" fill="${colour}"/>`);
+
+// The bar of an espace on white: its logo, drawn with the given style, and its name.
+const bar = (apparence, { style = 'height: 44px', around = 'background: #FFFFFF' } = {}) =>
+  `<header class="barre" style="display: flex; align-items: center; gap: 14px; padding: 12px; ${around}">${apparence.logo
+    ? `<img src="${apparence.logo.url}" alt="" style="${style}">` : ''}<span>${apparence.entreprise}</span></header>`;
+
+// The findings of the rules of the logo for one static page, under `apparence`, as « rule element »; only
+// those of `rule`, if given.
+async function logoFindings(t, apparence, body = bar(apparence), { rule, ...design } = {}) {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, ...design, apparence, pages: [body], all: true });
+  return findings.filter((finding) => (rule ? [rule] : logoRules).includes(finding.rule)).map((finding) => `${finding.rule} ${finding.element}`);
+}
+
+test('logo-contraste: a logo whose clearest pixels stay below 3:1 against the bar is reported', async (t) => {
+  for (const [label, colour, reported] of [['violation', '#FFFFFF', true], ['pass', '#0F1115', false],
+    ['exact', steps.marque.exact, false], ['past', steps.marque.past, true]]) {
+    const found = await logoFindings(t, withLogo(filled(colour)), undefined, { rule: 'logo-contraste' });
+    assert.equal(found.length, reported ? 1 : 0, `${label} (${colour}) : ${JSON.stringify(found)}`);
+  }
+});
+
+test('logo-contraste: a finding names the logo, its clearest pixels against the bar, the ratio found and the ratio expected', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, apparence: withLogo(filled(steps.marque.past)),
+    pages: [bar(withLogo(filled(steps.marque.past)))] });
+  assert.deepEqual(findings.filter((finding) => finding.rule === 'logo-contraste').map(({ message, ...finding }) => finding), [{
+    rule: 'logo-contraste', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: '#00A6A6 sur #FFFFFF (2,99:1)', expected: '3:1',
+  }]);
+});
+
+test('logo-contraste: transparent pixels are ignored, a pale shape is not saved by a dark one too faint to see', async (t) => {
+  const margins = (colour) => drawing(`<rect x="80" y="24" width="80" height="48" fill="${colour}"/>`);
+  assert.deepEqual(await logoFindings(t, withLogo(margins('#0F1115')), undefined, { rule: 'logo-contraste' }), [], 'marges transparentes, forme sombre');
+  assert.equal((await logoFindings(t, withLogo(margins('#FFFFFF')), undefined, { rule: 'logo-contraste' })).length, 1, 'marges transparentes, forme blanche');
+  const faint = drawing('<rect width="240" height="96" fill="#FFFFFF"/><rect width="240" height="96" fill="#0F1115" fill-opacity="0.1"/>');
+  assert.equal((await logoFindings(t, withLogo(faint), undefined, { rule: 'logo-contraste' })).length, 1, 'voile sombre à 10 %');
+  // The bar is that behind the logo: a dark bar makes a white logo readable.
+  assert.deepEqual(await logoFindings(t, withLogo(filled('#FFFFFF')), bar(withLogo(filled('#FFFFFF')), { around: 'background: #0F1115' }), { rule: 'logo-contraste' }), []);
+});
+
+test('logo: under the five apparences, the white logo of Rouge is reported for its contrast and the failing logo of Gris for its hole', async (t) => {
+  const found = {};
+  for (const apparence of apparences) found[apparence.nom] = (await logoFindings(t, apparence)).map((finding) => finding.split(' ')[0]);
+  assert.deepEqual(found, { 'Gaia par défaut': [], Jaune: [], 'Presque noir': [], Rouge: ['logo-contraste'], Gris: ['logo-echec'] });
+});
+
+test('logo-echec: a logo that fails to load and still takes room is reported; one that takes none is silent', async (t) => {
+  const failing = withLogo(null);
+  const inline = (style) => `<div class="barre" style="padding: 12px"><img src="${failing.logo.url}" alt="" style="display: inline-block; ${style}"><span>Nom</span></div>`;
+  for (const [label, body, reported] of [
+    ['violation : place réservée', bar(failing), true],
+    ['violation : icône d’image cassée', bar(failing).replace(' alt=""', ''), true],
+    ['pass : masqué', bar(failing, { style: 'display: none' }), false],
+    ['exact : aucune place', inline('width: 0; height: 0'), false],
+    ['past : un pixel', inline('width: 1px; height: 0'), true],
+    ['past : une marge d’un pixel', inline('width: 0; height: 0; margin-right: 1px'), true],
+    ['past : l’écart de la barre avec le nom', bar(failing, { style: 'width: 0; height: 0' }), true],
+    ['invisible, sa place réservée', bar(failing, { style: 'height: 44px; visibility: hidden' }), true],
+  ]) {
+    const found = await logoFindings(t, failing, body);
+    assert.deepEqual(found, reported ? [`logo-echec img ${logoOrigin}/essai.svg`] : [], label);
+  }
+});
+
+test('logo-echec: a finding names the logo, the room it takes and what is expected', async (t) => {
+  const failing = withLogo(null);
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, apparence: failing,
+    pages: [bar(failing, { style: 'width: 40px; height: 44px' })] });
+  assert.deepEqual(findings.filter((finding) => finding.rule === 'logo-echec').map(({ message, ...finding }) => finding), [{
+    rule: 'logo-echec', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: '40 × 44 px, écart de 14 px avec ses voisins', expected: 'aucune place',
+  }]);
+  assert.match(findings.find((finding) => finding.rule === 'logo-echec').message, /ne se charge pas/);
+});
+
+// A dark logo of 240 × 96, which reads on white: only its size and place are in question.
+const dark = withLogo(filled('#0F1115'));
+// The logo in a bar of 300 px, with its padding of 12 px, drawn with the given style.
+const narrowBar = (style) => `<div class="barre" style="width: 300px; padding: 12px; background: #FFFFFF"><img src="${dark.logo.url}" alt="" style="display: block; ${style}"></div>`;
+
+test('logo-proportions: a logo drawn with other proportions than its own, by half a pixel past its shorter side, is reported', async (t) => {
+  for (const [label, style, reported] of [['violation', 'width: 200px; height: 44px', true], ['pass', 'height: 44px', false],
+    ['exact', 'width: 110px; height: 44.5px', false], ['past', 'width: 110px; height: 45px', true],
+    ['contain', 'width: 200px; height: 44px; object-fit: contain', false], ['scale-down', 'width: 200px; height: 44px; object-fit: scale-down', false]]) {
+    const found = await logoFindings(t, dark, bar(dark, { style }));
+    assert.deepEqual(found, reported ? [`logo-proportions img ${logoOrigin}/essai.svg`] : [], `${label} (${style})`);
+  }
+  // A tall logo is measured on its width.
+  const tall = withLogo(drawing('<rect width="96" height="240" fill="#0F1115"/>', { width: 96, height: 240 }));
+  assert.deepEqual(await logoFindings(t, tall, bar(tall, { style: 'width: 40px; height: 100px' })), [], 'haut, 40 × 100');
+  assert.equal((await logoFindings(t, tall, bar(tall, { style: 'width: 41px; height: 100px' }))).length, 1, 'haut, 41 × 100');
+});
+
+test('logo-place: a logo larger than its place, past the bar by more than half a pixel or cut in its own box, is reported', async (t) => {
+  for (const [label, style, reported] of [['violation', 'width: 600px', true], ['pass', 'width: 200px', false],
+    ['exact', 'width: 288.5px', false], ['past', 'width: 289px', true],
+    ['cover', 'width: 100px; height: 100px; object-fit: cover', true], ['none', 'width: 100px; height: 44px; object-fit: none', true],
+    ['décalé', 'width: 240px; height: 96px; object-fit: none; object-position: 10px 0', true]]) {
+    const found = await logoFindings(t, dark, narrowBar(style));
+    assert.deepEqual(found, reported ? [`logo-place img ${logoOrigin}/essai.svg`] : [], `${label} (${style})`);
+  }
+});
+
+test('logo-proportions, logo-place: a finding names the size found and the size expected', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, apparence: dark,
+    pages: [bar(dark, { style: 'width: 200px; height: 44px' }), narrowBar('width: 600px; height: 240px')] });
+  assert.deepEqual(findings.filter((finding) => logoRules.includes(finding.rule)).map(({ message, ...finding }) => finding), [{
+    rule: 'logo-proportions', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: '200 × 44 px', expected: '200 × 80 px (proportions 240 × 96)',
+  }, {
+    rule: 'logo-place', element: `img ${logoOrigin}/essai.svg`, apparence: 'Rouge', found: 'dépasse sa place de 312 px', expected: 'dans sa place, entier',
+  }]);
+});
+
+test('logo: a hidden or exempted logo, transparent margins and a page without the logo of the espace are silent', async (t) => {
+  const pale = withLogo(filled('#FFFFFF'));
+  for (const [label, apparence, body, design] of [
+    ['masqué', pale, bar(pale, { style: 'display: none' })],
+    ['invisible', pale, bar(pale, { style: 'width: 200px; height: 44px; visibility: hidden' })],
+    ['transparent', pale, bar(pale, { style: 'width: 200px; height: 44px; opacity: 0' })],
+    ['exempté', pale, bar(pale, { style: 'width: 200px; height: 44px' }), { exceptions: [{ selecteur: '.barre img', raison: 'Logo fourni tel quel.' }] }],
+    ['exempté en échec', withLogo(null), bar(withLogo(null)), { exceptions: [{ selecteur: '.barre', raison: 'Barre fournie telle quelle.' }] }],
+    ['marges transparentes', withLogo(drawing('<rect x="100" y="0" width="40" height="96" fill="#0F1115"/>')), null],
+    ['Gaia par défaut, une autre image', gaiaParDefaut, `<img src="${pale.logo.url}" alt="" style="width: 200px; height: 44px">`],
+  ]) {
+    assert.deepEqual(await logoFindings(t, apparence, body ?? bar(apparence), design), [], label);
+  }
+});
+
+test('logo-contraste: a logo white on white gives 1:1, a transparent one shows nothing, and a bar painted with an image is not measured', async (t) => {
+  const white = withLogo(filled('#FFFFFF'));
+  const found = async (apparence, body) => (await run(t, { components: {}, selecteurs: {}, all: true, apparence, pages: [body] }))
+    .findings.filter((finding) => finding.rule === 'logo-contraste').map((finding) => finding.found);
+  assert.deepEqual(await found(white, bar(white)), ['#FFFFFF sur #FFFFFF (1:1)']);
+  const empty = withLogo(drawing(''));
+  assert.deepEqual(await found(empty, bar(empty)), ['aucun pixel visible']);
+  // What is behind cannot be told from an image: nothing is measured, as for a text.
+  assert.deepEqual(await found(white, bar(white, { around: 'background: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) #0F1115' })), []);
+  // A gradient is measured on its least favourable colour.
+  assert.deepEqual(await found(white, bar(white, { around: 'background: linear-gradient(#0F1115, #FFFFFF)' })), ['#FFFFFF sur #FFFFFF (1:1)']);
+});
+
+test('logo-contraste: a logo whose pixels the browser refuses to read stops the inspection', async (t) => {
+  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  // Served with the right to read it given to another origin only.
+  await page.route(`${logoOrigin}/**`, (route) => route.fulfill({
+    status: 200, contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': 'https://autre.invalid' }, body: filled('#0F1115'),
+  }));
+  const apparence = withLogo(filled('#0F1115'));
+  await page.setContent(bar(apparence));
+  await assert.rejects(check.inspect(page, apparence), /pixels du logo .* n’ont pas pu être lus/);
+});

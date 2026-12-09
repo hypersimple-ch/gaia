@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyExceptions, DesignError, readDesign } from './check-design/design.mjs';
+import { readOptions, report, stop } from './check-design/report.mjs';
 import { rules } from './check-design/rules.mjs';
 import { componentStyle } from './check-design/tsx.mjs';
 
@@ -49,41 +50,14 @@ function check(root, design) {
   return findings;
 }
 
-function fail(message) {
-  console.error(`Vérification du design impossible : ${message}`);
-  process.exit(2);
-}
-
-const options = process.argv.slice(2);
-const strict = options.includes('--strict');
-const unknown = options.filter((option) => option.startsWith('-') && option !== '--strict');
-if (unknown.length) fail(`option inconnue ${unknown.join(', ')}. Usage : pnpm check:design [--strict] [racine]`);
-const roots = options.filter((option) => !option.startsWith('-'));
-if (roots.length > 1) fail(`une seule racine à inspecter, reçu ${roots.join(', ')}.`);
+const name = 'Vérification du design';
+const { strict, operands: roots } = readOptions(name, 'pnpm check:design [--strict] [racine]');
+if (roots.length > 1) stop(name, `une seule racine à inspecter, reçu ${roots.join(', ')}.`);
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
 
 let design;
 try { design = readDesign(root); }
-catch (error) { if (error instanceof DesignError) fail(error.message); throw error; }
+catch (error) { if (error instanceof DesignError) stop(name, error.message); throw error; }
 const findings = applyExceptions(check(root, design), design.exceptions);
-// Workflow commands escape their data and, more strictly, their properties.
-const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-const escapeProperty = (value) => escapeData(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
-const inGitHubActions = process.env.GITHUB_ACTIONS === 'true';
-
-for (const { file, line, rule, message } of findings) {
-  console.log(`${file}:${line} [${rule}] ${message}`);
-  // Shown on the pull request line; file paths are relative to the inspected root.
-  if (inGitHubActions) {
-    console.log(`::warning file=${escapeProperty(file)},line=${line},title=${escapeProperty(`Design : ${rule}`)}::${escapeData(message)}`);
-  }
-}
-
-if (findings.length === 0) {
-  console.log('Vérification du design : aucun écart.');
-} else {
-  const counts = Map.groupBy(findings, (finding) => finding.rule);
-  console.log(`\nVérification du design : ${findings.length} écart${findings.length > 1 ? 's' : ''}.`);
-  for (const [rule, list] of counts) console.log(`  ${rule} : ${list.length}`);
-}
-if (strict && findings.length) process.exitCode = 1;
+// File paths are relative to the inspected root, as the pull request shows them.
+report(name, findings.map((finding) => ({ where: `${finding.file}:${finding.line}`, ...finding })), { strict, title: 'Design' });

@@ -9,6 +9,12 @@ export function hexToRgb(hex) {
   return [0, 2, 4].map((start) => Number.parseInt(digits.slice(start, start + 2), 16));
 }
 
+// Two colours as sRGB bytes are the same colour, channel for channel.
+export const sameRgb = (one, other) => one.every((channel, index) => channel === other[index]);
+
+// A colour as sRGB bytes, written #RRGGBB.
+export const rgbToHex = (rgb) => `#${rgb.map((channel) => channel.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+
 // CSS named colours (CSS Color 4). System colours, `transparent` and `currentColor` are not literal colours.
 const namedColours = new Map(`aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc bisque:ffe4c4
 black:000000 blanchedalmond:ffebcd blue:0000ff blueviolet:8a2be2 brown:a52a2a burlywood:deb887 cadetblue:5f9ea0
@@ -177,4 +183,13 @@ export function* colourLiterals(value, { names = 'all' } = {}) {
       yield { text, offset: match.index, rgb: namedColours.get(word.toLowerCase()) };
     }
   }
+}
+
+// A computed colour as sRGB bytes and alpha, whatever notation Chromium serialises it in.
+export function renderedColour(text) {
+  const [literal] = colourLiterals(text, { names: 'none' });
+  if (!literal || literal.text !== text.trim()) return null;
+  const alpha = /^rgba\(.*,\s*([^,)]+)\)$/.exec(literal.text) ?? /\/\s*([^)]+)\)$/.exec(literal.text);
+  const opacity = !alpha ? 1 : alpha[1].trim().endsWith('%') ? Number.parseFloat(alpha[1]) / 100 : Number(alpha[1]);
+  return { rgb: literal.rgb, alpha: opacity };
 }
