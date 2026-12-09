@@ -176,7 +176,7 @@ test('a key is only ever sent to the declared endpoint of its connection', { ski
   t.after(() => { if (previous === undefined) delete process.env.GAIA_INFERENCE_TEST_ORIGINS; else process.env.GAIA_INFERENCE_TEST_ORIGINS = previous; });
   const connectionId = 'f1a2b3c4d5e60718293a4b61', routeId = 'route-de-test';
   assert.equal((await request(`${path}/${connectionId}`, { method: 'PUT', headers: { authorization }, body: { label: 'A/clé 1', endpoint: `${service.origin}/v1`, key: keys.a1 } })).status, 200);
-  assert.equal((await request(`/api/inference/routes/${routeId}`, { method: 'PUT', headers: { authorization }, body: { connectionId, model: 'alpha-v2' } })).status, 200);
+  assert.equal((await request(`/api/inference/routes/${routeId}`, { method: 'PUT', headers: { authorization }, body: { connectionId, model: 'alpha-v2', usage: 'chat', name: 'Alpha', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 } })).status, 200);
   const { inferenceStore, InferenceError } = await import('../dist/inference.js');
   const store = inferenceStore(db, secret);
 

@@ -4,7 +4,7 @@ import { authOptions } from './auth.js';
 import type { TenantDatabase } from './store.js';
 import { migrateModelCatalogue } from './model-catalogue.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
-import { migrateInferenceConnections } from './inference.js';
+import { migrateInferenceAssignments, migrateInferenceConnections } from './inference.js';
 
 const adminEventActionCheck = sql`check (action in (
   'invitation_created', 'invitation_resent', 'invitation_cancelled',
@@ -146,6 +146,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     }
     await migrateModelCatalogue(transaction);
     await migrateInferenceConnections(transaction);
+    await migrateInferenceAssignments(transaction);
     if (await migrateCreditRenewal(transaction)) {
       await sql`alter table gaia_journal.gaia_admin_event
         drop constraint gaia_admin_event_action_check,

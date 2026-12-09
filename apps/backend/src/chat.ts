@@ -16,8 +16,14 @@ import { InferenceError, inferenceStore, reportedModelIs, sealRequest, type Reso
 
 // Completion tokens include reasoning tokens when the provider includes them in its usage.
 function weightedUsage(input: unknown, output: unknown, model: ModelTrace) {
-  return typeof input === 'number' && typeof output === 'number' && Number.isSafeInteger(input) &&
-    Number.isSafeInteger(output) && input >= 0 && output >= 0 ? model.inputCredits * input + model.outputCredits * output : 0;
+  if (typeof input !== 'number' || typeof output !== 'number' || !Number.isSafeInteger(input) ||
+    !Number.isSafeInteger(output) || input < 0 || output < 0) return 0;
+  // A stored assignment is tarified in AI credits per million tokens, input and output independently
+  // (ticket #212). The integer ledger keeps whole credits until #216 moves it to fractional debits.
+  if (model.inputCreditsPerMillion !== undefined && model.outputCreditsPerMillion !== undefined) {
+    return Math.round((model.inputCreditsPerMillion * input + model.outputCreditsPerMillion * output) / 1_000_000);
+  }
+  return model.inputCredits * input + model.outputCredits * output;
 }
 
 type InferenceReceipt = { selection: SelectedModel; stored?: ResolvedRoute; eventId: string; record: () => Promise<void>; inputReady: Promise<boolean>; attempted?: boolean; generationId?: string; reportedModel?: string; weighted?: number; substituted?: boolean; fallback?: boolean; refused?: boolean; incompatible?: boolean; auxiliary?: boolean; summary?: string; recentCount?: number; requiredBytes: number; retry?: () => Promise<boolean> };
@@ -191,8 +197,8 @@ function requiredInstanceSecret() {
 
 export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: string): PrivateChat {
   const credits = creditsStore(database);
-  const key = process.env.GAIA_DEV_OPENROUTER_KEY;
-  const testUrl = process.env.NODE_ENV === 'test' ? process.env.GAIA_TEST_INFERENCE_URL : undefined;
+  const key = process.env.GAIA_DEV_OPENROUTER_KEY || undefined;
+  const testUrl = (process.env.NODE_ENV === 'test' ? process.env.GAIA_TEST_INFERENCE_URL : undefined) || undefined;
   if (testUrl && new URL(testUrl).hostname !== '127.0.0.1') throw new Error('Test inference must be loopback');
   const catalogue = modelCatalogue(database);
   const inference = inferenceStore(database, requiredInstanceSecret());
@@ -211,7 +217,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   async function fromStored(selection: SelectedModel): Promise<{ selection: SelectedModel; stored?: ResolvedRoute }> {
     const stored = await storedRoute(selection);
     return stored
-      ? { selection: { ...selection, trace: { ...selection.trace, model: stored.model, connectionId: stored.connectionId, connectionLabel: stored.connectionLabel } }, stored }
+      ? { selection: { ...selection, trace: { ...selection.trace, model: stored.model, name: stored.name, connectionId: stored.connectionId, connectionLabel: stored.connectionLabel, inputCreditsPerMillion: stored.inputCreditsPerMillion, outputCreditsPerMillion: stored.outputCreditsPerMillion } }, stored }
       : { selection };
   }
   const model = createOpenAICompatible({

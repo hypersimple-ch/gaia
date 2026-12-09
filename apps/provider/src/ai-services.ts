@@ -76,6 +76,10 @@ export type AiServiceRegistry = {
   discoverModels(connectionId: string): Promise<AiModelDiscovery>;
   models(connectionId?: string): AiRegisteredModel[];
   registerModel(connectionId: string, form: URLSearchParams): AiRegisteredModel;
+  // What the console pushes to a tenant instance for one connection (ADR 0001): its id, its label, the
+  // immutable endpoint its service declares, and its key decrypted on the fly for the one request that
+  // carries it. The payload is write-only: it is never returned by a read nor logged.
+  connectionPush(connectionId: string): { id: string; label: string; endpoint: string; key: string };
 };
 
 export class AiRegistryError extends Error {
@@ -409,6 +413,23 @@ export function openAiServices(): AiServiceRegistry {
           .run(refreshedAt, connectionId, connectionId);
       });
       return discovery(connectionId);
+    },
+    connectionPush(connectionId) {
+      const row = database.prepare(`
+        SELECT ai_connection.label AS label, ai_service.label AS serviceLabel, ai_service.endpoint AS endpoint, ai_connection.secret AS secret
+        FROM ai_connection JOIN ai_service ON ai_service.id = ai_connection.service_id WHERE ai_connection.id = ?
+      `).get(connectionId) as { label: string; serviceLabel: string; endpoint: string; secret: Uint8Array } | undefined;
+      if (!row) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+      let key: string;
+      try {
+        key = unseal(connectionId, row.secret);
+      } catch {
+        providerLog('Clé de connexion d’inférence illisible : vérifiez la clé d’état de la console.', 'error');
+        throw new AiRegistryError('La clé de cette connexion est illisible. Vérifiez la clé d’état de la console.');
+      }
+      // The key is decrypted for this one push and never kept, returned by a read, nor logged. The label the
+      // instance traces names the service and the connection: « A/clé 1 ».
+      return { id: connectionId, label: `${row.serviceLabel}/${row.label}`, endpoint: row.endpoint, key };
     },
   };
 }

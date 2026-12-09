@@ -35,8 +35,8 @@ export const searchResults = (now = Date.now()) => [{
 // The catalogue the espace offers (GET /api/chat/models): two models, one by default.
 export const catalogue = {
   models: [
-    { id: 'modele-redaction', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.', default: true, relativeCost: '1 / 2' },
-    { id: 'modele-analyse', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.', default: false, relativeCost: '2 / 4' },
+    { id: 'modele-redaction', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.', default: true, relativeCost: '1 / 2', costUnit: 'token' },
+    { id: 'modele-analyse', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.', default: false, relativeCost: '2 / 4', costUnit: 'token' },
   ],
 };
 

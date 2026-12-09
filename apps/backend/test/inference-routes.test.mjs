@@ -104,7 +104,7 @@ test('a chat call is resolved from the stored route: its endpoint, its key and i
   const connectionId = 'connexion-a-cle-1', routeId = 'development-flash';
   const pushed = await request(`/api/inference/connections/${connectionId}`, { auth: true, method: 'PUT', body: { label: 'A/clé 1', endpoint: `${service.origin}/v1`, key: keys.a1 } });
   assert.equal(pushed.status, 200);
-  const routed = await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId, model: 'alpha-v2' } });
+  const routed = await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId, model: 'alpha-v2', usage: 'chat', name: 'Alpha', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 } });
   assert.equal(routed.status, 200);
 
   const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
@@ -126,7 +126,7 @@ test('a chat call is resolved from the stored route: its endpoint, its key and i
 
   // The route may be pointed at another connection of the space; its key and endpoint then apply.
   assert.equal((await request('/api/inference/connections/connexion-b-cle-1', { auth: true, method: 'PUT', body: { label: 'B/clé 1', endpoint: `${other.origin}/v1`, key: keys.b1 } })).status, 200);
-  assert.equal((await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId: 'connexion-b-cle-1', model: 'beta-v3' } })).status, 200);
+  assert.equal((await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId: 'connexion-b-cle-1', model: 'beta-v3', usage: 'chat', name: 'Beta', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 } })).status, 200);
   assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Deuxième texte fictif' } })).status, 202);
   const second = await finished(request, cookie, id);
   assert.equal(second.status, 'complete', JSON.stringify(second));
@@ -139,7 +139,7 @@ test('a chat call is resolved from the stored route: its endpoint, its key and i
   // A service that reports another model is never silently accepted: the answer is refused, with no second
   // attempt and nothing charged for it.
   assert.equal((await request('/api/inference/connections/connexion-c-cle-1', { auth: true, method: 'PUT', body: { label: 'C/clé 1', endpoint: `${substituted.origin}/v1`, key: keys.a1 } })).status, 200);
-  assert.equal((await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId: 'connexion-c-cle-1', model: 'beta-v3' } })).status, 200);
+  assert.equal((await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId: 'connexion-c-cle-1', model: 'beta-v3', usage: 'chat', name: 'Beta', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 } })).status, 200);
   assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Troisième texte fictif' } })).status, 202);
   const refused = await finished(request, cookie, id);
   assert.equal(refused.status, 'error', JSON.stringify(refused));
