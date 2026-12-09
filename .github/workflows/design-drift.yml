@@ -2,15 +2,21 @@ name: Dérive plantée du design
 
 # The planted-drift test of the rendered design check (#193) renders every
 # screen twice. It tests the check itself, so it runs only when a pull request
-# changes the check's code or this test. A change to DESIGN.md, the interface or
-# the preview tools leaves the check as it is: « Design à l'écran » already
-# reports a DESIGN.md entry whose selectors no longer match anything.
+# changes what decides what the check sees and reports: its code, the browser it
+# looks through, the shades it expects of a couleur primaire, or this test.
+# DESIGN.md and the interface leave the check as it is: « Design à l'écran »
+# already reports a DESIGN.md entry whose selectors no longer match anything.
+# What only sets the scene (the disposable espace, Docker, invitations, the
+# test's copies) fails loudly in « Design à l'écran » or « Aperçus isolés »,
+# which run on every pull request.
 on:
   pull_request:
     paths:
       - scripts/check-design-screen.mjs
       - scripts/check-design/**
       - scripts/disposable-console.mjs
+      - scripts/preview-browser.mjs
+      - packages/provisioning/src/appearance.js
       - infra/test/design-drift*.mjs
       - .github/workflows/design-drift.yml
 
