@@ -40,11 +40,11 @@ test('the check opens connexion, invitation, the three administration tabs and t
   }
 });
 
-test('the console fournisseur opens connexion, its espaces, a new espace, and the apparence, catalogue and credits of an espace, each accounting for every state', () => {
+test('the console fournisseur opens connexion, its espaces, a new espace, and the fiche of an espace, each accounting for every state', () => {
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
-    ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console catalogue', 'console crédits',
-      'console connexion Google']);
+    ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console accès', 'console capacités',
+      'console reprise', 'console assistance', 'console catalogue', 'console crédits']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -55,15 +55,21 @@ test('the console fournisseur opens connexion, its espaces, a new espace, and th
   }
 });
 
-test('the espaces of the console open the invitation and recovery dialogs, each in its variants, and the action menu', () => {
-  const espaces = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console espaces');
-  const shown = espaces.map(({ etat, variante }) => `${etat}, ${variante}`);
+test('the espaces of the console filter their list and open the invitation of a row; the fiche opens the other invitation dialogs and holds the recovery', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['repos, à traiter', 'menu ouvert, filtre des états', 'vide, aucun résultat', 'dialogue ouvert, transmettre l’invitation', 'vide, undefined']) {
+    assert.ok(shown('console espaces').includes(state), state);
+  }
   for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
-    'dialogue ouvert, déploiement vérifié', 'dialogue ouvert, secret de provisionnement', 'menu ouvert, autres actions', 'vide, undefined']) {
-    assert.ok(shown.includes(state), state);
+    'dialogue ouvert, désactiver', 'attente, reprise de l’invitation']) {
+    assert.ok(shown('console accès').includes(state), state);
+  }
+  for (const state of ['repos, undefined', 'erreur sous un champ, champs requis', 'erreur sous un champ, reprise refusée', 'attente, undefined']) {
+    assert.ok(shown('console reprise').includes(state), state);
   }
   // The empty list is that of a console without espace; the others list the prepared inventory.
-  assert.deepEqual(espaces.filter(({ inventaire }) => inventaire === 'vide').map(({ etat }) => etat), ['vide']);
+  assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
 test('a console screen is shown signed in as the fournisseur or to nobody, an espace screen never as the fournisseur', () => {
