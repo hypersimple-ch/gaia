@@ -9,7 +9,7 @@ import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
-import { screenCheck } from '../../scripts/check-design/page.mjs';
+import { atRest, screenCheck } from '../../scripts/check-design/page.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -295,11 +295,63 @@ test('a finding of the rule names the apparence, the colour found and the couleu
   assert.match(message, /#F2C94C/);
 });
 
-test('a transparent or translucent colour is not its token', async (t) => {
-  const findings = await piece(t, { backgroundColor: '{colors.blanc}' },
-    'background: transparent', 'background: rgb(255 255 255 / 50%)', 'background: #FFFFFF');
+test('a translucent colour is not its token', async (t) => {
+  const findings = await piece(t, { backgroundColor: '{colors.blanc}' }, 'background: rgb(255 255 255 / 50%)', 'background: #FFFFFF');
 
-  assert.deepEqual(findings.map((finding) => [finding.rule, finding.found]), [['fond', 'transparent'], ['fond', 'rgba(255, 255, 255, 0.5)']]);
+  assert.deepEqual(findings.map((finding) => [finding.rule, finding.found]), [['fond', 'rgba(255, 255, 255, 0.5)']]);
+});
+
+// An element that paints no background of its own shows the surface it lies on: a composer box on a white
+// page is white, whatever element paints the white.
+test('an element without a background of its own shows what is behind it: silent on its token, reported on any other surface', async (t) => {
+  const on = async (surface, own = 'background: transparent') => (await inspect(t, {
+    components: { piece: { backgroundColor: '{colors.blanc}' } },
+    selecteurs: { piece: ['.piece'] },
+    body: `<div style="${surface}"><div><div class="piece" style="${own}">Texte</div></div></div>`,
+  })).map((finding) => [finding.rule, finding.found]);
+
+  // On the white canvas, on a white surface through a parent that paints nothing, and on a gradient of white.
+  assert.deepEqual(await on(''), []);
+  assert.deepEqual(await on('background: #FFFFFF'), []);
+  assert.deepEqual(await on('background: linear-gradient(#FFFFFF, #FFFFFF 65%)'), []);
+  // On another surface, named as it is seen: a colour, a translucent colour over the canvas, a gradient.
+  assert.deepEqual(await on('background: #F1F4F8'), [['fond', 'transparent, sur #F1F4F8']]);
+  assert.deepEqual(await on('background: rgb(0 0 0 / 20%)'), [['fond', 'transparent, sur #CCCCCC']]);
+  assert.deepEqual(await on('background: linear-gradient(#EEF2F6, #FFFFFF)'), [['fond', 'transparent, sur #EEF2F6, #FFFFFF']]);
+  // What an image shows cannot be told from the page: it is not the token.
+  assert.deepEqual(await on('background: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=)'), [['fond', 'transparent, sur une image ou trop de dégradés']]);
+  // An element that paints its own background is compared by it, whatever lies behind.
+  assert.deepEqual(await on('background: #F1F4F8', 'background: #FFFFFF'), []);
+  assert.deepEqual(await on('background: #FFFFFF', 'background: #F1F4F8'), [['fond', '#F1F4F8']]);
+});
+
+// A state is reached with gestures: the pointer stays on the last action clicked, which then shows its
+// hover fill, not the fill of its entry. The action marks itself as React Aria does: a moment after the
+// pointer event, with a transition.
+test('a page is brought to rest before it is inspected: the pointer leaves the action a state clicked, unless the state keeps it there', async (t) => {
+  const check = screenCheck(readHeader(designRoot(t, { components: { piece: { backgroundColor: '{colors.nuit}' } }, selecteurs: { piece: ['.piece'] } })));
+  const clicked = async (options) => {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    t.after(() => page.close());
+    await page.setContent(`<!doctype html>
+      <style>
+        .piece { margin: 100px; background: #263E6C; transition: background-color 150ms ease; }
+        .piece[data-hovered] { background: #314873; }
+      </style>
+      <button class="piece">Enregistrer</button>
+      <script>
+        const action = document.querySelector('.piece');
+        action.addEventListener('pointerenter', () => setTimeout(() => action.setAttribute('data-hovered', 'true')));
+        action.addEventListener('pointerleave', () => setTimeout(() => action.removeAttribute('data-hovered')));
+      </script>`);
+    await page.getByRole('button').click();
+    await atRest(page, options);
+    return (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'fond').map(({ found }) => found);
+  };
+
+  assert.deepEqual(await clicked(), []);
+  // Kept under the pointer, the action is inspected as it shows there, once its transition has ended.
+  assert.deepEqual(await clicked({ survol: true }), ['#314873']);
 });
 
 test('a finding names its component, selector, rule, value found and value DESIGN.md expects', async (t) => {

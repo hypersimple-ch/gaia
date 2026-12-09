@@ -9,7 +9,7 @@
 import { shadesOf } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
-import { forcedColoursFindings, legibilityFindings } from './contrast.mjs';
+import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
 import { DesignError, readExceptions } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 
@@ -23,8 +23,9 @@ const properties = ['background-color', 'color', 'border-top-left-radius', 'bord
 const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menuitem', 'combobox', 'switch'];
 
 // Runs in the page. For each component, the elements its selectors match, each once, with their box and
-// computed style; for each selector exception, whether it matches; the interactive elements that no
-// selector matches; when `surveyPaint` is set, the colours every element paints, as computed; and what the
+// computed style, and the boxes behind them as nodes (`surfaces`, see contrast.mjs), each element naming its
+// own; for each selector exception, whether it matches; the interactive elements that no selector matches;
+// when `surveyPaint` is set, the colours every element paints, as computed; and what the
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
 // fields marked invalid without an error sentence; when `narrow` is set, the overflow of the document and the
 // clipped texts; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only
@@ -83,6 +84,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   if (forcedColours) return { exceptions: exceptionsFound, forced: forcedBorders() };
 
   const described = new Set();
+  const surfaces = recorder();
   const componentsFound = components.map(({ selectors }) => {
     const seen = new Set();
     let matched = false;
@@ -99,7 +101,7 @@ async function collect({ components, exceptions, interactive, properties, survey
         const { width, height } = element.getBoundingClientRect();
         const computed = getComputedStyle(element);
         const style = Object.fromEntries(properties.map((property) => [property, computed.getPropertyValue(property)]));
-        elements.push({ label: describe(element), width, height, style });
+        elements.push({ label: describe(element), width, height, style, node: surfaces.node(element) });
       }
       return { selector, elements };
     });
@@ -150,7 +152,8 @@ async function collect({ components, exceptions, interactive, properties, survey
     }
   }
   return {
-    components: componentsFound, exceptions: exceptionsFound, unknown, painted, legibility: await survey(), errors: invalidWithoutSentence(),
+    components: componentsFound, surfaces: surfaces.nodes, exceptions: exceptionsFound, unknown, painted,
+    legibility: await survey(), errors: invalidWithoutSentence(),
     overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [], logos: await logos(),
   };
 
@@ -708,15 +711,34 @@ function* tokensIn(value, tokens) {
   }
 }
 
+// What an element that paints no background of its own shows through it: the colours behind it, as
+// contrast.mjs composes them, each as whole channels (null when they cannot be told); undefined for an
+// element that paints one.
+function shownThrough(surfaces, node) {
+  const { background, image } = surfaces[node];
+  if (image !== 'none' || renderedColour(background)?.alpha !== 0) return undefined;
+  return surfaceBehind(surfaces, node)?.map((rgb) => rgb.map(Math.round)) ?? null;
+}
+
+// The background of an element, as a finding shows it, when it is not the colour expected; null when it is.
+// An element that paints none shows the surface it lies on: it follows its token when that surface is the
+// token, whatever element paints it, and is reported with what it lets through otherwise.
+function otherBackground(style, through, expected) {
+  if (through === undefined) return sameColour(style['background-color'], expected) ? null : showColour(style['background-color']);
+  if (through === null) return 'transparent, sur une image ou trop de dégradés';
+  if (through.every((rgb) => sameRgb(rgb, expected.rgb))) return null;
+  return `transparent, sur ${[...new Set(through.map(rgbToHex))].join(', ')}`;
+}
+
 // The mismatches between what a component entry expects and one element: rule, what is compared, the value
 // found and the value DESIGN.md expects. A colour of the nuit tokens is that of the displayed espace.
-function* mismatches(expected, { style, width, height }, espace) {
+// `through` is what the element shows where it paints no background (see shownThrough).
+function* mismatches(expected, { style, width, height, through }, espace) {
   const { rounded, typography, minHeight, size, padding } = expected;
   const [backgroundColor, textColor] = [expected.backgroundColor, expected.textColor]
     .map((colour) => (colour && espace[colour.token]) ?? colour);
-  if (backgroundColor && !sameColour(style['background-color'], backgroundColor)) {
-    yield { rule: 'fond', what: 'fond', found: showColour(style['background-color']), expected: backgroundColor.label };
-  }
+  const background = backgroundColor && otherBackground(style, through, backgroundColor);
+  if (background) yield { rule: 'fond', what: 'fond', found: background, expected: backgroundColor.label };
   if (textColor && !sameColour(style.color, textColor)) {
     yield { rule: 'texte', what: 'couleur du texte', found: showColour(style.color), expected: textColor.label };
   }
@@ -769,6 +791,23 @@ function* mismatches(expected, { style, width, height }, espace) {
   }
 }
 
+// Brings a page to rest, as it is captured and inspected. A state is reached with gestures, which leave the
+// pointer on the last action clicked: it goes to the corner of the page, so that no control shows its hover
+// in place of what its entry describes, unless the pointer holds the state (`survol`). What follows the
+// pointer may do so a moment later, as React does: two frames are left for it. Then every animation that
+// ends has ended: an element that appears is inspected as it stays, not halfway through its entrance, nor a
+// fill halfway back from its hover. A skeleton's shimmer or a spinner never ends: they are inspected as they
+// are.
+export async function atRest(page, { survol = false } = {}) {
+  if (!survol) await page.mouse.move(0, 0);
+  await page.evaluate(async () => {
+    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+    await Promise.all(document.getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map((animation) => animation.finished.catch(() => {})));
+  });
+}
+
 // The width of a phone, at which the document must not scroll horizontally and no text may be clipped.
 const phoneWidth = 390;
 
@@ -781,8 +820,8 @@ const phoneWidth = 390;
 // emulation and only the rule of forced colours applies. The rules of overflow apply when the page is at most
 // 390 px wide. Each finding names its rule, the element, the value found and what is expected; a
 // component finding also names its component and selector. Height, width and size are those of the element's
-// border box as it is drawn: a transform still running would change them, so a page is inspected at rest. A
-// selector Chromium cannot read is a DesignError, not a finding.
+// border box as it is drawn: a transform still running would change them, so a page is inspected at rest
+// (`atRest`). A selector Chromium cannot read is a DesignError, not a finding.
 //
 // `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed
 // and the selector exceptions that matched nothing. It also lists the entries marked prevue, for information.
@@ -827,12 +866,14 @@ export function screenCheck(header) {
       if (matched) usedExceptions.add(exception);
     }
     if (forcedColours) return forcedColoursFindings(collected.forced, { apparence });
+    const surfaces = withFills(collected.surfaces);
     for (const [index, component] of compared.entries()) {
       if (collected.components[index].matched) shownComponents.add(component);
       for (const { selector, unreadable, elements } of collected.components[index].selectors) {
         if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
         for (const element of elements) {
-          for (const { rule, what, found, expected } of mismatches(component.expected, element, espace)) {
+          const through = shownThrough(surfaces, element.node);
+          for (const { rule, what, found, expected } of mismatches(component.expected, { ...element, through }, espace)) {
             findings.push({
               rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
               message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
