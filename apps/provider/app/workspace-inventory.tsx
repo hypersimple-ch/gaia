@@ -33,7 +33,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
   });
   if (canEditWorkspaceSettings(workspace)) {
     const base = `/workspaces/${encodeURIComponent(slug)}`;
-    items.push({ label: 'Crédits IA', href: `${base}/credits` }, { label: 'Catalogue IA', href: `${base}/catalogue` });
+    items.push({ label: 'Crédits IA', href: `${base}/credits` }, { label: 'Catalogue IA', href: `${base}/catalogue` }, { label: 'Affectations IA', href: `${base}/assignments` });
     items.push({ label: 'Connexion Google', href: `${base}/google-login` });
   }
   return (

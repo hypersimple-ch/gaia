@@ -17,9 +17,13 @@ import { z } from 'zod';
 import type { TenantDatabase } from './store.js';
 
 export type InferenceConnection = { id: string; label: string; endpoint: string; createdAt: string; updatedAt: string };
-export type InferenceRoute = { id: string; connectionId: string; model: string; createdAt: string; updatedAt: string };
+// An AI route is a per-space assignment of an exact pre-registered model to a usage (ticket #212): its
+// local displayed name and two independent tariffs in AI credits per million tokens, never derived from
+// the supplier's published price. `usage` is 'chat' here; #214 adds 'condensation' and 'memory'.
+export type InferenceUsage = 'chat';
+export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; createdAt: string; updatedAt: string };
 // What one authorized request needs, and nothing else: the key exists only for the call that sends it.
-export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string };
+export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
 
 export class InferenceError extends Error {
   readonly kind: 'not_found' | 'destination_refused' | 'key_unreadable';
@@ -33,8 +37,11 @@ const labelInput = z.string().trim().min(1).max(80).refine(label => !/[\u0000-\u
 const keyInput = z.string().regex(/^[\x21-\x7e]{16,512}$/);
 const idInput = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const modelInput = z.string().trim().min(1).max(200).refine(model => !/[\u0000-\u001f\u007f]/.test(model));
+const nameInput = z.string().trim().min(1).max(120).refine(name => !/[\u0000-\u001f\u007f]/.test(name));
+// Two independent tariffs in AI credits per million tokens, set by the operator, never deduced from a price.
+const tariffInput = z.number().int().min(0).max(2_147_483_647);
 export const inferenceConnectionInput = z.object({ label: labelInput, endpoint: z.string().trim().min(1).max(2048), key: keyInput }).strict();
-export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput }).strict();
+export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput, usage: z.enum(['chat']), name: nameInput, inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput }).strict();
 export const inferenceIdInput = idInput;
 
 // Names that are never a public service: loopback and private-use names.
@@ -132,19 +139,20 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
   }
 
   const connectionColumns = sql`id, label, endpoint, created_at, updated_at`;
-  const routeColumns = sql`id, connection_id, model, created_at, updated_at`;
+  const routeColumns = sql`id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, created_at, updated_at`;
   type ConnectionRow = { id: string; label: string; endpoint: string; created_at: Date; updated_at: Date };
-  type RouteRow = { id: string; connection_id: string; model: string; created_at: Date; updated_at: Date };
+  type RouteRow = { id: string; connection_id: string; model: string; usage: InferenceUsage; name: string; input_credits_per_million: number; output_credits_per_million: number; created_at: Date; updated_at: Date };
   const connection = (row: ConnectionRow): InferenceConnection =>
     ({ id: row.id, label: row.label, endpoint: row.endpoint, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
   const route = (row: RouteRow): InferenceRoute =>
-    ({ id: row.id, connectionId: row.connection_id, model: row.model, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
+    ({ id: row.id, connectionId: row.connection_id, model: row.model, usage: row.usage, name: row.name, inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
 
   // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
   // deployment constant.
   async function resolve(routeId: string): Promise<ResolvedRoute> {
-    const rows = await sql<{ id: string; connection_id: string; model: string; label: string; endpoint: string; secret: Buffer }>`
-      select route.id, route.connection_id, route.model, connection.label, connection.endpoint, connection.secret
+    const rows = await sql<RouteRow & { label: string; endpoint: string; secret: Buffer }>`
+      select route.id, route.connection_id, route.model, route.usage, route.name, route.input_credits_per_million, route.output_credits_per_million,
+        connection.label, connection.endpoint, connection.secret
       from gaia_inference_route route join gaia_inference_connection connection on connection.id = route.connection_id
       where route.id = ${routeId}`.execute(database);
     const row = rows.rows[0];
@@ -155,7 +163,7 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
     } catch {
       throw new InferenceError('La clé de cette connexion est illisible. Vérifiez le secret de l’instance.', 'key_unreadable');
     }
-    return { id: row.id, connectionId: row.connection_id, connectionLabel: row.label, endpoint: row.endpoint, key: secret, model: row.model };
+    return { id: row.id, connectionId: row.connection_id, connectionLabel: row.label, endpoint: row.endpoint, key: secret, model: row.model, usage: row.usage, name: row.name, inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million };
   }
 
   return {
@@ -199,9 +207,10 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
       return database.transaction().execute(async transaction => {
         const connection = await sql<{ id: string }>`select id from gaia_inference_connection where id = ${parsed.data.connectionId}`.execute(transaction);
         if (!connection.rows.length) return 'connection_not_found' as const;
-        const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model)
-          values (${id}, ${parsed.data.connectionId}, ${parsed.data.model})
-          on conflict (id) do update set connection_id = excluded.connection_id, model = excluded.model, updated_at = clock_timestamp()
+        const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million)
+          values (${id}, ${parsed.data.connectionId}, ${parsed.data.model}, ${parsed.data.usage}, ${parsed.data.name}, ${parsed.data.inputCreditsPerMillion}, ${parsed.data.outputCreditsPerMillion})
+          on conflict (id) do update set connection_id = excluded.connection_id, model = excluded.model, usage = excluded.usage, name = excluded.name,
+            input_credits_per_million = excluded.input_credits_per_million, output_credits_per_million = excluded.output_credits_per_million, updated_at = clock_timestamp()
           returning ${routeColumns}`.execute(transaction);
         return route(rows.rows[0]);
       });
@@ -232,6 +241,10 @@ export async function migrateInferenceConnections(transaction: Transaction<Tenan
     id text primary key,
     connection_id text not null references gaia_inference_connection (id),
     model text not null,
+    usage text not null default 'chat',
+    name text not null default '',
+    input_credits_per_million integer not null default 0,
+    output_credits_per_million integer not null default 0,
     created_at timestamptz not null default clock_timestamp(),
     updated_at timestamptz not null default clock_timestamp()
   )`.execute(transaction);
@@ -246,4 +259,18 @@ export async function migrateInferenceConnections(transaction: Transaction<Tenan
   $$`.execute(transaction);
   await sql`create or replace trigger gaia_inference_connection_endpoint_immutable before update on gaia_inference_connection
     for each row execute function gaia_inference_connection_endpoint_immutable()`.execute(transaction);
+}
+
+// The assignment fields of an AI route (ticket #212): usage, local displayed name and two independent tariffs
+// in AI credits per million tokens. Idempotent on instances where the routes table predates them.
+export async function migrateInferenceAssignments(transaction: Transaction<TenantDatabase>) {
+  await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('inference-assignments') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`alter table gaia_inference_route
+    add column if not exists usage text not null default 'chat',
+    add column if not exists name text not null default '',
+    add column if not exists input_credits_per_million integer not null default 0 check (input_credits_per_million >= 0),
+    add column if not exists output_credits_per_million integer not null default 0 check (output_credits_per_million >= 0)`.execute(transaction);
 }

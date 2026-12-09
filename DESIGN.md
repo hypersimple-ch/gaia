@@ -293,17 +293,19 @@ selecteurs:
   alert: [".chat-credit-notices .credit-notice-content"]
   alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
   tooltip: [".chat-tooltip"]
-  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".provider-catalogue-popover"]
+  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".provider-catalogue-popover", ".provider-assignments-popover"]
   menu-item:
     - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible])"
     - '.chat-history-popover [role="menuitem"]:not([data-focused])'
     - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
     - ".provider-catalogue-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
+    - ".provider-assignments-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
   menu-item-selected:
     - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible])"
     - '.chat-history-popover [role="menuitem"][data-focused]'
     - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
     - ".provider-catalogue-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+    - ".provider-assignments-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
   avatar: [".workspace-avatar"]

@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { ActionButton, Button, Label, ListBox, ListBoxItem, Pictogram, Popover, RefreshButton, Select, SelectValue } from '@gaia/ui';
 import './model-picker.css';
 
-type CatalogueModel = { id: string; name: string; description: string; default: boolean; relativeCost: string };
-export type AnswerModel = { name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number };
+type CatalogueModel = { id: string; name: string; description: string; default: boolean; relativeCost: string; costUnit?: 'token' | 'million' };
+export type AnswerModel = { name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number; inputCreditsPerMillion?: number; outputCreditsPerMillion?: number };
 
 export function useModelCatalogue() {
   const [models, setModels] = useState<CatalogueModel[]>([]);
@@ -50,7 +50,7 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
           <strong>{model.name}{model.default && <span className="chat-model-default">Par défaut</span>}</strong>
           <Pictogram name="coche" className="chat-model-check" />
           <small>{model.description}</small>
-          <small>Coût relatif : {model.relativeCost} crédits par jeton (entrée / sortie)</small>
+          <small>Coût relatif : {model.relativeCost} crédits par {model.costUnit === 'million' ? 'million de tokens' : 'jeton'} (entrée / sortie)</small>
         </ListBoxItem>}</ListBox>
         <p>Le choix vaut pour vos prochains messages. Les réponses déjà données gardent leur modèle.</p>
       </Popover>
@@ -60,5 +60,6 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
 }
 
 export function AnswerModelLabel({ model }: { model: AnswerModel }) {
-  return <small className="chat-answer-model">{model.name} · {model.model} · {model.gateway}/{model.provider} · {model.inputCredits} / {model.outputCredits} crédits par jeton</small>;
+  const perMillion = model.inputCreditsPerMillion !== undefined && model.outputCreditsPerMillion !== undefined;
+  return <small className="chat-answer-model">{model.name} · {model.model} · {model.gateway}/{model.provider} · {perMillion ? `${model.inputCreditsPerMillion} / ${model.outputCreditsPerMillion} crédits par million de tokens` : `${model.inputCredits} / ${model.outputCredits} crédits par jeton`}</small>;
 }

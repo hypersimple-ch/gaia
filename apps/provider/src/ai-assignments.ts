@@ -1,0 +1,73 @@
+// The per-space AI assignments the supplier console pushes to a tenant instance (ticket #212).
+//
+// An assignment names one exact pre-registered model (by its AiRegisteredModel.id in the common registry)
+// for one usage — chat here; #214 adds condensation and memory — with its local displayed name and two
+// independent tariffs in AI credits per million tokens, set by the operator, never deduced from the
+// supplier's published price. A service and a key alone are never a valid choice: the selector resolves
+// service / connection label / pre-registered model id.
+import type { AiRegisteredModel, AiServiceRegistry } from './ai-services.ts';
+import { InputError } from './workspaces.ts';
+
+export type AiUsage = 'chat';
+export const aiUsages: readonly AiUsage[] = ['chat'];
+
+// One assignment of an espace, as the instance stores and returns it (no key).
+export type StoredAssignment = {
+  id: string; connectionId: string; model: string; usage: AiUsage; name: string;
+  inputCreditsPerMillion: number; outputCreditsPerMillion: number;
+};
+
+// What the console shows for one assignment: the exact pre-registered model it names, resolved to
+// service / connection label / model id, with its usage, local name and two tariffs.
+export type AiAssignment = StoredAssignment & {
+  modelId: string; modelRegistryId: string; serviceId: string; serviceLabel: string; connectionLabel: string; available: boolean;
+};
+
+export type AssignmentChoice = { modelRegistryId: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
+
+const nameRE = /^[^\u0000-\u001f\u007f]{1,120}$/;
+
+function tariff(raw: string, field: string): number {
+  if (!/^\d+$/.test(raw.trim())) throw new InputError('Saisissez un tarif en crédits IA par million de tokens (nombre entier).', field);
+  const value = Number(raw.trim());
+  if (!Number.isSafeInteger(value) || value > 2_147_483_647) throw new InputError('Saisissez un tarif en crédits IA par million de tokens (nombre entier).', field);
+  return value;
+}
+
+export function parseAssignmentForm(form: URLSearchParams): AssignmentChoice {
+  return {
+    modelRegistryId: form.get('model')?.trim() ?? '',
+    usage: (form.get('usage')?.trim() ?? 'chat') as AiUsage,
+    name: form.get('name')?.trim() ?? '',
+    inputCreditsPerMillion: tariff(form.get('inputCreditsPerMillion') ?? '', 'inputCreditsPerMillion'),
+    outputCreditsPerMillion: tariff(form.get('outputCreditsPerMillion') ?? '', 'outputCreditsPerMillion'),
+  };
+}
+
+// Resolves an assignment choice to the exact pre-registered model it names. A service and a key alone are
+// never a valid choice: the registry id must name a pre-registered model of a known connection.
+export function resolveChoice(registry: AiServiceRegistry, choice: AssignmentChoice): AiRegisteredModel {
+  if (!aiUsages.includes(choice.usage)) throw new InputError('Cet usage n’est pas pris en charge.', 'usage');
+  if (!nameRE.test(choice.name)) throw new InputError('Saisissez un nom de modèle affiché de 1 à 120 caractères.', 'name');
+  const model = registry.models().find(candidate => candidate.id === choice.modelRegistryId);
+  if (!model) throw new InputError('Choisissez un modèle préenregistré : le service et la clé seuls ne constituent pas un choix valide.', 'model');
+  const service = registry.services().find(candidate => candidate.id === model.serviceId);
+  const connection = service && registry.connections(service.id).find(candidate => candidate.id === model.connectionId);
+  if (!service || !connection) throw new InputError('Cette connexion d’inférence est introuvable.', 'model');
+  return model;
+}
+
+// What the console shows of a stored assignment: the registry model it names, with service and connection
+// labels. A stored assignment whose model left the registry keeps its stored identity, shown as such.
+export function assignmentView(registry: AiServiceRegistry, stored: StoredAssignment): AiAssignment {
+  const model = registry.models().find(candidate => candidate.connectionId === stored.connectionId && candidate.modelId === stored.model);
+  const service = model && registry.services().find(candidate => candidate.id === model.serviceId);
+  const connection = service && registry.connections(service.id).find(candidate => candidate.id === stored.connectionId);
+  return {
+    ...stored,
+    modelId: stored.model,
+    modelRegistryId: model?.id ?? '', serviceId: service?.id ?? '', serviceLabel: service?.label ?? '',
+    connectionLabel: connection ? `${service!.label}/${connection.label}` : stored.connectionId,
+    available: model?.available ?? false,
+  };
+}

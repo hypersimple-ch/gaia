@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
 import { providerLog } from './log.ts';
 import type { ProviderCatalogue } from './model-catalogue.ts';
+import type { StoredAssignment } from './ai-assignments.ts';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
@@ -41,6 +42,11 @@ export type WorkspaceStore = {
   updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
   updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting): Promise<GoogleLoginSetting>;
+  // The inference configuration of an espace (tickets #211/#212), read and pushed over the administration
+  // channel. A connection push carries a write-only key; it is never returned by a read nor logged.
+  readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
+  pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
+  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }): Promise<StoredAssignment>;
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -63,8 +69,8 @@ export function canEditWorkspaceSettings({ origin, status }: Workspace) {
 }
 
 export class InputError extends Error {
-  readonly field?: keyof ProvisionInput | 'slug';
-  constructor(message: string, field?: keyof ProvisionInput | 'slug') {
+  readonly field?: string;
+  constructor(message: string, field?: string) {
     super(message);
     this.field = field;
   }
@@ -264,6 +270,23 @@ async function requestCatalogue(target: Deployment, body?: object) {
   if (!response.ok) {
     await response.body?.cancel();
     throw new InputError(response.status === 409 ? 'Le catalogue a changé. Actualisez avant de réessayer.' : 'Le catalogue ou une route a été refusé.');
+  }
+  return readTenantJson(response);
+}
+
+// Reading or pushing the inference configuration of an espace (tickets #211/#212): connections and AI routes
+// over the authenticated administration channel. A push carries a write-only key; it is never logged.
+async function requestInference(target: Deployment, path: string, body?: object) {
+  const response = await fetch(`${target.origin}/api/inference/${path}`, {
+    method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new InputError(response.status === 409
+      ? 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.'
+      : 'La configuration d’inférence a été refusée par l’instance.');
   }
   return readTenantJson(response);
 }
@@ -655,6 +678,29 @@ export function openWorkspaces(): WorkspaceStore {
       } catch {
         throw new InputError('Modification de la connexion Google non confirmée. Actualisez avant de réessayer.');
       }
+    },
+    async readInferenceRoutes(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const data = await requestInference(target, 'routes') as { routes?: StoredAssignment[] };
+      return data.routes ?? [];
+    },
+    async pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      // The applied state is confirmed without the key: the instance never returns it.
+      const applied = await requestInference(target, `connections/${connection.id}`, { label: connection.label, endpoint: connection.endpoint, key: connection.key }) as { id?: string; label?: string; endpoint?: string };
+      if (applied.id !== connection.id || applied.label !== connection.label || applied.endpoint !== connection.endpoint) {
+        throw new InputError('Connexion d’inférence non confirmée par l’instance. Actualisez avant de réessayer.');
+      }
+    },
+    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const applied = await requestInference(target, `routes/${routeId}`, route) as StoredAssignment;
+      if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
+        applied.usage !== route.usage || applied.name !== route.name ||
+        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
+        throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
+      }
+      return applied;
     },
     async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
       if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');

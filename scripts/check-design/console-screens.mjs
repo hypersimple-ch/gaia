@@ -239,6 +239,24 @@ async function serviceDeclare(page) {
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
 }
 
+// The chat assignments of the espace, its current assignments shown and the selector hydrated.
+async function assignmentsShown(page) {
+  await page.getByRole('heading', { name: 'Affecter un modèle préenregistré au chat' }).waitFor();
+  await page.getByText('Good', { exact: true }).waitFor();
+  await hydrated(page, '.provider-assignments-form');
+}
+
+// The new assignment filled in: an exact pre-registered model chosen, a local name and two tariffs, sent.
+async function assignmentPushed(page) {
+  await assignmentsShown(page);
+  await page.getByRole('button', { name: /Modèle préenregistré/ }).click();
+  await page.getByRole('option', { name: /Service A\/clé 1 \/ alpha-v2/ }).click();
+  await page.getByLabel('Nom de modèle affiché').fill('Alpha');
+  await page.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('700');
+  await page.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('2100');
+  await page.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+}
+
 export const consoleScreens = [
   {
     nom: 'console connexion',
@@ -804,6 +822,72 @@ export const consoleScreens = [
       'accès retiré': sessionLapsed,
       'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'console affectations',
+    path: pageOf('assignments'),
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: assignmentsShown },
+      {
+        etat: 'chargement', variante: 'actualisation',
+        reponses: { [`GET ${pageOf('assignments')}?_rsc`]: held },
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.getByRole('button', { name: 'Actualiser les affectations' }).click();
+          await refreshing(page, 'Actualiser les affectations');
+        },
+      },
+      {
+        // An espace with no chat assignment yet.
+        etat: 'vide',
+        espaceFictif: { 'GET /api/inference/routes': answered(200, { routes: fournisseur.affectationsVides }) },
+        async reached(page) {
+          await page.getByText('Aucune affectation de chat pour cet espace.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'nom en double',
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.getByLabel('Nom de modèle affiché').fill('Good');
+          await page.getByText('Ce nom est déjà utilisé par une autre affectation de chat.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'affectations indisponibles',
+        espaceFictif: { 'GET /api/inference/routes': answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByText('Affectations indisponibles.').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { [`POST ${api}/assignments`]: held },
+        async reached(page) {
+          await assignmentPushed(page);
+          await page.getByRole('button', { name: 'Affectation…' }).waitFor();
+        },
+      },
+      {
+        etat: 'réussite',
+        reponses: { [`POST ${api}/assignments`]: answered(201, {}) },
+        ...withKeptToast('Affectation poussée vers l’espace.', assignmentPushed),
+      },
+      {
+        etat: 'menu ouvert', variante: 'modèle préenregistré',
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.getByRole('button', { name: /Modèle préenregistré/ }).click();
+          await page.getByRole('listbox').getByRole('option').first().waitFor();
+        },
+      },
+    ],
+    exclus: {
+      'accès retiré': sessionLapsed,
+      'dialogue ouvert': noDialog,
     },
   },
 ];

@@ -156,3 +156,29 @@ export const registre = registreServices.map((service) => ({
     return { ...connection, discovery, models };
   }),
 }));
+
+// The pre-registered models the console holds for the « Affectations » screen: the registry as the page
+// reads it (services, connections and their pre-registered models), without discovery. These are the models
+// the selector offers; a service and a key alone are never a choice.
+export const registreAffectations = registreServices.map((service) => ({
+  ...service,
+  connections: service.connections.map((connection) => ({
+    ...connection,
+    models: registreModeles.find(({ connectionId }) => connectionId === connection.id).models,
+  })),
+}));
+
+// The chat assignments of the opened espace (GET /api/inference/routes), as the instance stores them: two
+// exact pre-registered models, each with its local name and two independent tariffs in credits per million.
+export const affectations = [
+  { id: 'route-good', connectionId: aCle1.id, model: 'beta-v3', usage: 'chat', name: 'Good', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500, createdAt: '2026-12-04T08:00:00.000Z', updatedAt: '2026-12-04T08:00:00.000Z' },
+  { id: 'route-fast', connectionId: bCle1.id, model: 'flash-v4', usage: 'chat', name: 'Fast', inputCreditsPerMillion: 100, outputCreditsPerMillion: 200, createdAt: '2026-12-04T08:05:00.000Z', updatedAt: '2026-12-04T08:05:00.000Z' },
+];
+export const affectationsVides = [];
+
+// The applied state the instance answers when the console pushes a connection (no key comes back): it echoes
+// the id, label and immutable endpoint it was given.
+export const reponseConnexionPoussee = (connectionId, body) => ({
+  id: connectionId, label: body.label, endpoint: body.endpoint, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z',
+});
+export const reponseRoutePoussee = (route) => ({ ...route, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z' });
