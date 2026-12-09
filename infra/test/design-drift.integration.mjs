@@ -2,7 +2,7 @@
 // checkout, one unmodified and one with known drift planted (design-drift.mjs), `pnpm check:design:screen`
 // runs on the real interfaces, and the planted copy must add exactly the planted findings. It renders every
 // screen twice: it runs alone, with `pnpm test:design-drift`, and in CI only when a pull request changes the
-// check, its tests or DESIGN.md. With DESIGN_DRIFT_SHARD=n/m, both copies render only part n of m of the
+// check's code or this test. With DESIGN_DRIFT_SHARD=n/m, both copies render only part n of m of the
 // passes, as CI parts the check (see shardOf in check-design/screens.mjs).
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
