@@ -168,11 +168,15 @@ export const registreAffectations = registreServices.map((service) => ({
   })),
 }));
 
-// The chat assignments of the opened espace (GET /api/inference/routes), as the instance stores them: two
-// exact pre-registered models, each with its local name and two independent tariffs in credits per million.
+// The assignments of the opened espace (GET /api/inference/routes), as the instance stores them: two chat
+// assignments, one condensation du contexte and one mémoire persistante (ticket #214), each an exact
+// pre-registered model with its local name and two independent tariffs in credits per million. Condensation
+// and memory keep at most one active assignment each and never appear in the chat selector.
 export const affectations = [
   { id: 'route-good', connectionId: aCle1.id, model: 'beta-v3', usage: 'chat', name: 'Good', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500, createdAt: '2026-12-04T08:00:00.000Z', updatedAt: '2026-12-04T08:00:00.000Z' },
   { id: 'route-fast', connectionId: bCle1.id, model: 'flash-v4', usage: 'chat', name: 'Fast', inputCreditsPerMillion: 100, outputCreditsPerMillion: 200, createdAt: '2026-12-04T08:05:00.000Z', updatedAt: '2026-12-04T08:05:00.000Z' },
+  { id: 'route-condensation', connectionId: aCle1.id, model: 'alpha-v2', usage: 'condensation', name: 'Condensation', inputCreditsPerMillion: 200, outputCreditsPerMillion: 600, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z' },
+  { id: 'route-memo', connectionId: aCle2.id, model: 'memo-v1', usage: 'memory', name: 'Mémoire', inputCreditsPerMillion: 300, outputCreditsPerMillion: 900, createdAt: '2026-12-09T08:05:00.000Z', updatedAt: '2026-12-09T08:05:00.000Z' },
 ];
 export const affectationsVides = [];
 

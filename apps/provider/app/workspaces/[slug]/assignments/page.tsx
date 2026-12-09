@@ -22,7 +22,7 @@ export default async function AssignmentsPage({ params }: { params: Promise<{ sl
   let assignments;
   try {
     const stored = await runtime.workspaces.readInferenceRoutes(slug);
-    assignments = stored.filter(route => route.usage === 'chat').map(route => assignmentView(runtime.aiServices, route));
+    assignments = stored.map(route => assignmentView(runtime.aiServices, route));
   } catch { /* Assignments cannot be pushed without reading the current state of the instance. */ }
   return <ProviderConsole title="Affectations IA" csrf={auth.session.csrf}>
     <a className="provider-control provider-control-outline branding-back" href={`/#espace-${encodeURIComponent(slug)}`}>Retour aux espaces</a>

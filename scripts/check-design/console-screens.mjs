@@ -239,9 +239,9 @@ async function serviceDeclare(page) {
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
 }
 
-// The chat assignments of the espace, its current assignments shown and the selector hydrated.
+// The assignments of the espace, its current assignments shown and the selector hydrated.
 async function assignmentsShown(page) {
-  await page.getByRole('heading', { name: 'Affecter un modèle préenregistré au chat' }).waitFor();
+  await page.getByRole('heading', { name: 'Affecter un modèle préenregistré à un usage' }).waitFor();
   await page.getByText('Good', { exact: true }).waitFor();
   await hydrated(page, '.provider-assignments-form');
 }
@@ -840,11 +840,13 @@ export const consoleScreens = [
         },
       },
       {
-        // An espace with no chat assignment yet.
+        // An espace with no assignment yet.
         etat: 'vide',
         espaceFictif: { 'GET /api/inference/routes': answered(200, { routes: fournisseur.affectationsVides }) },
         async reached(page) {
           await page.getByText('Aucune affectation de chat pour cet espace.').waitFor();
+          await page.getByText('Aucune affectation de condensation du contexte pour cet espace.').waitFor();
+          await page.getByText('Aucune affectation de mémoire persistante pour cet espace.').waitFor();
         },
       },
       {
@@ -852,7 +854,16 @@ export const consoleScreens = [
         async reached(page) {
           await assignmentsShown(page);
           await page.getByLabel('Nom de modèle affiché').fill('Good');
-          await page.getByText('Ce nom est déjà utilisé par une autre affectation de chat.').waitFor();
+          await page.getByText('Ce nom est déjà utilisé par une autre affectation.').waitFor();
+        },
+      },
+      {
+        // A singleton usage already has its one active assignment: the new one replaces it cleanly.
+        etat: 'repos', variante: 'condensation déjà affectée',
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.getByRole('radio', { name: 'Condensation du contexte' }).press('Space');
+          await page.getByText('Une seule affectation active pour cet usage : la nouvelle affectation remplacera « Condensation ».').waitFor();
         },
       },
       {
