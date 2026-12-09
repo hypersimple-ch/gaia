@@ -138,7 +138,7 @@ async function serveEspaces(directory) {
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
         case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
-        case 'GET /api/inference/routes': return send(200, { routes: fournisseur.affectations });
+        case 'GET /api/inference/routes': return send(200, { routes: fournisseur.affectationsDe(slug) });
         default: return send(404, { error: 'not_found' });
       }
     });
@@ -313,6 +313,19 @@ function seedRegisteredModels(stateDirectory, ids) {
   database.close();
 }
 
+// Seeds the mirror of the assignments each fictitious espace holds (ticket #215), while the console is
+// stopped, so the registry shows the espaces concerned by each connection and each pre-registered model.
+function seedAssignmentMirror(stateDirectory, ids) {
+  const database = new DatabaseSync(join(stateDirectory, 'provider.sqlite'));
+  const insert = database.prepare('INSERT INTO inference_assignment (slug, route_id, connection_id, model, usage) VALUES (?, ?, ?, ?, ?)');
+  for (const espace of fournisseur.inventaire) {
+    for (const route of fournisseur.affectationsDe(espace.slug)) {
+      insert.run(espace.slug, route.id, ids.get(route.connectionId), route.model, route.usage);
+    }
+  }
+  database.close();
+}
+
 // Builds the console of this checkout, starts it twice from that build, one with the inventory of
 // console.mjs and one without any espace (`vide`), and returns both, with what lets a state replace the
 // answers of the fictitious espaces (`espaces.answer`). `stage` names what runs, `onCleanup` takes what
@@ -347,6 +360,7 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
   const reuse = { port: remplie.port, password: remplie.password, stateKey: remplie.stateKey };
   await remplie.stop();
   seedRegisteredModels(join(directory, 'remplie', 'etat'), registryIds);
+  seedAssignmentMirror(join(directory, 'remplie', 'etat'), registryIds);
   remplie = await startConsole(join(directory, 'remplie'), options, reuse);
   onCleanup('console fournisseur', remplie.stop);
   return { remplie, vide, espaces };
