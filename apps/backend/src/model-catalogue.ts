@@ -69,12 +69,21 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
   }
   // The chat assignments the supplier console pushed to this instance (ticket #212): each names an exact
   // pre-registered model through a stored connection, with its local name and its own per-million tariffs.
+  // Condensation and memory assignments (ticket #214) are never chat choices: the selector lists chat only.
   async function storedChatRoutes(): Promise<InferenceRoute[]> {
     const rows = await sql<InferenceRoute>`select id, connection_id as "connectionId", model, usage, name,
       input_credits_per_million as "inputCreditsPerMillion", output_credits_per_million as "outputCreditsPerMillion",
       created_at as "createdAt", updated_at as "updatedAt"
       from gaia_inference_route where usage = 'chat' and name <> '' order by created_at, id`.execute(database);
     return rows.rows;
+  }
+  // The one active condensation assignment of the espace (ticket #214), if the console pushed one.
+  async function storedCondensationRoute(): Promise<InferenceRoute | undefined> {
+    const rows = await sql<InferenceRoute>`select id, connection_id as "connectionId", model, usage, name,
+      input_credits_per_million as "inputCreditsPerMillion", output_credits_per_million as "outputCreditsPerMillion",
+      created_at as "createdAt", updated_at as "updatedAt"
+      from gaia_inference_route where usage = 'condensation'`.execute(database);
+    return rows.rows[0];
   }
   // A stored assignment is selected by its route id; the call resolves endpoint, key and model from it.
   function storedSelection(stored: InferenceRoute): SelectedModel {
@@ -126,9 +135,11 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
     async select(id?: string) {
       const stored = await storedChatRoutes();
       if (stored.length) {
+        // A condensation or memory route id is never a chat choice, even if a client asks for it by id.
         const assignment = id === undefined ? stored[0] : stored.find(candidate => candidate.id === id);
         return assignment ? storedSelection(assignment) : undefined;
       }
+      if (id !== undefined && await sql<{ id: string }>`select id from gaia_inference_route where id = ${id} and usage in ('condensation', 'memory')`.execute(database).then(result => result.rows.length > 0)) return undefined;
       const catalogue = await read();
       const entry = id === undefined ? catalogue.models.find(model => model.name === catalogue.defaultName) : catalogue.models.find(model => model.id === id);
       const route = entry && routeFor(entry);
@@ -152,6 +163,9 @@ export function modelCatalogue(database: Kysely<TenantDatabase>) {
       }
     },
     async condensation() {
+      // The stored condensation assignment takes precedence: its own route, its own inference connection.
+      const stored = await storedCondensationRoute();
+      if (stored) return storedSelection(stored);
       const catalogue = await read();
       if (!enabled || catalogue.condensationFingerprint !== routeFingerprint(condensationRoute)) return;
       const entry = { id: condensationRoute.id, name: 'Condensation du contexte', description: '', routeId: condensationRoute.id, fingerprint: catalogue.condensationFingerprint };

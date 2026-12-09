@@ -494,7 +494,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const prefixCount = history.length - recentCount;
       const primary = selectedModel && requiredBytes <= selectedModel.route.contextBytes ? selectedModel : undefined;
       const approved = primary ?? (knownPreference ? await catalogue.fallback(knownPreference.routeId, requiredBytes) : undefined);
-      const auxiliary = prefixCount ? await catalogue.condensation() : undefined;
+      let auxiliary = prefixCount ? await catalogue.condensation() : undefined;
       if (!approved || needsCondensation && (!auxiliary || historyBytes.slice(0, prefixCount).reduce((sum, bytes) => sum + bytes, 4096) > auxiliary.route.contextBytes)) {
         await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
         const refusal = needsCondensation || selectedModel && !approved ? 'context_incompatible' : 'unavailable';
@@ -504,9 +504,12 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         return refusal;
       }
       // Endpoint, key and model id are read from the stored configuration of the route; a route with no
-      // stored configuration keeps the development gateway.
+      // stored configuration keeps the development gateway. The condensation call resolves its own stored
+      // route and connection (ticket #214): its trace carries the connection and tariffs it actually used.
       const { selection, stored } = await fromStored(approved);
-      const auxiliaryStored = auxiliary ? (await fromStored(auxiliary)).stored : undefined;
+      const auxiliaryResolved = auxiliary ? await fromStored(auxiliary) : undefined;
+      const auxiliaryStored = auxiliaryResolved?.stored;
+      if (auxiliaryResolved) auxiliary = auxiliaryResolved.selection;
       if (prefix) {
         // Mastra copies only the canonical prefix; do not create variants for
         // requests that fail compatibility or catalogue admission.
