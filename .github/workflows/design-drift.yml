@@ -4,11 +4,19 @@ name: Dérive plantée du design
 # screen twice. It tests the check itself, so it runs only when a pull request
 # changes what decides what the check sees and reports: its code, the browser it
 # looks through, the shades it expects of a couleur primaire, or this test.
+# The disposable console is part of its code: it serves the made-up answers of
+# the fictitious espaces, which the console fournisseur shows.
 # DESIGN.md and the interface leave the check as it is: « Design à l'écran »
-# already reports a DESIGN.md entry whose selectors no longer match anything.
+# already reports a DESIGN.md entry whose selectors no longer match anything,
+# as a warning in the log of its first part, not as a failure.
 # What only sets the scene (the disposable espace, Docker, invitations, the
 # test's copies) fails loudly in « Design à l'écran » or « Aperçus isolés »,
 # which run on every pull request.
+# The price: a change of DESIGN.md or of @gaia/ui that undoes a planted drift
+# (the entry of the large primary button matches another element, the button
+# changes class, a radius of 4px becomes allowed) shows only in the next pull
+# request that changes the check, where this test then fails through no fault
+# of that pull request.
 on:
   pull_request:
     paths:
