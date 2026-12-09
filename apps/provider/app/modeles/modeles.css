@@ -1,0 +1,22 @@
+.modeles-registry {
+  display: grid;
+  gap: 1.5rem;
+  max-inline-size: 46rem;
+}
+
+.modeles-intro,
+.modeles-endpoint,
+.modeles-empty { color: var(--muted); font-size: 0.875rem; }
+
+.modeles-service { display: grid; gap: 1rem; }
+
+.modeles-service h2 { font: 600 1.1875rem/1.3 var(--font-display); }
+
+.modeles-endpoint { overflow-wrap: anywhere; }
+
+.modeles-connections {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
