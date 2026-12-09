@@ -59,10 +59,9 @@ export class ScreenListError extends Error {}
 
 // The renders of a list of screens, one per state and variant, each with its screen's name, its address
 // and its session (the state's own, if it has one), among `sessions` (by default, the espace's), and whether
-// the pointer holds it (`survol`, which it does not unless the state says so). A screen
-// must account for each of the nine states once: shown in it, or left out with a reason. The console
-// fournisseur's states may also name their inventory and what its fictitious espaces answer
-// (console-screens.mjs).
+// the pointer holds it (`survol`, which it does not unless the state says so). A screen must account for
+// each of the nine states once: shown in it, or left out with a reason. The console fournisseur's states may
+// also name their inventory and what its fictitious espaces answer (console-screens.mjs).
 export function planOf(list, { sessions: allowed = sessions } = {}) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
@@ -80,7 +79,7 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
       if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
       if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
       if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
-      if (typeof survol !== 'boolean') fail(`l’écran « ${nom} » ne dit pas par vrai ou faux si le pointeur tient l’état ${label} (survol).`);
+      if (typeof survol !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} un survol qui n’est ni true ni false.`);
       shown.add(label);
       return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, reponses, espaceFictif, inventaire };
     });

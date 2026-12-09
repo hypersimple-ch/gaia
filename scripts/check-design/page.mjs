@@ -9,7 +9,7 @@
 import { shadesOf } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
-import { behind, forcedColoursFindings, legibilityFindings, withFills } from './contrast.mjs';
+import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
 import { DesignError, readExceptions } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 
@@ -712,10 +712,12 @@ function* tokensIn(value, tokens) {
 }
 
 // What an element that paints no background of its own shows through it: the colours behind it, as
-// contrast.mjs composes them (null when they cannot be told); undefined for an element that paints one.
+// contrast.mjs composes them, each as whole channels (null when they cannot be told); undefined for an
+// element that paints one.
 function shownThrough(surfaces, node) {
   const { background, image } = surfaces[node];
-  return image === 'none' && renderedColour(background)?.alpha === 0 ? behind(surfaces, node) : undefined;
+  if (image !== 'none' || renderedColour(background)?.alpha !== 0) return undefined;
+  return surfaceBehind(surfaces, node)?.map((rgb) => rgb.map(Math.round)) ?? null;
 }
 
 // The background of an element, as a finding shows it, when it is not the colour expected; null when it is.
@@ -724,8 +726,8 @@ function shownThrough(surfaces, node) {
 function otherBackground(style, through, expected) {
   if (through === undefined) return sameColour(style['background-color'], expected) ? null : showColour(style['background-color']);
   if (through === null) return 'transparent, sur une image ou trop de dégradés';
-  const shown = [...new Set(through.map((rgb) => rgbToHex(rgb.map(Math.round))))];
-  return shown.length === 1 && shown[0] === rgbToHex(expected.rgb) ? null : `transparent, sur ${shown.join(', ')}`;
+  if (through.every((rgb) => sameRgb(rgb, expected.rgb))) return null;
+  return `transparent, sur ${[...new Set(through.map(rgbToHex))].join(', ')}`;
 }
 
 // The mismatches between what a component entry expects and one element: rule, what is compared, the value
@@ -870,8 +872,8 @@ export function screenCheck(header) {
       for (const { selector, unreadable, elements } of collected.components[index].selectors) {
         if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
         for (const element of elements) {
-          const shown = { ...element, through: shownThrough(surfaces, element.node) };
-          for (const { rule, what, found, expected } of mismatches(component.expected, shown, espace)) {
+          const through = shownThrough(surfaces, element.node);
+          for (const { rule, what, found, expected } of mismatches(component.expected, { ...element, through }, espace)) {
             findings.push({
               rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
               message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
