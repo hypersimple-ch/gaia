@@ -176,6 +176,26 @@ export const affectations = [
 ];
 export const affectationsVides = [];
 
+// The assignments each fictitious espace holds (ticket #215), as its instance answers them: the opened
+// espace holds the two above; Rouge Conseil holds one assignment of its own on A/clé 1, so a connection and
+// a model can concern several espaces, and an espace can hold none. The spaces the registry shows concerned
+// are derived from these, never invented.
+export const affectationsParEspace = {
+  [espaceOuvert.slug]: affectations,
+  'rouge-conseil': [
+    { id: 'route-rouge', connectionId: aCle1.id, model: 'alpha-v2', usage: 'chat', name: 'Rouge', inputCreditsPerMillion: 300, outputCreditsPerMillion: 900, createdAt: '2026-12-05T09:00:00.000Z', updatedAt: '2026-12-05T09:00:00.000Z' },
+  ],
+};
+export const affectationsDe = (slug) => affectationsParEspace[slug] ?? affectationsVides;
+
+// The espaces concerned by each connection and each pre-registered model, as the console reads its mirror:
+// the spaces whose assignments name them, in the order of the inventory.
+const concernes = (predicate) => inventaire
+  .filter((espace) => affectationsDe(espace.slug).some(predicate))
+  .map(({ slug, nom }) => ({ slug, name: nom }));
+export const espacesConnexion = (connectionId) => concernes((route) => route.connectionId === connectionId);
+export const espacesModele = (connectionId, model) => concernes((route) => route.connectionId === connectionId && route.model === model);
+
 // The applied state the instance answers when the console pushes a connection (no key comes back): it echoes
 // the id, label and immutable endpoint it was given.
 export const reponseConnexionPoussee = (connectionId, body) => ({

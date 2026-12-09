@@ -239,6 +239,26 @@ async function serviceDeclare(page) {
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
 }
 
+// The deletion of the pre-registered model alpha-v2 asked: its confirmation dialog open.
+async function modelDeleteAsked(page) {
+  await modelesShown(page);
+  await page.getByRole('button', { name: 'Supprimer alpha-v2', exact: true }).click();
+  await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer ce modèle préenregistré ?' }).waitFor();
+}
+
+// The deletion of the connection A/clé 1 asked: its confirmation dialog open.
+async function connectionDeleteAsked(page) {
+  await modelesShown(page);
+  await page.getByRole('button', { name: 'Supprimer la connexion « clé 1 »', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer cette connexion d’inférence ?' }).waitFor();
+}
+
+// The refusal of a deletion still assigned: the espaces concerned are named in the dialog.
+const refusSuppression = (error) => answered(409, {
+  error,
+  spaces: [{ slug: 'cabinet-alpes', name: 'Cabinet des Alpes' }, { slug: 'rouge-conseil', name: 'Rouge Conseil' }],
+});
+
 // The chat assignments of the espace, its current assignments shown and the selector hydrated.
 async function assignmentsShown(page) {
   await page.getByRole('heading', { name: 'Affecter un modèle préenregistré au chat' }).waitFor();
@@ -816,11 +836,76 @@ export const consoleScreens = [
           await page.getByText('gamma-v1 préenregistré pour cette connexion.').waitFor();
         },
       },
+      {
+        // The espaces concerned are shown for each connection and each pre-registered model; a model or a
+        // connection no assignment uses says so.
+        etat: 'repos', variante: 'espaces concernés',
+        async reached(page) {
+          await modelesShown(page);
+          await page.getByText('Espaces concernés :').first().waitFor();
+          await page.getByText('Aucun espace concerné : aucune affectation ne l’utilise.').first().waitFor();
+        },
+      },
+      {
+        // The deletion of a still-assigned model is refused: the dialog names the espaces concerned.
+        etat: 'erreur sous un champ', variante: 'modèle encore affecté',
+        reponses: { 'POST /api/ai-models/delete': refusSuppression(
+          'Ce modèle préenregistré est encore affecté dans au moins un espace : « Cabinet des Alpes » (cabinet-alpes), « Rouge Conseil » (rouge-conseil). Retirez d’abord ces affectations.') },
+        async reached(page) {
+          await modelDeleteAsked(page);
+          await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await page.getByRole('dialog').getByText('Ce modèle préenregistré est encore affecté dans au moins un espace').waitFor();
+        },
+      },
+      {
+        // The deletion of a still-assigned connection is refused the same way.
+        etat: 'erreur sous un champ', variante: 'connexion encore affectée',
+        reponses: { 'POST /api/ai-services/connections/delete': refusSuppression(
+          'Cette connexion d’inférence est encore affectée dans au moins un espace : « Cabinet des Alpes » (cabinet-alpes), « Rouge Conseil » (rouge-conseil). Retirez d’abord ces affectations.') },
+        async reached(page) {
+          await connectionDeleteAsked(page);
+          await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await page.getByRole('dialog').getByText('Cette connexion d’inférence est encore affectée dans au moins un espace').waitFor();
+        },
+      },
+      {
+        // The deletion asked, and held: nothing is removed meanwhile.
+        etat: 'attente', variante: 'suppression',
+        reponses: { 'POST /api/ai-models/delete': held },
+        async reached(page) {
+          await modelDeleteAsked(page);
+          await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await page.getByRole('button', { name: 'Suppression…' }).waitFor();
+        },
+      },
+      {
+        // A model no space uses is deleted: it leaves the registry, the assignments of others never move.
+        etat: 'réussite', variante: 'modèle supprimé',
+        reponses: { 'POST /api/ai-models/delete': answered(204) },
+        ...withKeptToast('Modèle préenregistré supprimé.', async (page) => {
+          await modelesShown(page);
+          await page.getByRole('button', { name: 'Supprimer memo-v1', exact: true }).click();
+          await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+        }),
+      },
+      {
+        // A connection no space uses is deleted, with the models pre-registered through it.
+        etat: 'réussite', variante: 'connexion supprimée',
+        reponses: { 'POST /api/ai-services/connections/delete': answered(204) },
+        ...withKeptToast('Connexion d’inférence supprimée.', async (page) => {
+          await modelesShown(page);
+          await page.getByRole('button', { name: 'Supprimer la connexion « clé 2 »', exact: true }).click();
+          await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+        }),
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'suppression d’un modèle',
+        reached: modelDeleteAsked,
+      },
     ],
     exclus: {
       chargement: serverRendered,
       'accès retiré': sessionLapsed,
-      'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
   },

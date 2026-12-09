@@ -49,4 +49,6 @@
   .assignments-current li,
   .provider-assignments-popover { border-radius: 26px; corner-shape: squircle; }
   .provider-assignments-popover .react-aria-ListBoxItem { border-radius: 16px; corner-shape: squircle; }
-}
+}.assignments-missing { border-color: var(--danger); }
+.assignments-flag { display: flex; align-items: baseline; gap: .375rem; color: var(--muted); font-size: 0.875rem; }
+.assignments-flag .notice-icon { color: var(--danger); }
