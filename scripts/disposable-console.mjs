@@ -263,6 +263,22 @@ async function prepareInventory(instance) {
   await followed(instance, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
 }
 
+// Fills the common registry of AI services of a console through its normal interfaces: each service of
+// console.mjs is declared by its endpoint, then each of its named inference connections is recorded with a
+// fictitious key, which the console never reads back.
+async function prepareRegistry(instance) {
+  for (const service of fournisseur.registreServices) {
+    await post(instance, '/api/ai-services', { label: service.label, endpoint: service.endpoint });
+    const declared = await (await fetch(`${instance.origin}/modeles`, { headers: { Cookie: instance.cookie },
+      signal: AbortSignal.timeout(requestTimeout) })).text();
+    const id = /id="modeles-([0-9a-f]{24})"/.exec(declared)?.[1];
+    if (!id) throw Error(`la console n’a pas déclaré le service « ${service.label} ».`);
+    for (const connection of service.connections) {
+      await post(instance, `/api/ai-services/${id}/connections`, { label: connection.label, key: `cle-fictive-${connection.id}` });
+    }
+  }
+}
+
 // Builds the console of this checkout, starts it twice from that build, one with the inventory of
 // console.mjs and one without any espace (`vide`), and returns both, with what lets a state replace the
 // answers of the fictitious espaces (`espaces.answer`). `stage` names what runs, `onCleanup` takes what
@@ -291,5 +307,7 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
 
   stage('console fournisseur : inventaire');
   await prepareInventory(remplie);
+  stage('console fournisseur : registre des services IA');
+  await prepareRegistry(remplie);
   return { remplie, vide, espaces };
 }

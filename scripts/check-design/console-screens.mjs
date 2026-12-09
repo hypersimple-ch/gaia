@@ -199,7 +199,24 @@ const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 const noList = 'aucune liste ne s’y affiche.';
 const serverRendered = 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.';
-const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifié dans son état « repos ».';
+const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « repos ».';
+
+// The common registry of AI services (« Modèles »), its services and their connections shown.
+async function modelesShown(page) {
+  await page.getByRole('heading', { name: 'Modèles', level: 1 }).waitFor();
+  await page.getByRole('heading', { name: 'Service A', level: 2 }).waitFor();
+  await page.getByRole('heading', { name: 'Service B', level: 2 }).waitFor();
+  await page.getByText('clé 2', { exact: true }).waitFor();
+  await hydrated(page, '.modeles-registry');
+}
+
+// A service declared in the registry: its form filled in and sent.
+async function serviceDeclare(page) {
+  await modelesShown(page);
+  await page.getByLabel('Nom du service').fill('Service C');
+  await page.getByLabel('Endpoint HTTPS public').fill('https://service-c.example.test/v1');
+  await page.getByRole('button', { name: 'Déclarer le service' }).click();
+}
 
 export const consoleScreens = [
   {
@@ -661,6 +678,51 @@ export const consoleScreens = [
     exclus: {
       vide: noList,
       'accès retiré': sessionLapsed,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'console modèles',
+    path: '/modeles',
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: modelesShown },
+      {
+        // A console that holds no service: its registry is empty.
+        etat: 'vide',
+        inventaire: 'vide',
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Modèles', level: 1 }).waitFor();
+          await page.getByText('Aucun service IA déclaré pour l’instant.').waitFor();
+        },
+      },
+      {
+        // The console refuses an endpoint that is not a public HTTPS address, under its field.
+        etat: 'erreur sous un champ', variante: 'endpoint refusé',
+        reponses: { 'POST /api/ai-services': answered(422, { error: 'L’endpoint d’un service IA doit être en HTTPS.', field: 'endpoint' }) },
+        async reached(page) {
+          await serviceDeclare(page);
+          await page.getByText('L’endpoint d’un service IA doit être en HTTPS.').waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'déclaration',
+        reponses: { 'POST /api/ai-services': held },
+        async reached(page) {
+          await serviceDeclare(page);
+          await page.getByRole('button', { name: 'Déclaration…' }).waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'service déclaré',
+        reponses: { 'POST /api/ai-services': answered(201, { id: 'f5a7b9c1d3e5f7a9b1c3d5e7', label: 'Service C', endpoint: 'https://service-c.example.test/v1' }) },
+        ...withKeptToast('Service IA déclaré.', serviceDeclare),
+      },
+    ],
+    exclus: {
+      chargement: serverRendered,
+      'accès retiré': sessionLapsed,
+      'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
   },

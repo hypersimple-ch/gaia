@@ -2,10 +2,11 @@ import { ActionButton, Pictogram } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import './provider-console.css';
 
-export function ProviderConsole({ title, csrf, home, children }: {
+export function ProviderConsole({ title, csrf, home, section, children }: {
   title: string;
   csrf: string;
   home?: boolean;
+  section?: 'modeles';
   children: ReactNode;
 }) {
   return (
@@ -16,8 +17,11 @@ export function ProviderConsole({ title, csrf, home, children }: {
           <img src="/gaia.svg" alt="" />
         </a>
         <nav aria-label="Console fournisseur">
-          <a className="provider-control provider-current" href="/" aria-current={home ? 'page' : undefined}>
+          <a className={`provider-control${section ? '' : ' provider-current'}`} href="/" aria-current={home ? 'page' : undefined}>
             <Pictogram name="admin" /> Espaces
+          </a>
+          <a className={`provider-control${section === 'modeles' ? ' provider-current' : ''}`} href="/modeles" aria-current={section === 'modeles' ? 'page' : undefined}>
+            <Pictogram name="conv" /> Modèles
           </a>
         </nav>
         <form className="provider-logout" action="/api/logout" method="post">

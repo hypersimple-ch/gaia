@@ -34,6 +34,8 @@ _Avoid_ : Rôle, niveau de permission.
 
 **Nom de modèle affiché** : Nom choisi par le fournisseur Gaia pour présenter un modèle sélectionnable dans le chat, à la place de son nom officiel. Il désigne un moteur du même assistant généraliste, pas un assistant spécialisé ni un ensemble de droits différent.
 
+**Service IA** : API compatible OpenAI déclarée une fois dans le registre commun de la console fournisseur, par son endpoint HTTPS public. L’endpoint est immuable après la déclaration.
+
 **Connexion d’inférence** : Accès nommé à un service IA au moyen d’une clé. Un service peut avoir plusieurs connexions, et une même connexion peut servir plusieurs espaces d’entreprise.
 
 **Modèle préenregistré** : Modèle que le fournisseur Gaia retient parmi ceux qu’un service IA déclare disponibles pour une connexion donnée. Le même identifiant de modèle accessible par deux connexions constitue deux choix distincts.

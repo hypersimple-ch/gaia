@@ -72,3 +72,17 @@ export const catalogueVide = { revision: '00000000-0000-4000-8000-000000000000',
 // the same, disabled.
 export const connexionGoogle = { google: true, revision: 3 };
 export const connexionGoogleDesactivee = { google: false, revision: 3 };
+
+// The common registry of AI services the console holds (« Modèles », ticket #209): two fictitious services,
+// each with its named inference connections. No key appears here: a key is never read back.
+export const registreServices = [
+  { id: 'a1f0c2d4e6b8a0c2e4f6a8b0', label: 'Service A', endpoint: 'https://service-a.example.test/v1',
+    connections: [
+      { id: 'b1c3d5e7f9a1b3c5d7e9f1a3', serviceId: 'a1f0c2d4e6b8a0c2e4f6a8b0', label: 'clé 1', createdAt: '2026-12-01T08:00:00.000Z' },
+      { id: 'c2d4e6f8a0b2c4d6e8f0a2b4', serviceId: 'a1f0c2d4e6b8a0c2e4f6a8b0', label: 'clé 2', createdAt: '2026-12-01T08:05:00.000Z' },
+    ] },
+  { id: 'd3e5f7a9b1c3d5e7f9a1b3c5', label: 'Service B', endpoint: 'https://service-b.example.test/v1',
+    connections: [
+      { id: 'e4f6a8b0c2d4e6f8a0b2c4d6', serviceId: 'd3e5f7a9b1c3d5e7f9a1b3c5', label: 'clé 1', createdAt: '2026-12-02T09:00:00.000Z' },
+    ] },
+];
