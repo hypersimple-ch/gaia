@@ -37,12 +37,17 @@ const hydrated = (page, selector) => page.waitForFunction((selector) => {
   return element !== null && Object.keys(element).some((key) => key.startsWith('__reactProps$'));
 }, selector);
 
-// A success toast, kept open while the page is inspected: React Aria pauses its timer under the pointer.
-async function keptToast(page, title) {
-  const toast = page.locator('.gaia-action-toast').filter({ hasText: title });
-  await toast.waitFor();
-  await toast.hover();
-}
+// How a state that ends on a success toast is reached, after `reach`, and kept while the page is inspected:
+// React Aria pauses the toast's timer under the pointer, which therefore holds the state (`survol`).
+const withKeptToast = (title, reach) => ({
+  survol: true,
+  async reached(page) {
+    await reach(page);
+    const toast = page.locator('.gaia-action-toast').filter({ hasText: title });
+    await toast.waitFor();
+    await toast.hover();
+  },
+});
 
 // The pending icon of a refresh button: the console reads its server again.
 const refreshing = (page, label) => page.locator('.gaia-refresh[data-pending]').and(page.getByRole('button', { name: label })).waitFor();
@@ -451,11 +456,10 @@ export const consoleScreens = [
       {
         // The apparence read again, as the espace confirms it.
         etat: 'réussite',
-        async reached(page) {
+        ...withKeptToast('Apparence confirmée', async (page) => {
           await brandingShown(page);
           await page.getByRole('button', { name: 'Vérifier l’apparence' }).click();
-          await keptToast(page, 'Apparence confirmée');
-        },
+        }),
       },
       {
         etat: 'accès retiré',
@@ -520,10 +524,7 @@ export const consoleScreens = [
       {
         etat: 'réussite',
         reponses: { [`POST ${api}/catalogue`]: answered(204) },
-        async reached(page) {
-          await approved(page);
-          await keptToast(page, 'Catalogue approuvé.');
-        },
+        ...withKeptToast('Catalogue approuvé.', approved),
       },
       {
         etat: 'menu ouvert', variante: 'route',
@@ -588,10 +589,7 @@ export const consoleScreens = [
       {
         etat: 'réussite',
         reponses: { [`POST ${api}/credits`]: answered(204) },
-        async reached(page) {
-          await adjusted(page);
-          await keptToast(page, 'Modification enregistrée.');
-        },
+        ...withKeptToast('Modification enregistrée.', adjusted),
       },
     ],
     exclus: {

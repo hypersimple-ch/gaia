@@ -23,7 +23,7 @@ import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-des
 import { creditAlerts, creditAlertsStatement } from './check-design/chat.mjs';
 import { consoleReaders, consoleScreens, consoleSessions } from './check-design/console-screens.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
-import { screenCheck } from './check-design/page.mjs';
+import { atRest, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { coverageOf, planOf, ScreenListError, screens, shardOf, stateLabel } from './check-design/screens.mjs';
 import { startDisposableConsoles } from './disposable-console.mjs';
@@ -200,12 +200,6 @@ async function isolatedContext(browser, { origin }, options, { readOnly = false,
   return { context, escaped, writes };
 }
 
-// Once every animation that ends has ended: an element that appears is inspected as it stays, not halfway
-// through its entrance. A skeleton's shimmer or a spinner never ends: they are inspected as they are.
-const settled = (page) => page.evaluate(() => Promise.all(document.getAnimations()
-  .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
-  .map((animation) => animation.finished.catch(() => {}))));
-
 // What the screen shows of the apparence: the company name, the logo (its address, and whether it loaded,
 // once every image has finished loading or failing) and the couleur primaire, which the theme of the espace
 // passes to the page as the accent property (packages/ui/src/theme.ts).
@@ -277,7 +271,7 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
       await capture().catch(() => {});
       throw Error(`l’état « ${stateLabel(render)} » n’a pas été atteint : ${error.message.split('\n')[0]}`);
     }
-    await settled(page);
+    await atRest(page, { survol: render.survol });
     const shown = await shownApparence(page);
     // Fonts and logo loaded, before the apparence can fail the screen.
     await capture();

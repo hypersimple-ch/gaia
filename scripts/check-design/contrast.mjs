@@ -55,6 +55,10 @@ function seen(nodes, node, paint, over) {
 // What lies behind everything a node paints: its background and those of its ancestors.
 const backdrop = (nodes, node) => (node === -1 ? [canvas.rgb] : seen(nodes, node, transparent, true));
 
+// What shows behind a node, where it paints nothing: the backgrounds of its ancestors, down to the canvas.
+// Several colours under a gradient; null under an image, or under too many gradients.
+export const behind = (nodes, node) => backdrop(nodes, nodes[node].parent);
+
 const linear = (channel) => {
   const value = channel / 255;
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
