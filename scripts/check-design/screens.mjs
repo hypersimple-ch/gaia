@@ -104,8 +104,8 @@ export function coverageOf(list) {
 }
 
 // The pages the check does not open, by application, each with why: an address that shows no screen of its
-// own. Today, none.
-export const pagesLeftOut = { web: {}, console: {} };
+// own.
+export const pagesLeftOut = { web: {}, console: { '/modeles': 'Redirige vers /service-ia.' } };
 
 // The addresses of an application (a Next.js `app` folder) that no screen of `list` opens, nor any of its
 // states, and that `leftOut` does not leave out with a reason. A page is told by the address it serves, its

@@ -102,7 +102,7 @@ function AssignmentFields({
       </ListBoxItem>}</ListBox></Popover>
     </Select>
     <FieldFeedback reserveLine error={fieldError?.field === 'model' ? fieldError.error : undefined} />
-    {showNoChoicesNotice && !choices.length && <p>Aucun modèle préenregistré disponible dans le registre commun. Déclarez un service, une connexion et préenregistrez un modèle dans « Modèles » ; un modèle disparu du service n’est jamais proposé.</p>}
+    {showNoChoicesNotice && !choices.length && <p>Aucun modèle préenregistré disponible dans le registre commun. Déclarez un service, une connexion et préenregistrez un modèle dans « Service IA » ; un modèle disparu du service n’est jamais proposé.</p>}
     <TextField className="gaia-text-field" value={name} onChange={onNameChange} isRequired isDisabled={disabled} isInvalid={duplicate || fieldError?.field === 'name'}>
       <Label className="gaia-label">Nom de modèle affiché</Label><Input className="gaia-input" maxLength={120} />
       <FieldFeedback reserveLine error={duplicate ? duplicateMessage : fieldError?.field === 'name' ? fieldError.error : undefined} />
