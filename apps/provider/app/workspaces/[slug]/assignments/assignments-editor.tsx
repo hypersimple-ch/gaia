@@ -5,6 +5,7 @@ import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
 import type { AiAssignment, StoredChatSettings } from '../../../../src/ai-assignments';
+import { buildAssignmentPreview, type AssignmentPreview, type AssignmentPreviewSnapshot } from '../../../../src/assignment-preview';
 import { singletonUsages, usageLabels, type AiUsage } from '../../../../src/ai-usages';
 
 type Connection = { id: string; serviceId: string; label: string; models: AiRegisteredModel[] };
@@ -14,7 +15,10 @@ type Service = { id: string; label: string; endpoint: string; connections: Conne
 // A service and a key alone are never a choice: only a pre-registered model of a connection is offered. A
 // model the last successful discovery no longer listed is never offered (ticket #215): no new assignment
 // may name it; the existing assignments keep it, flagged below.
-type Choice = { registryId: string; serviceLabel: string; connectionLabel: string; modelId: string };
+type Choice = {
+  registryId: string; serviceLabel: string; connectionLabel: string; modelId: string;
+  capabilities: string[]; contextWindow: number | null; maxOutputTokens: number | null;
+};
 
 function choicesOf(services: Service[]): Choice[] {
   return services.flatMap(service => service.connections.flatMap(connection => connection.models
@@ -22,7 +26,24 @@ function choicesOf(services: Service[]): Choice[] {
     .map(model => ({
       registryId: model.id, serviceLabel: service.label, connectionLabel: `${service.label}/${connection.label}`,
       modelId: model.modelId,
+      capabilities: model.capabilities, contextWindow: model.contextWindow, maxOutputTokens: model.maxOutputTokens,
     }))));
+}
+
+function formatApprovalDate(iso: string): string {
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function formatCapabilities(capabilities: string[]): string {
+  return capabilities.length ? capabilities.join(', ') : 'non communiquées';
+}
+
+function formatLimits(snapshot: Pick<AssignmentPreviewSnapshot, 'contextWindow' | 'maxOutputTokens'>): string {
+  const parts: string[] = [];
+  if (snapshot.contextWindow !== null) parts.push(`contexte ${snapshot.contextWindow.toLocaleString('fr-FR')} tokens`);
+  if (snapshot.maxOutputTokens !== null) parts.push(`sortie max ${snapshot.maxOutputTokens.toLocaleString('fr-FR')} tokens`);
+  return parts.length ? parts.join(' · ') : 'non communiquées';
 }
 
 export function AssignmentsEditor({ slug, csrf, services, assignments, settings }: { slug: string; csrf: string; services: Service[]; assignments?: AiAssignment[]; settings?: StoredChatSettings }) {
@@ -64,6 +85,8 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('');
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [approved, setApproved] = useState(false);
   const disabled = pending || uncertain || refreshing || readFailed;
   const action = `/api/workspaces/${encodeURIComponent(slug)}/assignments`;
   const selected = choices.find(choice => choice.registryId === model);
@@ -73,30 +96,52 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
   const duplicate = name.trim() !== '' && remaining.some(assignment => assignment.name.trim().toLocaleLowerCase('fr') === name.trim().toLocaleLowerCase('fr'));
   const validTariff = (raw: string) => /^\d+$/.test(raw.trim()) && Number(raw.trim()) <= 2_147_483_647;
   const canPush = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
+  const replacementPreview = replaced && selected && canPush
+    ? buildAssignmentPreview(replaced, { ...selected, modelRegistryId: selected.registryId }, {
+      usage, name: name.trim(), description: '',
+      inputCreditsPerMillion: Number(inputTariff.trim()), outputCreditsPerMillion: Number(outputTariff.trim()),
+    })
+    : undefined;
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function push(withApproval: boolean) {
     if (disabled || !canPush) return;
-    const body = new URLSearchParams({ csrf, model, usage, name: name.trim(), ...(usage === 'chat' ? { description: description.trim() } : {}), inputCreditsPerMillion: inputTariff.trim(), outputCreditsPerMillion: outputTariff.trim() });
+    const body = new URLSearchParams({
+      csrf, model, usage, name: name.trim(),
+      ...(usage === 'chat' ? { description: description.trim() } : {}),
+      inputCreditsPerMillion: inputTariff.trim(), outputCreditsPerMillion: outputTariff.trim(),
+      ...(withApproval ? { approve: 'yes', ...(replaced?.revision ? { expectedRevision: replaced.revision } : {}) } : {}),
+    });
     setPending(true);
     setMessage('');
     setFieldError(undefined);
     try {
       const response = await fetch(action, { method: 'POST', body });
       if (response.status === 401) { window.location.assign('/connexion'); return; }
-      if (response.status === 400) {
+      if (response.status === 400 || response.status === 409) {
         const refusal = await response.json() as { error: string; field?: string };
         setFieldError(refusal);
         setMessage(refusal.error);
+        setPreviewOpen(false);
         return;
       }
-      if (!response.ok) { setMessage(await response.text() || 'Affectation refusée. Actualisez avant de réessayer.'); setUncertain(true); return; }
+      if (!response.ok) { setMessage(await response.text() || 'Affectation refusée. Actualisez avant de réessayer.'); setUncertain(true); setPreviewOpen(false); return; }
       setUncertain(true);
+      setPreviewOpen(false);
       onSuccess();
-    } catch { setMessage('Affectation non confirmée. Actualisez avant de réessayer.'); setUncertain(true); }
+    } catch { setMessage('Affectation non confirmée. Actualisez avant de réessayer.'); setUncertain(true); setPreviewOpen(false); }
     finally { setPending(false); }
   }
 
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled || !canPush) return;
+    if (replaced) {
+      setApproved(false);
+      setPreviewOpen(true);
+      return;
+    }
+    void push(false);
+  }
   return <form className="gaia-form provider-assignments-form" aria-labelledby="assignments-heading" onSubmit={save}>
     <h3 id="assignments-heading">Affecter un modèle préenregistré à un usage</h3>
     <p>Choisissez explicitement le modèle préenregistré exact : service, libellé de connexion d’inférence et identifiant du modèle.
@@ -111,6 +156,7 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
         <span>{assignment.serviceLabel ? `${assignment.serviceLabel} · ` : ''}{assignment.connectionLabel} · {assignment.modelId}</span>
         {!assignment.available && <span className="assignments-flag"><Pictogram name="alerte" className="notice-icon" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
         <span>{assignment.inputCreditsPerMillion} / {assignment.outputCreditsPerMillion} crédits IA par million de tokens (entrée / sortie)</span>
+        {assignment.approvedBy && <span className="assignments-approval">Approuvée par {assignment.approvedBy}{assignment.approvedAt ? ` le ${formatApprovalDate(assignment.approvedAt)}` : ''}</span>}
       </li>)}
     </ul>}
     {!assignments.some(assignment => assignment.usage === 'chat') && <p className="notice" role="status"><Pictogram name="info" className="notice-icon" /><span>Aucune affectation de chat pour cet espace.</span></p>}
@@ -152,10 +198,21 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
       </TextField>
     </fieldset>
     <div className="provider-form-actions">
-      <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || !canPush || refreshing || readFailed} pendingLabel="Affectation…">Affecter et pousser vers l’espace</ActionButton>
+      <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || !canPush || refreshing || readFailed} pendingLabel="Affectation…">
+        {replaced ? 'Prévisualiser le remplacement' : 'Affecter et pousser vers l’espace'}
+      </ActionButton>
       <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les affectations'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
     </div>
     {message && !fieldError && <Notice error>{message}</Notice>}
+    {previewOpen && replacementPreview && replaced && <GaiaModal title="Prévisualiser et approuver le remplacement" subject={replaced.name}
+      description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; l’historique et les débits passés restent inchangés."
+      onClose={() => setPreviewOpen(false)} isPending={pending}
+      actions={[
+        { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => setPreviewOpen(false) },
+        { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void push(true) },
+      ]}>
+      <AssignmentPreviewContent preview={replacementPreview} approved={approved} onApprovedChange={setApproved} disabled={pending || disabled} />
+    </GaiaModal>}
   </form>;
 }
 
@@ -258,6 +315,8 @@ function AssignmentEditModal({ slug, csrf, services, assignment, assignments, in
   const [description, setDescription] = useState(initialDescription);
   const [inputTariff, setInputTariff] = useState(String(assignment.inputCreditsPerMillion));
   const [outputTariff, setOutputTariff] = useState(String(assignment.outputCreditsPerMillion));
+  const [step, setStep] = useState<'edit' | 'preview'>('edit');
+  const [approved, setApproved] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
@@ -265,20 +324,31 @@ function AssignmentEditModal({ slug, csrf, services, assignment, assignments, in
   const duplicate = name.trim() !== '' && assignments.some(other => other.id !== assignment.id && other.name.trim().toLocaleLowerCase('fr') === name.trim().toLocaleLowerCase('fr'));
   const validTariff = (raw: string) => /^\d+$/.test(raw.trim()) && Number(raw.trim()) <= 2_147_483_647;
   const canSave = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
+  const preview = selected && canSave
+    ? buildAssignmentPreview(assignment, { ...selected, modelRegistryId: selected.registryId }, {
+      usage: 'chat', name: name.trim(), description: description.trim(),
+      inputCreditsPerMillion: Number(inputTariff.trim()), outputCreditsPerMillion: Number(outputTariff.trim()),
+    }, initialDescription)
+    : undefined;
 
   async function save() {
-    if (pending || !canSave) return;
-    const body = new URLSearchParams({ csrf, routeId: assignment.id, model, usage: 'chat', name: name.trim(), description: description.trim(), inputCreditsPerMillion: inputTariff.trim(), outputCreditsPerMillion: outputTariff.trim() });
+    if (pending || !canSave || !approved) return;
+    const body = new URLSearchParams({
+      csrf, routeId: assignment.id, model, usage: 'chat', name: name.trim(), description: description.trim(),
+      inputCreditsPerMillion: inputTariff.trim(), outputCreditsPerMillion: outputTariff.trim(),
+      approve: 'yes', ...(assignment.revision ? { expectedRevision: assignment.revision } : {}),
+    });
     setPending(true);
     setMessage('');
     setFieldError(undefined);
     try {
       const response = await fetch(`/api/workspaces/${encodeURIComponent(slug)}/assignments`, { method: 'POST', body });
       if (response.status === 401) { window.location.assign('/connexion'); return; }
-      if (response.status === 400) {
+      if (response.status === 400 || response.status === 409) {
         const refusal = await response.json() as { error: string; field?: string };
         setFieldError(refusal);
         setMessage(refusal.error);
+        setStep('edit');
         return;
       }
       if (!response.ok) { setMessage(await response.text() || 'Modification refusée. Actualisez avant de réessayer.'); return; }
@@ -287,12 +357,25 @@ function AssignmentEditModal({ slug, csrf, services, assignment, assignments, in
     finally { setPending(false); }
   }
 
+  if (step === 'preview' && preview) {
+    return <GaiaModal title="Prévisualiser et approuver le changement" subject={assignment.name}
+      description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; les réponses passées et les autres affectations restent inchangées."
+      onClose={onClose} isPending={pending}
+      actions={[
+        { id: 'back', label: 'Retour', variant: 'secondary', autoFocus: true, onPress: () => setStep('edit') },
+        { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void save() },
+      ]}>
+      <AssignmentPreviewContent preview={preview} approved={approved} onApprovedChange={setApproved} disabled={pending || disabled} />
+      {message && !fieldError && <Notice error>{message}</Notice>}
+    </GaiaModal>;
+  }
+
   return <GaiaModal title="Modifier l’affectation de chat" subject={assignment.name}
     description="Le nom affiché, la description et les tarifs sont propres à cette affectation ; les autres affectations de l’espace ne changent pas."
     onClose={onClose} isPending={pending}
     actions={[
       { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: onClose },
-      { id: 'save', label: 'Enregistrer et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Enregistrement…', isDisabled: !canSave, onPress: () => void save() },
+      { id: 'preview', label: 'Prévisualiser le changement', variant: 'primary', isDisabled: !canSave || !preview?.hasChanges, onPress: () => { setApproved(false); setMessage(''); setStep('preview'); } },
     ]}>
     <div className="assignments-edit-fields">
       <Select value={model || null} onChange={id => { setModel(String(id)); setFieldError(undefined); }} isDisabled={pending || disabled || !choices.length} placeholder="Choisir un modèle préenregistré">
@@ -322,4 +405,31 @@ function AssignmentEditModal({ slug, csrf, services, assignment, assignments, in
       {message && !fieldError && <Notice error>{message}</Notice>}
     </div>
   </GaiaModal>;
+}
+
+function AssignmentPreviewContent({ preview, approved, onApprovedChange, disabled }: {
+  preview: AssignmentPreview; approved: boolean; onApprovedChange: (approved: boolean) => void; disabled: boolean;
+}) {
+  const { previous, next } = preview;
+  const rows: { label: string; before: string; after: string; changed: boolean }[] = [
+    { label: 'Connexion et modèle', before: `${previous.connectionLabel} / ${previous.modelId}`, after: `${next.connectionLabel} / ${next.modelId}`, changed: previous.connectionLabel !== next.connectionLabel || previous.modelId !== next.modelId },
+    { label: 'Capacités publiées', before: formatCapabilities(previous.capabilities), after: formatCapabilities(next.capabilities), changed: preview.changes.includes('capabilities') },
+    { label: 'Limites publiées', before: formatLimits(previous), after: formatLimits(next), changed: preview.changes.includes('limits') },
+    { label: 'Nom affiché', before: previous.name, after: next.name, changed: preview.changes.includes('name') },
+    ...(next.usage === 'chat' ? [{ label: 'Description', before: previous.description || '—', after: next.description || '—', changed: preview.changes.includes('description') }] : []),
+    { label: 'Tarif d’entrée', before: `${previous.inputCreditsPerMillion} crédits IA / M`, after: `${next.inputCreditsPerMillion} crédits IA / M`, changed: preview.changes.includes('inputCreditsPerMillion') },
+    { label: 'Tarif de sortie', before: `${previous.outputCreditsPerMillion} crédits IA / M`, after: `${next.outputCreditsPerMillion} crédits IA / M`, changed: preview.changes.includes('outputCreditsPerMillion') },
+  ];
+  return <div className="assignments-preview">
+    <dl className="assignments-diff">
+      {rows.map(row => <div key={row.label} className={row.changed ? 'assignments-diff-changed' : undefined}>
+        <dt>{row.label}</dt>
+        <dd>{row.changed ? `${row.before} → ${row.after}` : row.after}</dd>
+      </div>)}
+    </dl>
+    <Checkbox className="gaia-checkbox" isDisabled={disabled} isSelected={approved} onChange={onApprovedChange}>
+      <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
+      <span>J’approuve explicitement ce changement d’affectation pour les prochains appels.</span>
+    </Checkbox>
+  </div>;
 }

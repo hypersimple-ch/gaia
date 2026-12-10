@@ -149,7 +149,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (!id.success) return context.json({ error: 'invalid_request' }, 400);
     const result = await inference.pushRoute(id.data, await jsonBody(context));
     if (result === 'invalid_request') return context.json({ error: result }, 400);
-    if (result === 'connection_not_found' || result === 'name_conflict') return context.json({ error: result }, 409);
+    if (result === 'connection_not_found' || result === 'name_conflict' || result === 'revision_conflict') return context.json({ error: result }, 409);
     return context.json(result);
   });
   // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback

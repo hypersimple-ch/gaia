@@ -55,3 +55,10 @@
 }.assignments-missing { border-color: var(--danger); }
 .assignments-flag { display: flex; align-items: baseline; gap: .375rem; color: var(--muted); font-size: 0.875rem; }
 .assignments-flag .notice-icon { color: var(--danger); }
+.assignments-approval { color: var(--muted); font-size: 0.875rem; }
+.assignments-preview { display: grid; gap: 1rem; min-inline-size: 0; }
+.assignments-diff { display: grid; gap: .5rem; margin: 0; }
+.assignments-diff > div { display: grid; gap: .125rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 10px; overflow-wrap: anywhere; }
+.assignments-diff dt { font-size: 0.8125rem; color: var(--muted); font-weight: 600; }
+.assignments-diff dd { margin: 0; font-size: 0.9375rem; color: var(--foreground); }
+.assignments-diff-changed { background: var(--auth-neutral-surface); }

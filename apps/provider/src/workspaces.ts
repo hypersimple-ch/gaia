@@ -46,7 +46,7 @@ export type WorkspaceStore = {
   // channel. A connection push carries a write-only key; it is never returned by a read nor logged.
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
-  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }): Promise<StoredAssignment>;
+  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
   // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
   // order, pushed by route id and confirmed against the applied state.
   readChatSettings(slug: string): Promise<StoredChatSettings>;
@@ -292,7 +292,11 @@ async function requestInference(target: Deployment, path: string, body?: object,
     body: body && JSON.stringify(body),
   });
   if (!response.ok) {
-    await response.body?.cancel();
+    let errorCode: unknown;
+    try { errorCode = (await readTenantJson(response) as { error?: unknown })?.error; } catch { await response.body?.cancel(); }
+    if (response.status === 409 && errorCode === 'revision_conflict') {
+      throw new InputError('Cette affectation a été modifiée entre-temps. Prévisualisez à nouveau avant d’approuver.', 'expectedRevision');
+    }
     throw new InputError(response.status === 409
       ? conflictMessage
       : 'La configuration d’inférence a été refusée par l’instance.');
@@ -722,7 +726,7 @@ export function openWorkspaces(): WorkspaceStore {
         throw new InputError('Connexion d’inférence non confirmée par l’instance. Actualisez avant de réessayer.');
       }
     },
-    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }) {
+    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
       const applied = await requestInference(target, `routes/${routeId}`, route,

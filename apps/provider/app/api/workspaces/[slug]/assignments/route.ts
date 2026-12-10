@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { protectedForm } from '../../../../../lib/forms.ts';
-import { assignmentView, parseAssignmentForm, resolveChoice, singletonRouteId, singletonUsages, validateDescription } from '../../../../../src/ai-assignments.ts';
+import { assignmentView, parseAssignmentForm, resolveChoice, singletonRouteId, singletonUsages, validateDescription, type StoredAssignment } from '../../../../../src/ai-assignments.ts';
 
 // Assigning an exact pre-registered model to a usage of an espace (tickets #212, #213, #214): the console
 // pushes the connection (write-only key) and the AI route to the concerned instance over the administration
@@ -12,32 +12,49 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const result = await protectedForm(request);
   if (result instanceof Response) return result;
   const { slug } = await params;
-  const { form, runtime } = result;
+  const { auth, form, runtime } = result;
   try {
     const choice = parseAssignmentForm(form);
     const model = resolveChoice(runtime.aiServices, choice);
     validateDescription(choice);
     const requested = form.get('routeId')?.trim() ?? '';
     let routeId = requested;
-    if (requested && choice.usage === 'chat') {
-      const stored = await runtime.workspaces.readInferenceRoutes(slug);
-      if (!stored.some(route => route.id === requested)) {
-        return Response.json({ error: 'Cette affectation est introuvable. Actualisez avant de réessayer.', field: 'routeId' }, { status: 400 });
+    let existing: StoredAssignment | undefined;
+    if (requested || singletonUsages.includes(choice.usage)) {
+      const storedRoutes = await runtime.workspaces.readInferenceRoutes(slug);
+      if (requested && choice.usage === 'chat') {
+        existing = storedRoutes.find(route => route.id === requested);
+        if (!existing) {
+          return Response.json({ error: 'Cette affectation est introuvable. Actualisez avant de réessayer.', field: 'routeId' }, { status: 400 });
+        }
+      } else if (requested) {
+        existing = storedRoutes.find(route => route.id === requested);
+        if (existing && existing.usage !== choice.usage) {
+          return Response.json({ error: 'L’usage d’une affectation existante ne peut pas être changé.', field: 'usage' }, { status: 400 });
+        }
+        if (!existing) existing = storedRoutes.find(route => route.usage === choice.usage);
+      } else {
+        existing = storedRoutes.find(route => route.usage === choice.usage);
+        routeId = singletonRouteId(choice.usage, storedRoutes, model.id);
       }
-    } else if (!requested && singletonUsages.includes(choice.usage)) {
-      // The active slot of a singleton usage is read from the instance, so the push replaces it in place.
-      const current = await runtime.workspaces.readInferenceRoutes(slug);
-      routeId = singletonRouteId(choice.usage, current, model.id);
-    } else if (!requested) {
+    } else {
       routeId = `route-${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+    }
+    if (existing) {
+      if (form.get('approve')?.trim() !== 'yes') {
+        return Response.json({ error: 'Prévisualisez et approuvez explicitement le changement d’affectation avant de l’appliquer.', field: 'approve' }, { status: 400 });
+      }
+      const expectedRevision = form.get('expectedRevision')?.trim() ?? '';
+      if (existing.revision && expectedRevision !== existing.revision) {
+        return Response.json({ error: 'Cette affectation a été modifiée entre-temps. Prévisualisez à nouveau avant d’approuver.', field: 'expectedRevision' }, { status: 409 });
+      }
     }
     await runtime.workspaces.pushInferenceConnection(slug, runtime.aiServices.connectionPush(model.connectionId));
     const stored = await runtime.workspaces.pushInferenceRoute(slug, routeId, {
       connectionId: model.connectionId, model: model.modelId, usage: choice.usage, name: choice.name,
       inputCreditsPerMillion: choice.inputCreditsPerMillion, outputCreditsPerMillion: choice.outputCreditsPerMillion,
+      ...(existing ? { approve: true as const, approvedBy: auth.email, ...(existing.revision ? { expectedRevision: existing.revision } : {}) } : {}),
     });
-    // The description of a chat assignment belongs to the conversational settings of the espace; the other
-    // settings (default, fallback order) are preserved exactly as the instance holds them.
     if (choice.usage === 'chat' && (choice.description !== '' || requested !== '')) {
       const settings = await runtime.workspaces.readChatSettings(slug);
       const descriptions = { ...settings.descriptions };
@@ -50,6 +67,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return Response.json(assignmentView(runtime.aiServices, stored), { status: requested ? 200 : 201 });
   } catch (error) {
     if (!(error instanceof runtime.InputError)) throw error;
-    return Response.json({ error: error.message, field: error.field }, { status: 400 });
+    return Response.json({ error: error.message, field: error.field }, { status: error.field === 'expectedRevision' ? 409 : 400 });
   }
 }

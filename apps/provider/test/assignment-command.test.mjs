@@ -155,7 +155,8 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
 
   // Editing an existing assignment keeps its route id: the default and the fallback order that name it
   // stay valid. An unknown route id is refused.
-  const edited = await submit(new URLSearchParams({ ...fields, routeId: firstRouteId, name: 'Good', description: 'Rédaction très soignée', inputCreditsPerMillion: '600', outputCreditsPerMillion: '1800' }));
+  assert.equal((await submit(new URLSearchParams({ ...fields, routeId: firstRouteId, name: 'Good', description: 'Rédaction très soignée', inputCreditsPerMillion: '600', outputCreditsPerMillion: '1800' }))).status, 400);
+  const edited = await submit(new URLSearchParams({ ...fields, routeId: firstRouteId, name: 'Good', description: 'Rédaction très soignée', inputCreditsPerMillion: '600', outputCreditsPerMillion: '1800', approve: 'yes' }));
   assert.equal(edited.status, 200);
   assert.equal((await edited.json()).id, firstRouteId);
   assert.equal((await submit(new URLSearchParams({ ...fields, routeId: 'route-inconnue-12345678' }))).status, 400);
