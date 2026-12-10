@@ -203,8 +203,69 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       invitations.set(tenant.slug, invitation);
     }
     const [a, b] = spaces;
+    // Replacing an invitation from Accès must invalidate the previous link, not just change the console.
+    async function replaceInvitation(space, correctedEmail) {
+      const access = `${supplier}/workspaces/${space.slug}/access`;
+      await operator.goto(access);
+      await button(operator, correctedEmail ? 'Corriger l’adresse e-mail…' : 'Renouveler le lien…').click();
+      const dialog = operator.getByRole('dialog');
+      if (correctedEmail) await dialog.getByLabel('Nouvelle adresse e-mail').fill(correctedEmail);
+      await dialog.getByRole('button', { name: correctedEmail ? 'Corriger et créer un nouveau lien' : 'Renouveler le lien', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      const ready = button(operator, 'Afficher le lien');
+      await eventually(async () => {
+        if (await ready.isVisible()) return true;
+        await button(operator, 'Actualiser la première invitation').click();
+        return false;
+      });
+      await ready.click();
+      const replacement = await dialog.getByLabel('Lien d’invitation').inputValue();
+      assert.notEqual(replacement, invitations.get(space.slug));
+      await dialog.getByText(correctedEmail ?? email, { exact: true }).waitFor();
+      const guest = await context.newPage();
+      try {
+        await guest.goto(invitations.get(space.slug));
+        await guest.getByRole('alert').filter({ hasText: 'Ce lien d’invitation est incomplet ou n’est plus valable' }).waitFor();
+        await guest.goto(replacement);
+        assert.equal(await guest.getByLabel('Adresse e-mail', { exact: true }).inputValue(), correctedEmail ?? email);
+      } finally { await guest.close(); }
+      invitations.set(space.slug, replacement);
+      await dialog.getByRole('button', { name: 'Confirmer la transmission', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await operator.getByText('Transmission confirmée', { exact: true }).waitFor();
+    }
+    await replaceInvitation(a);
+    await replaceInvitation(b, 'corrige@example.invalid');
+    // The three destinations are independent and keep settings under the provider identity.
+    await operator.goto(`${supplier}/workspaces/${a.slug}/capabilities`);
+    await heading(operator, a.name).waitFor();
+    await heading(operator, 'Capacités').waitFor();
+    const tools = operator.getByRole('region', { name: 'Outils métier Google' });
+    await tools.getByText('Réglage indisponible.', { exact: true }).waitFor();
+    assert.equal(await tools.getByRole('button').count(), 0);
+    assert.equal(await button(operator, 'Activer la connexion Google').count(), 0);
+    await operator.goto(`${supplier}/workspaces/${a.slug}/credits`);
+    await heading(operator, 'Crédits IA').waitFor();
+    const today = new Date();
+    const tomorrow = new Date(today);
+    tomorrow.setUTCDate(today.getUTCDate() + 1);
+    await operator.getByLabel('Début du cycle', { exact: true }).fill(today.toISOString().slice(0, 10));
+    await operator.getByLabel('Date du renouvellement', { exact: true }).fill(tomorrow.toISOString().slice(0, 10));
+    await operator.getByLabel('Enveloppe récurrente (crédits)', { exact: true }).fill('1000');
+    await button(operator, 'Configurer le cycle').click();
+    const overview = operator.getByRole('region', { name: 'Enveloppe actuelle et renouvellement' });
+    await overview.waitFor();
+    await operator.getByLabel('Enveloppe récurrente (crédits)', { exact: true }).fill('800');
+    await operator.getByLabel('Motif de l’ajustement (obligatoire)', { exact: true }).fill('Baisse de recette isolée');
+    await button(operator, 'Appliquer l’ajustement').click();
+    await overview.getByText('800 crédits', { exact: true }).waitFor();
+    await operator.reload();
+    await overview.getByText('800 crédits', { exact: true }).waitFor();
+    assert.equal(await overview.getByText(/^1\s000 crédits$/).count(), 2);
+    await operator.goto(`${supplier}/workspaces/${b.slug}/credits`);
+    await heading(operator, 'Configurer le premier cycle').waitFor();
     const setting = async (space, enabled) => {
-      await operator.goto(`${supplier}/workspaces/${space.slug}/google-login`);
+      await operator.goto(`${supplier}/workspaces/${space.slug}/access`);
       await operator.getByRole('region', { name: 'Réglage de la connexion Google' }).getByText(enabled ? 'Activée' : 'Désactivée', { exact: true }).waitFor();
       const response = await operator.request.get(`${space.origin}/api/auth/methods`);
       assert.deepEqual(await response.json(), { google: enabled });
@@ -213,7 +274,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await setting(b, false);
     await setting(a, false);
     const staleEditor = await context.newPage();
-    await staleEditor.goto(`${supplier}/workspaces/${a.slug}/google-login`);
+    await staleEditor.goto(`${supplier}/workspaces/${a.slug}/access`);
     await staleEditor.getByText('Désactivée', { exact: true }).waitFor();
     await button(operator, 'Activer la connexion Google').click();
     await operator.getByText('Activée', { exact: true }).waitFor();

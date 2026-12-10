@@ -9,3 +9,6 @@ dist/
 /.gaia-local/
 # Screenshots of pnpm check:design:screen.
 /captures/
+# Local Claude Code overrides.
+CLAUDE.local.md
+.claude/settings.local.json

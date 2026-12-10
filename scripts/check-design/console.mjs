@@ -8,7 +8,7 @@ import { gaiaParDefaut } from './apparences.mjs';
 
 // The espaces the console lists, each followed to the status the list shows (`suivi`, as
 // src/inventory.ts names it), one for each kind of follow-up: to do, problem, in progress, done and
-// information. The first is the one whose tabs are opened.
+// information. The first is the one whose fiche is opened.
 export const inventaire = [
   { slug: 'cabinet-alpes', nom: 'Cabinet des Alpes', suivi: 'Invitation prête' },
   { slug: 'fiduciaire-leman', nom: 'Fiduciaire et Gérance du Léman SA', suivi: 'Invitation non confirmée' },
@@ -18,7 +18,7 @@ export const inventaire = [
   { slug: 'rouge-conseil', nom: 'Rouge Conseil', suivi: 'Renouvellement refusé' },
 ];
 
-// The espace whose apparence, catalogue and credits are opened, and whose invitation is shown.
+// The espace whose fiche — apparence, accès, capacités, routes IA, crédits IA, assistance — is opened.
 export const [espaceOuvert] = inventaire;
 
 // The address of the first administrateur of each espace.

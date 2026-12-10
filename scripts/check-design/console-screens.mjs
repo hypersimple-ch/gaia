@@ -18,9 +18,10 @@ const { espaceOuvert } = fournisseur;
 const espaceDe = (suivi) => fournisseur.inventaire.find((espace) => espace.suivi === suivi);
 const enAttente = espaceDe('Invitation non confirmée');
 const enEchec = espaceDe('Échec du déploiement');
+const enCours = espaceDe('Déploiement en cours');
 
-// The pages and interfaces of the espace whose tabs are opened.
-const pageOf = (tab) => `/workspaces/${espaceOuvert.slug}/${tab}`;
+// The pages and interfaces of the espace whose sections are opened, or of another espace of the inventory.
+const pageOf = (tab, espace = espaceOuvert) => `/workspaces/${espace.slug}/${tab}`;
 const api = `/api/workspaces/${espaceOuvert.slug}`;
 
 // The requests that read, though they are POST: the apparence, which the console reconciles as it reads it,
@@ -30,11 +31,11 @@ export const consoleReaders = [`${api}/branding/verify`, `${api}/invitation/hand
 // The address of the fournisseur as the connexion screen is given it; any valid address shows the next step.
 const adresse = 'exploitation@example.test';
 
-// A server-rendered page once React has hydrated this element: before, a click submits the native form or
-// does nothing.
+// A server-rendered page once React has hydrated every element of a selector: before, a click submits the
+// native form or does nothing. A page is hydrated in order, so each control a state uses is waited for.
 const hydrated = (page, selector) => page.waitForFunction((selector) => {
-  const element = document.querySelector(selector);
-  return element !== null && Object.keys(element).some((key) => key.startsWith('__reactProps$'));
+  const elements = document.querySelectorAll(selector);
+  return elements.length > 0 && [...elements].every((element) => Object.keys(element).some((key) => key.startsWith('__reactProps$')));
 }, selector);
 
 // How a state that ends on a success toast is reached, after `reach`, and kept while the page is inspected:
@@ -70,23 +71,23 @@ async function passwordStep(page) {
 // The row of an espace in the list.
 const row = (page, espace) => page.getByRole('row').filter({ hasText: espace.nom });
 
-// The list of espaces, each with its follow-up, once React has hydrated its actions.
+// The list of espaces, each with its follow-up, once React has hydrated its rows and the controls above them.
 async function listed(page) {
   await page.getByRole('heading', { name: 'Espaces', level: 1 }).waitFor();
   for (const espace of fournisseur.inventaire) await row(page, espace).getByText(espace.suivi, { exact: true }).waitFor();
-  await page.locator('.inventory-more--ready').first().waitFor();
+  await hydrated(page, '[role="row"]');
 }
 
-// The action menu of an espace, opened, then one of its items.
-async function actionMenu(page, espace, item) {
-  await listed(page);
-  await row(page, espace).getByRole('button', { name: `Autres actions : ${espace.nom}` }).click();
-  const menu = page.getByRole('menu');
-  await menu.waitFor();
-  if (item) await menu.getByRole('menuitem', { name: item, exact: true }).click();
+// The state filter of the list: its trigger, and the choice of one of its states, which closes its list.
+const stateFilter = (page) => page.getByRole('button', { name: /État/ });
+async function filtered(page, label) {
+  await stateFilter(page).click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+  await page.getByRole('listbox').waitFor({ state: 'hidden' });
+  await stateFilter(page).filter({ hasText: label }).waitFor();
 }
 
-// A dialog of the list, open, by its title.
+// A dialog of a page, open, by its title.
 async function dialog(page, title) {
   const shown = page.getByRole('dialog');
   await shown.getByRole('heading', { name: title, exact: true }).waitFor();
@@ -105,25 +106,6 @@ async function invitationShown(page) {
   const shown = await invitationDialog(page);
   await shown.getByRole('textbox', { name: 'Lien d’invitation' }).waitFor();
   return shown;
-}
-
-// The dialog that renews the link, from the action menu.
-async function reissueDialog(page) {
-  await actionMenu(page, espaceOuvert, 'Renouveler le lien…');
-  return dialog(page, 'Renouveler la première invitation ?');
-}
-
-// The dialog that corrects the address, from the action menu.
-async function emailDialog(page) {
-  await actionMenu(page, espaceOuvert, 'Corriger l’adresse e-mail…');
-  return dialog(page, 'Corriger l’adresse e-mail');
-}
-
-// The dialog in which the fournisseur gives the deployment of an espace whose deployment failed.
-async function recoveryDialog(page) {
-  await listed(page);
-  await row(page, enEchec).getByRole('button', { name: 'Renseigner le déploiement vérifié…' }).click();
-  return dialog(page, 'Renseigner le déploiement vérifié');
 }
 
 // The new espace form, once React has hydrated it.
@@ -145,6 +127,69 @@ async function created(page) {
 async function brandingShown(page) {
   await page.getByRole('heading', { name: 'Réglages de l’espace' }).waitFor();
   await page.getByRole('heading', { name: 'Aperçu de l’apparence enregistrée' }).waitFor();
+}
+
+// The access of the espace, its invitation read, once React has hydrated its actions.
+async function accessShown(page) {
+  await page.getByRole('heading', { name: 'Accès', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Première invitation' }).waitFor();
+  await hydrated(page, '.provider-form-actions button');
+}
+
+// The access of the espace with its Google login read as enabled.
+async function googleShown(page) {
+  await accessShown(page);
+  await page.getByText('Connexion Google : Activée').waitFor();
+}
+
+// An invitation dialog of the access page, opened from the action of that name.
+async function accessDialog(page, action, title) {
+  await googleShown(page);
+  await page.getByRole('button', { name: action, exact: true }).click();
+  return dialog(page, title);
+}
+
+// The dialog that confirms disabling the Google login.
+async function disableDialog(page) {
+  await googleShown(page);
+  await page.getByRole('button', { name: 'Désactiver la connexion Google' }).click();
+  return dialog(page, 'Désactiver la connexion Google ?');
+}
+
+// The Google login disabled, confirmed in its dialog.
+async function disabled(page) {
+  const shown = await disableDialog(page);
+  await shown.getByRole('button', { name: 'Désactiver', exact: true }).click();
+  return shown;
+}
+
+// The fiche of an espace whose deployment failed: its recovery block, with its form, and its initial apparence.
+async function recoveryShown(page) {
+  await page.getByRole('region', { name: 'Reprise du déploiement' }).waitFor();
+  await page.getByRole('heading', { name: 'Renseigner le déploiement vérifié', exact: true }).waitFor();
+  await page.getByText('Apparence initiale non confirmée par l’instance').waitFor();
+  await hydrated(page, '.sheet-recovery form');
+}
+
+// The recovery form of the failed deployment, filled in and submitted.
+async function recovered(page) {
+  await recoveryShown(page);
+  await page.getByLabel('Origine HTTPS confirmée').fill(`https://${enEchec.slug}.localhost`);
+  await page.getByLabel('Secret de provisionnement').fill('secret-de-provisionnement-fictif');
+  await page.getByRole('button', { name: 'Reprendre sur l’instance vérifiée' }).click();
+}
+
+// The capabilities of the espace, its two sections shown.
+async function capabilitiesShown(page) {
+  await page.getByRole('heading', { name: 'Capacités', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Outils métier Google' }).waitFor();
+  await page.getByRole('heading', { name: 'Options métier de l’espace' }).waitFor();
+}
+
+// The assistance of the espace, under the fournisseur's identity.
+async function assistanceShown(page) {
+  await page.getByRole('heading', { name: 'Assistance', exact: true }).waitFor();
+  await page.getByText('Vous restez sous l’identité fournisseur. Aucune session cliente n’a été ouverte.').waitFor();
 }
 
 // The catalogue of the espace, its models shown.
@@ -175,24 +220,11 @@ async function adjusted(page) {
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
 }
 
-// The Google login of the espace, read, enabled.
-async function googleShown(page) {
-  await page.getByText('Connexion Google : Activée').waitFor();
-  await hydrated(page, '.provider-form-actions button');
-}
-
-// The dialog that confirms disabling the Google login.
-async function disableDialog(page) {
-  await googleShown(page);
-  await page.getByRole('button', { name: 'Désactiver la connexion Google' }).click();
-  return dialog(page, 'Désactiver la connexion Google ?');
-}
-
-// The Google login disabled, confirmed in its dialog.
-async function disabled(page) {
-  const shown = await disableDialog(page);
-  await shown.getByRole('button', { name: 'Désactiver', exact: true }).click();
-  return shown;
+// The fiche of an espace whose provisioning is not confirmed: its section, and why its settings are unavailable.
+async function unconfirmed(page, section, reason) {
+  await page.getByRole('heading', { name: section, exact: true }).waitFor();
+  await page.getByText('Invitation non confirmée', { exact: true }).waitFor();
+  await page.getByText(reason).waitFor();
 }
 
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
@@ -336,10 +368,11 @@ export const consoleScreens = [
       { etat: 'repos', reached: listed },
       {
         etat: 'repos', variante: 'à traiter',
-        path: '/?vue=a-traiter',
         async reached(page) {
-          await page.getByRole('link', { name: /^À traiter/ }).and(page.locator('[aria-current="page"]')).waitFor();
-          await row(page, espaceOuvert).waitFor();
+          await listed(page);
+          await filtered(page, 'À traiter');
+          await page.waitForURL('**/?vue=a-traiter');
+          await row(page, enCours).waitFor({ state: 'detached' });
         },
       },
       {
@@ -368,59 +401,22 @@ export const consoleScreens = [
         },
       },
       {
-        etat: 'erreur sous un champ', variante: 'adresse e-mail',
+        // No espace matches the search: the list offers to clear it and the filter.
+        etat: 'vide', variante: 'aucun résultat',
+        path: '/?q=inexistant',
         async reached(page) {
-          const shown = await emailDialog(page);
-          await shown.getByRole('button', { name: 'Corriger et créer un nouveau lien' }).click();
-          await shown.getByText('Saisissez une adresse e-mail valide.').waitFor();
+          await page.getByRole('heading', { name: 'Espaces', level: 1 }).waitFor();
+          await page.getByText('Aucun espace correspondant.').waitFor();
+          await page.getByRole('button', { name: 'Réinitialiser la recherche et les filtres' }).waitFor();
         },
       },
       {
-        etat: 'erreur sous un champ', variante: 'déploiement vérifié',
+        etat: 'attente', variante: 'confirmation de la transmission',
+        reponses: { [`POST ${api}/invitation/acknowledge`]: held },
         async reached(page) {
-          const shown = await recoveryDialog(page);
-          await shown.getByRole('button', { name: 'Reprendre sur l’instance vérifiée' }).click();
-          await shown.getByText('Saisissez une origine HTTPS valide.').waitFor();
-          await shown.getByText('Saisissez le secret de provisionnement.').waitFor();
-        },
-      },
-      {
-        // The list after the console refused a recovery, as it comes back from it.
-        etat: 'erreur sous un champ', variante: 'reprise refusée',
-        path: `/?reprise=recover#espace-${enEchec.slug}`,
-        async reached(page) {
-          await listed(page);
-          await page.getByText('Vérifiez l’origine HTTPS et le secret de provisionnement, puis réessayez.').waitFor();
-        },
-      },
-      {
-        etat: 'attente', variante: 'reprise de l’invitation',
-        // A native form: its request kept, the page stays as it shows itself once submitted.
-        reponses: { [`POST /api/workspaces/${enAttente.slug}/recovery`]: kept },
-        async reached(page) {
-          await listed(page);
-          await row(page, enAttente).getByRole('button', { name: 'Reprendre l’invitation' }).click();
-          await row(page, enAttente).getByRole('button', { name: 'Reprise en cours…' }).waitFor();
-        },
-      },
-      {
-        etat: 'attente', variante: 'renouvellement du lien',
-        reponses: { [`POST ${api}/invitation/reissue`]: held },
-        async reached(page) {
-          const shown = await reissueDialog(page);
-          await shown.getByRole('button', { name: 'Renouveler le lien' }).click();
+          const shown = await invitationShown(page);
+          await shown.getByRole('button', { name: 'Confirmer la transmission' }).click();
           await shown.getByRole('button', { name: 'Opération en cours…' }).waitFor();
-        },
-      },
-      {
-        etat: 'attente', variante: 'déploiement vérifié',
-        reponses: { [`POST /api/workspaces/${enEchec.slug}/recovery`]: kept },
-        async reached(page) {
-          const shown = await recoveryDialog(page);
-          await shown.getByLabel('Origine HTTPS confirmée').fill(`https://${enEchec.slug}.localhost`);
-          await shown.getByLabel('Secret de provisionnement').fill('secret-de-provisionnement-fictif');
-          await shown.getByRole('button', { name: 'Reprendre sur l’instance vérifiée' }).click();
-          await shown.getByRole('button', { name: 'Reprise en cours…' }).waitFor();
         },
       },
       {
@@ -442,25 +438,18 @@ export const consoleScreens = [
         },
       },
       { etat: 'dialogue ouvert', variante: 'transmettre l’invitation', reached: invitationShown },
-      { etat: 'dialogue ouvert', variante: 'renouveler le lien', reached: reissueDialog },
-      { etat: 'dialogue ouvert', variante: 'corriger l’adresse e-mail', reached: emailDialog },
-      { etat: 'dialogue ouvert', variante: 'déploiement vérifié', reached: recoveryDialog },
       {
-        etat: 'dialogue ouvert', variante: 'secret de provisionnement',
+        etat: 'menu ouvert', variante: 'filtre des états',
         async reached(page) {
-          await actionMenu(page, enAttente, 'Corriger le secret de provisionnement…');
-          await dialog(page, 'Corriger le secret de provisionnement');
-        },
-      },
-      {
-        etat: 'menu ouvert', variante: 'autres actions',
-        async reached(page) {
-          await actionMenu(page, espaceOuvert);
-          await page.getByRole('menuitem', { name: 'Catalogue IA' }).waitFor();
+          await listed(page);
+          await stateFilter(page).click();
+          await page.getByRole('listbox').getByRole('option', { name: 'Déploiement bloqué', exact: true }).waitFor();
         },
       },
     ],
-    exclus: {},
+    exclus: {
+      'erreur sous un champ': 'la recherche et le filtre d’état acceptent toute saisie : aucune erreur ne s’y affiche.',
+    },
   },
   {
     nom: 'console nouvel espace',
@@ -555,6 +544,243 @@ export const consoleScreens = [
     ],
     exclus: {
       vide: noList,
+      'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'console accès',
+    path: pageOf('access'),
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: googleShown },
+      {
+        etat: 'repos', variante: 'désactivée',
+        espaceFictif: { 'GET /api/auth/google/setting': answered(200, fournisseur.connexionGoogleDesactivee) },
+        async reached(page) {
+          await accessShown(page);
+          await page.getByText('Connexion Google : Désactivée').waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'provisionnement non confirmé',
+        path: pageOf('access', enAttente),
+        reached: (page) => unconfirmed(page, 'Accès', 'Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.'),
+      },
+      {
+        etat: 'chargement', variante: 'actualisation de la connexion Google',
+        reponses: { [`GET ${pageOf('access')}?_rsc`]: held },
+        async reached(page) {
+          await googleShown(page);
+          await page.getByRole('button', { name: 'Actualiser la connexion Google' }).click();
+          await refreshing(page, 'Actualiser la connexion Google');
+        },
+      },
+      {
+        etat: 'chargement', variante: 'actualisation de l’invitation',
+        reponses: { [`GET ${pageOf('access')}?_rsc`]: held },
+        async reached(page) {
+          await googleShown(page);
+          await page.getByRole('button', { name: 'Actualiser la première invitation' }).click();
+          await refreshing(page, 'Actualiser la première invitation');
+        },
+      },
+      {
+        // The espace does not answer: the console cannot tell the state of its Google login.
+        etat: 'erreur sous un champ', variante: 'état indisponible',
+        espaceFictif: { 'GET /api/auth/google/setting': answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByText('Connexion Google : État indisponible').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'modification non confirmée',
+        reponses: { [`POST ${api}/google-login`]: answered(503, {}) },
+        async reached(page) {
+          await disabled(page);
+          await page.locator('.gaia-action-toast').filter({ hasText: 'Impossible de confirmer la modification.' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'adresse e-mail',
+        async reached(page) {
+          const shown = await accessDialog(page, 'Corriger l’adresse e-mail…', 'Corriger l’adresse e-mail');
+          await shown.getByRole('button', { name: 'Corriger et créer un nouveau lien' }).click();
+          await shown.getByText('Saisissez une adresse e-mail valide.').waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'désactivation de la connexion Google',
+        reponses: { [`POST ${api}/google-login`]: held },
+        async reached(page) {
+          const shown = await disabled(page);
+          await shown.getByRole('button', { name: 'Désactivation…' }).waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'renouvellement du lien',
+        reponses: { [`POST ${api}/invitation/reissue`]: held },
+        async reached(page) {
+          const shown = await accessDialog(page, 'Renouveler le lien…', 'Renouveler la première invitation ?');
+          await shown.getByRole('button', { name: 'Renouveler le lien' }).click();
+          await shown.getByRole('button', { name: 'Opération en cours…' }).waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'reprise de l’invitation',
+        path: pageOf('access', enAttente),
+        // A native form: its request kept, the page stays as it shows itself once submitted.
+        reponses: { [`POST /api/workspaces/${enAttente.slug}/recovery`]: kept },
+        async reached(page) {
+          await page.getByRole('region', { name: 'Reprise du déploiement' }).waitFor();
+          await hydrated(page, '.sheet-recovery form');
+          await page.getByRole('button', { name: 'Reprendre l’invitation', exact: true }).click();
+          await page.getByRole('button', { name: 'Reprise en cours…' }).waitFor();
+        },
+      },
+      {
+        // The espace confirms the change: the next revision, disabled.
+        etat: 'réussite',
+        reponses: { [`POST ${api}/google-login`]: answered(200, { google: false, revision: fournisseur.connexionGoogle.revision + 1 }) },
+        async reached(page) {
+          await disabled(page);
+          await page.getByText('Connexion Google : Désactivée').waitFor();
+          await page.getByRole('dialog').waitFor({ state: 'detached' });
+        },
+      },
+      {
+        etat: 'accès retiré',
+        reponses: { [`POST ${api}/invitation/handoff`]: answered(401, {}) },
+        async reached(page) {
+          const shown = await accessDialog(page, 'Afficher le lien', 'Transmettre la première invitation');
+          await shown.getByText('Votre session a expiré. Actualisez la page pour vous reconnecter.').waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'transmettre l’invitation',
+        async reached(page) {
+          const shown = await accessDialog(page, 'Afficher le lien', 'Transmettre la première invitation');
+          await shown.getByRole('textbox', { name: 'Lien d’invitation' }).waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'renouveler le lien',
+        reached: (page) => accessDialog(page, 'Renouveler le lien…', 'Renouveler la première invitation ?'),
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'corriger l’adresse e-mail',
+        reached: (page) => accessDialog(page, 'Corriger l’adresse e-mail…', 'Corriger l’adresse e-mail'),
+      },
+      { etat: 'dialogue ouvert', variante: 'désactiver', reached: disableDialog },
+    ],
+    exclus: {
+      vide: noList,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'console capacités',
+    path: pageOf('capabilities'),
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: capabilitiesShown },
+      {
+        etat: 'repos', variante: 'provisionnement non confirmé',
+        path: pageOf('capabilities', enAttente),
+        reached: (page) => unconfirmed(page, 'Capacités', 'Réglages distants indisponibles : le provisionnement de l’espace n’est pas confirmé.'),
+      },
+    ],
+    exclus: {
+      chargement: serverRendered,
+      attente: 'aucune action ne s’y fait : les réglages de ces capacités ne sont pas encore disponibles.',
+      'erreur sous un champ': 'aucun champ ne s’y remplit.',
+      vide: noList,
+      réussite: 'aucune action ne s’y fait.',
+      'accès retiré': sessionLapsed,
+      'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'console reprise',
+    path: pageOf('branding', enEchec),
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: recoveryShown },
+      {
+        etat: 'chargement',
+        reponses: { [`GET ${pageOf('branding', enEchec)}?_rsc`]: held },
+        async reached(page) {
+          await recoveryShown(page);
+          await page.getByRole('button', { name: 'Actualiser le suivi' }).click();
+          await refreshing(page, 'Actualiser le suivi');
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'champs requis',
+        async reached(page) {
+          await recoveryShown(page);
+          await page.getByRole('button', { name: 'Reprendre sur l’instance vérifiée' }).click();
+          await page.getByText('Indiquez l’origine HTTPS confirmée.').waitFor();
+          await page.getByText('Indiquez le secret de provisionnement.').waitFor();
+        },
+      },
+      {
+        // The fiche after the console refused a recovery, as it comes back from it.
+        etat: 'erreur sous un champ', variante: 'reprise refusée',
+        path: `${pageOf('branding', enEchec)}?reprise=recover#reprise`,
+        async reached(page) {
+          await recoveryShown(page);
+          await page.getByText('Vérifiez l’origine HTTPS et le secret de provisionnement, puis réessayez.').waitFor();
+        },
+      },
+      {
+        // The fiche after the espace refused the secret, under the field it belongs to.
+        etat: 'erreur sous un champ', variante: 'secret invalide',
+        path: `${pageOf('branding', enEchec)}?reprise=secret#reprise`,
+        async reached(page) {
+          await recoveryShown(page);
+          await page.getByText('Le secret de provisionnement est invalide. Vérifiez-le dans l’outil d’exploitation, puis réessayez.').waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        // A native form: its request kept, the page stays as it shows itself once submitted.
+        reponses: { [`POST /api/workspaces/${enEchec.slug}/recovery`]: kept },
+        async reached(page) {
+          await recovered(page);
+          await page.getByRole('button', { name: 'Reprise en cours…' }).waitFor();
+        },
+      },
+    ],
+    exclus: {
+      vide: noList,
+      réussite: 'la reprise acceptée change l’espace et rouvre sa fiche dans son nouvel état : la vérification ne modifie aucun espace.',
+      'accès retiré': sessionLapsed,
+      'dialogue ouvert': 'la reprise se saisit dans la fiche, sans boîte de dialogue.',
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    nom: 'console assistance',
+    path: pageOf('assistance'),
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: assistanceShown },
+      {
+        etat: 'repos', variante: 'provisionnement non confirmé',
+        path: pageOf('assistance', enAttente),
+        reached: (page) => unconfirmed(page, 'Assistance', 'Assistance indisponible : le provisionnement de cet espace n’est pas confirmé.'),
+      },
+    ],
+    exclus: {
+      chargement: serverRendered,
+      attente: 'aucune session représentée ne s’ouvre depuis cette console.',
+      'erreur sous un champ': 'aucun champ ne s’y remplit.',
+      vide: noList,
+      réussite: 'aucune action ne s’y fait.',
+      'accès retiré': sessionLapsed,
       'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
@@ -679,72 +905,6 @@ export const consoleScreens = [
     exclus: {
       'accès retiré': sessionLapsed,
       'dialogue ouvert': noDialog,
-      'menu ouvert': noMenu,
-    },
-  },
-  {
-    nom: 'console connexion Google',
-    path: pageOf('google-login'),
-    session: 'fournisseur',
-    etats: [
-      { etat: 'repos', reached: googleShown },
-      {
-        etat: 'repos', variante: 'désactivée',
-        espaceFictif: { 'GET /api/auth/google/setting': answered(200, fournisseur.connexionGoogleDesactivee) },
-        async reached(page) {
-          await page.getByText('Connexion Google : Désactivée').waitFor();
-          await hydrated(page, '.provider-form-actions button');
-        },
-      },
-      {
-        etat: 'chargement', variante: 'actualisation',
-        reponses: { [`GET ${pageOf('google-login')}?_rsc`]: held },
-        async reached(page) {
-          await googleShown(page);
-          await page.getByRole('button', { name: 'Actualiser la connexion Google' }).click();
-          await refreshing(page, 'Actualiser la connexion Google');
-        },
-      },
-      {
-        // The espace does not answer: the console cannot tell the state of its Google login.
-        etat: 'erreur sous un champ', variante: 'état indisponible',
-        espaceFictif: { 'GET /api/auth/google/setting': answered(503, { error: 'unavailable' }) },
-        async reached(page) {
-          await page.getByText('Connexion Google : État indisponible').waitFor();
-          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
-        },
-      },
-      {
-        etat: 'erreur sous un champ', variante: 'modification non confirmée',
-        reponses: { [`POST ${api}/google-login`]: answered(503, {}) },
-        async reached(page) {
-          await disabled(page);
-          await page.locator('.gaia-action-toast').filter({ hasText: 'Impossible de confirmer la modification.' }).waitFor();
-        },
-      },
-      { etat: 'dialogue ouvert', variante: 'désactiver', reached: disableDialog },
-      {
-        etat: 'attente',
-        reponses: { [`POST ${api}/google-login`]: held },
-        async reached(page) {
-          const shown = await disabled(page);
-          await shown.getByRole('button', { name: 'Désactivation…' }).waitFor();
-        },
-      },
-      {
-        // The espace confirms the change: the next revision, disabled.
-        etat: 'réussite',
-        reponses: { [`POST ${api}/google-login`]: answered(200, { google: false, revision: fournisseur.connexionGoogle.revision + 1 }) },
-        async reached(page) {
-          await disabled(page);
-          await page.getByText('Connexion Google : Désactivée').waitFor();
-          await page.getByRole('dialog').waitFor({ state: 'detached' });
-        },
-      },
-    ],
-    exclus: {
-      vide: noList,
-      'accès retiré': sessionLapsed,
       'menu ouvert': noMenu,
     },
   },

@@ -59,7 +59,7 @@ export function needsAttention(workspace: Workspace) {
   return Boolean(workspace.brandingUnconfirmed) || tone === 'problem' || tone === 'todo';
 }
 
-export function workspaceInventory(workspaces: Workspace[], view: InventoryView) {
+export function workspaceInventory(workspaces: Workspace[], view: Extract<InventoryView, 'tous' | 'a-traiter'>) {
   const pending: Workspace[] = [];
   const other: Workspace[] = [];
   for (const workspace of workspaces) {

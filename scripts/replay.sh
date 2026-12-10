@@ -90,6 +90,7 @@ EOF
 else
   export GAIA_PROVISION_COMMAND="$work/provision"
   export GAIA_REPLAY_LOST_RESULT_SLUG="${slugs[0]}" GAIA_REPLAY_CORRUPT_CREDENTIAL_SLUG="${slugs[1]}"
+  export GAIA_REPLAY_REFUSE_INSPECTION_FILE="$work/refuse-next-inspection"
   cat >"$GAIA_PROVISION_COMMAND" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -116,9 +117,9 @@ if [[ $# == 0 ]]; then
   fi
   exec "$GAIA_REPLAY_PROVISION" <<<"$request"
 fi
-# The first inspection through the controller also exercises a correction retry.
-if [[ ${1:-} == inspect && ${2:-} == "$GAIA_REPLAY_LOST_RESULT_SLUG" ]] &&
-   (set -o noclobber; : >"${0%/*}/inspect-refused") 2>/dev/null; then
+# Fail the inspection for the correction attempt, not an earlier settings read.
+if [[ ${1:-} == inspect && ${2:-} == "$GAIA_REPLAY_LOST_RESULT_SLUG" && -f "$GAIA_REPLAY_REFUSE_INSPECTION_FILE" ]] &&
+   mv -- "$GAIA_REPLAY_REFUSE_INSPECTION_FILE" "${GAIA_REPLAY_REFUSE_INSPECTION_FILE}.consumed"; then
   exit 1
 fi
 exec "$GAIA_REPLAY_PROVISION" "$@"

@@ -5,23 +5,33 @@
   gap: 0.625rem 1rem;
 }
 
+.inventory-search,
+.inventory-state {
+  display: grid;
+  gap: 0.25rem;
+}
+.inventory-search { flex: 1 1 15rem; min-inline-size: 0; }
+.inventory-state button { justify-content: space-between; }
+.provider-control.inventory-create {
+  align-self: end;
+  margin-inline-start: auto;
+  border: 1px solid var(--gaia-primary-border, var(--accent));
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.provider-control.inventory-create:hover { background: var(--gaia-primary-hover, var(--accent)); }
+
 .inventory-follow-up {
   display: flex;
   align-items: center;
   gap: 0.625rem 1rem;
-  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
-.inventory-filter > a {
-  min-block-size: var(--provider-control-height);
-  padding-block: 0;
-  font-size: 0.875rem;
-}
-
-.inventory-count { font-variant-numeric: tabular-nums; }
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }
 
-.provider-content > :is(.inventory-tools, .inventory-table-area, .inventory-empty) {
+.provider-content > :is(.inventory-tools, .inventory-follow-up, .inventory-table-area, .inventory-empty) {
   inline-size: 100%;
   max-inline-size: 65rem;
 }
@@ -29,8 +39,9 @@
 .inventory-table { overflow-wrap: anywhere; }
 
 @container gaia-table-wide (width >= 46rem) {
-  .inventory-table thead th:first-child { width: 30%; }
-  .inventory-table thead th:nth-child(2) { width: 40%; }
+  .inventory-table thead th:first-child { width: 23%; }
+  .inventory-table thead th:nth-child(2) { width: 25%; }
+  .inventory-table thead th:nth-child(3) { width: 30%; }
 }
 
 .inventory-workspace-name { font-weight: 600; }
@@ -42,17 +53,6 @@
   font-weight: 400;
 }
 .inventory-table tr:has(.inventory-workspace-name:target) > td { background: var(--auth-neutral-surface); }
-
-.inventory-row-actions { display: flex; align-items: center; gap: 0.25rem; }
-.inventory-row-actions .inventory-more {
-  flex: none;
-  inline-size: 2rem;
-  min-block-size: 2rem;
-  margin-inline-start: auto;
-  padding: 0;
-}
-.inventory-more[aria-expanded="true"] { background: var(--auth-neutral-surface); }
-.inventory-menu-icon { display: inline-flex; }
 
 .inventory-status {
   display: flex;
@@ -88,6 +88,7 @@
 }
 
 .inventory-empty p { color: var(--muted); }
+.inventory-empty button { justify-self: start; }
 .inventory-empty a { width: fit-content; color: var(--accent); }
 
 @supports (corner-shape: squircle) {

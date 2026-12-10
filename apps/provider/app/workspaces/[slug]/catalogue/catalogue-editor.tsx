@@ -98,7 +98,7 @@ function CatalogueForm({ slug, csrf, catalogue, readFailed, refreshing, refresh,
         <Select value={route?.id ?? null} onChange={id => { const selected = routes.find(candidate => candidate.id === id); if (selected) update(model.id, { routeId: selected.id, fingerprint: selected.fingerprint }); }} isDisabled={disabled || !routes.length} placeholder="Choisir une route">
           <Label className="gaia-label">Route approuvable</Label>
           <Button className="gaia-button provider-control provider-control-outline catalogue-route-trigger"><SelectValue>{route?.model ?? 'Route inactive ou épingle obsolète'}</SelectValue><Pictogram name="chevron" /></Button>
-          <Popover className="provider-catalogue-popover"><ListBox items={routes}>{item => <ListBoxItem id={item.id} textValue={item.model}>{item.model} — {item.gateway}/{item.provider}</ListBoxItem>}</ListBox></Popover>
+          <Popover className="provider-select-popover"><ListBox items={routes}>{item => <ListBoxItem id={item.id} textValue={item.model}>{item.model} — {item.gateway}/{item.provider}</ListBoxItem>}</ListBox></Popover>
         </Select>
         {route && <p className="branding-note">{route.gateway}/{route.provider} · Coût relatif : {route.inputCredits} / {route.outputCredits} crédits par jeton (entrée / sortie) · Limite de texte Gaia : {Math.round(route.contextBytes / 1024)} Kio</p>}
         {!route && <p>Cette route ne peut pas être utilisée. Retirez ce modèle ou choisissez une nouvelle route qualifiée.</p>}

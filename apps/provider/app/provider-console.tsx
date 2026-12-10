@@ -15,6 +15,7 @@ export function ProviderConsole({ title, csrf, home, section, children }: {
       <aside className="provider-sidebar">
         <a className="provider-brand" href="/" aria-label="Gaia — Console fournisseur">
           <img src="/gaia.svg" alt="" />
+          <span>Console fournisseur</span>
         </a>
         <nav aria-label="Console fournisseur">
           <a className={`provider-control${section ? '' : ' provider-current'}`} href="/" aria-current={home ? 'page' : undefined}>

@@ -263,9 +263,10 @@ async function followed(instance, expected) {
 
 // Fills the inventory of a console through its normal interfaces: each espace is created, and its first
 // invitation then shown and confirmed, or renewed, until the list shows the follow-up of console.mjs.
-async function prepareInventory(instance) {
+async function prepareInventory(instance, inventaire = fournisseur.inventaire) {
+  if (!inventaire.length) return;
   const created = {};
-  for (const espace of fournisseur.inventaire) {
+  for (const espace of inventaire) {
     await post(instance, '/api/workspaces', {
       slug: espace.slug, name: espace.nom, logoUrl: '', color: gaiaParDefaut.couleurPrimaire,
       email: fournisseur.premierAdministrateur(espace),
@@ -273,7 +274,7 @@ async function prepareInventory(instance) {
     created[espace.slug] = ['Transmission confirmée', 'Renouvellement refusé'].includes(espace.suivi) ? 'Invitation prête' : espace.suivi;
   }
   await followed(instance, created);
-  for (const espace of fournisseur.inventaire) {
+  for (const espace of inventaire) {
     const invitation = `/api/workspaces/${espace.slug}/invitation`;
     if (espace.suivi === 'Transmission confirmée') {
       const { receipt } = await post(instance, `${invitation}/handoff`, {});
@@ -281,7 +282,7 @@ async function prepareInventory(instance) {
     }
     if (espace.suivi === 'Renouvellement refusé') await post(instance, `${invitation}/reissue`, {});
   }
-  await followed(instance, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
+  await followed(instance, Object.fromEntries(inventaire.map(({ slug, suivi }) => [slug, suivi])));
 }
 
 // Fills the common registry of AI services of a console through its normal interfaces: each service of
@@ -354,20 +355,28 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
   stage('console fournisseur : démarrage');
   const options = { command, certificate: espaces.certificate, resolution, signal };
   let remplie = await startConsole(join(directory, 'remplie'), options);
+  onCleanup('console fournisseur', () => remplie?.stop());
   const vide = await startConsole(join(directory, 'vide'), options);
   onCleanup('console fournisseur sans espace', vide.stop);
 
+  // Workspaces still deploying on shutdown are turned into deployment_uncertain on startup: create them
+  // after the stop/seed/restart cycle so their status stays « Déploiement en cours ».
+  const settled = fournisseur.inventaire.filter(({ suivi }) => suivi !== 'Déploiement en cours');
+  const inProgress = fournisseur.inventaire.filter(({ suivi }) => suivi === 'Déploiement en cours');
+
   stage('console fournisseur : inventaire');
-  await prepareInventory(remplie);
+  await prepareInventory(remplie, settled);
   stage('console fournisseur : registre des services IA');
   const registryIds = await prepareRegistry(remplie);
   // The registry holds an exclusive lock while the console runs: the pre-registered models are seeded while
   // it is stopped, then it is started again on the same state, port and session.
   const reuse = { port: remplie.port, password: remplie.password, stateKey: remplie.stateKey };
   await remplie.stop();
+  remplie = null;
   seedRegisteredModels(join(directory, 'remplie', 'etat'), registryIds);
   seedAssignmentMirror(join(directory, 'remplie', 'etat'), registryIds);
   remplie = await startConsole(join(directory, 'remplie'), options, reuse);
-  onCleanup('console fournisseur', remplie.stop);
+  await prepareInventory(remplie, inProgress);
+  await followed(remplie, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
   return { remplie, vide, espaces };
 }

@@ -1269,9 +1269,9 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   de 420 px. Le panneau s’adapte aux écrans étroits. La connexion d’un espace client garde
   le nom de l’entreprise, accompagné de son logo si elle en a configuré un. L’accès à la
   console reste réservé à l’équipe d’exploitation et sa session est distincte des sessions clients.
-- **Espaces.** Les onglets « Tous / À traiter / Nouvel espace » restent visibles sur la liste
-  et sur le formulaire de création. Les deux premiers conservent leurs compteurs.
-  L’onglet courant est souligné par un filet nuit sous le contrôle, distinct du contour de focus.
+- **Espaces.** La recherche et le filtre d’état sont suivis de l’action principale
+  « Créer un espace », alignée à droite lorsque la largeur le permet.
+  Elle ouvre la page de création sans onglets de filtre.
   L’heure du dernier relevé et le bouton discret à pictogramme seul `refaire`
   (nom accessible « Actualiser le suivi », remplacé visuellement par un indicateur CSS
   pendant l’attente) restent groupés, y compris en disposition étroite.
@@ -1288,18 +1288,17 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   « i » gris pour un état final. L’explication suit en gris. Le pictogramme et le rouge ne
   remplacent pas le texte. Distinguer le déploiement de la remise de l’invitation.
 - **Actions d’une ligne.** La prochaine action est soulignée comme « Modifier les droits »
-  dans « Membres », sans contour au repos ; les autres sont derrière le bouton de trois points
-  (32 px), aligné à droite à 12 px du bord du tableau sur grand écran. L’inventaire indique
-  quand vérifier l’instance dans l’outil d’exploitation. Les dialogues de reprise, de renouvellement et de correction rappellent
-  l’espace concerné. Le renouvellement indique que l’adresse ne change pas et que l’ancien lien
-  sera invalidé. Si une correction d’adresse est refusée mais reste possible, le dialogue garde
-  l’adresse saisie et explique le refus.
+  dans « Membres », sans contour au repos. Les réglages et actions secondaires se trouvent
+  dans la fiche de l’espace, ouverte depuis son nom. L’inventaire indique quand vérifier
+  l’instance dans l’outil d’exploitation. Les dialogues de renouvellement et de correction
+  de l’invitation dans Accès rappellent l’espace concerné. Le renouvellement indique que
+  l’adresse ne change pas et que l’ancien lien sera invalidé. Si une correction d’adresse
+  est refusée mais reste possible, le dialogue garde la saisie et explique le refus.
 - **Reprise d’un déploiement vérifié.** Après vérification de l’instance dans l’outil
-  d’exploitation, « Renseigner le déploiement vérifié… » ouvre le dialogue partagé depuis
-  l’action principale. « Corriger le secret de provisionnement… » l’ouvre depuis le menu.
-  Le focus initial va sur l’origine HTTPS si elle est demandée, sinon sur le secret,
-  toujours masqué et jamais prérempli. Annuler efface la saisie sans modifier l’espace.
-  La soumission reprend l’invitation sur l’instance existante sans redéployer.
+  d’exploitation, « Renseigner le déploiement vérifié » ouvre la fiche au titre du bloc
+  de reprise. La correction du secret se fait dans ce même bloc. Le secret reste masqué
+  et jamais prérempli. Annuler efface la saisie sans modifier l’espace. Une seule soumission
+  peut être en cours ; le pictogramme d’actualisation relit le suivi sans perdre le filtre.
 - **Nouvel espace.** Une page à part, en trois parties (espace, apparence, premier
   administrateur). Une erreur de validation garde les valeurs saisies et affiche le motif.
   Un envoi au-delà de la limite de taille ne conserve pas les valeurs.

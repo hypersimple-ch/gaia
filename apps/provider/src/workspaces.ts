@@ -35,6 +35,7 @@ export type WorkspaceStore = {
   create(form: URLSearchParams): string;
   resume(slug: string, form?: URLSearchParams): void;
   reissue(slug: string, form?: URLSearchParams): Promise<void>;
+  initialBranding(slug: string): Branding | undefined;
   readBranding(slug: string): Promise<{ branding: Branding; confirmed: boolean }>;
   updateBranding(slug: string, form: URLSearchParams): Promise<void>;
   readCredits(slug: string): Promise<ProviderCredits>;
@@ -625,6 +626,13 @@ export function openWorkspaces(): WorkspaceStore {
       } finally {
         inspecting.delete(slug);
       }
+    },
+    initialBranding(slug: string) {
+      const current = workspace(slug);
+      if (!current || canEditWorkspaceSettings(current)) return undefined;
+      if (!canRecoverDeployment(current.status) && !['deploying', 'issuing', 'invitation_pending'].includes(current.status)) return undefined;
+      const { name, logoUrl, color } = load<Pending>(slug, 'pending').input;
+      return { name, logoUrl, color };
     },
     async readBranding(slug: string) {
       const origin = editableWorkspaceOrigin(slug);
