@@ -72,3 +72,145 @@ export const catalogueVide = { revision: '00000000-0000-4000-8000-000000000000',
 // the same, disabled.
 export const connexionGoogle = { google: true, revision: 3 };
 export const connexionGoogleDesactivee = { google: false, revision: 3 };
+
+// The common registry of AI services the console holds (« Modèles », ticket #209): two fictitious services,
+// each with its named inference connections. No key appears here: a key is never read back.
+export const registreServices = [
+  { id: 'a1f0c2d4e6b8a0c2e4f6a8b0', label: 'Service A', endpoint: 'https://service-a.example.test/v1',
+    connections: [
+      { id: 'b1c3d5e7f9a1b3c5d7e9f1a3', serviceId: 'a1f0c2d4e6b8a0c2e4f6a8b0', label: 'clé 1', createdAt: '2026-12-01T08:00:00.000Z' },
+      { id: 'c2d4e6f8a0b2c4d6e8f0a2b4', serviceId: 'a1f0c2d4e6b8a0c2e4f6a8b0', label: 'clé 2', createdAt: '2026-12-01T08:05:00.000Z' },
+    ] },
+  { id: 'd3e5f7a9b1c3d5e7f9a1b3c5', label: 'Service B', endpoint: 'https://service-b.example.test/v1',
+    connections: [
+      { id: 'e4f6a8b0c2d4e6f8a0b2c4d6', serviceId: 'd3e5f7a9b1c3d5e7f9a1b3c5', label: 'clé 1', createdAt: '2026-12-02T09:00:00.000Z' },
+    ] },
+];
+
+// What a model of the registry is, as the console reads it (apps/provider/src/ai-services.ts), with what
+// its service published of it. No Gaia credit scale is held here: the common registry carries published
+// prices only, and says « non communiqué » when a service publishes none.
+const modele = (connectionId, serviceId, id, modelId, extra = {}) => ({
+  id, connectionId, serviceId, modelId,
+  ownedBy: 'synthetique', capabilities: [], contextWindow: null, maxOutputTokens: null, prices: [],
+  priceLabel: 'non communiqué', available: true, missingSince: null, createdAt: '2026-12-03T10:00:00.000Z',
+  ...extra,
+});
+
+// What each connection of the registry knows of its models (ticket #210), as the recette names them:
+// alpha-v2 and beta-v3 through A/clé 1, memo-v1 through A/clé 2, flash-v4 through B/clé 1. The console of
+// the rendered check declares the services and their connections, but asks no discovery: its endpoints are
+// fictitious. These are the answers the browser gives in its place, for the states of the « Modèles »
+// screen. B/clé 1 shows a connection whose last discovery failed: what it discovered before is still shown,
+// and its pre-registered flash-v4, which the last successful discovery no longer listed, is flagged.
+const [aCle1, aCle2, bCle1] = registreServices.flatMap(({ connections }) => connections);
+const alpha = { id: 'alpha-v2', ownedBy: 'synthetique', capabilities: ['chat', 'tools'], contextWindow: 262_144, maxOutputTokens: 8_192,
+  prices: [
+    { direction: 'input', amount: '1.50', currency: 'CHF', unit: 'per_million_tokens' },
+    { direction: 'output', amount: '6', currency: 'CHF', unit: 'per_million_tokens' },
+  ] };
+const beta = { id: 'beta-v3', ownedBy: 'synthetique', capabilities: ['chat'], contextWindow: 131_072, maxOutputTokens: null, prices: [] };
+const gamma = { id: 'gamma-v1', ownedBy: 'synthetique', capabilities: [], contextWindow: null, maxOutputTokens: null, prices: [] };
+const memo = { id: 'memo-v1', ownedBy: 'synthetique', capabilities: [], contextWindow: null, maxOutputTokens: null, prices: [] };
+const flash = { id: 'flash-v4', ownedBy: 'synthetique', capabilities: ['chat'], contextWindow: 32_768, maxOutputTokens: 4_096, prices: [] };
+const flashSuivant = { id: 'flash-v5', ownedBy: 'synthetique', capabilities: ['chat'], contextWindow: 65_536, maxOutputTokens: 8_192, prices: [] };
+const label = (prices) => (prices.length
+  ? prices.map(({ direction, amount, currency }) => `${amount} ${currency} par million de tokens (${direction === 'input' ? 'entrée' : 'sortie'})`).join(' · ')
+  : 'non communiqué');
+const decouverte = (connectionId, refreshedAt, models, failure = null) => ({
+  connectionId, refreshedAt, failedAt: failure ? '2026-12-03T11:00:00.000Z' : null, failure,
+  models: models.map(({ prices, ...rest }) => ({ ...rest, prices, priceLabel: label(prices) })),
+});
+export const registreModeles = [
+  { connectionId: aCle1.id, serviceId: aCle1.serviceId,
+    discovery: decouverte(aCle1.id, '2026-12-03T10:00:00.000Z', [alpha, beta, gamma]),
+    models: [
+      modele(aCle1.id, aCle1.serviceId, 'f1a2b3c4d5e6f7a8b9c0d1e2', 'alpha-v2', { ...alpha, priceLabel: label(alpha.prices) }),
+      modele(aCle1.id, aCle1.serviceId, 'a2b3c4d5e6f7a8b9c0d1e2f3', 'beta-v3', { ...beta, priceLabel: label(beta.prices) }),
+    ] },
+  { connectionId: aCle2.id, serviceId: aCle2.serviceId,
+    discovery: decouverte(aCle2.id, '2026-12-03T10:05:00.000Z', [memo]),
+    models: [modele(aCle2.id, aCle2.serviceId, 'b3c4d5e6f7a8b9c0d1e2f3a4', 'memo-v1', { ...memo, priceLabel: label(memo.prices) })] },
+  { connectionId: bCle1.id, serviceId: bCle1.serviceId,
+    discovery: decouverte(bCle1.id, '2026-12-02T09:30:00.000Z', [flashSuivant], 'Le service a refusé la liste des modèles (HTTP 503).'),
+    models: [modele(bCle1.id, bCle1.serviceId, 'c4d5e6f7a8b9c0d1e2f3a4b5', 'flash-v4',
+      { ...flash, priceLabel: label(flash.prices), available: false, missingSince: '2026-12-02T09:30:00.000Z' })] },
+];
+
+// The model A/clé 1 discovered and did not pre-register yet, as the console answers its pre-registration.
+export const modeleGamma = modele(aCle1.id, aCle1.serviceId, 'e6f7a8b9c0d1e2f3a4b5c6d7', 'gamma-v1', { ...gamma, priceLabel: label(gamma.prices) });
+
+// What the console answers when a connection is asked for its models: what its discovery knows, and the
+// models it pre-registered, as they now stand.
+export const reponseDecouverte = (connectionId) => {
+  const { discovery, models } = registreModeles.find((entry) => entry.connectionId === connectionId);
+  return { discovery, models };
+};
+
+// The common registry as the console shows it: each service, its connections, and for each connection what
+// its discovery knows and the models it pre-registered.
+export const registre = registreServices.map((service) => ({
+  ...service,
+  connections: service.connections.map((connection) => {
+    const { discovery, models } = registreModeles.find(({ connectionId }) => connectionId === connection.id);
+    return { ...connection, discovery, models };
+  }),
+}));
+
+// The pre-registered models the console holds for the « Affectations » screen: the registry as the page
+// reads it (services, connections and their pre-registered models), without discovery. These are the models
+// the selector offers; a service and a key alone are never a choice.
+export const registreAffectations = registreServices.map((service) => ({
+  ...service,
+  connections: service.connections.map((connection) => ({
+    ...connection,
+    models: registreModeles.find(({ connectionId }) => connectionId === connection.id).models,
+  })),
+}));
+
+// The assignments of the opened espace (GET /api/inference/routes), as the instance stores them: two chat
+// assignments, one condensation du contexte and one mémoire persistante (ticket #214), each an exact
+// pre-registered model with its local name and two independent tariffs in credits per million. Condensation
+// and memory keep at most one active assignment each and never appear in the chat selector.
+export const affectations = [
+  { id: 'route-good', connectionId: aCle1.id, model: 'beta-v3', usage: 'chat', name: 'Good', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500, createdAt: '2026-12-04T08:00:00.000Z', updatedAt: '2026-12-04T08:00:00.000Z' },
+  { id: 'route-fast', connectionId: bCle1.id, model: 'flash-v4', usage: 'chat', name: 'Fast', inputCreditsPerMillion: 100, outputCreditsPerMillion: 200, createdAt: '2026-12-04T08:05:00.000Z', updatedAt: '2026-12-04T08:05:00.000Z' },
+  { id: 'route-condensation', connectionId: aCle1.id, model: 'alpha-v2', usage: 'condensation', name: 'Condensation', inputCreditsPerMillion: 200, outputCreditsPerMillion: 600, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z' },
+  { id: 'route-memo', connectionId: aCle1.id, model: 'beta-v3', usage: 'memory', name: 'Mémoire', inputCreditsPerMillion: 300, outputCreditsPerMillion: 900, createdAt: '2026-12-09T08:05:00.000Z', updatedAt: '2026-12-09T08:05:00.000Z' },
+];
+export const affectationsVides = [];
+
+// The conversational settings of the chat assignments of the opened espace (GET /api/inference/chat-catalogue,
+// ticket #213): a description per assignment, the default chat model and the order of the reserves, by route id.
+export const reglagesChat = {
+  descriptions: { 'route-good': 'Rédaction soignée', 'route-fast': 'Réponses rapides' },
+  defaultRouteId: 'route-good', fallbackOrder: ['route-fast'],
+};
+export const reglagesChatVides = { descriptions: {}, fallbackOrder: [] };
+
+// The assignments each fictitious espace holds (ticket #215), as its instance answers them: the opened
+// espace holds the two above; Rouge Conseil holds one assignment of its own on A/clé 1, so a connection and
+// a model can concern several espaces, and an espace can hold none. The spaces the registry shows concerned
+// are derived from these, never invented.
+export const affectationsParEspace = {
+  [espaceOuvert.slug]: affectations,
+  'rouge-conseil': [
+    { id: 'route-rouge', connectionId: aCle1.id, model: 'alpha-v2', usage: 'chat', name: 'Rouge', inputCreditsPerMillion: 300, outputCreditsPerMillion: 900, createdAt: '2026-12-05T09:00:00.000Z', updatedAt: '2026-12-05T09:00:00.000Z' },
+  ],
+};
+export const affectationsDe = (slug) => affectationsParEspace[slug] ?? affectationsVides;
+
+// The espaces concerned by each connection and each pre-registered model, as the console reads its mirror:
+// the spaces whose assignments name them, in the order of the inventory.
+const concernes = (predicate) => inventaire
+  .filter((espace) => affectationsDe(espace.slug).some(predicate))
+  .map(({ slug, nom }) => ({ slug, name: nom }));
+export const espacesConnexion = (connectionId) => concernes((route) => route.connectionId === connectionId);
+export const espacesModele = (connectionId, model) => concernes((route) => route.connectionId === connectionId && route.model === model);
+
+// The applied state the instance answers when the console pushes a connection (no key comes back): it echoes
+// the id, label and immutable endpoint it was given.
+export const reponseConnexionPoussee = (connectionId, body) => ({
+  id: connectionId, label: body.label, endpoint: body.endpoint, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z',
+});
+export const reponseRoutePoussee = (route) => ({ ...route, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z' });

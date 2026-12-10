@@ -3,6 +3,11 @@ import type { z } from 'zod';
 import type { creditAdjustmentInput, creditAllocationsInput, creditCycleInput } from './input.js';
 import type { TenantDatabase } from './store.js';
 import { lockWorkspace } from './workspace-lock.js';
+import pg from 'pg';
+
+// Exact integer reads: PostgreSQL bigint results reach the ledger as BigInt, never as a float (ticket #216).
+// int8 carries no other value in this schema; the parser is process-global for every pg client.
+pg.types.setTypeParser(20, BigInt);
 
 type Scope = 'company' | 'individual';
 type AlertInput = { cycle_id: string; scope: Scope; subject: string };
@@ -11,7 +16,8 @@ export type CreditTables = {
   gaia_credit_allocation: { cycle_id: string; user_id: string; budget: number };
   gaia_credit_usage: {
     event_id: string; cycle_id: string; user_id: string; model: string;
-    weighted_credits: number; charged: number; occurred_at: Generated<Date>;
+    // Exact sub-credit units (1e-6 credit), stored as numeric(26,6); read back as bigint.
+    weighted_microcredits: bigint; charged_microcredits: bigint; occurred_at: Generated<Date>;
   };
   gaia_credit_alert: AlertInput & { id: Generated<string> };
   gaia_credit_alert_ack: { alert_id: string; user_id: string };
@@ -24,8 +30,19 @@ type CycleInput = z.infer<typeof creditCycleInput>;
 type AllocationsInput = z.infer<typeof creditAllocationsInput>;
 type AdjustmentInput = z.infer<typeof creditAdjustmentInput>;
 type CreditStep = Readonly<{ cycleId: string; userId: string }>;
-type UsageEvent = Readonly<{ id: string; model: string; weightedCredits: number }>;
+// The caller weights a call in exact microcredits; no per-call rounding ever happens here (ticket #216).
+type UsageEvent = Readonly<{ id: string; model: string; weightedMicrocredits: number }>;
 type Settlement = { charged: number; exhausted: boolean };
+
+// One credit is exactly 1e6 microcredits. Budgets and envelopes stay whole credits; every balance and
+// cap comparison below runs in exact integer microcredits, so fractional debits never drift.
+export const MICRO_PER_CREDIT = 1_000_000;
+// Matches the legacy 2_147_483_647-credit ceiling in exact microcredits (< Number.MAX_SAFE_INTEGER, fits numeric(26,6)).
+const MAX_MICROCREDITS = 2_147_483_647 * MICRO_PER_CREDIT;
+const microBudget = (credits: number) => BigInt(credits) * BigInt(MICRO_PER_CREDIT);
+const toCredits = (micro: bigint) => Number(micro) / MICRO_PER_CREDIT;
+// Exact sum of debited microcredits, read as bigint so no float ever enters the ledger arithmetic.
+const chargedSum = sql<bigint | null>`sum(charged_microcredits)::bigint`;
 
 const today = sql<string>`(statement_timestamp() at time zone 'UTC')::date`;
 const cycleColumns = ['id', sql<string>`starts_on::text`.as('startsOn'),
@@ -49,21 +66,23 @@ function allocations(database: Executor, cycleId: string) {
 
 async function individualBalance(database: Executor, cycleId: string, userId: string) {
   const consumed = spending(database, cycleId).where('user_id', '=', userId)
-    .select(sql<number>`coalesce(sum(charged), 0)::int`.as('consumed'));
-  return await allocations(database, cycleId).where('user_id', '=', userId)
-    .select(['budget', consumed.as('consumed')]).$narrowType<{ consumed: number }>()
-    .executeTakeFirst() ?? { budget: 0, consumed: 0 };
+    .select(sql<bigint>`coalesce(${chargedSum}, 0::bigint)`.as('consumed'));
+  const row = await allocations(database, cycleId).where('user_id', '=', userId)
+    .select(['budget', consumed.as('consumed')]).$narrowType<{ consumed: bigint }>()
+    .executeTakeFirst();
+  return { budget: microBudget(row?.budget ?? 0), consumed: row?.consumed ?? 0n };
 }
 
 function memberBalances(database: Executor, cycleId: string) {
-  const balances = spending(database, cycleId).select(['user_id', sql<number>`sum(charged)::int`.as('consumed')])
+  const balances = spending(database, cycleId).select(['user_id', sql<bigint>`coalesce(${chargedSum}, 0::bigint)`.as('consumed')])
     .groupBy('user_id').as('usage');
   return database.selectFrom('gaia_member as member').innerJoin('user', 'user.id', 'member.user_id')
     .leftJoin(allocations(database, cycleId).select(['user_id', 'budget']).as('allocation'),
       'allocation.user_id', 'member.user_id')
     .leftJoin(balances, 'usage.user_id', 'member.user_id')
     .select(['user.id', 'user.email', sql<number>`coalesce(allocation.budget, 0)`.as('budget'),
-      sql<number>`coalesce(usage.consumed, 0)`.as('consumed')]);
+      sql<bigint>`coalesce(usage.consumed, 0::bigint)`.as('consumedMicro')])
+    .$narrowType<{ consumedMicro: bigint }>();
 }
 
 async function totalAllocated(database: Executor, cycleId: string) {
@@ -72,8 +91,8 @@ async function totalAllocated(database: Executor, cycleId: string) {
   return result.allocated;
 }
 
-function reachesThreshold(consumed: number, budget: number) {
-  return budget > 0 && 5 * consumed >= 4 * budget;
+function reachesThreshold(consumed: bigint, budget: bigint) {
+  return budget > 0n && 5n * consumed >= 4n * budget;
 }
 
 async function issueAlerts(database: Executor, alerts: AlertInput[]) {
@@ -82,8 +101,8 @@ async function issueAlerts(database: Executor, alerts: AlertInput[]) {
     .onConflict((conflict) => conflict.columns(['cycle_id', 'scope', 'subject']).doNothing()).execute();
 }
 
-function percentUsed(consumed: number, budget: number) {
-  return budget === 0 ? null : Math.floor(100 * consumed / budget);
+function percentUsed(consumed: bigint, budget: bigint) {
+  return budget === 0n ? null : Number(100n * consumed / budget);
 }
 
 function unreadAlerts(database: Executor, scope: Scope, userId: string) {
@@ -160,11 +179,13 @@ export async function renewExpiredCycles(database: Executor) {
 
 async function snapshot(database: Executor, actorId: string, cycle: CycleInput & { id: string }) {
   const allocated = await totalAllocated(database, cycle.id);
-  const byModel = await spending(database, cycle.id).where('charged', '>', 0)
-    .select(['model', sql<number>`sum(charged)::int`.as('consumed')]).groupBy('model')
-    .orderBy('consumed', 'desc').orderBy('model').execute();
+  const byModel = (await spending(database, cycle.id).where(sql<boolean>`charged_microcredits > 0`)
+    .select(['model', sql<bigint>`coalesce(${chargedSum}, 0::bigint)`.as('consumedMicro')]).groupBy('model')
+    .orderBy('consumedMicro', 'desc').orderBy('model').$narrowType<{ consumedMicro: bigint }>().execute())
+    .map(({ consumedMicro, ...entry }) => ({ ...entry, consumed: toCredits(consumedMicro) }));
   const consumed = byModel.reduce((total, model) => total + model.consumed, 0);
-  const members = await memberBalances(database, cycle.id).orderBy('consumed', 'desc').orderBy('user.email').execute();
+  const members = (await memberBalances(database, cycle.id).orderBy('consumedMicro', 'desc').orderBy('user.email').execute())
+    .map(({ consumedMicro, ...member }) => ({ ...member, consumed: toCredits(consumedMicro) }));
   return {
     cycle: { ...cycle, allocated, unallocated: cycle.envelope - allocated, consumed },
     ...await nextPlan(database, cycle, members),
@@ -347,13 +368,13 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
         for (const { memberId, budget, previousBudget } of input.allocations) {
           const current = byId.get(memberId)!;
           if (current.budget !== previousBudget) return 'allocation_changed' as const;
-          if (budget < current.consumed) return 'budget_below_usage' as const;
+          if (microBudget(budget) < current.consumedMicro) return 'budget_below_usage' as const;
           if (budget === previousBudget) continue;
           allocated += budget - previousBudget;
           changes.push({ cycle_id: cycle.id, user_id: memberId, budget });
           events.push({ actor_email: actor.email, action: 'member_budget_changed' as const,
             target_email: current.email, reason: input.reason });
-          if (!reachesThreshold(current.consumed, previousBudget) && reachesThreshold(current.consumed, budget)) {
+          if (!reachesThreshold(current.consumedMicro, microBudget(previousBudget)) && reachesThreshold(current.consumedMicro, microBudget(budget))) {
             alerts.push({ cycle_id: cycle.id, scope: 'individual', subject: memberId });
           }
         }
@@ -380,45 +401,52 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
       });
     },
 
-    // The caller supplies the stable event ID and the already-weighted billable usage.
-    recordUsage(step: CreditStep, { id, model, weightedCredits }: UsageEvent): Promise<Settlement> {
-      if (!Number.isInteger(weightedCredits) || weightedCredits < 1 || weightedCredits > 2_147_483_647 ||
+    // The caller supplies the stable event ID and the already-weighted billable usage in exact
+    // microcredits (1e-6 credit). Fractional amounts are debited as-is: no per-call ceiling.
+    recordUsage(step: CreditStep, { id, model, weightedMicrocredits }: UsageEvent): Promise<Settlement> {
+      if (!Number.isSafeInteger(weightedMicrocredits) || weightedMicrocredits < 1 || weightedMicrocredits > MAX_MICROCREDITS ||
         !model.trim() || model.length > 160) throw new Error('Invalid billable credit usage');
+      const weighted = BigInt(weightedMicrocredits);
       const { cycleId, userId } = step;
       return inWorkspace(async (transaction) => {
         const prior = await transaction.selectFrom('gaia_credit_usage')
-          .select(['cycle_id', 'user_id', 'model', 'weighted_credits', 'charged'])
+          .select(['cycle_id', 'user_id', 'model',
+            sql<bigint>`weighted_microcredits::bigint`.as('weighted_microcredits'),
+            sql<bigint>`charged_microcredits::bigint`.as('charged_microcredits')])
           .where('event_id', '=', id).executeTakeFirst();
         if (prior && (prior.cycle_id !== cycleId || prior.user_id !== userId ||
-          prior.model !== model || prior.weighted_credits !== weightedCredits)) {
+          prior.model !== model || prior.weighted_microcredits !== weighted)) {
           throw new Error('Credit usage event ID already used for different usage');
         }
         const cycle = await transaction.selectFrom('gaia_credit_cycle').select('envelope')
           .where('id', '=', cycleId).executeTakeFirst();
         if (!cycle || !await member(transaction, userId)) {
-          return { charged: prior?.charged ?? 0, exhausted: true };
+          return { charged: prior ? toCredits(prior.charged_microcredits) : 0, exhausted: true };
         }
         const { budget, consumed } = await individualBalance(transaction, cycleId, userId);
-        if (prior) return { charged: prior.charged, exhausted: consumed >= budget };
+        if (prior) return { charged: toCredits(prior.charged_microcredits), exhausted: consumed >= budget };
         // Each budget includes its spent credits, and the sum of budgets never exceeds the envelope.
-        const charged = Math.min(weightedCredits, budget - consumed);
+        // The remaining balance caps the debit exactly, down to the microcredit.
+        const remaining = budget - consumed;
+        const charged = weighted < remaining ? weighted : remaining;
         await transaction.insertInto('gaia_credit_usage').values({
-          event_id: id, cycle_id: cycleId, user_id: userId, model, weighted_credits: weightedCredits, charged,
+          event_id: id, cycle_id: cycleId, user_id: userId, model, weighted_microcredits: weighted, charged_microcredits: charged,
         }).execute();
-        if (charged) {
+        if (charged > 0n) {
           const alerts: AlertInput[] = [];
           if (!reachesThreshold(consumed, budget) && reachesThreshold(consumed + charged, budget)) {
             alerts.push({ cycle_id: cycleId, scope: 'individual', subject: userId });
           }
           const company = await spending(transaction, cycleId)
-            .select(sql<number>`sum(charged)::int`.as('consumed')).executeTakeFirstOrThrow();
-          if (!reachesThreshold(company.consumed - charged, cycle.envelope) &&
-            reachesThreshold(company.consumed, cycle.envelope)) {
+            .select(sql<bigint>`coalesce(${chargedSum}, 0::bigint)`.as('consumed')).executeTakeFirstOrThrow();
+          const envelope = microBudget(cycle.envelope);
+          if (!reachesThreshold(company.consumed - charged, envelope) &&
+            reachesThreshold(company.consumed, envelope)) {
             alerts.push({ cycle_id: cycleId, scope: 'company', subject: '' });
           }
           await issueAlerts(transaction, alerts);
         }
-        return { charged, exhausted: consumed + charged >= budget };
+        return { charged: toCredits(charged), exhausted: consumed + charged >= budget };
       });
     },
   };

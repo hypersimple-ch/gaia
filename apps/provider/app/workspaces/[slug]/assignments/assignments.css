@@ -1,0 +1,64 @@
+.provider-assignments-form {
+  --gaia-control-height: 2.75rem;
+  display: grid;
+  gap: 1rem;
+  inline-size: min(100%, 46rem);
+}
+.provider-assignments-form h3,
+.provider-assignments-entry legend { font: 600 1.1875rem/1.3 var(--font-display); }
+.provider-assignments-entry {
+  min-inline-size: 0;
+  display: grid;
+  gap: .75rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+.provider-assignments-entry legend { padding-inline-end: .625rem; }
+.provider-assignments-entry .react-aria-Select { display: grid; gap: .375rem; min-inline-size: 0; }
+.assignments-model-trigger { inline-size: 100%; justify-content: space-between; text-align: start; color: var(--foreground); font-weight: 400; }
+.assignments-model-trigger .react-aria-SelectValue { min-inline-size: 0; overflow-wrap: anywhere; }
+.assignments-model-trigger svg { flex: none; }
+.assignments-current { display: grid; gap: .5rem; padding-inline-start: 0; list-style: none; }
+.assignments-current li {
+  display: grid;
+  gap: .125rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.assignments-current span { color: var(--foreground); }
+.assignments-description-row { display: grid; gap: .5rem; justify-items: start; }
+.assignments-edit-fields { display: grid; gap: .75rem; min-inline-size: 0; }
+.assignments-edit-fields .react-aria-Select { display: grid; gap: .375rem; min-inline-size: 0; }
+.provider-assignments-popover {
+  background: var(--surface, #fff);
+  color: var(--foreground, #0f1115);
+  border: 1px solid var(--border, #e2e7ed);
+  border-radius: 16px;
+  padding: .375rem;
+  inline-size: min(var(--trigger-width, 32rem), 32rem, calc(100vw - 2rem));
+  max-block-size: 50vh;
+  overflow: auto;
+  box-shadow: none;
+}
+.provider-assignments-popover .react-aria-ListBox { display: grid; gap: .25rem; }
+.provider-assignments-popover .react-aria-ListBoxItem { cursor: pointer; padding: .5rem .625rem; min-block-size: 2rem; border-radius: 10px; overflow-wrap: anywhere; }
+.provider-assignments-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered]) { background: var(--auth-neutral-surface, #f1f4f8); }
+.provider-assignments-popover .react-aria-ListBoxItem[data-focus-visible] { outline: 2px solid var(--focus, currentColor); outline-offset: -2px; }
+@supports (corner-shape: squircle) {
+  .provider-assignments-entry,
+  .assignments-current li,
+  .provider-assignments-popover { border-radius: 26px; corner-shape: squircle; }
+  .provider-assignments-popover .react-aria-ListBoxItem { border-radius: 16px; corner-shape: squircle; }
+}.assignments-missing { border-color: var(--danger); }
+.assignments-flag { display: flex; align-items: baseline; gap: .375rem; color: var(--muted); font-size: 0.875rem; }
+.assignments-flag .notice-icon { color: var(--danger); }
+.assignments-approval { color: var(--muted); font-size: 0.875rem; }
+.assignments-preview { display: grid; gap: 1rem; min-inline-size: 0; }
+.assignments-diff { display: grid; gap: .5rem; margin: 0; }
+.assignments-diff > div { display: grid; gap: .125rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 10px; overflow-wrap: anywhere; }
+.assignments-diff dt { font-size: 0.8125rem; color: var(--muted); font-weight: 600; }
+.assignments-diff dd { margin: 0; font-size: 0.9375rem; color: var(--foreground); }
+.assignments-diff-changed { background: var(--auth-neutral-surface); }

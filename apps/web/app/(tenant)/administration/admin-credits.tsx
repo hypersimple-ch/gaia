@@ -7,7 +7,8 @@ import { CreditNotices } from "../credit-notice";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData } from "./admin-data";
 import { creditDraftDelta, useCreditDraft, useNextCreditDraft } from "./admin-credit-draft";
 
-const units = new Intl.NumberFormat("fr-CH");
+// Consumption is fractional (microcredit precision, ticket #216); budgets and envelopes stay whole credits.
+const units = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 6 });
 const percent = new Intl.NumberFormat("fr-CH", { style: "percent" });
 
 function budgetPercent(consumed: number, budget: number) {
@@ -204,9 +205,10 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               <tbody role="rowgroup">
                 {members.map(({ id, email, budget, consumed }, index) => {
                   const atThreshold = budget > 0 && 5 * consumed >= 4 * budget;
+                  const minimumBudget = Math.ceil(consumed);
                   const value = draft?.values[id];
                   const invalidBudget = value !== undefined && (!value.trim() || !Number.isInteger(Number(value))
-                    || Number(value) < consumed || Number(value) > cycle.envelope);
+                    || Number(value) < minimumBudget || Number(value) > cycle.envelope);
                   return <tr key={id} role="row">
                     <th scope="row" role="rowheader">{email}</th>
                     <td role="cell" data-label={editing ? undefined : "Budget"}>
@@ -223,8 +225,8 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                           }}>
                           <Label className="gaia-label">Budget en crédits<span className="tenant-credit-sr"> pour {email}</span></Label>
                           <Input ref={index === 0 ? firstField : undefined} className="gaia-input"
-                            inputMode="numeric" min={consumed} max={cycle.envelope} step={1} required />
-                          <FieldFeedback error={invalidBudget ? `Saisissez un nombre entier entre ${units.format(consumed)} et ${units.format(cycle.envelope)}.` : undefined} />
+                            inputMode="numeric" min={minimumBudget} max={cycle.envelope} step={1} required />
+                          <FieldFeedback error={invalidBudget ? `Saisissez un nombre entier entre ${units.format(minimumBudget)} et ${units.format(cycle.envelope)}.` : undefined} />
                         </TextField>
                       ) : units.format(budget)}
                     </td>

@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
 import { providerLog } from './log.ts';
 import type { ProviderCatalogue } from './model-catalogue.ts';
+import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
+import type { AiUsage } from './ai-usages.ts';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
@@ -42,6 +44,21 @@ export type WorkspaceStore = {
   updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
   updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting): Promise<GoogleLoginSetting>;
+  // The inference configuration of an espace (tickets #211/#212), read and pushed over the administration
+  // channel. A connection push carries a write-only key; it is never returned by a read nor logged.
+  readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
+  pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
+  disableInferenceConnection(slug: string, connectionId: string): Promise<{ id: string; disabledAt: string; aborted: number }>;
+  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
+  // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
+  // order, pushed by route id and confirmed against the applied state.
+  readChatSettings(slug: string): Promise<StoredChatSettings>;
+  pushChatSettings(slug: string, settings: StoredChatSettings): Promise<StoredChatSettings>;
+  // The espaces concerned by an inference connection or a pre-registered model (ticket #215): the spaces
+  // whose assignments the console pushed or read name that connection, and that model when one is given.
+  // `inferenceAssignments` is the whole mirror, as the common registry shows it per connection and model.
+  spacesUsing(target: { connectionId: string; model?: string }): { slug: string; name: string }[];
+  inferenceAssignments(): { slug: string; name: string; connectionId: string; model: string; usage: string }[];
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -64,8 +81,8 @@ export function canEditWorkspaceSettings({ origin, status }: Workspace) {
 }
 
 export class InputError extends Error {
-  readonly field?: keyof ProvisionInput | 'slug';
-  constructor(message: string, field?: keyof ProvisionInput | 'slug') {
+  readonly field?: string;
+  constructor(message: string, field?: string) {
     super(message);
     this.field = field;
   }
@@ -269,6 +286,27 @@ async function requestCatalogue(target: Deployment, body?: object) {
   return readTenantJson(response);
 }
 
+// Reading or pushing the inference configuration of an espace (tickets #211/#212): connections and AI routes
+// over the authenticated administration channel. A push carries a write-only key; it is never logged.
+async function requestInference(target: Deployment, path: string, body?: object, conflictMessage = 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.') {
+  const response = await fetch(`${target.origin}/api/inference/${path}`, {
+    method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let errorCode: unknown;
+    try { errorCode = (await readTenantJson(response) as { error?: unknown })?.error; } catch { await response.body?.cancel(); }
+    if (response.status === 409 && errorCode === 'revision_conflict') {
+      throw new InputError('Cette affectation a été modifiée entre-temps. Prévisualisez à nouveau avant d’approuver.', 'expectedRevision');
+    }
+    throw new InputError(response.status === 409
+      ? conflictMessage
+      : 'La configuration d’inférence a été refusée par l’instance.');
+  }
+  return readTenantJson(response);
+}
+
 async function requestGoogleLoginSetting(target: Deployment, change?: GoogleLoginSetting): Promise<GoogleLoginSetting> {
   const response = await fetch(`${target.origin}/api/auth/google/setting`, {
     method: change ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
@@ -327,6 +365,13 @@ export function openWorkspaces(): WorkspaceStore {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS branding_intent (
       slug TEXT PRIMARY KEY REFERENCES workspace(slug), requested TEXT NOT NULL
+    ) STRICT;
+    -- The assignments the console pushed or read from each instance (ticket #215): the mirror that names
+    -- the espaces concerned by a connection or a pre-registered model. No key is held here.
+    CREATE TABLE IF NOT EXISTS inference_assignment (
+      slug TEXT NOT NULL REFERENCES workspace(slug), route_id TEXT NOT NULL, connection_id TEXT NOT NULL,
+      model TEXT NOT NULL, usage TEXT NOT NULL,
+      PRIMARY KEY (slug, route_id)
     ) STRICT;
     COMMIT;
   `);
@@ -504,6 +549,17 @@ export function openWorkspaces(): WorkspaceStore {
     return confirmed;
   }
 
+  // The mirror of the assignments of one espace (ticket #215): a full read replaces what the console knew of
+  // that space; a confirmed push adds or replaces the one route it names. No key is held here.
+  function recordAssignments(slug: string, routes: { routeId: string; connectionId: string; model: string; usage: string }[], full = true) {
+    transaction(() => {
+      if (full) database.prepare('DELETE FROM inference_assignment WHERE slug = ?').run(slug);
+      const insert = database.prepare(`INSERT INTO inference_assignment (slug, route_id, connection_id, model, usage) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (slug, route_id) DO UPDATE SET connection_id = excluded.connection_id, model = excluded.model, usage = excluded.usage`);
+      for (const route of routes) insert.run(slug, route.routeId, route.connectionId, route.model, route.usage);
+    });
+  }
+
   expire();
   setInterval(() => {
     try { expire(); } catch { providerLog('Impossible de purger les liens d’invitation expirés.', 'error'); }
@@ -663,6 +719,83 @@ export function openWorkspaces(): WorkspaceStore {
       } catch {
         throw new InputError('Modification de la connexion Google non confirmée. Actualisez avant de réessayer.');
       }
+    },
+    async readInferenceRoutes(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const data = await requestInference(target, 'routes') as { routes?: StoredAssignment[] };
+      const routes = data.routes ?? [];
+      // The mirror follows the instance: what it no longer holds no longer concerns this espace.
+      recordAssignments(slug, routes.map((route) => ({ routeId: route.id, connectionId: route.connectionId, model: route.model, usage: route.usage })));
+      return routes;
+    },
+    async pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      // The applied state is confirmed without the key: the instance never returns it.
+      const applied = await requestInference(target, `connections/${connection.id}`, { label: connection.label, endpoint: connection.endpoint, key: connection.key }) as { id?: string; label?: string; endpoint?: string };
+      if (applied.id !== connection.id || applied.label !== connection.label || applied.endpoint !== connection.endpoint) {
+        throw new InputError('Connexion d’inférence non confirmée par l’instance. Actualisez avant de réessayer.');
+      }
+    },
+    async disableInferenceConnection(slug: string, connectionId: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const response = await fetch(`${target.origin}/api/inference/connections/${encodeURIComponent(connectionId)}/disable`, {
+        method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+        headers: { authorization: `Bearer ${target.provisionSecret}` },
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new InputError('Coupure d’urgence refusée par l’instance.');
+      }
+      const applied = await readTenantJson(response) as { id?: unknown; disabledAt?: unknown; aborted?: unknown };
+      if (applied.id !== connectionId || typeof applied.disabledAt !== 'string' || typeof applied.aborted !== 'number') {
+        throw new InputError('Coupure d’urgence non confirmée par l’instance.');
+      }
+      return { id: applied.id, disabledAt: applied.disabledAt, aborted: applied.aborted };
+    },
+    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
+      const applied = await requestInference(target, `routes/${routeId}`, route,
+        route.usage === 'chat'
+          ? 'Ce nom de chat est déjà utilisé dans l’espace. Choisissez un nom distinct.'
+          : 'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
+      if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
+        applied.usage !== route.usage || applied.name !== route.name ||
+        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
+        throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
+      }
+      recordAssignments(slug, [{ routeId: applied.id, connectionId: applied.connectionId, model: applied.model, usage: applied.usage }], false);
+      return applied;
+    },
+    async readChatSettings(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const data = await requestInference(target, 'chat-catalogue') as Partial<StoredChatSettings> | null;
+      return { descriptions: data?.descriptions ?? {}, ...(data?.defaultRouteId ? { defaultRouteId: data.defaultRouteId } : {}), fallbackOrder: data?.fallbackOrder ?? [] };
+    },
+    async pushChatSettings(slug: string, settings: StoredChatSettings) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const applied = await requestInference(target, 'chat-catalogue', settings) as StoredChatSettings;
+      // The applied state must be exactly what was pushed: descriptions, default and fallback order.
+      if (JSON.stringify(applied.descriptions ?? {}) !== JSON.stringify(settings.descriptions) ||
+        (applied.defaultRouteId ?? '') !== (settings.defaultRouteId ?? '') ||
+        JSON.stringify(applied.fallbackOrder ?? []) !== JSON.stringify(settings.fallbackOrder)) {
+        throw new InputError('Réglages du chat non confirmés par l’instance. Actualisez avant de réessayer.');
+      }
+      return applied;
+    },
+    spacesUsing({ connectionId, model }) {
+      const rows = (model === undefined
+        ? database.prepare('SELECT DISTINCT workspace.slug, workspace.name FROM inference_assignment JOIN workspace USING (slug) WHERE connection_id = ? ORDER BY workspace.slug')
+          .all(connectionId)
+        : database.prepare('SELECT DISTINCT workspace.slug, workspace.name FROM inference_assignment JOIN workspace USING (slug) WHERE connection_id = ? AND model = ? ORDER BY workspace.slug')
+          .all(connectionId, model)) as { slug: string; name: string }[];
+      return rows.map(({ slug, name }) => ({ slug, name }));
+    },
+    inferenceAssignments() {
+      const rows = database.prepare(`SELECT workspace.slug, workspace.name, connection_id AS connectionId, model, usage
+        FROM inference_assignment JOIN workspace USING (slug) ORDER BY workspace.slug, route_id`).all() as
+        { slug: string; name: string; connectionId: string; model: string; usage: string }[];
+      return rows.map(({ slug, name, connectionId, model, usage }) => ({ slug, name, connectionId, model, usage }));
     },
     async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
       if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');

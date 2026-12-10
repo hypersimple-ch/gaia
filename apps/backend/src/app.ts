@@ -10,6 +10,7 @@ import { authOptions } from './auth.js';
 import type { PrivateChat } from './chat.js';
 import { creditsStore } from './credits.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
+import { inferenceIdInput, inferenceStore } from './inference.js';
 import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
@@ -44,6 +45,9 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   });
   const credits = creditsStore(database);
   const catalogue = modelCatalogue(database);
+  // The keys of the pushed inference connections are encrypted with a secret of this instance, which the
+  // supplier console does not hold.
+  const inference = inferenceStore(database, authSecret);
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
   const app = new Hono<{ Variables: { adminId: string; chatUserId: string } }>();
@@ -116,6 +120,55 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
 
   app.get('/api/credits/provider', requireProvisionBearer, async (context) =>
     context.json(await credits.providerView()));
+
+  // Inference connections pushed by the supplier console: the key is written and never read back.
+  app.get('/api/inference/connections', requireProvisionBearer, async (context) =>
+    context.json({ connections: await inference.connections() }));
+  app.get('/api/inference/connections/:id', requireProvisionBearer, async (context) => {
+    const id = inferenceIdInput.safeParse(context.req.param('id'));
+    const connection = id.success && await inference.connection(id.data);
+    return connection ? context.json(connection) : context.json({ error: 'not_found' }, 404);
+  });
+  app.put('/api/inference/connections/:id', requireProvisionBearer, limit, async (context) => {
+    const id = inferenceIdInput.safeParse(context.req.param('id'));
+    if (!id.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await inference.pushConnection(id.data, await jsonBody(context));
+    if (result === 'invalid_request') return context.json({ error: result }, 400);
+    if (result === 'endpoint_immutable') return context.json({ error: result }, 409);
+    return context.json(result);
+  });
+  app.post('/api/inference/connections/:id/disable', requireProvisionBearer, async (context) => {
+    const id = inferenceIdInput.safeParse(context.req.param('id'));
+    if (!id.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await inference.disableConnection(id.data);
+    if (result === 'not_found') return context.json({ error: 'not_found' }, 404);
+    const aborted = chat?.abortConnection(id.data) ?? 0;
+    return context.json({ ...result, aborted });
+  });
+  app.get('/api/inference/routes', requireProvisionBearer, async (context) =>
+    context.json({ routes: await inference.routes() }));
+  app.get('/api/inference/routes/:id', requireProvisionBearer, async (context) => {
+    const id = inferenceIdInput.safeParse(context.req.param('id'));
+    const route = id.success && await inference.route(id.data);
+    return route ? context.json(route) : context.json({ error: 'not_found' }, 404);
+  });
+  app.put('/api/inference/routes/:id', requireProvisionBearer, limit, async (context) => {
+    const id = inferenceIdInput.safeParse(context.req.param('id'));
+    if (!id.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await inference.pushRoute(id.data, await jsonBody(context));
+    if (result === 'invalid_request') return context.json({ error: result }, 400);
+    if (result === 'connection_not_found' || result === 'name_conflict' || result === 'revision_conflict') return context.json({ error: result }, 409);
+    return context.json(result);
+  });
+  // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
+  // order, by route id. Only chat assignments are named; the applied state is returned.
+  app.get('/api/inference/chat-catalogue', requireProvisionBearer, async (context) =>
+    context.json(await inference.chatSettings()));
+  app.put('/api/inference/chat-catalogue', requireProvisionBearer, limit, async (context) => {
+    const result = await inference.pushChatSettings(await jsonBody(context));
+    if (result === 'invalid_request') return context.json({ error: result }, 400);
+    return context.json(result);
+  });
 
   app.post('/api/credits/adjust', requireProvisionBearer, limit, async (context) => {
     const input = creditAdjustmentInput.safeParse(await jsonBody(context));

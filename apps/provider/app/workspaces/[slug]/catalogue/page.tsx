@@ -15,7 +15,7 @@ export default async function CataloguePage({ params, searchParams }: { params: 
   }
   return <WorkspaceSheet workspace={workspace} section="catalogue" csrf={auth.session.csrf} searchParams={await searchParams}>
     {editable ? <>
-      <p>Ces réglages concernent {workspace.name} uniquement. Le choix d’une connexion nommée et la modification des tarifs par million de tokens ne sont pas disponibles.</p>
+      <p>Ces réglages concernent {workspace.name} uniquement. <a href={`/workspaces/${encodeURIComponent(slug)}/assignments`}>Gérer les affectations IA par connexion</a>.</p>
       <CatalogueEditor catalogue={catalogue} slug={slug} csrf={auth.session.csrf} />
     </> : <p>Confirmez le provisionnement de l’espace avant de configurer ses routes IA.</p>}
   </WorkspaceSheet>;

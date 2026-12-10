@@ -34,13 +34,15 @@ _Avoid_ : Rôle, niveau de permission.
 
 **Nom de modèle affiché** : Nom choisi par le fournisseur Gaia pour présenter un modèle sélectionnable dans le chat, à la place de son nom officiel. Il désigne un moteur du même assistant généraliste, pas un assistant spécialisé ni un ensemble de droits différent.
 
+**Service IA** : API compatible OpenAI déclarée une fois dans le registre commun de la console fournisseur, par son endpoint HTTPS public. L’endpoint est immuable après la déclaration.
+
 **Connexion d’inférence** : Accès nommé à un service IA au moyen d’une clé. Un service peut avoir plusieurs connexions, et une même connexion peut servir plusieurs espaces d’entreprise.
 
 **Modèle préenregistré** : Modèle que le fournisseur Gaia retient parmi ceux qu’un service IA déclare disponibles pour une connexion donnée. Le même identifiant de modèle accessible par deux connexions constitue deux choix distincts.
 
 **Route IA** : Affectation, dans un espace d’entreprise, d’un modèle préenregistré précis à un usage : chat, condensation du contexte ou mémoire persistante. Son nom local et ses tarifs d’entrée et de sortie sont propres à l’affectation ; sa configuration ne vaut pas qualification pour le pilote.
 
-**Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
+**Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Le débit est fractionnaire, calculé en microcrédits exacts (10⁻⁶ crédit) à partir des tarifs en crédits par million de tokens propres à chaque affectation, sans arrondi supérieur par appel. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
 _Avoid_ : Token comme unité affichée à l’utilisateur ; crédit comme compteur de tous les frais techniques.
 
 **Enveloppe mensuelle** : Quantité de crédits IA disponible pour une entreprise au titre de son abonnement, renouvelée chaque mois sans report des crédits inutilisés. Sa limite est modifiable par le super administrateur.

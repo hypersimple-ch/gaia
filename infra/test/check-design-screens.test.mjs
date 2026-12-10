@@ -44,7 +44,7 @@ test('the console fournisseur opens connexion, its espaces, a new espace, and th
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
     ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console accès', 'console capacités',
-      'console reprise', 'console assistance', 'console catalogue', 'console crédits']);
+      'console reprise', 'console assistance', 'console catalogue', 'console crédits', 'console modèles', 'console affectations']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -90,7 +90,8 @@ test('every loading and pending state holds a server response in the browser, ke
 test('a state is inspected with the pointer away from its controls, but for the success toasts of the console, which the pointer keeps open', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['console apparence, réussite', 'console catalogue, réussite', 'console crédits, réussite']);
+    ['console apparence, réussite', 'console catalogue, réussite', 'console crédits, réussite', 'console modèles, réussite',
+      'console modèles, réussite', 'console modèles, réussite', 'console affectations, réussite', 'console affectations, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
 });
@@ -256,6 +257,100 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
   hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
   assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);
+});
+
+test('the common registry of AI services the console shows answers in the shapes the registry declares, and holds no key', () => {
+  const service = declaredKeys(provider('ai-services.ts'), 'export type AiService = {');
+  const connection = declaredKeys(provider('ai-services.ts'), 'export type AiConnection = {');
+  assert.ok(fournisseur.registreServices.length > 1);
+  for (const item of fournisseur.registreServices) {
+    const { connections, ...declared } = item;
+    hasShape(declared, service, 'service IA du registre');
+    for (const own of connections) {
+      hasShape(own, connection, 'connexion d’inférence du registre');
+      assert.equal(own.serviceId, item.id, own.label);
+    }
+    // A service holds several named connections, each with a key of its own; no key is ever read back.
+    assert.equal(new Set(connections.map(({ label }) => label)).size, connections.length, item.label);
+    assert.match(item.endpoint, /^https:\/\/[^/]+\/v1$/);
+  }
+  assert.ok(fournisseur.registreServices.some(({ connections }) => connections.length > 1), 'un service accepte plusieurs connexions');
+  assert.ok(!/key|secret|cle-/i.test(JSON.stringify(fournisseur.registreServices).replace(/clé/g, '')), 'aucune clé dans ce que la console lit');
+});
+
+test('the models of the common registry answer in the shapes the registry declares, with published prices only', () => {
+  const discovery = declaredKeys(provider('ai-services.ts'), 'export type AiModelDiscovery = {');
+  const discovered = declaredKeys(provider('ai-services.ts'), 'export type DiscoveredModel = {');
+  const registered = declaredKeys(provider('ai-services.ts'), 'export type AiRegisteredModel = {');
+  const price = declaredKeys(provider('ai-services.ts'), 'export type PublishedPrice = {');
+  const connections = fournisseur.registre.flatMap(({ connections: own }) => own);
+  assert.ok(connections.length > 1);
+  for (const connection of connections) {
+    hasShape(connection.discovery, discovery, 'découverte d’une connexion');
+    assert.equal(connection.discovery.connectionId, connection.id, connection.label);
+    for (const model of connection.discovery.models) {
+      hasShape(model, discovered, 'modèle découvert');
+      for (const own of model.prices) hasShape(own, price, 'prix publié');
+    }
+    for (const model of connection.models) {
+      hasShape(model, registered, 'modèle préenregistré');
+      assert.equal(model.connectionId, connection.id, model.modelId);
+      for (const own of model.prices) hasShape(own, price, 'prix publié');
+      // The common registry carries what a service published, and no Gaia credit scale.
+      assert.ok(!/credit|crédit|tarif|gaia/i.test(JSON.stringify(model)), `aucun barème en crédits Gaia pour ${model.modelId}`);
+      // A model whose price is missing says so; a published price is told with its currency and its unit.
+      if (!model.prices.length) assert.equal(model.priceLabel, 'non communiqué', model.modelId);
+      for (const { amount, currency, unit } of model.prices) assert.ok(model.priceLabel.includes(`${amount} ${currency}`) && model.priceLabel.includes(unit === 'per_million_tokens' ? 'million de tokens' : unit), model.modelId);
+    }
+    // A model is pre-registered only among those its connection discovered.
+    const found = new Set(connection.discovery.models.map(({ id }) => id));
+    for (const model of connection.models) assert.ok(found.has(model.modelId) || !model.available, model.modelId);
+  }
+  // The same model id through two connections would be two models; two models through one connection stay distinct.
+  const alpha = connections.flatMap(({ models }) => models).filter(({ modelId }) => modelId === 'alpha-v2');
+  assert.equal(alpha.length, 1);
+  assert.ok(connections.some(({ models }) => models.length > 1), 'deux modèles via la même connexion');
+  // A discovery in outage keeps what was discovered, and a disappeared model is flagged, never deleted.
+  const outage = connections.find(({ discovery: own }) => own.failure);
+  assert.ok(outage, 'une connexion dont la découverte est en panne');
+  assert.ok(outage.discovery.models.length > 0, 'ce qui était découvert reste affiché');
+  const missing = outage.models.find(({ available }) => !available);
+  assert.ok(missing, 'un modèle disparu est signalé');
+  assert.ok(Date.parse(missing.missingSince) > 0);
+  assert.ok(!/key|secret|cle-/i.test(JSON.stringify(fournisseur.registre).replace(/clé/g, '')), 'aucune clé dans ce que la console lit');
+});
+
+
+test('the espaces concerned by each connection and each pre-registered model answer in the shape the console reads, derived from the assignments', () => {
+  const space = declaredKeys(provider('ai-services.ts'), 'export type RegistrySpace = {');
+  const slugs = new Set(fournisseur.inventaire.map(({ slug }) => slug));
+  const names = new Map(fournisseur.inventaire.map(({ slug, nom }) => [slug, nom]));
+  // Each fictitious espace answers its own assignments; a connection and a model can concern several
+  // espaces, and a model no assignment uses concerns none.
+  const every = fournisseur.inventaire.flatMap(({ slug }) => fournisseur.affectationsDe(slug));
+  assert.ok(every.length > 1);
+  for (const connection of fournisseur.registre.flatMap(({ connections: own }) => own)) {
+    const concerned = fournisseur.espacesConnexion(connection.id);
+    for (const item of concerned) {
+      hasShape(item, space, 'espace concerné par une connexion');
+      assert.ok(slugs.has(item.slug) && names.get(item.slug) === item.name, item.slug);
+    }
+    assert.deepEqual(concerned.map(({ slug }) => slug),
+      fournisseur.inventaire.filter(({ slug }) => fournisseur.affectationsDe(slug).some((route) => route.connectionId === connection.id)).map(({ slug }) => slug));
+    for (const model of connection.models) {
+      const own = fournisseur.espacesModele(connection.id, model.modelId);
+      for (const item of own) hasShape(item, space, 'espace concerné par un modèle');
+      assert.deepEqual(own.map(({ slug }) => slug),
+        fournisseur.inventaire.filter(({ slug }) => fournisseur.affectationsDe(slug).some((route) => route.connectionId === connection.id && route.model === model.modelId)).map(({ slug }) => slug));
+    }
+  }
+  // A connection concerns several espaces; a model can concern none.
+  const connections = fournisseur.registre.flatMap(({ connections: own }) => own);
+  assert.ok(connections.some(({ id }) => fournisseur.espacesConnexion(id).length > 1), 'une connexion concerne plusieurs espaces');
+  assert.ok(connections.some(({ models }) => models.some(({ connectionId, modelId }) => fournisseur.espacesModele(connectionId, modelId).length === 0)), 'un modèle peut ne concerner aucun espace');
+  // The disappeared model is still assigned: its espaces are shown, and its deletion would be refused.
+  const missing = connections.flatMap(({ models }) => models).find(({ available }) => !available);
+  assert.ok(fournisseur.espacesModele(missing.connectionId, missing.modelId).length > 0, 'le modèle disparu reste affecté');
 });
 
 test('the console fournisseur lists one espace for each kind of follow-up: to do, problem, in progress, done and information', () => {

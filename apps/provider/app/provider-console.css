@@ -34,11 +34,6 @@
 .provider-console nav a.provider-control:hover { text-decoration: none; }
 
 .provider-brand img { inline-size: 8.25rem; block-size: auto; }
-.provider-unavailable {
-  display: block;
-  padding: 0.5rem 0.875rem;
-  color: var(--muted);
-}
 .provider-logout { margin-block-start: auto; }
 
 .provider-control {

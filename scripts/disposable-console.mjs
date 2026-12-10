@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { DatabaseSync } from 'node:sqlite';
 import { gaiaParDefaut } from './check-design/apparences.mjs';
 import * as fournisseur from './check-design/console.mjs';
 
@@ -94,6 +95,7 @@ async function serveEspaces(directory) {
     '-addext', `subjectAltName=${names}`, '-keyout', key, '-out', certificate]);
   const secrets = new Map(fournisseur.inventaire.map(({ slug }) => [slug, randomBytes(24).toString('base64url')]));
   let answers = {};
+  let connectionIds = new Map();
   let port;
   const server = createServer({ key: readFileSync(key), cert: readFileSync(certificate) }, (request, response) => {
     const send = (status, body) => {
@@ -107,10 +109,28 @@ async function serveEspaces(directory) {
     if (!espace) return send(404, { error: 'not_found' });
     if (pathname !== '/api/branding' && request.headers.authorization !== `Bearer ${secrets.get(slug)}`) return send(401, { error: 'unauthorized' });
     // The request is read whole before the espace answers.
-    request.resume();
+    let text = '';
+    request.on('data', (chunk) => { text += chunk; });
     request.on('end', () => {
       const replaced = answers[route];
       if (replaced) return send(replaced.status, replaced.body);
+      // The console pushes a connection then an AI route (ticket #212): the instance answers the applied
+      // state, without the key it was given.
+      const connectionPush = /^PUT \/api\/inference\/connections\/(.+)$/.exec(route);
+      if (connectionPush) {
+        const body = JSON.parse(text);
+        return send(200, fournisseur.reponseConnexionPoussee(connectionPush[1], body));
+      }
+      const routePush = /^PUT \/api\/inference\/routes\/(.+)$/.exec(route);
+      if (routePush) {
+        const body = JSON.parse(text);
+        return send(200, fournisseur.reponseRoutePoussee({ id: routePush[1], ...body }));
+      }
+      // The conversational settings of the chat assignments (ticket #213): the instance answers the applied
+      // state, exactly what it was given.
+      if (route === 'PUT /api/inference/chat-catalogue') {
+        return send(200, JSON.parse(text));
+      }
       const origin = `https://${slug}.localhost:${port}`;
       switch (route) {
         case 'POST /api/provision':
@@ -124,6 +144,14 @@ async function serveEspaces(directory) {
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
         case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
+        case 'GET /api/inference/routes':
+          return send(200, {
+            routes: fournisseur.affectationsDe(slug).map((item) => ({
+              ...item,
+              connectionId: connectionIds.get(item.connectionId) ?? item.connectionId,
+            })),
+          });
+        case 'GET /api/inference/chat-catalogue': return send(200, fournisseur.reglagesChat);
         default: return send(404, { error: 'not_found' });
       }
     });
@@ -138,6 +166,7 @@ async function serveEspaces(directory) {
     certificate,
     connections,
     answer(replacing = {}) { answers = replacing; },
+    mapConnections(ids) { connectionIds = ids; },
     close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
   };
 }
@@ -145,14 +174,14 @@ async function serveEspaces(directory) {
 // One console, started from the production build with its own empty state, and the fournisseur signed in:
 // its origin, the browser session of the fournisseur (a Playwright storage state), and what calls its
 // interfaces with that session. Stops it with `stop()`.
-async function startConsole(directory, { command, certificate, resolution, signal }) {
-  const port = await freePort();
+async function startConsole(directory, { command, certificate, resolution, signal }, reuse) {
+  const port = reuse?.port ?? await freePort();
   const origin = `http://127.0.0.1:${port}`;
-  const password = randomBytes(24).toString('base64url');
+  const password = reuse?.password ?? randomBytes(24).toString('base64url');
   const env = {
     ...cleanEnv(), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', PORT: String(port), GAIA_PROVIDER_HOST: '127.0.0.1',
     GAIA_PROVIDER_ORIGIN: origin, GAIA_PROVIDER_EMAIL: fournisseurEmail, GAIA_PROVIDER_PASSWORD: password,
-    GAIA_PROVIDER_STATE_DIR: join(directory, 'etat'), GAIA_PROVIDER_STATE_KEY: randomBytes(32).toString('hex'),
+    GAIA_PROVIDER_STATE_DIR: join(directory, 'etat'), GAIA_PROVIDER_STATE_KEY: reuse?.stateKey ?? randomBytes(32).toString('hex'),
     GAIA_TENANT_ORIGIN_SUFFIX: 'localhost', GAIA_PROVISION_COMMAND: command, NODE_EXTRA_CA_CERTS: certificate,
     // A Google login configured at the fournisseur, as in production, with fictitious identifiers: the console
     // asks Google nothing until someone signs in with it, which no state does.
@@ -196,7 +225,7 @@ async function startConsole(directory, { command, certificate, resolution, signa
       cookies: [{ name, value, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Strict' }],
       origins: [],
     };
-    return { origin, session, cookie, stop, log: () => log };
+    return { origin, session, cookie, stop, log: () => log, port, password, stateKey: env.GAIA_PROVIDER_STATE_KEY };
   } catch (error) {
     await stop();
     throw error;
@@ -242,9 +271,10 @@ async function followed(instance, expected) {
 
 // Fills the inventory of a console through its normal interfaces: each espace is created, and its first
 // invitation then shown and confirmed, or renewed, until the list shows the follow-up of console.mjs.
-async function prepareInventory(instance) {
+async function prepareInventory(instance, inventaire = fournisseur.inventaire) {
+  if (!inventaire.length) return;
   const created = {};
-  for (const espace of fournisseur.inventaire) {
+  for (const espace of inventaire) {
     await post(instance, '/api/workspaces', {
       slug: espace.slug, name: espace.nom, logoUrl: '', color: gaiaParDefaut.couleurPrimaire,
       email: fournisseur.premierAdministrateur(espace),
@@ -252,7 +282,7 @@ async function prepareInventory(instance) {
     created[espace.slug] = ['Transmission confirmée', 'Renouvellement refusé'].includes(espace.suivi) ? 'Invitation prête' : espace.suivi;
   }
   await followed(instance, created);
-  for (const espace of fournisseur.inventaire) {
+  for (const espace of inventaire) {
     const invitation = `/api/workspaces/${espace.slug}/invitation`;
     if (espace.suivi === 'Transmission confirmée') {
       const { receipt } = await post(instance, `${invitation}/handoff`, {});
@@ -260,7 +290,55 @@ async function prepareInventory(instance) {
     }
     if (espace.suivi === 'Renouvellement refusé') await post(instance, `${invitation}/reissue`, {});
   }
-  await followed(instance, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
+  await followed(instance, Object.fromEntries(inventaire.map(({ slug, suivi }) => [slug, suivi])));
+}
+
+// Fills the common registry of AI services of a console through its normal interfaces: each service of
+// console.mjs is declared by its endpoint, then each of its named inference connections is recorded with a
+// fictitious key, which the console never reads back. No discovery is asked here: the endpoints are
+// fictitious, and a console runs in production, where no synthetic origin is allowed. Returns the map of
+// fictitious ids to the ids the console gave them, so the pre-registered models can be seeded afterwards.
+async function prepareRegistry(instance) {
+  const ids = new Map();
+  for (const service of fournisseur.registreServices) {
+    const declared = await post(instance, '/api/ai-services', { label: service.label, endpoint: service.endpoint });
+    ids.set(service.id, declared.id);
+    for (const connection of service.connections) {
+      const recorded = await post(instance, `/api/ai-services/${declared.id}/connections`, { label: connection.label, key: `cle-fictive-${connection.id}` });
+      ids.set(connection.id, recorded.id);
+    }
+  }
+  return ids;
+}
+
+// Seeds the models each connection pre-registered into the registry state, while the console is stopped (it
+// holds an exclusive lock while it runs), so the « Affectations » selector offers them. What a discovery
+// knows is shown by the states of the « Modèles » screen (console-screens.mjs).
+function seedRegisteredModels(stateDirectory, ids) {
+  const database = new DatabaseSync(join(stateDirectory, 'ai-services.sqlite'));
+  const insert = database.prepare(`INSERT INTO ai_model (id, connection_id, service_id, model_id, owned_by, capabilities, context_window, max_output_tokens,
+    prices, available, missing_since, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const entry of fournisseur.registreModeles) {
+    for (const model of entry.models) {
+      insert.run(model.id, ids.get(entry.connectionId), ids.get(entry.serviceId), model.modelId, model.ownedBy,
+        JSON.stringify(model.capabilities), model.contextWindow, model.maxOutputTokens, JSON.stringify(model.prices),
+        model.available ? 1 : 0, model.missingSince, model.createdAt);
+    }
+  }
+  database.close();
+}
+
+// Seeds the mirror of the assignments each fictitious espace holds (ticket #215), while the console is
+// stopped, so the registry shows the espaces concerned by each connection and each pre-registered model.
+function seedAssignmentMirror(stateDirectory, ids) {
+  const database = new DatabaseSync(join(stateDirectory, 'provider.sqlite'));
+  const insert = database.prepare('INSERT INTO inference_assignment (slug, route_id, connection_id, model, usage) VALUES (?, ?, ?, ?, ?)');
+  for (const espace of fournisseur.inventaire) {
+    for (const route of fournisseur.affectationsDe(espace.slug)) {
+      insert.run(espace.slug, route.id, ids.get(route.connectionId), route.model, route.usage);
+    }
+  }
+  database.close();
 }
 
 // Builds the console of this checkout, starts it twice from that build, one with the inventory of
@@ -284,12 +362,30 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
 
   stage('console fournisseur : démarrage');
   const options = { command, certificate: espaces.certificate, resolution, signal };
-  const remplie = await startConsole(join(directory, 'remplie'), options);
-  onCleanup('console fournisseur', remplie.stop);
+  let remplie = await startConsole(join(directory, 'remplie'), options);
+  onCleanup('console fournisseur', () => remplie?.stop());
   const vide = await startConsole(join(directory, 'vide'), options);
   onCleanup('console fournisseur sans espace', vide.stop);
 
+  // Workspaces still deploying on shutdown are turned into deployment_uncertain on startup: create them
+  // after the stop/seed/restart cycle so their status stays « Déploiement en cours ».
+  const settled = fournisseur.inventaire.filter(({ suivi }) => suivi !== 'Déploiement en cours');
+  const inProgress = fournisseur.inventaire.filter(({ suivi }) => suivi === 'Déploiement en cours');
+
   stage('console fournisseur : inventaire');
-  await prepareInventory(remplie);
+  await prepareInventory(remplie, settled);
+  stage('console fournisseur : registre des services IA');
+  const registryIds = await prepareRegistry(remplie);
+  espaces.mapConnections(registryIds);
+  // The registry holds an exclusive lock while the console runs: the pre-registered models are seeded while
+  // it is stopped, then it is started again on the same state, port and session.
+  const reuse = { port: remplie.port, password: remplie.password, stateKey: remplie.stateKey };
+  await remplie.stop();
+  remplie = null;
+  seedRegisteredModels(join(directory, 'remplie', 'etat'), registryIds);
+  seedAssignmentMirror(join(directory, 'remplie', 'etat'), registryIds);
+  remplie = await startConsole(join(directory, 'remplie'), options, reuse);
+  await prepareInventory(remplie, inProgress);
+  await followed(remplie, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
   return { remplie, vide, espaces };
 }
