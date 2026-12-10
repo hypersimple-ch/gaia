@@ -1010,6 +1010,17 @@ export const consoleScreens = [
           await page.getByRole('heading', { name: 'Modifier l’affectation de chat' }).waitFor();
         },
       },
+      {
+        etat: 'dialogue ouvert', variante: 'prévisualiser un changement d’affectation',
+        async reached(page) {
+          await chatSettingsShown(page);
+          await page.getByRole('button', { name: 'Modifier l’affectation Good' }).click();
+          const dlg = page.getByRole('dialog');
+          await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('250');
+          await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
+          await dlg.getByRole('heading', { name: 'Prévisualiser et approuver le changement' }).waitFor();
+        },
+      },
     ],
     exclus: {
       'accès retiré': sessionLapsed,

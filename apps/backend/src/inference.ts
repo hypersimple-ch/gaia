@@ -11,7 +11,7 @@
 // never followed. The only exception is a test-only allowlist of origins (GAIA_INFERENCE_TEST_ORIGINS), for
 // synthetic services on this machine: it is read outside production only, and it opens no destination a
 // declared endpoint does not name.
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { TenantDatabase } from './store.js';
@@ -25,7 +25,7 @@ export type InferenceConnection = { id: string; label: string; endpoint: string;
 // memory is configuration only (no Hindsight here).
 export type InferenceUsage = 'chat' | 'condensation' | 'memory';
 export const singletonUsages: readonly InferenceUsage[] = ['condensation', 'memory'];
-export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; createdAt: string; updatedAt: string };
+export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; revision: string; approvedBy?: string; approvedAt?: string; createdAt: string; updatedAt: string };
 // What one authorized request needs, and nothing else: the key exists only for the call that sends it.
 export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
 // The conversational settings of the chat assignments of an espace (ticket #213): a description per
@@ -49,7 +49,13 @@ const nameInput = z.string().trim().min(1).max(120).refine(name => !/[\u0000-\u0
 // Two independent tariffs in AI credits per million tokens, set by the operator, never deduced from a price.
 const tariffInput = z.number().int().min(0).max(2_147_483_647);
 export const inferenceConnectionInput = z.object({ label: labelInput, endpoint: z.string().trim().min(1).max(2048), key: keyInput }).strict();
-export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput, usage: z.enum(['chat', 'condensation', 'memory']), name: nameInput, inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput }).strict();
+export const inferenceRouteInput = z.object({
+  connectionId: idInput, model: modelInput, usage: z.enum(['chat', 'condensation', 'memory']), name: nameInput,
+  inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput,
+  approve: z.literal(true).optional(),
+  approvedBy: z.string().trim().email().max(254).optional(),
+  expectedRevision: z.string().min(1).max(128).optional(),
+}).strict();
 export const chatCatalogueInput = z.object({
   descriptions: z.record(idInput, z.string().trim().max(300).refine(text => !/[\u0000-\u001f\u007f]/.test(text))).default({}),
   defaultRouteId: idInput.optional(),
@@ -124,7 +130,7 @@ export interface InferenceStore {
   pushConnection(id: string, value: unknown): Promise<InferenceConnection | 'invalid_request' | 'endpoint_immutable'>;
   routes(): Promise<InferenceRoute[]>;
   route(id: string): Promise<InferenceRoute | undefined>;
-  pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found' | 'name_conflict'>;
+  pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found' | 'name_conflict' | 'revision_conflict'>;
   // The conversational settings of the chat assignments, and their applied state after a push. Only chat
   // assignments are named: the default and the reserves never point at another usage.
   chatSettings(): Promise<ChatCatalogueSettings>;
@@ -156,14 +162,20 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
   }
 
   const connectionColumns = sql`id, label, endpoint, created_at, updated_at`;
-  const routeColumns = sql`id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, created_at, updated_at`;
+  const routeColumns = sql`id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, revision, approved_by, approved_at, created_at, updated_at`;
   type ConnectionRow = { id: string; label: string; endpoint: string; created_at: Date; updated_at: Date };
-  type RouteRow = { id: string; connection_id: string; model: string; usage: InferenceUsage; name: string; input_credits_per_million: number; output_credits_per_million: number; created_at: Date; updated_at: Date };
+  type RouteRow = { id: string; connection_id: string; model: string; usage: InferenceUsage; name: string; input_credits_per_million: number; output_credits_per_million: number; revision: string; approved_by: string | null; approved_at: Date | null; created_at: Date; updated_at: Date };
   const connection = (row: ConnectionRow): InferenceConnection =>
     ({ id: row.id, label: row.label, endpoint: row.endpoint, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
   const route = (row: RouteRow): InferenceRoute =>
-    ({ id: row.id, connectionId: row.connection_id, model: row.model, usage: row.usage, name: row.name, inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
-
+    ({
+      id: row.id, connectionId: row.connection_id, model: row.model, usage: row.usage, name: row.name,
+      inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million,
+      revision: row.revision,
+      ...(row.approved_by ? { approvedBy: row.approved_by } : {}),
+      ...(row.approved_at ? { approvedAt: row.approved_at.toISOString() } : {}),
+      createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(),
+    });
   // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
   // deployment constant.
   async function resolve(routeId: string): Promise<ResolvedRoute> {
@@ -217,7 +229,7 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
       const rows = await sql<RouteRow>`select ${routeColumns} from gaia_inference_route where id = ${id}`.execute(database);
       return rows.rows[0] ? route(rows.rows[0]) : undefined;
     },
-    async pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found' | 'name_conflict'> {
+    async pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found' | 'name_conflict' | 'revision_conflict'> {
       if (!idInput.safeParse(id).success) return 'invalid_request';
       const parsed = inferenceRouteInput.safeParse(value);
       if (!parsed.success) return 'invalid_request';
@@ -226,6 +238,14 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
         await sql`select pg_advisory_xact_lock(452193371749548323::bigint)`.execute(transaction);
         const connection = await sql<{ id: string }>`select id from gaia_inference_connection where id = ${parsed.data.connectionId}`.execute(transaction);
         if (!connection.rows.length) return 'connection_not_found' as const;
+        if (parsed.data.expectedRevision !== undefined) {
+          const existing = singletonUsages.includes(parsed.data.usage)
+            ? await sql<{ revision: string }>`select revision from gaia_inference_route where usage = ${parsed.data.usage} for update`.execute(transaction)
+            : await sql<{ revision: string }>`select revision from gaia_inference_route where id = ${id} for update`.execute(transaction);
+          if (!existing.rows.length || existing.rows[0].revision !== parsed.data.expectedRevision) {
+            return 'revision_conflict' as const;
+          }
+        }
         // Chat names are distinct within the espace (ticket #213), whatever the case. The same
         // pre-registered model may serve several assignments: only the name must differ, never the model.
         if (parsed.data.usage === 'chat' && parsed.data.name !== '') {
@@ -238,10 +258,14 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
         if (singletonUsages.includes(parsed.data.usage)) {
           await sql`delete from gaia_inference_route where usage = ${parsed.data.usage} and id <> ${id}`.execute(transaction);
         }
-        const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million)
-          values (${id}, ${parsed.data.connectionId}, ${parsed.data.model}, ${parsed.data.usage}, ${parsed.data.name}, ${parsed.data.inputCreditsPerMillion}, ${parsed.data.outputCreditsPerMillion})
+        const nextRevision = randomUUID();
+        const approvedBy = parsed.data.approve === true ? (parsed.data.approvedBy ?? null) : null;
+        const approvedAt = parsed.data.approve === true ? new Date() : null;
+        const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, revision, approved_by, approved_at)
+          values (${id}, ${parsed.data.connectionId}, ${parsed.data.model}, ${parsed.data.usage}, ${parsed.data.name}, ${parsed.data.inputCreditsPerMillion}, ${parsed.data.outputCreditsPerMillion}, ${nextRevision}, ${approvedBy}, ${approvedAt})
           on conflict (id) do update set connection_id = excluded.connection_id, model = excluded.model, usage = excluded.usage, name = excluded.name,
-            input_credits_per_million = excluded.input_credits_per_million, output_credits_per_million = excluded.output_credits_per_million, updated_at = clock_timestamp()
+            input_credits_per_million = excluded.input_credits_per_million, output_credits_per_million = excluded.output_credits_per_million,
+            revision = excluded.revision, approved_by = excluded.approved_by, approved_at = excluded.approved_at, updated_at = clock_timestamp()
           returning ${routeColumns}`.execute(transaction);
         return route(rows.rows[0]);
       });
@@ -353,4 +377,17 @@ export async function migrateInferenceSingletonUsages(transaction: Transaction<T
     on gaia_inference_route (usage) where usage in ('condensation', 'memory')`.execute(transaction);
   await sql`alter table gaia_inference_route
     add constraint gaia_inference_route_usage_check check (usage in ('chat', 'condensation', 'memory'))`.execute(transaction);
+}
+
+// Assignment change approvals and optimistic concurrency (ticket #217).
+export async function migrateInferenceRouteApprovals(transaction: Transaction<TenantDatabase>) {
+  await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('inference-route-approvals') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`alter table gaia_inference_route
+    add column if not exists revision text not null default '',
+    add column if not exists approved_by text,
+    add column if not exists approved_at timestamptz`.execute(transaction);
+  await sql`update gaia_inference_route set revision = gen_random_uuid()::text where revision = ''`.execute(transaction);
 }

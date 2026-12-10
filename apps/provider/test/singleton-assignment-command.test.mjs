@@ -118,14 +118,19 @@ test('the supplier assigns memo-v1 to memory and a model to condensation, one ac
   assert.equal(condensed.status, 201);
   assert.equal((await condensed.json()).usage, 'condensation');
 
-  // Updating the active memory slot under its own route id succeeds.
-  const updated = await submit(new URLSearchParams({ ...fields, inputCreditsPerMillion: '350', outputCreditsPerMillion: '1050' }));
+  // Replacing an active singleton slot without explicit approval is refused.
+  const unapprovedUpdate = await submit(new URLSearchParams({ ...fields, inputCreditsPerMillion: '350', outputCreditsPerMillion: '1050' }));
+  assert.equal(unapprovedUpdate.status, 400);
+  assert.equal((await unapprovedUpdate.json()).field, 'approve');
+
+  // Updating the active memory slot under its own route id with explicit approval succeeds.
+  const updated = await submit(new URLSearchParams({ ...fields, inputCreditsPerMillion: '350', outputCreditsPerMillion: '1050', approve: 'yes' }));
   assert.equal(updated.status, 201);
   assert.equal((await updated.json()).inputCreditsPerMillion, 350);
 
-  // A second distinct memory assignment replaces the active slot: the console reads the current routes,
-  // finds the active one and pushes over its id, so at most one memory assignment stays active.
-  const replaced = await submit(new URLSearchParams({ ...fields, model: condense.id, name: 'Mémoire bis', inputCreditsPerMillion: '400', outputCreditsPerMillion: '1200' }));
+  // A second distinct memory assignment replaces the active slot when explicitly approved: the console reads
+  // the current routes, finds the active one and pushes over its id, so at most one memory assignment stays active.
+  const replaced = await submit(new URLSearchParams({ ...fields, model: condense.id, name: 'Mémoire bis', inputCreditsPerMillion: '400', outputCreditsPerMillion: '1200', approve: 'yes' }));
   assert.equal(replaced.status, 201);
   const replacement = await replaced.json();
   assert.equal(replacement.id, `route-${memo.id}`, 'the active slot was replaced, not duplicated');
@@ -137,7 +142,7 @@ test('the supplier assigns memo-v1 to memory and a model to condensation, one ac
   // The instance's refusal of a second distinct active singleton route is surfaced, not silently confirmed:
   // an explicit route id that is not the active slot, with another memory route already active.
   stored.set('route-memo-autre', { id: 'route-memo-autre', connectionId: connection.id, model: 'memo-v1', usage: 'memory', name: 'Autre', inputCreditsPerMillion: 1, outputCreditsPerMillion: 1 });
-  const conflicted = await submit(new URLSearchParams({ ...fields, routeId: 'route-memo-seconde' }));
+  const conflicted = await submit(new URLSearchParams({ ...fields, routeId: 'route-memo-seconde', approve: 'yes' }));
   assert.equal(conflicted.status, 400);
   assert.match((await conflicted.json()).error, /affectation active/i);
 });

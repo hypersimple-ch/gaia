@@ -8,14 +8,16 @@
 // most one active assignment each per espace; memory is configuration only (no Hindsight here).
 import type { AiRegisteredModel, AiServiceRegistry } from './ai-services.ts';
 import { aiUsages, singletonUsages, type AiUsage } from './ai-usages.ts';
+import { buildAssignmentPreview, type AssignmentPreview } from './assignment-preview.ts';
 import { InputError } from './workspaces.ts';
 
 export { aiUsages, singletonUsages, usageLabels, type AiUsage } from './ai-usages.ts';
-
+export { buildAssignmentPreview, type AssignmentChangeKind, type AssignmentPreview, type AssignmentPreviewSnapshot } from './assignment-preview.ts';
 // One assignment of an espace, as the instance stores and returns it (no key).
 export type StoredAssignment = {
   id: string; connectionId: string; model: string; usage: AiUsage; name: string;
   inputCreditsPerMillion: number; outputCreditsPerMillion: number;
+  revision?: string; approvedBy?: string; approvedAt?: string;
 };
 
 // The conversational settings of the chat assignments of an espace (ticket #213), as the instance stores
@@ -27,8 +29,8 @@ export type StoredChatSettings = { descriptions: Record<string, string>; default
 // service / connection label / model id, with its usage, local name and two tariffs.
 export type AiAssignment = StoredAssignment & {
   modelId: string; modelRegistryId: string; serviceId: string; serviceLabel: string; connectionLabel: string; available: boolean;
+  capabilities: string[]; contextWindow: number | null; maxOutputTokens: number | null; priceLabel: string;
 };
-
 export type AssignmentChoice = { modelRegistryId: string; usage: AiUsage; name: string; description: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
 
 const nameRE = /^[^\u0000-\u001f\u007f]{1,120}$/;
@@ -90,9 +92,33 @@ export function assignmentView(registry: AiServiceRegistry, stored: StoredAssign
     modelRegistryId: model?.id ?? '', serviceId: service?.id ?? '', serviceLabel: service?.label ?? '',
     connectionLabel: connection ? `${service!.label}/${connection.label}` : stored.connectionId,
     available: model?.available ?? false,
+    capabilities: model?.capabilities ?? [],
+    contextWindow: model?.contextWindow ?? null,
+    maxOutputTokens: model?.maxOutputTokens ?? null,
+    priceLabel: model?.priceLabel ?? 'non communiqué',
   };
 }
 
+export function previewAssignmentChange(
+  registry: AiServiceRegistry,
+  current: AiAssignment,
+  choice: AssignmentChoice,
+  currentDescription = '',
+): AssignmentPreview {
+  const model = resolveChoice(registry, choice);
+  validateDescription(choice);
+  const service = registry.services().find(candidate => candidate.id === model.serviceId)!;
+  const connection = registry.connections(service.id).find(candidate => candidate.id === model.connectionId)!;
+  return buildAssignmentPreview(current, {
+    serviceLabel: service.label,
+    connectionLabel: `${service.label}/${connection.label}`,
+    modelId: model.modelId,
+    modelRegistryId: model.id,
+    capabilities: model.capabilities,
+    contextWindow: model.contextWindow,
+    maxOutputTokens: model.maxOutputTokens,
+  }, choice, currentDescription);
+}
 // The route id that keeps a singleton usage to one active assignment: pushing a new choice over the active
 // slot replaces it cleanly; with no active assignment yet, the new route takes the slot by its model id.
 export function singletonRouteId(usage: AiUsage, stored: StoredAssignment[], modelRegistryId: string): string {
