@@ -205,6 +205,7 @@ export interface PrivateChat {
   send(userId: string, id: string, content: string, options?: SendOptions): Promise<SendResult>;
   selectVariant(userId: string, id: string, variantId: string): Promise<'not_found' | 'busy' | 'accepted'>;
   stop(userId: string, id: string): Promise<boolean>;
+  abortConnection(connectionId: string): number;
   start(): Promise<void>;
   close(): Promise<void>;
 }
@@ -272,7 +273,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     disableBuiltinTools: ['ask_user', 'submit_plan', 'task_write', 'task_update', 'task_complete', 'task_check', 'subagent'],
   });
   let initialized: Promise<void> | undefined;
-  type Run = { userId: string; cycleId?: string; status: Status; messages: ChatMessage[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; done?: Promise<void>; limited: boolean; stopRequested: boolean; stop: () => void; };
+  type Run = { userId: string; cycleId?: string; connectionId?: string; status: Status; messages: ChatMessage[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; done?: Promise<void>; limited: boolean; stopRequested: boolean; stop: () => void; };
   const runs = new Map<string, Run>();
   function limitOtherRuns(run: Run, cycleId: string) {
     for (const other of runs.values()) if (other !== run && other.userId === run.userId && other.cycleId === cycleId && other.status === 'running') {
@@ -526,10 +527,21 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       // Endpoint, key and model id are read from the stored configuration of the route; a route with no
       // stored configuration keeps the development gateway. The condensation call resolves its own stored
       // route and connection (ticket #214): its trace carries the connection and tariffs it actually used.
-      const { selection, stored } = await fromStored(approved);
-      const auxiliaryResolved = auxiliary ? await fromStored(auxiliary) : undefined;
-      const auxiliaryStored = auxiliaryResolved?.stored;
-      if (auxiliaryResolved) auxiliary = auxiliaryResolved.selection;
+      let selection: SelectedModel, stored: ResolvedRoute | undefined, auxiliaryStored: ResolvedRoute | undefined;
+      try {
+        ({ selection, stored } = await fromStored(approved));
+        const auxiliaryResolved = auxiliary ? await fromStored(auxiliary) : undefined;
+        auxiliaryStored = auxiliaryResolved?.stored;
+        if (auxiliaryResolved) auxiliary = auxiliaryResolved.selection;
+      } catch (error) {
+        if (error instanceof InferenceError && error.kind === 'connection_disabled') {
+          await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
+          await current.thread.setSetting({ key: 'gaiaFallbackModel', value: null });
+          await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'unavailable' });
+          return 'unavailable';
+        }
+        throw error;
+      }
       if (prefix) {
         // Mastra copies only the canonical prefix; do not create variants for
         // requests that fail compatibility or catalogue admission.
@@ -546,7 +558,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       }
       const abort = new AbortController();
       const unattachedContexts = (await current.thread.getSetting({ key: 'gaiaUnattachedContexts' }) as ContextStage[] | undefined) ?? [];
-      const run: Run = { userId, limited: false, stopRequested: false, status: 'running', messages: history.map(project), unattachedContexts, fallbackModel: primary ? undefined : publicModel(selection.trace), stop: () => { run.stopRequested = true; abort.abort(); current.abort(); } };
+      const run: Run = { userId, connectionId: stored?.connectionId, limited: false, stopRequested: false, status: 'running', messages: history.map(project), unattachedContexts, fallbackModel: primary ? undefined : publicModel(selection.trace), stop: () => { run.stopRequested = true; abort.abort(); current.abort(); } };
       if (!run.messages.some(message => message.role === 'user') && !(await memory.getThreadById({ threadId: variantId }))?.metadata?.titlePinned) {
         const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
         await current.thread.rename({ title, pin: false });
@@ -579,9 +591,16 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         if (!step || abort.signal.aborted) return false;
         authorizedStep = step;
         run.cycleId = step.cycleId;
-        const resolved = await fromStored(alternative);
+        let resolved;
+        try {
+          resolved = await fromStored(alternative);
+        } catch (error) {
+          if (error instanceof InferenceError && error.kind === 'connection_disabled') return false;
+          throw error;
+        }
         receipt.selection = resolved.selection;
         receipt.stored = resolved.stored;
+        run.connectionId = resolved.stored?.connectionId;
         receipt.eventId = randomUUID();
         receipt.fallback = true;
         run.fallbackModel = publicModel(resolved.selection.trace);
@@ -614,6 +633,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
             if (!step) { outcome.reason = 'limited'; return; }
             if (abort.signal.aborted) { outcome.reason = 'stopped'; return; }
             run.cycleId = step.cycleId;
+            run.connectionId = auxiliaryStored?.connectionId;
             const aux: InferenceReceipt = { selection: auxiliary, stored: auxiliaryStored, eventId: randomUUID(), record: () => recordModelAttempt(database, aux.eventId, auxiliary.trace), inputReady: Promise.resolve(true), auxiliary: true, requiredBytes: 0, triedRouteIds: [] };
             let usage = 0;
             try {
@@ -649,6 +669,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
                 }
               }
               run.cycleId = undefined;
+              run.connectionId = stored?.connectionId;
               if (aux.generationId || aux.reportedModel) await recordModelReceipt(database, aux.eventId, aux);
               if (aux.incompatible && !abort.signal.aborted) {
                 outcome.reason = 'context_incompatible';
@@ -760,6 +781,16 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const run = runs.get(id);
       if (run?.status === 'running') run.stop();
       return true;
+    },
+    abortConnection(connectionId: string) {
+      let aborted = 0;
+      for (const run of runs.values()) {
+        if (run.status === 'running' && run.connectionId === connectionId) {
+          run.stop();
+          aborted++;
+        }
+      }
+      return aborted;
     },
   };
 }

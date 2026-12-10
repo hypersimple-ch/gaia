@@ -16,7 +16,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
 import type { TenantDatabase } from './store.js';
 
-export type InferenceConnection = { id: string; label: string; endpoint: string; createdAt: string; updatedAt: string };
+export type InferenceConnection = { id: string; label: string; endpoint: string; disabledAt?: string; createdAt: string; updatedAt: string };
 // An AI route is a per-space assignment of an exact pre-registered model to a usage (tickets #212, #213, #214):
 // its local displayed name and two independent tariffs in AI credits per million tokens, never derived from
 // the supplier's published price. Several assignments of one espace may name the same pre-registered
@@ -34,7 +34,7 @@ export type ResolvedRoute = { id: string; connectionId: string; connectionLabel:
 export type ChatCatalogueSettings = { descriptions: Record<string, string>; defaultRouteId?: string; fallbackOrder: string[] };
 
 export class InferenceError extends Error {
-  readonly kind: 'not_found' | 'destination_refused' | 'key_unreadable';
+  readonly kind: 'not_found' | 'destination_refused' | 'key_unreadable' | 'connection_disabled';
   constructor(message: string, kind: InferenceError['kind']) {
     super(message);
     this.kind = kind;
@@ -128,6 +128,7 @@ export interface InferenceStore {
   // without it. The endpoint of a connection id never changes; a new key for the same endpoint is a
   // rotation of the same connection.
   pushConnection(id: string, value: unknown): Promise<InferenceConnection | 'invalid_request' | 'endpoint_immutable'>;
+  disableConnection(id: string): Promise<InferenceConnection | 'not_found'>;
   routes(): Promise<InferenceRoute[]>;
   route(id: string): Promise<InferenceRoute | undefined>;
   pushRoute(id: string, value: unknown): Promise<InferenceRoute | 'invalid_request' | 'connection_not_found' | 'name_conflict' | 'revision_conflict'>;
@@ -161,12 +162,12 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
     return Buffer.concat([decipher.update(blob.subarray(28)), decipher.final()]).toString('utf8');
   }
 
-  const connectionColumns = sql`id, label, endpoint, created_at, updated_at`;
+  const connectionColumns = sql`id, label, endpoint, disabled_at, created_at, updated_at`;
   const routeColumns = sql`id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, revision, approved_by, approved_at, created_at, updated_at`;
-  type ConnectionRow = { id: string; label: string; endpoint: string; created_at: Date; updated_at: Date };
+  type ConnectionRow = { id: string; label: string; endpoint: string; disabled_at: Date | null; created_at: Date; updated_at: Date };
   type RouteRow = { id: string; connection_id: string; model: string; usage: InferenceUsage; name: string; input_credits_per_million: number; output_credits_per_million: number; revision: string; approved_by: string | null; approved_at: Date | null; created_at: Date; updated_at: Date };
   const connection = (row: ConnectionRow): InferenceConnection =>
-    ({ id: row.id, label: row.label, endpoint: row.endpoint, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
+    ({ id: row.id, label: row.label, endpoint: row.endpoint, ...(row.disabled_at ? { disabledAt: row.disabled_at.toISOString() } : {}), createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
   const route = (row: RouteRow): InferenceRoute =>
     ({
       id: row.id, connectionId: row.connection_id, model: row.model, usage: row.usage, name: row.name,
@@ -179,13 +180,14 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
   // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
   // deployment constant.
   async function resolve(routeId: string): Promise<ResolvedRoute> {
-    const rows = await sql<RouteRow & { label: string; endpoint: string; secret: Buffer }>`
+    const rows = await sql<RouteRow & { label: string; endpoint: string; disabled_at: Date | null; secret: Buffer }>`
       select route.id, route.connection_id, route.model, route.usage, route.name, route.input_credits_per_million, route.output_credits_per_million,
-        connection.label, connection.endpoint, connection.secret
+        connection.label, connection.endpoint, connection.disabled_at, connection.secret
       from gaia_inference_route route join gaia_inference_connection connection on connection.id = route.connection_id
       where route.id = ${routeId}`.execute(database);
     const row = rows.rows[0];
     if (!row) throw new InferenceError('Cette route IA est introuvable.', 'not_found');
+    if (row.disabled_at) throw new InferenceError('Cette connexion d’inférence est désactivée.', 'connection_disabled');
     let secret: string;
     try {
       secret = unseal(row.connection_id, row.secret);
@@ -194,6 +196,8 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
     }
     return { id: row.id, connectionId: row.connection_id, connectionLabel: row.label, endpoint: row.endpoint, key: secret, model: row.model, usage: row.usage, name: row.name, inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million };
   }
+  const activeRequests = new Map<string, Set<AbortController>>();
+
 
   return {
     async connections(): Promise<InferenceConnection[]> {
@@ -220,6 +224,15 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
           returning ${connectionColumns}`.execute(transaction);
         return connection(rows.rows[0]);
       });
+    },
+    async disableConnection(id: string): Promise<InferenceConnection | 'not_found'> {
+      if (!idInput.safeParse(id).success) return 'not_found';
+      const rows = await sql<ConnectionRow>`update gaia_inference_connection
+        set disabled_at = coalesce(disabled_at, clock_timestamp()), updated_at = clock_timestamp()
+        where id = ${id} returning ${connectionColumns}`.execute(database);
+      if (!rows.rows[0]) return 'not_found';
+      for (const controller of activeRequests.get(id) ?? []) controller.abort();
+      return connection(rows.rows[0]);
     },
     async routes(): Promise<InferenceRoute[]> {
       const rows = await sql<RouteRow>`select ${routeColumns} from gaia_inference_route order by created_at, id`.execute(database);
@@ -295,7 +308,17 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
     resolve,
     async send(routeId: string, target: string, init: { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
       const resolved = await resolve(routeId);
-      return sealRequest(resolved.endpoint, resolved.key, target, init);
+      const controller = new AbortController();
+      let active = activeRequests.get(resolved.connectionId);
+      if (!active) { active = new Set(); activeRequests.set(resolved.connectionId, active); }
+      active.add(controller);
+      const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal;
+      try {
+        return await sealRequest(resolved.endpoint, resolved.key, target, { ...init, signal });
+      } finally {
+        active.delete(controller);
+        if (!active.size) activeRequests.delete(resolved.connectionId);
+      }
     },
   };
 }
@@ -390,4 +413,13 @@ export async function migrateInferenceRouteApprovals(transaction: Transaction<Te
     add column if not exists approved_by text,
     add column if not exists approved_at timestamptz`.execute(transaction);
   await sql`update gaia_inference_route set revision = gen_random_uuid()::text where revision = ''`.execute(transaction);
+}
+
+// Emergency disable state of an inference connection (ticket #218).
+export async function migrateInferenceConnectionDisable(transaction: Transaction<TenantDatabase>) {
+  await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('inference-connection-disable') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`alter table gaia_inference_connection add column if not exists disabled_at timestamptz`.execute(transaction);
 }

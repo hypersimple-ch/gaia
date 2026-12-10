@@ -46,6 +46,7 @@ export type WorkspaceStore = {
   // channel. A connection push carries a write-only key; it is never returned by a read nor logged.
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
+  disableInferenceConnection(slug: string, connectionId: string): Promise<{ id: string; disabledAt: string; aborted: number }>;
   pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
   // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
   // order, pushed by route id and confirmed against the applied state.
@@ -725,6 +726,22 @@ export function openWorkspaces(): WorkspaceStore {
       if (applied.id !== connection.id || applied.label !== connection.label || applied.endpoint !== connection.endpoint) {
         throw new InputError('Connexion d’inférence non confirmée par l’instance. Actualisez avant de réessayer.');
       }
+    },
+    async disableInferenceConnection(slug: string, connectionId: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const response = await fetch(`${target.origin}/api/inference/connections/${encodeURIComponent(connectionId)}/disable`, {
+        method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+        headers: { authorization: `Bearer ${target.provisionSecret}` },
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new InputError('Coupure d’urgence refusée par l’instance.');
+      }
+      const applied = await readTenantJson(response) as { id?: unknown; disabledAt?: unknown; aborted?: unknown };
+      if (applied.id !== connectionId || typeof applied.disabledAt !== 'string' || typeof applied.aborted !== 'number') {
+        throw new InputError('Coupure d’urgence non confirmée par l’instance.');
+      }
+      return { id: applied.id, disabledAt: applied.disabledAt, aborted: applied.aborted };
     },
     async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));

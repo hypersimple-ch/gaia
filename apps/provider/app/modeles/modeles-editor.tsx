@@ -2,10 +2,12 @@
 
 import { ActionButton, ActionToast, FieldFeedback, GaiaModal, Input, Label, Notice, Pictogram, SearchField, TextField } from '@gaia/ui';
 import { useState, type FormEvent } from 'react';
+import type { InstancePushResult } from '../../lib/connection-push';
 import type { AiModelDiscovery, AiRegisteredModel, RegistrySpace } from '../../src/ai-services';
 
-type Connection = { id: string; serviceId: string; label: string; createdAt: string };
-type ConnectionView = Connection & { discovery: AiModelDiscovery; models: AiRegisteredModel[]; spaces: RegistrySpace[]; modelSpaces: Record<string, RegistrySpace[]> };
+type ConnectionAssignment = { slug: string; name: string; model: string; usage: string };
+type Connection = { id: string; serviceId: string; label: string; disabledAt?: string; createdAt: string };
+type ConnectionView = Connection & { discovery: AiModelDiscovery; models: AiRegisteredModel[]; spaces: RegistrySpace[]; assignments: ConnectionAssignment[]; modelSpaces: Record<string, RegistrySpace[]> };
 type Service = { id: string; label: string; endpoint: string; connections: ConnectionView[] };
 type Feedback = { title: string; description?: string; error?: boolean };
 
@@ -46,6 +48,13 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
   const [result, setResult] = useState<Feedback>();
   const [deleting, setDeleting] = useState<{ kind: 'model' | 'connection'; id: string; label: string }>();
   const [deleteRefusal, setDeleteRefusal] = useState<{ error: string; spaces: RegistrySpace[] }>();
+  const [rotating, setRotating] = useState<{ connection: ConnectionView; label: string }>();
+  const [rotationKey, setRotationKey] = useState('');
+  const [rotationError, setRotationError] = useState<string>();
+  const [rotationResults, setRotationResults] = useState<InstancePushResult[]>();
+  const [disabling, setDisabling] = useState<{ connection: ConnectionView; label: string }>();
+  const [disableError, setDisableError] = useState<string>();
+  const [disableResults, setDisableResults] = useState<InstancePushResult[]>();
 
   async function submit(action: string, body: URLSearchParams, what: string): Promise<boolean> {
     if (pending) return false;
@@ -67,7 +76,7 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
         setServiceErrors({});
       } else {
         setServices(previous => previous.map(service => service.id === created.serviceId
-          ? { ...service, connections: [...service.connections, { ...created, discovery: emptyDiscovery(created.id), models: [], spaces: [], modelSpaces: {} }] } : service));
+          ? { ...service, connections: [...service.connections, { ...created, discovery: emptyDiscovery(created.id), models: [], spaces: [], assignments: [], modelSpaces: {} }] } : service));
         setConnectionErrors(previous => ({ ...previous, [what]: {} }));
       }
       setResult({ title: what === 'service' ? 'Service IA déclaré.' : 'Connexion d’inférence enregistrée.' });
@@ -162,6 +171,85 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
     }
   }
 
+  async function confirmRotate(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (!rotating || pending) return;
+    setPending(`rotate:${rotating.connection.id}`);
+    setRotationError(undefined);
+    setRotationResults(undefined);
+    try {
+      const response = await fetch('/api/ai-services/connections/rotate', {
+        method: 'POST',
+        body: new URLSearchParams({ csrf, connectionId: rotating.connection.id, key: rotationKey }),
+      });
+      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 422) {
+        const refusal = await response.json() as { error: string };
+        setRotationError(refusal.error);
+        return;
+      }
+      if (response.status === 502) {
+        const partial = await response.json() as { confirmed: false; results: InstancePushResult[] };
+        setRotationResults(partial.results);
+        return;
+      }
+      if (!response.ok) throw new Error('non confirmé');
+      const done = await response.json() as { confirmed: boolean; results: InstancePushResult[] };
+      setRotating(undefined);
+      setRotationKey('');
+      setResult({
+        title: done.results.length
+          ? `Rotation confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
+          : 'Clé remplacée dans le registre (aucun espace concerné).',
+      });
+    } catch {
+      setRotationError('Rotation non confirmée. Actualisez la page avant de réessayer.');
+    } finally {
+      setPending(undefined);
+    }
+  }
+
+  async function confirmDisable() {
+    if (!disabling || pending) return;
+    setPending(`disable:${disabling.connection.id}`);
+    setDisableError(undefined);
+    setDisableResults(undefined);
+    try {
+      const response = await fetch('/api/ai-services/connections/disable', {
+        method: 'POST',
+        body: new URLSearchParams({ csrf, connectionId: disabling.connection.id }),
+      });
+      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 422) {
+        const refusal = await response.json() as { error: string };
+        setDisableError(refusal.error);
+        return;
+      }
+      if (response.status === 502) {
+        const partial = await response.json() as { confirmed: false; results: InstancePushResult[] };
+        setDisableResults(partial.results);
+        return;
+      }
+      if (!response.ok) throw new Error('non confirmé');
+      const done = await response.json() as { connection: Connection; confirmed: boolean; results: InstancePushResult[] };
+      setServices(previous => previous.map(service => ({
+        ...service,
+        connections: service.connections.map(connection => connection.id === done.connection.id
+          ? { ...connection, disabledAt: done.connection.disabledAt } : connection),
+      })));
+      setDisabling(undefined);
+      setResult({
+        title: done.results.length
+          ? `Coupure d’urgence confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
+          : 'Connexion désactivée dans le registre (aucun espace concerné).',
+      });
+    } catch {
+      setDisableError('Coupure d’urgence non confirmée. Actualisez la page avant de réessayer.');
+    } finally {
+      setPending(undefined);
+    }
+  }
+
   // A model is pre-registered among those this connection discovered: the identifier is the one the service
   // declared, and the console refuses any other.
   async function registerModel(connectionId: string, modelId: string) {
@@ -219,9 +307,16 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
               {service.connections.map(connection => <li key={connection.id}>
                 <div className="modeles-connection-head">
                   <span className="modeles-connection-name">{connection.label}</span>
-                  <ActionButton onPress={() => { setDeleteRefusal(undefined); setDeleting({ kind: 'connection', id: connection.id, label: `${service.label}/${connection.label}` }); }}
-                    isDisabled={Boolean(pending)}>Supprimer la connexion « {connection.label} »</ActionButton>
+                  <div className="provider-form-actions">
+                    <ActionButton onPress={() => { setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); setRotating({ connection, label: `${service.label}/${connection.label}` }); }}
+                      isDisabled={Boolean(pending)}>Roter la clé</ActionButton>
+                    {!connection.disabledAt && <ActionButton onPress={() => { setDisableError(undefined); setDisableResults(undefined); setDisabling({ connection, label: `${service.label}/${connection.label}` }); }}
+                      isDisabled={Boolean(pending)}>Désactiver en urgence</ActionButton>}
+                    <ActionButton onPress={() => { setDeleteRefusal(undefined); setDeleting({ kind: 'connection', id: connection.id, label: `${service.label}/${connection.label}` }); }}
+                      isDisabled={Boolean(pending)}>Supprimer la connexion « {connection.label} »</ActionButton>
+                  </div>
                 </div>
+                {connection.disabledAt && <span className="modeles-flag"><Pictogram name="alerte" className="notice-icon" />Connexion désactivée en urgence depuis le {new Date(connection.disabledAt).toLocaleString('fr-CH')} : nouveaux appels bloqués.</span>}
                 <SpacesConcerned spaces={connection.spaces} />
                 <ConnectionModels connection={connection} filter={filters[connection.id] ?? ''}
                   onFilter={(value) => setFilters(previous => ({ ...previous, [connection.id]: value }))}
@@ -261,6 +356,42 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
         ]}>
         {deleteRefusal && <Notice error>{deleteRefusal.error}</Notice>}
       </GaiaModal>}
+      {rotating && <GaiaModal
+        title="Roter la clé d’inférence"
+        subject={rotating.label}
+        description="La nouvelle clé est poussée à toutes les instances concernées. Les appels déjà admis conservent leur configuration sans rejeu et les routes inchangées restent approuvées. La révocation de l’ancienne clé chez le service IA externe est une action distincte."
+        onClose={() => { setRotating(undefined); setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); }}
+        isPending={pending === `rotate:${rotating.connection.id}`}
+        actions={[
+          { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: () => { setRotating(undefined); setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); } },
+          { id: 'rotate', label: rotationResults ? 'Réessayer le push' : 'Confirmer la rotation', variant: 'primary', isPending: pending === `rotate:${rotating.connection.id}`, pendingLabel: 'Rotation…', onPress: () => void confirmRotate() },
+        ]}>
+        <ConnectionImpact spaces={rotating.connection.spaces} assignments={rotating.connection.assignments} />
+        <form className="gaia-form" onSubmit={(event) => void confirmRotate(event)}>
+          <TextField className="gaia-text-field" name="key" type="password" value={rotationKey} onChange={setRotationKey}
+            isRequired isInvalid={Boolean(rotationError)} isDisabled={pending === `rotate:${rotating.connection.id}`}
+            validationBehavior="aria" autoComplete="new-password">
+            <Label className="gaia-label">Nouvelle clé</Label>
+            <Input className="gaia-input" maxLength={512} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+            <FieldFeedback reserveLine description="Écriture seule, chiffrée au repos, jamais renvoyée ni journalisée." error={rotationError} />
+          </TextField>
+        </form>
+        {rotationResults && <PartialPushNotice what="Rotation" results={rotationResults} />}
+      </GaiaModal>}
+      {disabling && <GaiaModal
+        title="Désactiver la connexion en urgence ?"
+        subject={disabling.label}
+        description="Bloque tous les nouveaux appels sur cette connexion et demande l’arrêt de ses appels en cours sur toutes les instances concernées, sans interrompre les autres connexions du même espace. La révocation de la clé chez le service IA externe est distincte."
+        onClose={() => { setDisabling(undefined); setDisableError(undefined); setDisableResults(undefined); }}
+        isPending={pending === `disable:${disabling.connection.id}`}
+        actions={[
+          { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => { setDisabling(undefined); setDisableError(undefined); setDisableResults(undefined); } },
+          { id: 'disable', label: disableResults ? 'Réessayer la coupure' : 'Confirmer la coupure d’urgence', variant: 'primary', isPending: pending === `disable:${disabling.connection.id}`, pendingLabel: 'Coupure…', onPress: () => void confirmDisable() },
+        ]}>
+        <ConnectionImpact spaces={disabling.connection.spaces} assignments={disabling.connection.assignments} />
+        {disableError && <Notice error>{disableError}</Notice>}
+        {disableResults && <PartialPushNotice what="Coupure d’urgence" results={disableResults} />}
+      </GaiaModal>}
     </div>
   );
 }
@@ -271,6 +402,40 @@ function SpacesConcerned({ spaces }: { spaces: RegistrySpace[] }) {
   return <p className="modeles-spaces">{spaces.length
     ? <>Espaces concernés : {spaces.map((space, index) => <span key={space.slug}>{index > 0 ? ', ' : ''}{space.name}</span>)}</>
     : 'Aucun espace concerné : aucune affectation ne l’utilise.'}</p>;
+}
+
+// Pre-rotation and pre-disable impact (ticket #218): every concerned espace and its assignments, or an
+// explicit indication that no space uses the connection.
+function ConnectionImpact({ spaces, assignments }: { spaces: RegistrySpace[]; assignments: ConnectionAssignment[] }) {
+  if (!spaces.length && !assignments.length) {
+    return <p className="modeles-spaces">Aucun espace d’entreprise ni aucune affectation n’utilise cette connexion.</p>;
+  }
+  return (
+    <div className="modeles-impact">
+      <SpacesConcerned spaces={spaces} />
+      {assignments.length > 0 && <ul className="modeles-impact-list">
+        {assignments.map((assignment, index) => <li key={`${assignment.slug}-${assignment.usage}-${assignment.model}-${index}`}>
+          {assignment.name} ({assignment.slug}) — {assignment.usage} : {assignment.model}
+        </li>)}
+      </ul>}
+    </div>
+  );
+}
+
+// Explicit partial push state when at least one instance failed to acknowledge (ADR 0001, ticket #218).
+function PartialPushNotice({ what, results }: { what: string; results: InstancePushResult[] }) {
+  return (
+    <Notice error>
+      <p>{what} non confirmée : toutes les instances concernées n’ont pas acquitté.</p>
+      <ul className="modeles-partial-list">
+        {results.map((entry) => <li key={entry.slug}>
+          {entry.name} ({entry.slug}) : {entry.status === 'acknowledged'
+            ? `acquitté${entry.aborted !== undefined ? ` (${entry.aborted} appel${entry.aborted > 1 ? 's' : ''} interrompu${entry.aborted > 1 ? 's' : ''})` : ''}`
+            : `échec — ${entry.error ?? 'erreur inconnue'}`}
+        </li>)}
+      </ul>
+    </Notice>
+  );
 }
 
 // What a connection has never been asked for yet.
