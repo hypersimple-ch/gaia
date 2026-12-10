@@ -1,4 +1,5 @@
 import { assignmentView } from '../../../../src/ai-assignments';
+import { listServicesWithConnections } from '../../../../src/ai-services';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { AssignmentsEditor } from '../assignments/assignments-editor';
@@ -14,13 +15,12 @@ export default async function CataloguePage({ params, searchParams }: {
 }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);
   const editable = canEditWorkspaceSettings(workspace);
-  const services = editable ? runtime.aiServices.services().map(service => ({
-    ...service,
-    connections: runtime.aiServices.connections(service.id).map(connection => ({
+  const services = editable
+    ? listServicesWithConnections(runtime.aiServices, connection => ({
       ...connection,
       models: runtime.aiServices.models(connection.id),
-    })),
-  })) : [];
+    }))
+    : [];
   let assignments;
   let settings;
   if (editable) {

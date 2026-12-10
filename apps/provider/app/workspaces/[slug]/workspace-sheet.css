@@ -1,6 +1,3 @@
-.sheet-breadcrumb ol { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; margin: 0; padding: 0; }
-.sheet-breadcrumb li + li::before { content: '›' / ''; margin-inline-end: .5rem; color: var(--muted); }
-.sheet-breadcrumb a[aria-current] { font-weight: 600; }
 .sheet-identity { display: grid; gap: .375rem; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
 .sheet-identity p { margin: 0; color: var(--muted); }
 .sheet-layout { display: grid; grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }

@@ -1,6 +1,6 @@
 import type { AiAssignment } from './ai-assignments.ts';
 import { aiUsages, usageLabels, type AiUsage } from './ai-usages.ts';
-import { connectionChoiceLabel, selectedConnection, serviceIaConnectionHref } from './service-ia.ts';
+import { selectedConnection, serviceIaConnectionHref } from './service-ia.ts';
 
 export type RouteServiceSummary = {
   id: string;
@@ -15,8 +15,7 @@ export type AssignedRouteRow = {
   usage: AiUsage;
   usageLabel: string;
   serviceLabel: string;
-  connectionLabel: string;
-  connectionText: string;
+  connectionName: string;
   connectionHref?: string;
   modelId: string;
   inputCreditsPerMillion: number;
@@ -41,21 +40,13 @@ function resolveConnectionDisplay(assignment: AiAssignment, services: RouteServi
   if (match) {
     return {
       serviceLabel: match.service.label,
-      connectionLabel: match.connection.label,
-      connectionText: connectionChoiceLabel(match.service.label, match.connection.label),
+      connectionName: match.connection.label,
       connectionHref: serviceIaConnectionHref(match.connection.id),
     };
   }
-  const serviceLabel = assignment.serviceLabel;
-  const connectionLabel = serviceLabel && assignment.connectionLabel.startsWith(`${serviceLabel}/`)
-    ? assignment.connectionLabel.slice(serviceLabel.length + 1)
-    : assignment.connectionLabel;
   return {
-    serviceLabel,
-    connectionLabel,
-    connectionText: serviceLabel && connectionLabel
-      ? connectionChoiceLabel(serviceLabel, connectionLabel)
-      : assignment.connectionLabel,
+    serviceLabel: assignment.serviceLabel,
+    connectionName: assignment.connectionName || assignment.connectionLabel,
     connectionHref: assignment.connectionId ? serviceIaConnectionHref(assignment.connectionId) : undefined,
   };
 }
@@ -94,4 +85,33 @@ export function buildRouteRows(assignments: AiAssignment[], services: RouteServi
     }
   }
   return rows;
+}
+
+const assignmentInlineFields = new Set(['model', 'name', 'inputCreditsPerMillion', 'outputCreditsPerMillion']);
+const chatSettingsInlineFields = new Set(['descriptions', 'defaultRouteId', 'fallbackOrder']);
+
+function partitionFormError(
+  refusal: { error: string; field?: string },
+  inlineFields: ReadonlySet<string>,
+): { fieldError?: { field: string; error: string }; bannerError?: string } {
+  if (refusal.field && inlineFields.has(refusal.field)) {
+    return { fieldError: { field: refusal.field, error: refusal.error } };
+  }
+  return { bannerError: refusal.error };
+}
+
+/** Routes assignment 400/409 refusal errors either to an inline FieldFeedback slot or to a visible banner Notice. */
+export function partitionAssignmentError(
+  refusal: { error: string; field?: string },
+  options: { showDescription: boolean },
+) {
+  const inlineFields = options.showDescription
+    ? new Set([...assignmentInlineFields, 'description'])
+    : assignmentInlineFields;
+  return partitionFormError(refusal, inlineFields);
+}
+
+/** Routes chat settings 400 refusal errors either to an inline FieldFeedback slot or to a visible banner Notice. */
+export function partitionChatSettingsError(refusal: { error: string; field?: string }) {
+  return partitionFormError(refusal, chatSettingsInlineFields);
 }

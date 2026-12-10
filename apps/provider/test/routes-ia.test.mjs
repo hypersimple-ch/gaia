@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildRouteRows } from '../src/ai-assignments.ts';
+import { buildRouteRows, partitionAssignmentError, partitionChatSettingsError } from '../src/ai-assignments.ts';
 
 const services = [
   {
@@ -22,6 +22,7 @@ function makeAssignment(overrides) {
     modelRegistryId: 'reg-1',
     serviceId: 'srv-orion',
     serviceLabel: 'Orion',
+    connectionName: 'Production',
     connectionLabel: 'Orion/Production',
     usage: 'chat',
     name: 'Rapide',
@@ -67,8 +68,7 @@ test('buildRouteRows shows repeated clickable service/connection per route shari
     usage: 'chat',
     usageLabel: 'Chat',
     serviceLabel: 'Orion',
-    connectionLabel: 'Production',
-    connectionText: 'Orion / Production',
+    connectionName: 'Production',
     connectionHref: '/service-ia?connexion=conn-prod#connexion-conn-prod',
     modelId: 'atlas-v2',
     inputCreditsPerMillion: 500,
@@ -86,8 +86,7 @@ test('buildRouteRows shows repeated clickable service/connection per route shari
     usage: 'condensation',
     usageLabel: 'Condensation du contexte',
     serviceLabel: 'Orion',
-    connectionLabel: 'Production',
-    connectionText: 'Orion / Production',
+    connectionName: 'Production',
     connectionHref: '/service-ia?connexion=conn-prod#connexion-conn-prod',
     modelId: 'orion-mini',
     inputCreditsPerMillion: 120,
@@ -112,4 +111,57 @@ test('buildRouteRows lists all three usages as Non affectée when no route is as
     { kind: 'unassigned', usage: 'condensation', usageLabel: 'Condensation du contexte', statusLabel: 'Non affectée' },
     { kind: 'unassigned', usage: 'memory', usageLabel: 'Mémoire persistante', statusLabel: 'Non affectée' },
   ]);
+});
+
+test('buildRouteRows uses structured connectionName directly without slicing connectionLabel when registry lookup misses', () => {
+  const missingConnectionRoute = makeAssignment({
+    id: 'route-disparue',
+    connectionId: 'conn-supprimee',
+    serviceLabel: 'Orion',
+    connectionName: 'Clé dédiée',
+    connectionLabel: 'unrelated-string-that-must-not-be-sliced',
+  });
+  const [row] = buildRouteRows([missingConnectionRoute], []);
+  assert.equal(row.kind, 'assigned');
+  assert.equal(row.serviceLabel, 'Orion');
+  assert.equal(row.connectionName, 'Clé dédiée');
+});
+
+test('partitionAssignmentError routes inline input fields to fieldError and non-input 400/409 fields to bannerError', () => {
+  for (const field of ['model', 'name', 'inputCreditsPerMillion', 'outputCreditsPerMillion']) {
+    assert.deepEqual(
+      partitionAssignmentError({ error: 'Erreur champ', field }, { showDescription: false }),
+      { fieldError: { field, error: 'Erreur champ' } },
+    );
+  }
+  assert.deepEqual(
+    partitionAssignmentError({ error: 'Description invalide', field: 'description' }, { showDescription: true }),
+    { fieldError: { field: 'description', error: 'Description invalide' } },
+  );
+  // Non-chat usages do not render the description field, so a description error must not be swallowed.
+  assert.deepEqual(
+    partitionAssignmentError({ error: 'Description invalide', field: 'description' }, { showDescription: false }),
+    { bannerError: 'Description invalide' },
+  );
+  for (const field of ['expectedRevision', 'approve', 'routeId', 'usage', undefined]) {
+    assert.deepEqual(
+      partitionAssignmentError({ error: 'Conflit ou refus global', field }, { showDescription: true }),
+      { bannerError: 'Conflit ou refus global' },
+    );
+  }
+});
+
+test('partitionChatSettingsError keeps known inline fields and surfaces missing or unknown fields as bannerError', () => {
+  for (const field of ['descriptions', 'defaultRouteId', 'fallbackOrder']) {
+    assert.deepEqual(
+      partitionChatSettingsError({ error: 'Erreur réglage', field }),
+      { fieldError: { field, error: 'Erreur réglage' } },
+    );
+  }
+  for (const field of ['settings', undefined]) {
+    assert.deepEqual(
+      partitionChatSettingsError({ error: 'Réglages invalides', field }),
+      { bannerError: 'Réglages invalides' },
+    );
+  }
 });

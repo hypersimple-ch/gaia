@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, GaiaBreadcrumb, GaiaModal, Input, Label, Notice, Pictogram, SearchField, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDisclosure, GaiaModal, Input, Label, Notice, Pictogram, SearchField, TextField } from '@gaia/ui';
 import { useState, type FormEvent } from 'react';
 import type { InstancePushResult } from '../../lib/connection-push';
 import type { AiModelDiscovery, AiRegisteredModel, RegistrySpace } from '../../src/ai-services';
@@ -35,6 +35,35 @@ function publishedMetadata(model: { capabilities: string[]; contextWindow: numbe
     <span>Capacités : {model.capabilities.length ? model.capabilities.join(', ') : 'non communiquées'}</span>
     <span>Fenêtre de contexte : {model.contextWindow === null ? 'non communiquée' : `${tokens.format(model.contextWindow)} tokens`}</span>
     <span>Sortie maximale : {model.maxOutputTokens === null ? 'non communiquée' : `${tokens.format(model.maxOutputTokens)} tokens`}</span>
+  </>;
+}
+
+// Shared model header and published metadata for both pre-registered and discovered models.
+function ModelSummary({
+  scopedLabel,
+  modelId,
+  priceLabel,
+  capabilities,
+  contextWindow,
+  maxOutputTokens,
+  warning,
+}: {
+  scopedLabel: string;
+  modelId: string;
+  priceLabel: string;
+  capabilities: string[];
+  contextWindow: number | null;
+  maxOutputTokens: number | null;
+  warning?: string;
+}) {
+  return <>
+    <span className="service-ia-model-title">
+      <span className="service-ia-model-scope">{scopedLabel} / </span>
+      <GaiaCode>{modelId}</GaiaCode>
+    </span>
+    {warning && <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />{warning}</span>}
+    <span className="service-ia-published">Prix publié : {priceLabel}</span>
+    <span className="service-ia-published">{publishedMetadata({ capabilities, contextWindow, maxOutputTokens })}</span>
   </>;
 }
 
@@ -339,46 +368,42 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
                 const isSelected = selected?.connection.id === connection.id;
                 const scopedLabel = connectionChoiceLabel(service.label, connection.label);
                 return (
-                  <details
+                  <GaiaDisclosure
                     key={connection.id}
                     id={`connexion-${connection.id}`}
                     className="service-ia-connection"
                     open={openConnections.has(connection.id)}
-                    data-selected={isSelected ? 'true' : undefined}
-                    onToggle={(event) => setConnectionOpen(connection.id, event.currentTarget.open)}
+                    selected={isSelected}
+                    onToggle={(open) => setConnectionOpen(connection.id, open)}
+                    summary={connectionSummaryText(connection.label, connection.spaces.length)}
                   >
-                    <summary className="service-ia-connection-summary">
-                      {connectionSummaryText(connection.label, connection.spaces.length)}
-                    </summary>
-                    <div className="service-ia-connection-body">
-                      <div className="service-ia-connection-head">
-                        <span className="service-ia-connection-name">{scopedLabel}</span>
-                        <div className="provider-form-actions">
-                          <ActionButton onPress={() => { setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); setRotating({ connection, label: scopedLabel }); }}
-                            isDisabled={Boolean(pending)}>Remplacer la clé</ActionButton>
-                          {!connection.disabledAt && <ActionButton onPress={() => { setDisableError(undefined); setDisableResults(undefined); setDisabling({ connection, label: scopedLabel }); }}
-                            isDisabled={Boolean(pending)}>Désactiver en urgence</ActionButton>}
-                          <ActionButton onPress={() => { setDeleteRefusal(undefined); setDeleting({ kind: 'connection', id: connection.id, label: scopedLabel }); }}
-                            isDisabled={Boolean(pending)}>Supprimer la connexion « {connection.label} »</ActionButton>
-                        </div>
+                    <div className="service-ia-connection-head">
+                      <span className="service-ia-connection-name">{scopedLabel}</span>
+                      <div className="provider-form-actions">
+                        <ActionButton onPress={() => { setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); setRotating({ connection, label: scopedLabel }); }}
+                          isDisabled={Boolean(pending)}>Remplacer la clé</ActionButton>
+                        {!connection.disabledAt && <ActionButton onPress={() => { setDisableError(undefined); setDisableResults(undefined); setDisabling({ connection, label: scopedLabel }); }}
+                          isDisabled={Boolean(pending)}>Désactiver en urgence</ActionButton>}
+                        <ActionButton onPress={() => { setDeleteRefusal(undefined); setDeleting({ kind: 'connection', id: connection.id, label: scopedLabel }); }}
+                          isDisabled={Boolean(pending)}>Supprimer la connexion « {connection.label} »</ActionButton>
                       </div>
-                      {connection.disabledAt && <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />Connexion désactivée en urgence depuis le {new Date(connection.disabledAt).toLocaleString('fr-CH')} : nouveaux appels bloqués.</span>}
-                      <SpacesConcerned spaces={connection.spaces} connectionId={connection.id} />
-                      <ConnectionModels
-                        serviceLabel={service.label}
-                        connection={connection}
-                        filter={filters[connection.id] ?? ''}
-                        onFilter={(value) => setFilters(previous => ({ ...previous, [connection.id]: value }))}
-                        status={statuses[connection.id]}
-                        error={modelErrors[connection.id]}
-                        discovering={pending === `discovery:${connection.id}`}
-                        registering={pending?.startsWith(`model:${connection.id}:`) ? pending.slice(`model:${connection.id}:`.length) : undefined}
-                        onDiscover={() => void discover(connection.id)}
-                        onRegister={(modelId) => void registerModel(connection.id, modelId)}
-                        onDelete={(model) => { setDeleteRefusal(undefined); setDeleting({ kind: 'model', id: model.id, label: `${scopedLabel} / ${model.modelId}` }); }}
-                      />
                     </div>
-                  </details>
+                    {connection.disabledAt && <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />Connexion désactivée en urgence depuis le {new Date(connection.disabledAt).toLocaleString('fr-CH')} : nouveaux appels bloqués.</span>}
+                    <SpacesConcerned spaces={connection.spaces} connectionId={connection.id} />
+                    <ConnectionModels
+                      serviceLabel={service.label}
+                      connection={connection}
+                      filter={filters[connection.id] ?? ''}
+                      onFilter={(value) => setFilters(previous => ({ ...previous, [connection.id]: value }))}
+                      status={statuses[connection.id]}
+                      error={modelErrors[connection.id]}
+                      discovering={pending === `discovery:${connection.id}`}
+                      registering={pending?.startsWith(`model:${connection.id}:`) ? pending.slice(`model:${connection.id}:`.length) : undefined}
+                      onDiscover={() => void discover(connection.id)}
+                      onRegister={(modelId) => void registerModel(connection.id, modelId)}
+                      onDelete={(model) => { setDeleteRefusal(undefined); setDeleting({ kind: 'model', id: model.id, label: `${scopedLabel} / ${model.modelId}` }); }}
+                    />
+                  </GaiaDisclosure>
                 );
               })}
             </div>}
@@ -561,13 +586,15 @@ function ConnectionModels({ serviceLabel, connection, filter, onFilter, status, 
         <h4>Modèles préenregistrés</h4>
         <ul>
           {models.map(model => <li key={model.id} className={model.available ? undefined : 'service-ia-missing'}>
-            <span className="service-ia-model-title">
-              <span className="service-ia-model-scope">{scopedLabel} / </span>
-              <code>{model.modelId}</code>
-            </span>
-            {model.available ? null : <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />Disparu du service depuis le {new Date(model.missingSince ?? '').toLocaleString('fr-CH')} : conservé, aucune nouvelle affectation ne peut le nommer.</span>}
-            <span className="service-ia-published">Prix publié : {model.priceLabel}</span>
-            <span className="service-ia-published">{publishedMetadata(model)}</span>
+            <ModelSummary
+              scopedLabel={scopedLabel}
+              modelId={model.modelId}
+              priceLabel={model.priceLabel}
+              capabilities={model.capabilities}
+              contextWindow={model.contextWindow}
+              maxOutputTokens={model.maxOutputTokens}
+              warning={model.available ? undefined : `Disparu du service depuis le ${new Date(model.missingSince ?? '').toLocaleString('fr-CH')} : conservé, aucune nouvelle affectation ne peut le nommer.`}
+            />
             <SpacesConcerned spaces={connection.modelSpaces[model.id] ?? []} connectionId={connection.id} />
             <div className="provider-form-actions">
               <ActionButton onPress={() => onDelete(model)}>Supprimer {model.modelId}</ActionButton>
@@ -592,12 +619,14 @@ function ConnectionModels({ serviceLabel, connection, filter, onFilter, status, 
               ? <p className="service-ia-empty">Aucun modèle découvert ne correspond à ce filtre.</p>
               : <ul className="service-ia-discovered">
                 {shown.map(model => <li key={model.id}>
-                  <span className="service-ia-model-title">
-                    <span className="service-ia-model-scope">{scopedLabel} / </span>
-                    <code>{model.id}</code>
-                  </span>
-                  <span className="service-ia-published">Prix publié : {model.priceLabel}</span>
-                  <span className="service-ia-published">{publishedMetadata(model)}</span>
+                  <ModelSummary
+                    scopedLabel={scopedLabel}
+                    modelId={model.id}
+                    priceLabel={model.priceLabel}
+                    capabilities={model.capabilities}
+                    contextWindow={model.contextWindow}
+                    maxOutputTokens={model.maxOutputTokens}
+                  />
                   <ActionButton onPress={() => onRegister(model.id)} isPending={registering === model.id}
                     pendingLabel="Préenregistrement…">Préenregistrer {model.id}</ActionButton>
                 </li>)}

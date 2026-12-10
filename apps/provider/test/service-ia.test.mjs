@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import {
   connectionChoiceLabel,
   connectionSummaryText,
+  firstParam,
   initialOpenConnections,
   keyReplacementScopeText,
   selectedConnection,
   serviceIaHref,
 } from '../src/service-ia.ts';
+import { listServicesWithConnections } from '../src/ai-services.ts';
 
 const services = [
   {
@@ -77,5 +79,42 @@ test('keyReplacementScopeText explicitly names the connection and its inter-spac
   assert.equal(
     keyReplacementScopeText('Orion / Essais', []),
     'Connexion Orion / Essais : aucun espace n’utilise actuellement cette connexion.',
+  );
+});
+
+test('firstParam extracts a single string or first array item', () => {
+  assert.equal(firstParam(undefined), undefined);
+  assert.equal(firstParam('conn-prod'), 'conn-prod');
+  assert.equal(firstParam(['conn-essais', 'conn-prod']), 'conn-essais');
+  assert.equal(firstParam([]), undefined);
+});
+
+test('listServicesWithConnections maps services with their connections and optional extra fields', () => {
+  const registry = {
+    services: () => [{ id: 'srv-1', label: 'Orion', endpoint: 'https://orion.example.test/v1' }],
+    connections: (serviceId) => serviceId === 'srv-1'
+      ? [{ id: 'conn-1', serviceId: 'srv-1', label: 'Production', createdAt: '2026-01-01T00:00:00Z' }]
+      : [],
+  };
+
+  assert.deepEqual(listServicesWithConnections(registry), [
+    {
+      id: 'srv-1',
+      label: 'Orion',
+      endpoint: 'https://orion.example.test/v1',
+      connections: [{ id: 'conn-1', serviceId: 'srv-1', label: 'Production', createdAt: '2026-01-01T00:00:00Z' }],
+    },
+  ]);
+
+  assert.deepEqual(
+    listServicesWithConnections(registry, (connection) => ({ ...connection, count: 2 })),
+    [
+      {
+        id: 'srv-1',
+        label: 'Orion',
+        endpoint: 'https://orion.example.test/v1',
+        connections: [{ id: 'conn-1', serviceId: 'srv-1', label: 'Production', createdAt: '2026-01-01T00:00:00Z', count: 2 }],
+      },
+    ],
   );
 });
