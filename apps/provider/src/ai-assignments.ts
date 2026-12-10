@@ -18,13 +18,18 @@ export type StoredAssignment = {
   inputCreditsPerMillion: number; outputCreditsPerMillion: number;
 };
 
+// The conversational settings of the chat assignments of an espace (ticket #213), as the instance stores
+// and returns them: a description per assignment, the default chat assignment and the order of the
+// conversational reserves, all by route id. « Good » and « Fast » are free names, never routing roles.
+export type StoredChatSettings = { descriptions: Record<string, string>; defaultRouteId?: string; fallbackOrder: string[] };
+
 // What the console shows for one assignment: the exact pre-registered model it names, resolved to
 // service / connection label / model id, with its usage, local name and two tariffs.
 export type AiAssignment = StoredAssignment & {
   modelId: string; modelRegistryId: string; serviceId: string; serviceLabel: string; connectionLabel: string; available: boolean;
 };
 
-export type AssignmentChoice = { modelRegistryId: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
+export type AssignmentChoice = { modelRegistryId: string; usage: AiUsage; name: string; description: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
 
 const nameRE = /^[^\u0000-\u001f\u007f]{1,120}$/;
 
@@ -42,9 +47,19 @@ export function parseAssignmentForm(form: URLSearchParams): AssignmentChoice {
     modelRegistryId: form.get('model')?.trim() ?? '',
     usage: usage as AiUsage,
     name: form.get('name')?.trim() ?? '',
+    description: form.get('description')?.trim() ?? '',
     inputCreditsPerMillion: tariff(form.get('inputCreditsPerMillion') ?? '', 'inputCreditsPerMillion'),
     outputCreditsPerMillion: tariff(form.get('outputCreditsPerMillion') ?? '', 'outputCreditsPerMillion'),
   };
+}
+
+// The description of a chat assignment: at most 300 characters, no control character. Other usages carry
+// no conversational description.
+export function validateDescription(choice: AssignmentChoice) {
+  if (choice.usage !== 'chat') return;
+  if (choice.description.length > 300 || /[\u0000-\u001f\u007f]/.test(choice.description)) {
+    throw new InputError('Saisissez une description de 300 caractères au plus.', 'description');
+  }
 }
 
 // Resolves an assignment choice to the exact pre-registered model it names. A service and a key alone are

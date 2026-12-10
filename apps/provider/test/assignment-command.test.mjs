@@ -1,7 +1,8 @@
-// Assigning an exact pre-registered model to a chat usage of an espace (ticket #212), through the route the
+// Assigning an exact pre-registered model to a usage of an espace (tickets #212/#213), through the route the
 // console serves: only the authenticated fournisseur, with a valid form, pushes the connection (write-only
 // key) and the AI route to the concerned instance, and the applied state is confirmed. A service and a key
-// alone are never a valid choice; the key is never returned nor logged.
+// alone are never a valid choice; the key is never returned nor logged. The same pre-registered model may
+// serve several assignments: each push gets its own route id, and chat names must be distinct in the espace.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -47,10 +48,14 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   // call to the synthetic service passes through to the real server.
   const realFetch = globalThis.fetch;
   const pushed = [];
+  let storedRoutes = [];
+  let chatSettings = { descriptions: {}, fallbackOrder: [] };
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (!String(url).startsWith(tenantOrigin)) return realFetch(url, options);
     assert.equal(options.headers.authorization, `Bearer ${provisionSecret}`);
     if (url === `${tenantOrigin}/api/provision`) return Response.json({ invitationUrl: `${tenantOrigin}/invitation#token=fiction`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    if (url === `${tenantOrigin}/api/inference/routes` && options.method === 'GET') return Response.json({ routes: storedRoutes });
+    if (url === `${tenantOrigin}/api/inference/chat-catalogue` && options.method === 'GET') return Response.json(chatSettings);
     const body = JSON.parse(options.body);
     pushed.push({ url, method: options.method, body });
     if (url.startsWith(`${tenantOrigin}/api/inference/connections/`)) {
@@ -59,11 +64,20 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
     }
     if (url.startsWith(`${tenantOrigin}/api/inference/routes/`)) {
       const id = url.split('/').pop();
-      return Response.json({ id, ...body, createdAt: '2026-12-09T00:00:00.000Z', updatedAt: '2026-12-09T00:00:00.000Z' });
+      // The instance refuses a chat name already used by another assignment of the espace.
+      if (body.usage === 'chat' && storedRoutes.some(route => route.usage === 'chat' && route.id !== id && route.name.toLowerCase() === body.name.toLowerCase())) {
+        return Response.json({ error: 'name_conflict' }, { status: 409 });
+      }
+      const applied = { id, ...body, createdAt: '2026-12-09T00:00:00.000Z', updatedAt: '2026-12-09T00:00:00.000Z' };
+      storedRoutes = [...storedRoutes.filter(route => route.id !== id), applied];
+      return Response.json(applied);
+    }
+    if (url === `${tenantOrigin}/api/inference/chat-catalogue` && options.method === 'PUT') {
+      chatSettings = body;
+      return Response.json(body);
     }
     throw new Error(`unexpected fetch ${url}`);
   });
-
   const runtime = initializeProvider();
   runtime.workspaces.create(new URLSearchParams({ slug, name: 'Alpes', logoUrl: '', color: '#315c49', email: 'admin@example.test' }));
   for (let n = 0; n < 100 && runtime.workspaces.list()[0].status !== 'ready'; n++) await delay(30);
@@ -78,7 +92,7 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   const cookie = setCookie.split(';')[0];
   const { session: { csrf } } = runtime.access.sessionFor(cookie);
   const submit = (body, headers = { cookie, origin: providerOrigin }) => assign(new Request(`${providerOrigin}/api/workspaces/${slug}/assignments`, { method: 'POST', headers, body }), { params: Promise.resolve({ slug }) });
-  const fields = { csrf, model: model.id, usage: 'chat', name: 'Good', inputCreditsPerMillion: '500', outputCreditsPerMillion: '1500' };
+  const fields = { csrf, model: model.id, usage: 'chat', name: 'Good', description: 'Rédaction soignée', inputCreditsPerMillion: '500', outputCreditsPerMillion: '1500' };
 
   // Nobody but the supplier, with a valid form, assigns a model.
   assert.equal((await submit(new URLSearchParams(fields), { origin: providerOrigin })).status, 401);
@@ -106,16 +120,43 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   assert.equal(view.serviceLabel, 'A');
   assert.ok(!JSON.stringify(view).includes(key), 'the key is never returned');
 
-  // The connection then the route were pushed to the concerned instance, with the write-only key.
-  const inference = pushed.filter(({ url }) => url.includes('/api/inference/'));
-  assert.equal(inference.length, 2);
+  // The connection then the route were pushed to the concerned instance, with the write-only key. The
+  // route id is unique per assignment, never one per pre-registered model: the same model may be assigned
+  // again under another name. The description joins the conversational settings of the espace.
+  const inference = pushed.filter(({ url, method }) => method === 'PUT' && url.includes('/api/inference/'));
+  assert.equal(inference.length, 3);
   assert.equal(inference[0].url, `${tenantOrigin}/api/inference/connections/${connection.id}`);
   assert.equal(inference[0].method, 'PUT');
   assert.equal(inference[0].body.key, key);
   assert.equal(inference[0].body.label, 'A/clé 1');
   assert.equal(inference[0].body.endpoint, `${serviceOrigin}/v1`);
-  assert.equal(inference[1].url, `${tenantOrigin}/api/inference/routes/route-${model.id}`);
-  assert.equal(inference[1].method, 'PUT');
+  assert.match(inference[1].url, /^https:\/\/alpes\.localhost\/api\/inference\/routes\/route-[a-f0-9]{20}$/);
   assert.deepEqual(inference[1].body, { connectionId: connection.id, model: 'beta-v3', usage: 'chat', name: 'Good', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500 });
   assert.equal(Object.hasOwn(inference[1].body, 'key'), false, 'the route carries no key');
+  assert.equal(inference[2].url, `${tenantOrigin}/api/inference/chat-catalogue`);
+  const firstRouteId = inference[1].url.split('/').pop();
+  assert.deepEqual(inference[2].body, { descriptions: { [firstRouteId]: 'Rédaction soignée' }, fallbackOrder: [] });
+
+  // The same pre-registered model, assigned again under another name and other tariffs: a new route id,
+  // its own description; the first assignment and its description are untouched.
+  const second = await submit(new URLSearchParams({ ...fields, name: 'Bis', description: 'Le même modèle, moins cher', inputCreditsPerMillion: '40', outputCreditsPerMillion: '80' }));
+  assert.equal(second.status, 201);
+  const secondView = await second.json();
+  assert.equal(secondView.name, 'Bis');
+  assert.equal(secondView.modelId, 'beta-v3');
+  assert.notEqual(secondView.id, view.id, 'each assignment keeps its own route id');
+  const settingsPush = pushed.filter(({ url, method }) => method === 'PUT' && url.endsWith('/api/inference/chat-catalogue')).at(-1);
+  assert.deepEqual(settingsPush.body.descriptions, { [firstRouteId]: 'Rédaction soignée', [secondView.id]: 'Le même modèle, moins cher' });
+
+  // A chat name already used in the espace is refused by the instance; the console reports it.
+  const duplicate = await submit(new URLSearchParams({ ...fields, name: 'good' }));
+  assert.equal(duplicate.status, 400);
+  assert.match((await duplicate.json()).error, /nom de chat est déjà utilisé/);
+
+  // Editing an existing assignment keeps its route id: the default and the fallback order that name it
+  // stay valid. An unknown route id is refused.
+  const edited = await submit(new URLSearchParams({ ...fields, routeId: firstRouteId, name: 'Good', description: 'Rédaction très soignée', inputCreditsPerMillion: '600', outputCreditsPerMillion: '1800' }));
+  assert.equal(edited.status, 200);
+  assert.equal((await edited.json()).id, firstRouteId);
+  assert.equal((await submit(new URLSearchParams({ ...fields, routeId: 'route-inconnue-12345678' }))).status, 400);
 });

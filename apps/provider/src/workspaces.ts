@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
 import { providerLog } from './log.ts';
 import type { ProviderCatalogue } from './model-catalogue.ts';
-import type { StoredAssignment } from './ai-assignments.ts';
+import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
 
 export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
@@ -47,6 +47,10 @@ export type WorkspaceStore = {
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
   pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }): Promise<StoredAssignment>;
+  // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
+  // order, pushed by route id and confirmed against the applied state.
+  readChatSettings(slug: string): Promise<StoredChatSettings>;
+  pushChatSettings(slug: string, settings: StoredChatSettings): Promise<StoredChatSettings>;
   // The espaces concerned by an inference connection or a pre-registered model (ticket #215): the spaces
   // whose assignments the console pushed or read name that connection, and that model when one is given.
   // `inferenceAssignments` is the whole mirror, as the common registry shows it per connection and model.
@@ -720,16 +724,33 @@ export function openWorkspaces(): WorkspaceStore {
     },
     async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      // A singleton usage (condensation, mémoire) keeps one active assignment: the instance's refusal of a
-      // second active route is a distinct, actionable error, not an unconfirmed write.
+      // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
       const applied = await requestInference(target, `routes/${routeId}`, route,
-        'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
+        route.usage === 'chat'
+          ? 'Ce nom de chat est déjà utilisé dans l’espace. Choisissez un nom distinct.'
+          : 'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
       if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
         applied.usage !== route.usage || applied.name !== route.name ||
         applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
         throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
       }
       recordAssignments(slug, [{ routeId: applied.id, connectionId: applied.connectionId, model: applied.model, usage: applied.usage }], false);
+      return applied;
+    },
+    async readChatSettings(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const data = await requestInference(target, 'chat-catalogue') as Partial<StoredChatSettings> | null;
+      return { descriptions: data?.descriptions ?? {}, ...(data?.defaultRouteId ? { defaultRouteId: data.defaultRouteId } : {}), fallbackOrder: data?.fallbackOrder ?? [] };
+    },
+    async pushChatSettings(slug: string, settings: StoredChatSettings) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      const applied = await requestInference(target, 'chat-catalogue', settings) as StoredChatSettings;
+      // The applied state must be exactly what was pushed: descriptions, default and fallback order.
+      if (JSON.stringify(applied.descriptions ?? {}) !== JSON.stringify(settings.descriptions) ||
+        (applied.defaultRouteId ?? '') !== (settings.defaultRouteId ?? '') ||
+        JSON.stringify(applied.fallbackOrder ?? []) !== JSON.stringify(settings.fallbackOrder)) {
+        throw new InputError('Réglages du chat non confirmés par l’instance. Actualisez avant de réessayer.');
+      }
       return applied;
     },
     spacesUsing({ connectionId, model }) {

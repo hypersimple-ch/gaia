@@ -85,7 +85,7 @@ test('a state is inspected with the pointer away from its controls, but for the 
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
     ['console apparence, réussite', 'console catalogue, réussite', 'console crédits, réussite', 'console modèles, réussite',
-      'console modèles, réussite', 'console modèles, réussite', 'console affectations, réussite']);
+      'console modèles, réussite', 'console modèles, réussite', 'console affectations, réussite', 'console affectations, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
 });

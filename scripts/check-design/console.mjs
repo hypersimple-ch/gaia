@@ -180,6 +180,14 @@ export const affectations = [
 ];
 export const affectationsVides = [];
 
+// The conversational settings of the chat assignments of the opened espace (GET /api/inference/chat-catalogue,
+// ticket #213): a description per assignment, the default chat model and the order of the reserves, by route id.
+export const reglagesChat = {
+  descriptions: { 'route-good': 'Rédaction soignée', 'route-fast': 'Réponses rapides' },
+  defaultRouteId: 'route-good', fallbackOrder: ['route-fast'],
+};
+export const reglagesChatVides = { descriptions: {}, fallbackOrder: [] };
+
 // The assignments each fictitious espace holds (ticket #215), as its instance answers them: the opened
 // espace holds the two above; Rouge Conseil holds one assignment of its own on A/clé 1, so a connection and
 // a model can concern several espaces, and an espace can hold none. The spaces the registry shows concerned

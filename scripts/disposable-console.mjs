@@ -125,6 +125,11 @@ async function serveEspaces(directory) {
         const body = JSON.parse(text);
         return send(200, fournisseur.reponseRoutePoussee({ id: routePush[1], ...body }));
       }
+      // The conversational settings of the chat assignments (ticket #213): the instance answers the applied
+      // state, exactly what it was given.
+      if (route === 'PUT /api/inference/chat-catalogue') {
+        return send(200, JSON.parse(text));
+      }
       const origin = `https://${slug}.localhost:${port}`;
       switch (route) {
         case 'POST /api/provision':
@@ -139,6 +144,7 @@ async function serveEspaces(directory) {
         case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
         case 'GET /api/inference/routes': return send(200, { routes: fournisseur.affectationsDe(slug) });
+        case 'GET /api/inference/chat-catalogue': return send(200, fournisseur.reglagesChat);
         default: return send(404, { error: 'not_found' });
       }
     });

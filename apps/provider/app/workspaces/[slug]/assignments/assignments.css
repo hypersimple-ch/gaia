@@ -29,6 +29,9 @@
   overflow-wrap: anywhere;
 }
 .assignments-current span { color: var(--foreground); }
+.assignments-description-row { display: grid; gap: .5rem; justify-items: start; }
+.assignments-edit-fields { display: grid; gap: .75rem; min-inline-size: 0; }
+.assignments-edit-fields .react-aria-Select { display: grid; gap: .375rem; min-inline-size: 0; }
 .provider-assignments-popover {
   background: var(--surface, #fff);
   color: var(--foreground, #0f1115);
