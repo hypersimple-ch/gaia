@@ -259,9 +259,9 @@ const refusSuppression = (error) => answered(409, {
   spaces: [{ slug: 'cabinet-alpes', name: 'Cabinet des Alpes' }, { slug: 'rouge-conseil', name: 'Rouge Conseil' }],
 });
 
-// The chat assignments of the espace, its current assignments shown and the selector hydrated.
+// The assignments of the espace, its current assignments shown and the selector hydrated.
 async function assignmentsShown(page) {
-  await page.getByRole('heading', { name: 'Affecter un modèle préenregistré au chat' }).waitFor();
+  await page.getByRole('heading', { name: 'Affecter un modèle préenregistré à un usage' }).waitFor();
   await page.locator('.assignments-current').getByText('Good', { exact: true }).waitFor();
   await hydrated(page, '.provider-assignments-form');
 }
@@ -276,7 +276,7 @@ async function chatSettingsShown(page) {
 // The new assignment filled in: an exact pre-registered model chosen, a local name and two tariffs, sent.
 async function assignmentPushed(page) {
   await assignmentsShown(page);
-  const form = page.getByRole('form', { name: 'Affecter un modèle préenregistré au chat' });
+  const form = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
   await form.getByRole('button', { name: /Modèle préenregistré/ }).click();
   await page.getByRole('option', { name: /Service A\/clé 1 \/ alpha-v2/ }).click();
   await form.getByLabel('Nom de modèle affiché').fill('Alpha');
@@ -933,7 +933,7 @@ export const consoleScreens = [
         },
       },
       {
-        // An espace with no chat assignment yet.
+        // An espace with no assignment yet.
         etat: 'vide',
         espaceFictif: {
           'GET /api/inference/routes': answered(200, { routes: fournisseur.affectationsVides }),
@@ -941,14 +941,25 @@ export const consoleScreens = [
         },
         async reached(page) {
           await page.getByText('Aucune affectation de chat pour cet espace.').waitFor();
+          await page.getByText('Aucune affectation de condensation du contexte pour cet espace.').waitFor();
+          await page.getByText('Aucune affectation de mémoire persistante pour cet espace.').waitFor();
         },
       },
       {
         etat: 'erreur sous un champ', variante: 'nom en double',
         async reached(page) {
           await assignmentsShown(page);
-          await page.getByRole('form', { name: 'Affecter un modèle préenregistré au chat' }).getByLabel('Nom de modèle affiché').fill('Good');
-          await page.getByText('Ce nom est déjà utilisé par une autre affectation de chat.').waitFor();
+          await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByLabel('Nom de modèle affiché').fill('Good');
+          await page.getByText('Ce nom est déjà utilisé par une autre affectation.').waitFor();
+        },
+      },
+      {
+        // A singleton usage already has its one active assignment: the new one replaces it cleanly.
+        etat: 'repos', variante: 'condensation déjà affectée',
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.getByRole('radio', { name: 'Condensation du contexte' }).press('Space');
+          await page.getByText('Une seule affectation active pour cet usage : la nouvelle affectation remplacera « Condensation ».').waitFor();
         },
       },
       {
@@ -979,7 +990,7 @@ export const consoleScreens = [
         etat: 'menu ouvert', variante: 'modèle préenregistré',
         async reached(page) {
           await assignmentsShown(page);
-          await page.getByRole('form', { name: 'Affecter un modèle préenregistré au chat' }).getByRole('button', { name: /Modèle préenregistré/ }).click();
+          await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByRole('button', { name: /Modèle préenregistré/ }).click();
           await page.getByRole('listbox').getByRole('option').first().waitFor();
         },
       },

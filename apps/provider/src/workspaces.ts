@@ -285,7 +285,7 @@ async function requestCatalogue(target: Deployment, body?: object) {
 
 // Reading or pushing the inference configuration of an espace (tickets #211/#212): connections and AI routes
 // over the authenticated administration channel. A push carries a write-only key; it is never logged.
-async function requestInference(target: Deployment, path: string, body?: object, conflict?: string) {
+async function requestInference(target: Deployment, path: string, body?: object, conflictMessage = 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.') {
   const response = await fetch(`${target.origin}/api/inference/${path}`, {
     method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
     headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
@@ -294,7 +294,7 @@ async function requestInference(target: Deployment, path: string, body?: object,
   if (!response.ok) {
     await response.body?.cancel();
     throw new InputError(response.status === 409
-      ? conflict ?? 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.'
+      ? conflictMessage
       : 'La configuration d’inférence a été refusée par l’instance.');
   }
   return readTenantJson(response);
@@ -724,8 +724,11 @@ export function openWorkspaces(): WorkspaceStore {
     },
     async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: string; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
       const applied = await requestInference(target, `routes/${routeId}`, route,
-        'Ce nom de chat est déjà utilisé dans l’espace. Choisissez un nom distinct.') as StoredAssignment;
+        route.usage === 'chat'
+          ? 'Ce nom de chat est déjà utilisé dans l’espace. Choisissez un nom distinct.'
+          : 'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
       if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
         applied.usage !== route.usage || applied.name !== route.name ||
         applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {

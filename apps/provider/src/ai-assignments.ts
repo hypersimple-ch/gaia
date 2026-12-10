@@ -1,17 +1,16 @@
-// The per-space AI assignments the supplier console pushes to a tenant instance (ticket #212).
+// The per-space AI assignments the supplier console pushes to a tenant instance (tickets #212, #214).
 //
 // An assignment names one exact pre-registered model (by its AiRegisteredModel.id in the common registry)
-// for one usage — chat here; #214 adds condensation and memory — with its local displayed name and two
-// independent tariffs in AI credits per million tokens, set by the operator, never deduced from the
-// supplier's published price. A service and a key alone are never a valid choice: the selector resolves
-// service / connection label / pre-registered model id.
+// for one usage — chat, condensation du contexte or mémoire persistante — with its local displayed name
+// and two independent tariffs in AI credits per million tokens, set by the operator, never deduced from
+// the supplier's published price. A service and a key alone are never a valid choice: the selector resolves
+// service / connection label / pre-registered model id. Condensation and memory are singleton usages: at
+// most one active assignment each per espace; memory is configuration only (no Hindsight here).
 import type { AiRegisteredModel, AiServiceRegistry } from './ai-services.ts';
+import { aiUsages, singletonUsages, type AiUsage } from './ai-usages.ts';
 import { InputError } from './workspaces.ts';
 
-// The usages an assignment may serve. The chat catalogue (#213) shows only 'chat'; #214 adds the
-// condensation and memory usages, which never enter the chat selector.
-export type AiUsage = 'chat' | 'condensation' | 'memory';
-export const aiUsages: readonly AiUsage[] = ['chat', 'condensation', 'memory'];
+export { aiUsages, singletonUsages, usageLabels, type AiUsage } from './ai-usages.ts';
 
 // One assignment of an espace, as the instance stores and returns it (no key).
 export type StoredAssignment = {
@@ -42,10 +41,11 @@ function tariff(raw: string, field: string): number {
 }
 
 export function parseAssignmentForm(form: URLSearchParams): AssignmentChoice {
-  const usage = (form.get('usage')?.trim() ?? 'chat') as AiUsage;
+  const usage = form.get('usage')?.trim() || 'chat';
+  if (!aiUsages.includes(usage as AiUsage)) throw new InputError('Cet usage n’est pas pris en charge.', 'usage');
   return {
     modelRegistryId: form.get('model')?.trim() ?? '',
-    usage,
+    usage: usage as AiUsage,
     name: form.get('name')?.trim() ?? '',
     description: form.get('description')?.trim() ?? '',
     inputCreditsPerMillion: tariff(form.get('inputCreditsPerMillion') ?? '', 'inputCreditsPerMillion'),
@@ -91,4 +91,10 @@ export function assignmentView(registry: AiServiceRegistry, stored: StoredAssign
     connectionLabel: connection ? `${service!.label}/${connection.label}` : stored.connectionId,
     available: model?.available ?? false,
   };
+}
+
+// The route id that keeps a singleton usage to one active assignment: pushing a new choice over the active
+// slot replaces it cleanly; with no active assignment yet, the new route takes the slot by its model id.
+export function singletonRouteId(usage: AiUsage, stored: StoredAssignment[], modelRegistryId: string): string {
+  return stored.find(route => route.usage === usage)?.id ?? `route-${modelRegistryId}`;
 }

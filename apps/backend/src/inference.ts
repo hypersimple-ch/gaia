@@ -17,12 +17,14 @@ import { z } from 'zod';
 import type { TenantDatabase } from './store.js';
 
 export type InferenceConnection = { id: string; label: string; endpoint: string; createdAt: string; updatedAt: string };
-// An AI route is a per-space assignment of an exact pre-registered model to a usage (ticket #212): its
-// local displayed name and two independent tariffs in AI credits per million tokens, never derived from
+// An AI route is a per-space assignment of an exact pre-registered model to a usage (tickets #212, #213, #214):
+// its local displayed name and two independent tariffs in AI credits per million tokens, never derived from
 // the supplier's published price. Several assignments of one espace may name the same pre-registered
-// model, through the same or another connection: each keeps its own name and tariffs (ticket #213).
-// `usage` is 'chat' here; #214 adds 'condensation' and 'memory' to the chat catalogue's exclusions.
-export type InferenceUsage = string;
+// model, through the same or another connection: each keeps its own name and tariffs. Condensation du
+// contexte and mémoire persistante are singleton usages: at most one active assignment each per espace;
+// memory is configuration only (no Hindsight here).
+export type InferenceUsage = 'chat' | 'condensation' | 'memory';
+export const singletonUsages: readonly InferenceUsage[] = ['condensation', 'memory'];
 export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; createdAt: string; updatedAt: string };
 // What one authorized request needs, and nothing else: the key exists only for the call that sends it.
 export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
@@ -47,7 +49,7 @@ const nameInput = z.string().trim().min(1).max(120).refine(name => !/[\u0000-\u0
 // Two independent tariffs in AI credits per million tokens, set by the operator, never deduced from a price.
 const tariffInput = z.number().int().min(0).max(2_147_483_647);
 export const inferenceConnectionInput = z.object({ label: labelInput, endpoint: z.string().trim().min(1).max(2048), key: keyInput }).strict();
-export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput, usage: z.string().trim().min(1).max(40), name: nameInput, inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput }).strict();
+export const inferenceRouteInput = z.object({ connectionId: idInput, model: modelInput, usage: z.enum(['chat', 'condensation', 'memory']), name: nameInput, inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput }).strict();
 export const chatCatalogueInput = z.object({
   descriptions: z.record(idInput, z.string().trim().max(300).refine(text => !/[\u0000-\u001f\u007f]/.test(text))).default({}),
   defaultRouteId: idInput.optional(),
@@ -231,6 +233,11 @@ export function inferenceStore(database: Kysely<TenantDatabase>, instanceSecret:
             where usage = 'chat' and id <> ${id} and lower(name) = lower(${parsed.data.name})`.execute(transaction);
           if (clash.rows.length) return 'name_conflict' as const;
         }
+        // A singleton usage keeps at most one active assignment: pushing a route replaces the active slot
+        // cleanly. The partial unique index below refuses a second active row whatever writes to the table.
+        if (singletonUsages.includes(parsed.data.usage)) {
+          await sql`delete from gaia_inference_route where usage = ${parsed.data.usage} and id <> ${id}`.execute(transaction);
+        }
         const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million)
           values (${id}, ${parsed.data.connectionId}, ${parsed.data.model}, ${parsed.data.usage}, ${parsed.data.name}, ${parsed.data.inputCreditsPerMillion}, ${parsed.data.outputCreditsPerMillion})
           on conflict (id) do update set connection_id = excluded.connection_id, model = excluded.model, usage = excluded.usage, name = excluded.name,
@@ -332,4 +339,18 @@ export async function migrateChatCatalogue(transaction: Transaction<TenantDataba
     singleton boolean primary key check (singleton),
     settings jsonb not null
   )`.execute(transaction);
+}
+
+// Singleton usages (ticket #214): condensation du contexte and mémoire persistante keep at most one active
+// assignment per espace. The database itself refuses a second active row, and only the three known usages
+// are storable. Idempotent on instances where the routes table predates them.
+export async function migrateInferenceSingletonUsages(transaction: Transaction<TenantDatabase>) {
+  await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('inference-singleton-usages') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`create unique index if not exists gaia_inference_route_singleton_usage
+    on gaia_inference_route (usage) where usage in ('condensation', 'memory')`.execute(transaction);
+  await sql`alter table gaia_inference_route
+    add constraint gaia_inference_route_usage_check check (usage in ('chat', 'condensation', 'memory'))`.execute(transaction);
 }

@@ -629,7 +629,7 @@ test('durable threshold notices are scoped and redistribution preserves charged 
 
   await tenant.withAccounting(async (accounting) => {
     const step = await accounting.startStep(memberId);
-    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 79 });
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 79_000_000 });
   });
   assert.deepEqual(await own(), { percentUsed: 79, alerts: [] });
   const reduced = await allocate([{ memberId, previousBudget: 100, budget: 98 }]);
@@ -680,14 +680,14 @@ test('HTTP shows capped, deduplicated usage and separates company notices from p
     (await tenant.request('/api/credits/me', { cookie: userCookie })).json();
   await tenant.withAccounting(async (accounting) => {
     const step = await accounting.startStep(memberId);
-    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 79 });
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 79_000_000 });
     assert.deepEqual((await admin()).alerts, []);
     const personal = await own();
     assert.deepEqual(Object.keys(personal).sort(), ['alerts', 'percentUsed']);
     assert.equal(personal.percentUsed, 87);
     assert.deepEqual(Object.keys(personal.alerts[0]).sort(), ['endsOn', 'id', 'startsOn']);
 
-    const crossing = { id: randomUUID(), model: 'Modèle B', weightedCredits: 1 };
+    const crossing = { id: randomUUID(), model: 'Modèle B', weightedMicrocredits: 1_000_000 };
     await Promise.all([accounting.recordUsage(step, crossing), accounting.recordUsage(step, crossing)]);
     const atCompanyThreshold = await admin();
     assert.equal(atCompanyThreshold.cycle.consumed, 80);
@@ -701,7 +701,7 @@ test('HTTP shows capped, deduplicated usage and separates company notices from p
 
     const [second, third] = await Promise.all([accounting.startStep(memberId), accounting.startStep(memberId)]);
     await Promise.all([second, third].map((pending) => accounting.recordUsage(pending, {
-      id: randomUUID(), model: 'Modèle B', weightedCredits: 8,
+      id: randomUUID(), model: 'Modèle B', weightedMicrocredits: 8_000_000,
     })));
     const after = await admin();
     assert.equal(after.cycle.consumed, 90);
@@ -742,7 +742,7 @@ test('usage completed after expiry settles once against the authorizing budget, 
   const nextId = randomUUID();
   await tenant.withAccounting(async (accounting) => {
     const step = await accounting.startStep(memberId);
-    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 65 });
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 65_000_000 });
     await tenant.prepare(`UPDATE gaia_credit_cycle
       SET starts_on = $2::date - 28, ends_on = $2::date WHERE id = $1`, [cycleId, initial.startsOn]);
     await tenant.prepare(`INSERT INTO gaia_credit_cycle (id, starts_on, ends_on, envelope)
@@ -750,7 +750,7 @@ test('usage completed after expiry settles once against the authorizing budget, 
     await tenant.prepare(`INSERT INTO gaia_credit_allocation (cycle_id, user_id, budget)
       VALUES ($1, $2, 100)`, [nextId, memberId]);
 
-    const event = { id: randomUUID(), model: 'Modèle B', weightedCredits: 50 };
+    const event = { id: randomUUID(), model: 'Modèle B', weightedMicrocredits: 50_000_000 };
     assert.deepEqual(await accounting.recordUsage(step, event), { charged: 25, exhausted: true });
     assert.deepEqual(await accounting.recordUsage(step, event), { charged: 25, exhausted: true });
   });
@@ -765,7 +765,7 @@ test('usage completed after expiry settles once against the authorizing budget, 
   // Cross the thresholds in the new cycle too, then expire it so both notices must remain actionable.
   await tenant.withAccounting(async (accounting) => {
     const step = await accounting.startStep(memberId);
-    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 80 });
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 80_000_000 });
   });
   await tenant.prepare(`UPDATE gaia_credit_cycle SET starts_on = $2::date - 56, ends_on = $2::date - 28
     WHERE id = $1`, [cycleId, initial.startsOn]);
@@ -870,7 +870,7 @@ test('the next cycle applies its planned allocation without carrying credits, us
   assert.equal((await admin()).members.find(({ id }) => id === memberId).budget, 130);
   await tenant.withAccounting(async (accounting) => {
     const step = await accounting.startStep(memberId);
-    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 117 });
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 117_000_000 });
   });
   const own = async () => (await tenant.request('/api/credits/me', { cookie: memberCookie })).json();
   const oldAlert = (await own()).alerts[0];
@@ -901,9 +901,9 @@ test('the next cycle applies its planned allocation without carrying credits, us
   assert.deepEqual(renewed.alerts, []);
   await tenant.withAccounting(async (accounting) => {
     const step = await accounting.startStep(memberId);
-    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedCredits: 44 });
+    await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 44_000_000 });
     const adminStep = await accounting.startStep(adminId);
-    await accounting.recordUsage(adminStep, { id: randomUUID(), model: 'Modèle A', weightedCredits: 20 });
+    await accounting.recordUsage(adminStep, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 20_000_000 });
   });
   const current = await own();
   assert.equal(current.percentUsed, 80);
