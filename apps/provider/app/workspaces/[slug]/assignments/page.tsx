@@ -24,7 +24,7 @@ export default async function AssignmentsPage({ params }: { params: Promise<{ sl
   let settings;
   try {
     const stored = await runtime.workspaces.readInferenceRoutes(slug);
-15:     assignments = stored.map(route => assignmentView(runtime.aiServices, route));
+    assignments = stored.map(route => assignmentView(runtime.aiServices, route));
     settings = await runtime.workspaces.readChatSettings(slug);
   } catch { /* Assignments cannot be pushed without reading the current state of the instance. */ }
   return <ProviderConsole title="Affectations IA" csrf={auth.session.csrf}>
