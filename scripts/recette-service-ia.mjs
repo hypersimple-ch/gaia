@@ -339,9 +339,10 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost:${tenantPor
   await deleteDialog.getByRole('button', { name: 'Annuler', exact: true }).click();
 
   // Verify key rotation on Production pushes to both Alpes and Jura.
-  await prodDetails.getByRole('button', { name: 'Roter la clé', exact: true }).click();
+  await prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const rotateDialog = page.getByRole('dialog');
-  await rotateDialog.getByText('Espaces concernés : Alpes, Jura', { exact: true }).waitFor();
+  await rotateDialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
+  await rotateDialog.getByText('Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.', { exact: true }).waitFor();
   await rotateDialog.getByLabel('Nouvelle clé').fill(prodRotatedKey);
   await rotateDialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await page.getByText('Rotation confirmée et acquittée par 2 instances.').waitFor();

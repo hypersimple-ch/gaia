@@ -4,7 +4,7 @@ import { ActionButton, ActionToast, FieldFeedback, GaiaBreadcrumb, GaiaModal, In
 import { useState, type FormEvent } from 'react';
 import type { InstancePushResult } from '../../lib/connection-push';
 import type { AiModelDiscovery, AiRegisteredModel, RegistrySpace } from '../../src/ai-services';
-import { connectionChoiceLabel, connectionSummaryText, initialOpenConnections, selectedConnection } from '../../src/service-ia';
+import { connectionChoiceLabel, connectionSummaryText, initialOpenConnections, keyReplacementScopeText, selectedConnection } from '../../src/service-ia';
 
 type ConnectionAssignment = { slug: string; name: string; model: string; usage: string };
 type Connection = { id: string; serviceId: string; label: string; disabledAt?: string; createdAt: string };
@@ -228,6 +228,13 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     }
   }
 
+  function closeRotationModal() {
+    setRotating(undefined);
+    setRotationKey('');
+    setRotationError(undefined);
+    setRotationResults(undefined);
+  }
+
   async function confirmRotate(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (!rotating) return;
@@ -239,8 +246,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
       setResults: setRotationResults,
       unconfirmedMessage: 'Rotation non confirmée. Actualisez la page avant de réessayer.',
       onSuccess: (done) => {
-        setRotating(undefined);
-        setRotationKey('');
+        closeRotationModal();
         setResult({
           title: done.results.length
             ? `Rotation confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
@@ -349,7 +355,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
                         <span className="service-ia-connection-name">{scopedLabel}</span>
                         <div className="provider-form-actions">
                           <ActionButton onPress={() => { setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); setRotating({ connection, label: scopedLabel }); }}
-                            isDisabled={Boolean(pending)}>Roter la clé</ActionButton>
+                            isDisabled={Boolean(pending)}>Remplacer la clé</ActionButton>
                           {!connection.disabledAt && <ActionButton onPress={() => { setDisableError(undefined); setDisableResults(undefined); setDisabling({ connection, label: scopedLabel }); }}
                             isDisabled={Boolean(pending)}>Désactiver en urgence</ActionButton>}
                           <ActionButton onPress={() => { setDeleteRefusal(undefined); setDeleting({ kind: 'connection', id: connection.id, label: scopedLabel }); }}
@@ -421,16 +427,20 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         {deleteRefusal && <Notice error>{deleteRefusal.error}</Notice>}
       </GaiaModal>}
       {rotating && <GaiaModal
-        title="Roter la clé d’inférence"
+        title="Remplacer la clé de connexion"
         subject={rotating.label}
         description="La nouvelle clé est poussée à toutes les instances concernées. Les appels déjà admis conservent leur configuration sans rejeu et les routes inchangées restent approuvées. La révocation de l’ancienne clé chez le service IA externe est une action distincte."
-        onClose={() => { setRotating(undefined); setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); }}
+        onClose={closeRotationModal}
         isPending={pending === `rotate:${rotating.connection.id}`}
         actions={[
-          { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: () => { setRotating(undefined); setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); } },
+          { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: closeRotationModal },
           { id: 'rotate', label: rotationResults ? 'Réessayer le push' : 'Confirmer la rotation', variant: 'primary', isPending: pending === `rotate:${rotating.connection.id}`, pendingLabel: 'Rotation…', onPress: () => void confirmRotate() },
         ]}>
-        <ConnectionImpact spaces={rotating.connection.spaces} assignments={rotating.connection.assignments} />
+        <ConnectionImpact
+          spaces={rotating.connection.spaces}
+          assignments={rotating.connection.assignments}
+          scopeText={keyReplacementScopeText(rotating.label, rotating.connection.spaces)}
+        />
         <form className="gaia-form" onSubmit={(event) => void confirmRotate(event)}>
           <TextField className="gaia-text-field" name="key" type="password" value={rotationKey} onChange={setRotationKey}
             isRequired isInvalid={Boolean(rotationError)} isDisabled={pending === `rotate:${rotating.connection.id}`}
@@ -473,15 +483,19 @@ function SpacesConcerned({ spaces, connectionId }: { spaces: RegistrySpace[]; co
     : 'Aucun espace concerné : aucune affectation ne l’utilise.'}</p>;
 }
 
-// Pre-rotation and pre-disable impact (ticket #218): every concerned espace and its assignments, or an
+// Pre-rotation and pre-disable impact (ticket #218 / #204): every concerned espace and its assignments, or an
 // explicit indication that no space uses the connection.
-function ConnectionImpact({ spaces, assignments }: { spaces: RegistrySpace[]; assignments: ConnectionAssignment[] }) {
+function ConnectionImpact({ spaces, assignments, scopeText }: {
+  spaces: RegistrySpace[];
+  assignments: ConnectionAssignment[];
+  scopeText?: string;
+}) {
   if (!spaces.length && !assignments.length) {
-    return <p className="service-ia-spaces">Aucun espace d’entreprise ni aucune affectation n’utilise cette connexion.</p>;
+    return <p className="service-ia-spaces">{scopeText ?? 'Aucun espace d’entreprise ni aucune affectation n’utilise cette connexion.'}</p>;
   }
   return (
     <div className="service-ia-impact">
-      <SpacesConcerned spaces={spaces} />
+      {scopeText ? <p className="service-ia-spaces">{scopeText}</p> : <SpacesConcerned spaces={spaces} />}
       {assignments.length > 0 && <ul className="service-ia-impact-list">
         {assignments.map((assignment, index) => <li key={`${assignment.slug}-${assignment.usage}-${assignment.model}-${index}`}>
           {assignment.name} ({assignment.slug}) — {assignment.usage} : {assignment.model}

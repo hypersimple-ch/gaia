@@ -48,3 +48,14 @@ export function initialOpenConnections<
 export function connectionChoiceLabel(serviceLabel: string, connectionLabel: string): string {
   return `${serviceLabel} / ${connectionLabel}`;
 }
+
+/** Describes the inter-space scope (or unused status) of replacing a connection's key before validation. */
+export function keyReplacementScopeText(connectionLabel: string, spaces: readonly { name: string }[]): string {
+  if (spaces.length === 0) {
+    return `Connexion ${connectionLabel} : aucun espace n’utilise actuellement cette connexion.`;
+  }
+  if (spaces.length === 1) {
+    return `Portée inter-espaces — connexion ${connectionLabel} : cette action remplace la clé pour l’espace ${spaces[0].name}.`;
+  }
+  return `Portée inter-espaces — connexion ${connectionLabel} : cette action remplace la clé pour les espaces ${spaces.map((space) => space.name).join(', ')}.`;
+}

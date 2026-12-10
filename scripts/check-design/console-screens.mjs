@@ -286,6 +286,25 @@ async function connectionDeleteAsked(page) {
   await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer cette connexion d’inférence ?' }).waitFor();
 }
 
+// The key replacement dialog of A/clé 1 (used by Cabinet des Alpes and Rouge Conseil), open before validation.
+async function keyReplaceUsedAsked(page) {
+  await serviceIaShown(page);
+  await page.locator('details.service-ia-connection', { hasText: 'clé 1 · 2 espaces concernés' }).first()
+    .getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  const shown = await dialog(page, 'Remplacer la clé de connexion');
+  await shown.getByText('Portée inter-espaces — connexion Service A / clé 1 : cette action remplace la clé pour les espaces Cabinet des Alpes, Rouge Conseil.', { exact: true }).waitFor();
+}
+
+// The key replacement dialog of A/clé 2 (unused by any espace), open before validation.
+async function keyReplaceUnusedAsked(page) {
+  await serviceIaShown(page);
+  const details = page.locator('details.service-ia-connection', { hasText: 'clé 2 · aucun espace concerné' });
+  await details.locator('summary').click();
+  await details.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  const shown = await dialog(page, 'Remplacer la clé de connexion');
+  await shown.getByText('Connexion Service A / clé 2 : aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
+}
+
 // The refusal of a deletion still assigned: the espaces concerned are named in the dialog.
 const refusSuppression = (error) => answered(409, {
   error,
@@ -1087,6 +1106,14 @@ export const consoleScreens = [
       {
         etat: 'dialogue ouvert', variante: 'suppression d’un modèle',
         reached: modelDeleteAsked,
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'remplacer la clé (connexion utilisée)',
+        reached: keyReplaceUsedAsked,
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'remplacer la clé (connexion inutilisée)',
+        reached: keyReplaceUnusedAsked,
       },
     ],
     exclus: {
