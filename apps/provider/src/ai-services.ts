@@ -17,7 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { providerLog } from './log.ts';
 
 export type AiService = { id: string; label: string; endpoint: string };
-export type AiConnection = { id: string; serviceId: string; label: string; createdAt: string };
+export type AiConnection = { id: string; serviceId: string; label: string; disabledAt?: string; createdAt: string };
 
 // A price as a service publishes it: an amount, in a currency, for a unit of what is billed. A model whose
 // service publishes no usable price has none: its price is « non communiqué ».
@@ -79,6 +79,8 @@ export type AiServiceRegistry = {
   declareService(form: URLSearchParams): AiService;
   changeEndpoint(serviceId: string, endpoint: string): never;
   registerConnection(serviceId: string, form: URLSearchParams): AiConnection;
+  rotateConnectionKey(connectionId: string, form: URLSearchParams): AiConnection;
+  markConnectionDisabled(connectionId: string): AiConnection;
   send(connectionId: string, target: string, init?: { method?: string; body?: string; headers?: Record<string, string> }): Promise<Response>;
   discovery(connectionId: string): AiModelDiscovery;
   discoverModels(connectionId: string): Promise<AiModelDiscovery>;
@@ -176,7 +178,7 @@ export function openAiServices(): AiServiceRegistry {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS ai_connection (
       id TEXT PRIMARY KEY, service_id TEXT NOT NULL REFERENCES ai_service(id), label TEXT NOT NULL,
-      secret BLOB NOT NULL, created_at TEXT NOT NULL
+      secret BLOB NOT NULL, disabled_at TEXT, created_at TEXT NOT NULL
     ) STRICT;
     CREATE UNIQUE INDEX IF NOT EXISTS ai_connection_label ON ai_connection(service_id, label);
     CREATE TABLE IF NOT EXISTS ai_model_discovery (
@@ -199,6 +201,9 @@ export function openAiServices(): AiServiceRegistry {
       BEGIN SELECT RAISE(ABORT, 'L’endpoint d’un service IA est immuable.'); END;
     COMMIT;
   `);
+  if (!(database.prepare("PRAGMA table_info(ai_connection)").all() as { name: string }[]).some((c) => c.name === 'disabled_at')) {
+    database.exec('ALTER TABLE ai_connection ADD COLUMN disabled_at TEXT');
+  }
 
   function transaction<Result>(work: () => Result): Result {
     database.exec('BEGIN IMMEDIATE');
@@ -296,9 +301,9 @@ export function openAiServices(): AiServiceRegistry {
         .map(({ id, label: name, endpoint }) => ({ id, label: name, endpoint }));
     },
     connections(serviceId: string) {
-      return (database.prepare('SELECT id, service_id AS serviceId, label, created_at AS createdAt FROM ai_connection WHERE service_id = ? ORDER BY rowid')
-        .all(serviceId) as AiConnection[])
-        .map(({ id, serviceId: own, label: name, createdAt }) => ({ id, serviceId: own, label: name, createdAt }));
+      return (database.prepare('SELECT id, service_id AS serviceId, label, disabled_at AS disabledAt, created_at AS createdAt FROM ai_connection WHERE service_id = ? ORDER BY rowid')
+        .all(serviceId) as { id: string; serviceId: string; label: string; disabledAt: string | null; createdAt: string }[])
+        .map(({ id, serviceId: own, label: name, disabledAt, createdAt }) => ({ id, serviceId: own, label: name, ...(disabledAt ? { disabledAt } : {}), createdAt }));
     },
     declareService(form: URLSearchParams) {
       const name = label(form, 'service IA');
@@ -330,12 +335,34 @@ export function openAiServices(): AiServiceRegistry {
       });
       return { id, serviceId, label: name, createdAt };
     },
+    rotateConnectionKey(connectionId: string, form: URLSearchParams) {
+      const secret = form.get('key') ?? '';
+      if (!keyRE.test(secret)) throw new AiRegistryError('La clé doit compter de 16 à 512 caractères imprimables, sans espace.', 'key');
+      return transaction(() => {
+        const existing = database.prepare('SELECT id, service_id AS serviceId, label, disabled_at AS disabledAt, created_at AS createdAt FROM ai_connection WHERE id = ?')
+          .get(connectionId) as { id: string; serviceId: string; label: string; disabledAt: string | null; createdAt: string } | undefined;
+        if (!existing) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+        database.prepare('UPDATE ai_connection SET secret = ? WHERE id = ?').run(seal(connectionId, secret), connectionId);
+        return { id: existing.id, serviceId: existing.serviceId, label: existing.label, ...(existing.disabledAt ? { disabledAt: existing.disabledAt } : {}), createdAt: existing.createdAt };
+      });
+    },
+    markConnectionDisabled(connectionId: string) {
+      return transaction(() => {
+        const existing = database.prepare('SELECT id, service_id AS serviceId, label, disabled_at AS disabledAt, created_at AS createdAt FROM ai_connection WHERE id = ?')
+          .get(connectionId) as { id: string; serviceId: string; label: string; disabledAt: string | null; createdAt: string } | undefined;
+        if (!existing) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+        const disabledAt = existing.disabledAt ?? new Date().toISOString();
+        if (!existing.disabledAt) database.prepare('UPDATE ai_connection SET disabled_at = ? WHERE id = ?').run(disabledAt, connectionId);
+        return { id: existing.id, serviceId: existing.serviceId, label: existing.label, disabledAt, createdAt: existing.createdAt };
+      });
+    },
     async send(connectionId, target, init = {}) {
       const row = database.prepare(`
-        SELECT ai_service.endpoint, ai_connection.secret FROM ai_connection JOIN ai_service ON ai_service.id = ai_connection.service_id
+        SELECT ai_service.endpoint, ai_connection.secret, ai_connection.disabled_at FROM ai_connection JOIN ai_service ON ai_service.id = ai_connection.service_id
         WHERE ai_connection.id = ?
-      `).get(connectionId) as { endpoint: string; secret: Uint8Array } | undefined;
+      `).get(connectionId) as { endpoint: string; secret: Uint8Array; disabled_at: string | null } | undefined;
       if (!row) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+      if (row.disabled_at) throw new AiRegistryError('Cette connexion d’inférence est désactivée.');
       if (!withinEndpoint(row.endpoint, target)) {
         throw new AiRegistryError('Destination refusée : la clé n’est envoyée qu’à l’endpoint déclaré du service.', 'endpoint');
       }

@@ -137,6 +137,14 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (result === 'endpoint_immutable') return context.json({ error: result }, 409);
     return context.json(result);
   });
+  app.post('/api/inference/connections/:id/disable', requireProvisionBearer, async (context) => {
+    const id = inferenceIdInput.safeParse(context.req.param('id'));
+    if (!id.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await inference.disableConnection(id.data);
+    if (result === 'not_found') return context.json({ error: 'not_found' }, 404);
+    const aborted = chat?.abortConnection(id.data) ?? 0;
+    return context.json({ ...result, aborted });
+  });
   app.get('/api/inference/routes', requireProvisionBearer, async (context) =>
     context.json({ routes: await inference.routes() }));
   app.get('/api/inference/routes/:id', requireProvisionBearer, async (context) => {

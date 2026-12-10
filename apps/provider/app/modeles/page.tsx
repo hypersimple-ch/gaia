@@ -6,6 +6,7 @@ import './modeles.css';
 export default async function ModelesPage() {
   const { auth, runtime } = await requireProviderSession();
   const { aiServices } = runtime;
+  const allAssignments = runtime.workspaces.inferenceAssignments();
   const services = aiServices.services()
     .map(service => ({
       ...service,
@@ -15,8 +16,11 @@ export default async function ModelesPage() {
           ...connection,
           discovery: aiServices.discovery(connection.id),
           models,
-          // The espaces concerned (ticket #215), from the assignments the console pushed or read.
+          // The espaces and assignments concerned (tickets #215/#218), from the mirror of pushed/read routes.
           spaces: runtime.workspaces.spacesUsing({ connectionId: connection.id }),
+          assignments: allAssignments
+            .filter(assignment => assignment.connectionId === connection.id)
+            .map(({ slug, name, model, usage }) => ({ slug, name, model, usage })),
           modelSpaces: Object.fromEntries(models.map(model => [model.id, runtime.workspaces.spacesUsing({ connectionId: connection.id, model: model.modelId })])),
         };
       }),
