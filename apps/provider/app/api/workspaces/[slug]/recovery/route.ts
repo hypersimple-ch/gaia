@@ -2,6 +2,7 @@ import { workspaceActions } from '../../../../../src/inventory.ts';
 import { providerLog } from '../../../../../src/log.ts';
 import { protectedForm } from '../../../../../lib/forms.ts';
 import { isRecoveryAction } from '../../../../../lib/recovery.ts';
+import { workspaceRecoveryHref } from '../../../../../src/workspace-sheet.ts';
 
 export async function POST(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const result = await protectedForm(request);
@@ -11,11 +12,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const action = form.get('action');
   if (!isRecoveryAction(action)) return new Response(null, { status: 400 });
 
-  function back(feedback?: 'etat' | typeof action) {
-    const query = feedback ? `?reprise=${feedback}` : '';
+  function back(feedback?: 'etat' | 'recover' | 'secret' | 'resume') {
+    const vue = form.get('vue');
+    const q = form.get('q');
+    const location = workspaceRecoveryHref(slug, {
+      vue: typeof vue === 'string' ? vue : undefined,
+      q: typeof q === 'string' ? q : undefined,
+    }, feedback);
     return new Response(null, {
       status: 303,
-      headers: { Location: `/${query}#espace-${encodeURIComponent(slug)}`, 'Cache-Control': 'no-store' },
+      headers: { Location: location, 'Cache-Control': 'no-store' },
     });
   }
 

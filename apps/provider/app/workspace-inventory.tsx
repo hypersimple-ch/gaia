@@ -1,12 +1,10 @@
-import { Pictogram, type GaiaDropdownItem } from '@gaia/ui';
-import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceAction, type WorkspaceStatusTone } from '../src/inventory';
+import { Pictogram } from '@gaia/ui';
+import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceStatusTone } from '../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
-import { BrandingAction, workspaceBrandingHref } from './branding-actions';
 import { InventoryRow } from './inventory-row';
 import { InvitationAction } from './invitation-dialog';
-import { RecoveryAction } from './recovery-actions';
-import { WorkspaceActionMenu } from './workspace-action-menu';
+import { WorkspaceSheetLink } from './workspace-sheet-link';
 
 const statusIcons = {
   problem: 'alerte',
@@ -15,38 +13,24 @@ const statusIcons = {
   info: 'info',
 } as const satisfies Record<Exclude<WorkspaceStatusTone, 'progress'>, string>;
 
-function RowAction(props: { action: WorkspaceAction; workspace: Workspace; csrf: string }) {
-  if (props.action === 'branding') return <BrandingAction {...props} />;
-  if (isRecoveryAction(props.action)) return <RecoveryAction {...props} />;
-  const { action, workspace, csrf } = props;
-  return <InvitationAction action={action} slug={workspace.slug} name={workspace.name}
-    label={workspaceActionLabel(action, workspace)} csrf={csrf} />;
-}
 
 export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: string }) {
   const { slug, name, origin, status, brandingUnconfirmed } = workspace;
   const { label, detail, tone } = workspaceStatuses[status];
-  const [primary, ...secondary] = workspaceActions(workspace);
-  const items = secondary.map<GaiaDropdownItem<WorkspaceAction>>(action => {
-    const label = workspaceActionLabel(action, workspace);
-    return action === 'branding' ? { label, href: workspaceBrandingHref(slug) } : { label, command: action };
-  });
-  if (canEditWorkspaceSettings(workspace)) {
-    const base = `/workspaces/${encodeURIComponent(slug)}`;
-    items.push({ label: 'Crédits IA', href: `${base}/credits` }, { label: 'Catalogue IA', href: `${base}/catalogue` });
-    items.push({ label: 'Connexion Google', href: `${base}/google-login` });
-  }
+  const actions = workspaceActions(workspace);
+  const primary = actions[0];
+  const recovery = actions.find(isRecoveryAction);
   return (
     <InventoryRow slug={slug} name={name}
       space={
         <>
-          <strong className="inventory-workspace-name" id={`espace-${slug}`} tabIndex={-1}>{name}</strong>
+          <WorkspaceSheetLink slug={slug} className="inventory-workspace-name" id={`espace-${slug}`}>{name}</WorkspaceSheetLink>
           <span className="inventory-workspace-identifiers inventory-secondary">
             <span>{slug}</span>
-            {origin && <span>{origin}</span>}
           </span>
         </>
       }
+      origin={origin ? canEditWorkspaceSettings(workspace) ? <a href={origin}>{origin}</a> : <span className="inventory-secondary">{origin}</span> : <span className="inventory-secondary">Non confirmée</span>}
       status={
         <>
           <span className="inventory-status" data-tone={tone}>
@@ -59,17 +43,21 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
           {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
         </>
       }
-      actions={primary && (
-        <div className="inventory-row-actions">
-          <RowAction action={primary} workspace={workspace} csrf={csrf} />
-          {items.length > 0 && (
-            <WorkspaceActionMenu
-              name={name} slug={slug} originKnown={Boolean(origin)} csrf={csrf}
-              items={items}
-            />
-          )}
-        </div>
-      )}
+      actions={status === 'ready' ? (
+        <InvitationAction action="handoff" slug={slug} name={name} csrf={csrf} label={workspaceActionLabel('handoff', workspace)} />
+      ) : recovery ? (
+        <WorkspaceSheetLink slug={slug} recovery className="gaia-table-action" aria-describedby={`espace-${slug}`}>
+          {workspaceActionLabel(recovery, workspace).replace(/…$/, '')}
+        </WorkspaceSheetLink>
+      ) : primary === 'reissue' ? (
+        <WorkspaceSheetLink slug={slug} section="access" className="gaia-table-action" aria-describedby={`espace-${slug}`}>
+          Voir les accès
+        </WorkspaceSheetLink>
+      ) : brandingUnconfirmed ? (
+        <WorkspaceSheetLink slug={slug} className="gaia-table-action" aria-describedby={`espace-${slug}`}>
+          Vérifier l’apparence
+        </WorkspaceSheetLink>
+      ) : null}
     />
   );
 }
