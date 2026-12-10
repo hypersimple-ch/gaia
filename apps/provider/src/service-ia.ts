@@ -1,0 +1,50 @@
+/** Builds the Service IA registry URL, optionally targeting a named connection. */
+export function serviceIaHref(connectionId?: string): string {
+  if (!connectionId) return '/service-ia';
+  return `/service-ia?connexion=${encodeURIComponent(connectionId)}`;
+}
+
+type ServiceSummary<Connection extends { id: string; label: string }> = {
+  id: string;
+  label: string;
+  connections: Connection[];
+};
+
+/** Resolves the requested `?connexion=` query parameter to its service and connection. */
+export function selectedConnection<
+  Service extends ServiceSummary<Connection>,
+  Connection extends { id: string; label: string },
+>(services: Service[], rawConnexion: string | string[] | undefined): { service: Service; connection: Connection } | undefined {
+  const id = typeof rawConnexion === 'string' ? rawConnexion : Array.isArray(rawConnexion) ? rawConnexion[0] : undefined;
+  if (!id) return undefined;
+  for (const service of services) {
+    const connection = service.connections.find((entry) => entry.id === id);
+    if (connection) return { service, connection };
+  }
+  return undefined;
+}
+
+/** Formats the `<summary>` line for a connection with its count of concerned spaces. */
+export function connectionSummaryText(connectionLabel: string, spacesCount: number): string {
+  if (spacesCount === 0) return `${connectionLabel} · aucun espace concerné`;
+  if (spacesCount === 1) return `${connectionLabel} · 1 espace concerné`;
+  return `${connectionLabel} · ${spacesCount} espaces concernés`;
+}
+
+/** Computes which connections start expanded: the targeted one if known, otherwise those in use. */
+export function initialOpenConnections<
+  Service extends { connections: { id: string; spaces: readonly unknown[] }[] },
+>(services: Service[], selectedConnectionId?: string): Set<string> {
+  if (selectedConnectionId && services.some((service) => service.connections.some((connection) => connection.id === selectedConnectionId))) {
+    return new Set([selectedConnectionId]);
+  }
+  return new Set(
+    services.flatMap((service) =>
+      service.connections.filter((connection) => connection.spaces.length > 0).map((connection) => connection.id)),
+  );
+}
+
+/** Formats an unambiguous service + named connection label. */
+export function connectionChoiceLabel(serviceLabel: string, connectionLabel: string): string {
+  return `${serviceLabel} / ${connectionLabel}`;
+}

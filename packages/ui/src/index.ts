@@ -1,4 +1,5 @@
 export { ActionToast } from "./action-toast";
+export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export { ActionButton, EmailField, FieldFeedback, GaiaSkeleton, GaiaSpinner, PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton } from "./controls";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";

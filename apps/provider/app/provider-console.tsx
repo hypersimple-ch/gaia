@@ -6,7 +6,7 @@ export function ProviderConsole({ title, csrf, home, section, children }: {
   title: string;
   csrf: string;
   home?: boolean;
-  section?: 'modeles';
+  section?: 'service-ia';
   children: ReactNode;
 }) {
   return (
@@ -21,8 +21,8 @@ export function ProviderConsole({ title, csrf, home, section, children }: {
           <a className={`provider-control${section ? '' : ' provider-current'}`} href="/" aria-current={home ? 'page' : undefined}>
             <Pictogram name="admin" /> Espaces
           </a>
-          <a className={`provider-control${section === 'modeles' ? ' provider-current' : ''}`} href="/modeles" aria-current={section === 'modeles' ? 'page' : undefined}>
-            <Pictogram name="conv" /> Modèles
+          <a className={`provider-control${section === 'service-ia' ? ' provider-current' : ''}`} href="/service-ia" aria-current={section === 'service-ia' ? 'page' : undefined}>
+            <Pictogram name="conv" /> Service IA
           </a>
         </nav>
         <form className="provider-logout" action="/api/logout" method="post">
