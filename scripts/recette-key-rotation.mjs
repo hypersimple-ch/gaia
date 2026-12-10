@@ -389,7 +389,7 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost:${tenantPor
   assertNoKeyLeak(serviceIaSsr, 'SSR /service-ia');
 
   await page.goto(`${origin}/workspaces/alpes/catalogue`);
-  await page.getByRole('heading', { name: 'Modèles accessibles aux collaborateurs' }).waitFor();
+  await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
   assertNoKeyLeak(await page.evaluate(() => document.documentElement.outerHTML), 'DOM /workspaces/alpes/catalogue');
   const catalogueSsr = await (await page.request.get(`${origin}/workspaces/alpes/catalogue`)).text();
   assertNoKeyLeak(catalogueSsr, 'SSR /workspaces/alpes/catalogue');

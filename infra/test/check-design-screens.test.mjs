@@ -44,7 +44,7 @@ test('the console fournisseur opens connexion, its espaces, a new espace, and th
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
     ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console accès', 'console capacités',
-      'console reprise', 'console assistance', 'console catalogue', 'console crédits', 'console service ia', 'console affectations']);
+      'console reprise', 'console assistance', 'console catalogue', 'console crédits', 'console service ia']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -90,8 +90,8 @@ test('every loading and pending state holds a server response in the browser, ke
 test('a state is inspected with the pointer away from its controls, but for the success toasts of the console, which the pointer keeps open', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['console apparence, réussite', 'console catalogue, réussite', 'console crédits, réussite', 'console service ia, réussite',
-      'console service ia, réussite', 'console service ia, réussite', 'console affectations, réussite', 'console affectations, réussite']);
+    ['console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
+      'console service ia, réussite', 'console service ia, réussite', 'console service ia, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
 });

@@ -4,6 +4,11 @@ export function serviceIaHref(connectionId?: string): string {
   return `/service-ia?connexion=${encodeURIComponent(connectionId)}`;
 }
 
+/** Builds the anchored Service IA registry URL targeting a specific named connection. */
+export function serviceIaConnectionHref(connectionId: string): string {
+  return `${serviceIaHref(connectionId)}#connexion-${encodeURIComponent(connectionId)}`;
+}
+
 type ServiceSummary<Connection extends { id: string; label: string }> = {
   id: string;
   label: string;
