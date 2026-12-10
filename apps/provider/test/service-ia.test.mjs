@@ -4,6 +4,7 @@ import {
   connectionChoiceLabel,
   connectionSummaryText,
   initialOpenConnections,
+  keyReplacementScopeText,
   selectedConnection,
   serviceIaHref,
 } from '../src/service-ia.ts';
@@ -62,4 +63,19 @@ test('initialOpenConnections opens only the selected connection when targeted, o
 test('connectionChoiceLabel clearly distinguishes service and named connection', () => {
   assert.equal(connectionChoiceLabel('Orion', 'Production'), 'Orion / Production');
   assert.equal(connectionChoiceLabel('Orion', 'Essais'), 'Orion / Essais');
+});
+
+test('keyReplacementScopeText explicitly names the connection and its inter-space scope or unused state', () => {
+  assert.equal(
+    keyReplacementScopeText('Orion / Production', [{ name: 'Alpes' }, { name: 'Jura' }]),
+    'Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.',
+  );
+  assert.equal(
+    keyReplacementScopeText('Orion / Production', [{ name: 'Alpes' }]),
+    'Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour l’espace Alpes.',
+  );
+  assert.equal(
+    keyReplacementScopeText('Orion / Essais', []),
+    'Connexion Orion / Essais : aucun espace n’utilise actuellement cette connexion.',
+  );
 });
