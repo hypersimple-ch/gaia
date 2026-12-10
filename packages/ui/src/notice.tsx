@@ -17,10 +17,12 @@ export function Pictogram({ name, className, children }: {
   );
 }
 
-export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
+export function Notice({ error, info, note, children }: { error?: boolean; info?: boolean; note?: boolean; children: ReactNode }) {
+  const role = error ? "alert" : note ? "note" : "status";
+  const icon = error ? "alerte" : info || note ? "info" : "coche";
   return (
-    <p className="notice" data-error={error || undefined} role={error ? "alert" : "status"}>
-      <Pictogram name={error ? "alerte" : "coche"} className="auth-pictogram notice-icon" />
+    <p className="notice" data-error={error || undefined} data-note={note || undefined} role={role}>
+      <Pictogram name={icon} className="auth-pictogram notice-icon" />
       <span>{children}</span>
     </p>
   );

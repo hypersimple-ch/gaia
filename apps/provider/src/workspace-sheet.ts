@@ -1,5 +1,5 @@
 import { inventoryHref, inventoryView } from './inventory-view.ts';
-import { connectionChoiceLabel, selectedConnection, serviceIaConnectionHref } from './service-ia.ts';
+import { connectionChoiceLabel, firstParam, selectedConnection, serviceIaConnectionHref } from './service-ia.ts';
 
 export type WorkspaceSection = 'branding' | 'access' | 'capabilities' | 'catalogue' | 'credits' | 'assistance';
 export type WorkspaceSearchParams = {
@@ -21,10 +21,6 @@ type ServiceSummary = {
   label: string;
   connections: { id: string; label: string }[];
 };
-
-function firstParam(value: string | string[] | undefined): string | undefined {
-  return typeof value === 'string' ? value : Array.isArray(value) ? value[0] : undefined;
-}
 
 export function workspaceSheetBack(params: WorkspaceSearchParams, slug: string) {
   return `${inventoryHref(inventoryView(params.vue), typeof params.q === 'string' ? params.q : '')}#espace-${encodeURIComponent(slug)}`;

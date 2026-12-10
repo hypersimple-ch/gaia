@@ -1,5 +1,7 @@
+import { GaiaBreadcrumb } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import { providerRuntime } from '../../../lib/runtime';
+import { listServicesWithConnections } from '../../../src/ai-services';
 import { workspaceStatuses } from '../../../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../../../src/workspaces';
 import { workspaceSheetBack, workspaceSheetHref, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
@@ -22,25 +24,18 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
   const { slug, name, status, origin } = workspace;
   const state = workspaceStatuses[status];
   const back = workspaceSheetBack(searchParams, slug);
-  const services = searchParams.depuis === 'connexion' ? providerRuntime().aiServices.services().map(service => ({
-    id: service.id,
-    label: service.label,
-    connections: providerRuntime().aiServices.connections(service.id).map(connection => ({
-      id: connection.id,
-      label: connection.label,
-    })),
-  })) : [];
+  const services = searchParams.depuis === 'connexion' ? listServicesWithConnections(providerRuntime().aiServices) : [];
   const provenance = workspaceSheetProvenance(searchParams, slug, services);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
   return (
     <ProviderConsole title={name} csrf={csrf}>
-      <nav className="sheet-breadcrumb" aria-label="Fil d’Ariane">
-        <ol>
-          <li><a href={back}>Espaces</a></li>
-          <li><a href={href('branding')}>{name}</a></li>
-          <li><a href={href(section)} aria-current="page">{labels[section]}</a></li>
-        </ol>
-      </nav>
+      <GaiaBreadcrumb
+        items={[
+          { label: 'Espaces', href: back },
+          { label: name, href: href('branding') },
+          { label: labels[section], href: href(section), current: true },
+        ]}
+      />
       <div className="sheet-identity" id={hasWorkspaceRecovery(workspace, searchParams) ? undefined : 'reprise'} tabIndex={-1}>
         <strong>{state.label}</strong>
         <p>{state.detail}</p>

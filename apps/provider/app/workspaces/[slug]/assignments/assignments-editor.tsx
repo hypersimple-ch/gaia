@@ -1,13 +1,13 @@
 'use client';
 
-import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, GaiaModal, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaModal, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
 import type { AiAssignment, StoredChatSettings } from '../../../../src/ai-assignments';
 import { buildAssignmentPreview, type AssignmentPreview, type AssignmentPreviewSnapshot } from '../../../../src/assignment-preview';
 import { singletonUsages, usageLabels, type AiUsage } from '../../../../src/ai-usages';
-import { buildRouteRows } from '../../../../src/routes-ia';
+import { buildRouteRows, partitionAssignmentError, partitionChatSettingsError } from '../../../../src/routes-ia';
 
 type Connection = { id: string; serviceId: string; label: string; models: AiRegisteredModel[] };
 type Service = { id: string; label: string; endpoint: string; connections: Connection[] };
@@ -57,9 +57,9 @@ function isDuplicateName(name: string, assignments: AiAssignment[]): boolean {
 
 function ScopeNotice({ workspaceName }: { workspaceName: string }) {
   return (
-    <p className="assignments-scope" role="note">
+    <Notice note>
       Portée : <strong>{workspaceName} uniquement</strong> — ce réglage n’affecte aucun autre espace d’entreprise.
-    </p>
+    </Notice>
   );
 }
 
@@ -167,7 +167,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
               <div className="assignments-route-head">
                 <div className="assignments-route-title">
                   <strong id={`route-name-${row.id}`}>{row.name}</strong>
-                  <span className="assignments-usage-badge">{row.usageLabel}</span>
+                  <GaiaBadge>{row.usageLabel}</GaiaBadge>
                 </div>
                 <ActionButton
                   type="button"
@@ -186,11 +186,11 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
                   Connexion :{' '}
                   {row.connectionHref ? (
                     <a className="assignments-connection-link" href={row.connectionHref}>
-                      {row.connectionText}
+                      {row.connectionName || 'Inconnue'}
                     </a>
-                  ) : row.connectionText}
+                  ) : (row.connectionName || 'Inconnue')}
                 </span>
-                <span>Modèle : <code>{row.modelId}</code></span>
+                <span>Modèle : <GaiaCode>{row.modelId}</GaiaCode></span>
               </div>
               {!row.available && <span className="assignments-flag"><Pictogram name="alerte" className="notice-icon" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
               <span>{row.inputCreditsPerMillion} / {row.outputCreditsPerMillion} crédits IA par million de tokens (entrée / sortie)</span>
@@ -201,7 +201,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
               <div className="assignments-route-head">
                 <div className="assignments-route-title">
                   <strong>{row.usageLabel}</strong>
-                  <span className="assignments-unassigned-status">{row.statusLabel}</span>
+                  <GaiaBadge>{row.statusLabel}</GaiaBadge>
                 </div>
               </div>
             </li>
@@ -300,8 +300,9 @@ function AssignmentForm({ slug, workspaceName, csrf, services, assignments, read
       if (response.status === 401) { window.location.assign('/connexion'); return; }
       if (response.status === 400 || response.status === 409) {
         const refusal = await response.json() as { error: string; field?: string };
-        setFieldError(refusal);
-        setMessage(refusal.error);
+        const partitioned = partitionAssignmentError(refusal, { showDescription: usage === 'chat' });
+        setFieldError(partitioned.fieldError);
+        setMessage(partitioned.bannerError ?? '');
         setPreviewOpen(false);
         return;
       }
@@ -337,7 +338,7 @@ function AssignmentForm({ slug, workspaceName, csrf, services, assignments, read
         <Radio value="condensation">Condensation du contexte</Radio>
         <Radio value="memory">Mémoire persistante</Radio>
       </RadioGroup>
-      {replaced && <p className="notice" role="status"><Pictogram name="info" className="notice-icon" /><span>Une seule affectation active pour cet usage : la nouvelle affectation remplacera « {replaced.name} ».</span></p>}
+      {replaced && <Notice info>Une seule affectation active pour cet usage : la nouvelle affectation remplacera « {replaced.name} ».</Notice>}
       <AssignmentFields
         choices={choices}
         model={model}
@@ -366,7 +367,7 @@ function AssignmentForm({ slug, workspaceName, csrf, services, assignments, read
       </ActionButton>
       <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les affectations'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
     </div>
-    {message && !fieldError && <Notice error>{message}</Notice>}
+    {message && <Notice error>{message}</Notice>}
     {previewOpen && replacementPreview && replaced && <GaiaModal title="Prévisualiser et approuver le remplacement" subject={replaced.name}
       description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; l’historique et les débits passés restent inchangés."
       onClose={() => setPreviewOpen(false)} isPending={pending}
@@ -411,8 +412,9 @@ function ChatSettingsForm({ slug, workspaceName, csrf, assignments, settings, re
       if (response.status === 401) { window.location.assign('/connexion'); return; }
       if (response.status === 400) {
         const refusal = await response.json() as { error: string; field?: string };
-        setFieldError(refusal);
-        setMessage(refusal.error);
+        const partitioned = partitionChatSettingsError(refusal);
+        setFieldError(partitioned.fieldError);
+        setMessage(partitioned.bannerError ?? '');
         return;
       }
       if (!response.ok) { setMessage(await response.text() || 'Réglages refusés. Actualisez avant de réessayer.'); setUncertain(true); return; }
@@ -459,7 +461,7 @@ function ChatSettingsForm({ slug, workspaceName, csrf, assignments, settings, re
       <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">Enregistrer les réglages du chat</ActionButton>
       <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les réglages du chat'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
     </div>
-    {message && !fieldError && <Notice error>{message}</Notice>}
+    {message && <Notice error>{message}</Notice>}
   </form>;
 }
 
@@ -507,8 +509,9 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
       if (response.status === 401) { window.location.assign('/connexion'); return; }
       if (response.status === 400 || response.status === 409) {
         const refusal = await response.json() as { error: string; field?: string };
-        setFieldError(refusal);
-        setMessage(refusal.error);
+        const partitioned = partitionAssignmentError(refusal, { showDescription: isChat });
+        setFieldError(partitioned.fieldError);
+        setMessage(partitioned.bannerError ?? '');
         setStep('edit');
         return;
       }
@@ -527,7 +530,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
         { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void save() },
       ]}>
       <AssignmentPreviewContent workspaceName={workspaceName} preview={preview} approved={approved} onApprovedChange={setApproved} disabled={pending || disabled} />
-      {message && !fieldError && <Notice error>{message}</Notice>}
+      {message && <Notice error>{message}</Notice>}
     </GaiaModal>;
   }
 
@@ -563,7 +566,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
         disabled={pending || disabled}
       />
       <ScopeNotice workspaceName={workspaceName} />
-      {message && !fieldError && <Notice error>{message}</Notice>}
+      {message && <Notice error>{message}</Notice>}
     </div>
   </GaiaModal>;
 }

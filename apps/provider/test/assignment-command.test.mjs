@@ -116,6 +116,7 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   assert.equal(view.inputCreditsPerMillion, 500);
   assert.equal(view.outputCreditsPerMillion, 1500);
   assert.equal(view.modelId, 'beta-v3');
+  assert.equal(view.connectionName, 'clé 1');
   assert.equal(view.connectionLabel, 'A/clé 1');
   assert.equal(view.serviceLabel, 'A');
   assert.ok(!JSON.stringify(view).includes(key), 'the key is never returned');

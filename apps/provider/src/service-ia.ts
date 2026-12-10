@@ -1,3 +1,8 @@
+/** Returns the first string value from a Next.js search parameter. */
+export function firstParam(value: string | string[] | undefined): string | undefined {
+  return typeof value === 'string' ? value : Array.isArray(value) ? value[0] : undefined;
+}
+
 /** Builds the Service IA registry URL, optionally targeting a named connection. */
 export function serviceIaHref(connectionId?: string): string {
   if (!connectionId) return '/service-ia';
@@ -20,7 +25,7 @@ export function selectedConnection<
   Service extends ServiceSummary<Connection>,
   Connection extends { id: string; label: string },
 >(services: Service[], rawConnexion: string | string[] | undefined): { service: Service; connection: Connection } | undefined {
-  const id = typeof rawConnexion === 'string' ? rawConnexion : Array.isArray(rawConnexion) ? rawConnexion[0] : undefined;
+  const id = firstParam(rawConnexion);
   if (!id) return undefined;
   for (const service of services) {
     const connection = service.connections.find((entry) => entry.id === id);

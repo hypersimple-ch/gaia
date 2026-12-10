@@ -89,7 +89,7 @@ test('a model that disappeared after a successful discovery refuses any new assi
   const view = assignmentView(registry, stored);
   assert.deepEqual({ ...view }, {
     ...stored, modelId: 'alpha-v2', modelRegistryId: alpha.id, serviceId: declared.id, serviceLabel: 'A',
-    connectionLabel: 'A/clé 1', available: false,
+    connectionName: 'clé 1', connectionLabel: 'A/clé 1', available: false,
     capabilities: [], contextWindow: null, maxOutputTokens: null, priceLabel: 'non communiqué',
   });
 });
