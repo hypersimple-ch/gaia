@@ -467,7 +467,7 @@ function SpacesConcerned({ spaces, connectionId }: { spaces: RegistrySpace[]; co
     ? <>Espaces concernés : {spaces.map((space, index) => <span key={space.slug}>
       {index > 0 ? ', ' : ''}
       {connectionId
-        ? <a href={`/workspaces/${encodeURIComponent(space.slug)}/catalogue?connexion=${encodeURIComponent(connectionId)}`}>{space.name}</a>
+        ? <a href={`/workspaces/${encodeURIComponent(space.slug)}/catalogue?depuis=connexion&connexion=${encodeURIComponent(connectionId)}`}>{space.name}</a>
         : space.name}
     </span>)}</>
     : 'Aucun espace concerné : aucune affectation ne l’utilise.'}</p>;

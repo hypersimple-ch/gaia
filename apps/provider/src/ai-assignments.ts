@@ -13,6 +13,7 @@ import { InputError } from './workspaces.ts';
 
 export { aiUsages, singletonUsages, usageLabels, type AiUsage } from './ai-usages.ts';
 export { buildAssignmentPreview, type AssignmentChangeKind, type AssignmentPreview, type AssignmentPreviewSnapshot } from './assignment-preview.ts';
+export { buildRouteRows, type AssignedRouteRow, type RouteRow, type RouteServiceSummary, type UnassignedRouteRow } from './routes-ia.ts';
 // One assignment of an espace, as the instance stores and returns it (no key).
 export type StoredAssignment = {
   id: string; connectionId: string; model: string; usage: AiUsage; name: string;
