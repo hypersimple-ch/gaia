@@ -19,16 +19,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     validateDescription(choice);
     const requested = form.get('routeId')?.trim() ?? '';
     let routeId = requested;
-    if (requested) {
+    if (requested && choice.usage === 'chat') {
       const stored = await runtime.workspaces.readInferenceRoutes(slug);
       if (!stored.some(route => route.id === requested)) {
         return Response.json({ error: 'Cette affectation est introuvable. Actualisez avant de réessayer.', field: 'routeId' }, { status: 400 });
       }
-    } else if (singletonUsages.includes(choice.usage)) {
+    } else if (!requested && singletonUsages.includes(choice.usage)) {
       // The active slot of a singleton usage is read from the instance, so the push replaces it in place.
       const current = await runtime.workspaces.readInferenceRoutes(slug);
       routeId = singletonRouteId(choice.usage, current, model.id);
-    } else {
+    } else if (!requested) {
       routeId = `route-${randomUUID().replaceAll('-', '').slice(0, 20)}`;
     }
     await runtime.workspaces.pushInferenceConnection(slug, runtime.aiServices.connectionPush(model.connectionId));
