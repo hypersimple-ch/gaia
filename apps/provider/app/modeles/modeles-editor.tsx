@@ -171,83 +171,89 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
     }
   }
 
-  async function confirmRotate(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
-    if (!rotating || pending) return;
-    setPending(`rotate:${rotating.connection.id}`);
-    setRotationError(undefined);
-    setRotationResults(undefined);
+  async function pushConnectionOp<ResponseBody>({ pendingKey, action, body, setError, setResults, unconfirmedMessage, onSuccess }: {
+    pendingKey: string;
+    action: string;
+    body: Record<string, string>;
+    setError: (error: string | undefined) => void;
+    setResults: (results: InstancePushResult[] | undefined) => void;
+    unconfirmedMessage: string;
+    onSuccess: (done: ResponseBody) => void;
+  }) {
+    if (pending) return;
+    setPending(pendingKey);
+    setError(undefined);
+    setResults(undefined);
     try {
-      const response = await fetch('/api/ai-services/connections/rotate', {
+      const response = await fetch(action, {
         method: 'POST',
-        body: new URLSearchParams({ csrf, connectionId: rotating.connection.id, key: rotationKey }),
+        body: new URLSearchParams({ csrf, ...body }),
       });
       if (response.status === 401) { window.location.assign('/connexion'); return; }
       if (response.status === 422) {
         const refusal = await response.json() as { error: string };
-        setRotationError(refusal.error);
+        setError(refusal.error);
         return;
       }
       if (response.status === 502) {
         const partial = await response.json() as { confirmed: false; results: InstancePushResult[] };
-        setRotationResults(partial.results);
+        setResults(partial.results);
         return;
       }
       if (!response.ok) throw new Error('non confirmé');
-      const done = await response.json() as { confirmed: boolean; results: InstancePushResult[] };
-      setRotating(undefined);
-      setRotationKey('');
-      setResult({
-        title: done.results.length
-          ? `Rotation confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
-          : 'Clé remplacée dans le registre (aucun espace concerné).',
-      });
+      onSuccess(await response.json() as ResponseBody);
     } catch {
-      setRotationError('Rotation non confirmée. Actualisez la page avant de réessayer.');
+      setError(unconfirmedMessage);
     } finally {
       setPending(undefined);
     }
   }
 
+  async function confirmRotate(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    if (!rotating) return;
+    await pushConnectionOp<{ confirmed: boolean; results: InstancePushResult[] }>({
+      pendingKey: `rotate:${rotating.connection.id}`,
+      action: '/api/ai-services/connections/rotate',
+      body: { connectionId: rotating.connection.id, key: rotationKey },
+      setError: setRotationError,
+      setResults: setRotationResults,
+      unconfirmedMessage: 'Rotation non confirmée. Actualisez la page avant de réessayer.',
+      onSuccess: (done) => {
+        setRotating(undefined);
+        setRotationKey('');
+        setResult({
+          title: done.results.length
+            ? `Rotation confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
+            : 'Clé remplacée dans le registre (aucun espace concerné).',
+        });
+      },
+    });
+  }
+
   async function confirmDisable() {
-    if (!disabling || pending) return;
-    setPending(`disable:${disabling.connection.id}`);
-    setDisableError(undefined);
-    setDisableResults(undefined);
-    try {
-      const response = await fetch('/api/ai-services/connections/disable', {
-        method: 'POST',
-        body: new URLSearchParams({ csrf, connectionId: disabling.connection.id }),
-      });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
-      if (response.status === 422) {
-        const refusal = await response.json() as { error: string };
-        setDisableError(refusal.error);
-        return;
-      }
-      if (response.status === 502) {
-        const partial = await response.json() as { confirmed: false; results: InstancePushResult[] };
-        setDisableResults(partial.results);
-        return;
-      }
-      if (!response.ok) throw new Error('non confirmé');
-      const done = await response.json() as { connection: Connection; confirmed: boolean; results: InstancePushResult[] };
-      setServices(previous => previous.map(service => ({
-        ...service,
-        connections: service.connections.map(connection => connection.id === done.connection.id
-          ? { ...connection, disabledAt: done.connection.disabledAt } : connection),
-      })));
-      setDisabling(undefined);
-      setResult({
-        title: done.results.length
-          ? `Coupure d’urgence confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
-          : 'Connexion désactivée dans le registre (aucun espace concerné).',
-      });
-    } catch {
-      setDisableError('Coupure d’urgence non confirmée. Actualisez la page avant de réessayer.');
-    } finally {
-      setPending(undefined);
-    }
+    if (!disabling) return;
+    await pushConnectionOp<{ connection: Connection; confirmed: boolean; results: InstancePushResult[] }>({
+      pendingKey: `disable:${disabling.connection.id}`,
+      action: '/api/ai-services/connections/disable',
+      body: { connectionId: disabling.connection.id },
+      setError: setDisableError,
+      setResults: setDisableResults,
+      unconfirmedMessage: 'Coupure d’urgence non confirmée. Actualisez la page avant de réessayer.',
+      onSuccess: (done) => {
+        setServices(previous => previous.map(service => ({
+          ...service,
+          connections: service.connections.map(connection => connection.id === done.connection.id
+            ? { ...connection, disabledAt: done.connection.disabledAt } : connection),
+        })));
+        setDisabling(undefined);
+        setResult({
+          title: done.results.length
+            ? `Coupure d’urgence confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
+            : 'Connexion désactivée dans le registre (aucun espace concerné).',
+        });
+      },
+    });
   }
 
   // A model is pre-registered among those this connection discovered: the identifier is the one the service

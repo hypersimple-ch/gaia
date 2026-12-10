@@ -45,6 +45,82 @@ function formatLimits(snapshot: Pick<AssignmentPreviewSnapshot, 'contextWindow' 
   if (snapshot.maxOutputTokens !== null) parts.push(`sortie max ${snapshot.maxOutputTokens.toLocaleString('fr-FR')} tokens`);
   return parts.length ? parts.join(' · ') : 'non communiquées';
 }
+function validTariff(raw: string): boolean {
+  return /^\d+$/.test(raw.trim()) && Number(raw.trim()) <= 2_147_483_647;
+}
+
+function isDuplicateName(name: string, assignments: AiAssignment[]): boolean {
+  const normalized = name.trim().toLocaleLowerCase('fr');
+  return normalized !== '' && assignments.some(assignment => assignment.name.trim().toLocaleLowerCase('fr') === normalized);
+}
+
+function AssignmentFields({
+  choices,
+  model,
+  onModelChange,
+  selected,
+  showNoChoicesNotice = false,
+  name,
+  onNameChange,
+  duplicate,
+  duplicateMessage,
+  showDescription,
+  description,
+  onDescriptionChange,
+  inputTariff,
+  onInputTariffChange,
+  outputTariff,
+  onOutputTariffChange,
+  fieldError,
+  disabled,
+}: {
+  choices: Choice[];
+  model: string;
+  onModelChange: (model: string) => void;
+  selected: Choice | undefined;
+  showNoChoicesNotice?: boolean;
+  name: string;
+  onNameChange: (name: string) => void;
+  duplicate: boolean;
+  duplicateMessage: string;
+  showDescription: boolean;
+  description: string;
+  onDescriptionChange: (description: string) => void;
+  inputTariff: string;
+  onInputTariffChange: (value: string) => void;
+  outputTariff: string;
+  onOutputTariffChange: (value: string) => void;
+  fieldError?: { field?: string; error: string };
+  disabled: boolean;
+}) {
+  return <>
+    <Select value={model || null} onChange={id => onModelChange(String(id))} isDisabled={disabled || !choices.length} placeholder="Choisir un modèle préenregistré">
+      <Label className="gaia-label">Modèle préenregistré (service / connexion / modèle)</Label>
+      <Button className="gaia-button provider-control provider-control-outline assignments-model-trigger"><SelectValue>{selected ? `${selected.connectionLabel} / ${selected.modelId}` : 'Choisir un modèle préenregistré'}</SelectValue><Pictogram name="chevron" /></Button>
+      <Popover className="provider-assignments-popover"><ListBox items={choices}>{item => <ListBoxItem id={item.registryId} textValue={`${item.connectionLabel} ${item.modelId}`}>
+        {item.connectionLabel} / {item.modelId}
+      </ListBoxItem>}</ListBox></Popover>
+    </Select>
+    <FieldFeedback reserveLine error={fieldError?.field === 'model' ? fieldError.error : undefined} />
+    {showNoChoicesNotice && !choices.length && <p>Aucun modèle préenregistré disponible dans le registre commun. Déclarez un service, une connexion et préenregistrez un modèle dans « Modèles » ; un modèle disparu du service n’est jamais proposé.</p>}
+    <TextField className="gaia-text-field" value={name} onChange={onNameChange} isRequired isDisabled={disabled} isInvalid={duplicate || fieldError?.field === 'name'}>
+      <Label className="gaia-label">Nom de modèle affiché</Label><Input className="gaia-input" maxLength={120} />
+      <FieldFeedback reserveLine error={duplicate ? duplicateMessage : fieldError?.field === 'name' ? fieldError.error : undefined} />
+    </TextField>
+    {showDescription && <TextField className="gaia-text-field" value={description} onChange={onDescriptionChange} isDisabled={disabled} isInvalid={fieldError?.field === 'description'}>
+      <Label className="gaia-label">Description</Label><TextArea className="gaia-input" maxLength={300} />
+      <FieldFeedback reserveLine error={fieldError?.field === 'description' ? fieldError.error : undefined} />
+    </TextField>}
+    <TextField className="gaia-text-field" value={inputTariff} onChange={onInputTariffChange} isRequired isDisabled={disabled} isInvalid={fieldError?.field === 'inputCreditsPerMillion'}>
+      <Label className="gaia-label">Tarif d’entrée (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
+      <FieldFeedback reserveLine error={fieldError?.field === 'inputCreditsPerMillion' ? fieldError.error : undefined} />
+    </TextField>
+    <TextField className="gaia-text-field" value={outputTariff} onChange={onOutputTariffChange} isRequired isDisabled={disabled} isInvalid={fieldError?.field === 'outputCreditsPerMillion'}>
+      <Label className="gaia-label">Tarif de sortie (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
+      <FieldFeedback reserveLine error={fieldError?.field === 'outputCreditsPerMillion' ? fieldError.error : undefined} />
+    </TextField>
+  </>;
+}
 
 export function AssignmentsEditor({ slug, csrf, services, assignments, settings }: { slug: string; csrf: string; services: Service[]; assignments?: AiAssignment[]; settings?: StoredChatSettings }) {
   const router = useRouter();
@@ -93,8 +169,7 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
   // A singleton usage keeps one active assignment: pushing replaces the active slot, so its name is free.
   const replaced = singletonUsages.includes(usage) ? assignments.find(assignment => assignment.usage === usage) : undefined;
   const remaining = assignments.filter(assignment => assignment !== replaced);
-  const duplicate = name.trim() !== '' && remaining.some(assignment => assignment.name.trim().toLocaleLowerCase('fr') === name.trim().toLocaleLowerCase('fr'));
-  const validTariff = (raw: string) => /^\d+$/.test(raw.trim()) && Number(raw.trim()) <= 2_147_483_647;
+  const duplicate = isDuplicateName(name, remaining);
   const canPush = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const replacementPreview = replaced && selected && canPush
     ? buildAssignmentPreview(replaced, { ...selected, modelRegistryId: selected.registryId }, {
@@ -171,31 +246,26 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
         <Radio value="memory">Mémoire persistante</Radio>
       </RadioGroup>
       {replaced && <p className="notice" role="status"><Pictogram name="info" className="notice-icon" /><span>Une seule affectation active pour cet usage : la nouvelle affectation remplacera « {replaced.name} ».</span></p>}
-      <Select value={model || null} onChange={id => { setModel(String(id)); setFieldError(undefined); }} isDisabled={disabled || !choices.length} placeholder="Choisir un modèle préenregistré">
-        <Label className="gaia-label">Modèle préenregistré (service / connexion / modèle)</Label>
-        <Button className="gaia-button provider-control provider-control-outline assignments-model-trigger"><SelectValue>{selected ? `${selected.connectionLabel} / ${selected.modelId}` : 'Choisir un modèle préenregistré'}</SelectValue><Pictogram name="chevron" /></Button>
-        <Popover className="provider-assignments-popover"><ListBox items={choices}>{item => <ListBoxItem id={item.registryId} textValue={`${item.connectionLabel} ${item.modelId}`}>
-          {item.connectionLabel} / {item.modelId}
-        </ListBoxItem>}</ListBox></Popover>
-      </Select>
-      <FieldFeedback reserveLine error={fieldError?.field === 'model' ? fieldError.error : undefined} />
-      {!choices.length && <p>Aucun modèle préenregistré disponible dans le registre commun. Déclarez un service, une connexion et préenregistrez un modèle dans « Modèles » ; un modèle disparu du service n’est jamais proposé.</p>}
-      <TextField className="gaia-text-field" value={name} onChange={value => { setName(value); setFieldError(undefined); }} isRequired isDisabled={disabled} isInvalid={duplicate || fieldError?.field === 'name'}>
-        <Label className="gaia-label">Nom de modèle affiché</Label><Input className="gaia-input" maxLength={120} />
-        <FieldFeedback reserveLine error={duplicate ? 'Ce nom est déjà utilisé par une autre affectation.' : fieldError?.field === 'name' ? fieldError.error : undefined} />
-      </TextField>
-      {usage === 'chat' && <TextField className="gaia-text-field" value={description} onChange={value => { setDescription(value); setFieldError(undefined); }} isDisabled={disabled} isInvalid={fieldError?.field === 'description'}>
-        <Label className="gaia-label">Description</Label><TextArea className="gaia-input" maxLength={300} />
-        <FieldFeedback reserveLine error={fieldError?.field === 'description' ? fieldError.error : undefined} />
-      </TextField>}
-      <TextField className="gaia-text-field" value={inputTariff} onChange={value => { setInputTariff(value); setFieldError(undefined); }} isRequired isDisabled={disabled} isInvalid={fieldError?.field === 'inputCreditsPerMillion'}>
-        <Label className="gaia-label">Tarif d’entrée (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
-        <FieldFeedback reserveLine error={fieldError?.field === 'inputCreditsPerMillion' ? fieldError.error : undefined} />
-      </TextField>
-      <TextField className="gaia-text-field" value={outputTariff} onChange={value => { setOutputTariff(value); setFieldError(undefined); }} isRequired isDisabled={disabled} isInvalid={fieldError?.field === 'outputCreditsPerMillion'}>
-        <Label className="gaia-label">Tarif de sortie (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
-        <FieldFeedback reserveLine error={fieldError?.field === 'outputCreditsPerMillion' ? fieldError.error : undefined} />
-      </TextField>
+      <AssignmentFields
+        choices={choices}
+        model={model}
+        onModelChange={value => { setModel(value); setFieldError(undefined); }}
+        selected={selected}
+        showNoChoicesNotice
+        name={name}
+        onNameChange={value => { setName(value); setFieldError(undefined); }}
+        duplicate={duplicate}
+        duplicateMessage="Ce nom est déjà utilisé par une autre affectation."
+        showDescription={usage === 'chat'}
+        description={description}
+        onDescriptionChange={value => { setDescription(value); setFieldError(undefined); }}
+        inputTariff={inputTariff}
+        onInputTariffChange={value => { setInputTariff(value); setFieldError(undefined); }}
+        outputTariff={outputTariff}
+        onOutputTariffChange={value => { setOutputTariff(value); setFieldError(undefined); }}
+        fieldError={fieldError}
+        disabled={disabled}
+      />
     </fieldset>
     <div className="provider-form-actions">
       <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || !canPush || refreshing || readFailed} pendingLabel="Affectation…">
@@ -321,8 +391,7 @@ function AssignmentEditModal({ slug, csrf, services, assignment, assignments, in
   const [message, setMessage] = useState('');
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
   const selected = choices.find(choice => choice.registryId === model);
-  const duplicate = name.trim() !== '' && assignments.some(other => other.id !== assignment.id && other.name.trim().toLocaleLowerCase('fr') === name.trim().toLocaleLowerCase('fr'));
-  const validTariff = (raw: string) => /^\d+$/.test(raw.trim()) && Number(raw.trim()) <= 2_147_483_647;
+  const duplicate = isDuplicateName(name, assignments.filter(other => other.id !== assignment.id));
   const canSave = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const preview = selected && canSave
     ? buildAssignmentPreview(assignment, { ...selected, modelRegistryId: selected.registryId }, {
@@ -378,30 +447,25 @@ function AssignmentEditModal({ slug, csrf, services, assignment, assignments, in
       { id: 'preview', label: 'Prévisualiser le changement', variant: 'primary', isDisabled: !canSave || !preview?.hasChanges, onPress: () => { setApproved(false); setMessage(''); setStep('preview'); } },
     ]}>
     <div className="assignments-edit-fields">
-      <Select value={model || null} onChange={id => { setModel(String(id)); setFieldError(undefined); }} isDisabled={pending || disabled || !choices.length} placeholder="Choisir un modèle préenregistré">
-        <Label className="gaia-label">Modèle préenregistré (service / connexion / modèle)</Label>
-        <Button className="gaia-button provider-control provider-control-outline assignments-model-trigger"><SelectValue>{selected ? `${selected.connectionLabel} / ${selected.modelId}` : 'Choisir un modèle préenregistré'}</SelectValue><Pictogram name="chevron" /></Button>
-        <Popover className="provider-assignments-popover"><ListBox items={choices}>{item => <ListBoxItem id={item.registryId} textValue={`${item.connectionLabel} ${item.modelId}`}>
-          {item.connectionLabel} / {item.modelId}
-        </ListBoxItem>}</ListBox></Popover>
-      </Select>
-      <FieldFeedback reserveLine error={fieldError?.field === 'model' ? fieldError.error : undefined} />
-      <TextField className="gaia-text-field" value={name} onChange={value => { setName(value); setFieldError(undefined); }} isRequired isDisabled={pending || disabled} isInvalid={duplicate || fieldError?.field === 'name'}>
-        <Label className="gaia-label">Nom de modèle affiché</Label><Input className="gaia-input" maxLength={120} />
-        <FieldFeedback reserveLine error={duplicate ? 'Ce nom est déjà utilisé par une autre affectation de chat.' : fieldError?.field === 'name' ? fieldError.error : undefined} />
-      </TextField>
-      <TextField className="gaia-text-field" value={description} onChange={value => { setDescription(value); setFieldError(undefined); }} isDisabled={pending || disabled} isInvalid={fieldError?.field === 'description'}>
-        <Label className="gaia-label">Description</Label><TextArea className="gaia-input" maxLength={300} />
-        <FieldFeedback reserveLine error={fieldError?.field === 'description' ? fieldError.error : undefined} />
-      </TextField>
-      <TextField className="gaia-text-field" value={inputTariff} onChange={value => { setInputTariff(value); setFieldError(undefined); }} isRequired isDisabled={pending || disabled} isInvalid={fieldError?.field === 'inputCreditsPerMillion'}>
-        <Label className="gaia-label">Tarif d’entrée (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
-        <FieldFeedback reserveLine error={fieldError?.field === 'inputCreditsPerMillion' ? fieldError.error : undefined} />
-      </TextField>
-      <TextField className="gaia-text-field" value={outputTariff} onChange={value => { setOutputTariff(value); setFieldError(undefined); }} isRequired isDisabled={pending || disabled} isInvalid={fieldError?.field === 'outputCreditsPerMillion'}>
-        <Label className="gaia-label">Tarif de sortie (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
-        <FieldFeedback reserveLine error={fieldError?.field === 'outputCreditsPerMillion' ? fieldError.error : undefined} />
-      </TextField>
+      <AssignmentFields
+        choices={choices}
+        model={model}
+        onModelChange={value => { setModel(value); setFieldError(undefined); }}
+        selected={selected}
+        name={name}
+        onNameChange={value => { setName(value); setFieldError(undefined); }}
+        duplicate={duplicate}
+        duplicateMessage="Ce nom est déjà utilisé par une autre affectation de chat."
+        showDescription
+        description={description}
+        onDescriptionChange={value => { setDescription(value); setFieldError(undefined); }}
+        inputTariff={inputTariff}
+        onInputTariffChange={value => { setInputTariff(value); setFieldError(undefined); }}
+        outputTariff={outputTariff}
+        onOutputTariffChange={value => { setOutputTariff(value); setFieldError(undefined); }}
+        fieldError={fieldError}
+        disabled={pending || disabled}
+      />
       {message && !fieldError && <Notice error>{message}</Notice>}
     </div>
   </GaiaModal>;

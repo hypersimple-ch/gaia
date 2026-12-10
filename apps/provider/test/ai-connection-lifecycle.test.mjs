@@ -130,6 +130,7 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(JSON.stringify(partialRotateBody).includes(rotatedKey), false, 'key is never returned');
   assert.equal(instanceKeys.alpes, rotatedKey);
   assert.equal(instanceKeys.jura, initialKey);
+  assert.equal(runtime.aiServices.connectionPush(connB1.id).key, initialKey, 'stored key remains unchanged on 502');
 
   // 2. Retry rotation once Jura recovers: full ack (200, confirmed: true).
   failJura = false;
@@ -139,6 +140,7 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(fullRotateBody.confirmed, true);
   assert.equal(fullRotateBody.results.every((r) => r.status === 'acknowledged'), true);
   assert.equal(instanceKeys.jura, rotatedKey);
+  assert.equal(runtime.aiServices.connectionPush(connB1.id).key, rotatedKey, 'stored key updates only after full ack');
 
   // 3. Emergency disable with Jura failing: partial state (502, confirmed: false).
   failJura = true;
@@ -151,6 +153,9 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(partialDisableBody.results.find((r) => r.slug === 'jura')?.status, 'failed');
   assert.equal(instanceDisabled.alpes, true);
   assert.equal(instanceDisabled.jura, false);
+  assert.equal(partialDisableBody.connection.disabledAt, undefined, '502 response does not mark connection disabled');
+  assert.equal(runtime.aiServices.connection(connB1.id).disabledAt, undefined, 'disabledAt remains unset on 502');
+  await assert.doesNotReject(() => runtime.aiServices.discoverModels(connB1.id));
 
   // 4. Retry emergency disable once Jura recovers: full ack (200, confirmed: true), connection marked disabled.
   failJura = false;
@@ -160,6 +165,7 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   assert.equal(fullDisableBody.confirmed, true);
   assert.ok(fullDisableBody.connection.disabledAt);
   assert.equal(instanceDisabled.jura, true);
+  assert.ok(runtime.aiServices.connection(connB1.id).disabledAt, 'disabledAt is set after full ack');
 
   // Disabled connection refuses outbound discovery/send from the console too.
   await assert.rejects(() => runtime.aiServices.send(connB1.id, '/models'), /désactivée/);

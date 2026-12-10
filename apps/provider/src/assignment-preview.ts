@@ -2,7 +2,7 @@
 // server-side command validation and the browser editor without pulling store dependencies.
 import type { AiUsage } from './ai-usages.ts';
 
-export type AssignmentPreviewSnapshot = {
+export type ModelDescriptor = {
   serviceLabel: string;
   connectionLabel: string;
   modelId: string;
@@ -10,6 +10,9 @@ export type AssignmentPreviewSnapshot = {
   capabilities: string[];
   contextWindow: number | null;
   maxOutputTokens: number | null;
+};
+
+export type AssignmentPreviewSnapshot = ModelDescriptor & {
   usage: AiUsage;
   name: string;
   description: string;
@@ -38,33 +41,18 @@ export type AssignmentPreview = {
   hasChanges: boolean;
 };
 
-export type PreviewCurrent = {
+export type PreviewCurrent = ModelDescriptor & {
   id: string;
   revision?: string;
   approvedBy?: string;
   approvedAt?: string;
-  serviceLabel: string;
-  connectionLabel: string;
-  modelId: string;
-  modelRegistryId: string;
-  capabilities: string[];
-  contextWindow: number | null;
-  maxOutputTokens: number | null;
   usage: AiUsage;
   name: string;
   inputCreditsPerMillion: number;
   outputCreditsPerMillion: number;
 };
 
-export type PreviewNextModel = {
-  serviceLabel: string;
-  connectionLabel: string;
-  modelId: string;
-  modelRegistryId: string;
-  capabilities: string[];
-  contextWindow: number | null;
-  maxOutputTokens: number | null;
-};
+export type PreviewNextModel = ModelDescriptor;
 
 export type PreviewNextChoice = {
   usage: AiUsage;

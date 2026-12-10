@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   const connectionId = form.get('connectionId')?.trim() ?? '';
   let connection;
   try {
-    connection = runtime.aiServices.markConnectionDisabled(connectionId);
+    connection = runtime.aiServices.connection(connectionId);
   } catch (error) {
     if (!(error instanceof runtime.AiRegistryError)) throw error;
     return Response.json({ error: error.message, field: error.field }, { status: 422 });
@@ -20,5 +20,7 @@ export async function POST(request: Request) {
     connectionId,
     (slug) => runtime.workspaces.disableInferenceConnection(slug, connectionId),
   );
-  return Response.json({ connection, confirmed, results }, { status: confirmed ? 200 : 502 });
+  if (!confirmed) return Response.json({ connection, confirmed, results }, { status: 502 });
+  const disabled = runtime.aiServices.markConnectionDisabled(connectionId);
+  return Response.json({ connection: disabled, confirmed, results }, { status: 200 });
 }

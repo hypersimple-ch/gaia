@@ -114,7 +114,7 @@ async function finished(request, cookie, id) {
 }
 
 // Synthetic OpenAI-compatible service that can hold responses open on demand and detect client aborts.
-async function controllableService(t) {
+async function controllableService(t, { status = 200 } = {}) {
   const received = [];
   const held = [];
   const server = createServer(async (incoming, outgoing) => {
@@ -135,6 +135,11 @@ async function controllableService(t) {
       held.push({ release, entry });
       await gate;
       if (entry.aborted) return;
+    }
+    if (status >= 400) {
+      outgoing.writeHead(status, { 'content-type': 'application/json' });
+      outgoing.end(JSON.stringify({ error: { message: 'upstream unavailable' } }));
+      return;
     }
     const model = body?.model ?? 'unknown';
     outgoing.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -278,4 +283,62 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   for (const secretKey of Object.values(keys)) {
     assert.equal(logs.includes(secretKey), false, 'no key ever appears in logs');
   }
+});
+
+test('conversational fallback skips disabled reserve connection and succeeds on next enabled reserve', { skip: !databaseUrl }, async t => {
+  const servicePrimary = await controllableService(t, { status: 503 });
+  const serviceDisabled = await controllableService(t);
+  const serviceBackup = await controllableService(t);
+  const dbHref = await createDatabase(t);
+  const server = await startServer(t, dbHref, {
+    inferenceUrl: `${servicePrimary.origin}/v1`,
+    testOrigins: `${servicePrimary.origin},${serviceDisabled.origin},${serviceBackup.origin}`,
+  });
+  const cookie = await login(server.request);
+
+  const connections = [
+    ['conn_primary', 'P/clé 1', servicePrimary.origin, keys.a1],
+    ['conn_disabled', 'D/clé 1', serviceDisabled.origin, keys.b1],
+    ['conn_backup', 'S/clé 1', serviceBackup.origin, keys.b1Rotated],
+  ];
+  for (const [id, label, originUrl, key] of connections) {
+    assert.equal((await server.request(`/api/inference/connections/${id}`, {
+      method: 'PUT', auth: true, body: { label, endpoint: `${originUrl}/v1`, key },
+    })).status, 200);
+  }
+
+  const routes = [
+    ['route_primary', 'conn_primary', 'primary-v1', 'Primary'],
+    ['route_disabled', 'conn_disabled', 'disabled-v1', 'Disabled Reserve'],
+    ['route_backup', 'conn_backup', 'backup-v1', 'Backup Reserve'],
+  ];
+  for (const [id, connectionId, model, name] of routes) {
+    assert.equal((await server.request(`/api/inference/routes/${id}`, {
+      method: 'PUT', auth: true,
+      body: { connectionId, model, usage: 'chat', name, inputCreditsPerMillion: 100, outputCreditsPerMillion: 200, approve: true, approvedBy: 'op@example.test' },
+    })).status, 200);
+  }
+
+  assert.equal((await server.request('/api/inference/chat-catalogue', {
+    method: 'PUT', auth: true,
+    body: {
+      descriptions: { route_primary: 'Primary', route_disabled: 'Disabled', route_backup: 'Backup' },
+      defaultRouteId: 'route_primary',
+      fallbackOrder: ['route_disabled', 'route_backup'],
+    },
+  })).status, 200);
+
+  assert.equal((await server.request('/api/inference/connections/conn_disabled/disable', { method: 'POST', auth: true })).status, 200);
+
+  const thread = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
+  const sent = await server.request(`/api/agent-controller/gaia-chat/sessions/${thread.id}/messages`, {
+    method: 'POST', cookie, body: { message: 'Repli après connexion désactivée', model: 'route_primary' },
+  });
+  assert.equal(sent.status, 202);
+  const result = await finished(server.request, cookie, thread.id);
+  assert.equal(result.status, 'complete');
+  assert.equal(servicePrimary.received.length, 1);
+  assert.equal(serviceDisabled.received.length, 0);
+  assert.equal(serviceBackup.received.length, 1);
+  assert.equal(result.fallbackModel?.id, 'route_backup');
 });

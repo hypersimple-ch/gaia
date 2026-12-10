@@ -585,19 +585,26 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         // old authorization before the replacement step is admitted. The reserves are tried in the
         // configured order; an assignment already tried is never tried again.
         run.cycleId = undefined;
-        const alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
-        if (!alternative || abort.signal.aborted || deleted.has(id)) return false;
+        let alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
+        let resolved;
+        while (alternative && !abort.signal.aborted && !deleted.has(id)) {
+          try {
+            resolved = await fromStored(alternative);
+            break;
+          } catch (error) {
+            if (error instanceof InferenceError && error.kind === 'connection_disabled') {
+              receipt.triedRouteIds.push(alternative.route.id);
+              alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
+              continue;
+            }
+            throw error;
+          }
+        }
+        if (!resolved || abort.signal.aborted || deleted.has(id)) return false;
         const step = await credits.startStep(userId);
         if (!step || abort.signal.aborted) return false;
         authorizedStep = step;
         run.cycleId = step.cycleId;
-        let resolved;
-        try {
-          resolved = await fromStored(alternative);
-        } catch (error) {
-          if (error instanceof InferenceError && error.kind === 'connection_disabled') return false;
-          throw error;
-        }
         receipt.selection = resolved.selection;
         receipt.stored = resolved.stored;
         run.connectionId = resolved.stored?.connectionId;

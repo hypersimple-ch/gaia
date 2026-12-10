@@ -78,7 +78,9 @@ export type AiServiceRegistry = {
   connections(serviceId: string): AiConnection[];
   declareService(form: URLSearchParams): AiService;
   changeEndpoint(serviceId: string, endpoint: string): never;
+  connection(connectionId: string): AiConnection;
   registerConnection(serviceId: string, form: URLSearchParams): AiConnection;
+  prepareRotationPush(connectionId: string, form: URLSearchParams): { id: string; label: string; endpoint: string; key: string };
   rotateConnectionKey(connectionId: string, form: URLSearchParams): AiConnection;
   markConnectionDisabled(connectionId: string): AiConnection;
   send(connectionId: string, target: string, init?: { method?: string; body?: string; headers?: Record<string, string> }): Promise<Response>;
@@ -335,25 +337,37 @@ export function openAiServices(): AiServiceRegistry {
       });
       return { id, serviceId, label: name, createdAt };
     },
+    connection(connectionId: string) {
+      const existing = database.prepare('SELECT id, service_id AS serviceId, label, disabled_at AS disabledAt, created_at AS createdAt FROM ai_connection WHERE id = ?')
+        .get(connectionId) as { id: string; serviceId: string; label: string; disabledAt: string | null; createdAt: string } | undefined;
+      if (!existing) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+      return { id: existing.id, serviceId: existing.serviceId, label: existing.label, ...(existing.disabledAt ? { disabledAt: existing.disabledAt } : {}), createdAt: existing.createdAt };
+    },
+    prepareRotationPush(connectionId: string, form: URLSearchParams) {
+      const secret = form.get('key') ?? '';
+      if (!keyRE.test(secret)) throw new AiRegistryError('La clé doit compter de 16 à 512 caractères imprimables, sans espace.', 'key');
+      const row = database.prepare(`
+        SELECT ai_connection.label AS label, ai_service.label AS serviceLabel, ai_service.endpoint AS endpoint
+        FROM ai_connection JOIN ai_service ON ai_service.id = ai_connection.service_id WHERE ai_connection.id = ?
+      `).get(connectionId) as { label: string; serviceLabel: string; endpoint: string } | undefined;
+      if (!row) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+      return { id: connectionId, label: `${row.serviceLabel}/${row.label}`, endpoint: row.endpoint, key: secret };
+    },
     rotateConnectionKey(connectionId: string, form: URLSearchParams) {
       const secret = form.get('key') ?? '';
       if (!keyRE.test(secret)) throw new AiRegistryError('La clé doit compter de 16 à 512 caractères imprimables, sans espace.', 'key');
       return transaction(() => {
-        const existing = database.prepare('SELECT id, service_id AS serviceId, label, disabled_at AS disabledAt, created_at AS createdAt FROM ai_connection WHERE id = ?')
-          .get(connectionId) as { id: string; serviceId: string; label: string; disabledAt: string | null; createdAt: string } | undefined;
-        if (!existing) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
+        const current = this.connection(connectionId);
         database.prepare('UPDATE ai_connection SET secret = ? WHERE id = ?').run(seal(connectionId, secret), connectionId);
-        return { id: existing.id, serviceId: existing.serviceId, label: existing.label, ...(existing.disabledAt ? { disabledAt: existing.disabledAt } : {}), createdAt: existing.createdAt };
+        return current;
       });
     },
     markConnectionDisabled(connectionId: string) {
       return transaction(() => {
-        const existing = database.prepare('SELECT id, service_id AS serviceId, label, disabled_at AS disabledAt, created_at AS createdAt FROM ai_connection WHERE id = ?')
-          .get(connectionId) as { id: string; serviceId: string; label: string; disabledAt: string | null; createdAt: string } | undefined;
-        if (!existing) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
-        const disabledAt = existing.disabledAt ?? new Date().toISOString();
-        if (!existing.disabledAt) database.prepare('UPDATE ai_connection SET disabled_at = ? WHERE id = ?').run(disabledAt, connectionId);
-        return { id: existing.id, serviceId: existing.serviceId, label: existing.label, disabledAt, createdAt: existing.createdAt };
+        const current = this.connection(connectionId);
+        const disabledAt = current.disabledAt ?? new Date().toISOString();
+        if (!current.disabledAt) database.prepare('UPDATE ai_connection SET disabled_at = ? WHERE id = ?').run(disabledAt, connectionId);
+        return { ...current, disabledAt };
       });
     },
     async send(connectionId, target, init = {}) {

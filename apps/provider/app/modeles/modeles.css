@@ -52,8 +52,6 @@
 
 .modeles-published { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
 
-.modeles-missing strong { color: var(--danger); }
-
 .modeles-flag { display: flex; align-items: baseline; gap: .375rem; }
 .modeles-flag .notice-icon { color: var(--danger); }
 
