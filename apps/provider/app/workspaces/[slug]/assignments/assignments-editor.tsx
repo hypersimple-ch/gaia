@@ -10,14 +10,18 @@ type Connection = { id: string; serviceId: string; label: string; models: AiRegi
 type Service = { id: string; label: string; endpoint: string; connections: Connection[] };
 
 // One choice of the selector: an exact pre-registered model, told as service / connection label / model id.
-// A service and a key alone are never a choice: only a pre-registered model of a connection is offered.
-type Choice = { registryId: string; serviceLabel: string; connectionLabel: string; modelId: string; available: boolean };
+// A service and a key alone are never a choice: only a pre-registered model of a connection is offered. A
+// model the last successful discovery no longer listed is never offered (ticket #215): no new assignment
+// may name it; the existing assignments keep it, flagged below.
+type Choice = { registryId: string; serviceLabel: string; connectionLabel: string; modelId: string };
 
 function choicesOf(services: Service[]): Choice[] {
-  return services.flatMap(service => service.connections.flatMap(connection => connection.models.map(model => ({
-    registryId: model.id, serviceLabel: service.label, connectionLabel: `${service.label}/${connection.label}`,
-    modelId: model.modelId, available: model.available,
-  }))));
+  return services.flatMap(service => service.connections.flatMap(connection => connection.models
+    .filter(model => model.available)
+    .map(model => ({
+      registryId: model.id, serviceLabel: service.label, connectionLabel: `${service.label}/${connection.label}`,
+      modelId: model.modelId,
+    }))));
 }
 
 export function AssignmentsEditor({ slug, csrf, services, assignments, settings }: { slug: string; csrf: string; services: Service[]; assignments?: AiAssignment[]; settings?: StoredChatSettings }) {
@@ -96,9 +100,10 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
       Un même modèle préenregistré peut servir plusieurs affectations, sous des noms distincts. « Good » et « Fast » sont des noms libres,
       jamais des rôles de routage automatique.</p>
     {assignments.length > 0 && <ul className="assignments-current">
-      {assignments.map(assignment => <li key={assignment.id}>
+      {assignments.map(assignment => <li key={assignment.id} className={assignment.available ? undefined : 'assignments-missing'}>
         <strong>{assignment.name}</strong>
         <span>{assignment.serviceLabel ? `${assignment.serviceLabel} · ` : ''}{assignment.connectionLabel} · {assignment.modelId}</span>
+        {!assignment.available && <span className="assignments-flag"><Pictogram name="alerte" className="notice-icon" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
         <span>{assignment.inputCreditsPerMillion} / {assignment.outputCreditsPerMillion} crédits IA par million de tokens (entrée / sortie)</span>
       </li>)}
     </ul>}
@@ -109,11 +114,11 @@ function AssignmentForm({ slug, csrf, services, assignments, readFailed, refresh
         <Label className="gaia-label">Modèle préenregistré (service / connexion / modèle)</Label>
         <Button className="gaia-button provider-control provider-control-outline assignments-model-trigger"><SelectValue>{selected ? `${selected.connectionLabel} / ${selected.modelId}` : 'Choisir un modèle préenregistré'}</SelectValue><Pictogram name="chevron" /></Button>
         <Popover className="provider-assignments-popover"><ListBox items={choices}>{item => <ListBoxItem id={item.registryId} textValue={`${item.connectionLabel} ${item.modelId}`}>
-          {item.connectionLabel} / {item.modelId}{!item.available ? ' — disparu du service' : ''}
+          {item.connectionLabel} / {item.modelId}
         </ListBoxItem>}</ListBox></Popover>
       </Select>
       <FieldFeedback reserveLine error={fieldError?.field === 'model' ? fieldError.error : undefined} />
-      {!choices.length && <p>Aucun modèle préenregistré dans le registre commun. Déclarez un service, une connexion et préenregistrez un modèle dans « Modèles ».</p>}
+      {!choices.length && <p>Aucun modèle préenregistré disponible dans le registre commun. Déclarez un service, une connexion et préenregistrez un modèle dans « Modèles » ; un modèle disparu du service n’est jamais proposé.</p>}
       <TextField className="gaia-text-field" value={name} onChange={value => { setName(value); setFieldError(undefined); }} isRequired isDisabled={disabled} isInvalid={duplicate || fieldError?.field === 'name'}>
         <Label className="gaia-label">Nom de modèle affiché</Label><Input className="gaia-input" maxLength={120} />
         <FieldFeedback reserveLine error={duplicate ? 'Ce nom est déjà utilisé par une autre affectation de chat.' : fieldError?.field === 'name' ? fieldError.error : undefined} />
@@ -279,7 +284,7 @@ function AssignmentEditModal({ slug, csrf, services, assignment, assignments, in
         <Label className="gaia-label">Modèle préenregistré (service / connexion / modèle)</Label>
         <Button className="gaia-button provider-control provider-control-outline assignments-model-trigger"><SelectValue>{selected ? `${selected.connectionLabel} / ${selected.modelId}` : 'Choisir un modèle préenregistré'}</SelectValue><Pictogram name="chevron" /></Button>
         <Popover className="provider-assignments-popover"><ListBox items={choices}>{item => <ListBoxItem id={item.registryId} textValue={`${item.connectionLabel} ${item.modelId}`}>
-          {item.connectionLabel} / {item.modelId}{!item.available ? ' — disparu du service' : ''}
+          {item.connectionLabel} / {item.modelId}
         </ListBoxItem>}</ListBox></Popover>
       </Select>
       <FieldFeedback reserveLine error={fieldError?.field === 'model' ? fieldError.error : undefined} />

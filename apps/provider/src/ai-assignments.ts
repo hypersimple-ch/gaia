@@ -63,12 +63,15 @@ export function validateDescription(choice: AssignmentChoice) {
 }
 
 // Resolves an assignment choice to the exact pre-registered model it names. A service and a key alone are
-// never a valid choice: the registry id must name a pre-registered model of a known connection.
+// never a valid choice: the registry id must name a pre-registered model of a known connection. A model the
+// last successful discovery no longer listed is refused (ticket #215): no new assignment may name it; the
+// existing assignments keep it, neither replaced nor erased.
 export function resolveChoice(registry: AiServiceRegistry, choice: AssignmentChoice): AiRegisteredModel {
   if (!aiUsages.includes(choice.usage)) throw new InputError('Cet usage n’est pas pris en charge.', 'usage');
   if (!nameRE.test(choice.name)) throw new InputError('Saisissez un nom de modèle affiché de 1 à 120 caractères.', 'name');
   const model = registry.models().find(candidate => candidate.id === choice.modelRegistryId);
   if (!model) throw new InputError('Choisissez un modèle préenregistré : le service et la clé seuls ne constituent pas un choix valide.', 'model');
+  if (!model.available) throw new InputError('Ce modèle a disparu du service : aucune nouvelle affectation ne peut le nommer. Les affectations existantes sont conservées.', 'model');
   const service = registry.services().find(candidate => candidate.id === model.serviceId);
   const connection = service && registry.connections(service.id).find(candidate => candidate.id === model.connectionId);
   if (!service || !connection) throw new InputError('Cette connexion d’inférence est introuvable.', 'model');

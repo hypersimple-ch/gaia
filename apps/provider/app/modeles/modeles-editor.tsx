@@ -1,11 +1,11 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Pictogram, SearchField, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, GaiaModal, Input, Label, Notice, Pictogram, SearchField, TextField } from '@gaia/ui';
 import { useState, type FormEvent } from 'react';
-import type { AiModelDiscovery, AiRegisteredModel } from '../../src/ai-services';
+import type { AiModelDiscovery, AiRegisteredModel, RegistrySpace } from '../../src/ai-services';
 
 type Connection = { id: string; serviceId: string; label: string; createdAt: string };
-type ConnectionView = Connection & { discovery: AiModelDiscovery; models: AiRegisteredModel[] };
+type ConnectionView = Connection & { discovery: AiModelDiscovery; models: AiRegisteredModel[]; spaces: RegistrySpace[]; modelSpaces: Record<string, RegistrySpace[]> };
 type Service = { id: string; label: string; endpoint: string; connections: ConnectionView[] };
 type Feedback = { title: string; description?: string; error?: boolean };
 
@@ -44,6 +44,8 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<string>();
   const [result, setResult] = useState<Feedback>();
+  const [deleting, setDeleting] = useState<{ kind: 'model' | 'connection'; id: string; label: string }>();
+  const [deleteRefusal, setDeleteRefusal] = useState<{ error: string; spaces: RegistrySpace[] }>();
 
   async function submit(action: string, body: URLSearchParams, what: string): Promise<boolean> {
     if (pending) return false;
@@ -65,7 +67,7 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
         setServiceErrors({});
       } else {
         setServices(previous => previous.map(service => service.id === created.serviceId
-          ? { ...service, connections: [...service.connections, { ...created, discovery: emptyDiscovery(created.id), models: [] }] } : service));
+          ? { ...service, connections: [...service.connections, { ...created, discovery: emptyDiscovery(created.id), models: [], spaces: [], modelSpaces: {} }] } : service));
         setConnectionErrors(previous => ({ ...previous, [what]: {} }));
       }
       setResult({ title: what === 'service' ? 'Service IA déclaré.' : 'Connexion d’inférence enregistrée.' });
@@ -128,6 +130,38 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
     }
   }
 
+  // Deleting a pre-registered model or an inference connection (ticket #215): still assigned in at least one
+  // espace, the console refuses and names them; once no space uses it, the registry drops it.
+  async function confirmDelete() {
+    if (!deleting || pending) return;
+    setPending(`delete:${deleting.id}`);
+    setDeleteRefusal(undefined);
+    const action = deleting.kind === 'model' ? '/api/ai-models/delete' : '/api/ai-services/connections/delete';
+    const body: Record<string, string> = deleting.kind === 'model' ? { modelId: deleting.id } : { connectionId: deleting.id };
+    try {
+      const response = await fetch(action, { method: 'POST', body: new URLSearchParams({ csrf, ...body }) });
+      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 409) {
+        const refusal = await response.json() as { error: string; spaces: RegistrySpace[] };
+        setDeleteRefusal(refusal);
+        return;
+      }
+      if (response.status !== 204) throw new Error('non confirmé');
+      setServices(previous => previous.map(service => ({
+        ...service,
+        connections: deleting.kind === 'connection'
+          ? service.connections.filter(connection => connection.id !== deleting.id)
+          : service.connections.map(connection => ({ ...connection, models: connection.models.filter(model => model.id !== deleting.id) })),
+      })));
+      setResult({ title: deleting.kind === 'model' ? 'Modèle préenregistré supprimé.' : 'Connexion d’inférence supprimée.' });
+      setDeleting(undefined);
+    } catch {
+      setResult(unconfirmed);
+    } finally {
+      setPending(undefined);
+    }
+  }
+
   // A model is pre-registered among those this connection discovered: the identifier is the one the service
   // declared, and the console refuses any other.
   async function registerModel(connectionId: string, modelId: string) {
@@ -183,14 +217,20 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
             ? <p className="modeles-empty">Aucune connexion d’inférence enregistrée pour ce service.</p>
             : <ul className="modeles-connections">
               {service.connections.map(connection => <li key={connection.id}>
-                <span className="modeles-connection-name">{connection.label}</span>
+                <div className="modeles-connection-head">
+                  <span className="modeles-connection-name">{connection.label}</span>
+                  <ActionButton onPress={() => { setDeleteRefusal(undefined); setDeleting({ kind: 'connection', id: connection.id, label: `${service.label}/${connection.label}` }); }}
+                    isDisabled={Boolean(pending)}>Supprimer la connexion « {connection.label} »</ActionButton>
+                </div>
+                <SpacesConcerned spaces={connection.spaces} />
                 <ConnectionModels connection={connection} filter={filters[connection.id] ?? ''}
                   onFilter={(value) => setFilters(previous => ({ ...previous, [connection.id]: value }))}
                   status={statuses[connection.id]} error={modelErrors[connection.id]}
                   discovering={pending === `discovery:${connection.id}`}
                   registering={pending?.startsWith(`model:${connection.id}:`) ? pending.slice(`model:${connection.id}:`.length) : undefined}
                   onDiscover={() => void discover(connection.id)}
-                  onRegister={(modelId) => void registerModel(connection.id, modelId)} />
+                  onRegister={(modelId) => void registerModel(connection.id, modelId)}
+                  onDelete={(model) => { setDeleteRefusal(undefined); setDeleting({ kind: 'model', id: model.id, label: model.modelId }); }} />
               </li>)}
             </ul>}
           <form className="gaia-form" onSubmit={(event) => registerConnection(service.id, event)}>
@@ -207,8 +247,30 @@ export function ModelesEditor({ csrf, services: initial }: { csrf: string; servi
           </form>
         </section>
       ))}
+      {deleting && <GaiaModal
+        title={deleting.kind === 'model' ? 'Supprimer ce modèle préenregistré ?' : 'Supprimer cette connexion d’inférence ?'}
+        subject={deleting.label}
+        description={deleting.kind === 'model'
+          ? 'Le modèle est retiré du registre commun. S’il est encore affecté dans au moins un espace, la suppression est refusée et les espaces concernés sont nommés ; les affectations existantes ne sont jamais effacées.'
+          : 'La connexion, sa clé et les modèles préenregistrés par elle sont retirés du registre commun. Si la connexion est encore affectée dans au moins un espace, la suppression est refusée et les espaces concernés sont nommés.'}
+        onClose={() => { setDeleting(undefined); setDeleteRefusal(undefined); }}
+        isPending={pending === `delete:${deleting.id}`}
+        actions={[
+          { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => { setDeleting(undefined); setDeleteRefusal(undefined); } },
+          { id: 'delete', label: 'Supprimer', variant: 'primary', isPending: pending === `delete:${deleting.id}`, pendingLabel: 'Suppression…', onPress: () => void confirmDelete() },
+        ]}>
+        {deleteRefusal && <Notice error>{deleteRefusal.error}</Notice>}
+      </GaiaModal>}
     </div>
   );
+}
+
+// The espaces d'entreprise concerned by a connection or a pre-registered model (ticket #215): those whose
+// assignments use it, named; none is concerned when no assignment names it.
+function SpacesConcerned({ spaces }: { spaces: RegistrySpace[] }) {
+  return <p className="modeles-spaces">{spaces.length
+    ? <>Espaces concernés : {spaces.map((space, index) => <span key={space.slug}>{index > 0 ? ', ' : ''}{space.name}</span>)}</>
+    : 'Aucun espace concerné : aucune affectation ne l’utilise.'}</p>;
 }
 
 // What a connection has never been asked for yet.
@@ -219,7 +281,7 @@ function emptyDiscovery(connectionId: string): AiModelDiscovery {
 // The models of one connection: those it discovered and that are not pre-registered yet, offered one by one,
 // and those the operator pre-registered, with what their service published. No identifier is typed here: the
 // only models offered are those the service declared for this key.
-function ConnectionModels({ connection, filter, onFilter, status, error, discovering, registering, onDiscover, onRegister }: {
+function ConnectionModels({ connection, filter, onFilter, status, error, discovering, registering, onDiscover, onRegister, onDelete }: {
   connection: ConnectionView;
   filter: string;
   onFilter: (value: string) => void;
@@ -229,6 +291,7 @@ function ConnectionModels({ connection, filter, onFilter, status, error, discove
   registering?: string;
   onDiscover: () => void;
   onRegister: (modelId: string) => void;
+  onDelete: (model: AiRegisteredModel) => void;
 }) {
   const { discovery, models } = connection;
   const registered = new Set(models.map(({ modelId }) => modelId));
@@ -249,9 +312,13 @@ function ConnectionModels({ connection, filter, onFilter, status, error, discove
         <ul>
           {models.map(model => <li key={model.id} className={model.available ? undefined : 'modeles-missing'}>
             <strong>{model.modelId}</strong>
-            {model.available ? null : <span className="modeles-flag">Disparu du service depuis le {new Date(model.missingSince ?? '').toLocaleString('fr-CH')}</span>}
+            {model.available ? null : <span className="modeles-flag"><Pictogram name="alerte" className="notice-icon" />Disparu du service depuis le {new Date(model.missingSince ?? '').toLocaleString('fr-CH')} : conservé, aucune nouvelle affectation ne peut le nommer.</span>}
             <span className="modeles-published">Prix publié : {model.priceLabel}</span>
             <span className="modeles-published">{publishedMetadata(model)}</span>
+            <SpacesConcerned spaces={connection.modelSpaces[model.id] ?? []} />
+            <div className="provider-form-actions">
+              <ActionButton onPress={() => onDelete(model)}>Supprimer {model.modelId}</ActionButton>
+            </div>
           </li>)}
         </ul>
       </div>}

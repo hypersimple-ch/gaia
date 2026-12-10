@@ -9,7 +9,8 @@
 .modeles-empty,
 .modeles-status,
 .modeles-published,
-.modeles-flag { color: var(--muted); font-size: 0.875rem; }
+.modeles-flag,
+.modeles-spaces { color: var(--muted); font-size: 0.875rem; }
 
 .modeles-service { display: grid; gap: 1rem; }
 
@@ -52,5 +53,10 @@
 .modeles-published { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
 
 .modeles-missing strong { color: var(--danger); }
+
+.modeles-flag { display: flex; align-items: baseline; gap: .375rem; }
+.modeles-flag .notice-icon { color: var(--danger); }
+
+.modeles-connection-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 
 .modeles-filter { display: grid; gap: 0.25rem; }

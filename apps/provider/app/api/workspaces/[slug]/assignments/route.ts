@@ -31,12 +31,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     });
     // The description of a chat assignment belongs to the conversational settings of the espace; the other
     // settings (default, fallback order) are preserved exactly as the instance holds them.
-    if (choice.usage === 'chat') {
+    if (choice.usage === 'chat' && (choice.description !== '' || requested !== '')) {
       const settings = await runtime.workspaces.readChatSettings(slug);
       const descriptions = { ...settings.descriptions };
       if (choice.description) descriptions[routeId] = choice.description;
       else delete descriptions[routeId];
-      await runtime.workspaces.pushChatSettings(slug, { ...settings, descriptions });
+      if (choice.description || routeId in settings.descriptions) {
+        await runtime.workspaces.pushChatSettings(slug, { ...settings, descriptions });
+      }
     }
     return Response.json(assignmentView(runtime.aiServices, stored), { status: requested ? 200 : 201 });
   } catch (error) {

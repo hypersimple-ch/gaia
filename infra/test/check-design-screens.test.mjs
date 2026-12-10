@@ -84,7 +84,8 @@ test('every loading and pending state holds a server response in the browser, ke
 test('a state is inspected with the pointer away from its controls, but for the success toasts of the console, which the pointer keeps open', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['console apparence, réussite', 'console catalogue, réussite', 'console crédits, réussite', 'console modèles, réussite', 'console affectations, réussite', 'console affectations, réussite']);
+    ['console apparence, réussite', 'console catalogue, réussite', 'console crédits, réussite', 'console modèles, réussite',
+      'console modèles, réussite', 'console modèles, réussite', 'console affectations, réussite', 'console affectations, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
 });
@@ -311,6 +312,39 @@ test('the models of the common registry answer in the shapes the registry declar
   assert.ok(missing, 'un modèle disparu est signalé');
   assert.ok(Date.parse(missing.missingSince) > 0);
   assert.ok(!/key|secret|cle-/i.test(JSON.stringify(fournisseur.registre).replace(/clé/g, '')), 'aucune clé dans ce que la console lit');
+});
+
+
+test('the espaces concerned by each connection and each pre-registered model answer in the shape the console reads, derived from the assignments', () => {
+  const space = declaredKeys(provider('ai-services.ts'), 'export type RegistrySpace = {');
+  const slugs = new Set(fournisseur.inventaire.map(({ slug }) => slug));
+  const names = new Map(fournisseur.inventaire.map(({ slug, nom }) => [slug, nom]));
+  // Each fictitious espace answers its own assignments; a connection and a model can concern several
+  // espaces, and a model no assignment uses concerns none.
+  const every = fournisseur.inventaire.flatMap(({ slug }) => fournisseur.affectationsDe(slug));
+  assert.ok(every.length > 1);
+  for (const connection of fournisseur.registre.flatMap(({ connections: own }) => own)) {
+    const concerned = fournisseur.espacesConnexion(connection.id);
+    for (const item of concerned) {
+      hasShape(item, space, 'espace concerné par une connexion');
+      assert.ok(slugs.has(item.slug) && names.get(item.slug) === item.name, item.slug);
+    }
+    assert.deepEqual(concerned.map(({ slug }) => slug),
+      fournisseur.inventaire.filter(({ slug }) => fournisseur.affectationsDe(slug).some((route) => route.connectionId === connection.id)).map(({ slug }) => slug));
+    for (const model of connection.models) {
+      const own = fournisseur.espacesModele(connection.id, model.modelId);
+      for (const item of own) hasShape(item, space, 'espace concerné par un modèle');
+      assert.deepEqual(own.map(({ slug }) => slug),
+        fournisseur.inventaire.filter(({ slug }) => fournisseur.affectationsDe(slug).some((route) => route.connectionId === connection.id && route.model === model.modelId)).map(({ slug }) => slug));
+    }
+  }
+  // A connection concerns several espaces; a model can concern none.
+  const connections = fournisseur.registre.flatMap(({ connections: own }) => own);
+  assert.ok(connections.some(({ id }) => fournisseur.espacesConnexion(id).length > 1), 'une connexion concerne plusieurs espaces');
+  assert.ok(connections.some(({ models }) => models.some(({ connectionId, modelId }) => fournisseur.espacesModele(connectionId, modelId).length === 0)), 'un modèle peut ne concerner aucun espace');
+  // The disappeared model is still assigned: its espaces are shown, and its deletion would be refused.
+  const missing = connections.flatMap(({ models }) => models).find(({ available }) => !available);
+  assert.ok(fournisseur.espacesModele(missing.connectionId, missing.modelId).length > 0, 'le modèle disparu reste affecté');
 });
 
 test('the console fournisseur lists one espace for each kind of follow-up: to do, problem, in progress, done and information', () => {

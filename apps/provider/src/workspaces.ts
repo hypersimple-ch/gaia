@@ -51,6 +51,11 @@ export type WorkspaceStore = {
   // order, pushed by route id and confirmed against the applied state.
   readChatSettings(slug: string): Promise<StoredChatSettings>;
   pushChatSettings(slug: string, settings: StoredChatSettings): Promise<StoredChatSettings>;
+  // The espaces concerned by an inference connection or a pre-registered model (ticket #215): the spaces
+  // whose assignments the console pushed or read name that connection, and that model when one is given.
+  // `inferenceAssignments` is the whole mirror, as the common registry shows it per connection and model.
+  spacesUsing(target: { connectionId: string; model?: string }): { slug: string; name: string }[];
+  inferenceAssignments(): { slug: string; name: string; connectionId: string; model: string; usage: string }[];
   handoff(slug: string): Handoff;
   acknowledge(slug: string): void;
 };
@@ -354,6 +359,13 @@ export function openWorkspaces(): WorkspaceStore {
     CREATE TABLE IF NOT EXISTS branding_intent (
       slug TEXT PRIMARY KEY REFERENCES workspace(slug), requested TEXT NOT NULL
     ) STRICT;
+    -- The assignments the console pushed or read from each instance (ticket #215): the mirror that names
+    -- the espaces concerned by a connection or a pre-registered model. No key is held here.
+    CREATE TABLE IF NOT EXISTS inference_assignment (
+      slug TEXT NOT NULL REFERENCES workspace(slug), route_id TEXT NOT NULL, connection_id TEXT NOT NULL,
+      model TEXT NOT NULL, usage TEXT NOT NULL,
+      PRIMARY KEY (slug, route_id)
+    ) STRICT;
     COMMIT;
   `);
 
@@ -530,6 +542,17 @@ export function openWorkspaces(): WorkspaceStore {
     return confirmed;
   }
 
+  // The mirror of the assignments of one espace (ticket #215): a full read replaces what the console knew of
+  // that space; a confirmed push adds or replaces the one route it names. No key is held here.
+  function recordAssignments(slug: string, routes: { routeId: string; connectionId: string; model: string; usage: string }[], full = true) {
+    transaction(() => {
+      if (full) database.prepare('DELETE FROM inference_assignment WHERE slug = ?').run(slug);
+      const insert = database.prepare(`INSERT INTO inference_assignment (slug, route_id, connection_id, model, usage) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (slug, route_id) DO UPDATE SET connection_id = excluded.connection_id, model = excluded.model, usage = excluded.usage`);
+      for (const route of routes) insert.run(slug, route.routeId, route.connectionId, route.model, route.usage);
+    });
+  }
+
   expire();
   setInterval(() => {
     try { expire(); } catch { providerLog('Impossible de purger les liens d’invitation expirés.', 'error'); }
@@ -686,7 +709,10 @@ export function openWorkspaces(): WorkspaceStore {
     async readInferenceRoutes(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       const data = await requestInference(target, 'routes') as { routes?: StoredAssignment[] };
-      return data.routes ?? [];
+      const routes = data.routes ?? [];
+      // The mirror follows the instance: what it no longer holds no longer concerns this espace.
+      recordAssignments(slug, routes.map((route) => ({ routeId: route.id, connectionId: route.connectionId, model: route.model, usage: route.usage })));
+      return routes;
     },
     async pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
@@ -705,6 +731,7 @@ export function openWorkspaces(): WorkspaceStore {
         applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
         throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
       }
+      recordAssignments(slug, [{ routeId: applied.id, connectionId: applied.connectionId, model: applied.model, usage: applied.usage }], false);
       return applied;
     },
     async readChatSettings(slug: string) {
@@ -722,6 +749,20 @@ export function openWorkspaces(): WorkspaceStore {
         throw new InputError('Réglages du chat non confirmés par l’instance. Actualisez avant de réessayer.');
       }
       return applied;
+    },
+    spacesUsing({ connectionId, model }) {
+      const rows = (model === undefined
+        ? database.prepare('SELECT DISTINCT workspace.slug, workspace.name FROM inference_assignment JOIN workspace USING (slug) WHERE connection_id = ? ORDER BY workspace.slug')
+          .all(connectionId)
+        : database.prepare('SELECT DISTINCT workspace.slug, workspace.name FROM inference_assignment JOIN workspace USING (slug) WHERE connection_id = ? AND model = ? ORDER BY workspace.slug')
+          .all(connectionId, model)) as { slug: string; name: string }[];
+      return rows.map(({ slug, name }) => ({ slug, name }));
+    },
+    inferenceAssignments() {
+      const rows = database.prepare(`SELECT workspace.slug, workspace.name, connection_id AS connectionId, model, usage
+        FROM inference_assignment JOIN workspace USING (slug) ORDER BY workspace.slug, route_id`).all() as
+        { slug: string; name: string; connectionId: string; model: string; usage: string }[];
+      return rows.map(({ slug, name, connectionId, model, usage }) => ({ slug, name, connectionId, model, usage }));
     },
     async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
       if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');
