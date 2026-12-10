@@ -365,7 +365,7 @@ function ChatSettingsForm({ slug, csrf, services, assignments, settings, readFai
     </fieldset>
     <div className="provider-form-actions">
       <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">Enregistrer les réglages du chat</ActionButton>
-      <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les affectations'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
+      <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les réglages du chat'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
     </div>
     {message && !fieldError && <Notice error>{message}</Notice>}
     {editing && <AssignmentEditModal slug={slug} csrf={csrf} services={services} assignment={editing} assignments={assignments} initialDescription={descriptions[editing.id] ?? settings.descriptions[editing.id] ?? ''}

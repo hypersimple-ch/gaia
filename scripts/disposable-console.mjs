@@ -95,6 +95,7 @@ async function serveEspaces(directory) {
     '-addext', `subjectAltName=${names}`, '-keyout', key, '-out', certificate]);
   const secrets = new Map(fournisseur.inventaire.map(({ slug }) => [slug, randomBytes(24).toString('base64url')]));
   let answers = {};
+  let connectionIds = new Map();
   let port;
   const server = createServer({ key: readFileSync(key), cert: readFileSync(certificate) }, (request, response) => {
     const send = (status, body) => {
@@ -143,7 +144,13 @@ async function serveEspaces(directory) {
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
         case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
-        case 'GET /api/inference/routes': return send(200, { routes: fournisseur.affectationsDe(slug) });
+        case 'GET /api/inference/routes':
+          return send(200, {
+            routes: fournisseur.affectationsDe(slug).map((item) => ({
+              ...item,
+              connectionId: connectionIds.get(item.connectionId) ?? item.connectionId,
+            })),
+          });
         case 'GET /api/inference/chat-catalogue': return send(200, fournisseur.reglagesChat);
         default: return send(404, { error: 'not_found' });
       }
@@ -159,6 +166,7 @@ async function serveEspaces(directory) {
     certificate,
     connections,
     answer(replacing = {}) { answers = replacing; },
+    mapConnections(ids) { connectionIds = ids; },
     close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
   };
 }
@@ -368,6 +376,7 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
   await prepareInventory(remplie, settled);
   stage('console fournisseur : registre des services IA');
   const registryIds = await prepareRegistry(remplie);
+  espaces.mapConnections(registryIds);
   // The registry holds an exclusive lock while the console runs: the pre-registered models are seeded while
   // it is stopped, then it is started again on the same state, port and session.
   const reuse = { port: remplie.port, password: remplie.password, stateKey: remplie.stateKey };
