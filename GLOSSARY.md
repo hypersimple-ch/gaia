@@ -42,7 +42,7 @@ _Avoid_ : Rôle, niveau de permission.
 
 **Route IA** : Affectation, dans un espace d’entreprise, d’un modèle préenregistré précis à un usage : chat, condensation du contexte ou mémoire persistante. Son nom local et ses tarifs d’entrée et de sortie sont propres à l’affectation ; sa configuration ne vaut pas qualification pour le pilote.
 
-**Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
+**Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Le débit est fractionnaire, calculé en microcrédits exacts (10⁻⁶ crédit) à partir des tarifs en crédits par million de tokens propres à chaque affectation, sans arrondi supérieur par appel. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
 _Avoid_ : Token comme unité affichée à l’utilisateur ; crédit comme compteur de tous les frais techniques.
 
 **Enveloppe mensuelle** : Quantité de crédits IA disponible pour une entreprise au titre de son abonnement, renouvelée chaque mois sans report des crédits inutilisés. Sa limite est modifiable par le super administrateur.
