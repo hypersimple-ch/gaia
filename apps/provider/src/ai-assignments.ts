@@ -13,6 +13,15 @@ import { InputError } from './workspaces.ts';
 
 export { aiUsages, singletonUsages, usageLabels, type AiUsage } from './ai-usages.ts';
 export { buildAssignmentPreview, type AssignmentChangeKind, type AssignmentPreview, type AssignmentPreviewSnapshot } from './assignment-preview.ts';
+export {
+  buildRouteRows,
+  partitionAssignmentError,
+  partitionChatSettingsError,
+  type AssignedRouteRow,
+  type RouteRow,
+  type RouteServiceSummary,
+  type UnassignedRouteRow,
+} from './routes-ia.ts';
 // One assignment of an espace, as the instance stores and returns it (no key).
 export type StoredAssignment = {
   id: string; connectionId: string; model: string; usage: AiUsage; name: string;
@@ -28,7 +37,7 @@ export type StoredChatSettings = { descriptions: Record<string, string>; default
 // What the console shows for one assignment: the exact pre-registered model it names, resolved to
 // service / connection label / model id, with its usage, local name and two tariffs.
 export type AiAssignment = StoredAssignment & {
-  modelId: string; modelRegistryId: string; serviceId: string; serviceLabel: string; connectionLabel: string; available: boolean;
+  modelId: string; modelRegistryId: string; serviceId: string; serviceLabel: string; connectionName: string; connectionLabel: string; available: boolean;
   capabilities: string[]; contextWindow: number | null; maxOutputTokens: number | null; priceLabel: string;
 };
 export type AssignmentChoice = { modelRegistryId: string; usage: AiUsage; name: string; description: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
@@ -90,6 +99,7 @@ export function assignmentView(registry: AiServiceRegistry, stored: StoredAssign
     ...stored,
     modelId: stored.model,
     modelRegistryId: model?.id ?? '', serviceId: service?.id ?? '', serviceLabel: service?.label ?? '',
+    connectionName: connection?.label ?? '',
     connectionLabel: connection ? `${service!.label}/${connection.label}` : stored.connectionId,
     available: model?.available ?? false,
     capabilities: model?.capabilities ?? [],

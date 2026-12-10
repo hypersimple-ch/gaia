@@ -15,7 +15,7 @@ const authorization = 'Bearer catalogue-fixture-provision-secret';
 const origin = 'https://catalogue.example.test';
 const modelPath = '/api/models/catalogue';
 
-async function tenant(t, environment, inferenceUrl, publicOrigin = origin) {
+async function tenant(t, environment, inferenceUrl, publicOrigin = origin, extraEnv = {}) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   const database = `gaia_catalogue_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${database}`);
@@ -27,6 +27,7 @@ async function tenant(t, environment, inferenceUrl, publicOrigin = origin) {
       stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: environment, PORT: '0',
         PUBLIC_ORIGIN: publicOrigin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'catalogue-fixture-auth-secret-long',
         PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: inferenceUrl, GAIA_DEV_OPENROUTER_KEY: '',
+        ...extraEnv,
       },
     });
     closed = new Promise(resolve => child.once('close', resolve));
@@ -657,8 +658,22 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   await new Promise(resolve => gateway.listen(0, '::1', resolve));
   t.after(() => gateway.close());
   const tenantOrigin = `https://fiction.localhost:${gateway.address().port}`;
+  const aiService = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.url === '/v1/models') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ object: 'list', data: [{ id: 'atlas-v2', owned_by: 'synthetique' }] }));
+        return;
+      }
+      res.writeHead(404).end();
+    });
+  });
+  await new Promise(resolve => aiService.listen(0, '127.0.0.1', resolve));
+  t.after(() => aiService.close());
+  const aiOrigin = `http://127.0.0.1:${aiService.address().port}`;
   const { url } = await fakeInference(t);
-  request = await tenant(t, 'test', url, tenantOrigin);
+  request = await tenant(t, 'test', url, tenantOrigin, { GAIA_INFERENCE_TEST_ORIGINS: aiOrigin });
   await login(request);
   const command = join(directory, 'provision.mjs');
   await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin: tenantOrigin, provisionSecret: authorization.slice(7) }))});\n`, { mode: 0o700 });
@@ -672,7 +687,8 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
     cwd: fileURLToPath(new URL('../../provider/', import.meta.url)), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, NODE_ENV: 'development', PORT: String(port), GAIA_PROVIDER_HOST: '127.0.0.1', GAIA_PROVIDER_ORIGIN: providerOrigin,
       GAIA_PROVIDER_EMAIL: credentials.email, GAIA_PROVIDER_PASSWORD: credentials.password, GAIA_PROVIDER_STATE_DIR: directory,
-      GAIA_PROVIDER_STATE_KEY: '01'.repeat(32), GAIA_TENANT_ORIGIN_SUFFIX: 'localhost', GAIA_PROVISION_COMMAND: command, NODE_EXTRA_CA_CERTS: cert },
+      GAIA_PROVIDER_STATE_KEY: '01'.repeat(32), GAIA_TENANT_ORIGIN_SUFFIX: 'localhost', GAIA_PROVISION_COMMAND: command,
+      GAIA_AI_SERVICE_TEST_ORIGINS: aiOrigin, NODE_EXTRA_CA_CERTS: cert },
   });
   let logs = '';
   provider.stdout.on('data', chunk => { logs += chunk; }); provider.stderr.on('data', chunk => { logs += chunk; });
@@ -698,29 +714,51 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   await page.getByRole('textbox', { name: 'Adresse e-mail' }).fill('catalogue@example.test');
   await page.getByRole('button', { name: 'Créer l’espace' }).click();
   await page.waitForURL(`${providerOrigin}/#espace-fiction`);
+  await page.goto(`${providerOrigin}/service-ia`);
+  await page.getByLabel('Nom du service').fill('Orion');
+  await page.getByLabel('Endpoint HTTPS public').fill(`${aiOrigin}/v1`);
+  await page.getByRole('button', { name: 'Déclarer le service' }).click();
+  await page.getByText('Service IA déclaré.', { exact: true }).waitFor();
+  await page.getByLabel('Nom de la connexion').fill('Production');
+  await page.getByLabel('Clé', { exact: true }).fill('cle-fiction-prod-0123456789');
+  await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await page.getByText('Connexion d’inférence enregistrée.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Découvrir les modèles de « Production »', exact: true }).click();
+  await page.getByRole('button', { name: 'Préenregistrer atlas-v2', exact: true }).click();
+  await page.getByText('atlas-v2 préenregistré pour cette connexion.', { exact: true }).waitFor();
   const catalogueUrl = `${providerOrigin}/workspaces/fiction/catalogue`;
   for (let i = 0; i < 50; i++) {
     const response = await page.goto(catalogueUrl);
     if (response?.ok()) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  await page.getByRole('button', { name: 'Ajouter un modèle' }).click();
-  const names = page.getByRole('textbox', { name: 'Nom affiché' });
-  await names.nth(1).fill('Gaia Flash');
-  await page.getByRole('textbox', { name: 'Description' }).nth(1).fill('Modèle fictif');
-  assert.equal(await page.getByText('Ce nom est déjà utilisé par un autre modèle.').count(), 2);
-  await names.nth(1).fill('Gaia Fiction');
-  await page.getByRole('checkbox', { name: /J’approuve explicitement/ }).press('Space');
-  await page.getByRole('button', { name: 'Approuver le catalogue' }).click();
-  await page.getByText('Catalogue approuvé.', { exact: true }).waitFor();
-  assert.equal((await (await request(modelPath, { auth: true })).json()).models[1].name, 'Gaia Fiction');
-  await page.getByRole('button', { name: 'Actualiser le catalogue' }).click();
-  failedReads.add(modelPath);
+  const assignmentForm = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
+  await assignmentForm.getByRole('button', { name: /Modèle préenregistré/ }).click();
+  await page.getByRole('option', { name: 'Orion/Production / atlas-v2', exact: true }).click();
+  await assignmentForm.getByLabel('Nom de modèle affiché').fill('Gaia Flash');
+  await assignmentForm.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('500');
+  await assignmentForm.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('1500');
+  await assignmentForm.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+  await page.locator('.assignments-current').getByText('Gaia Flash', { exact: true }).waitFor();
+  await assignmentForm.getByLabel('Nom de modèle affiché').fill('Gaia Flash');
+  await assignmentForm.getByText('Ce nom est déjà utilisé par une autre affectation.', { exact: true }).waitFor();
+  await assignmentForm.getByRole('button', { name: /Modèle préenregistré/ }).click();
+  await page.getByRole('option', { name: 'Orion/Production / atlas-v2', exact: true }).click();
+  await assignmentForm.getByLabel('Nom de modèle affiché').fill('Gaia Fiction');
+  await assignmentForm.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('600');
+  await assignmentForm.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('1800');
+  await assignmentForm.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+  await page.locator('.assignments-current').getByText('Gaia Fiction', { exact: true }).waitFor();
+  const storedRoutes = (await (await request('/api/inference/routes', { auth: true })).json()).routes;
+  assert.deepEqual(storedRoutes.map(route => route.name), ['Gaia Flash', 'Gaia Fiction']);
+  await assignmentForm.getByRole('button', { name: 'Actualiser les affectations' }).click();
+  const routesPath = '/api/inference/routes';
+  failedReads.add(routesPath);
   await page.reload();
   await page.getByRole('button', { name: 'Réessayer', exact: true }).waitFor();
-  failedReads.delete(modelPath);
+  failedReads.delete(routesPath);
   await page.getByRole('button', { name: 'Réessayer', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Nom affiché' }).first().waitFor();
+  await page.locator('.assignments-current').getByText('Gaia Fiction', { exact: true }).waitFor();
   const creditsPath = '/api/credits/provider';
   failedReads.add(creditsPath);
   await page.goto(`${providerOrigin}/workspaces/fiction/credits`);

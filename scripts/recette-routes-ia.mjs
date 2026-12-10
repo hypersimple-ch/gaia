@@ -1,0 +1,305 @@
+import assert from 'node:assert/strict';
+import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+
+// Browser acceptance for ticket #203 against the compiled provider console with an isolated SQLite
+// directory, a synthetic HTTP Orion service (Production & Essais), and synthetic HTTPS tenant instances
+// for Alpes and Jura, plus one blocked space (Rhône).
+const prodKey = 'orion-prod-key-0123456789abcdef';
+const essaisKey = 'orion-essais-key-0123456789ab';
+const activeSpaces = [
+  { slug: 'alpes', name: 'Alpes' },
+  { slug: 'jura', name: 'Jura' },
+];
+const blockedSpace = { slug: 'rhone', name: 'Rhône', status: 'provision_failed' };
+
+const harness = await startProviderRecetteHarness({
+  prefix: 'gaia-routes-ia-recipe-',
+  email: 'routes-ia-recipe@example.invalid',
+  provisionSecret: 'routes-ia-recipe-tenant-secret',
+  spaces: [...activeSpaces, blockedSpace],
+  createStore: () => ({ routes: [], connections: {}, chat: { descriptions: {}, fallbackOrder: [] }, revisionCount: 0 }),
+  handleOrion(request, response) {
+    request.resume();
+    request.on('end', () => {
+      if (request.method !== 'GET' || request.url !== '/v1/models') {
+        response.writeHead(404, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'not_found' }));
+        return;
+      }
+      const auth = request.headers.authorization;
+      if (auth === `Bearer ${prodKey}`) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({
+          object: 'list',
+          data: [
+            {
+              id: 'atlas-v2',
+              owned_by: 'orion',
+              capabilities: ['chat', 'tools'],
+              context_window: 128_000,
+              max_output_tokens: 4_096,
+              pricing: { input: '1.50', output: '6', currency: 'CHF', unit: 'per_million_tokens' },
+            },
+          ],
+        }));
+        return;
+      }
+      if (auth === `Bearer ${essaisKey}`) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({
+          object: 'list',
+          data: [
+            {
+              id: 'atlas-v2',
+              owned_by: 'orion',
+              capabilities: ['chat'],
+              context_window: 64_000,
+            },
+          ],
+        }));
+        return;
+      }
+      response.writeHead(401, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: 'unauthorized' }));
+    });
+  },
+  handleTenant({ store, method, pathname, body, send }) {
+    if (method === 'GET' && pathname === '/api/inference/routes') return send(200, { routes: store.routes });
+    if (method === 'GET' && pathname === '/api/inference/chat-catalogue') return send(200, store.chat);
+    const connMatch = /^\/api\/inference\/connections\/([^/]+)$/.exec(pathname);
+    if (method === 'PUT' && connMatch) {
+      const parsed = JSON.parse(body);
+      store.connections[connMatch[1]] = parsed;
+      return send(200, { id: connMatch[1], label: parsed.label, endpoint: parsed.endpoint });
+    }
+    const routeMatch = /^\/api\/inference\/routes\/([^/]+)$/.exec(pathname);
+    if (method === 'PUT' && routeMatch) {
+      const parsed = JSON.parse(body);
+      const existing = store.routes.find(route => route.id === routeMatch[1]);
+      if (parsed.expectedRevision !== undefined && (!existing || existing.revision !== parsed.expectedRevision)) {
+        return send(409, { error: 'revision_conflict' });
+      }
+      store.revisionCount += 1;
+      const applied = {
+        id: routeMatch[1],
+        connectionId: parsed.connectionId,
+        model: parsed.model,
+        usage: parsed.usage,
+        name: parsed.name,
+        inputCreditsPerMillion: parsed.inputCreditsPerMillion,
+        outputCreditsPerMillion: parsed.outputCreditsPerMillion,
+        revision: `rev-${store.revisionCount}`,
+        ...(parsed.approve && parsed.approvedBy ? { approvedBy: parsed.approvedBy, approvedAt: new Date().toISOString() } : {}),
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      store.routes = [...store.routes.filter(route => route.id !== applied.id), applied];
+      return send(200, applied);
+    }
+    if (method === 'PUT' && pathname === '/api/inference/chat-catalogue') {
+      store.chat = JSON.parse(body);
+      return send(200, store.chat);
+    }
+    return send(404, { error: 'not_found' });
+  },
+});
+
+try {
+  const { origin, orionOrigin, tenantState, page } = harness;
+
+  // Prepare Orion / Production & Orion / Essais with atlas-v2 on both via /service-ia.
+  await page.goto(`${origin}/service-ia`);
+  await page.getByLabel('Nom du service').fill('Orion');
+  await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v1`);
+  await page.getByRole('button', { name: 'Déclarer le service' }).click();
+  await page.getByRole('heading', { name: 'Orion', level: 2 }).waitFor();
+
+  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 2 }) });
+
+  await orionSection.getByLabel('Nom de la connexion').fill('Production');
+  await orionSection.getByLabel('Clé').fill(prodKey);
+  await orionSection.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await orionSection.getByText('Production · aucun espace concerné').waitFor();
+
+  await orionSection.getByLabel('Nom de la connexion').fill('Essais');
+  await orionSection.getByLabel('Clé').fill(essaisKey);
+  await orionSection.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await orionSection.getByText('Essais · aucun espace concerné').waitFor();
+
+  const prodDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Production ·' });
+  const essaisDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Essais ·' });
+  const prodId = (await prodDetails.getAttribute('id')).replace(/^connexion-/, '');
+
+  await prodDetails.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodDetails.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
+  await prodDetails.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+
+  await essaisDetails.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
+  await essaisDetails.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
+  await essaisDetails.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+
+  // Verify legacy /workspaces/alpes/assignments redirects to /workspaces/alpes/catalogue preserving query params.
+  await page.goto(`${origin}/workspaces/alpes/assignments?vue=invitation-prete&q=alpes`);
+  await page.waitForURL(`${origin}/workspaces/alpes/catalogue?vue=invitation-prete&q=alpes`);
+
+  // Verify Alpes › Routes IA unified inside WorkspaceSheet: selector disambiguates Production vs Essais,
+  // form announces "Portée : Alpes uniquement" before saving, zero Connexions section & zero keys.
+  const assignForm = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
+  await assignForm.getByText('Portée : Alpes uniquement').waitFor();
+  await assignForm.getByRole('button', { name: /Modèle préenregistré/ }).click();
+  const options = page.getByRole('option');
+  assert.equal(await options.filter({ hasText: 'Orion/Production / atlas-v2' }).count(), 1);
+  assert.equal(await options.filter({ hasText: 'Orion/Essais / atlas-v2' }).count(), 1);
+  await options.filter({ hasText: 'Orion/Production / atlas-v2' }).click();
+  await assignForm.getByLabel('Nom de modèle affiché').fill('Rapide');
+  await assignForm.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('500');
+  await assignForm.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('800');
+  await assignForm.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+  await page.getByText('Affectation poussée vers l’espace.').waitFor();
+  const routesSection = page.locator('.assignments-routes');
+  await routesSection.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Rapide' }).waitFor();
+
+  // Assign Condensation on Orion / Production too (two routes sharing the same connection), leave Memory unassigned.
+  const condensationRadio = assignForm.getByRole('radio', { name: 'Condensation du contexte' });
+  await assignForm.locator('label.react-aria-Radio', { hasText: 'Condensation du contexte' }).click();
+  assert.equal(await condensationRadio.isChecked(), true);
+  await assignForm.getByRole('button', { name: /Modèle préenregistré/ }).click();
+  await page.getByRole('option', { name: 'Orion/Production / atlas-v2' }).click();
+  await assignForm.getByLabel('Nom de modèle affiché').fill('Condensation');
+  await assignForm.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('200');
+  await assignForm.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('600');
+  await assignForm.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+
+  // Verify route rows: 2 routes on Service IA : Orion + Connexion : Production (repeated clickable link) + 1 Non affectée route.
+  await routesSection.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Rapide' }).waitFor();
+  await routesSection.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByText('Condensation du contexte', { exact: true }).waitFor();
+  assert.equal(await routesSection.getByText('Service IA : Orion', { exact: true }).count(), 2);
+  const prodLinks = routesSection.getByRole('link', { name: 'Production', exact: true });
+  assert.equal(await prodLinks.count(), 2, 'La connexion Production est répétée et cliquable sur les deux routes');
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal(await prodLinks.nth(i).getAttribute('href'), `/service-ia?connexion=${prodId}#connexion-${prodId}`);
+  }
+  await routesSection.locator('.assignments-route-unassigned', { hasText: 'Mémoire persistante' }).getByText('Non affectée').waitFor();
+
+  // Zero local Connexions section, zero password/key inputs, zero secret keys in page HTML/text.
+  assert.equal(await page.getByRole('heading', { name: /Connexions/i }).count(), 0);
+  assert.equal(await page.locator('input[type="password"]').count(), 0);
+  assert.equal(await page.locator('input[name="key"]').count(), 0);
+  const bodyContent = await page.content();
+  assert.equal(bodyContent.includes(prodKey), false);
+  assert.equal(bodyContent.includes(essaisKey), false);
+
+  // Assign Orion / Production / atlas-v2 to Jura as well (with its own tariffs 600 / 900).
+  await page.goto(`${origin}/workspaces/jura/catalogue`);
+  const juraForm = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
+  await juraForm.getByText('Portée : Jura uniquement').waitFor();
+  await juraForm.getByRole('button', { name: /Modèle préenregistré/ }).click();
+  await page.getByRole('option', { name: 'Orion/Production / atlas-v2' }).click();
+  await juraForm.getByLabel('Nom de modèle affiché').fill('Courant');
+  await juraForm.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('600');
+  await juraForm.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('900');
+  await juraForm.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+  await page.getByText('Affectation poussée vers l’espace.').waitFor();
+
+  // Edit Alpes chat route (Rapide) and condensation route (Condensation): verify "Alpes uniquement" before
+  // validation, persistence on reload, and Jura tariffs unchanged.
+  await page.goto(`${origin}/workspaces/alpes/catalogue`);
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByRole('button', { name: 'Modifier', exact: true }).click();
+  let dlg = page.getByRole('dialog');
+  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('750');
+  await dlg.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('1200');
+  await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
+  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
+  await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await page.getByText('Affectation poussée vers l’espace.').waitFor();
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1200 crédits IA par million de tokens (entrée / sortie)').waitFor();
+
+  // Verify 409 expectedRevision conflict displays visibly in <Notice error> inside AssignmentEditModal (never swallowed).
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByRole('button', { name: 'Modifier', exact: true }).click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('760');
+  await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
+  const rapideRoute = tenantState.alpes.routes.find(route => route.name === 'Rapide');
+  const savedRevision = rapideRoute.revision;
+  rapideRoute.revision = 'rev-concurrent-change';
+  await dlg.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
+  await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
+  await dlg.getByRole('alert').getByText('Cette affectation a été modifiée entre-temps. Prévisualisez à nouveau avant d’approuver.').waitFor();
+  rapideRoute.revision = savedRevision;
+  await dlg.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await dlg.waitFor({ state: 'detached' });
+
+  // Edit Condensation singleton route via Modifier button as well.
+  await page.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByRole('button', { name: 'Modifier', exact: true }).click();
+  dlg = page.getByRole('dialog');
+  await dlg.getByRole('heading', { name: 'Modifier l’affectation — Condensation du contexte' }).waitFor();
+  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('250');
+  await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
+  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
+  await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await page.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByText('250 / 600 crédits IA par million de tokens (entrée / sortie)').waitFor();
+
+  // Reload Alpes and confirm persisted tariffs, then check Jura tariffs remained 600 / 900.
+  await page.reload();
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1200 crédits IA par million de tokens (entrée / sortie)').waitFor();
+  await page.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByText('250 / 600 crédits IA par million de tokens (entrée / sortie)').waitFor();
+
+  await page.goto(`${origin}/workspaces/jura/catalogue`);
+  await page.locator('.assignments-route-row', { hasText: 'Courant' }).getByText('600 / 900 crédits IA par million de tokens (entrée / sortie)').waitFor();
+
+  // Round-trip: Alpes › Routes IA -> click Production -> /service-ia?connexion=... under Console fournisseur
+  // -> click Alpes -> GaiaBreadcrumb (Espaces › Alpes › Routes IA) + Retour à Orion / Production -> click back.
+  await page.goto(`${origin}/workspaces/alpes/catalogue`);
+  await page.locator('.assignments-routes').getByRole('link', { name: 'Production', exact: true }).first().click();
+  await page.waitForURL(`${origin}/service-ia?connexion=${prodId}#connexion-${prodId}`);
+  await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).getByText('Console fournisseur', { exact: true }).waitFor();
+  await page.locator(`#connexion-${prodId}[open][data-selected="true"]`).waitFor();
+
+  await page.locator(`#connexion-${prodId} .service-ia-spaces`).first().getByRole('link', { name: 'Alpes', exact: true }).click();
+  await page.waitForURL(`${origin}/workspaces/alpes/catalogue?depuis=connexion&connexion=${prodId}`);
+  await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).getByText('Console fournisseur', { exact: true }).waitFor();
+  const sheetBreadcrumb = page.locator('nav.gaia-breadcrumb[aria-label="Fil d’Ariane"]');
+  await sheetBreadcrumb.getByRole('link', { name: 'Espaces', exact: true }).waitFor();
+  await sheetBreadcrumb.getByRole('link', { name: 'Alpes', exact: true }).waitFor();
+  const currentBreadcrumbLink = sheetBreadcrumb.getByRole('link', { name: 'Routes IA', exact: true });
+  await currentBreadcrumbLink.waitFor();
+  assert.equal(await currentBreadcrumbLink.getAttribute('aria-current'), 'page');
+  const backToConn = page.getByRole('link', { name: 'Retour à Orion / Production', exact: true });
+  await backToConn.click();
+  await page.waitForURL(`${origin}/service-ia?connexion=${prodId}#connexion-${prodId}`);
+  await page.locator(`#connexion-${prodId}[open][data-selected="true"]`).waitFor();
+
+  // Filtered Espaces (/?vue=...&q=...) -> Alpes -> Routes IA -> Retour aux espaces restores search & filter.
+  await page.goto(`${origin}/?vue=invitation-prete&q=alpes`);
+  await page.getByRole('row').filter({ hasText: 'Alpes' }).getByRole('link', { name: 'Alpes', exact: true }).click();
+  await page.waitForURL(`${origin}/workspaces/alpes/branding?vue=invitation-prete&q=alpes`);
+  await page.getByRole('navigation', { name: 'Réglages de l’espace' }).getByRole('link', { name: 'Routes IA', exact: true }).click();
+  await page.waitForURL(`${origin}/workspaces/alpes/catalogue?vue=invitation-prete&q=alpes`);
+  await page.getByRole('link', { name: 'Retour aux espaces', exact: true }).click();
+  await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('vue') === 'invitation-prete' && url.searchParams.get('q') === 'alpes');
+  assert.equal(await page.getByRole('searchbox', { name: 'Rechercher un espace' }).inputValue(), 'alpes');
+  assert.match(await page.getByRole('button', { name: /État/i }).innerText(), /Invitation prête/);
+
+  // Blocked space (Rhône): motivated unavailability, zero Connexions section, zero key input/value.
+  await page.goto(`${origin}/workspaces/${blockedSpace.slug}/catalogue`);
+  await page.getByRole('heading', { name: 'Rhône', level: 1 }).waitFor();
+  await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
+  await page.getByText('Échec du déploiement', { exact: true }).waitFor();
+  await page.getByText('Confirmez le provisionnement de l’espace avant de configurer ses routes IA.').waitFor();
+  assert.equal(await page.getByRole('heading', { name: /Connexions/i }).count(), 0);
+  assert.equal(await page.locator('.sheet-content input[type="password"]').count(), 0);
+  assert.equal(await page.locator('input[name="key"]').count(), 0);
+  const blockedContent = await page.content();
+  assert.equal(blockedContent.includes(prodKey), false);
+  assert.equal(blockedContent.includes(essaisKey), false);
+
+  console.log('OK : Routes IA (#203) — redirection /assignments, lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, aller-retour Service IA, retour Espaces filtré et espace bloqué.');
+} finally {
+  await harness.close();
+}

@@ -597,3 +597,23 @@ export async function readServiceJson(response: Response, limit = maxOutput): Pr
   }
   return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
 }
+
+/** Lists all declared AI services paired with their connections, optionally extending each connection entry. */
+export function listServicesWithConnections(
+  registry: Pick<AiServiceRegistry, 'services' | 'connections'>,
+): (AiService & { connections: AiConnection[] })[];
+export function listServicesWithConnections<Connection>(
+  registry: Pick<AiServiceRegistry, 'services' | 'connections'>,
+  extendConnection: (connection: AiConnection) => Connection,
+): (AiService & { connections: Connection[] })[];
+export function listServicesWithConnections<Connection>(
+  registry: Pick<AiServiceRegistry, 'services' | 'connections'>,
+  extendConnection?: (connection: AiConnection) => Connection,
+) {
+  return registry.services().map((service) => ({
+    ...service,
+    connections: extendConnection
+      ? registry.connections(service.id).map(extendConnection)
+      : registry.connections(service.id),
+  }));
+}

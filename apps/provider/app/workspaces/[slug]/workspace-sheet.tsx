@@ -1,7 +1,10 @@
+import { GaiaBreadcrumb } from '@gaia/ui';
 import type { ReactNode } from 'react';
+import { providerRuntime } from '../../../lib/runtime';
+import { listServicesWithConnections } from '../../../src/ai-services';
 import { workspaceStatuses } from '../../../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../../../src/workspaces';
-import { workspaceSheetBack, workspaceSheetHref, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
+import { workspaceSheetBack, workspaceSheetHref, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
 import { ProviderConsole } from '../../provider-console';
 import { hasWorkspaceRecovery, WorkspaceRecovery } from '../../recovery-actions';
 import './workspace-sheet.css';
@@ -21,21 +24,23 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
   const { slug, name, status, origin } = workspace;
   const state = workspaceStatuses[status];
   const back = workspaceSheetBack(searchParams, slug);
+  const services = searchParams.depuis === 'connexion' ? listServicesWithConnections(providerRuntime().aiServices) : [];
+  const provenance = workspaceSheetProvenance(searchParams, slug, services);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
   return (
     <ProviderConsole title={name} csrf={csrf}>
-      <nav className="sheet-breadcrumb" aria-label="Fil d’Ariane">
-        <ol>
-          <li><a href={back}>Espaces</a></li>
-          <li><a href={href('branding')}>{name}</a></li>
-          <li><a href={href(section)} aria-current="page">{labels[section]}</a></li>
-        </ol>
-      </nav>
+      <GaiaBreadcrumb
+        items={[
+          { label: 'Espaces', href: back },
+          { label: name, href: href('branding') },
+          { label: labels[section], href: href(section), current: true },
+        ]}
+      />
       <div className="sheet-identity" id={hasWorkspaceRecovery(workspace, searchParams) ? undefined : 'reprise'} tabIndex={-1}>
         <strong>{state.label}</strong>
         <p>{state.detail}</p>
         <p>{slug} · {origin ? canEditWorkspaceSettings(workspace) ? <a href={origin}>Ouvrir l’origine cliente</a> : <>{origin} (non confirmée)</> : 'Origine non confirmée'}</p>
-        <a href={back} className="provider-control provider-control-outline">Retour aux espaces</a>
+        <a href={provenance.href} className="provider-control provider-control-outline">{provenance.label}</a>
         <WorkspaceRecovery workspace={workspace} csrf={csrf} scope={searchParams} />
         {section !== 'assistance' && <a href={href('assistance')}>Assistance</a>}
       </div>

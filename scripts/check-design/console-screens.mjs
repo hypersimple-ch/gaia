@@ -192,18 +192,11 @@ async function assistanceShown(page) {
   await page.getByText('Vous restez sous l’identité fournisseur. Aucune session cliente n’a été ouverte.').waitFor();
 }
 
-// The catalogue of the espace, its models shown.
-async function catalogueShown(page) {
-  await page.getByRole('heading', { name: 'Modèles accessibles aux collaborateurs' }).waitFor();
-  await page.getByRole('group', { name: 'Modèle 2' }).waitFor();
-  await hydrated(page, '.provider-catalogue-form');
-}
-
-// The catalogue approved, its approval ticked and sent.
-async function approved(page) {
-  await catalogueShown(page);
-  await page.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
-  await page.getByRole('button', { name: 'Approuver le catalogue' }).click();
+// The routes IA of the espace, its current assignments shown and the selector hydrated.
+async function assignmentsShown(page) {
+  await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
+  await page.locator('.assignments-current').getByText('Good', { exact: true }).waitFor();
+  await hydrated(page, '.provider-assignments-form');
 }
 
 // The credits of the espace, their cycle shown.
@@ -233,22 +226,23 @@ const noList = 'aucune liste ne s’y affiche.';
 const serverRendered = 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.';
 const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « repos ».';
 
-// The common registry of AI services (« Modèles »), its services and their connections shown. A console
+// The common registry of AI services (« Service IA »), its services and their connections shown. A console
 // asks no discovery of its own: its endpoints are fictitious, and the states below give it the answers of
 // the services, as the browser does for the fictitious espaces.
-async function modelesShown(page) {
-  await page.getByRole('heading', { name: 'Modèles', level: 1 }).waitFor();
+async function serviceIaShown(page) {
+  await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
   await page.getByRole('heading', { name: 'Service A', level: 2 }).waitFor();
   await page.getByRole('heading', { name: 'Service B', level: 2 }).waitFor();
-  await page.getByText('clé 2', { exact: true }).waitFor();
+  await page.getByText('clé 1 · 2 espaces concernés', { exact: true }).waitFor();
+  await page.getByText('clé 2 · aucun espace concerné', { exact: true }).waitFor();
   await page.getByText('Aucun modèle découvert pour cette connexion.').first().waitFor();
-  await hydrated(page, '.modeles-registry');
+  await hydrated(page, '.service-ia-registry');
 }
 
 // The connection A/clé 1 asked for the models its key gives access to: alpha-v2 and beta-v3 are
 // pre-registered, gamma-v1 is discovered and offered, and a price the service does not publish is said so.
 async function modelesDecouverts(page) {
-  await modelesShown(page);
+  await serviceIaShown(page);
   await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
   await page.getByRole('button', { name: 'Préenregistrer gamma-v1' }).waitFor();
   await page.getByText('Prix publié : non communiqué').first().waitFor();
@@ -265,7 +259,7 @@ const decouverteB1 = fournisseur.reponseDecouverte(fournisseur.registreModeles[2
 
 // A service declared in the registry: its form filled in and sent.
 async function serviceDeclare(page) {
-  await modelesShown(page);
+  await serviceIaShown(page);
   await page.getByLabel('Nom du service').fill('Service C');
   await page.getByLabel('Endpoint HTTPS public').fill('https://service-c.example.test/v1');
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
@@ -273,16 +267,35 @@ async function serviceDeclare(page) {
 
 // The deletion of the pre-registered model alpha-v2 asked: its confirmation dialog open.
 async function modelDeleteAsked(page) {
-  await modelesShown(page);
+  await serviceIaShown(page);
   await page.getByRole('button', { name: 'Supprimer alpha-v2', exact: true }).click();
   await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer ce modèle préenregistré ?' }).waitFor();
 }
 
 // The deletion of the connection A/clé 1 asked: its confirmation dialog open.
 async function connectionDeleteAsked(page) {
-  await modelesShown(page);
+  await serviceIaShown(page);
   await page.getByRole('button', { name: 'Supprimer la connexion « clé 1 »', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer cette connexion d’inférence ?' }).waitFor();
+}
+
+// The key replacement dialog of A/clé 1 (used by Cabinet des Alpes and Rouge Conseil), open before validation.
+async function keyReplaceUsedAsked(page) {
+  await serviceIaShown(page);
+  await page.locator('details.service-ia-connection', { hasText: 'clé 1 · 2 espaces concernés' }).first()
+    .getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  const shown = await dialog(page, 'Remplacer la clé de connexion');
+  await shown.getByText('Portée inter-espaces — connexion Service A / clé 1 : cette action remplace la clé pour les espaces Cabinet des Alpes, Rouge Conseil.', { exact: true }).waitFor();
+}
+
+// The key replacement dialog of A/clé 2 (unused by any espace), open before validation.
+async function keyReplaceUnusedAsked(page) {
+  await serviceIaShown(page);
+  const details = page.locator('details.service-ia-connection', { hasText: 'clé 2 · aucun espace concerné' });
+  await details.locator('summary').click();
+  await details.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  const shown = await dialog(page, 'Remplacer la clé de connexion');
+  await shown.getByText('Connexion Service A / clé 2 : aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
 }
 
 // The refusal of a deletion still assigned: the espaces concerned are named in the dialog.
@@ -290,13 +303,6 @@ const refusSuppression = (error) => answered(409, {
   error,
   spaces: [{ slug: 'cabinet-alpes', name: 'Cabinet des Alpes' }, { slug: 'rouge-conseil', name: 'Rouge Conseil' }],
 });
-
-// The assignments of the espace, its current assignments shown and the selector hydrated.
-async function assignmentsShown(page) {
-  await page.getByRole('heading', { name: 'Affecter un modèle préenregistré à un usage' }).waitFor();
-  await page.locator('.assignments-current').getByText('Good', { exact: true }).waitFor();
-  await hydrated(page, '.provider-assignments-form');
-}
 
 // The conversational settings of the chat assignments (ticket #213): descriptions, default and reserves.
 async function chatSettingsShown(page) {
@@ -790,64 +796,114 @@ export const consoleScreens = [
     path: pageOf('catalogue'),
     session: 'fournisseur',
     etats: [
-      { etat: 'repos', reached: catalogueShown },
+      { etat: 'repos', reached: assignmentsShown },
+      {
+        // A singleton usage already has its one active assignment: the new one replaces it cleanly.
+        etat: 'repos', variante: 'condensation déjà affectée',
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.getByRole('radio', { name: 'Condensation du contexte' }).press('Space');
+          await page.getByText('Une seule affectation active pour cet usage : la nouvelle affectation remplacera « Condensation ».').waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'provisionnement non confirmé',
+        path: pageOf('catalogue', enAttente),
+        reached: (page) => unconfirmed(page, 'Routes IA', 'Confirmez le provisionnement de l’espace avant de configurer ses routes IA.'),
+      },
       {
         etat: 'chargement', variante: 'actualisation',
         reponses: { [`GET ${pageOf('catalogue')}?_rsc`]: held },
         async reached(page) {
-          await catalogueShown(page);
-          await page.getByRole('button', { name: 'Actualiser le catalogue' }).click();
-          await refreshing(page, 'Actualiser le catalogue');
+          await assignmentsShown(page);
+          await page.getByRole('button', { name: 'Actualiser les affectations' }).click();
+          await refreshing(page, 'Actualiser les affectations');
         },
       },
       {
+        // An espace with no assignment yet shows Non affectée for each usage.
         etat: 'vide',
-        espaceFictif: { 'GET /api/models/catalogue': answered(200, fournisseur.catalogueVide) },
+        espaceFictif: {
+          'GET /api/inference/routes': answered(200, fournisseur.affectationsVides),
+          'GET /api/inference/chat-catalogue': answered(200, fournisseur.reglagesChatVides),
+        },
         async reached(page) {
-          await page.getByText('Aucune route qualifiée pour cet environnement. Le catalogue actif est vide.').waitFor();
+          await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
+          await page.locator('.assignments-route-unassigned').filter({ hasText: 'Chat' }).getByText('Non affectée').waitFor();
+          await page.locator('.assignments-route-unassigned').filter({ hasText: 'Condensation du contexte' }).getByText('Non affectée').waitFor();
+          await page.locator('.assignments-route-unassigned').filter({ hasText: 'Mémoire persistante' }).getByText('Non affectée').waitFor();
         },
       },
       {
         etat: 'erreur sous un champ', variante: 'nom en double',
         async reached(page) {
-          await catalogueShown(page);
-          await page.getByRole('group', { name: 'Modèle 2' }).getByLabel('Nom affiché').fill(fournisseur.catalogue.defaultName);
-          await page.getByText('Ce nom est déjà utilisé par un autre modèle.').first().waitFor();
+          await assignmentsShown(page);
+          await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByLabel('Nom de modèle affiché').fill('Good');
+          await page.getByText('Ce nom est déjà utilisé par une autre affectation.').waitFor();
         },
       },
       {
-        etat: 'erreur sous un champ', variante: 'catalogue indisponible',
-        espaceFictif: { 'GET /api/models/catalogue': answered(503, { error: 'unavailable' }) },
+        etat: 'erreur sous un champ', variante: 'affectations indisponibles',
+        espaceFictif: {
+          'GET /api/inference/routes': answered(503, { error: 'unavailable' }),
+          'GET /api/inference/chat-catalogue': answered(503, { error: 'unavailable' }),
+        },
         async reached(page) {
-          await page.getByText('Catalogue indisponible.').waitFor();
+          await page.getByText('Affectations indisponibles.').waitFor();
           await page.getByRole('button', { name: 'Réessayer' }).waitFor();
         },
       },
       {
         etat: 'attente',
-        reponses: { [`POST ${api}/catalogue`]: held },
+        reponses: { [`POST ${api}/assignments`]: held },
         async reached(page) {
-          await approved(page);
-          await page.getByRole('button', { name: 'Approbation…' }).waitFor();
+          await assignmentPushed(page);
+          await page.getByRole('button', { name: 'Affectation…' }).waitFor();
         },
       },
       {
         etat: 'réussite',
-        reponses: { [`POST ${api}/catalogue`]: answered(204) },
-        ...withKeptToast('Catalogue approuvé.', approved),
+        reponses: { [`POST ${api}/assignments`]: answered(201, {}) },
+        ...withKeptToast('Affectation poussée vers l’espace.', assignmentPushed),
       },
       {
-        etat: 'menu ouvert', variante: 'route',
+        etat: 'menu ouvert', variante: 'modèle préenregistré',
         async reached(page) {
-          await catalogueShown(page);
-          await page.getByRole('group', { name: 'Modèle 1' }).getByRole('button', { name: /Route approuvable/ }).click();
+          await assignmentsShown(page);
+          await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByRole('button', { name: /Modèle préenregistré/ }).click();
           await page.getByRole('listbox').getByRole('option').first().waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'réglages du chat',
+        reponses: { [`POST ${api}/assignments/chat`]: answered(200, fournisseur.reglagesChat) },
+        ...withKeptToast('Réglages du chat poussés vers l’espace.', async (page) => {
+          await chatSettingsShown(page);
+          await page.getByRole('button', { name: 'Enregistrer les réglages du chat' }).click();
+        }),
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'modifier une affectation',
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.locator('.assignments-route-row', { hasText: 'Good' }).getByRole('button', { name: 'Modifier', exact: true }).click();
+          await page.getByRole('heading', { name: 'Modifier l’affectation de chat' }).waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'prévisualiser un changement d’affectation',
+        async reached(page) {
+          await assignmentsShown(page);
+          await page.locator('.assignments-route-row', { hasText: 'Good' }).getByRole('button', { name: 'Modifier', exact: true }).click();
+          const dlg = page.getByRole('dialog');
+          await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('250');
+          await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
+          await dlg.getByRole('heading', { name: 'Prévisualiser et approuver le changement' }).waitFor();
         },
       },
     ],
     exclus: {
       'accès retiré': sessionLapsed,
-      'dialogue ouvert': noDialog,
     },
   },
   {
@@ -909,17 +965,31 @@ export const consoleScreens = [
     },
   },
   {
-    nom: 'console modèles',
-    path: '/modeles',
+    nom: 'console service ia',
+    path: '/service-ia',
     session: 'fournisseur',
     etats: [
-      { etat: 'repos', reached: modelesShown },
+      { etat: 'repos', reached: serviceIaShown },
+      {
+        etat: 'repos', variante: 'connexion ciblée',
+        async reached(page) {
+          await serviceIaShown(page);
+          const details = page.locator('details.service-ia-connection', { hasText: 'clé 2 · aucun espace concerné' });
+          const domId = await details.getAttribute('id');
+          const connectionId = domId.replace(/^connexion-/, '');
+          await page.goto(`${new URL(page.url()).origin}/service-ia?connexion=${encodeURIComponent(connectionId)}`);
+          await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByText('clé 2').waitFor();
+          await page.getByRole('link', { name: 'Voir tout le registre' }).waitFor();
+          await page.locator(`#${domId}[open][data-selected="true"]`).waitFor();
+          await hydrated(page, '.service-ia-registry');
+        },
+      },
       {
         // A console that holds no service: its registry is empty.
         etat: 'vide',
         inventaire: 'vide',
         async reached(page) {
-          await page.getByRole('heading', { name: 'Modèles', level: 1 }).waitFor();
+          await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
           await page.getByText('Aucun service IA déclaré pour l’instant.').waitFor();
         },
       },
@@ -958,7 +1028,7 @@ export const consoleScreens = [
         etat: 'erreur sous un champ', variante: 'découverte en panne',
         reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteB1) },
         async reached(page) {
-          await modelesShown(page);
+          await serviceIaShown(page);
           await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).nth(1).click();
           await page.getByText('Découverte impossible : Le service a refusé la liste des modèles (HTTP 503).').waitFor();
           await page.getByText('Disparu du service depuis le').waitFor();
@@ -983,7 +1053,7 @@ export const consoleScreens = [
         etat: 'attente', variante: 'découverte',
         reponses: { 'POST /api/ai-models/discovery': held },
         async reached(page) {
-          await modelesShown(page);
+          await serviceIaShown(page);
           await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
           await page.getByRole('button', { name: 'Découverte…' }).waitFor();
         },
@@ -1009,8 +1079,9 @@ export const consoleScreens = [
         // connection no assignment uses says so.
         etat: 'repos', variante: 'espaces concernés',
         async reached(page) {
-          await modelesShown(page);
+          await serviceIaShown(page);
           await page.getByText('Espaces concernés :').first().waitFor();
+          await page.locator('summary', { hasText: 'clé 2 · aucun espace concerné' }).click();
           await page.getByText('Aucun espace concerné : aucune affectation ne l’utilise.').first().waitFor();
         },
       },
@@ -1051,7 +1122,8 @@ export const consoleScreens = [
         etat: 'réussite', variante: 'modèle supprimé',
         reponses: { 'POST /api/ai-models/delete': answered(204) },
         ...withKeptToast('Modèle préenregistré supprimé.', async (page) => {
-          await modelesShown(page);
+          await serviceIaShown(page);
+          await page.locator('summary', { hasText: 'clé 2 · aucun espace concerné' }).click();
           await page.getByRole('button', { name: 'Supprimer memo-v1', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
         }),
@@ -1061,7 +1133,8 @@ export const consoleScreens = [
         etat: 'réussite', variante: 'connexion supprimée',
         reponses: { 'POST /api/ai-services/connections/delete': answered(204) },
         ...withKeptToast('Connexion d’inférence supprimée.', async (page) => {
-          await modelesShown(page);
+          await serviceIaShown(page);
+          await page.locator('summary', { hasText: 'clé 2 · aucun espace concerné' }).click();
           await page.getByRole('button', { name: 'Supprimer la connexion « clé 2 »', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
         }),
@@ -1070,120 +1143,19 @@ export const consoleScreens = [
         etat: 'dialogue ouvert', variante: 'suppression d’un modèle',
         reached: modelDeleteAsked,
       },
+      {
+        etat: 'dialogue ouvert', variante: 'remplacer la clé (connexion utilisée)',
+        reached: keyReplaceUsedAsked,
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'remplacer la clé (connexion inutilisée)',
+        reached: keyReplaceUnusedAsked,
+      },
     ],
     exclus: {
       chargement: serverRendered,
       'accès retiré': sessionLapsed,
       'menu ouvert': noMenu,
-    },
-  },
-  {
-    nom: 'console affectations',
-    path: pageOf('assignments'),
-    session: 'fournisseur',
-    etats: [
-      { etat: 'repos', reached: assignmentsShown },
-      {
-        etat: 'chargement', variante: 'actualisation',
-        reponses: { [`GET ${pageOf('assignments')}?_rsc`]: held },
-        async reached(page) {
-          await assignmentsShown(page);
-          await page.getByRole('button', { name: 'Actualiser les affectations' }).click();
-          await refreshing(page, 'Actualiser les affectations');
-        },
-      },
-      {
-        // An espace with no assignment yet.
-        etat: 'vide',
-        espaceFictif: {
-          'GET /api/inference/routes': answered(200, { routes: fournisseur.affectationsVides }),
-          'GET /api/inference/chat-catalogue': answered(200, fournisseur.reglagesChatVides),
-        },
-        async reached(page) {
-          await page.getByText('Aucune affectation de chat pour cet espace.').waitFor();
-          await page.getByText('Aucune affectation de condensation du contexte pour cet espace.').waitFor();
-          await page.getByText('Aucune affectation de mémoire persistante pour cet espace.').waitFor();
-        },
-      },
-      {
-        etat: 'erreur sous un champ', variante: 'nom en double',
-        async reached(page) {
-          await assignmentsShown(page);
-          await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByLabel('Nom de modèle affiché').fill('Good');
-          await page.getByText('Ce nom est déjà utilisé par une autre affectation.').waitFor();
-        },
-      },
-      {
-        // A singleton usage already has its one active assignment: the new one replaces it cleanly.
-        etat: 'repos', variante: 'condensation déjà affectée',
-        async reached(page) {
-          await assignmentsShown(page);
-          await page.getByRole('radio', { name: 'Condensation du contexte' }).press('Space');
-          await page.getByText('Une seule affectation active pour cet usage : la nouvelle affectation remplacera « Condensation ».').waitFor();
-        },
-      },
-      {
-        etat: 'erreur sous un champ', variante: 'affectations indisponibles',
-        espaceFictif: {
-          'GET /api/inference/routes': answered(503, { error: 'unavailable' }),
-          'GET /api/inference/chat-catalogue': answered(503, { error: 'unavailable' }),
-        },
-        async reached(page) {
-          await page.getByText('Affectations indisponibles.').waitFor();
-          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
-        },
-      },
-      {
-        etat: 'attente',
-        reponses: { [`POST ${api}/assignments`]: held },
-        async reached(page) {
-          await assignmentPushed(page);
-          await page.getByRole('button', { name: 'Affectation…' }).waitFor();
-        },
-      },
-      {
-        etat: 'réussite',
-        reponses: { [`POST ${api}/assignments`]: answered(201, {}) },
-        ...withKeptToast('Affectation poussée vers l’espace.', assignmentPushed),
-      },
-      {
-        etat: 'menu ouvert', variante: 'modèle préenregistré',
-        async reached(page) {
-          await assignmentsShown(page);
-          await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByRole('button', { name: /Modèle préenregistré/ }).click();
-          await page.getByRole('listbox').getByRole('option').first().waitFor();
-        },
-      },
-      {
-        etat: 'réussite', variante: 'réglages du chat',
-        reponses: { [`POST ${api}/assignments/chat`]: answered(200, fournisseur.reglagesChat) },
-        ...withKeptToast('Réglages du chat poussés vers l’espace.', async (page) => {
-          await chatSettingsShown(page);
-          await page.getByRole('button', { name: 'Enregistrer les réglages du chat' }).click();
-        }),
-      },
-      {
-        etat: 'dialogue ouvert', variante: 'modifier une affectation',
-        async reached(page) {
-          await chatSettingsShown(page);
-          await page.getByRole('button', { name: 'Modifier l’affectation Good' }).click();
-          await page.getByRole('heading', { name: 'Modifier l’affectation de chat' }).waitFor();
-        },
-      },
-      {
-        etat: 'dialogue ouvert', variante: 'prévisualiser un changement d’affectation',
-        async reached(page) {
-          await chatSettingsShown(page);
-          await page.getByRole('button', { name: 'Modifier l’affectation Good' }).click();
-          const dlg = page.getByRole('dialog');
-          await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('250');
-          await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
-          await dlg.getByRole('heading', { name: 'Prévisualiser et approuver le changement' }).waitFor();
-        },
-      },
-    ],
-    exclus: {
-      'accès retiré': sessionLapsed,
     },
   },
 ];
