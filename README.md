@@ -182,7 +182,7 @@ Après `pnpm install --frozen-lockfile`, lancer `pnpm preview:tenant` avec Docke
 
 Pour accéder à une invitation en attente, lancer `pnpm preview:tenant --fixture pending-invitation`. L’aperçu fournit le véritable lien d’invitation à une identité fictive (`ada@example.test`), sans accès actif avant acceptation ni envoi d’e-mail.
 
-Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker`.
+Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker`. Pour celle de la fenêtre et de son arrêt par `Ctrl-C`, sur une machine avec affichage : `pnpm test:preview-window` (hors CI et hors `pnpm test`).
 
 `pnpm preview:tenant --fixture signed-in-admin` prépare une entreprise fictive et ouvre directement `/administration` avec `admin@example.test`, sans activation manuelle. En mode non interactif, la commande indique le chemin d’un état de session Playwright privé : lancer Chromium avec l’option de confiance affichée, créer un contexte avec `browser.newContext({ storageState: cheminIndiqué })`, puis ouvrir l’URL annoncée. Ne pas partager ce fichier ; il est supprimé avec l’aperçu.
 
