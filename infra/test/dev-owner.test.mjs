@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync,
+import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
   unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -23,7 +23,8 @@ const options = {
 };
 
 function checkout(t) {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-owner-test-'));
+  // An owner reports its canonical checkout, and macOS reaches its temporary directory through a link.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gaia-owner-test-')));
   const { socket, owner, launch } = devOwnerPaths(root);
   for (const path of [socket, owner, launch]) runtimeEntries.add(path);
   t.after(() => rmSync(root, { recursive: true, force: true }));
