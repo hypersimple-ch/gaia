@@ -23,6 +23,12 @@ async function installBrowser(signal) {
   }
 }
 
+// Whether a preview shows its own browser window: `terminal` says that the output is one, `platform` is
+// `process.platform`. macOS always has a display; elsewhere one is only known through X11 or Wayland.
+export function opensPreviewWindow({ terminal, platform, env }) {
+  return Boolean(terminal && (platform === 'darwin' || env.DISPLAY || env.WAYLAND_DISPLAY));
+}
+
 export async function launchPreviewBrowser({ headless = true, args, signal } = {}) {
   signal?.throwIfAborted();
   if (!existsSync(chromium.executablePath())) {

@@ -45,7 +45,7 @@ test('protected operations bound streamed forms and reject a session revoked dur
     GAIA_PROVIDER_STATE_DIR: directory,
     GAIA_PROVIDER_STATE_KEY: '01'.repeat(32),
     GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
-    GAIA_PROVISION_COMMAND: '/bin/false',
+    GAIA_PROVISION_COMMAND: '/usr/bin/false',
   });
   const { access } = initializeProvider();
 

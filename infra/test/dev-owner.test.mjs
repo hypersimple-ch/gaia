@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync,
+import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
   unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { acquireDevOwner } from '../dev-owner.mjs';
 import { acquireLock, devOwnerPaths } from '../dev-worktree.mjs';
+import { spawnInTerminal } from './terminal.mjs';
 
 const runtimeEntries = new Set();
 after(() => {
@@ -22,7 +23,8 @@ const options = {
 };
 
 function checkout(t) {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-owner-test-'));
+  // An owner reports its canonical checkout, and macOS reaches its temporary directory through a link.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gaia-owner-test-')));
   const { socket, owner, launch } = devOwnerPaths(root);
   for (const path of [socket, owner, launch]) runtimeEntries.add(path);
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -41,10 +43,7 @@ function launch(t, root, { restart = false, tty = false } = {}) {
       process.exitCode = error.exitCode ?? 1;
     }
   `, root, String(restart)];
-  const quote = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
-  const child = tty
-    ? spawn('script', ['-qefc', `exec ${args.map(quote).join(' ')}`, '/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'] })
-    : spawn(args[0], args.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = tty ? spawnInTerminal(args) : spawn(args[0], args.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); });
   let output = '';
   const prompt = Promise.withResolvers();

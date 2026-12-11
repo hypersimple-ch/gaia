@@ -178,17 +178,21 @@ Le serveur vérifie l’origine publique, les identifiants et la configuration S
 
 ### Aperçu jetable d’un espace
 
-Après `pnpm install --frozen-lockfile`, lancer `pnpm preview:tenant` avec Docker local en marche. La commande construit l’espace à partir du checkout courant, modifications non commitées comprises, sans `.env` ni console fournisseur. Elle affiche l’URL HTTPS de connexion lorsqu’elle est prête et, dans un terminal graphique, l’ouvre dans un nouveau Chromium sans profil personnel. Le navigateur fourni par Playwright est téléchargé automatiquement si nécessaire. En cas d’absence ou d’échec d’interface graphique, utiliser l’URL et l’option Chromium de confiance affichées (limitée à la clé du certificat de cet aperçu), dans un contexte navigateur vierge ; la CA locale est également indiquée.
+Après `pnpm install --frozen-lockfile`, lancer `pnpm preview:tenant` avec Docker local en marche. La commande construit l’espace à partir du checkout courant, modifications non commitées comprises, sans `.env` ni console fournisseur. Elle affiche l’URL HTTPS de connexion lorsqu’elle est prête et, dans un terminal graphique, l’ouvre dans un nouveau Chromium sans profil personnel, puis écrit `Fenêtre ouverte : <url>`. Sur Mac, la fenêtre s’ouvre dès que la commande est lancée dans un terminal ; sous Linux, il faut aussi un affichage (`DISPLAY` ou `WAYLAND_DISPLAY`). Le navigateur fourni par Playwright est téléchargé automatiquement si nécessaire. En cas d’absence ou d’échec d’interface graphique, utiliser l’URL et l’option Chromium de confiance affichées (limitée à la clé du certificat de cet aperçu), dans un contexte navigateur vierge ; la CA locale est également indiquée.
 
 Pour accéder à une invitation en attente, lancer `pnpm preview:tenant --fixture pending-invitation`. L’aperçu fournit le véritable lien d’invitation à une identité fictive (`ada@example.test`), sans accès actif avant acceptation ni envoi d’e-mail.
 
-Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker`.
+Chaque lancement a ses propres données, secrets et origine. `Ctrl-C` arrête cet aperçu et supprime ses ressources sans toucher aux autres aperçus ni à `pnpm dev`. Pour la régression Docker et navigateur : `pnpm test:preview-docker`. Pour celle de la fenêtre et de son arrêt par `Ctrl-C`, sur une machine avec affichage : `pnpm test:preview-window` (hors CI et hors `pnpm test`).
 
 `pnpm preview:tenant --fixture signed-in-admin` prépare une entreprise fictive et ouvre directement `/administration` avec `admin@example.test`, sans activation manuelle. En mode non interactif, la commande indique le chemin d’un état de session Playwright privé : lancer Chromium avec l’option de confiance affichée, créer un contexte avec `browser.newContext({ storageState: cheminIndiqué })`, puis ouvrir l’URL annoncée. Ne pas partager ce fichier ; il est supprimé avec l’aperçu.
 
 ### Recette locale, données fictives
 
-Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Google Chrome 135+ installé, `curl`, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback. Depuis la racine :
+Prérequis : Node.js 22.18+ ou 24, pnpm 12.9.1, Docker avec Compose v2, Google Chrome 135+ installé, `curl`, OpenSSL et `flock`. `recette-alpe.localhost` et `recette-jura.localhost` doivent se résoudre en loopback.
+
+**`flock` sur Mac.** `pnpm dev`, l’aperçu jetable et cette recette utilisent le `flock` de util-linux, que macOS n’a pas : `brew install util-linux`. Homebrew le range hors du `PATH` : le rendre visible par un lien, `ln -s "$(brew --prefix util-linux)/bin/flock" "$(brew --prefix)/bin/flock"`, ou en ajoutant `$(brew --prefix util-linux)/bin` au `PATH`. Vérifier : `flock --version` affiche `flock from util-linux`. Le paquet Homebrew `flock` ne convient pas : il refuse l’option `-F` utilisée par le projet (« invalid option -- F »).
+
+Depuis la racine :
 
 ```sh
 pnpm install --frozen-lockfile
