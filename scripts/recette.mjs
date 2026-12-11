@@ -88,6 +88,8 @@ async function replay(page) {
     await workspace(slug).getByRole('rowheader').getByRole('link').click();
     await page.getByLabel('Couleur des actions').fill(color);
     await page.getByRole('button', {name:'Enregistrer l’apparence'}).click();
+    await page.getByText('Apparence enregistrée.', {exact:true}).waitFor();
+    await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
   }
   async function assertProviderAssets(response) {
@@ -784,9 +786,9 @@ async function replay(page) {
     await submitSecret(provisionSecret, 'secret');
     await sheetStatus('Invitation prête');
     await page.getByRole('heading', {name, exact:true}).waitFor();
-    await page.getByRole('link', {name:'Ouvrir l’origine cliente'}).waitFor();
+    await page.getByRole('link', {name:'Ouvrir l’espace du client'}).waitFor();
     if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans la fiche après reprise');
-    await page.getByRole('link', {name:'Retour aux espaces'}).click();
+    await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
     equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après reprise');
     equal(new URL(page.url()).searchParams.get('vue'), filter, 'Filtre conservé après reprise');
     await page.goto(supplier);
@@ -1074,7 +1076,7 @@ async function replay(page) {
       await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
       await page.getByText(color, {exact:true}).waitFor();
       if (await page.getByRole('button', {name:'Enregistrer l’apparence'}).count()) throw Error('Édition possible avant confirmation du déploiement');
-      await page.getByRole('link', {name:'Retour aux espaces'}).click();
+      await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
       equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après fiche bloquée');
       equal(new URL(page.url()).searchParams.get('vue'), 'deploiement-bloque', 'Filtre conservé après fiche bloquée');
       await page.goto(supplier);
@@ -1357,7 +1359,7 @@ async function replay(page) {
         handoff.getByRole('button', {name:'Confirmer la transmission'}).click(),
       ]);
       equal(response.status(), 204, 'Confirmation de transmission');
-      const row = await awaitStatus(slug, 'Transmission confirmée');
+      const row = await awaitStatus(slug, 'Invitation transmise');
       if (await row.getByRole('button', {name:'Afficher le lien'}).count()) throw Error('Lien encore disponible après confirmation');
     }
     if (needsCorrection) {
@@ -1691,7 +1693,7 @@ async function replay(page) {
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       equal(await branding.getByLabel('Couleur des actions').inputValue(), color, 'Couleur enregistrée dans la console');
       const preview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'});
-      const verify = page.getByRole('button', {name:/^(Vérifier l’apparence|Vérification de l’apparence…)$/});
+      const verify = page.getByRole('button', {name:'Vérifier l’apparence'});
       const save = branding.getByRole('button', {name:/^(Enregistrer l’apparence|Enregistrement…)$/});
       const title = branding.getByLabel('Nom affiché');
       const notifications = page.getByRole('region', {name:'Notifications'});
@@ -1791,7 +1793,7 @@ async function replay(page) {
         const stableVerify = await preserveGeometry(title, logo, accent, preview, verify, save);
         await holdProviderPost(`${endpoint}/verify`, async release => {
           await verify.press('Enter');
-          await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
+          await page.locator('.gaia-refresh[data-pending]').and(verify).waitFor();
           await stableVerify('Vérification de l’apparence en cours');
           await waitForFocus(verify);
           await page.keyboard.press('Enter');
@@ -1808,7 +1810,7 @@ async function replay(page) {
         }, {status:503, body:'{}', contentType:'application/json'});
         await holdProviderPost(`${endpoint}/verify`, async release => {
           await verify.press('Enter');
-          await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
+          await page.locator('.gaia-refresh[data-pending]').and(verify).waitFor();
           await stableVerify('Nouvelle vérification de l’apparence en cours');
           await page.keyboard.press('Enter');
           release();
@@ -1848,6 +1850,9 @@ async function replay(page) {
           await stableSave('Nouvel enregistrement de l’apparence en cours');
           await page.keyboard.press('Enter');
           release();
+          await notifications.getByText('Apparence enregistrée.', {exact:true}).waitFor();
+          await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
+          await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
           await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
         });
         equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après modification');
@@ -1874,7 +1879,7 @@ async function replay(page) {
   if (await page.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count()) {
     throw Error('Action de remplacement encore disponible après refus');
   }
-  await page.getByRole('link', {name:'Retour aux espaces'}).click();
+  await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
   const jura = workspace(renewalTenant.slug);
   await awaitStatus(renewalTenant.slug, 'Renouvellement refusé');
   await selectInventoryFilter('a-traiter');

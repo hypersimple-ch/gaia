@@ -1,8 +1,9 @@
 'use client';
 
-import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaInfoButton, GaiaModal, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
-import { useState, useTransition, type FormEvent } from 'react';
+import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaInfoButton, GaiaModal, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField } from '@gaia/ui';
+import { useId, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTransition } from 'react';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
 import type { AiAssignment, StoredChatSettings } from '../../../../src/ai-assignments';
 import { buildAssignmentPreview, type AssignmentPreview, type AssignmentPreviewSnapshot } from '../../../../src/assignment-preview';
@@ -12,22 +13,31 @@ import { buildRouteRows, partitionAssignmentError, partitionChatSettingsError } 
 type Connection = { id: string; serviceId: string; label: string; models: AiRegisteredModel[] };
 type Service = { id: string; label: string; endpoint: string; connections: Connection[] };
 
-// One choice of the selector: an exact pre-registered model, told as service / connection label / model id.
-// A service and a key alone are never a choice: only a pre-registered model of a connection is offered. A
-// model the last successful discovery no longer listed is never offered (ticket #215): no new assignment
-// may name it; the existing assignments keep it, flagged below.
 type Choice = {
-  registryId: string; serviceLabel: string; connectionLabel: string; modelId: string;
-  capabilities: string[]; contextWindow: number | null; maxOutputTokens: number | null;
+  id: string;
+  registryId: string;
+  serviceLabel: string;
+  connectionLabel: string;
+  modelId: string;
+  priceLabel: string;
+  capabilities: string[];
+  contextWindow: number | null;
+  maxOutputTokens: number | null;
 };
 
 function choicesOf(services: Service[]): Choice[] {
   return services.flatMap(service => service.connections.flatMap(connection => connection.models
     .filter(model => model.available)
     .map(model => ({
-      registryId: model.id, serviceLabel: service.label, connectionLabel: `${service.label}/${connection.label}`,
+      id: model.id,
+      registryId: model.id,
+      serviceLabel: service.label,
+      connectionLabel: `${service.label}/${connection.label}`,
       modelId: model.modelId,
-      capabilities: model.capabilities, contextWindow: model.contextWindow, maxOutputTokens: model.maxOutputTokens,
+      priceLabel: model.priceLabel,
+      capabilities: model.capabilities,
+      contextWindow: model.contextWindow,
+      maxOutputTokens: model.maxOutputTokens,
     }))));
 }
 
@@ -46,6 +56,7 @@ function formatLimits(snapshot: Pick<AssignmentPreviewSnapshot, 'contextWindow' 
   if (snapshot.maxOutputTokens !== null) parts.push(`sortie max ${snapshot.maxOutputTokens.toLocaleString('fr-FR')} tokens`);
   return parts.length ? parts.join(' · ') : 'non communiquées';
 }
+
 function validTariff(raw: string): boolean {
   return /^\d+$/.test(raw.trim()) && Number(raw.trim()) <= 2_147_483_647;
 }
@@ -68,7 +79,6 @@ function AssignmentFields({
   model,
   onModelChange,
   selected,
-  showNoChoicesNotice = false,
   name,
   onNameChange,
   duplicate,
@@ -87,7 +97,6 @@ function AssignmentFields({
   model: string;
   onModelChange: (model: string) => void;
   selected: Choice | undefined;
-  showNoChoicesNotice?: boolean;
   name: string;
   onNameChange: (name: string) => void;
   duplicate: boolean;
@@ -103,17 +112,32 @@ function AssignmentFields({
   disabled: boolean;
 }) {
   return <>
-    <Select value={model || null} onChange={id => onModelChange(String(id))} isDisabled={disabled || !choices.length} placeholder="Choisir un modèle préenregistré">
-      <Label className="gaia-label">Modèle préenregistré (service / connexion / modèle)</Label>
-      <Button className="gaia-button provider-control provider-control-outline assignments-model-trigger"><SelectValue>{selected ? `${selected.connectionLabel} / ${selected.modelId}` : 'Choisir un modèle préenregistré'}</SelectValue><Pictogram name="chevron" /></Button>
-      <Popover className="provider-assignments-popover"><ListBox items={choices}>{item => <ListBoxItem id={item.registryId} textValue={`${item.connectionLabel} ${item.modelId}`}>
-        {item.connectionLabel} / {item.modelId}
-      </ListBoxItem>}</ListBox></Popover>
-    </Select>
-    <FieldFeedback reserveLine error={fieldError?.field === 'model' ? fieldError.error : undefined} />
-    {showNoChoicesNotice && !choices.length && <p>Aucun modèle préenregistré disponible dans le registre commun. Déclarez un service, une connexion et préenregistrez un modèle dans « Service IA » ; un modèle disparu du service n’est jamais proposé.</p>}
+    <GaiaSelect
+      name="model"
+      label="Modèle préenregistré (service / connexion / modèle)"
+      items={choices}
+      selectedKey={model || null}
+      onSelectionChange={onModelChange}
+      placeholder="Choisir un modèle préenregistré"
+      isDisabled={disabled || !choices.length}
+      reserveLine
+      error={fieldError?.field === 'model' ? fieldError.error : undefined}
+      getTextValue={item => `${item.connectionLabel} / ${item.modelId}`}
+      renderValue={item => item ? `${item.connectionLabel} / ${item.modelId}` : 'Choisir un modèle préenregistré'}
+      renderItem={item => (
+        <div className="assignments-model-option">
+          <span>{item.connectionLabel} / {item.modelId}</span>
+          <span className="assignments-model-price">Prix publié : {item.priceLabel}</span>
+        </div>
+      )}
+    />
+    {selected && (
+      <p className="provider-muted">
+        Prix publié : {selected.priceLabel} · Capacités : {formatCapabilities(selected.capabilities)}
+      </p>
+    )}
     <TextField className="gaia-text-field" value={name} onChange={onNameChange} isRequired isDisabled={disabled} isInvalid={duplicate || fieldError?.field === 'name'}>
-      <Label className="gaia-label">Nom de modèle affiché</Label><Input className="gaia-input" maxLength={120} />
+      <Label className="gaia-label">Nom de modèle affiché</Label><Input className="gaia-input" maxLength={120} autoComplete="off" />
       <FieldFeedback reserveLine error={duplicate ? duplicateMessage : fieldError?.field === 'name' ? fieldError.error : undefined} />
     </TextField>
     {showDescription && <TextField className="gaia-text-field" value={description} onChange={onDescriptionChange} isDisabled={disabled} isInvalid={fieldError?.field === 'description'}>
@@ -121,11 +145,11 @@ function AssignmentFields({
       <FieldFeedback reserveLine error={fieldError?.field === 'description' ? fieldError.error : undefined} />
     </TextField>}
     <TextField className="gaia-text-field" value={inputTariff} onChange={onInputTariffChange} isRequired isDisabled={disabled} isInvalid={fieldError?.field === 'inputCreditsPerMillion'}>
-      <Label className="gaia-label">Tarif d’entrée (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
+      <Label className="gaia-label">Tarif d’entrée (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" autoComplete="off" />
       <FieldFeedback reserveLine error={fieldError?.field === 'inputCreditsPerMillion' ? fieldError.error : undefined} />
     </TextField>
     <TextField className="gaia-text-field" value={outputTariff} onChange={onOutputTariffChange} isRequired isDisabled={disabled} isInvalid={fieldError?.field === 'outputCreditsPerMillion'}>
-      <Label className="gaia-label">Tarif de sortie (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" />
+      <Label className="gaia-label">Tarif de sortie (crédits IA par million de tokens)</Label><Input className="gaia-input" inputMode="numeric" autoComplete="off" />
       <FieldFeedback reserveLine error={fieldError?.field === 'outputCreditsPerMillion' ? fieldError.error : undefined} />
     </TextField>
   </>;
@@ -142,6 +166,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
   const router = useRouter();
   const [notice, setNotice] = useState<string>();
   const [editing, setEditing] = useState<AiAssignment>();
+  const [assignOpen, setAssignOpen] = useState(false);
   const [refreshing, startTransition] = useTransition();
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [lastRead, setLastRead] = useState({ slug, assignments, settings });
@@ -160,7 +185,23 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
     {available ? <>
       {!assignments && <div className="provider-read-failure"><Notice error>Impossible d’actualiser les affectations. Les dernières données disponibles sont affichées.</Notice></div>}
       <section className="assignments-routes" aria-labelledby="routes-list-heading">
-        <h3 id="routes-list-heading">Routes configurées pour {workspaceName}</h3>
+        <div className="provider-section-head">
+          <div className="gaia-heading-info">
+            <h3 id="routes-list-heading">Routes configurées pour {workspaceName}</h3>
+            <GaiaInfoButton label="Informations sur l’affectation de modèle">
+              <p>Choisissez explicitement le modèle préenregistré exact : service, libellé de connexion d’inférence et identifiant du modèle.
+                Le service et la clé seuls ne constituent jamais un choix valide. Le nom affiché et les deux tarifs en crédits IA par million de tokens
+                (entrée et sortie) sont propres à cette affectation ; ils ne sont jamais déduits du prix publié par le fournisseur.
+                Les clés restent gérées uniquement dans le registre partagé « Service IA ».</p>
+            </GaiaInfoButton>
+          </div>
+          <div className="provider-form-actions">
+            <ActionButton variant="primary" size="sm" isDisabled={routesDisabled} onPress={() => setAssignOpen(true)}>
+              Affecter un modèle
+            </ActionButton>
+            <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les affectations'} isPending={refreshing} onPress={refresh} />
+          </div>
+        </div>
         <ul className="assignments-current">
           {rows.map(row => row.kind === 'assigned' ? (
             <li key={row.id} className={row.available ? 'assignments-route-row' : 'assignments-route-row assignments-missing'}>
@@ -172,7 +213,8 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
                 <ActionButton
                   type="button"
                   size="sm"
-                  className="provider-control-outline"
+                  variant="ghost"
+                  className="gaia-table-action"
                   isDisabled={routesDisabled}
                   aria-describedby={`route-name-${row.id}`}
                   onPress={() => setEditing(row.assignment)}
@@ -193,7 +235,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
                 <span>Modèle : <GaiaCode>{row.modelId}</GaiaCode></span>
               </div>
               {!row.available && <span className="assignments-flag"><Pictogram name="alerte" className="notice-icon" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
-              <span>{row.inputCreditsPerMillion} / {row.outputCreditsPerMillion} crédits IA par million de tokens (entrée / sortie)</span>
+              <span className="assignments-route-tariffs">{row.inputCreditsPerMillion} / {row.outputCreditsPerMillion} crédits IA par million de tokens (entrée / sortie)</span>
               {row.approvedBy && <span className="assignments-approval">Approuvée par {row.approvedBy}{row.approvedAt ? ` le ${formatApprovalDate(row.approvedAt)}` : ''}</span>}
             </li>
           ) : (
@@ -208,18 +250,21 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
           ))}
         </ul>
       </section>
-      <AssignmentForm
-        key={`${refreshVersion}`}
-        slug={slug}
-        workspaceName={workspaceName}
-        csrf={csrf}
-        services={services}
-        assignments={available}
-        readFailed={readFailed}
-        refreshing={refreshing}
-        refresh={refresh}
-        onSuccess={() => { setNotice('Affectation poussée vers l’espace.'); refresh(); }}
-      />
+
+      {assignOpen && (
+        <AssignmentCreateModal
+          key={`${refreshVersion}`}
+          slug={slug}
+          workspaceName={workspaceName}
+          csrf={csrf}
+          services={services}
+          assignments={available}
+          disabled={routesDisabled}
+          onClose={() => setAssignOpen(false)}
+          onSuccess={() => { setAssignOpen(false); setNotice('Affectation poussée vers l’espace.'); refresh(); }}
+        />
+      )}
+
       {available.some(assignment => assignment.usage === 'chat') && currentSettings && (
         <ChatSettingsForm
           key={`chat-${refreshVersion}`}
@@ -234,6 +279,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
           onSuccess={() => { setNotice('Réglages du chat poussés vers l’espace.'); refresh(); }}
         />
       )}
+
       {editing && (
         <AssignmentEditModal
           slug={slug}
@@ -253,9 +299,10 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
   </>;
 }
 
-function AssignmentForm({ slug, workspaceName, csrf, services, assignments, readFailed, refreshing, refresh, onSuccess }: {
-  slug: string; workspaceName: string; csrf: string; services: Service[]; assignments: AiAssignment[]; readFailed: boolean; refreshing: boolean; refresh: () => void; onSuccess: () => void;
+function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignments, disabled: parentDisabled, onClose, onSuccess }: {
+  slug: string; workspaceName: string; csrf: string; services: Service[]; assignments: AiAssignment[]; disabled: boolean; onClose: () => void; onSuccess: () => void;
 }) {
+  const formId = useId();
   const choices = choicesOf(services);
   const [usage, setUsage] = useState<AiUsage>('chat');
   const [model, setModel] = useState('');
@@ -267,12 +314,11 @@ function AssignmentForm({ slug, workspaceName, csrf, services, assignments, read
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('');
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [step, setStep] = useState<'form' | 'preview'>('form');
   const [approved, setApproved] = useState(false);
-  const disabled = pending || uncertain || refreshing || readFailed;
+  const disabled = pending || uncertain || parentDisabled;
   const action = `/api/workspaces/${encodeURIComponent(slug)}/assignments`;
   const selected = choices.find(choice => choice.registryId === model);
-  // A singleton usage keeps one active assignment: pushing replaces the active slot, so its name is free.
   const replaced = singletonUsages.includes(usage) ? assignments.find(assignment => assignment.usage === usage) : undefined;
   const remaining = assignments.filter(assignment => assignment !== replaced);
   const duplicate = isDuplicateName(name, remaining);
@@ -303,14 +349,13 @@ function AssignmentForm({ slug, workspaceName, csrf, services, assignments, read
         const partitioned = partitionAssignmentError(refusal, { showDescription: usage === 'chat' });
         setFieldError(partitioned.fieldError);
         setMessage(partitioned.bannerError ?? '');
-        setPreviewOpen(false);
+        setStep('form');
         return;
       }
-      if (!response.ok) { setMessage(await response.text() || 'Affectation refusée. Actualisez avant de réessayer.'); setUncertain(true); setPreviewOpen(false); return; }
+      if (!response.ok) { setMessage(await response.text() || 'Affectation refusée. Actualisez avant de réessayer.'); setUncertain(true); setStep('form'); return; }
       setUncertain(true);
-      setPreviewOpen(false);
       onSuccess();
-    } catch { setMessage('Affectation non confirmée. Actualisez avant de réessayer.'); setUncertain(true); setPreviewOpen(false); }
+    } catch { setMessage('Affectation non confirmée. Actualisez avant de réessayer.'); setUncertain(true); setStep('form'); }
     finally { setPending(false); }
   }
 
@@ -319,75 +364,106 @@ function AssignmentForm({ slug, workspaceName, csrf, services, assignments, read
     if (disabled || !canPush) return;
     if (replaced) {
       setApproved(false);
-      setPreviewOpen(true);
+      setStep('preview');
       return;
     }
     void push(false);
   }
-  return <form className="gaia-form provider-assignments-form" aria-labelledby="assignments-heading" onSubmit={save}>
-    <div className="gaia-heading-info">
-      <h3 id="assignments-heading">Affecter un modèle préenregistré à un usage</h3>
-      <GaiaInfoButton label="Informations sur l’affectation de modèle">
-        <p>Choisissez explicitement le modèle préenregistré exact : service, libellé de connexion d’inférence et identifiant du modèle.
-          Le service et la clé seuls ne constituent jamais un choix valide. Le nom affiché et les deux tarifs en crédits IA par million de tokens
-          (entrée et sortie) sont propres à cette affectation ; ils ne sont jamais déduits du prix publié par le fournisseur.
-          Les clés restent gérées uniquement dans le registre partagé « Service IA ».</p>
-      </GaiaInfoButton>
-    </div>
-    <fieldset className="provider-assignments-entry" disabled={disabled}>
-      <legend>Nouvelle affectation</legend>
-      <RadioGroup value={usage} onChange={value => { setUsage(value as AiUsage); setFieldError(undefined); }} isDisabled={disabled}>
-        <Label className="gaia-label">Usage</Label>
-        <Radio value="chat">Chat</Radio>
-        <Radio value="condensation">Condensation du contexte</Radio>
-        <Radio value="memory">Mémoire persistante</Radio>
-      </RadioGroup>
-      {replaced && <Notice info>Une seule affectation active pour cet usage : la nouvelle affectation remplacera « {replaced.name} ».</Notice>}
-      <AssignmentFields
-        choices={choices}
-        model={model}
-        onModelChange={value => { setModel(value); setFieldError(undefined); }}
-        selected={selected}
-        showNoChoicesNotice
-        name={name}
-        onNameChange={value => { setName(value); setFieldError(undefined); }}
-        duplicate={duplicate}
-        duplicateMessage="Ce nom est déjà utilisé par une autre affectation."
-        showDescription={usage === 'chat'}
-        description={description}
-        onDescriptionChange={value => { setDescription(value); setFieldError(undefined); }}
-        inputTariff={inputTariff}
-        onInputTariffChange={value => { setInputTariff(value); setFieldError(undefined); }}
-        outputTariff={outputTariff}
-        onOutputTariffChange={value => { setOutputTariff(value); setFieldError(undefined); }}
-        fieldError={fieldError}
-        disabled={disabled}
-      />
-    </fieldset>
-    <ScopeNotice workspaceName={workspaceName} />
-    <div className="provider-form-actions">
-      <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || !canPush || refreshing || readFailed} pendingLabel="Affectation…">
-        {replaced ? 'Prévisualiser le remplacement' : 'Affecter et pousser vers l’espace'}
-      </ActionButton>
-      <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les affectations'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
-    </div>
-    {message && <Notice error>{message}</Notice>}
-    {previewOpen && replacementPreview && replaced && <GaiaModal title="Prévisualiser et approuver le remplacement" subject={replaced.name}
-      description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; l’historique et les débits passés restent inchangés."
-      onClose={() => setPreviewOpen(false)} isPending={pending}
+
+  if (choices.length === 0) {
+    return (
+      <GaiaModal
+        title="Affecter un modèle préenregistré à un usage"
+        subject={workspaceName}
+        onClose={onClose}
+        actions={[
+          { id: 'close', label: 'Fermer', variant: 'secondary', autoFocus: true, onPress: onClose },
+        ]}
+      >
+        <GaiaEmptyState
+          title="Aucun modèle préenregistré disponible dans le registre commun."
+          description="Déclarez un service, une connexion et préenregistrez un modèle dans « Service IA » ; un modèle disparu du service n’est jamais proposé."
+          action={<ActionLink href="/service-ia" variant="primary" size="sm">Configurer un service IA</ActionLink>}
+        />
+      </GaiaModal>
+    );
+  }
+
+  if (step === 'preview' && replacementPreview && replaced) {
+    return (
+      <GaiaModal
+        title="Prévisualiser et approuver le remplacement"
+        subject={replaced.name}
+        description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; l’historique et les débits passés restent inchangés."
+        onClose={onClose}
+        isPending={pending}
+        actions={[
+          { id: 'back', label: 'Retour', variant: 'secondary', autoFocus: true, onPress: () => setStep('form') },
+          { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void push(true) },
+        ]}
+      >
+        <AssignmentPreviewContent workspaceName={workspaceName} preview={replacementPreview} approved={approved} onApprovedChange={setApproved} disabled={pending || disabled} />
+        {message && <Notice error>{message}</Notice>}
+      </GaiaModal>
+    );
+  }
+
+  return (
+    <GaiaModal
+      title="Affecter un modèle préenregistré à un usage"
+      subject={workspaceName}
+      onClose={onClose}
+      isPending={pending}
       actions={[
-        { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => setPreviewOpen(false) },
-        { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void push(true) },
-      ]}>
-      <AssignmentPreviewContent workspaceName={workspaceName} preview={replacementPreview} approved={approved} onApprovedChange={setApproved} disabled={pending || disabled} />
-    </GaiaModal>}
-  </form>;
+        { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: onClose },
+        {
+          id: 'submit',
+          label: replaced ? 'Prévisualiser le remplacement' : 'Affecter et pousser vers l’espace',
+          variant: 'primary',
+          form: formId,
+          isPending: pending,
+          isDisabled: uncertain || !canPush || parentDisabled,
+          pendingLabel: 'Affectation…',
+        },
+      ]}
+    >
+      <form id={formId} className="gaia-form" aria-label="Affecter un modèle préenregistré à un usage" onSubmit={save}>
+        <fieldset disabled={disabled}>
+          <RadioGroup value={usage} onChange={value => { setUsage(value as AiUsage); setFieldError(undefined); }} isDisabled={disabled}>
+            <Label className="gaia-label">Usage</Label>
+            <Radio value="chat">Chat</Radio>
+            <Radio value="condensation">Condensation du contexte</Radio>
+            <Radio value="memory">Mémoire persistante</Radio>
+          </RadioGroup>
+          {replaced && <Notice info>Une seule affectation active pour cet usage : la nouvelle affectation remplacera « {replaced.name} ».</Notice>}
+          <AssignmentFields
+            choices={choices}
+            model={model}
+            onModelChange={value => { setModel(value); setFieldError(undefined); }}
+            selected={selected}
+            name={name}
+            onNameChange={value => { setName(value); setFieldError(undefined); }}
+            duplicate={duplicate}
+            duplicateMessage="Ce nom est déjà utilisé par une autre affectation."
+            showDescription={usage === 'chat'}
+            description={description}
+            onDescriptionChange={value => { setDescription(value); setFieldError(undefined); }}
+            inputTariff={inputTariff}
+            onInputTariffChange={value => { setInputTariff(value); setFieldError(undefined); }}
+            outputTariff={outputTariff}
+            onOutputTariffChange={value => { setOutputTariff(value); setFieldError(undefined); }}
+            fieldError={fieldError}
+            disabled={disabled}
+          />
+          <ScopeNotice workspaceName={workspaceName} />
+          {message && <Notice error>{message}</Notice>}
+        </fieldset>
+      </form>
+    </GaiaModal>
+  );
 }
 
-// The conversational settings of the chat assignments (ticket #213): the description of each assignment, the
-// default chat model and the order of the conversational reserves. Names are free labels; the default and
-// the reserves are chosen by assignment, never deduced from a name.
-function ChatSettingsForm({ slug, workspaceName, csrf, assignments, settings, readFailed, refreshing, refresh, onSuccess }: {
+function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refreshing, refresh, onSuccess }: {
   slug: string; workspaceName: string; csrf: string; assignments: AiAssignment[]; settings: StoredChatSettings; readFailed: boolean; refreshing: boolean; refresh: () => void; onSuccess: () => void;
 }) {
   const [descriptions, setDescriptions] = useState<Record<string, string>>(() => Object.fromEntries(assignments.map(assignment => [assignment.id, settings.descriptions[assignment.id] ?? ''])));
@@ -428,60 +504,72 @@ function ChatSettingsForm({ slug, workspaceName, csrf, assignments, settings, re
     finally { setPending(false); }
   }
 
-  return <form className="gaia-form provider-assignments-form" aria-labelledby="chat-settings-heading" onSubmit={save}>
-    <div className="gaia-heading-info">
-      <h3 id="chat-settings-heading">Réglages du chat de l’espace</h3>
-      <GaiaInfoButton label="Informations sur les réglages du chat">
-        <p>La description, le modèle par défaut et l’ordre des secours conversationnels sont propres à cet espace.
-          Le sélecteur du chat n’affiche que les affectations de chat. Quand l’affectation principale échoue avec une erreur
-          temporaire du fournisseur, la réponse vient de la prochaine affectation de l’ordre des secours — jamais après
-          un refus de substitution de modèle.</p>
-      </GaiaInfoButton>
-    </div>
-    <fieldset className="provider-assignments-entry" disabled={disabled}>
-      <legend>Descriptions des affectations de chat</legend>
-      {assignments.map(assignment => <div key={assignment.id} className="assignments-description-row">
-        <TextField className="gaia-text-field" value={descriptions[assignment.id] ?? ''} onChange={value => { setDescriptions(current => ({ ...current, [assignment.id]: value })); setFieldError(undefined); }} isDisabled={disabled}>
-          <Label className="gaia-label">Description de {assignment.name}</Label><TextArea className="gaia-input" maxLength={300} />
-        </TextField>
-      </div>)}
-      <FieldFeedback reserveLine error={fieldError?.field === 'descriptions' ? fieldError.error : undefined} />
-    </fieldset>
-    <RadioGroup value={defaultId || null} onChange={id => { setDefaultId(id); setFieldError(undefined); }} isDisabled={disabled}>
-      <Label className="gaia-label">Modèle de chat par défaut</Label>
-      {assignments.map(assignment => <Radio key={assignment.id} value={assignment.id}>{assignment.name}</Radio>)}
-    </RadioGroup>
-    <FieldFeedback reserveLine error={fieldError?.field === 'defaultRouteId' ? fieldError.error : undefined} />
-    <fieldset className="provider-assignments-entry" disabled={disabled}>
-      <legend>
-        <span className="gaia-heading-info">
-          <span>Secours conversationnel (ordre de priorité)</span>
-          <GaiaInfoButton label="Informations sur le secours conversationnel">
-            <p>Chaque affectation cochée est un secours, dans l’ordre affiché. Le secours peut passer par une autre connexion
-              ou un autre service. Sans secours admissible, le brouillon reste disponible.</p>
+  return (
+    <section aria-labelledby="chat-settings-heading">
+      <form className="gaia-form provider-assignments-form" aria-labelledby="chat-settings-heading" onSubmit={save}>
+        <div className="gaia-heading-info">
+          <h3 id="chat-settings-heading">Réglages du chat de l’espace</h3>
+          <GaiaInfoButton label="Informations sur les réglages du chat">
+            <p>La description, le modèle par défaut et l’ordre des secours conversationnels sont propres à cet espace.
+              Le sélecteur du chat n’affiche que les affectations de chat. Quand l’affectation principale échoue avec une erreur
+              temporaire du fournisseur, la réponse vient de la prochaine affectation de l’ordre des secours — jamais après
+              un refus de substitution de modèle.</p>
           </GaiaInfoButton>
-        </span>
-      </legend>
-      {assignments.map(assignment => <Checkbox key={assignment.id} className="gaia-checkbox" isDisabled={disabled} isSelected={fallbackIds.includes(assignment.id)} onChange={checked => {
-        setFallbackIds(ids => checked ? [...ids, assignment.id] : ids.filter(id => id !== assignment.id)); setFieldError(undefined);
-      }}><span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span><span>{assignment.name}</span></Checkbox>)}
-      <ol className="catalogue-fallback-order">{fallbackIds.map((id, index) => <li key={id}><span>{assignments.find(assignment => assignment.id === id)?.name ?? 'Affectation retirée'}</span><Button type="button" className="gaia-button gaia-icon-button provider-control-outline" isDisabled={disabled || index === 0} aria-label={`Remonter le secours ${index + 1}`} onPress={() => {
-        setFallbackIds(ids => { const next = [...ids]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; }); setFieldError(undefined);
-      }}><Pictogram name="haut" /></Button></li>)}</ol>
-      <FieldFeedback reserveLine error={fieldError?.field === 'fallbackOrder' ? fieldError.error : undefined} />
-    </fieldset>
-    <ScopeNotice workspaceName={workspaceName} />
-    <div className="provider-form-actions">
-      <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">Enregistrer les réglages du chat</ActionButton>
-      <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les réglages du chat'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
-    </div>
-    {message && <Notice error>{message}</Notice>}
-  </form>;
+        </div>
+        <div className="assignments-settings-group">
+          <h4>Descriptions des affectations de chat</h4>
+          {assignments.map(assignment => (
+            <div key={assignment.id} className="assignments-description-row">
+              <TextField className="gaia-text-field" value={descriptions[assignment.id] ?? ''} onChange={value => { setDescriptions(current => ({ ...current, [assignment.id]: value })); setFieldError(undefined); }} isDisabled={disabled}>
+                <Label className="gaia-label">Description de {assignment.name}</Label><TextArea className="gaia-input" maxLength={300} />
+              </TextField>
+            </div>
+          ))}
+          <FieldFeedback reserveLine error={fieldError?.field === 'descriptions' ? fieldError.error : undefined} />
+        </div>
+        <RadioGroup value={defaultId || null} onChange={id => { setDefaultId(id); setFieldError(undefined); }} isDisabled={disabled}>
+          <Label className="gaia-label">Modèle de chat par défaut</Label>
+          {assignments.map(assignment => <Radio key={assignment.id} value={assignment.id}>{assignment.name}</Radio>)}
+        </RadioGroup>
+        <FieldFeedback reserveLine error={fieldError?.field === 'defaultRouteId' ? fieldError.error : undefined} />
+        <div className="assignments-settings-group">
+          <div className="gaia-heading-info">
+            <h4>Secours conversationnel (ordre de priorité)</h4>
+            <GaiaInfoButton label="Informations sur le secours conversationnel">
+              <p>Chaque affectation cochée est un secours, dans l’ordre affiché. Le secours peut passer par une autre connexion
+                ou un autre service. Sans secours admissible, le brouillon reste disponible.</p>
+            </GaiaInfoButton>
+          </div>
+          {assignments.map(assignment => (
+            <Checkbox key={assignment.id} className="gaia-checkbox" isDisabled={disabled} isSelected={fallbackIds.includes(assignment.id)} onChange={checked => {
+              setFallbackIds(ids => checked ? [...ids, assignment.id] : ids.filter(id => id !== assignment.id)); setFieldError(undefined);
+            }}>
+              <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
+              <span>{assignment.name}</span>
+            </Checkbox>
+          ))}
+          <ol className="catalogue-fallback-order">
+            {fallbackIds.map((id, index) => (
+              <li key={id}>
+                <span>{assignments.find(assignment => assignment.id === id)?.name ?? 'Affectation retirée'}</span>
+                <Button type="button" className="gaia-button gaia-icon-button assignments-move-up" isDisabled={disabled || index === 0} aria-label={`Remonter le secours ${index + 1}`} onPress={() => {
+                  setFallbackIds(ids => { const next = [...ids]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; }); setFieldError(undefined);
+                }}><Pictogram name="haut" /></Button>
+              </li>
+            ))}
+          </ol>
+          <FieldFeedback reserveLine error={fieldError?.field === 'fallbackOrder' ? fieldError.error : undefined} />
+        </div>
+        <div className="provider-form-actions">
+          <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">Enregistrer les réglages du chat</ActionButton>
+          <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les réglages du chat'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
+        </div>
+        {message && <Notice error>{message}</Notice>}
+      </form>
+    </section>
+  );
 }
 
-// Editing one existing assignment in place (chat, condensation, or memory): its exact pre-registered model,
-// its local name, its description (for chat), and its two tariffs. The route id is kept, so the default and
-// the fallback order that name a chat assignment stay valid; the other assignments are untouched.
 function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, assignments, initialDescription, disabled, onClose, onSaved }: {
   slug: string; workspaceName: string; csrf: string; services: Service[]; assignment: AiAssignment; assignments: AiAssignment[]; initialDescription: string; disabled: boolean; onClose: () => void; onSaved: () => void;
 }) {

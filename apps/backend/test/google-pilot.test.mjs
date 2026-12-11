@@ -232,7 +232,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       invitations.set(space.slug, replacement);
       await dialog.getByRole('button', { name: 'Confirmer la transmission', exact: true }).click();
       await dialog.waitFor({ state: 'hidden' });
-      await operator.getByText('Transmission confirmée', { exact: true }).waitFor();
+      await operator.getByText('Invitation transmise', { exact: true }).waitFor();
     }
     await replaceInvitation(a);
     await replaceInvitation(b, 'corrige@example.invalid');

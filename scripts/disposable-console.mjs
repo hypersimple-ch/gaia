@@ -279,12 +279,12 @@ async function prepareInventory(instance, inventaire = fournisseur.inventaire) {
       slug: espace.slug, name: espace.nom, logoUrl: '', color: gaiaParDefaut.couleurPrimaire,
       email: fournisseur.premierAdministrateur(espace),
     });
-    created[espace.slug] = ['Transmission confirmée', 'Renouvellement refusé'].includes(espace.suivi) ? 'Invitation prête' : espace.suivi;
+    created[espace.slug] = ['Invitation transmise', 'Renouvellement refusé'].includes(espace.suivi) ? 'Invitation prête' : espace.suivi;
   }
   await followed(instance, created);
   for (const espace of inventaire) {
     const invitation = `/api/workspaces/${espace.slug}/invitation`;
-    if (espace.suivi === 'Transmission confirmée') {
+    if (espace.suivi === 'Invitation transmise') {
       const { receipt } = await post(instance, `${invitation}/handoff`, {});
       await post(instance, `${invitation}/acknowledge`, { receipt });
     }

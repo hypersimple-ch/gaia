@@ -14,7 +14,7 @@ export const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
   invitation_pending: { label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.', tone: 'problem' },
   invitation_blocked: { label: 'Reprise refusée', detail: 'L’instance refuse la reprise : invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.', tone: 'problem' },
   ready: { label: 'Invitation prête', detail: 'Transmettez le lien en privé au premier administrateur.', tone: 'todo' },
-  complete: { label: 'Transmission confirmée', detail: 'Le lien n’est plus conservé dans la console.', tone: 'done' },
+  complete: { label: 'Invitation transmise', detail: 'Le lien n’est plus conservé dans la console.', tone: 'done' },
   expired: { label: 'Invitation expirée', detail: 'Vous pouvez renouveler la première invitation.', tone: 'problem' },
   reissuing: { label: 'Renouvellement en cours', detail: 'Un nouveau lien est en préparation.', tone: 'progress' },
   reissue_uncertain: { label: 'Renouvellement non confirmé', detail: 'Le lien précédent n’est plus affiché. Vous pouvez renouveler le lien ou soumettre à nouveau l’adresse corrigée.', tone: 'problem' },

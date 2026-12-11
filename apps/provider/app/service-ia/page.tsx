@@ -43,6 +43,7 @@ export default async function ServiceIaPage({ searchParams }: {
       titleInfo={intro}
       titleInfoLabel="Informations sur Service IA"
       csrf={auth.session.csrf}
+      email={auth.email}
       section="service-ia"
     >
       <ServiceIaEditor key={selected?.connection.id ?? 'all'} csrf={auth.session.csrf} services={services} selectedConnectionId={selected?.connection.id} />

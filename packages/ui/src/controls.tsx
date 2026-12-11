@@ -217,7 +217,7 @@ export function ActionButton({
   children, className, isPending, pendingLabel, size = "md", variant = "secondary", fullWidth = false, ...props
 }: Omit<ComponentProps<typeof Button>, "children"> & {
   size?: ButtonSize;
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "destructive";
   fullWidth?: boolean;
   children: ReactNode;
   pendingLabel?: string;
@@ -243,6 +243,28 @@ export function ActionButton({
         </span>
       )}
     </Button>
+  );
+}
+
+/** Destination link styled identically to ActionButton. */
+export function ActionLink({
+  children, className, size = "md", variant = "secondary", fullWidth = false, ...props
+}: ComponentProps<"a"> & {
+  size?: ButtonSize;
+  variant?: "primary" | "secondary" | "ghost" | "destructive";
+  fullWidth?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      {...props}
+      data-size={size}
+      data-variant={variant}
+      data-full-width={fullWidth}
+      className={`gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
+    >
+      {children}
+    </a>
   );
 }
 

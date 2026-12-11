@@ -104,6 +104,7 @@ try {
   await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
 
   // Declare Orion service.
+  await page.getByRole('button', { name: 'Déclarer un service IA' }).click();
   await page.getByLabel('Nom du service').fill('Orion');
   await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v1`);
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
@@ -112,14 +113,16 @@ try {
   const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 2 }) });
 
   // Register Production and Essais connections.
-  await orionSection.getByLabel('Nom de la connexion').fill('Production');
-  await orionSection.getByLabel('Clé').fill(prodKey);
-  await orionSection.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
+  await page.getByLabel('Nom de la connexion').fill('Production');
+  await page.getByLabel('Clé').fill(prodKey);
+  await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await orionSection.getByText('Production · aucun espace concerné').waitFor();
 
-  await orionSection.getByLabel('Nom de la connexion').fill('Essais');
-  await orionSection.getByLabel('Clé').fill(essaisKey);
-  await orionSection.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
+  await page.getByLabel('Nom de la connexion').fill('Essais');
+  await page.getByLabel('Clé').fill(essaisKey);
+  await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await orionSection.getByText('Essais · aucun espace concerné').waitFor();
 
   const prodDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Production ·' });
@@ -165,6 +168,7 @@ try {
     ['jura', 'Courant', '600', '900'],
   ]) {
     await page.goto(`${origin}/workspaces/${slug}/assignments`);
+    await page.getByRole('button', { name: 'Affecter un modèle' }).click();
     const form = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
     await form.getByRole('button', { name: /Modèle préenregistré/ }).click();
     const options = page.getByRole('option');
@@ -174,7 +178,7 @@ try {
     await form.getByLabel('Nom de modèle affiché').fill(name);
     await form.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill(inputTariff);
     await form.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill(outputTariff);
-    await form.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+    await page.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
     await page.getByText('Affectation poussée vers l’espace.').waitFor();
   }
 
@@ -240,7 +244,8 @@ try {
 
   // Verify deleting unused Essais succeeds.
   await essaisDetails.locator('summary').click();
-  await essaisDetails.getByRole('button', { name: 'Supprimer la connexion « Essais »', exact: true }).click();
+  await essaisDetails.getByRole('button', { name: 'Actions de la connexion « Essais »', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer la connexion « Essais »', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText('Connexion d’inférence supprimée.').waitFor();
   await essaisDetails.waitFor({ state: 'detached' });

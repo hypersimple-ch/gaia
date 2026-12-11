@@ -13,3 +13,4 @@
 .provider-credit-totals > div { display: grid; gap: .25rem; padding-block-end: .75rem; border-block-end: 1px solid var(--border); }
 .provider-credit-totals dt { color: var(--muted); font-size: .875rem; }
 .provider-credit-totals dd { font: 600 1.375rem/1.3 var(--font-display); font-variant-numeric: tabular-nums; }
+.provider-credit-presets { display: flex; justify-content: flex-end; margin-block-end: -0.5rem; }

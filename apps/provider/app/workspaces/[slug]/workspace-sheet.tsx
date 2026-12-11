@@ -1,4 +1,4 @@
-import { GaiaBreadcrumb } from '@gaia/ui';
+import { ActionLink, GaiaBreadcrumb, GaiaTabNavigation, Notice } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import { providerRuntime } from '../../../lib/runtime';
 import { listServicesWithConnections } from '../../../src/ai-services';
@@ -13,9 +13,10 @@ const labels: Record<WorkspaceSection, string> = {
 };
 const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits', 'assistance'] as const;
 
-export function WorkspaceSheet({ workspace, csrf, section, searchParams, children }: {
+export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, children }: {
   workspace: Workspace;
   csrf: string;
+  email?: string;
   section: WorkspaceSection;
   searchParams: WorkspaceSearchParams;
   children: ReactNode;
@@ -28,31 +29,35 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
   const clientHref = origin && canEditWorkspaceSettings(workspace) ? origin : undefined;
   const showProvenance = provenance.kind === 'connection';
   const hasRecovery = hasWorkspaceRecovery(workspace, searchParams);
-  const breadcrumbAction = (showProvenance || clientHref) ? (
-    <div className="sheet-breadcrumb-actions">
-      {showProvenance && <a href={provenance.href} className="provider-control provider-control-outline">{provenance.label}</a>}
-      {clientHref && <a href={clientHref} className="provider-control provider-control-outline">Accéder à l’espace client</a>}
+  const topbarAction = (showProvenance || clientHref) ? (
+    <div className="sheet-topbar-actions">
+      {showProvenance && <ActionLink href={provenance.href} variant="secondary" size="sm">{provenance.label}</ActionLink>}
+      {clientHref && <ActionLink href={clientHref} variant="secondary" size="sm">Ouvrir l’espace du client</ActionLink>}
     </div>
   ) : undefined;
 
   return (
-    <ProviderConsole title={name} csrf={csrf}>
+    <ProviderConsole title={name} csrf={csrf} email={email} topbarAction={topbarAction}>
       <GaiaBreadcrumb
         items={[
           { label: 'Espaces', href: back },
-          { label: name, href: href('branding') },
-          { label: labels[section], href: href(section), current: true },
+          { label: name, current: true },
         ]}
-        action={breadcrumbAction}
       />
       {hasRecovery && <WorkspaceRecovery workspace={workspace} csrf={csrf} scope={searchParams} />}
       <div className="sheet-layout" id={hasRecovery ? undefined : 'reprise'} tabIndex={hasRecovery ? undefined : -1}>
-        <nav aria-label="Réglages de l’espace" className="sheet-sections">
-          {sections.map(item => <a key={item} href={href(item)} aria-current={section === item ? 'page' : undefined}>{labels[item]}</a>)}
-          {!canEditWorkspaceSettings(workspace) && <p>Les réglages distants et l’Assistance sont indisponibles tant que le provisionnement n’est pas confirmé.</p>}
-        </nav>
+        <GaiaTabNavigation aria-label="Réglages de l’espace">
+          {sections.map(item => (
+            <a key={item} href={href(item)} aria-current={section === item ? 'page' : undefined}>
+              {labels[item]}
+            </a>
+          ))}
+        </GaiaTabNavigation>
+        {!canEditWorkspaceSettings(workspace) && (
+          <Notice note>Les réglages distants et l’Assistance sont indisponibles tant que le provisionnement n’est pas confirmé.</Notice>
+        )}
         <section className="sheet-content" aria-labelledby="sheet-section-title">
-          <h2 id="sheet-section-title">{labels[section]}</h2>
+          <h2 id="sheet-section-title" className="sr-only">{labels[section]}</h2>
           {children}
         </section>
       </div>

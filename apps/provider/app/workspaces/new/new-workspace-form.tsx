@@ -2,7 +2,7 @@
 
 import { provisionInput, type ProvisionInput } from '@gaia/provisioning';
 import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { ActionButton, ActionToast, FieldFeedback, Input, Label, TextField } from '@gaia/ui';
+import { ActionButton, ActionLink, ActionToast, FieldFeedback, Input, Label, TextField, brandingTheme } from '@gaia/ui';
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -59,6 +59,7 @@ function Field({ name, label, help, invalidMessage, type, defaultValue, required
 
 export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPattern: string }) {
   const [pending, setPending] = useState(false);
+  const [colorDraft, setColorDraft] = useState<string>(gaiaNavy);
   const [error, setError] = useState<{ title: string; description?: string }>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const rejectedSlug = useRef<{ value: string; message: string } | undefined>(undefined);
@@ -76,6 +77,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
 
   function updateFeedback(field: FieldName, control: HTMLInputElement, nativeError?: string) {
     if (!control.form) return;
+    if (field === 'color') setColorDraft(control.value);
     const duplicate = field === 'slug' && rejectedSlug.current?.value === control.value.trim() ? rejectedSlug.current.message : undefined;
     const message = nativeError ?? businessError(field, control.form, slugPattern) ?? duplicate;
     setFieldErrors(previous => ({ ...previous, [field]: message }));
@@ -112,6 +114,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
         setFieldErrors({});
         rejectedSlug.current = undefined;
         form.reset();
+        setColorDraft(gaiaNavy);
         setError({ title: 'Formulaire trop volumineux ou illisible', description: 'Saisissez de nouveau les informations.' });
       } else if (response.status === 401) {
         window.location.assign('/connexion');
@@ -132,35 +135,62 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
     }
   }
 
+  const swatchColor = /^#[0-9a-fA-F]{6}$/.test(colorDraft) ? colorDraft : gaiaNavy;
+
   return (
     <form className="gaia-form workspace-create-form" aria-labelledby="main-title" action={action} method="post" onSubmit={submit}>
       <ActionToast {...error} error />
       <input type="hidden" name="csrf" value={csrf} />
-      <fieldset disabled={pending}>
-        <legend>Espace</legend>
-        <Field name="slug" error={fieldErrors.slug} onFeedback={updateFeedback} label="Identifiant de l’espace" help="1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre."
-          invalidMessage="Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre."
-          pattern={slugPattern} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
-      </fieldset>
-      <fieldset disabled={pending}>
-        <legend>Apparence</legend>
-        <Field name="name" error={fieldErrors.name} onFeedback={updateFeedback} label="Nom de l’entreprise" maxLength={100} required invalidMessage="Saisissez le nom de l’entreprise." />
-        <Field name="logoUrl" error={fieldErrors.logoUrl} onFeedback={updateFeedback} label="Logo (facultatif)" help="Une URL HTTPS ou un chemin de l’espace, par exemple /gaia.svg."
-          invalidMessage="Le logo est limité à 2 048 caractères." maxLength={2048} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-        <Field name="color" error={fieldErrors.color} onFeedback={updateFeedback} label="Couleur des actions" help="Format #RRGGBB." defaultValue={gaiaNavy} size={10}
-          invalidMessage="Utilisez le format #RRGGBB." pattern="#[0-9A-Fa-f]{6}" maxLength={7} spellCheck={false} required />
-      </fieldset>
-      <fieldset disabled={pending}>
-        <legend>Premier administrateur</legend>
-        <Field name="email" error={fieldErrors.email} onFeedback={updateFeedback} label="Adresse e-mail" help="Vous lui transmettrez le lien d’invitation après le déploiement."
-          invalidMessage="Saisissez une adresse e-mail valide."
-          type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
-      </fieldset>
+      <section className="workspace-create-section" aria-labelledby="create-section-space">
+        <h3 id="create-section-space">Espace</h3>
+        <fieldset disabled={pending}>
+          <legend className="sr-only">Espace</legend>
+          <Field name="slug" error={fieldErrors.slug} onFeedback={updateFeedback} label="Identifiant de l’espace" help="1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre."
+            invalidMessage="Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre."
+            pattern={slugPattern} maxLength={30} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+        </fieldset>
+      </section>
+      <section className="workspace-create-section" aria-labelledby="create-section-appearance">
+        <h3 id="create-section-appearance">Apparence</h3>
+        <fieldset disabled={pending}>
+          <legend className="sr-only">Apparence</legend>
+          <Field name="name" error={fieldErrors.name} onFeedback={updateFeedback} label="Nom de l’entreprise" maxLength={100} autoComplete="organization" required invalidMessage="Saisissez le nom de l’entreprise." />
+          <Field name="logoUrl" error={fieldErrors.logoUrl} onFeedback={updateFeedback} label="Adresse du logo (facultatif)" help="Une URL HTTPS ou un chemin dans l’espace, par exemple /gaia.svg."
+            invalidMessage="Le logo est limité à 2 048 caractères." maxLength={2048} autoComplete="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <TextField id="workspace-create-color" className="gaia-text-field" name="color" defaultValue={gaiaNavy} onChange={setColorDraft} isRequired pattern="#[0-9A-Fa-f]{6}"
+            validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
+            <Label className="gaia-label">Couleur des actions</Label>
+            <div className="workspace-create-color-row">
+              <Input className="gaia-input workspace-create-color-input" required maxLength={7} autoComplete="off" spellCheck={false}
+                onInvalid={event => {
+                  event.preventDefault();
+                  updateFeedback('color', event.currentTarget, 'Utilisez le format #RRGGBB.');
+                  const control = event.currentTarget;
+                  if (control.form?.querySelector('input:invalid') === control) control.focus();
+                }}
+                onInput={event => {
+                  setColorDraft(event.currentTarget.value);
+                  if (fieldErrors.color) updateFeedback('color', event.currentTarget, event.currentTarget.validity.valid ? undefined : 'Utilisez le format #RRGGBB.');
+                }} />
+              <span className="workspace-create-color-swatch" style={brandingTheme(swatchColor)} aria-hidden="true" />
+            </div>
+            <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
+          </TextField>
+        </fieldset>
+      </section>
+      <section className="workspace-create-section" aria-labelledby="create-section-admin">
+        <h3 id="create-section-admin">Premier administrateur</h3>
+        <fieldset disabled={pending}>
+          <legend className="sr-only">Premier administrateur</legend>
+          <Field name="email" error={fieldErrors.email} onFeedback={updateFeedback} label="Adresse e-mail" help="Vous lui transmettrez le lien d’invitation après le déploiement."
+            invalidMessage="Saisissez une adresse e-mail valide."
+            type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
+        </fieldset>
+      </section>
       <div className="provider-form-actions">
         <ActionButton type="submit" variant="primary" size="md" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
-        <a href="/" className="provider-control">Annuler</a>
+        <ActionLink href="/" variant="secondary" size="md">Annuler</ActionLink>
       </div>
-      <p className="gaia-description">Le déploiement peut prendre plusieurs minutes.</p>
     </form>
   );
 }

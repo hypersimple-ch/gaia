@@ -34,7 +34,7 @@ export async function createWorkspaceInvitation(page, supplier, tenant, email, l
     throw Error(`Lien d’invitation inattendu : ${slug}`);
   }
   await button('Confirmer la transmission').click();
-  await row.getByText('Transmission confirmée', { exact: true }).waitFor();
+  await row.getByText('Invitation transmise', { exact: true }).waitFor();
   return { invitation, origin: link.origin };
 }
 

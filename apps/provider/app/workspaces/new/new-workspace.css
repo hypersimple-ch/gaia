@@ -3,17 +3,36 @@
   inline-size: min(100%, 34rem);
 }
 
-.workspace-create-form fieldset {
+.workspace-create-section {
   display: grid;
-  gap: 0.875rem;
+  gap: 0.75rem;
   min-inline-size: 0;
+}
+
+.workspace-create-section + .workspace-create-section {
+  padding-block-start: 1.5rem;
   border-block-start: 1px solid var(--border);
-  padding-block-start: 0.625rem;
 }
 
-.workspace-create-form legend {
-  padding-inline-end: 0.625rem;
-  font: 600 1.125rem/1.25 var(--font-display);
+.workspace-create-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
 }
 
-.workspace-create-form input[size] { max-inline-size: 9rem; }
+.workspace-create-color-input {
+  max-inline-size: 9rem;
+}
+
+.workspace-create-color-swatch {
+  flex: none;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--gaia-accent);
+}
+
+@supports (corner-shape: squircle) {
+  .workspace-create-color-swatch { border-radius: 999px; corner-shape: squircle; }
+}

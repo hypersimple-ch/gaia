@@ -115,14 +115,13 @@ components:
     rounded: "{rounded.controle}"
     minHeight: "40px"
   button-tertiary:
-    textColor: "{colors.nuit}"
+    textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
   button-destructive:
-    backgroundColor: "{colors.obsidienne}"
-    textColor: "{colors.blanc}"
+    backgroundColor: "{colors.rouge-fond}"
+    textColor: "#BD493F"
     rounded: "{rounded.controle}"
-    height: "36px"
-    padding: "0 16px"
+    minHeight: "32px"
   button-send:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
@@ -275,7 +274,7 @@ selecteurs:
   button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
   button-secondary: ['.gaia-action-button[data-variant="secondary"]', ".chat-new", ".workspace-admin-new"]
   button-tertiary: ['.gaia-action-button[data-variant="ghost"]']
-  button-destructive: prevue
+  button-destructive: ['.gaia-action-button[data-variant="destructive"]']
   button-send: [".chat-send"]
   button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
   field: ["input.gaia-input:not([readonly])"]
@@ -285,27 +284,25 @@ selecteurs:
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
   source-number: prevue
-  sidebar-item: [".chat-history-row:not([data-selected])", ".workspace-nav-link:not([aria-current])"]
-  sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]"]
+  sidebar-item: [".chat-history-row:not([data-selected])", ".workspace-nav-link:not([aria-current])", '.gaia-sidebar-item:not([data-current="true"])']
+  sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
   confirmation-card: prevue
   dialog: [".gaia-modal"]
   login-card: [".auth-panel"]
   alert: [".chat-credit-notices .credit-notice-content"]
   alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
   tooltip: [".chat-tooltip"]
-  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".provider-catalogue-popover", ".provider-assignments-popover"]
+  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
     - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible])"
     - '.chat-history-popover [role="menuitem"]:not([data-focused])'
     - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
-    - ".provider-catalogue-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
-    - ".provider-assignments-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
+    - ".gaia-select-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
   menu-item-selected:
     - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible])"
     - '.chat-history-popover [role="menuitem"][data-focused]'
     - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
-    - ".provider-catalogue-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
-    - ".provider-assignments-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+    - ".gaia-select-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
   avatar: [".workspace-avatar"]

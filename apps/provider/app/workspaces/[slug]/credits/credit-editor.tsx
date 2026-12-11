@@ -1,10 +1,32 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, Input, Label, Notice, Radio, RadioGroup, RefreshButton, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, GaiaDateField, GaiaInfoButton, Input, Label, Notice, Radio, RadioGroup, RefreshButton, TextField } from '@gaia/ui';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCredits } from '../../../../src/workspaces';
 const units = new Intl.NumberFormat('fr-CH');
+
+function isoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function addOneMonth(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const next = new Date(y, m, d);
+  // Clamp end-of-month overflow cleanly to the last day of the target month.
+  if (next.getMonth() !== (m % 12)) next.setDate(0);
+  return isoDate(next);
+}
+
+function nextMonthRange(): { start: string; end: string } {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+  return { start: isoDate(start), end: isoDate(end) };
+}
 
 export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: string; credits?: ProviderCredits }) {
   const router = useRouter();
@@ -31,14 +53,15 @@ export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: stri
 function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSuccess }: {
   slug: string; csrf: string; credits: ProviderCredits; readFailed: boolean; refreshing: boolean; refresh: () => void; onSuccess: () => void;
 }) {
+  const { cycle, next, recurring = 0, supplement = 0 } = credits;
   const [kind, setKind] = useState('recurring');
   const [amount, setAmount] = useState(String(credits.next?.envelope ?? 0));
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const [reason, setReason] = useState('');
-  const [startsOn, setStartsOn] = useState('');
-  const [endsOn, setEndsOn] = useState('');
+  const [startsOn, setStartsOn] = useState(() => cycle ? '' : isoDate(new Date()));
+  const [endsOn, setEndsOn] = useState(() => cycle ? '' : addOneMonth(isoDate(new Date())));
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const touch = (name: string) => setTouched(current => new Set(current).add(name));
   function invalid(event: FormEvent<HTMLInputElement>, name: string) {
@@ -48,7 +71,6 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
     if (control.form?.querySelector('input:invalid') === control) control.focus();
   }
   const disabled = pending || uncertain || refreshing || readFailed;
-  const { cycle, next, recurring = 0, supplement = 0 } = credits;
   const action = `/api/workspaces/${encodeURIComponent(slug)}/credits`;
   const value = Number(amount);
   const immediate = cycle && (kind === 'supplement' ? cycle.envelope + value : cycle.envelope + Math.max(0, value - recurring));
@@ -99,11 +121,11 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
     <form className="gaia-form provider-credit-form" action={action} method="post" aria-labelledby="credit-adjust-heading" onSubmit={save}>
       <div className="gaia-heading-info">
         <h3 id="credit-adjust-heading">{cycle ? 'Ajuster l’enveloppe' : 'Configurer le premier cycle'}</h3>
-        {cycle && next && (
-          <GaiaInfoButton label="Informations sur l’ajustement de l’enveloppe">
-            <p>La hausse prend effet immédiatement, la baisse au prochain renouvellement. Le supplément est crédité immédiatement après l’achat hors application et expire au renouvellement.</p>
-          </GaiaInfoButton>
-        )}
+        <GaiaInfoButton label="Informations sur l’ajustement de l’enveloppe">
+          <p>{cycle
+            ? 'La hausse prend effet immédiatement, la baisse au prochain renouvellement. Le supplément est crédité immédiatement après l’achat hors application et expire au renouvellement.'
+            : 'Définissez les dates du premier cycle et l’enveloppe mensuelle récurrente en crédits IA.'}</p>
+        </GaiaInfoButton>
       </div>
       <input type="hidden" name="csrf" value={csrf} />
       {cycle && next ? <>
@@ -120,8 +142,39 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
         </RadioGroup>
       </> : <>
         <input type="hidden" name="kind" value="initialize" />
-        <TextField name="startsOn" type="date" value={startsOn} onChange={setStartsOn} onBlur={() => touch('startsOn')} isRequired validationBehavior="aria" isReadOnly={disabled} isInvalid={touched.has('startsOn') && !startsOn} className="gaia-text-field"><Label className="gaia-label">Début du cycle</Label><Input className="gaia-input" required onInvalid={event => invalid(event, 'startsOn')} /><FieldFeedback reserveLine error={touched.has('startsOn') && !startsOn ? 'Indiquez le début du cycle.' : undefined} /></TextField>
-        <TextField name="endsOn" type="date" value={endsOn} onChange={setEndsOn} onBlur={() => touch('endsOn')} isRequired validationBehavior="aria" isReadOnly={disabled} isInvalid={touched.has('endsOn') && Boolean(dateError)} className="gaia-text-field"><Label className="gaia-label">Date du renouvellement</Label><Input className="gaia-input" required onInvalid={event => invalid(event, 'endsOn')} /><FieldFeedback reserveLine error={touched.has('endsOn') ? dateError : undefined} /></TextField>
+        <div className="provider-credit-presets">
+          <ActionButton type="button" size="sm" variant="ghost" isDisabled={disabled} onPress={() => {
+            const range = nextMonthRange();
+            setStartsOn(range.start);
+            setEndsOn(range.end);
+          }}>
+            1er du mois prochain
+          </ActionButton>
+        </div>
+        <GaiaDateField
+          name="startsOn"
+          label="Début du cycle"
+          value={startsOn}
+          onChange={setStartsOn}
+          onBlur={() => touch('startsOn')}
+          isRequired
+          isReadOnly={disabled}
+          isInvalid={touched.has('startsOn') && !startsOn}
+          reserveLine
+          error={touched.has('startsOn') && !startsOn ? 'Indiquez le début du cycle.' : undefined}
+        />
+        <GaiaDateField
+          name="endsOn"
+          label="Date du renouvellement"
+          value={endsOn}
+          onChange={setEndsOn}
+          onBlur={() => touch('endsOn')}
+          isRequired
+          isReadOnly={disabled}
+          isInvalid={touched.has('endsOn') && Boolean(dateError)}
+          reserveLine
+          error={touched.has('endsOn') ? dateError : undefined}
+        />
       </>}
       <TextField name="amount" type="number" value={amount} onChange={setAmount} onBlur={() => touch('amount')} isRequired validationBehavior="aria" className="gaia-text-field" isReadOnly={disabled} isInvalid={touched.has('amount') && Boolean(amountError)}>
         <Label className="gaia-label">{cycle && kind === 'supplement' ? 'Crédits supplémentaires' : 'Enveloppe récurrente (crédits)'}</Label>
@@ -129,7 +182,11 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
         <FieldFeedback reserveLine error={touched.has('amount') ? amountError : undefined} />
       </TextField>
       {cycle && next && <>
-        <TextField name="reason" value={reason} onChange={setReason} onBlur={() => touch('reason')} isRequired validationBehavior="aria" className="gaia-text-field" isReadOnly={disabled} isInvalid={touched.has('reason') && Boolean(reasonError)}><Label className="gaia-label">Motif de l’ajustement (obligatoire)</Label><Input className="gaia-input" maxLength={160} required pattern=".*\S.*" onInvalid={event => invalid(event, 'reason')} /><FieldFeedback reserveLine error={touched.has('reason') ? reasonError : undefined} /></TextField>
+        <TextField name="reason" value={reason} onChange={setReason} onBlur={() => touch('reason')} isRequired validationBehavior="aria" className="gaia-text-field" isReadOnly={disabled} isInvalid={touched.has('reason') && Boolean(reasonError)}>
+          <Label className="gaia-label">Motif de l’ajustement (obligatoire)</Label>
+          <Input className="gaia-input" maxLength={160} required pattern=".*\S.*" autoComplete="off" onInvalid={event => invalid(event, 'reason')} />
+          <FieldFeedback reserveLine error={touched.has('reason') ? reasonError : undefined} />
+        </TextField>
         <dl className="provider-credit-totals">
           <div><dt>Enveloppe après ajustement</dt><dd>{amountError ? '—' : `${units.format(immediate!)} crédits`}</dd></div>
           <div><dt>Au prochain renouvellement</dt><dd>{amountError ? '—' : `${units.format(future!)} crédits`}</dd></div>
@@ -137,7 +194,9 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
       </>}
       <div className="provider-form-actions">
         <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">{cycle ? 'Appliquer l’ajustement' : 'Configurer le cycle'}</ActionButton>
-        <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser l’enveloppe'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
+        {(cycle || readFailed) && (
+          <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser l’enveloppe'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
+        )}
       </div>
       {message && <Notice error>{message}</Notice>}
     </form>

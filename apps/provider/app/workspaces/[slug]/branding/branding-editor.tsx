@@ -1,7 +1,7 @@
 'use client';
 
 import { brandingInput, type Branding } from '@gaia/provisioning';
-import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, Input, Label, TextField, brandingTheme } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaSkeleton, Input, Label, Notice, RefreshButton, TextField, brandingTheme } from '@gaia/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -53,6 +53,7 @@ async function post(action: string, body: URLSearchParams, fallback: string) {
 const readError = { title: 'Chargement de l’apparence impossible', description: 'Réessayez dans quelques instants.', error: true };
 const saveError = { title: 'Enregistrement non confirmé', description: 'Vérifiez l’apparence avant de réessayer.', error: true };
 const confirmation = { title: 'Apparence confirmée' };
+const savedToast = { title: 'Apparence enregistrée.' };
 const unconfirmed = { title: 'Modification non confirmée', description: 'L’aperçu montre les valeurs renvoyées par l’espace.', error: true };
 
 function failureFeedback(failure: unknown, fallback: Feedback): Feedback {
@@ -67,31 +68,49 @@ async function readSaved(action: string, csrf: string): Promise<BrandingResult> 
 function BrandingPreview({ branding }: { branding: Branding }) {
   return (
     <section className="branding-preview" aria-labelledby="branding-preview-title">
-      <h2 id="branding-preview-title">Aperçu de l’apparence enregistrée</h2>
+      <h3 id="branding-preview-title">Aperçu de l’apparence enregistrée</h3>
       <div className="branding-sample" style={brandingTheme(branding.color)}>
         <p className="branding-sample-name">{branding.name}</p>
-        <div className="branding-sample-panel">
+        <div className="branding-sample-panel gaia-preview-panel">
           <p>Connexion</p>
           <span className="branding-sample-action">Continuer</span>
         </div>
       </div>
-      <p className="branding-note">{branding.logoUrl
+      <p className="provider-muted">{branding.logoUrl
         ? 'Le logo est configuré mais n’est pas chargé dans la console.'
         : 'Aucun logo n’est configuré.'}</p>
     </section>
   );
 }
 
-export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; csrf: string; back: string; verifying: boolean }) {
+function BrandingLoadingSkeleton() {
+  return (
+    <div className="branding-editor branding-skeleton" role="status" aria-busy="true" aria-label="Chargement de l’apparence…">
+      <div className="branding-skeleton-column" aria-hidden="true">
+        <GaiaSkeleton className="branding-skeleton-heading" />
+        <GaiaSkeleton className="branding-skeleton-field" />
+        <GaiaSkeleton className="branding-skeleton-field" />
+        <GaiaSkeleton className="branding-skeleton-field" />
+        <GaiaSkeleton className="branding-skeleton-button" />
+      </div>
+      <div className="branding-skeleton-column" aria-hidden="true">
+        <GaiaSkeleton className="branding-skeleton-heading" />
+        <GaiaSkeleton className="branding-skeleton-preview" />
+      </div>
+    </div>
+  );
+}
+
+export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: string; verifying: boolean }) {
   const action = `/api/workspaces/${encodeURIComponent(slug)}/branding`;
   const [saved, setSaved] = useState<BrandingResult>();
   const [revision, setRevision] = useState(0);
+  const [colorDraft, setColorDraft] = useState('');
   const [pending, setPending] = useState<Operation | null>('load');
   const [feedback, setFeedback] = useState<Feedback>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const submitting = useRef(false);
   const initial = useRef<Promise<BrandingResult> | null>(null);
-  const navigating = useRef(false);
 
   useEffect(() => {
     // Reuse the same read when React replays the mount effect in development.
@@ -100,6 +119,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     void result.then((value) => {
       if (active) {
         setSaved(value);
+        setColorDraft(value.branding.color);
         if (!value.confirmed) setFeedback(unconfirmed);
         else if (verifying) setFeedback(confirmation);
       }
@@ -111,17 +131,6 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     return () => { active = false; };
   }, [action, csrf, verifying]);
 
-  useEffect(() => {
-    function restore(event: PageTransitionEvent) {
-      if (!event.persisted || !navigating.current) return;
-      navigating.current = false;
-      submitting.current = false;
-      setPending(null);
-    }
-    window.addEventListener('pageshow', restore);
-    return () => window.removeEventListener('pageshow', restore);
-  }, []);
-
   async function verify() {
     if (pending || submitting.current) return;
     submitting.current = true;
@@ -130,6 +139,7 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     try {
       const value = await readSaved(action, csrf);
       setSaved(value);
+      setColorDraft(value.branding.color);
       setRevision((previous) => previous + 1);
       setFieldErrors({});
       setFeedback(value.confirmed ? confirmation : unconfirmed);
@@ -172,24 +182,31 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
     setFeedback(undefined);
     try {
       await post(action, body, saveError.description);
-      navigating.current = true;
-      window.location.assign(back);
+      const value = await readSaved(action, csrf).catch(() => ({ branding: fields, confirmed: true }));
+      setSaved(value);
+      setColorDraft(value.branding.color);
+      setRevision((previous) => previous + 1);
+      setFeedback(value.confirmed ? savedToast : unconfirmed);
     } catch (failure) {
-      navigating.current = false;
-      submitting.current = false;
       setFeedback(failureFeedback(failure, saveError));
+    } finally {
+      submitting.current = false;
       setPending(null);
     }
   }
 
+  const swatchColor = /^#[0-9a-fA-F]{6}$/.test(colorDraft) ? colorDraft : (saved?.branding.color ?? '#263e6c');
+
   return (
     <>
-      <ActionToast {...feedback} />
-      {saved && (
+      <ActionToast {...feedback} onDismiss={() => setFeedback(undefined)} />
+      {pending === 'load' && !saved ? (
+        <BrandingLoadingSkeleton />
+      ) : saved ? (
         <div className="branding-editor">
           <form className="gaia-form" action={action} method="post" noValidate onSubmit={save} onChange={revalidate} aria-labelledby="branding-edit-title" key={revision}>
             <div className="gaia-heading-info">
-              <h2 id="branding-edit-title">Réglages de l’espace</h2>
+              <h3 id="branding-edit-title">Réglages de l’espace</h3>
               <GaiaInfoButton label="Informations sur les réglages de l’espace">
                 <p>Ces réglages s’appliquent uniquement à l’espace « {slug} ». L’aperçu ne change pas tant que les modifications ne sont pas enregistrées.</p>
               </GaiaInfoButton>
@@ -199,42 +216,42 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
               <legend className="sr-only">Nom, logo et couleur</legend>
               <TextField className="gaia-text-field" name="name" defaultValue={saved.branding.name} isRequired validationBehavior="aria" isInvalid={Boolean(fieldErrors.name)}>
                 <Label className="gaia-label">Nom affiché</Label>
-                <Input className="gaia-input" maxLength={100} />
+                <Input className="gaia-input" maxLength={100} autoComplete="organization" />
                 <FieldFeedback reserveLine error={fieldErrors.name} />
               </TextField>
               <TextField className="gaia-text-field" name="logoUrl" defaultValue={saved.branding.logoUrl} validationBehavior="aria" isInvalid={Boolean(fieldErrors.logoUrl)}>
-                <Label className="gaia-label">Adresse du logo <span className="branding-note">(facultatif)</span></Label>
-                <Input className="gaia-input" maxLength={2048} inputMode="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+                <Label className="gaia-label">Adresse du logo <span className="provider-muted">(facultatif)</span></Label>
+                <Input className="gaia-input" maxLength={2048} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
                 <FieldFeedback reserveLine description="Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg." error={fieldErrors.logoUrl} />
               </TextField>
-              <TextField className="gaia-text-field" name="color" defaultValue={saved.branding.color} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
+              <TextField className="gaia-text-field" name="color" defaultValue={saved.branding.color} onChange={setColorDraft} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
                 <Label className="gaia-label">Couleur des actions</Label>
-                <Input className="gaia-input" maxLength={7} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+                <div className="branding-color-row">
+                  <Input className="gaia-input branding-color-input" maxLength={7} autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+                  <span className="branding-color-swatch" style={brandingTheme(swatchColor)} aria-hidden="true" />
+                </div>
                 <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
               </TextField>
             </fieldset>
             <div className="provider-form-actions">
               <ActionButton type="submit" variant="primary" size="md" isDisabled={pending === 'verify'}
                 isPending={pending === 'save'} pendingLabel="Enregistrement…">Enregistrer l’apparence</ActionButton>
+              <RefreshButton aria-label="Vérifier l’apparence" isDisabled={pending === 'save'} isPending={pending === 'verify'} onPress={verify} />
+              <GaiaInfoButton label="Informations sur la vérification de l’apparence">
+                <p>La vérification recharge les valeurs enregistrées sans les modifier.</p>
+              </GaiaInfoButton>
             </div>
           </form>
           <BrandingPreview branding={saved.branding} />
         </div>
-      )}
-      <div className="branding-verify">
-        <div className="provider-form-actions">
-          <ActionButton type="button" variant="secondary" size="md"
-            isDisabled={pending === 'save'} isPending={pending === 'load' || pending === 'verify'}
-            pendingLabel={pending === 'load' ? 'Chargement de l’apparence…' : 'Vérification de l’apparence…'} onPress={verify}>
-            {saved ? 'Vérifier l’apparence' : 'Recharger l’apparence'}
+      ) : (
+        <div className="provider-read-failure">
+          <Notice error>{feedback?.description ?? readError.description}</Notice>
+          <ActionButton type="button" variant="secondary" size="md" isPending={pending === 'verify'} onPress={verify}>
+            Recharger l’apparence
           </ActionButton>
-          {saved && (
-            <GaiaInfoButton label="Informations sur la vérification de l’apparence">
-              <p>La vérification recharge les valeurs enregistrées sans les modifier.</p>
-            </GaiaInfoButton>
-          )}
         </div>
-      </div>
+      )}
     </>
   );
 }
