@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Radio, RadioGroup, RefreshButton, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, Input, Label, Notice, Radio, RadioGroup, RefreshButton, TextField } from '@gaia/ui';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCredits } from '../../../../src/workspaces';
@@ -97,7 +97,14 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
       </dl>
     </section>}
     <form className="gaia-form provider-credit-form" action={action} method="post" aria-labelledby="credit-adjust-heading" onSubmit={save}>
-      <h3 id="credit-adjust-heading">{cycle ? 'Ajuster l’enveloppe' : 'Configurer le premier cycle'}</h3>
+      <div className="gaia-heading-info">
+        <h3 id="credit-adjust-heading">{cycle ? 'Ajuster l’enveloppe' : 'Configurer le premier cycle'}</h3>
+        {cycle && next && (
+          <GaiaInfoButton label="Informations sur l’ajustement de l’enveloppe">
+            <p>La hausse prend effet immédiatement, la baisse au prochain renouvellement. Le supplément est crédité immédiatement après l’achat hors application et expire au renouvellement.</p>
+          </GaiaInfoButton>
+        )}
+      </div>
       <input type="hidden" name="csrf" value={csrf} />
       {cycle && next ? <>
         <input type="hidden" name="cycleId" value={cycle.id} />
@@ -111,7 +118,6 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
           <Radio value="recurring">Niveau récurrent</Radio>
           <Radio value="supplement">Supplément ponctuel</Radio>
         </RadioGroup>
-        <p className="branding-note">La hausse prend effet immédiatement, la baisse au prochain renouvellement. Le supplément est crédité immédiatement après l’achat hors application et expire au renouvellement.</p>
       </> : <>
         <input type="hidden" name="kind" value="initialize" />
         <TextField name="startsOn" type="date" value={startsOn} onChange={setStartsOn} onBlur={() => touch('startsOn')} isRequired validationBehavior="aria" isReadOnly={disabled} isInvalid={touched.has('startsOn') && !startsOn} className="gaia-text-field"><Label className="gaia-label">Début du cycle</Label><Input className="gaia-input" required onInvalid={event => invalid(event, 'startsOn')} /><FieldFeedback reserveLine error={touched.has('startsOn') && !startsOn ? 'Indiquez le début du cycle.' : undefined} /></TextField>

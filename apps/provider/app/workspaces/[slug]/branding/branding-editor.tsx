@@ -1,7 +1,7 @@
 'use client';
 
 import { brandingInput, type Branding } from '@gaia/provisioning';
-import { ActionButton, ActionToast, FieldFeedback, Input, Label, TextField, brandingTheme } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, Input, Label, TextField, brandingTheme } from '@gaia/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -188,8 +188,12 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
       {saved && (
         <div className="branding-editor">
           <form className="gaia-form" action={action} method="post" noValidate onSubmit={save} onChange={revalidate} aria-labelledby="branding-edit-title" key={revision}>
-            <h2 id="branding-edit-title">Réglages de l’espace</h2>
-            <p className="branding-note">Ces réglages s’appliquent uniquement à l’espace « {slug} ». L’aperçu ne change pas tant que les modifications ne sont pas enregistrées.</p>
+            <div className="gaia-heading-info">
+              <h2 id="branding-edit-title">Réglages de l’espace</h2>
+              <GaiaInfoButton label="Informations sur les réglages de l’espace">
+                <p>Ces réglages s’appliquent uniquement à l’espace « {slug} ». L’aperçu ne change pas tant que les modifications ne sont pas enregistrées.</p>
+              </GaiaInfoButton>
+            </div>
             <input type="hidden" name="csrf" value={csrf} />
             <fieldset disabled={Boolean(pending)}>
               <legend className="sr-only">Nom, logo et couleur</legend>
@@ -218,12 +222,18 @@ export function BrandingEditor({ slug, csrf, back, verifying }: { slug: string; 
         </div>
       )}
       <div className="branding-verify">
-        <ActionButton type="button" variant="secondary" size="md"
-          isDisabled={pending === 'save'} isPending={pending === 'load' || pending === 'verify'}
-          pendingLabel={pending === 'load' ? 'Chargement de l’apparence…' : 'Vérification de l’apparence…'} onPress={verify}>
-          {saved ? 'Vérifier l’apparence' : 'Recharger l’apparence'}
-        </ActionButton>
-        {saved && <p className="branding-note">La vérification recharge les valeurs enregistrées sans les modifier.</p>}
+        <div className="provider-form-actions">
+          <ActionButton type="button" variant="secondary" size="md"
+            isDisabled={pending === 'save'} isPending={pending === 'load' || pending === 'verify'}
+            pendingLabel={pending === 'load' ? 'Chargement de l’apparence…' : 'Vérification de l’apparence…'} onPress={verify}>
+            {saved ? 'Vérifier l’apparence' : 'Recharger l’apparence'}
+          </ActionButton>
+          {saved && (
+            <GaiaInfoButton label="Informations sur la vérification de l’apparence">
+              <p>La vérification recharge les valeurs enregistrées sans les modifier.</p>
+            </GaiaInfoButton>
+          )}
+        </div>
       </div>
     </>
   );

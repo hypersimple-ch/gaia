@@ -1,9 +1,10 @@
 export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
-export { ActionButton, EmailField, FieldFeedback, GaiaSkeleton, GaiaSpinner, PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton } from "./controls";
+export { ActionButton, EmailField, FieldFeedback, GaiaSearchField, GaiaSkeleton, GaiaSpinner, PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton } from "./controls";
 export { GaiaDisclosure } from "./disclosure";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
+export { GaiaInfoButton } from "./info-popover";
 export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaPanel, GaiaScreen } from "./surfaces";

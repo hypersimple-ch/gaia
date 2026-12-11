@@ -28,8 +28,23 @@ export default async function ServiceIaPage({ searchParams }: {
   const resolvedSearchParams = (await searchParams) ?? {};
   const selected = selectedConnection(services, resolvedSearchParams.connexion);
 
+  const intro = (
+    <p>
+      Registre commun · Modèles préenregistrés par service et connexion d’inférence nommée.
+      Un service se déclare une fois par son endpoint HTTPS public, qui ne change plus ensuite. Chaque connexion porte sa propre clé :
+      écrite une seule fois, chiffrée au repos, jamais renvoyée par une lecture et jamais envoyée ailleurs qu’à l’endpoint déclaré.
+      Le registre publie les tarifs externes communiqués par le service (ou « non communiqué »), sans aucun barème en crédits Gaia.
+    </p>
+  );
+
   return (
-    <ProviderConsole title="Service IA" csrf={auth.session.csrf} section="service-ia">
+    <ProviderConsole
+      title="Service IA"
+      titleInfo={intro}
+      titleInfoLabel="Informations sur Service IA"
+      csrf={auth.session.csrf}
+      section="service-ia"
+    >
       <ServiceIaEditor key={selected?.connection.id ?? 'all'} csrf={auth.session.csrf} services={services} selectedConnectionId={selected?.connection.id} />
     </ProviderConsole>
   );

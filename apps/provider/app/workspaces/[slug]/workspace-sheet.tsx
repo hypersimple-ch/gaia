@@ -2,7 +2,6 @@ import { GaiaBreadcrumb } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import { providerRuntime } from '../../../lib/runtime';
 import { listServicesWithConnections } from '../../../src/ai-services';
-import { workspaceStatuses } from '../../../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../../../src/workspaces';
 import { workspaceSheetBack, workspaceSheetHref, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
 import { ProviderConsole } from '../../provider-console';
@@ -12,7 +11,7 @@ import './workspace-sheet.css';
 const labels: Record<WorkspaceSection, string> = {
   branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Routes IA', credits: 'Crédits IA', assistance: 'Assistance',
 };
-const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits'] as const;
+const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits', 'assistance'] as const;
 
 export function WorkspaceSheet({ workspace, csrf, section, searchParams, children }: {
   workspace: Workspace;
@@ -21,12 +20,21 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
   searchParams: WorkspaceSearchParams;
   children: ReactNode;
 }) {
-  const { slug, name, status, origin } = workspace;
-  const state = workspaceStatuses[status];
+  const { slug, name, origin } = workspace;
   const back = workspaceSheetBack(searchParams, slug);
   const services = searchParams.depuis === 'connexion' ? listServicesWithConnections(providerRuntime().aiServices) : [];
   const provenance = workspaceSheetProvenance(searchParams, slug, services);
   const href = (selected: WorkspaceSection) => workspaceSheetHref(slug, selected, searchParams);
+  const clientHref = origin && canEditWorkspaceSettings(workspace) ? origin : undefined;
+  const showProvenance = provenance.kind === 'connection';
+  const hasRecovery = hasWorkspaceRecovery(workspace, searchParams);
+  const breadcrumbAction = (showProvenance || clientHref) ? (
+    <div className="sheet-breadcrumb-actions">
+      {showProvenance && <a href={provenance.href} className="provider-control provider-control-outline">{provenance.label}</a>}
+      {clientHref && <a href={clientHref} className="provider-control provider-control-outline">Accéder à l’espace client</a>}
+    </div>
+  ) : undefined;
+
   return (
     <ProviderConsole title={name} csrf={csrf}>
       <GaiaBreadcrumb
@@ -35,16 +43,10 @@ export function WorkspaceSheet({ workspace, csrf, section, searchParams, childre
           { label: name, href: href('branding') },
           { label: labels[section], href: href(section), current: true },
         ]}
+        action={breadcrumbAction}
       />
-      <div className="sheet-identity" id={hasWorkspaceRecovery(workspace, searchParams) ? undefined : 'reprise'} tabIndex={-1}>
-        <strong>{state.label}</strong>
-        <p>{state.detail}</p>
-        <p>{slug} · {origin ? canEditWorkspaceSettings(workspace) ? <a href={origin}>Ouvrir l’origine cliente</a> : <>{origin} (non confirmée)</> : 'Origine non confirmée'}</p>
-        <a href={provenance.href} className="provider-control provider-control-outline">{provenance.label}</a>
-        <WorkspaceRecovery workspace={workspace} csrf={csrf} scope={searchParams} />
-        {section !== 'assistance' && <a href={href('assistance')}>Assistance</a>}
-      </div>
-      <div className="sheet-layout">
+      {hasRecovery && <WorkspaceRecovery workspace={workspace} csrf={csrf} scope={searchParams} />}
+      <div className="sheet-layout" id={hasRecovery ? undefined : 'reprise'} tabIndex={hasRecovery ? undefined : -1}>
         <nav aria-label="Réglages de l’espace" className="sheet-sections">
           {sections.map(item => <a key={item} href={href(item)} aria-current={section === item ? 'page' : undefined}>{labels[item]}</a>)}
           {!canEditWorkspaceSettings(workspace) && <p>Les réglages distants et l’Assistance sont indisponibles tant que le provisionnement n’est pas confirmé.</p>}

@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, GaiaInfoButton, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCatalogue, CatalogueEntry } from '../../../../src/model-catalogue';
@@ -85,8 +85,12 @@ function CatalogueForm({ slug, csrf, catalogue, readFailed, refreshing, refresh,
   }
 
   return <form className="gaia-form provider-catalogue-form" aria-labelledby="catalogue-heading" onSubmit={save}>
-    <h3 id="catalogue-heading">Modèles accessibles aux collaborateurs</h3>
-    <p>Seules les routes qualifiées pour cet environnement peuvent être activées. Les droits et les outils restent identiques. Les réponses précédentes conservent leur modèle et leur tarif.</p>
+    <div className="gaia-heading-info">
+      <h3 id="catalogue-heading">Modèles accessibles aux collaborateurs</h3>
+      <GaiaInfoButton label="Informations sur les modèles accessibles">
+        <p>Seules les routes qualifiées pour cet environnement peuvent être activées. Les droits et les outils restent identiques. Les réponses précédentes conservent leur modèle et leur tarif.</p>
+      </GaiaInfoButton>
+    </div>
     {catalogue.approvedAt && <p className="branding-note">Dernière approbation : {new Date(catalogue.approvedAt).toLocaleString('fr-CH')} ({catalogue.approvedBy})</p>}
     {!routes.length && <p className="notice" role="status"><Pictogram name="info" className="notice-icon" /><span>Aucune route qualifiée pour cet environnement. Le catalogue actif est vide.</span></p>}
     {models.map((model, index) => {
@@ -111,8 +115,14 @@ function CatalogueForm({ slug, csrf, catalogue, readFailed, refreshing, refresh,
       {models.map((model, index) => <Radio key={model.id} value={model.id}>{model.name.trim() || `Modèle ${index + 1}`}</Radio>)}
     </RadioGroup>}
     <fieldset className="provider-catalogue-entry" disabled={disabled}>
-      <legend>Secours conversationnel (ordre de priorité)</legend>
-      <p>Une seule tentative sur une route distincte compatible, avant appel ou sur refus certain avant inférence. Sans secours admissible, le brouillon reste disponible.</p>
+      <legend>
+        <span className="gaia-heading-info">
+          <span>Secours conversationnel (ordre de priorité)</span>
+          <GaiaInfoButton label="Informations sur le secours conversationnel">
+            <p>Une seule tentative sur une route distincte compatible, avant appel ou sur refus certain avant inférence. Sans secours admissible, le brouillon reste disponible.</p>
+          </GaiaInfoButton>
+        </span>
+      </legend>
       {models.map((model, index) => <Checkbox key={model.id} className="gaia-checkbox" isDisabled={disabled} isSelected={fallbackIds.includes(model.id)} onChange={checked => {
         setFallbackIds(ids => checked ? [...ids, model.id] : ids.filter(id => id !== model.id)); setApprove(false);
       }}><span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span><span>{model.name.trim() || `Modèle ${index + 1}`}</span></Checkbox>)}

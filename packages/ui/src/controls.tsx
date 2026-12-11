@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, FieldError, Input, Label, Text, TextField } from "react-aria-components";
+import { Button, FieldError, Input, Label, SearchField, Text, TextField } from "react-aria-components";
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
 
@@ -174,6 +174,29 @@ export function GaiaSpinner({ className }: { className?: string }) {
 
 export function GaiaSkeleton({ className }: { className?: string }) {
   return <span className={`gaia-skeleton${className ? ` ${className}` : ""}`} aria-hidden="true" />;
+}
+
+export function GaiaSearchField({
+  label, className, placeholder, clearLabel = "Effacer la recherche", inputProps, ...props
+}: Omit<ComponentProps<typeof SearchField>, "children" | "className"> & {
+  label: string;
+  className?: string;
+  placeholder?: string;
+  clearLabel?: string;
+  inputProps?: Omit<ComponentProps<typeof Input>, "className" | "placeholder">;
+}) {
+  return (
+    <SearchField {...props} className={`gaia-search-field${className ? ` ${className}` : ""}`}>
+      <Label className="gaia-label">{label}</Label>
+      <div className="gaia-search-box">
+        <Pictogram name="loupe" className="gaia-search-icon" />
+        <Input {...inputProps} className="gaia-input gaia-search-input" placeholder={placeholder} />
+        <Button className="gaia-button gaia-icon-button gaia-search-clear" aria-label={clearLabel}>
+          <Pictogram name="croix" />
+        </Button>
+      </div>
+    </SearchField>
+  );
 }
 
 export function RefreshButton({ className, isPending, type = "button", ...props }: Omit<ComponentProps<typeof Button>, "children" | "className"> & {

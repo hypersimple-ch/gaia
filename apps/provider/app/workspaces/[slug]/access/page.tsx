@@ -1,3 +1,4 @@
+import { GaiaInfoButton } from '@gaia/ui';
 import { canEditWorkspaceSettings, reissueStatuses } from '../../../../src/workspaces';
 import { workspaceStatuses } from '../../../../src/inventory';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
@@ -26,9 +27,15 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
         <div className="provider-form-actions"><InvitationRefresh /></div>
       </section>
       <section className="gaia-form" aria-labelledby="methods-title">
-        <h3 id="methods-title">Méthodes de connexion à Gaia</h3>
+        <div className="gaia-heading-info">
+          <h3 id="methods-title">Méthodes de connexion à Gaia</h3>
+          {editable && (
+            <GaiaInfoButton label="Informations sur les méthodes de connexion">
+              <p>Les membres peuvent se connecter avec leur mot de passe. La connexion Google est indépendante de l’autorisation des outils Google.</p>
+            </GaiaInfoButton>
+          )}
+        </div>
         {editable ? <>
-          <p>Les membres peuvent se connecter avec leur mot de passe. La connexion Google est indépendante de l’autorisation des outils Google.</p>
           <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
             initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
         </> : <p>Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>}

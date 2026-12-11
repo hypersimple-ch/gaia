@@ -1,3 +1,4 @@
+import { GaiaInfoButton } from '@gaia/ui';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { requireWorkspace } from '../require-workspace';
@@ -10,8 +11,12 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} section="capabilities" searchParams={await searchParams}>
       {!editable && <p>Réglages distants indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>}
       <section className="gaia-form" aria-labelledby="tools-title">
-        <h3 id="tools-title">Outils métier Google</h3>
-        <p>Drive, Gmail et Sheets nécessitent une autorisation pour les outils métier, indépendante de la méthode de connexion à Gaia.</p>
+        <div className="gaia-heading-info">
+          <h3 id="tools-title">Outils métier Google</h3>
+          <GaiaInfoButton label="Informations sur les outils métier Google">
+            <p>Drive, Gmail et Sheets nécessitent une autorisation pour les outils métier, indépendante de la méthode de connexion à Gaia.</p>
+          </GaiaInfoButton>
+        </div>
         <p><strong>Réglage indisponible.</strong> La console fournisseur ne permet pas encore de configurer ces outils pour l’espace.</p>
       </section>
       <section className="gaia-form" aria-labelledby="options-title">

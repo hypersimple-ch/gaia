@@ -1,11 +1,10 @@
 .inventory-tools {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: end;
   gap: 0.625rem 1rem;
 }
 
-.inventory-search,
 .inventory-state {
   display: grid;
   gap: 0.25rem;
@@ -26,7 +25,7 @@
   align-items: center;
   gap: 0.625rem 1rem;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: center;
 }
 
 .inventory-secondary { color: var(--muted); font-size: 0.875rem; }

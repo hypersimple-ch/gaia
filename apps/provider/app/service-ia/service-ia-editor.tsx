@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDisclosure, GaiaModal, Input, Label, Notice, Pictogram, SearchField, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDisclosure, GaiaModal, GaiaSearchField, Input, Label, Notice, Pictogram, TextField } from '@gaia/ui';
 import { useState, type FormEvent } from 'react';
 import type { InstancePushResult } from '../../lib/connection-push';
 import type { AiModelDiscovery, AiRegisteredModel, RegistrySpace } from '../../src/ai-services';
@@ -352,10 +352,6 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
           action={<a className="provider-control provider-control-outline" href="/service-ia">Voir tout le registre</a>}
         />
       )}
-      <p className="service-ia-intro">Registre commun · Modèles préenregistrés par service et connexion d’inférence nommée.
-        Un service se déclare une fois par son endpoint HTTPS public, qui ne change plus ensuite. Chaque connexion porte sa propre clé :
-        écrite une seule fois, chiffrée au repos, jamais renvoyée par une lecture et jamais envoyée ailleurs qu’à l’endpoint déclaré.
-        Le registre publie les tarifs externes communiqués par le service (ou « non communiqué »), sans aucun barème en crédits Gaia.</p>
 
       {services.length === 0 ? <p className="service-ia-empty">Aucun service IA déclaré pour l’instant.</p> : services.map(service => (
         <section key={service.id} id={`service-${service.id}`} className="gaia-form service-ia-service" aria-labelledby={`service-${service.id}-heading`}>
@@ -610,11 +606,15 @@ function ConnectionModels({ serviceLabel, connection, filter, onFilter, status, 
             ? 'Tous les modèles découverts sont préenregistrés.'
             : discovery.failure ? 'Aucun modèle découvert pour cette connexion.' : 'Le service ne déclare aucun modèle pour cette clé.'}</p>
           : <>
-            <SearchField className="service-ia-filter" value={filter} onChange={onFilter} isDisabled={discovering}>
-              <Label className="gaia-label">Filtrer les modèles découverts de « {connection.label} »</Label>
-              <Pictogram name="loupe" />
-              <Input className="gaia-input" placeholder="Filtrer" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-            </SearchField>
+            <GaiaSearchField
+              className="service-ia-filter"
+              label={`Filtrer les modèles découverts de « ${connection.label} »`}
+              placeholder="Filtrer"
+              value={filter}
+              onChange={onFilter}
+              isDisabled={discovering}
+              inputProps={{ spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off' }}
+            />
             {shown.length === 0
               ? <p className="service-ia-empty">Aucun modèle découvert ne correspond à ce filtre.</p>
               : <ul className="service-ia-discovered">

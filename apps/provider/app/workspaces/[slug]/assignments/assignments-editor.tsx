@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaModal, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaInfoButton, GaiaModal, Input, Label, ListBox, ListBoxItem, Notice, Pictogram, Popover, Radio, RadioGroup, RefreshButton, Select, SelectValue, TextArea, TextField } from '@gaia/ui';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
@@ -325,11 +325,15 @@ function AssignmentForm({ slug, workspaceName, csrf, services, assignments, read
     void push(false);
   }
   return <form className="gaia-form provider-assignments-form" aria-labelledby="assignments-heading" onSubmit={save}>
-    <h3 id="assignments-heading">Affecter un modèle préenregistré à un usage</h3>
-    <p>Choisissez explicitement le modèle préenregistré exact : service, libellé de connexion d’inférence et identifiant du modèle.
-      Le service et la clé seuls ne constituent jamais un choix valide. Le nom affiché et les deux tarifs en crédits IA par million de tokens
-      (entrée et sortie) sont propres à cette affectation ; ils ne sont jamais déduits du prix publié par le fournisseur.
-      Les clés restent gérées uniquement dans le registre partagé « Service IA ».</p>
+    <div className="gaia-heading-info">
+      <h3 id="assignments-heading">Affecter un modèle préenregistré à un usage</h3>
+      <GaiaInfoButton label="Informations sur l’affectation de modèle">
+        <p>Choisissez explicitement le modèle préenregistré exact : service, libellé de connexion d’inférence et identifiant du modèle.
+          Le service et la clé seuls ne constituent jamais un choix valide. Le nom affiché et les deux tarifs en crédits IA par million de tokens
+          (entrée et sortie) sont propres à cette affectation ; ils ne sont jamais déduits du prix publié par le fournisseur.
+          Les clés restent gérées uniquement dans le registre partagé « Service IA ».</p>
+      </GaiaInfoButton>
+    </div>
     <fieldset className="provider-assignments-entry" disabled={disabled}>
       <legend>Nouvelle affectation</legend>
       <RadioGroup value={usage} onChange={value => { setUsage(value as AiUsage); setFieldError(undefined); }} isDisabled={disabled}>
@@ -425,11 +429,15 @@ function ChatSettingsForm({ slug, workspaceName, csrf, assignments, settings, re
   }
 
   return <form className="gaia-form provider-assignments-form" aria-labelledby="chat-settings-heading" onSubmit={save}>
-    <h3 id="chat-settings-heading">Réglages du chat de l’espace</h3>
-    <p>La description, le modèle par défaut et l’ordre des secours conversationnels sont propres à cet espace.
-      Le sélecteur du chat n’affiche que les affectations de chat. Quand l’affectation principale échoue avec une erreur
-      temporaire du fournisseur, la réponse vient de la prochaine affectation de l’ordre des secours — jamais après
-      un refus de substitution de modèle.</p>
+    <div className="gaia-heading-info">
+      <h3 id="chat-settings-heading">Réglages du chat de l’espace</h3>
+      <GaiaInfoButton label="Informations sur les réglages du chat">
+        <p>La description, le modèle par défaut et l’ordre des secours conversationnels sont propres à cet espace.
+          Le sélecteur du chat n’affiche que les affectations de chat. Quand l’affectation principale échoue avec une erreur
+          temporaire du fournisseur, la réponse vient de la prochaine affectation de l’ordre des secours — jamais après
+          un refus de substitution de modèle.</p>
+      </GaiaInfoButton>
+    </div>
     <fieldset className="provider-assignments-entry" disabled={disabled}>
       <legend>Descriptions des affectations de chat</legend>
       {assignments.map(assignment => <div key={assignment.id} className="assignments-description-row">
@@ -445,9 +453,15 @@ function ChatSettingsForm({ slug, workspaceName, csrf, assignments, settings, re
     </RadioGroup>
     <FieldFeedback reserveLine error={fieldError?.field === 'defaultRouteId' ? fieldError.error : undefined} />
     <fieldset className="provider-assignments-entry" disabled={disabled}>
-      <legend>Secours conversationnel (ordre de priorité)</legend>
-      <p>Chaque affectation cochée est un secours, dans l’ordre affiché. Le secours peut passer par une autre connexion
-        ou un autre service. Sans secours admissible, le brouillon reste disponible.</p>
+      <legend>
+        <span className="gaia-heading-info">
+          <span>Secours conversationnel (ordre de priorité)</span>
+          <GaiaInfoButton label="Informations sur le secours conversationnel">
+            <p>Chaque affectation cochée est un secours, dans l’ordre affiché. Le secours peut passer par une autre connexion
+              ou un autre service. Sans secours admissible, le brouillon reste disponible.</p>
+          </GaiaInfoButton>
+        </span>
+      </legend>
       {assignments.map(assignment => <Checkbox key={assignment.id} className="gaia-checkbox" isDisabled={disabled} isSelected={fallbackIds.includes(assignment.id)} onChange={checked => {
         setFallbackIds(ids => checked ? [...ids, assignment.id] : ids.filter(id => id !== assignment.id)); setFieldError(undefined);
       }}><span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span><span>{assignment.name}</span></Checkbox>)}

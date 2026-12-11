@@ -4,7 +4,6 @@
   max-inline-size: 46rem;
 }
 
-.service-ia-intro,
 .service-ia-endpoint,
 .service-ia-empty,
 .service-ia-status,
@@ -66,8 +65,6 @@
 .service-ia-flag .notice-icon { color: var(--danger); }
 
 .service-ia-connection-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
-
-.service-ia-filter { display: grid; gap: 0.25rem; }
 
 .service-ia-impact { display: grid; gap: 0.375rem; }
 .service-ia-impact-list,

@@ -1,9 +1,11 @@
-import { ActionButton, Pictogram } from '@gaia/ui';
+import { ActionButton, GaiaInfoButton, Pictogram } from '@gaia/ui';
 import type { ReactNode } from 'react';
 import './provider-console.css';
 
-export function ProviderConsole({ title, csrf, home, section, children }: {
+export function ProviderConsole({ title, titleInfo, titleInfoLabel, csrf, home, section, children }: {
   title: string;
+  titleInfo?: ReactNode;
+  titleInfoLabel?: string;
   csrf: string;
   home?: boolean;
   section?: 'service-ia';
@@ -33,6 +35,11 @@ export function ProviderConsole({ title, csrf, home, section, children }: {
       <main className="provider-main">
         <header className="provider-topbar">
           <h1 id="main-title" tabIndex={-1}>{title}</h1>
+          {titleInfo && (
+            <GaiaInfoButton label={titleInfoLabel ?? `Informations sur ${title}`}>
+              {titleInfo}
+            </GaiaInfoButton>
+          )}
         </header>
         <div className="provider-content">{children}</div>
       </main>

@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, Button, Column, GaiaTable, Input, Label, ListBox, ListBoxItem, Pictogram, Popover, Select, SelectValue, TextField, TableBody, TableHeader } from '@gaia/ui';
+import { ActionButton, Button, Column, GaiaSearchField, GaiaTable, Label, ListBox, ListBoxItem, Pictogram, Popover, Select, SelectValue, TableBody, TableHeader } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { inventoryHref, inventoryView, inventoryViews, type InventoryView } from '../src/inventory-view';
@@ -55,10 +55,13 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
   return (
     <>
       <div className="inventory-tools">
-        <TextField className="gaia-text-field inventory-search" type="search" value={query} onChange={value => navigate(view, value, true)}>
-          <Label className="gaia-label">Rechercher un espace</Label>
-          <Input className="gaia-input" placeholder="Nom, identifiant ou domaine" />
-        </TextField>
+        <GaiaSearchField
+          className="inventory-search"
+          label="Rechercher un espace"
+          placeholder="Nom, identifiant ou domaine"
+          value={query}
+          onChange={value => navigate(view, value, true)}
+        />
         <Select className="inventory-state" value={view} onChange={value => navigate(inventoryView(String(value)), query)}>
           <Label className="gaia-label">État</Label>
           <Button className="gaia-button provider-control provider-control-outline inventory-state-trigger"><SelectValue /><Pictogram name="chevron" /></Button>
@@ -67,11 +70,6 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
           </ListBox></Popover>
         </Select>
         <a className="provider-control inventory-create" href="/workspaces/new">Créer un espace</a>
-      </div>
-      <div className="inventory-follow-up">
-        <p className="inventory-secondary" role="status">{shown.length} sur {rows.length} espaces</p>
-        <p className="inventory-secondary">Suivi relevé à <time dateTime={readAt}>{readingTime}</time></p>
-        <RefreshInventory href={inventoryHref(view, query)} />
       </div>
       {!shown.length ? (
         <div className="inventory-empty">
@@ -92,6 +90,11 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
           </GaiaTable>
         </div>
       )}
+      <div className="inventory-follow-up">
+        <p className="inventory-secondary" role="status">{shown.length} sur {rows.length} espaces</p>
+        <p className="inventory-secondary">Suivi relevé à <time dateTime={readAt}>{readingTime}</time></p>
+        <RefreshInventory href={inventoryHref(view, query)} />
+      </div>
     </>
   );
 }

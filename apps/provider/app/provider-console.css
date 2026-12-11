@@ -51,9 +51,9 @@
 
 .provider-control-outline { border: 1px solid var(--field-border); }
 
-.provider-console .gaia-form .gaia-input { padding-inline: var(--provider-field-padding, 0.875rem); }
+.provider-console .gaia-form .gaia-input:not(.gaia-search-input) { padding-inline: var(--provider-field-padding, 0.875rem); }
 
-.provider-console .gaia-form input.gaia-input { border-radius: 12px; }
+.provider-console input.gaia-input { border-radius: 12px; }
 
 .provider-console .gaia-form .gaia-description {
   font-size: 0.875rem;
@@ -72,7 +72,7 @@
     --field-radius: 999px;
     corner-shape: squircle;
   }
-  .provider-console .gaia-form input.gaia-input { border-radius: 999px; corner-shape: squircle; }
+  .provider-console input.gaia-input { border-radius: 999px; corner-shape: squircle; }
 }
 
 .provider-control:hover { background: var(--auth-neutral-surface); }
@@ -104,6 +104,7 @@
 .provider-topbar {
   display: flex;
   align-items: center;
+  gap: 0.375rem;
   min-height: 3.5rem;
   padding: 0.5rem clamp(1rem, 3vw, 2rem);
   border-block-end: 1px solid var(--border);
