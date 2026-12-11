@@ -50,7 +50,8 @@ export function start(checkout, args, extraEnv = {}) {
 
 function follow(child, checkout, interrupt) {
   const session = { child, output: '', checkout, interrupt };
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { session.output += chunk; });
+  // Decoded as one text per stream: a chunk may end in the middle of an accented letter.
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', chunk => { session.output += chunk; });
   session.done = once(child, 'close').then(([code, signal]) => { session.status = code ?? signal; return session.status; });
   return session;
 }
