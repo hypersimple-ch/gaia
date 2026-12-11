@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { acquireDevOwner } from '../dev-owner.mjs';
 import { acquireLock, devOwnerPaths } from '../dev-worktree.mjs';
+import { spawnInTerminal } from './terminal.mjs';
 
 const runtimeEntries = new Set();
 after(() => {
@@ -41,10 +42,7 @@ function launch(t, root, { restart = false, tty = false } = {}) {
       process.exitCode = error.exitCode ?? 1;
     }
   `, root, String(restart)];
-  const quote = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
-  const child = tty
-    ? spawn('script', ['-qefc', `exec ${args.map(quote).join(' ')}`, '/dev/null'], { stdio: ['pipe', 'pipe', 'pipe'] })
-    : spawn(args[0], args.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = tty ? spawnInTerminal(args) : spawn(args[0], args.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); });
   let output = '';
   const prompt = Promise.withResolvers();
