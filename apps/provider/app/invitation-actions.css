@@ -4,7 +4,7 @@
 }
 
 .invitation-feedback {
-  /* Keep the retry and cancel targets still when the tenant refuses the operation. */
-  min-block-size: 4lh;
+  display: grid;
+  gap: 0.5rem;
   overflow-wrap: anywhere;
 }

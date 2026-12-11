@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, FieldError, Input, Label, Text, TextField } from "react-aria-components";
+import { Button, FieldError, Input, Label, SearchField, Text, TextField } from "react-aria-components";
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pictogram } from "./notice";
 
@@ -176,6 +176,29 @@ export function GaiaSkeleton({ className }: { className?: string }) {
   return <span className={`gaia-skeleton${className ? ` ${className}` : ""}`} aria-hidden="true" />;
 }
 
+export function GaiaSearchField({
+  label, className, placeholder, clearLabel = "Effacer la recherche", inputProps, ...props
+}: Omit<ComponentProps<typeof SearchField>, "children" | "className"> & {
+  label: string;
+  className?: string;
+  placeholder?: string;
+  clearLabel?: string;
+  inputProps?: Omit<ComponentProps<typeof Input>, "className" | "placeholder">;
+}) {
+  return (
+    <SearchField {...props} className={`gaia-search-field${className ? ` ${className}` : ""}`}>
+      <Label className="gaia-label">{label}</Label>
+      <div className="gaia-search-box">
+        <Pictogram name="loupe" className="gaia-search-icon" />
+        <Input {...inputProps} className="gaia-input gaia-search-input" placeholder={placeholder} />
+        <Button className="gaia-button gaia-icon-button gaia-search-clear" aria-label={clearLabel}>
+          <Pictogram name="croix" />
+        </Button>
+      </div>
+    </SearchField>
+  );
+}
+
 export function RefreshButton({ className, isPending, type = "button", ...props }: Omit<ComponentProps<typeof Button>, "children" | "className"> & {
   className?: string;
   "aria-label": string;
@@ -194,7 +217,7 @@ export function ActionButton({
   children, className, isPending, pendingLabel, size = "md", variant = "secondary", fullWidth = false, ...props
 }: Omit<ComponentProps<typeof Button>, "children"> & {
   size?: ButtonSize;
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "destructive";
   fullWidth?: boolean;
   children: ReactNode;
   pendingLabel?: string;
@@ -220,6 +243,28 @@ export function ActionButton({
         </span>
       )}
     </Button>
+  );
+}
+
+/** Destination link styled identically to ActionButton. */
+export function ActionLink({
+  children, className, size = "md", variant = "secondary", fullWidth = false, ...props
+}: ComponentProps<"a"> & {
+  size?: ButtonSize;
+  variant?: "primary" | "secondary" | "ghost" | "destructive";
+  fullWidth?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      {...props}
+      data-size={size}
+      data-variant={variant}
+      data-full-width={fullWidth}
+      className={`gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
+    >
+      {children}
+    </a>
   );
 }
 

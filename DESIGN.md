@@ -115,14 +115,13 @@ components:
     rounded: "{rounded.controle}"
     minHeight: "40px"
   button-tertiary:
-    textColor: "{colors.nuit}"
+    textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
   button-destructive:
-    backgroundColor: "{colors.obsidienne}"
-    textColor: "{colors.blanc}"
+    backgroundColor: "{colors.rouge-fond}"
+    textColor: "#BD493F"
     rounded: "{rounded.controle}"
-    height: "36px"
-    padding: "0 16px"
+    minHeight: "32px"
   button-send:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
@@ -275,7 +274,7 @@ selecteurs:
   button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
   button-secondary: ['.gaia-action-button[data-variant="secondary"]', ".chat-new", ".workspace-admin-new"]
   button-tertiary: ['.gaia-action-button[data-variant="ghost"]']
-  button-destructive: prevue
+  button-destructive: ['.gaia-action-button[data-variant="destructive"]']
   button-send: [".chat-send"]
   button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
   field: ["input.gaia-input:not([readonly])"]
@@ -285,27 +284,25 @@ selecteurs:
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
   source-number: prevue
-  sidebar-item: [".chat-history-row:not([data-selected])", ".workspace-nav-link:not([aria-current])"]
-  sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]"]
+  sidebar-item: [".chat-history-row:not([data-selected])", ".workspace-nav-link:not([aria-current])", '.gaia-sidebar-item:not([data-current="true"])']
+  sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
   confirmation-card: prevue
   dialog: [".gaia-modal"]
   login-card: [".auth-panel"]
   alert: [".chat-credit-notices .credit-notice-content"]
   alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
   tooltip: [".chat-tooltip"]
-  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".provider-catalogue-popover", ".provider-assignments-popover"]
+  menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
     - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible])"
     - '.chat-history-popover [role="menuitem"]:not([data-focused])'
     - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
-    - ".provider-catalogue-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
-    - ".provider-assignments-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
+    - ".gaia-select-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
   menu-item-selected:
     - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible])"
     - '.chat-history-popover [role="menuitem"][data-focused]'
     - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
-    - ".provider-catalogue-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
-    - ".provider-assignments-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+    - ".gaia-select-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
   avatar: [".workspace-avatar"]
@@ -443,6 +440,13 @@ Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect,
 utiliser `ActionButton variant="ghost"` : il reste un bouton, souligné et sans fond dans tous ses états.
 
+Ne pas afficher de paragraphe explicatif ou de texte d’information en clair
+au-dessus d’un écran, d’un formulaire ou d’une section : placer ce contenu
+derrière `GaiaInfoButton` de `@gaia/ui` (bouton à pictogramme `info` qui ouvre
+le texte en infobulle flottante au survol, au focus clavier ou au clic/appui).
+Garder en clair les états réels, les états vides, les messages de validation
+et les aides courtes de champ.
+
 <!-- impeccable:design-map -->
 Name: Gaia — application
 Colors: primary: nuit #263E6C; secondary: rouge #D4574E; neutral: obsidienne #0F1115; primary: nuit-doux #E5E8ED; secondary: rouge-fond #FDF5F4; neutral: blanc #FFFFFF; neutral: gris-texte #5B6270 (+11 more in the sidecar)
@@ -469,6 +473,7 @@ Don't:
 - Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et
 - Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - Don't agrandir un pictogramme de bouton au survol.
+- Don't afficher un paragraphe explicatif ou texte d’info en clair au-dessus d’un écran ou d’une section : le placer derrière GaiaInfoButton (@gaia/ui) en overlay.
 Do:
 - Do réserver nuit aux actions : bouton principal, lien, onglet choisi, interrupteur, numéro
 - (+10 more)

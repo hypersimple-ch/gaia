@@ -192,11 +192,11 @@ async function assistanceShown(page) {
   await page.getByText('Vous restez sous l’identité fournisseur. Aucune session cliente n’a été ouverte.').waitFor();
 }
 
-// The routes IA of the espace, its current assignments shown and the selector hydrated.
+// The routes IA of the espace, its current assignments shown and the section hydrated.
 async function assignmentsShown(page) {
   await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
   await page.locator('.assignments-current').getByText('Good', { exact: true }).waitFor();
-  await hydrated(page, '.provider-assignments-form');
+  await hydrated(page, '.assignments-routes');
 }
 
 // The credits of the espace, their cycle shown.
@@ -257,9 +257,10 @@ async function modelRegister(page) {
 const decouverteA1 = fournisseur.reponseDecouverte(fournisseur.registreModeles[0].connectionId);
 const decouverteB1 = fournisseur.reponseDecouverte(fournisseur.registreModeles[2].connectionId);
 
-// A service declared in the registry: its form filled in and sent.
+// A service declared in the registry: its modal opened, filled in and sent.
 async function serviceDeclare(page) {
   await serviceIaShown(page);
+  await page.getByRole('button', { name: 'Déclarer un service IA' }).click();
   await page.getByLabel('Nom du service').fill('Service C');
   await page.getByLabel('Endpoint HTTPS public').fill('https://service-c.example.test/v1');
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
@@ -275,7 +276,8 @@ async function modelDeleteAsked(page) {
 // The deletion of the connection A/clé 1 asked: its confirmation dialog open.
 async function connectionDeleteAsked(page) {
   await serviceIaShown(page);
-  await page.getByRole('button', { name: 'Supprimer la connexion « clé 1 »', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Actions de la connexion « clé 1 »', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Supprimer la connexion « clé 1 »', exact: true }).click();
   await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer cette connexion d’inférence ?' }).waitFor();
 }
 
@@ -311,9 +313,10 @@ async function chatSettingsShown(page) {
   await page.getByLabel('Description de Good').waitFor();
 }
 
-// The new assignment filled in: an exact pre-registered model chosen, a local name and two tariffs, sent.
+// The new assignment filled in inside its modal: an exact pre-registered model chosen, a local name and two tariffs, sent.
 async function assignmentPushed(page) {
   await assignmentsShown(page);
+  await page.getByRole('button', { name: 'Affecter un modèle' }).click();
   const form = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
   await form.getByRole('button', { name: /Modèle préenregistré/ }).click();
   await page.getByRole('option', { name: /Service A\/clé 1 \/ alpha-v2/ }).click();
@@ -509,7 +512,7 @@ export const consoleScreens = [
         etat: 'chargement',
         reponses: { [`POST ${api}/branding/verify`]: held },
         async reached(page) {
-          await page.getByRole('button', { name: 'Chargement de l’apparence…' }).waitFor();
+          await page.getByRole('status', { name: 'Chargement de l’apparence…' }).waitFor();
         },
       },
       { etat: 'repos', reached: brandingShown },
@@ -802,6 +805,7 @@ export const consoleScreens = [
         etat: 'repos', variante: 'condensation déjà affectée',
         async reached(page) {
           await assignmentsShown(page);
+          await page.getByRole('button', { name: 'Affecter un modèle' }).click();
           await page.getByRole('radio', { name: 'Condensation du contexte' }).press('Space');
           await page.getByText('Une seule affectation active pour cet usage : la nouvelle affectation remplacera « Condensation ».').waitFor();
         },
@@ -838,6 +842,7 @@ export const consoleScreens = [
         etat: 'erreur sous un champ', variante: 'nom en double',
         async reached(page) {
           await assignmentsShown(page);
+          await page.getByRole('button', { name: 'Affecter un modèle' }).click();
           await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByLabel('Nom de modèle affiché').fill('Good');
           await page.getByText('Ce nom est déjà utilisé par une autre affectation.').waitFor();
         },
@@ -870,6 +875,7 @@ export const consoleScreens = [
         etat: 'menu ouvert', variante: 'modèle préenregistré',
         async reached(page) {
           await assignmentsShown(page);
+          await page.getByRole('button', { name: 'Affecter un modèle' }).click();
           await page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' }).getByRole('button', { name: /Modèle préenregistré/ }).click();
           await page.getByRole('listbox').getByRole('option').first().waitFor();
         },
@@ -1135,9 +1141,18 @@ export const consoleScreens = [
         ...withKeptToast('Connexion d’inférence supprimée.', async (page) => {
           await serviceIaShown(page);
           await page.locator('summary', { hasText: 'clé 2 · aucun espace concerné' }).click();
-          await page.getByRole('button', { name: 'Supprimer la connexion « clé 2 »', exact: true }).click();
+          await page.getByRole('button', { name: 'Actions de la connexion « clé 2 »', exact: true }).click();
+          await page.getByRole('menuitem', { name: 'Supprimer la connexion « clé 2 »', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
         }),
+      },
+      {
+        etat: 'menu ouvert', variante: 'actions de connexion',
+        async reached(page) {
+          await serviceIaShown(page);
+          await page.getByRole('button', { name: 'Actions de la connexion « clé 1 »', exact: true }).first().click();
+          await page.getByRole('menuitem', { name: 'Désactiver en urgence…', exact: true }).waitFor();
+        },
       },
       {
         etat: 'dialogue ouvert', variante: 'suppression d’un modèle',
@@ -1155,7 +1170,6 @@ export const consoleScreens = [
     exclus: {
       chargement: serverRendered,
       'accès retiré': sessionLapsed,
-      'menu ouvert': noMenu,
     },
   },
 ];

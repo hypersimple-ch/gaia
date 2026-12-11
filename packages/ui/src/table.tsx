@@ -20,8 +20,11 @@ export function GaiaTable({ heading, className, stackAt = "36rem", children }: {
   );
 }
 
-export function GaiaTableAction({ onFocus, type = "button", ...props }: Omit<ComponentProps<typeof ActionButton>, "size" | "variant">) {
+export function GaiaTableAction({ onFocus, className, type = "button", ...props }: Omit<ComponentProps<typeof ActionButton>, "size" | "variant">) {
   return <ActionButton {...props} type={type} size="md" variant="ghost"
+    className={typeof className === "function"
+      ? state => `gaia-table-action ${className(state) ?? ""}`
+      : `gaia-table-action${className ? ` ${className}` : ""}`}
     onFocus={event => {
       // Keep the grid row from swallowing focus intended for its action.
       event.stopPropagation();

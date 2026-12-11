@@ -86,7 +86,7 @@ try {
   await expectRows('Alpes', 'Jura', 'Léman');
   assert.match(await companies.filter({ hasText: 'Alpes' }).innerText(), /Invitation prête/);
   assert.match(await companies.filter({ hasText: 'Jura' }).innerText(), /Déploiement non confirmé/);
-  assert.match(await companies.filter({ hasText: 'Léman' }).innerText(), /Transmission confirmée/);
+  assert.match(await companies.filter({ hasText: 'Léman' }).innerText(), /Invitation transmise/);
   assert.equal(await companies.filter({ hasText: 'Alpes' }).getByRole('link', { name: 'https://alpes.localhost' }).getAttribute('href'), 'https://alpes.localhost');
   assert.equal(await companies.filter({ hasText: 'Jura' }).getByRole('link', { name: /non confirmée/i }).count(), 0);
   assert.match(await companies.filter({ hasText: 'Jura' }).innerText(), /Non confirmée/);
@@ -154,7 +154,7 @@ try {
   await page.getByRole('heading', { name: 'Assistance' }).waitFor();
   assert.equal(new URL(page.url()).origin, origin);
   await page.getByText('Console fournisseur', { exact: true }).waitFor();
-  await page.getByRole('link', { name: 'Retour aux espaces' }).click();
+  await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await expectRows('Jura');
   assert.equal(await search.inputValue(), 'jura');
   assert.match(await filter.innerText(), /Déploiement bloqué/);

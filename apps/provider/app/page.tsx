@@ -11,7 +11,7 @@ export default async function ConsolePage() {
   const now = new Date();
 
   return (
-    <ProviderConsole title="Espaces" csrf={auth.session.csrf} home>
+    <ProviderConsole title="Espaces" csrf={auth.session.csrf} email={auth.email} home>
       <InventoryViewPanel readingTime={inventoryReadingTime(now)}
         readAt={now.toISOString()}
         rows={shown.map(workspace => ({

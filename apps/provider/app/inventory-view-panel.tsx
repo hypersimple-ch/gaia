@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, Button, Column, GaiaTable, Input, Label, ListBox, ListBoxItem, Pictogram, Popover, Select, SelectValue, TextField, TableBody, TableHeader } from '@gaia/ui';
+import { ActionButton, ActionLink, Column, GaiaEmptyState, GaiaSearchField, GaiaSelect, GaiaTable, TableBody, TableHeader } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { inventoryHref, inventoryView, inventoryViews, type InventoryView } from '../src/inventory-view';
@@ -16,6 +16,8 @@ type InventoryEntry = {
   blocked: boolean;
   content: ReactNode;
 };
+
+const viewItems = Object.entries(inventoryViews).map(([id, label]) => ({ id, label }));
 
 function normalized(value: string) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -55,30 +57,40 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
   return (
     <>
       <div className="inventory-tools">
-        <TextField className="gaia-text-field inventory-search" type="search" value={query} onChange={value => navigate(view, value, true)}>
-          <Label className="gaia-label">Rechercher un espace</Label>
-          <Input className="gaia-input" placeholder="Nom, identifiant ou domaine" />
-        </TextField>
-        <Select className="inventory-state" value={view} onChange={value => navigate(inventoryView(String(value)), query)}>
-          <Label className="gaia-label">État</Label>
-          <Button className="gaia-button provider-control provider-control-outline inventory-state-trigger"><SelectValue /><Pictogram name="chevron" /></Button>
-          <Popover className="provider-select-popover"><ListBox>
-            {Object.entries(inventoryViews).map(([value, label]) => <ListBoxItem key={value} id={value}>{label}</ListBoxItem>)}
-          </ListBox></Popover>
-        </Select>
-        <a className="provider-control inventory-create" href="/workspaces/new">Créer un espace</a>
-      </div>
-      <div className="inventory-follow-up">
-        <p className="inventory-secondary" role="status">{shown.length} sur {rows.length} espaces</p>
-        <p className="inventory-secondary">Suivi relevé à <time dateTime={readAt}>{readingTime}</time></p>
-        <RefreshInventory href={inventoryHref(view, query)} />
+        <GaiaSearchField
+          className="inventory-search"
+          label="Rechercher un espace"
+          placeholder="Nom, identifiant ou domaine"
+          value={query}
+          onChange={value => navigate(view, value, true)}
+        />
+        <GaiaSelect
+          name="vue"
+          label="État"
+          className="inventory-state"
+          triggerClassName="inventory-state-trigger"
+          items={viewItems}
+          selectedKey={view}
+          onSelectionChange={value => navigate(inventoryView(value), query)}
+          getTextValue={item => item.label}
+          renderValue={item => item?.label ?? inventoryViews.tous}
+          renderItem={item => item.label}
+        />
+        <ActionLink className="inventory-create" href="/workspaces/new" variant="primary" size="md">
+          Créer un espace
+        </ActionLink>
       </div>
       {!shown.length ? (
-        <div className="inventory-empty">
-          <strong>{filtered ? 'Aucun espace correspondant.' : 'Aucun espace pour l’instant.'}</strong>
-          {filtered ? <ActionButton variant="secondary" onPress={() => navigate('tous', '')}>Réinitialiser la recherche et les filtres</ActionButton>
-            : <p>Les espaces provisionnés apparaîtront ici, avec le suivi de leur déploiement et de leur première invitation.</p>}
-        </div>
+        <GaiaEmptyState
+          className="inventory-empty"
+          title={filtered ? 'Aucun espace correspondant.' : 'Aucun espace pour l’instant.'}
+          description={filtered
+            ? 'Modifiez la recherche ou réinitialisez le filtre pour retrouver vos espaces.'
+            : 'Les espaces provisionnés apparaîtront ici, avec le suivi de leur déploiement et de leur première invitation.'}
+          action={filtered
+            ? <ActionButton variant="secondary" onPress={() => navigate('tous', '')}>Réinitialiser la recherche et les filtres</ActionButton>
+            : undefined}
+        />
       ) : (
         <div className="inventory-table-area">
           <GaiaTable heading="main-title" className="inventory-table" stackAt="46rem">
@@ -92,6 +104,15 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
           </GaiaTable>
         </div>
       )}
+      <div className="inventory-follow-up">
+        <p className="inventory-secondary" role="status">
+          {shown.length} sur {rows.length} {rows.length > 1 ? 'espaces' : 'espace'}
+        </p>
+        <div className="inventory-follow-up-meta">
+          <p className="inventory-secondary">Suivi relevé à <time dateTime={readAt}>{readingTime}</time></p>
+          <RefreshInventory href={inventoryHref(view, query)} />
+        </div>
+      </div>
     </>
   );
 }

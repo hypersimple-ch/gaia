@@ -1,38 +1,34 @@
-import { ActionButton, Pictogram } from '@gaia/ui';
+import { GaiaInfoButton } from '@gaia/ui';
 import type { ReactNode } from 'react';
+import { ProviderSidebar } from './provider-sidebar';
 import './provider-console.css';
 
-export function ProviderConsole({ title, csrf, home, section, children }: {
+export function ProviderConsole({ title, titleInfo, titleInfoLabel, csrf, email, home, section, topbarAction, children }: {
   title: string;
+  titleInfo?: ReactNode;
+  titleInfoLabel?: string;
   csrf: string;
+  email?: string;
   home?: boolean;
   section?: 'service-ia';
+  topbarAction?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="gaia-screen provider-console">
       <a className="provider-skip" href="#main-title">Aller au contenu</a>
-      <aside className="provider-sidebar">
-        <a className="provider-brand" href="/" aria-label="Gaia — Console fournisseur">
-          <img src="/gaia.svg" alt="" />
-          <span>Console fournisseur</span>
-        </a>
-        <nav aria-label="Console fournisseur">
-          <a className={`provider-control${section ? '' : ' provider-current'}`} href="/" aria-current={home ? 'page' : undefined}>
-            <Pictogram name="admin" /> Espaces
-          </a>
-          <a className={`provider-control${section === 'service-ia' ? ' provider-current' : ''}`} href="/service-ia" aria-current={section === 'service-ia' ? 'page' : undefined}>
-            <Pictogram name="conv" /> Service IA
-          </a>
-        </nav>
-        <form className="provider-logout" action="/api/logout" method="post">
-          <input type="hidden" name="csrf" value={csrf} />
-          <ActionButton type="submit" size="sm">Se déconnecter</ActionButton>
-        </form>
-      </aside>
+      <ProviderSidebar csrf={csrf} email={email} home={home} section={section} />
       <main className="provider-main">
         <header className="provider-topbar">
-          <h1 id="main-title" tabIndex={-1}>{title}</h1>
+          <div className="provider-topbar-heading">
+            <h1 id="main-title" tabIndex={-1}>{title}</h1>
+            {titleInfo && (
+              <GaiaInfoButton label={titleInfoLabel ?? `Informations sur ${title}`}>
+                {titleInfo}
+              </GaiaInfoButton>
+            )}
+          </div>
+          {topbarAction && <div className="provider-topbar-actions">{topbarAction}</div>}
         </header>
         <div className="provider-content">{children}</div>
       </main>
