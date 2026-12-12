@@ -481,8 +481,29 @@ conservent leurs états interactifs.
 Dans « Espaces », le tableau et les commandes s’alignent sur une largeur de
 1040 px au plus ; les actions directes de ligne sont du texte souligné, sans
 contour au repos, et les commandes secondaires restent dans le menu à droite.
+Les cellules d’une ligne s’alignent en haut, leurs premières lignes à la même
+hauteur ; un lien ou une action plus haut qu’une ligne de texte garde sa cible,
+centrée sur cette première ligne. Une action de ligne, lien ou bouton
+(`GaiaTableAction`), commence au bord de sa colonne et a la même taille : texte de
+14 px 500, cible de 40 px (44 px sur écran tactile) ; en attente, l’indicateur
+suit le texte.
 Les flèches gauche et droite passent d’une commande à l’autre dans la cellule.
 Sur les trois points, bas ouvre le menu sur le premier choix et haut sur le dernier.
+
+Dans « Service IA », chaque service est une carte : fond `blanc`, filet
+`gris-filet`, angles continus de 16 px (`element-de-menu` ; 10 px sans
+`corner-shape`). Son nom et son adresse en `gris-texte` sont à gauche, « Ajouter
+une connexion » à droite. Ses connexions d’inférence suivent, toujours ouvertes,
+séparées par un filet : nom et espaces (« clé 1 · 2 espaces »), « Remplacer la
+clé » et le menu « … », puis le tableau de leurs modèles (`GaiaTable`, repli à
+46 rem), aux colonnes de même largeur d’une connexion à l’autre. Les modèles
+découverts suivent dans le même tableau, sous une ligne de groupe en 13 px 600 ;
+au-delà de 8, « Filtrer » se place au-dessus du tableau. « Découvrir les modèles »
+est une action de tableau sous le tableau ; son échec s’écrit juste dessous, en
+`rouge-texte`. « — » marque une information que le service ne communique pas,
+expliquée une fois sous le titre de la page ; un lecteur d’écran entend « non
+communiqué ». Un modèle disparu chez le service a une ligne d’alerte sous la
+sienne : pictogramme `alerte` en `rouge`, texte de 13 px en `gris-texte`.
 
 Sur la fiche d’un espace, dans la console, une ligne discrète suit le fil
 d’Ariane, 4 px plus bas (`ligne-de-liste`) : l’identifiant de l’espace, en Geist
