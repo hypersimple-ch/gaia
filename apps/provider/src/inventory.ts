@@ -21,7 +21,23 @@ export const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
   invitation_closed: { label: 'Renouvellement refusé', detail: 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.', tone: 'info' },
 };
 
-export type WorkspaceAction = 'handoff' | 'resume' | 'recover' | 'secret' | 'reissue' | 'email' | 'branding';
+// What the fiche of an espace says of its status, from the same labels, instructions and families as the
+// list: a banner above the tabs, with the label and its instruction, while something is to do, in progress
+// or a problem; « Invitation transmise » beside the identifier until the link handed off expires, as the
+// list of invitations does (expire()); otherwise the identifier alone. The list keeps its status column.
+export type WorkspaceSheetStatus =
+  | { kind: 'banner'; label: string; detail: string }
+  | { kind: 'handed-off'; label: string }
+  | { kind: 'identifier' };
+
+export function workspaceSheetStatus({ status, handoffUntil }: Pick<Workspace, 'status' | 'handoffUntil'>, now: number): WorkspaceSheetStatus {
+  const { label, detail, tone } = workspaceStatuses[status];
+  if (tone === 'done') return handoffUntil !== null && now < handoffUntil ? { kind: 'handed-off', label } : { kind: 'identifier' };
+  if (tone === 'info') return { kind: 'identifier' };
+  return { kind: 'banner', label, detail };
+}
+
+export type WorkspaceAction ='handoff' | 'resume' | 'recover' | 'secret' | 'reissue' | 'email' | 'branding';
 const actionLabels: Record<WorkspaceAction, string> = {
   handoff: 'Afficher le lien',
   resume: 'Reprendre l’invitation',

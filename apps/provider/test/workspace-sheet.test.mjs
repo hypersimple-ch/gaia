@@ -6,6 +6,7 @@ import {
   workspaceSheetHref,
   workspaceSheetProvenance,
 } from '../src/workspace-sheet.ts';
+import { workspaceSheetStatus } from '../src/inventory.ts';
 
 const services = [
   {
@@ -74,4 +75,31 @@ test('workspaceSheetHref preserves vue/q and connection provenance across sectio
     workspaceRecoveryHref('jura', { vue: 'deploiement-bloque', q: 'jura' }, 'secret'),
     '/workspaces/jura/branding?vue=deploiement-bloque&q=jura&reprise=secret#reprise',
   );
+});
+
+// What the fiche says of an espace's status (#227): the same labels, instructions and families as the list.
+const until = Date.parse('2026-12-26T10:00:00Z');
+
+test('the fiche shows the status and its instruction in a banner when something is to do, in progress or a problem', () => {
+  assert.deepEqual(workspaceSheetStatus({ status: 'ready', handoffUntil: until }, until - 60_000), {
+    kind: 'banner', label: 'Invitation prête', detail: 'Transmettez le lien en privé au premier administrateur.',
+  });
+  assert.deepEqual(workspaceSheetStatus({ status: 'deploying', handoffUntil: null }, until), {
+    kind: 'banner', label: 'Déploiement en cours', detail: 'Cette étape peut prendre plusieurs minutes.',
+  });
+  assert.deepEqual(workspaceSheetStatus({ status: 'invitation_pending', handoffUntil: null }, until), {
+    kind: 'banner', label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.',
+  });
+});
+
+test('once the link is handed off, the fiche says « Invitation transmise » beside the identifier, without a banner, until the link expires', () => {
+  assert.deepEqual(workspaceSheetStatus({ status: 'complete', handoffUntil: until }, until - 1), { kind: 'handed-off', label: 'Invitation transmise' });
+  assert.deepEqual(workspaceSheetStatus({ status: 'complete', handoffUntil: until }, until), { kind: 'identifier' });
+  assert.deepEqual(workspaceSheetStatus({ status: 'complete', handoffUntil: until }, until + 1), { kind: 'identifier' });
+  // A transmission whose expiry the console did not keep.
+  assert.deepEqual(workspaceSheetStatus({ status: 'complete', handoffUntil: null }, until), { kind: 'identifier' });
+});
+
+test('a refused renewal is information: the fiche shows the identifier alone, without a banner, the Accès tab keeping the explanation', () => {
+  assert.deepEqual(workspaceSheetStatus({ status: 'invitation_closed', handoffUntil: null }, until), { kind: 'identifier' });
 });

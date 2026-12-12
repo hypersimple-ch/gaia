@@ -277,3 +277,38 @@ test('opening an encrypted inventory with the wrong key fails before serving it 
   process.env.GAIA_PROVIDER_STATE_KEY = key.toString('hex');
   assert.deepEqual(openWorkspaces().handoff(slug), handoff);
 });
+
+test('confirming the transmission keeps when the link expires, not the link, and the status stays « Invitation transmise » after that date', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gaia-provider-handoff-'));
+  const command = join(directory, 'provision.mjs');
+  const env = {
+    GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: key.toString('hex'),
+    GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin, provisionSecret: secret }))});\n`, { mode: 0o700 });
+  // The instance gives its invitation 336 hours.
+  const expiresAt = Date.now() + 336 * 3600 * 1000;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === `${origin}/api/provision`) {
+      return Response.json({ invitationUrl: `${origin}/invitation#token=first`, expiresAt: new Date(expiresAt).toISOString() });
+    }
+    return new Response(null, { status: 404 });
+  });
+  const provider = openWorkspaces();
+  provider.create(new URLSearchParams({ slug, ...provision }));
+  await awaitStatus(provider, 'ready');
+  provider.acknowledge(slug);
+  assert.deepEqual(provider.list().map(({ status, handoffUntil }) => ({ status, handoffUntil })), [{ status: 'complete', handoffUntil: expiresAt }]);
+  assert.throws(() => provider.handoff(slug), /Aucun lien d’invitation/);
+  t.mock.timers.enable({ apis: ['Date'], now: expiresAt + 1 });
+  assert.deepEqual(provider.list().map(({ status, handoffUntil }) => ({ status, handoffUntil })), [{ status: 'complete', handoffUntil: expiresAt }]);
+});
