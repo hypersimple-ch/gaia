@@ -1,5 +1,5 @@
 name: Cache Playwright Chromium
-description: Restore the Chromium that preview-browser.mjs installs on a miss, keyed by the locked Playwright version.
+description: Restore Playwright's Chromium, installed on a miss by preview-browser.mjs or by the recette job, keyed by the locked Playwright version.
 runs:
   using: composite
   steps:
