@@ -17,11 +17,15 @@
   --sidebar-top: #eef2f6;
   --sidebar-bottom: #f7f9fb;
   --neutral-surface: #f1f4f8;
+  --nuit: #263e6c;
+  --blanc: #fff;
+  /* Default height of a control; the console and the panels set their own. */
+  --gaia-control-height: 2.75rem;
 }
 
 body {
   color: var(--foreground);
-  background: #f1f4f8;
+  background: var(--neutral-surface);
   font-family: var(--font-sans);
   /* x-height from Geist's OS/2 table, to size the system fallback. */
   font-size-adjust: 0.53;
@@ -131,8 +135,8 @@ body {
 }
 
 .gaia-screen {
-  --accent: var(--gaia-accent, #315c49);
-  --accent-foreground: var(--gaia-accent-text, #fff);
+  --accent: var(--gaia-accent, var(--nuit));
+  --accent-foreground: var(--gaia-accent-text, var(--blanc));
   --focus: color-mix(in srgb, var(--accent), black 48%);
   --radius: 16px;
   --field-radius: 10px;
@@ -140,7 +144,7 @@ body {
   place-items: center;
   min-height: 100svh;
   padding: clamp(1rem, 5vw, 2.5rem);
-  background: linear-gradient(var(--gaia-gradient-top, #f1f4f8), #f1f4f8 65%);
+  background: linear-gradient(var(--gaia-gradient-top, var(--neutral-surface)), var(--neutral-surface) 65%);
 }
 
 .gaia-shell {
@@ -265,7 +269,7 @@ body {
 .gaia-icon-button { inline-size: 2.5rem; padding: 0; }
 /* Keep sign-in button text on the same compositing layer at rest and during a press. */
 :where(.auth-panel) .gaia-button { transform: translateZ(0); line-height: calc(20 / 14); }
-.gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, #f1f4f8); }
+.gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, var(--neutral-surface)); }
 .gaia-button:where([data-pressed]:not([data-pending])) { transform: scale(0.985); }
 .gaia-button:disabled { opacity: 0.5; cursor: default; }
 .gaia-button:is(:focus-visible, [data-focus-visible]) {
@@ -330,7 +334,7 @@ body {
   color: var(--foreground);
 }
 .gaia-action-button[data-variant="secondary"]:where([data-hovered]:not([data-pending])) {
-  background: var(--auth-neutral-surface, #f1f4f8);
+  background: var(--auth-neutral-surface, var(--neutral-surface));
 }
 
 .gaia-action-button[data-variant="ghost"] {
@@ -500,7 +504,7 @@ body {
 .member-details dt { color: var(--muted); font-size: 0.875rem; }
 
 .gaia-form .gaia-input {
-  min-height: var(--gaia-field-height, var(--gaia-control-height, 2.75rem));
+  min-height: var(--gaia-field-height, var(--gaia-control-height));
   border-radius: var(--field-radius);
   font-size: 0.9375rem;
 }
@@ -570,7 +574,7 @@ body {
 }
 
 .gaia-input.gaia-search-input {
-  min-block-size: var(--gaia-control-height, 2.5rem);
+  min-block-size: var(--gaia-control-height);
   padding-block: 0.375rem;
   padding-inline-start: 2.25rem;
   padding-inline-end: 2.25rem;
@@ -609,7 +613,7 @@ body {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  inline-size: var(--gaia-control-height, 3rem);
+  inline-size: var(--gaia-control-height);
   block-size: 100%;
   border-radius: var(--auth-icon-radius, var(--field-radius));
   padding: 0;
@@ -733,8 +737,8 @@ body {
 :where(.gaia-screen) a { text-decoration: underline; text-underline-offset: 0.15em; }
 
 .gaia-dropdown {
-  --accent: var(--gaia-accent, #315c49);
-  --accent-foreground: var(--gaia-accent-text, #fff);
+  --accent: var(--gaia-accent, var(--nuit));
+  --accent-foreground: var(--gaia-accent-text, var(--blanc));
   --focus: color-mix(in srgb, var(--accent), black 48%);
   inline-size: 17.5rem;
   max-inline-size: calc(100vw - 2rem);
@@ -773,7 +777,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-.gaia-dropdown .gaia-dropdown-item:is([data-hovered], [data-focus-visible]) { background: #f1f4f8; }
+.gaia-dropdown .gaia-dropdown-item:is([data-hovered], [data-focus-visible]) { background: var(--neutral-surface); }
 /* An entry that deletes or cuts off: last, after a line (GaiaDropdown), in the red of a text. */
 .gaia-dropdown .gaia-dropdown-item[data-destructive] { color: var(--rouge-texte); }
 .gaia-dropdown .gaia-dropdown-item:is(:focus-visible, [data-focus-visible]) {
@@ -811,8 +815,8 @@ body {
 }
 
 .gaia-modal {
-  --accent: var(--gaia-accent, #315c49);
-  --accent-foreground: var(--gaia-accent-text, #fff);
+  --accent: var(--gaia-accent, var(--nuit));
+  --accent-foreground: var(--gaia-accent-text, var(--blanc));
   --focus: color-mix(in srgb, var(--accent), black 48%);
   --field-radius: 12px;
   --gaia-control-height: 2.625rem;
@@ -917,7 +921,7 @@ body {
 
 .notice[data-error] { border-color: var(--rouge-texte); background: var(--rouge-fond); }
 .notice[data-error] .notice-icon { color: var(--rouge-texte); }
-.notice[data-note] { border-color: var(--border); background: var(--neutral-surface, #f1f4f8); }
+.notice[data-note] { border-color: var(--border); background: var(--neutral-surface); }
 
 @supports (corner-shape: squircle) {
   .notice { border-radius: 19px; corner-shape: squircle; }
@@ -951,7 +955,7 @@ body {
 
 .gaia-action-toast[data-error] {
   border-color: var(--rouge-texte);
-  background: #fdf5f4;
+  background: var(--rouge-fond);
 }
 
 .gaia-action-toast-message { flex: 1; min-width: 0; }
@@ -1080,20 +1084,20 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-table thead th {
-  background: var(--auth-neutral-surface, #f1f4f8);
+  background: var(--auth-neutral-surface, var(--neutral-surface));
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .gaia-table tr > :is(th, td):first-child {
-  border-start-start-radius: var(--field-radius, 10px);
-  border-end-start-radius: var(--field-radius, 10px);
+  border-start-start-radius: var(--field-radius);
+  border-end-start-radius: var(--field-radius);
 }
 
 .gaia-table tr > :is(th, td):last-child {
-  border-start-end-radius: var(--field-radius, 10px);
-  border-end-end-radius: var(--field-radius, 10px);
+  border-start-end-radius: var(--field-radius);
+  border-end-end-radius: var(--field-radius);
 }
 
 .gaia-table tbody tr:is(:hover, [data-hovered="true"]) > :is(th, td) {
@@ -1132,7 +1136,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
     gap: 0.375rem;
     padding-block: 0.75rem;
     border-block-end: 1px solid var(--border);
-    border-radius: var(--field-radius, 10px);
+    border-radius: var(--field-radius);
   }
 
   & tbody :is(th, td) {
@@ -1229,7 +1233,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   align-items: center;
   padding: 0.125rem 0.5rem;
   border-radius: 7px;
-  background: var(--neutral-surface, #f1f4f8);
+  background: var(--neutral-surface);
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -1240,7 +1244,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   font-weight: 600;
   padding: 0.125rem 0.375rem;
   border-radius: 4px;
-  background: var(--neutral-surface, #f1f4f8);
+  background: var(--neutral-surface);
 }
 
 .gaia-disclosure {
@@ -1323,13 +1327,13 @@ body:has(.auth-panel) .gaia-action-toast-close {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--muted, #5b6270);
+  color: var(--muted);
   flex: none;
 }
 
 .gaia-button.gaia-icon-button.gaia-info-button:is([data-hovered], :hover, [aria-expanded="true"]) {
-  background: var(--auth-neutral-surface, #f1f4f8);
-  color: var(--foreground, #0f1115);
+  background: var(--auth-neutral-surface, var(--neutral-surface));
+  color: var(--foreground);
 }
 
 .gaia-button.gaia-icon-button.gaia-info-button:is(:focus-visible, [data-focus-visible]) {
@@ -1346,10 +1350,10 @@ body:has(.auth-panel) .gaia-action-toast-close {
   z-index: 60;
   max-inline-size: min(26rem, calc(100vw - 2rem));
   padding: 0.75rem 1rem;
-  border: 1px solid var(--border, #e2e7ed);
+  border: 1px solid var(--border);
   border-radius: 16px;
-  background: var(--surface, #ffffff);
-  color: var(--foreground, #0f1115);
+  background: var(--surface);
+  color: var(--foreground);
   font-size: 0.875rem;
   font-weight: 400;
   line-height: 1.5;
@@ -1372,7 +1376,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
 .gaia-select-trigger {
   justify-content: space-between;
   inline-size: 100%;
-  min-block-size: var(--gaia-field-height, var(--gaia-control-height, 2.75rem));
+  min-block-size: var(--gaia-field-height, var(--gaia-control-height));
   block-size: auto;
   padding: 0.375rem 0.875rem;
   border: 1px solid var(--field-border);
@@ -1402,7 +1406,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 0.375rem;
-  inline-size: min(max(var(--trigger-width, 16rem), 16rem), 32rem, calc(100vw - 2rem));
+  inline-size: min(max(var(--trigger-width), 16rem), 32rem, calc(100vw - 2rem));
   max-block-size: 50vh;
   overflow: auto;
   box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
@@ -1418,7 +1422,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   overflow-wrap: anywhere;
 }
 .gaia-select-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered]) {
-  background: var(--neutral-surface, #f1f4f8);
+  background: var(--neutral-surface);
 }
 .gaia-select-popover .react-aria-ListBoxItem[data-focus-visible] {
   outline: 2px solid var(--focus);
@@ -1429,7 +1433,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   display: flex;
   align-items: center;
   gap: 0.125rem;
-  min-block-size: var(--gaia-field-height, var(--gaia-control-height, 2.75rem));
+  min-block-size: var(--gaia-field-height, var(--gaia-control-height));
   font-variant-numeric: tabular-nums;
 }
 
