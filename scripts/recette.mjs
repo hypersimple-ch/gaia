@@ -38,6 +38,8 @@ async function replay(page) {
   const [correctionTenant, renewalTenant] = tenants;
   const origins = [];
   const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
+  // DESIGN.md rouge-texte (#B9453B): an error under a field and the frame of an error written in red.
+  const rougeTexte = rgb(185, 69, 59);
   function equal(actual, expected, subject) {
     if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
   }
@@ -465,7 +467,7 @@ async function replay(page) {
     await page.goto(invitation);
     const error = page.getByRole('alert').filter({hasText:'Ce lien d’invitation est incomplet ou n’est plus valable'});
     await error.waitFor();
-    equal(await rendered(error, 'border-top-color'), rgb(189, 73, 63), 'Bordure de l’erreur d’invitation');
+    equal(await rendered(error, 'border-top-color'), rougeTexte, 'Bordure de l’erreur d’invitation');
     equal(await rendered(error, 'background-color'), rgb(253, 245, 244), 'Fond de l’erreur d’invitation');
     equal(await rendered(error, 'color'), rgb(15, 17, 21), 'Texte de l’erreur d’invitation');
     if (await page.getByLabel('Adresse e-mail').count()) throw Error(`Adresse affichée pour un lien ${state}`);
@@ -1020,7 +1022,7 @@ async function replay(page) {
             await form.getByRole('alert').filter({hasText:message}).waitFor();
             equal(await field.getAttribute('aria-invalid'), 'true', `Champ invalide : ${message}`);
             equal(await field.evaluate(input => getComputedStyle(input.labels[0]).color),
-              rgb(189, 73, 63), 'Le libellé signale également le champ invalide');
+              rougeTexte, 'Le libellé signale également le champ invalide');
             const described = await field.evaluate(element => (element.getAttribute('aria-describedby') ?? '')
               .split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' '));
             if (!described.includes(message)) throw Error(`Erreur non associée au champ : ${message}`);
