@@ -59,6 +59,11 @@ typography:
     fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: 1.55
+  body-strong:
+    fontFamily: "Geist, system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 500
+    lineHeight: 1.55
   body-small:
     fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "0.84375rem"
@@ -290,6 +295,46 @@ components:
     rounded: "{rounded.controle}"
     height: "48px"
     padding: "6px 8px 6px 6px"
+  info-popover:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body-small}"
+    rounded: "{rounded.surface}"
+    padding: "12px 16px"
+  search-field:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body-small}"
+    rounded: "{rounded.controle}"
+    height: "36px"
+    padding: "6px 36px"
+  select:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    minHeight: "44px"
+    padding: "6px 14px"
+  list-select:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    height: "36px"
+    padding: "6px 14px"
+  date-field:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    minHeight: "44px"
+    padding: "8px 14px"
+  empty-state:
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body-strong}"
+  empty-state-description:
+    textColor: "{colors.gris-texte}"
+    typography: "{typography.body}"
 selecteurs:
   button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"], .gaia-console *)']
   button-primary-console: ['.gaia-console .gaia-action-button[data-variant="primary"]:not([data-size="lg"], .auth-panel *)']
@@ -301,7 +346,7 @@ selecteurs:
   button-destructive-console: ['.gaia-console .gaia-action-button[data-variant="destructive"]:not([data-size="lg"], .auth-panel *)']
   button-send: [".chat-send"]
   button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
-  field: ["input.gaia-input:not([readonly])"]
+  field: ["input.gaia-input:not([readonly], .gaia-search-input)"]
   field-multiline: ["textarea.gaia-input"]
   field-readonly: [".locked-email .gaia-input"]
   chat-input: [".chat-composer-box"]
@@ -338,6 +383,13 @@ selecteurs:
   action-confirmation: [".gaia-action-toast:not([data-error])"]
   list-search-field: [".chat-history-search"]
   account-button: [".workspace-account summary"]
+  info-popover: [".gaia-info-popover"]
+  search-field: [".gaia-search-input"]
+  select: [".gaia-select-trigger:not(.inventory-state *)"]
+  list-select: [".inventory-state .gaia-select-trigger"]
+  date-field: [".gaia-date-input"]
+  empty-state: [".gaia-empty-state-title"]
+  empty-state-description: [".gaia-empty-state-description"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
