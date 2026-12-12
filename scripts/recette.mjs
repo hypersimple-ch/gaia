@@ -472,8 +472,9 @@ async function replay(page) {
     equal(await rendered(error, 'color'), rgb(15, 17, 21), 'Texte de l’erreur d’invitation');
     if (await page.getByLabel('Adresse e-mail').count()) throw Error(`Adresse affichée pour un lien ${state}`);
   }
+  // The identifier no longer shows under the name (#230): a row is found by the link of its name.
   const workspace = slug => page.getByRole('row').filter({
-    has: page.getByRole('rowheader').getByText(slug, {exact:true}),
+    has: page.getByRole('rowheader').locator(`[id="espace-${slug}"]`),
   });
 
   const focused = locator => locator.evaluate(element => element === document.activeElement);
