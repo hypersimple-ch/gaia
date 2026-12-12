@@ -18,7 +18,7 @@ export const inventaire = [
   { slug: 'rouge-conseil', nom: 'Rouge Conseil', suivi: 'Renouvellement refusé' },
 ];
 
-// The espace whose fiche — apparence, accès, capacités, routes IA, crédits IA, assistance — is opened.
+// The espace whose fiche — apparence, accès, capacités, routes IA, crédits IA — is opened.
 export const [espaceOuvert] = inventaire;
 
 // The address of the first administrateur of each espace.

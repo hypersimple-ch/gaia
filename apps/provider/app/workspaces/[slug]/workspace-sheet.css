@@ -5,6 +5,40 @@
   gap: 0.5rem;
 }
 
+/* The breadcrumb, and under it a discreet line: the identifier of the espace, after « Invitation transmise »
+   while the link handed off is valid. */
+.sheet-head {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.sheet-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-block-size: 1.5rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.sheet-identity strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.sheet-identity svg {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
 .sheet-layout {
   display: grid;
   gap: 1.25rem;

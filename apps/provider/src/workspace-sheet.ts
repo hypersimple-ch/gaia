@@ -1,7 +1,7 @@
 import { inventoryHref, inventoryView } from './inventory-view.ts';
 import { connectionChoiceLabel, firstParam, selectedConnection, serviceIaConnectionHref } from './service-ia.ts';
 
-export type WorkspaceSection = 'branding' | 'access' | 'capabilities' | 'catalogue' | 'credits' | 'assistance';
+export type WorkspaceSection = 'branding' | 'access' | 'capabilities' | 'catalogue' | 'credits';
 export type WorkspaceSearchParams = {
   vue?: string | string[];
   q?: string | string[];

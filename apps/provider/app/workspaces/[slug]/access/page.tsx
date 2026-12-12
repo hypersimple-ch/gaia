@@ -1,6 +1,6 @@
 import { GaiaInfoButton } from '@gaia/ui';
 import { canEditWorkspaceSettings, reissueStatuses } from '../../../../src/workspaces';
-import { workspaceStatuses } from '../../../../src/inventory';
+import { workspaceSheetStatus, workspaceStatuses } from '../../../../src/inventory';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { requireWorkspace } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
@@ -23,7 +23,8 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
           <h3 id="invitation-title">Première invitation</h3>
           <InvitationRefresh />
         </div>
-        <p>{workspaceStatuses[workspace.status].detail}</p>
+        {/* A status the fiche shows in its banner is not explained twice. */}
+        {workspaceSheetStatus(workspace, Date.now()).kind !== 'banner' && <p>{workspaceStatuses[workspace.status].detail}</p>}
         {(workspace.status === 'ready' || reissuable) && <AccessInvitationActions slug={slug} name={workspace.name} csrf={auth.session.csrf}
           canHandoff={workspace.status === 'ready'} canReissue={reissuable} />}
       </section>

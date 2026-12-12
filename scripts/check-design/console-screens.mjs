@@ -19,6 +19,8 @@ const espaceDe = (suivi) => fournisseur.inventaire.find((espace) => espace.suivi
 const enAttente = espaceDe('Invitation non confirmée');
 const enEchec = espaceDe('Échec du déploiement');
 const enCours = espaceDe('Déploiement en cours');
+const transmis = espaceDe('Invitation transmise');
+const refuse = espaceDe('Renouvellement refusé');
 
 // The pages and interfaces of the espace whose sections are opened, or of another espace of the inventory.
 const pageOf = (tab, espace = espaceOuvert) => `/workspaces/${espace.slug}/${tab}`;
@@ -186,12 +188,6 @@ async function capabilitiesShown(page) {
   await page.getByRole('heading', { name: 'Options métier de l’espace' }).waitFor();
 }
 
-// The assistance of the espace, under the fournisseur's identity.
-async function assistanceShown(page) {
-  await page.getByRole('heading', { name: 'Assistance', exact: true }).waitFor();
-  await page.getByText('Vous restez sous l’identité fournisseur. Aucune session cliente n’a été ouverte.').waitFor();
-}
-
 // The routes IA of the espace, its current assignments shown and the section hydrated.
 async function assignmentsShown(page) {
   await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
@@ -213,12 +209,16 @@ async function adjusted(page) {
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
 }
 
-// The fiche of an espace whose provisioning is not confirmed: its section, and why its settings are unavailable.
+// The fiche of an espace whose provisioning is not confirmed: its section, the label of its status in the
+// banner above the tabs (« Invitation non confirmée. <instruction> »), and why its settings are unavailable.
 async function unconfirmed(page, section, reason) {
   await page.getByRole('heading', { name: section, exact: true }).waitFor();
-  await page.getByText('Invitation non confirmée', { exact: true }).waitFor();
+  await page.getByText('Invitation non confirmée.', { exact: true }).waitFor();
   await page.getByText(reason).waitFor();
 }
+
+// What the fiche says of the remote settings of an espace whose provisioning is not confirmed.
+const reglagesDistants = 'Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.';
 
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
@@ -455,6 +455,27 @@ export const consoleScreens = [
           await page.getByRole('listbox').getByRole('option', { name: 'Déploiement bloqué', exact: true }).waitFor();
         },
       },
+      {
+        // The « … » menu of a row: the sections of the fiche, and the espace of the client.
+        etat: 'menu ouvert', variante: 'actions d’une ligne',
+        async reached(page) {
+          await listed(page);
+          await row(page, espaceOuvert).getByRole('button', { name: `Plus d’actions pour ${espaceOuvert.nom}` }).click();
+          await page.getByRole('menu').getByRole('menuitem', { name: 'Apparence', exact: true }).waitFor();
+        },
+      },
+      {
+        // On a phone, the navigation of the console is in a drawer that « Menu » opens; on a laptop, it is
+        // always shown in the sidebar.
+        etat: 'menu ouvert', variante: 'tiroir Menu',
+        largeurs: [390],
+        async reached(page) {
+          await listed(page);
+          await page.getByRole('button', { name: 'Menu', exact: true }).click();
+          await page.getByRole('navigation', { name: 'Console fournisseur' }).getByRole('link', { name: 'Service IA' }).waitFor();
+          await page.getByRole('button', { name: 'Fermer', exact: true }).waitFor();
+        },
+      },
     ],
     exclus: {
       'erreur sous un champ': 'la recherche et le filtre d’état acceptent toute saisie : aucune erreur ne s’y affiche.',
@@ -577,6 +598,27 @@ export const consoleScreens = [
         reached: (page) => unconfirmed(page, 'Accès', 'Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.'),
       },
       {
+        // The link handed off and still valid: « Invitation transmise » beside the identifier, without a banner.
+        etat: 'repos', variante: 'invitation transmise',
+        path: pageOf('access', transmis),
+        async reached(page) {
+          await accessShown(page);
+          await page.locator('.sheet-identity').getByText('Invitation transmise', { exact: true }).waitFor();
+          await page.getByText('Connexion Google : Activée').waitFor();
+        },
+      },
+      {
+        // A refused renewal is information: the identifier alone, without a banner; the tab explains it.
+        etat: 'repos', variante: 'renouvellement refusé',
+        path: pageOf('access', refuse),
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Première invitation' }).waitFor();
+          await page.getByText('L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.').waitFor();
+          await page.locator('.sheet-identity').getByText(refuse.slug, { exact: true }).waitFor();
+          await page.getByText('Connexion Google : Activée').waitFor();
+        },
+      },
+      {
         etat: 'chargement', variante: 'actualisation de la connexion Google',
         reponses: { [`GET ${pageOf('access')}?_rsc`]: held },
         async reached(page) {
@@ -697,7 +739,7 @@ export const consoleScreens = [
       {
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('capabilities', enAttente),
-        reached: (page) => unconfirmed(page, 'Capacités', 'Réglages distants indisponibles : le provisionnement de l’espace n’est pas confirmé.'),
+        reached: (page) => unconfirmed(page, 'Capacités', reglagesDistants),
       },
     ],
     exclus: {
@@ -768,29 +810,6 @@ export const consoleScreens = [
       réussite: 'la reprise acceptée change l’espace et rouvre sa fiche dans son nouvel état : la vérification ne modifie aucun espace.',
       'accès retiré': sessionLapsed,
       'dialogue ouvert': 'la reprise se saisit dans la fiche, sans boîte de dialogue.',
-      'menu ouvert': noMenu,
-    },
-  },
-  {
-    nom: 'console assistance',
-    path: pageOf('assistance'),
-    session: 'fournisseur',
-    etats: [
-      { etat: 'repos', reached: assistanceShown },
-      {
-        etat: 'repos', variante: 'provisionnement non confirmé',
-        path: pageOf('assistance', enAttente),
-        reached: (page) => unconfirmed(page, 'Assistance', 'Assistance indisponible : le provisionnement de cet espace n’est pas confirmé.'),
-      },
-    ],
-    exclus: {
-      chargement: serverRendered,
-      attente: 'aucune session représentée ne s’ouvre depuis cette console.',
-      'erreur sous un champ': 'aucun champ ne s’y remplit.',
-      vide: noList,
-      réussite: 'aucune action ne s’y fait.',
-      'accès retiré': sessionLapsed,
-      'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
   },

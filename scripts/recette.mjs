@@ -694,6 +694,23 @@ async function replay(page) {
     }
   }
 
+  // The fiche of an espace says which espace it is and where it stands (#227): its identifier under the
+  // breadcrumb, after « Invitation transmise » while the link handed off is valid, or the status and its
+  // instruction in a banner above the tabs (`banner`, the label of the status). No « Assistance » tab
+  // remains, nor a note that names it.
+  async function assertSheetStatus(slug, {banner, handedOff = false}) {
+    const identity = page.locator('.sheet-identity');
+    await identity.getByText(slug, {exact:true}).waitFor();
+    equal(await identity.getByText('Invitation transmise', {exact:true}).count(), handedOff ? 1 : 0, `« Invitation transmise » sur la fiche de ${slug}`);
+    if (banner) await page.getByRole('status').getByText(`${banner}.`, {exact:true}).waitFor();
+    else if (await page.locator('.provider-content > .notice').count()) throw Error(`Bandeau de statut inattendu sur la fiche de ${slug}`);
+    const tabs = page.getByRole('navigation', {name:'Réglages de l’espace'});
+    await tabs.getByRole('link', {name:'Accès', exact:true}).waitFor();
+    if (await tabs.getByRole('link', {name:'Assistance'}).count() || await page.getByText(/Assistance/).count()) {
+      throw Error(`Assistance encore citée sur la fiche de ${slug}`);
+    }
+  }
+
   async function awaitStatus(slug, status) {
     const row = workspace(slug);
     const expected = row.getByText(status, {exact:true});
@@ -728,7 +745,8 @@ async function replay(page) {
     const recovery = page.getByRole('region', {name:'Reprise du déploiement'});
     await page.getByRole('heading', {name, exact:true}).waitFor();
     await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
-    await page.getByText(/Les réglages distants et l’Assistance sont indisponibles/).waitFor();
+    await page.getByText('Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.', {exact:true}).waitFor();
+    await assertSheetStatus(slug, {banner:fromSecret ? 'Invitation non confirmée' : 'Déploiement non confirmé'});
     if (await page.locator(`a[href="${origin}"]`).count()) throw Error('Origine non confirmée ouverte depuis la fiche');
 
     const endpoint = `${supplier}/api/workspaces/${slug}/recovery`;
@@ -750,7 +768,8 @@ async function replay(page) {
       await page.waitForURL(`${destination}${feedback ? `&reprise=${feedback}` : ''}#reprise`);
     }
     async function sheetStatus(status) {
-      const expected = page.getByText(status, {exact:true});
+      // The fiche shows the status in its banner: « <status>. <instruction> ».
+      const expected = page.getByText(`${status}.`, {exact:true});
       const deadline = Date.now() + 120_000;
       const refresh = recovery.getByRole('button', {name:'Actualiser le suivi'});
       while (Date.now() < deadline) {
@@ -924,13 +943,29 @@ async function replay(page) {
     }
     await assertIconOnly();
     const link = page.getByRole('navigation', {name:'Console fournisseur'}).getByRole('link', {name:'Espaces'});
+    // On a phone, the navigation is in the « Menu » drawer, closed until it is opened.
+    const menu = page.getByRole('button', {name:/^(Menu|Fermer)$/});
+    if (width === 390) {
+      if (await link.isVisible()) throw Error('Navigation visible avant l’ouverture du tiroir à 390 px');
+      await menu.click();
+      equal(await menu.getAttribute('aria-expanded'), 'true', 'Tiroir « Menu » ouvert');
+      equal(await menu.innerText(), 'Fermer', 'Bouton du tiroir ouvert');
+    }
     await link.hover();
     equal(await rendered(link, 'text-decoration-line'), 'none', 'Lien de navigation sans soulignement au survol');
     await page.keyboard.press('Tab');
     await link.focus();
     if (!await link.evaluate(element => element.matches(':focus-visible'))) throw Error('Lien Espaces sans focus clavier');
     equal(await link.getAttribute('aria-current'), 'page', 'Lien Espaces courant');
+    if (width === 390) {
+      await page.keyboard.press('Escape');
+      await link.waitFor({state:'hidden'});
+      await waitForFocus(menu);
+      equal(await menu.innerText(), 'Menu', 'Échap ferme le tiroir « Menu »');
+      equal(await menu.getAttribute('aria-expanded'), 'false', 'Tiroir « Menu » fermé par Échap');
+    }
   }
+  console.log('OK : tiroir « Menu » à 390 px, fermé par Échap, focus rendu à « Menu ».');
   let firstRadius;
   for (const {slug, name: baseName, color, password} of tenants) {
     const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;
@@ -1104,7 +1139,7 @@ async function replay(page) {
         }
         await nativePage.waitForURL(`${supplier}/workspaces/${slug}/branding?vue=a-traiter&q=${slug}#reprise`);
         const deadline = Date.now() + 120_000;
-        while (!await nativePage.getByText('Invitation non confirmée', {exact:true}).isVisible()) {
+        while (!await nativePage.getByText('Invitation non confirmée.', {exact:true}).isVisible()) {
           if (Date.now() > deadline) throw Error('Reprise sans JavaScript : nouveau blocage non observable');
           await nativePage.waitForTimeout(650);
           await nativePage.reload();
@@ -1414,6 +1449,7 @@ async function replay(page) {
     await acknowledge();
     if (needsCorrection) {
       await page.goto(`${supplier}/workspaces/${slug}/access`);
+      await assertSheetStatus(slug, {handedOff:true});
       await page.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true}).click();
       const correction = page.getByRole('dialog', {name:'Corriger l’adresse e-mail', exact:true});
       const address = correction.getByLabel('Nouvelle adresse e-mail');
@@ -1683,6 +1719,15 @@ async function replay(page) {
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
     if (needsCorrection) {
+      // A read the console cannot make is said once, in the box that offers to read again, without a notification.
+      const lapsed = 'La session n’est plus valide. Retournez à la console avant de réessayer.';
+      await page.route(`${supplier}/api/workspaces/${slug}/branding/verify`, route => route.fulfill({status:401}), {times:1});
+      await page.goto(`${supplier}/workspaces/${slug}/branding`);
+      await page.getByRole('alert').filter({hasText:lapsed}).waitFor();
+      await page.getByRole('button', {name:'Recharger l’apparence'}).waitFor();
+      equal(await page.getByText(lapsed).count(), 1, 'Échec de lecture de l’apparence affiché une seule fois');
+      equal(await page.getByRole('region', {name:'Notifications'}).getByText(lapsed).count(), 0, 'Échec de lecture sans notification');
+      console.log('OK : échec de lecture de l’apparence affiché une seule fois, dans l’encadré.');
       // Exercise the notification timers without spending 6 seconds of wall time per check.
       await page.clock.install();
       await page.goto(supplier);
@@ -1871,11 +1916,14 @@ async function replay(page) {
     .getByRole('button', {name:'Renouveler le lien'}).click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   const refusalDeadline = Date.now() + 120_000;
-  while (!await page.getByText('Renouvellement refusé', {exact:true}).isVisible()) {
+  // A refused renewal has no banner: the Accès tab explains it.
+  const refusal = 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.';
+  while (!await page.getByText(refusal, {exact:true}).isVisible()) {
     if (Date.now() > refusalDeadline) throw Error('Renouvellement refusé non confirmé');
     await page.waitForTimeout(650);
     await page.reload();
   }
+  await assertSheetStatus(renewalTenant.slug, {});
   if (await page.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count()) {
     throw Error('Action de remplacement encore disponible après refus');
   }

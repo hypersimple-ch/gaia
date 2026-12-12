@@ -56,8 +56,12 @@ const confirmation = { title: 'Apparence confirmée' };
 const savedToast = { title: 'Apparence enregistrée.' };
 const unconfirmed = { title: 'Modification non confirmée', description: 'L’aperçu montre les valeurs renvoyées par l’espace.', error: true };
 
+function failureMessage(failure: unknown, fallback: Feedback) {
+  return failure instanceof Error ? failure.message : fallback.description;
+}
+
 function failureFeedback(failure: unknown, fallback: Feedback): Feedback {
-  return { ...fallback, description: failure instanceof Error ? failure.message : fallback.description };
+  return { ...fallback, description: failureMessage(failure, fallback) };
 }
 
 async function readSaved(action: string, csrf: string): Promise<BrandingResult> {
@@ -108,6 +112,9 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
   const [colorDraft, setColorDraft] = useState('');
   const [pending, setPending] = useState<Operation | null>('load');
   const [feedback, setFeedback] = useState<Feedback>();
+  // Why the apparence could not be read when none is shown: said once, in the box that offers to read it
+  // again, without a notification.
+  const [readFailure, setReadFailure] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const submitting = useRef(false);
   const initial = useRef<Promise<BrandingResult> | null>(null);
@@ -124,7 +131,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
         else if (verifying) setFeedback(confirmation);
       }
     }, (failure: unknown) => {
-      if (active) setFeedback(failureFeedback(failure, readError));
+      if (active) setReadFailure(failureMessage(failure, readError));
     }).finally(() => {
       if (active) setPending(null);
     });
@@ -139,12 +146,14 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     try {
       const value = await readSaved(action, csrf);
       setSaved(value);
+      setReadFailure(undefined);
       setColorDraft(value.branding.color);
       setRevision((previous) => previous + 1);
       setFieldErrors({});
       setFeedback(value.confirmed ? confirmation : unconfirmed);
     } catch (failure) {
-      setFeedback(failureFeedback(failure, readError));
+      if (saved) setFeedback(failureFeedback(failure, readError));
+      else setReadFailure(failureMessage(failure, readError));
     } finally {
       submitting.current = false;
       setPending(null);
@@ -246,7 +255,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
         </div>
       ) : (
         <div className="provider-read-failure">
-          <Notice error>{feedback?.description ?? readError.description}</Notice>
+          <Notice error>{readFailure ?? readError.description}</Notice>
           <ActionButton type="button" variant="secondary" size="md" isPending={pending === 'verify'} onPress={verify}>
             Recharger l’apparence
           </ActionButton>

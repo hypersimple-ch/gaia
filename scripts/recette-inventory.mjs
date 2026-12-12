@@ -148,18 +148,19 @@ try {
     await settings.getByRole('link', { name, exact: true }).click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Jura', exact: true }).waitFor();
-    await page.getByText('Déploiement non confirmé', { exact: true }).first().waitFor();
+    // The banner of the fiche: « Déploiement non confirmé. <instruction> ».
+    await page.getByText('Déploiement non confirmé.', { exact: true }).waitFor();
   }
-  await page.getByRole('link', { name: 'Assistance', exact: true }).click();
-  await page.getByRole('heading', { name: 'Assistance' }).waitFor();
+  // Assistance is hidden until it exists (#56, #205).
+  assert.equal(await settings.getByRole('link', { name: 'Assistance' }).count(), 0);
   assert.equal(new URL(page.url()).origin, origin);
   await page.getByText('Console fournisseur', { exact: true }).waitFor();
   await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await expectRows('Jura');
   assert.equal(await search.inputValue(), 'jura');
   assert.match(await filter.innerText(), /Déploiement bloqué/);
-  assert.deepEqual(writes, [], 'Consulter les réglages et Assistance ne déclenche aucune opération.');
-  console.log('OK : cinq sections, Assistance sous identité fournisseur et retour aux mêmes critères.');
+  assert.deepEqual(writes, [], 'Consulter les réglages ne déclenche aucune opération.');
+  console.log('OK : cinq sections, sans Assistance, et retour aux mêmes critères.');
 } finally {
   await browser?.close();
   if (provider && provider.exitCode === null && provider.signalCode === null) {

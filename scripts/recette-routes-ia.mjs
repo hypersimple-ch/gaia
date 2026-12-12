@@ -296,7 +296,7 @@ try {
   await page.goto(`${origin}/workspaces/${blockedSpace.slug}/catalogue`);
   await page.getByRole('heading', { name: 'Rhône', level: 1 }).waitFor();
   await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
-  await page.getByText('Échec du déploiement', { exact: true }).waitFor();
+  await page.getByText('Échec du déploiement.', { exact: true }).waitFor();
   await page.getByText('Confirmez le provisionnement de l’espace avant de configurer ses routes IA.').waitFor();
   assert.equal(await page.getByRole('heading', { name: /Connexions/i }).count(), 0);
   assert.equal(await page.locator('.sheet-content input[type="password"]').count(), 0);

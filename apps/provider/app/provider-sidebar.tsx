@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionButton, Pictogram } from '@gaia/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 function initialsOf(email: string): string {
   const local = email.split('@')[0] ?? '';
@@ -18,11 +18,15 @@ export function ProviderSidebar({ csrf, email, home, section }: {
   section?: 'service-ia';
 }) {
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    // Escape closes the drawer and gives the focus back to « Menu », which opened it.
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      toggle.current?.focus();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -36,6 +40,7 @@ export function ProviderSidebar({ csrf, email, home, section }: {
           <span>Console fournisseur</span>
         </a>
         <ActionButton
+          ref={toggle}
           type="button"
           size="sm"
           variant="secondary"
