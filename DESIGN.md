@@ -14,7 +14,9 @@ colors:
   fond-neutre: "#F1F4F8"
   bulle-utilisateur: "#DDE4EC"
   rouge: "#D4574E"
+  rouge-texte: "#B9453B"
   rouge-fond: "#FDF5F4"
+  rouge-bouton-fond: "#FAEBEA"
   barre-haut: "#EEF2F6"
   barre-bas: "#F7F9FB"
   barre-filet: "#EBEEF2"
@@ -104,6 +106,11 @@ components:
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
     minHeight: "40px"
+  button-primary-console:
+    backgroundColor: "{colors.nuit}"
+    textColor: "{colors.blanc}"
+    rounded: "{rounded.controle}"
+    minHeight: "36px"
   button-primary-large:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
@@ -114,14 +121,24 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
     minHeight: "40px"
+  button-secondary-console:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    minHeight: "36px"
   button-tertiary:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
   button-destructive:
-    backgroundColor: "{colors.rouge-fond}"
-    textColor: "#BD493F"
+    backgroundColor: "{colors.rouge-bouton-fond}"
+    textColor: "{colors.rouge-texte}"
     rounded: "{rounded.controle}"
-    minHeight: "32px"
+    minHeight: "40px"
+  button-destructive-console:
+    backgroundColor: "{colors.rouge-bouton-fond}"
+    textColor: "{colors.rouge-texte}"
+    rounded: "{rounded.controle}"
+    minHeight: "36px"
   button-send:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
@@ -223,6 +240,10 @@ components:
     backgroundColor: "{colors.fond-neutre}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.element-de-menu}"
+  menu-item-destructive:
+    textColor: "{colors.rouge-texte}"
+    rounded: "{rounded.element-de-menu}"
+    padding: "8px 10px"
   tab:
     textColor: "{colors.gris-texte}"
     typography: "{typography.label}"
@@ -270,11 +291,14 @@ components:
     height: "48px"
     padding: "6px 8px 6px 6px"
 selecteurs:
-  button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"])']
+  button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"], .gaia-console *)']
+  button-primary-console: ['.gaia-console .gaia-action-button[data-variant="primary"]:not([data-size="lg"], .auth-panel *)']
   button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
-  button-secondary: ['.gaia-action-button[data-variant="secondary"]', ".chat-new", ".workspace-admin-new"]
+  button-secondary: ['.gaia-action-button[data-variant="secondary"]:not(.gaia-console *)', ".chat-new", ".workspace-admin-new"]
+  button-secondary-console: ['.gaia-console .gaia-action-button[data-variant="secondary"]:not([data-size="lg"], .auth-panel *)']
   button-tertiary: ['.gaia-action-button[data-variant="ghost"]']
-  button-destructive: ['.gaia-action-button[data-variant="destructive"]']
+  button-destructive: ['.gaia-action-button[data-variant="destructive"]:not(.gaia-console *)']
+  button-destructive-console: ['.gaia-console .gaia-action-button[data-variant="destructive"]:not([data-size="lg"], .auth-panel *)']
   button-send: [".chat-send"]
   button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
   field: ["input.gaia-input:not([readonly])"]
@@ -294,15 +318,16 @@ selecteurs:
   tooltip: [".chat-tooltip"]
   menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
-    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible])"
-    - '.chat-history-popover [role="menuitem"]:not([data-focused])'
+    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible], [data-destructive])"
+    - '.chat-history-popover [role="menuitem"]:not([data-focused], [data-destructive])'
     - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
     - ".gaia-select-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
   menu-item-selected:
-    - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible])"
-    - '.chat-history-popover [role="menuitem"][data-focused]'
+    - ".gaia-dropdown-item:is([data-hovered], [data-focus-visible]):not([data-destructive])"
+    - '.chat-history-popover [role="menuitem"][data-focused]:not([data-destructive])'
     - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
     - ".gaia-select-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
+  menu-item-destructive: [".gaia-dropdown-item[data-destructive]", '.chat-history-popover [role="menuitem"][data-destructive]']
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
   avatar: [".workspace-avatar"]
@@ -331,19 +356,41 @@ depuis `@gaia/ui`, qui fournit les contrôles Gaia et les primitives RAC de
 composition. Garder le HTML natif pour la structure, les champs cachés et les liens de destination.
 Les menus et dialogues ouverts dans un portail reprennent le thème de l’espace.
 
-`ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`) de la taille.
-La hauteur minimale est de 32 px (`sm`), 40 px (`md`, par défaut ; 44 px sur
-écran tactile) ou 44 px (`lg`). Le libellé peut revenir à la ligne. La largeur
-suit le contenu, sauf demande explicite (`fullWidth`), notamment à la connexion.
+`ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`)
+de la taille. Boutons : 40 px dans l’application, 36 px dans la console ; sur écran
+tactile, zone de toucher de 44 px. Dans l’application, la hauteur minimale est de
+32 px (`sm`), 40 px (`md`, par défaut ; 44 px sur écran tactile) ou 44 px (`lg`).
+La console se signale à la racine de son document (`.gaia-console` sur `<html>`),
+pour que ses dialogues et ses menus, ouverts dans un portail, en relèvent aussi :
+ses écrans ne choisissent pas de taille, et tous ses boutons font 36 px, téléphone
+et dialogues compris (fiches `-console`) ; la carte de connexion garde ses boutons
+de 44 px. Sur écran tactile, chaque bouton de la console garde l’air de 36 px et
+une zone de toucher invisible de 44 px l’entoure ; les boutons à pictogramme seul
+(ⓘ, ⟳, « … », effacer une recherche, fermer une notification) gardent leur taille
+et reçoivent la même zone. Un libellé de bouton n’est jamais coupé ni abrégé : il
+revient à la ligne. La largeur suit le contenu, sauf demande explicite (`fullWidth`),
+notamment à la connexion.
 À l’appui, les boutons rétrécissent de 1,5 % ; avec mouvement réduit, leur taille reste stable.
 
+Un bouton qui supprime ou qui coupe (`destructive`) est rouge pâle à texte rouge :
+fond `rouge-bouton-fond`, texte `rouge-texte`, contour `rouge` (`#D4574E`), à la
+hauteur des autres boutons (40 px dans l’application, 36 px dans la console).
+Dans un menu, les entrées qui suppriment ou qui coupent sont en `rouge-texte`
+(leur pictogramme en `rouge`), en dernier, après un trait quand d’autres entrées
+les précèdent ; `GaiaDropdown` les y place. « … » en fin de libellé dit seulement
+qu’une action est en cours (« Suppression… ») : une commande n’en porte jamais, même
+si elle ouvre un dialogue.
+En couleurs forcées, les boutons ⓘ et ⟳ ont un contour.
+
 Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
-elles sont toutes `sm`. Une action associée à un formulaire le soumet avec sa
-validation native ; une action de copie laisse le dialogue ouvert. Annuler,
-Échap et le clic extérieur ferment sans soumettre, sauf pendant une mutation.
+elles sont toutes `sm` (dans la console, à la taille commune de ses boutons).
+Une action associée à un formulaire le soumet avec sa validation native ; une action
+de copie laisse le dialogue ouvert. Annuler, Échap et le clic extérieur ferment sans
+soumettre, sauf pendant une mutation.
 Sur grand écran, grouper ces actions à droite, à leur largeur naturelle. Si une
 action passe seule sur une ligne, elle en occupe toute la largeur. Sous `40rem`,
-les actions du pied utilisent un texte de 15 px et une hauteur minimale de 44 px.
+les actions du pied utilisent un texte de 15 px et une hauteur minimale de 44 px
+(36 px dans la console).
 
 Pour un bouton à pictogramme seul, donner au `Button` RAC un nom accessible
 et une cible carrée. Conserver les dimensions et les états de
@@ -443,11 +490,14 @@ qu’on a quittée. Le lien et la fermeture offrent une cible d’au moins 32 px
 Sous un `TextField` RAC, utiliser `FieldFeedback` de `@gaia/ui`. Par exemple :
 `<FieldFeedback messages={[message]} error={invalid ? message : undefined} />`,
 avec `isInvalid={invalid}` sur le champ. Seule l’erreur active est annoncée et
-affichée en `--danger` (`#BD493F`), à la place de l’aide facultative (`description`).
+affichée en `rouge-texte` (`#B9453B`), à la place de l’aide facultative (`description`).
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
 L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
 erreur tant que le champ n’est pas invalide.
 Le rouge canonique (`#D4574E`) est réservé aux cadres et pictogrammes, pas au texte.
+`rouge-texte` est le seul rouge de texte : erreur sous un champ, bouton et entrée
+de menu qui suppriment ou qui coupent, et, dans la console, problème à corriger,
+comme le nom d’une route IA dont le modèle a disparu.
 La première étape de connexion rapproche « Continuer » du champ e-mail pour
 compenser l’espace réservé au message de validation.
 
@@ -474,7 +524,8 @@ Elevation:
 - Posé au premier plan: 0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)
 - Ligne choisie: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)
 Don't:
-- Don't écrire du texte en rouge, sauf pour les libellés des champs invalides et les messages d’erreur sous les champs avec `--danger` (`#BD493F`). Ne pas colorer en rouge un bouton d’action destructrice.
+- Don't écrire du texte en rouge, sauf pour les champs invalides, les boutons et les entrées de menu qui suppriment ou qui coupent, et les problèmes à corriger dans la console ; ce rouge est toujours `rouge-texte` (`#B9453B`).
+- Don't couper ni abréger un libellé de bouton ou d’entrée de menu : il revient à la ligne. Pas de « … » en fin de commande ; « … » dit seulement qu’une action est en cours.
 - Don't ajouter une couleur de succès ou d'avertissement.
 - Don't mettre le logo ou un avatar devant les réponses de Gaia.
 - Don't poser une ombre sur ce qui ne flotte pas.
