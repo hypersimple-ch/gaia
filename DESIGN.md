@@ -509,12 +509,13 @@ Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect,
 utiliser `ActionButton variant="ghost"` : il reste un bouton, souligné et sans fond dans tous ses états.
 
-Ne pas afficher de paragraphe explicatif ou de texte d’information en clair
-au-dessus d’un écran, d’un formulaire ou d’une section : placer ce contenu
-derrière `GaiaInfoButton` de `@gaia/ui` (bouton à pictogramme `info` qui ouvre
-le texte en infobulle flottante au survol, au focus clavier ou au clic/appui).
-Garder en clair les états réels, les états vides, les messages de validation
-et les aides courtes de champ.
+Dans la console fournisseur, réduire le texte visible au strict minimum : un
+paragraphe explicatif ou un texte d’information au-dessus d’un écran, d’un
+formulaire ou d’une section passe derrière `GaiaInfoButton` de `@gaia/ui`
+(bouton à pictogramme `info` qui ouvre le texte en infobulle flottante au survol,
+au focus clavier ou au clic/appui). Y garder en clair les états réels, les états
+vides, les messages de validation et les aides courtes de champ. Dans
+l’application, décider au cas par cas : ses phrases d’explication restent en clair.
 
 <!-- impeccable:design-map -->
 Name: Gaia — application
@@ -543,7 +544,7 @@ Don't:
 - Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et
 - Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - Don't agrandir un pictogramme de bouton au survol.
-- Don't afficher un paragraphe explicatif ou texte d’info en clair au-dessus d’un écran ou d’une section : le placer derrière GaiaInfoButton (@gaia/ui) en overlay.
+- Don't afficher dans la console un paragraphe explicatif ou texte d’info en clair au-dessus d’un écran ou d’une section : le placer derrière GaiaInfoButton (@gaia/ui) en overlay ; dans l’application, décider au cas par cas.
 Do:
 - Do réserver nuit aux actions : bouton principal, lien, onglet choisi, interrupteur, numéro
 - (+10 more)
