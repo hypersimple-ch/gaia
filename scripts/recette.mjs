@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
 import replayAdministration from './recette-administration.mjs';
 import { deploymentRefusal } from './recette-refusal.mjs';
+import { assertNoTouchZone, assertTouchZones, withTouchPage } from './recette-touch-zone.mjs';
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
@@ -970,44 +971,21 @@ async function replay(page) {
     }
   }
   console.log('OK : tiroir « Menu » à 390 px, fermé par Échap, focus rendu à « Menu ».');
-  // On a touch screen, an invisible zone of 44 px surrounds each button of the console, which keeps its look:
-  // a touch just above or below it still reaches it, icon-only buttons included; a pixel past the zone, it
-  // does not. With a mouse, there is no zone.
-  const reach = button => button.evaluate(element => {
-    element.scrollIntoView({block:'center', behavior:'instant'});
-    const {top, bottom, left, width, height} = element.getBoundingClientRect();
-    const zone = Math.max(0, (44 - height) / 2);
-    const at = y => element.contains(document.elementFromPoint(left + width / 2, y));
-    return {height: Math.round(height), inside: [at(top - zone + 1), at(bottom + zone - 1)], past: [at(top - zone - 1), at(bottom + zone + 1)]};
-  });
-  const touchContext = await page.context().browser().newContext({
-    hasTouch: true, viewport: {width:390, height:844}, storageState: await page.context().storageState(),
-  });
-  try {
-    const touchPage = await touchContext.newPage();
-    await touchPage.goto(supplier);
-    if (!await touchPage.evaluate(() => matchMedia('(pointer: coarse)').matches)) throw Error('Pointeur tactile attendu');
+  // On a touch screen, a touch just above or below a button of the console still reaches it, icon-only
+  // buttons included; with a mouse, there is no zone.
+  await withTouchPage(page, supplier, async touchPage => {
     const more = touchPage.getByRole('button', {name:/^Plus d’actions pour /}).first();
-    for (const [button, height] of [
+    await assertTouchZones([
       [touchPage.getByRole('button', {name:'Menu', exact:true}), 36],
       [touchPage.getByRole('link', {name:'Créer un espace', exact:true}), 36],
       [more, 32],
       [touchPage.getByRole('button', {name:'Actualiser le suivi', exact:true}), 48],
-    ]) {
-      const subject = await button.getAttribute('aria-label') ?? await button.innerText();
-      const measured = await reach(button);
-      equal(measured.height, height, `Hauteur de « ${subject} » sur écran tactile`);
-      equal(measured.inside.join(), 'true,true', `Toucher juste au-dessus et au-dessous de « ${subject} »`);
-      equal(measured.past.join(), 'false,false', `Toucher au-delà de la zone de 44 px de « ${subject} »`);
-    }
+    ]);
     const moreBox = await more.boundingBox();
     await touchPage.touchscreen.tap(moreBox.x + moreBox.width / 2, moreBox.y - 4);
     await touchPage.getByRole('menu').waitFor();
-  } finally {
-    await touchContext.close();
-  }
-  equal((await reach(page.getByRole('button', {name:/^Plus d’actions pour /}).first())).inside.join(), 'false,false',
-    'Pas de zone de toucher avec une souris');
+  });
+  await assertNoTouchZone(page.getByRole('button', {name:/^Plus d’actions pour /}).first());
   console.log('OK : zone de toucher de 44 px autour des boutons de la console sur écran tactile, boutons à pictogramme seul compris.');
   let firstRadius;
   for (const {slug, name: baseName, color, password} of tenants) {
