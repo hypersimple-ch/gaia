@@ -724,10 +724,19 @@ export const consoleScreens = [
         reached: (page) => accessDialog(page, 'Corriger l’adresse e-mail', 'Corriger l’adresse e-mail'),
       },
       { etat: 'dialogue ouvert', variante: 'désactiver', reached: disableDialog },
+      {
+        // The ⓘ of the connection methods, pinned open by a click: its explanation floats beside the heading.
+        etat: 'menu ouvert', variante: 'informations',
+        async reached(page) {
+          await googleShown(page);
+          await hydrated(page, '.gaia-info-button');
+          await page.getByRole('button', { name: 'Informations sur les méthodes de connexion' }).click();
+          await page.getByRole('note').waitFor();
+        },
+      },
     ],
     exclus: {
       vide: noList,
-      'menu ouvert': noMenu,
     },
   },
   {
