@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { spawnInTerminal } from './terminal.mjs';
 
 export const source = fileURLToPath(new URL('../../', import.meta.url));
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|NODE_EXTRA_CA_CERTS$)/.test(key)));
@@ -25,15 +26,32 @@ export function disposableCheckout(root, name) {
   return checkout;
 }
 
-export const launch = (checkout, fixture) => start(checkout, ['preview:tenant', ...(fixture ? ['--fixture', fixture] : [])]);
+const previewArgs = fixture => ['preview:tenant', ...(fixture ? ['--fixture', fixture] : [])];
+export const launch = (checkout, fixture) => start(checkout, previewArgs(fixture));
+
+// The same preview in a pseudo-terminal, where it may open its window. `stop` types Ctrl-C there: the child
+// is script, not the preview, and a signal to it would hang the terminal up before the preview cleans up.
+export function launchInTerminal(checkout, fixture) {
+  const child = spawnInTerminal(['pnpm', ...previewArgs(fixture)], { cwd: checkout, env });
+  child.stdin.on('error', () => {}); // The preview may end while Ctrl-C is on its way.
+  return follow(child, checkout, () => child.stdin.write('\x03'));
+}
 
 // Starts a root command of the checkout in a process group of its own, which `stop` interrupts.
 export function start(checkout, args, extraEnv = {}) {
   const child = spawn('pnpm', args, {
     cwd: checkout, env: { ...env, ...extraEnv }, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const session = { child, output: '', checkout };
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { session.output += chunk; });
+  return follow(child, checkout, () => {
+    try { process.kill(-child.pid, 'SIGINT'); }
+    catch (error) { if (error.code !== 'ESRCH') throw error; }
+  });
+}
+
+function follow(child, checkout, interrupt) {
+  const session = { child, output: '', checkout, interrupt };
+  // Decoded as one text per stream: a chunk may end in the middle of an accented letter.
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', chunk => { session.output += chunk; });
   session.done = once(child, 'close').then(([code, signal]) => { session.status = code ?? signal; return session.status; });
   return session;
 }
@@ -94,9 +112,6 @@ export function unrelatedDatabase(t) {
 }
 
 export async function stop(session) {
-  if (session.status === undefined) {
-    try { process.kill(-session.child.pid, 'SIGINT'); }
-    catch (error) { if (error.code !== 'ESRCH') throw error; }
-  }
+  if (session.status === undefined) session.interrupt();
   return Promise.race([session.done, sleep(180_000, undefined, { ref: false }).then(() => assert.fail(session.output))]);
 }

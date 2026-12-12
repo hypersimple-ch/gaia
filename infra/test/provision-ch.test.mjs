@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
@@ -20,6 +20,15 @@ const dns = '44444444-4444-4444-4444-444444444444';
 const record = { id: dns, name: `${new URL(origin).hostname}.`, description: resource,
   type: 'A', status: 'ACTIVE', action: 'NONE', records: '192.0.2.1', ttl: 75 };
 
+// The flock this process would run: /usr/bin/flock on Linux, wherever Homebrew's util-linux is linked on macOS.
+function findFlock() {
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = resolve(directory, 'flock');
+    if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
+  }
+  throw Error('flock (util-linux) est introuvable dans le PATH : voir les prérequis du README, « Recette locale, données fictives ».');
+}
+
 function fixture(t, { state = {}, cloud = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'gaia-ch-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -28,6 +37,8 @@ function fixture(t, { state = {}, cloud = {} } = {}) {
   const fake = join(bin, 'openstack');
   writeFileSync(fake, '#!/bin/sh\nexec "$GAIA_TEST_NODE" "$GAIA_TEST_OPENSTACK" "$@"\n');
   chmodSync(fake, 0o755);
+  // The provisioner's PATH stops at this directory and the system's: flock joins it, the rest of Homebrew does not.
+  symlinkSync(findFlock(), join(bin, 'flock'));
   const stateFile = join(root, 'societe-a.json');
   const cloudFile = join(root, 'cloud.json');
   const clockFile = join(root, 'clock');
