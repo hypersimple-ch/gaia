@@ -385,6 +385,21 @@ contour au repos, et les commandes secondaires restent dans le menu à droite.
 Les flèches gauche et droite passent d’une commande à l’autre dans la cellule.
 Sur les trois points, bas ouvre le menu sur le premier choix et haut sur le dernier.
 
+Sur la fiche d’un espace, dans la console, une ligne discrète suit le fil
+d’Ariane, 4 px plus bas (`ligne-de-liste`) : l’identifiant de l’espace, en Geist
+14 px `gris-texte`. Tant que le lien d’invitation transmis est valide, elle
+commence par « Invitation transmise » en `obsidienne` 500, après la coche de
+16 px, puis un point médian. Pour un statut à faire, en cours ou en problème, un
+bandeau se place entre cette ligne et les onglets, large de 1040 px au plus : le
+libellé du statut en gras suivi d’un point, puis sa consigne ; son pictogramme
+de 18 px reste centré sur le texte. À faire ou en cours, c’est un encadré
+d’information (`alert-info`), pictogramme `info` en `gris-texte` ; en problème,
+l’encadré d’erreur (`alert-grave`), cadre et pictogramme `alerte` rouges.
+Libellés, consignes et familles de statuts sont ceux de la liste « Espaces ».
+« Invitation transmise » et « Renouvellement refusé » n’ont pas de bandeau, et
+l’onglet « Accès » ne répète pas une consigne déjà affichée dans le bandeau. Ce
+statut est un état réel : il reste en clair, pas derrière `GaiaInfoButton`.
+
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris
 pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`,
