@@ -380,7 +380,7 @@ Dans un menu, les entrées qui suppriment ou qui coupent sont en `rouge-texte`
 les précèdent ; `GaiaDropdown` les y place. « … » en fin de libellé dit seulement
 qu’une action est en cours (« Suppression… ») : une commande n’en porte jamais, même
 si elle ouvre un dialogue.
-En couleurs forcées, les boutons ⓘ et ⟳ ont un contour.
+En couleurs forcées, les boutons ⓘ, ⟳ et « … » ont un contour.
 
 Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
 elles sont toutes `sm` (dans la console, à la taille commune de ses boutons).
@@ -494,10 +494,14 @@ affichée en `rouge-texte` (`#B9453B`), à la place de l’aide facultative (`de
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
 L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
 erreur tant que le champ n’est pas invalide.
-Le rouge canonique (`#D4574E`) est réservé aux cadres et pictogrammes, pas au texte.
+Le rouge canonique (`#D4574E`) n’est jamais un texte : il dessine le contour du
+bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse
+ou d’un statut en problème de la liste « Espaces ».
 `rouge-texte` est le seul rouge de texte : erreur sous un champ, bouton et entrée
 de menu qui suppriment ou qui coupent, et, dans la console, problème à corriger,
-comme le nom d’une route IA dont le modèle a disparu.
+comme le nom d’une route IA dont le modèle a disparu. Une erreur écrite en rouge
+garde `rouge-texte` pour son cadre et son pictogramme : encadré d’erreur, champ
+invalide, notification d’erreur, problème à corriger de la console.
 La première étape de connexion rapproche « Continuer » du champ e-mail pour
 compenser l’espace réservé au message de validation.
 
