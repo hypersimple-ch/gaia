@@ -205,7 +205,7 @@ try {
 
   // Reopening verifies rotationKey was cleared on cancel.
   await prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
-  assert.equal(await dialog.getByLabel('Nouvelle clé', { exact: true }).inputValue(), '');
+  assert.equal(await keyInput.inputValue(), '');
   await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
 
@@ -220,7 +220,7 @@ try {
 
   // D. Short invalid key ('trop-court'): 422 error under field, key unchanged.
   await prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
-  await dialog.getByLabel('Nouvelle clé', { exact: true }).fill('trop-court');
+  await keyInput.fill('trop-court');
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.getByText('La clé doit compter de 16 à 512 caractères imprimables, sans espace.').waitFor();
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
@@ -228,7 +228,7 @@ try {
 
   // E. Real replacement on Orion / Production (both Alpes & Jura ack): confirmation toast, both instances
   // received new key, subsequent discovery sends NEW Bearer token.
-  await dialog.getByLabel('Nouvelle clé', { exact: true }).fill(prodNewKey);
+  await keyInput.fill(prodNewKey);
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('Rotation confirmée et acquittée par 2 instances.').waitFor();
@@ -244,7 +244,7 @@ try {
 
   // F. Real replacement on Orion / Essais (0 spaces): confirmation message and new key sent on discovery.
   await essaisDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
-  await dialog.getByLabel('Nouvelle clé', { exact: true }).fill(essaisNewKey);
+  await keyInput.fill(essaisNewKey);
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('Clé remplacée dans le registre (aucun espace concerné).').waitFor();

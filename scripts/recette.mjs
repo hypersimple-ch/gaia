@@ -4,7 +4,6 @@ import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
 import replayAdministration from './recette-administration.mjs';
 import { deploymentRefusal } from './recette-refusal.mjs';
-import { assertNoTouchZone, assertTouchZones, withTouchPage } from './recette-touch-zone.mjs';
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
@@ -971,22 +970,6 @@ async function replay(page) {
     }
   }
   console.log('OK : tiroir « Menu » à 390 px, fermé par Échap, focus rendu à « Menu ».');
-  // On a touch screen, a touch just above or below a button of the console still reaches it, icon-only
-  // buttons included; with a mouse, there is no zone.
-  await withTouchPage(page, supplier, async touchPage => {
-    const more = touchPage.getByRole('button', {name:/^Plus d’actions pour /}).first();
-    await assertTouchZones([
-      [touchPage.getByRole('button', {name:'Menu', exact:true}), 36],
-      [touchPage.getByRole('link', {name:'Créer un espace', exact:true}), 36],
-      [more, 32],
-      [touchPage.getByRole('button', {name:'Actualiser le suivi', exact:true}), 48],
-    ]);
-    const moreBox = await more.boundingBox();
-    await touchPage.touchscreen.tap(moreBox.x + moreBox.width / 2, moreBox.y - 4);
-    await touchPage.getByRole('menu').waitFor();
-  });
-  await assertNoTouchZone(page.getByRole('button', {name:/^Plus d’actions pour /}).first());
-  console.log('OK : zone de toucher de 44 px autour des boutons de la console sur écran tactile, boutons à pictogramme seul compris.');
   let firstRadius;
   for (const {slug, name: baseName, color, password} of tenants) {
     const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;

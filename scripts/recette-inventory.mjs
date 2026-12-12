@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { assertNoTouchZone, assertTouchZones, withTouchPage } from './recette-touch-zone.mjs';
 
 // Read-only acceptance against the real provider with a disposable SQLite inventory.
 // No operation against a tenant or existing provider inventory is performed.
@@ -115,6 +116,22 @@ try {
   await searchFor('jura');
   await expectRows('Jura');
   console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro et recherche sur écran étroit.');
+  // On a touch screen, a touch just above or below a button of the console still reaches it, icon-only
+  // buttons included; with a mouse, there is no zone (#228).
+  await withTouchPage(page, `${origin}/`, async touchPage => {
+    const more = touchPage.getByRole('button', { name: /^Plus d’actions pour / }).first();
+    await assertTouchZones([
+      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 36],
+      [touchPage.getByRole('link', { name: 'Créer un espace', exact: true }), 36],
+      [more, 32],
+      [touchPage.getByRole('button', { name: 'Actualiser le suivi', exact: true }), 48],
+    ]);
+    const moreBox = await more.boundingBox();
+    await touchPage.touchscreen.tap(moreBox.x + moreBox.width / 2, moreBox.y - 4);
+    await touchPage.getByRole('menu').waitFor();
+  });
+  await assertNoTouchZone(page.getByRole('button', { name: /^Plus d’actions pour / }).first());
+  console.log('OK : zone de toucher de 44 px autour des boutons de la page Espaces sur écran tactile, « … » compris ; aucune avec une souris.');
   await selectFilter('Déploiement bloqué');
   await companies.getByRole('link', { name: 'Renseigner le déploiement vérifié', exact: true }).click();
   await page.waitForURL(url => url.hash === '#reprise');
@@ -154,6 +171,8 @@ try {
   // Assistance is hidden until it exists (#56, #205).
   assert.equal(await settings.getByRole('link', { name: 'Assistance' }).count(), 0);
   assert.equal(new URL(page.url()).origin, origin);
+  // Still the console's header: at 390 px, its name sits in the closed « Menu » drawer.
+  await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
   await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await expectRows('Jura');
   assert.equal(await search.inputValue(), 'jura');
