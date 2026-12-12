@@ -1,3 +1,5 @@
+import type { PublishedPrice } from './ai-services.ts';
+
 /** Returns the first string value from a Next.js search parameter. */
 export function firstParam(value: string | string[] | undefined): string | undefined {
   return typeof value === 'string' ? value : Array.isArray(value) ? value[0] : undefined;
@@ -34,24 +36,103 @@ export function selectedConnection<
   return undefined;
 }
 
-/** Formats the `<summary>` line for a connection with its count of concerned spaces. */
-export function connectionSummaryText(connectionLabel: string, spacesCount: number): string {
-  if (spacesCount === 0) return `${connectionLabel} · aucun espace concerné`;
-  if (spacesCount === 1) return `${connectionLabel} · 1 espace concerné`;
-  return `${connectionLabel} · ${spacesCount} espaces concernés`;
+/** The title line of a connection: its name, then how many espaces use it (« clé 1 · 2 espaces »). */
+export function connectionTitle(connectionLabel: string, spacesCount: number): { name: string; scope: string } {
+  const scope = spacesCount === 0 ? 'aucun espace' : spacesCount === 1 ? '1 espace' : `${spacesCount} espaces`;
+  return { name: connectionLabel, scope };
 }
 
-/** Computes which connections start expanded: the targeted one if known, otherwise those in use. */
-export function initialOpenConnections<
-  Service extends { connections: { id: string; spaces: readonly unknown[] }[] },
->(services: Service[], selectedConnectionId?: string): Set<string> {
-  if (selectedConnectionId && services.some((service) => service.connections.some((connection) => connection.id === selectedConnectionId))) {
-    return new Set([selectedConnectionId]);
-  }
-  return new Set(
-    services.flatMap((service) =>
-      service.connections.filter((connection) => connection.spaces.length > 0).map((connection) => connection.id)),
-  );
+/** Said once under the title of the page: the cells only show « — ». */
+export const notCommunicatedLegend = '« — » : information que le service ne communique pas.';
+
+/**
+ * What a cell of a model shows: its lines, or « — » for an information the service does not communicate,
+ * with what a screen reader says in its place.
+ */
+export type ModelCell = { lines: string[] } | { notCommunicated: string };
+
+type PublishedModel = {
+  prices: readonly PublishedPrice[];
+  capabilities: readonly string[];
+  contextWindow: number | null;
+  maxOutputTokens: number | null;
+};
+
+const directions = { input: 'entrée', output: 'sortie' } as const;
+
+// How many of a unit make a million tokens: the price column reads per million tokens.
+const perMillion: Record<string, number> = { per_token: 6, per_thousand_tokens: 3, per_million_tokens: 0 };
+
+// An amount, as the service wrote it (digits, at most one point), times ten to the power `shift`: the point
+// moves, so nothing is rounded.
+function shifted(amount: string, shift: number): string {
+  if (!shift) return amount;
+  const [whole, fraction = ''] = amount.split('.');
+  const digits = `${whole}${fraction.padEnd(shift, '0')}`;
+  const point = whole.length + shift;
+  const integer = digits.slice(0, point).replace(/^0+(?=\d)/, '') || '0';
+  const decimals = digits.slice(point).replace(/0+$/, '');
+  return decimals ? `${integer}.${decimals}` : integer;
+}
+
+// One line per direction, input first; a direction the service does not publish says so.
+function priceLines(prices: readonly PublishedPrice[]): string[] {
+  return (['input', 'output'] as const).map((direction) => {
+    const price = prices.find((entry) => entry.direction === direction);
+    if (!price) return `${directions[direction]} non communiquée`;
+    const shift = perMillion[price.unit];
+    return shift === undefined
+      ? `${price.amount} ${price.currency} par ${price.unit} en ${directions[direction]}`
+      : `${shifted(price.amount, shift)} ${price.currency} en ${directions[direction]}`;
+  });
+}
+
+// A number of tokens, grouped by thousands with a narrow no-break space, as Swiss French writes it. Written
+// here rather than by Intl: the server and the browser hold different locale data, and must agree.
+function tokenCount(count: number): string {
+  return `${String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} tokens`;
+}
+
+/** The columns of a model in the table of its connection, from what its service published. */
+export function modelColumns(model: PublishedModel): Record<'price' | 'capabilities' | 'contextWindow' | 'maxOutputTokens', ModelCell> {
+  return {
+    price: model.prices.length ? { lines: priceLines(model.prices) } : { notCommunicated: 'non communiqué' },
+    capabilities: model.capabilities.length ? { lines: [model.capabilities.join(', ')] } : { notCommunicated: 'non communiquées' },
+    contextWindow: model.contextWindow === null ? { notCommunicated: 'non communiquée' } : { lines: [tokenCount(model.contextWindow)] },
+    maxOutputTokens: model.maxOutputTokens === null ? { notCommunicated: 'non communiquée' } : { lines: [tokenCount(model.maxOutputTokens)] },
+  };
+}
+
+/** Beyond this many discovered models, a connection offers a field to filter them. */
+export const discoveredFilterThreshold = 8;
+
+/**
+ * The discovered models of a connection it has not pre-registered yet, shown in its table under one line
+ * that counts them; beyond `discoveredFilterThreshold`, they can be filtered by identifier. None: no group.
+ */
+export function discoveredGroup<Model extends { id: string }>(
+  discovered: readonly Model[],
+  registered: readonly { modelId: string }[],
+  filter = '',
+): { title: string; filterable: boolean; shown: Model[] } | undefined {
+  const known = new Set(registered.map(({ modelId }) => modelId));
+  const offered = discovered.filter(({ id }) => !known.has(id));
+  if (!offered.length) return undefined;
+  const filterable = offered.length > discoveredFilterThreshold;
+  const needle = filterable ? filter.trim().toLocaleLowerCase('fr') : '';
+  return {
+    title: `Découverts, pas encore préenregistrés (${offered.length})`,
+    filterable,
+    shown: needle ? offered.filter(({ id }) => id.toLocaleLowerCase('fr').includes(needle)) : offered,
+  };
+}
+
+const swissDate = new Intl.DateTimeFormat('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Zurich' });
+
+/** The alert line under a pre-registered model the last successful discovery no longer listed. */
+export function missingModelWarning(modelId: string, missingSince: string | null): string {
+  const since = missingSince ? ` le ${swissDate.format(new Date(missingSince))}` : '';
+  return `${modelId} a disparu du service${since} : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.`;
 }
 
 /** Formats an unambiguous service + named connection label. */

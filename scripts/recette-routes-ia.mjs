@@ -113,33 +113,33 @@ try {
   await page.getByLabel('Nom du service').fill('Orion');
   await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v1`);
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
-  await page.getByRole('heading', { name: 'Orion', level: 2 }).waitFor();
+  await page.getByRole('heading', { name: 'Orion', level: 3 }).waitFor();
 
-  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 2 }) });
+  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 3 }) });
 
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Production');
   await page.getByLabel('Clé', { exact: true }).fill(prodKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
-  await orionSection.getByText('Production · aucun espace concerné').waitFor();
+  await orionSection.getByRole('heading', { name: 'Production · aucun espace', level: 4, exact: true }).waitFor();
 
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Essais');
   await page.getByLabel('Clé', { exact: true }).fill(essaisKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
-  await orionSection.getByText('Essais · aucun espace concerné').waitFor();
+  await orionSection.getByRole('heading', { name: 'Essais · aucun espace', level: 4, exact: true }).waitFor();
 
-  const prodDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Production ·' });
-  const essaisDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Essais ·' });
-  const prodId = (await prodDetails.getAttribute('id')).replace(/^connexion-/, '');
+  const prodConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Production · /, level: 4 }) });
+  const essaisConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Essais · /, level: 4 }) });
+  const prodId = (await prodConnection.getAttribute('id')).replace(/^connexion-/, '');
 
-  await prodDetails.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
-  await prodDetails.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
-  await prodDetails.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
+  await prodConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
 
-  await essaisDetails.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
-  await essaisDetails.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
-  await essaisDetails.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
+  await essaisConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
+  await essaisConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
 
   // Verify legacy /workspaces/alpes/assignments redirects to /workspaces/alpes/catalogue preserving query params.
   await page.goto(`${origin}/workspaces/alpes/assignments?vue=invitation-prete&q=alpes`);
@@ -266,9 +266,9 @@ try {
   await page.locator('.assignments-routes').getByRole('link', { name: 'Production', exact: true }).first().click();
   await page.waitForURL(`${origin}/service-ia?connexion=${prodId}#connexion-${prodId}`);
   await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).getByText('Console fournisseur', { exact: true }).waitFor();
-  await page.locator(`#connexion-${prodId}[open][data-selected="true"]`).waitFor();
+  await page.locator(`#connexion-${prodId}[data-selected="true"]`).waitFor();
 
-  await page.locator(`#connexion-${prodId} .service-ia-spaces`).first().getByRole('link', { name: 'Alpes', exact: true }).click();
+  await page.locator(`#connexion-${prodId} .service-ia-spaces-cell`).first().getByRole('link', { name: 'Alpes', exact: true }).click();
   await page.waitForURL(`${origin}/workspaces/alpes/catalogue?depuis=connexion&connexion=${prodId}`);
   await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).getByText('Console fournisseur', { exact: true }).waitFor();
   const sheetBreadcrumb = page.locator('nav.gaia-breadcrumb[aria-label="Fil d’Ariane"]');
@@ -279,7 +279,7 @@ try {
   const backToConn = page.getByRole('link', { name: 'Retour à Orion / Production', exact: true });
   await backToConn.click();
   await page.waitForURL(`${origin}/service-ia?connexion=${prodId}#connexion-${prodId}`);
-  await page.locator(`#connexion-${prodId}[open][data-selected="true"]`).waitFor();
+  await page.locator(`#connexion-${prodId}[data-selected="true"]`).waitFor();
 
   // Filtered Espaces (/?vue=...&q=...) -> Alpes -> Routes IA -> breadcrumb Espaces restores search & filter.
   await page.goto(`${origin}/?vue=invitation-prete&q=alpes`);

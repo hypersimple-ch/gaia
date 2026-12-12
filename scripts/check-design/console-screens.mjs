@@ -226,26 +226,48 @@ const noList = 'aucune liste ne s’y affiche.';
 const serverRendered = 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.';
 const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « repos ».';
 
-// The common registry of AI services (« Service IA »), its services and their connections shown. A console
-// asks no discovery of its own: its endpoints are fictitious, and the states below give it the answers of
-// the services, as the browser does for the fictitious espaces.
+// The common registry of AI services (« Service IA »), one card per service and one table per connection,
+// always open. A console asks no discovery of its own: its endpoints are fictitious, and the states below
+// give it the answers of the services, as the browser does for the fictitious espaces. flash-v4, which
+// disappeared from Service B, carries its alert line under its row.
 async function serviceIaShown(page) {
   await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
-  await page.getByRole('heading', { name: 'Service A', level: 2 }).waitFor();
-  await page.getByRole('heading', { name: 'Service B', level: 2 }).waitFor();
-  await page.getByText('clé 1 · 2 espaces concernés', { exact: true }).waitFor();
-  await page.getByText('clé 2 · aucun espace concerné', { exact: true }).waitFor();
-  await page.getByText('Aucun modèle découvert pour cette connexion.').first().waitFor();
+  await page.getByRole('heading', { name: 'Service A', level: 3 }).waitFor();
+  await page.getByRole('heading', { name: 'Service B', level: 3 }).waitFor();
+  await page.getByRole('heading', { name: 'clé 1 · 2 espaces', level: 4, exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'clé 2 · aucun espace', level: 4, exact: true }).waitFor();
+  await page.getByText('« — » : information que le service ne communique pas.', { exact: true }).waitFor();
+  await page.getByText('flash-v4 a disparu du service le 02.12.2026').waitFor();
   await hydrated(page, '.service-ia-registry');
 }
 
+// A connection of the registry, by its title: « clé 1 · 2 espaces ».
+const connectionNamed = (page, title) => page.locator('.service-ia-connection')
+  .filter({ has: page.getByRole('heading', { name: title, level: 4, exact: true }) });
+
 // The connection A/clé 1 asked for the models its key gives access to: alpha-v2 and beta-v3 are
-// pre-registered, gamma-v1 is discovered and offered, and a price the service does not publish is said so.
+// pre-registered, gamma-v1 is discovered and offered in the same table, under the row of its group.
 async function modelesDecouverts(page) {
   await serviceIaShown(page);
   await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
   await page.getByRole('button', { name: 'Préenregistrer gamma-v1' }).waitFor();
-  await page.getByText('Prix publié : non communiqué').first().waitFor();
+  await page.getByText('Découverts, pas encore préenregistrés (1)', { exact: true }).waitFor();
+}
+
+// A/clé 1 discovered nine models it did not pre-register: beyond eight, a field filters them.
+const decouverteNombreuse = (() => {
+  const answer = fournisseur.reponseDecouverte(fournisseur.registreModeles[0].connectionId);
+  const [gamma] = answer.discovery.models.filter(({ id }) => id === 'gamma-v1');
+  const more = ['delta-v1', 'delta-v2', 'epsilon-v1', 'zeta-v1', 'eta-v1', 'theta-v1', 'iota-v1', 'kappa-v1']
+    .map((id) => ({ ...gamma, id }));
+  return { ...answer, discovery: { ...answer.discovery, models: [...answer.discovery.models, ...more] } };
+})();
+
+async function filtreDecouverts(page) {
+  await serviceIaShown(page);
+  await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
+  await page.getByText('Découverts, pas encore préenregistrés (9)', { exact: true }).waitFor();
+  return page.getByRole('searchbox', { name: 'Filtrer les modèles découverts de « clé 1 »', exact: true });
 }
 
 // The model A/clé 1 discovered and did not pre-register yet: its pre-registration asked.
@@ -284,8 +306,7 @@ async function connectionDeleteAsked(page) {
 // The key replacement dialog of A/clé 1 (used by Cabinet des Alpes and Rouge Conseil), open before validation.
 async function keyReplaceUsedAsked(page) {
   await serviceIaShown(page);
-  await page.locator('details.service-ia-connection', { hasText: 'clé 1 · 2 espaces concernés' }).first()
-    .getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  await connectionNamed(page, 'clé 1 · 2 espaces').getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const shown = await dialog(page, 'Remplacer la clé de connexion');
   await shown.getByText('Portée inter-espaces — connexion Service A / clé 1 : cette action remplace la clé pour les espaces Cabinet des Alpes, Rouge Conseil.', { exact: true }).waitFor();
 }
@@ -293,9 +314,7 @@ async function keyReplaceUsedAsked(page) {
 // The key replacement dialog of A/clé 2 (unused by any espace), open before validation.
 async function keyReplaceUnusedAsked(page) {
   await serviceIaShown(page);
-  const details = page.locator('details.service-ia-connection', { hasText: 'clé 2 · aucun espace concerné' });
-  await details.locator('summary').click();
-  await details.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  await connectionNamed(page, 'clé 2 · aucun espace').getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const shown = await dialog(page, 'Remplacer la clé de connexion');
   await shown.getByText('Connexion Service A / clé 2 : aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
 }
@@ -1008,13 +1027,12 @@ export const consoleScreens = [
         etat: 'repos', variante: 'connexion ciblée',
         async reached(page) {
           await serviceIaShown(page);
-          const details = page.locator('details.service-ia-connection', { hasText: 'clé 2 · aucun espace concerné' });
-          const domId = await details.getAttribute('id');
+          const domId = await connectionNamed(page, 'clé 2 · aucun espace').getAttribute('id');
           const connectionId = domId.replace(/^connexion-/, '');
           await page.goto(`${new URL(page.url()).origin}/service-ia?connexion=${encodeURIComponent(connectionId)}`);
           await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByText('clé 2').waitFor();
           await page.getByRole('link', { name: 'Voir tout le registre' }).waitFor();
-          await page.locator(`#${domId}[open][data-selected="true"]`).waitFor();
+          await page.locator(`#${domId}[data-selected="true"]`).waitFor();
           await hydrated(page, '.service-ia-registry');
         },
       },
@@ -1065,7 +1083,7 @@ export const consoleScreens = [
           await serviceIaShown(page);
           await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).nth(1).click();
           await page.getByText('Découverte impossible : Le service a refusé la liste des modèles (HTTP 503).').waitFor();
-          await page.getByText('Disparu du service depuis le').waitFor();
+          await page.getByText('flash-v4 a disparu du service le 02.12.2026').waitFor();
         },
       },
       {
@@ -1109,14 +1127,38 @@ export const consoleScreens = [
         },
       },
       {
-        // The espaces concerned are shown for each connection and each pre-registered model; a model or a
-        // connection no assignment uses says so.
-        etat: 'repos', variante: 'espaces concernés',
+        // Beyond eight models discovered and not pre-registered, a field filters them: here, the deltas.
+        etat: 'repos', variante: 'filtre des modèles découverts',
+        reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteNombreuse) },
+        async reached(page) {
+          const filter = await filtreDecouverts(page);
+          await filter.fill('delta');
+          await page.getByRole('button', { name: 'Préenregistrer delta-v2', exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Préenregistrer gamma-v1', exact: true }).waitFor({ state: 'detached' });
+        },
+      },
+      {
+        // A filter that keeps none of the models discovered says so in the table.
+        etat: 'vide', variante: 'filtre sans résultat',
+        reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteNombreuse) },
+        async reached(page) {
+          const filter = await filtreDecouverts(page);
+          await filter.fill('omega');
+          await page.getByText('Aucun modèle découvert ne correspond à ce filtre.', { exact: true }).waitFor();
+        },
+      },
+      {
+        // A connection that pre-registers no model any more (memo-v1 deleted from A/clé 2): « Découvrir les
+        // modèles » follows its empty line.
+        etat: 'repos', variante: 'connexion sans modèle',
+        reponses: { 'POST /api/ai-models/delete': answered(204) },
         async reached(page) {
           await serviceIaShown(page);
-          await page.getByText('Espaces concernés :').first().waitFor();
-          await page.locator('summary', { hasText: 'clé 2 · aucun espace concerné' }).click();
-          await page.getByText('Aucun espace concerné : aucune affectation ne l’utilise.').first().waitFor();
+          await page.getByRole('button', { name: 'Supprimer memo-v1', exact: true }).click();
+          await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await page.getByRole('button', { name: 'Fermer la notification', exact: true }).click();
+          await connectionNamed(page, 'clé 2 · aucun espace').getByText('Aucun modèle préenregistré.', { exact: true }).waitFor();
+          await page.locator('.gaia-action-toast').waitFor({ state: 'detached' });
         },
       },
       {
@@ -1157,7 +1199,6 @@ export const consoleScreens = [
         reponses: { 'POST /api/ai-models/delete': answered(204) },
         ...withKeptToast('Modèle préenregistré supprimé.', async (page) => {
           await serviceIaShown(page);
-          await page.locator('summary', { hasText: 'clé 2 · aucun espace concerné' }).click();
           await page.getByRole('button', { name: 'Supprimer memo-v1', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
         }),
@@ -1168,7 +1209,6 @@ export const consoleScreens = [
         reponses: { 'POST /api/ai-services/connections/delete': answered(204) },
         ...withKeptToast('Connexion d’inférence supprimée.', async (page) => {
           await serviceIaShown(page);
-          await page.locator('summary', { hasText: 'clé 2 · aucun espace concerné' }).click();
           await page.getByRole('button', { name: 'Actions de la connexion « clé 2 »', exact: true }).click();
           await page.getByRole('menuitem', { name: 'Supprimer la connexion « clé 2 »', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();

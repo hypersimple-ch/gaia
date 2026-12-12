@@ -8,6 +8,15 @@ const prodKey = 'orion-prod-key-0123456789abcdef';
 const prodRotatedKey = 'orion-prod-rotated-0123456789abc';
 const essaisKey = 'orion-essais-key-0123456789ab';
 
+// The synthetic Orion answers its list of models at once, unless the recipe holds it (« Découverte… ») or
+// takes it down (the discovery fails and what was discovered stays).
+let orionHeld = Promise.resolve();
+let orionDown = false;
+// Seven more models for Production: with atlas-v2 and orion-mini, nine are discovered, beyond the eight
+// above which a field filters them.
+const moreProductionModels = ['nova-1', 'nova-2', 'nova-3', 'vega-1', 'vega-2', 'lyra-1', 'lyra-2']
+  .map(id => ({ id, owned_by: 'orion', capabilities: ['chat'] }));
+
 const harness = await startProviderRecetteHarness({
   prefix: 'gaia-service-ia-recipe-',
   email: 'service-ia-recipe@example.invalid',
@@ -19,7 +28,13 @@ const harness = await startProviderRecetteHarness({
   createStore: () => ({ routes: [], connections: {}, chat: { descriptions: {}, fallbackOrder: [] } }),
   handleOrion(request, response) {
     request.resume();
-    request.on('end', () => {
+    request.on('end', async () => {
+      await orionHeld;
+      if (orionDown) {
+        response.writeHead(503, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'unavailable' }));
+        return;
+      }
       if (request.method !== 'GET' || request.url !== '/v1/models') {
         response.writeHead(404, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'not_found' }));
@@ -45,6 +60,7 @@ const harness = await startProviderRecetteHarness({
               capabilities: ['chat'],
               context_window: 32_768,
             },
+            ...moreProductionModels,
           ],
         }));
         return;
@@ -109,59 +125,68 @@ try {
   await page.getByLabel('Nom du service').fill('Orion');
   await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v1`);
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
-  await page.getByRole('heading', { name: 'Orion', level: 2 }).waitFor();
+  await page.getByRole('heading', { name: 'Orion', level: 3 }).waitFor();
 
-  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 2 }) });
+  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 3 }) });
 
   // Register Production and Essais connections.
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Production');
   await page.getByLabel('Clé', { exact: true }).fill(prodKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
-  await orionSection.getByText('Production · aucun espace concerné').waitFor();
+  await orionSection.getByRole('heading', { name: 'Production · aucun espace', level: 4, exact: true }).waitFor();
 
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Essais');
   await page.getByLabel('Clé', { exact: true }).fill(essaisKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
-  await orionSection.getByText('Essais · aucun espace concerné').waitFor();
+  await orionSection.getByRole('heading', { name: 'Essais · aucun espace', level: 4, exact: true }).waitFor();
 
-  const prodDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Production ·' });
-  const essaisDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Essais ·' });
-  const prodId = (await prodDetails.getAttribute('id')).replace(/^connexion-/, '');
-  const essaisId = (await essaisDetails.getAttribute('id')).replace(/^connexion-/, '');
+  const prodConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Production · /, level: 4 }) });
+  const essaisConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Essais · /, level: 4 }) });
+  const prodId = (await prodConnection.getAttribute('id')).replace(/^connexion-/, '');
+  const essaisId = (await essaisConnection.getAttribute('id')).replace(/^connexion-/, '');
 
-  // Verify GaiaDisclosure accordion height transition and reduced-motion override.
-  const disclosureAnimation = await prodDetails.evaluate((element) => {
-    const style = getComputedStyle(element);
-    const contentStyle = getComputedStyle(element, '::details-content');
-    return {
-      hasClass: element.classList.contains('gaia-disclosure'),
-      interpolateSize: style.interpolateSize,
-      transitionProperty: contentStyle.transitionProperty,
-    };
-  });
-  assert.equal(disclosureAnimation.hasClass, true);
-  assert.equal(disclosureAnimation.interpolateSize, 'allow-keywords');
-  assert.match(disclosureAnimation.transitionProperty, /block-size/);
+  // Connections are always open: each has its title line, and « Découvrir les modèles » under its table,
+  // or under « Aucun modèle préenregistré. » while it holds none.
+  await prodConnection.getByText('Aucun modèle préenregistré.', { exact: true }).waitFor();
+  assert.equal(await page.locator('details.service-ia-connection, .service-ia-connection summary').count(), 0, 'Aucune connexion repliable');
 
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const reducedTransition = await prodDetails.evaluate((element) => getComputedStyle(element, '::details-content').transitionProperty);
-  assert.equal(reducedTransition, 'none');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Discover on Production: « Découverte… » while Orion answers; nine models, the filter beyond eight.
+  let releaseOrion;
+  orionHeld = new Promise(resolve => { releaseOrion = resolve; });
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Découverte…' }).waitFor();
+  releaseOrion();
+  orionHeld = Promise.resolve();
+  await prodConnection.getByText('Découverts, pas encore préenregistrés (9)', { exact: true }).waitFor();
+  await prodConnection.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor();
+  const prodFilter = prodConnection.getByRole('searchbox', { name: 'Filtrer les modèles découverts de « Production »' });
+  await prodFilter.fill('atlas');
+  await prodConnection.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor({ state: 'detached' });
+  await prodFilter.fill('aucun-modele');
+  await prodConnection.getByText('Aucun modèle découvert ne correspond à ce filtre.', { exact: true }).waitFor();
+  await prodFilter.fill('atlas');
 
-  // Discover, filter, and pre-register atlas-v2 on Production (known published price).
-  await prodDetails.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
-  await prodDetails.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor();
-  await prodDetails.getByRole('searchbox', { name: 'Filtrer les modèles découverts de « Production »' }).fill('atlas');
-  await prodDetails.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor({ state: 'detached' });
-  await prodDetails.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
-  await prodDetails.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+  // Pre-register atlas-v2 on Production (known published price): eight models left, so no filter any more.
+  await prodConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
+  await prodConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+  await prodConnection.getByText('Découverts, pas encore préenregistrés (8)', { exact: true }).waitFor();
+  assert.equal(await prodFilter.count(), 0, 'Pas de filtre pour huit modèles découverts');
 
-  // Discover and pre-register atlas-v2 on Essais (missing published price: « non communiqué »).
-  await essaisDetails.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
-  await essaisDetails.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
-  await essaisDetails.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+  // A discovery that fails says so just under its link, and erases nothing of what was discovered.
+  orionDown = true;
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByText(/^Découverte impossible : .* Ce qui était découvert reste affiché\.$/).waitFor();
+  await prodConnection.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor();
+  orionDown = false;
+
+  // Discover and pre-register atlas-v2 on Essais (missing published price: « — »), with no filter for one model.
+  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
+  await essaisConnection.getByText('Découverts, pas encore préenregistrés (1)', { exact: true }).waitFor();
+  assert.equal(await essaisConnection.getByRole('searchbox').count(), 0);
+  await essaisConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
+  await essaisConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
 
   // Assign Orion / Production / atlas-v2 to Alpes and Jura via the real workspace assignment UI.
   for (const [slug, name, inputTariff, outputTariff] of [
@@ -183,57 +208,57 @@ try {
     await page.getByText('Affectation poussée vers l’espace.').waitFor();
   }
 
-  // Reopen /service-ia and verify Variante A hierarchy, prices, spaces concerned, and zero Gaia tariffs.
+  // Reopen /service-ia: one card per service, one table per connection, both open, the legend once.
   await page.goto(`${origin}/service-ia`);
   await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
-  assert.equal(await prodDetails.getAttribute('open'), '');
-  assert.equal(await essaisDetails.getAttribute('open'), null);
-  await prodDetails.locator('summary', { hasText: 'Production · 2 espaces concernés' }).waitFor();
-  await essaisDetails.locator('summary', { hasText: 'Essais · aucun espace concerné' }).waitFor();
+  assert.equal(await page.getByText('« — » : information que le service ne communique pas.', { exact: true }).count(), 1);
+  await prodConnection.getByRole('heading', { name: 'Production · 2 espaces', level: 4, exact: true }).waitFor();
+  await essaisConnection.getByRole('heading', { name: 'Essais · aucun espace', level: 4, exact: true }).waitFor();
 
-  // Production shows Orion / Production, <code>atlas-v2</code>, published price with currency & unit, and Alpes + Jura.
-  await prodDetails.getByText('Orion / Production', { exact: true }).waitFor();
-  await prodDetails.locator('code', { hasText: 'atlas-v2' }).waitFor();
-  await prodDetails.getByText('Prix publié : 1.50 CHF par million de tokens (entrée) · 6 CHF par million de tokens (sortie)').waitFor();
-  const prodRegistered = prodDetails.locator('.service-ia-registered');
-  await prodRegistered.getByRole('link', { name: 'Alpes' }).waitFor();
-  await prodRegistered.getByRole('link', { name: 'Jura' }).waitFor();
-  assert.equal(/500|800|600|900|barème/i.test(await prodDetails.innerText()), false, 'Aucun tarif Gaia dans le registre');
+  // Production: atlas-v2 with its published price per million tokens, its capabilities, its context and
+  // output, and Alpes + Jura as links to their fiches; never a Gaia tariff.
+  const prodTable = page.getByRole('grid', { name: 'Orion Production', exact: true });
+  const cellsOf = (row) => row.getByRole('gridcell').allInnerTexts();
+  const atlasRow = (table) => table.getByRole('row').filter({ has: page.locator('code', { hasText: /^atlas-v2$/ }) });
+  const prodAtlas = atlasRow(prodTable);
+  await prodAtlas.waitFor();
+  assert.deepEqual((await cellsOf(prodAtlas)).map(text => text.trim()).slice(0, 5),
+    ['1.50 CHF en entrée\n6 CHF en sortie', 'chat, tools', '128\u202f000 tokens', '4\u202f096 tokens', 'Alpes\nJura']);
+  await prodAtlas.getByRole('link', { name: 'Alpes' }).waitFor();
+  await prodAtlas.getByRole('link', { name: 'Jura' }).waitFor();
+  assert.equal(/500|800|600|900|barème/i.test(await prodConnection.innerText()), false, 'Aucun tarif Gaia dans le registre');
 
-  // Expand Essais by clicking its <summary> and verify non communiqué + unused message.
-  await essaisDetails.locator('summary').click();
-  assert.equal(await essaisDetails.getAttribute('open'), '');
-  await essaisDetails.getByText('Orion / Essais', { exact: true }).waitFor();
-  await essaisDetails.locator('code', { hasText: 'atlas-v2' }).waitFor();
-  await essaisDetails.getByText('Prix publié : non communiqué').waitFor();
-  await essaisDetails.getByText('Aucun espace concerné : aucune affectation ne l’utilise.').first().waitFor();
+  // Essais: what Orion does not publish is « — », read « non communiqué » by a screen reader; no espace.
+  const essaisAtlas = atlasRow(page.getByRole('grid', { name: 'Orion Essais', exact: true }));
+  await essaisAtlas.waitFor();
+  const essaisPrice = essaisAtlas.getByRole('gridcell').first();
+  assert.equal(await essaisPrice.locator('[aria-hidden="true"]').innerText(), '—');
+  assert.equal(await essaisPrice.locator('.sr-only').innerText(), 'non communiqué');
+  assert.match(await essaisAtlas.innerText(), /Aucun/);
 
-  // Test ?connexion=<essaisId> focus: structural breadcrumb + Voir tout le registre + open & data-selected.
+  // Test ?connexion=<essaisId> focus: structural breadcrumb + Voir tout le registre + data-selected.
   await page.goto(`${origin}/service-ia?connexion=${encodeURIComponent(essaisId)}`);
   const breadcrumb = page.getByRole('navigation', { name: 'Fil d’Ariane' });
   await breadcrumb.getByRole('link', { name: 'Service IA' }).waitFor();
   await breadcrumb.getByText('Orion', { exact: true }).waitFor();
   await breadcrumb.getByRole('link', { name: 'Essais' }).waitFor();
-  assert.equal(await page.locator(`#connexion-${essaisId}`).getAttribute('open'), '');
   assert.equal(await page.locator(`#connexion-${essaisId}`).getAttribute('data-selected'), 'true');
-  assert.equal(await page.locator(`#connexion-${prodId}`).getAttribute('open'), null);
   assert.equal(await page.locator(`#connexion-${prodId}`).getAttribute('data-selected'), null);
 
   // Return to full registry via Voir tout le registre.
   await page.getByRole('link', { name: 'Voir tout le registre' }).click();
   await page.waitForURL(`${origin}/service-ia`);
-  assert.equal(await page.locator(`#connexion-${prodId}`).getAttribute('open'), '');
   assert.equal(await page.locator(`#connexion-${essaisId}`).getAttribute('data-selected'), null);
 
   // Verify 409 deletion refusal on still-assigned Production atlas-v2 names Alpes and Jura.
-  await prodDetails.getByRole('button', { name: 'Supprimer atlas-v2', exact: true }).click();
+  await prodConnection.getByRole('button', { name: 'Supprimer atlas-v2', exact: true }).click();
   const deleteDialog = page.getByRole('dialog');
   await deleteDialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await deleteDialog.getByText(/Alpes.*Jura/).waitFor();
   await deleteDialog.getByRole('button', { name: 'Annuler', exact: true }).click();
 
   // Verify key rotation on Production pushes to both Alpes and Jura.
-  await prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const rotateDialog = page.getByRole('dialog');
   await rotateDialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await rotateDialog.getByText('Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.', { exact: true }).waitFor();
@@ -245,7 +270,7 @@ try {
 
   // The entries of a menu that delete or cut off come last, in the order of the others, and are reached by
   // the keyboard like them: down opens the menu on the first entry.
-  const prodMenu = prodDetails.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
+  const prodMenu = prodConnection.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
   await prodMenu.focus();
   await prodMenu.press('ArrowDown');
   const prodEntries = page.getByRole('menu').getByRole('menuitem');
@@ -278,18 +303,22 @@ try {
     await touchPage.getByRole('menuitem', { name: 'Désactiver en urgence', exact: true }).waitFor();
     await touchPage.keyboard.press('Escape');
   });
-  await assertNoTouchZone(prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }));
-  await assertNoTouchZone(prodDetails.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true }));
+  await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }));
+  await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true }));
 
-  // Verify deleting unused Essais succeeds.
-  await essaisDetails.locator('summary').click();
-  await essaisDetails.getByRole('button', { name: 'Actions de la connexion « Essais »', exact: true }).click();
+  // Deleting the unused atlas-v2 of Essais leaves it without model; then deleting unused Essais succeeds.
+  await essaisConnection.getByRole('button', { name: 'Supprimer atlas-v2', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await page.getByText('Modèle préenregistré supprimé.').waitFor();
+  await essaisConnection.getByText('Aucun modèle préenregistré.', { exact: true }).waitFor();
+  await essaisConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).waitFor();
+  await essaisConnection.getByRole('button', { name: 'Actions de la connexion « Essais »', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Supprimer la connexion « Essais »', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText('Connexion d’inférence supprimée.').waitFor();
-  await essaisDetails.waitFor({ state: 'detached' });
+  await essaisConnection.waitFor({ state: 'detached' });
 
-  console.log('OK : Service IA variante A, navigation globale, ?connexion=, Orion/Production & Orion/Essais, atlas-v2, prix publié vs non communiqué, Alpes/Jura et opérations #178.');
+  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, prix publié vs « — », Alpes/Jura et opérations #178.');
 } finally {
   await harness.close();
 }

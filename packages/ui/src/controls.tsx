@@ -179,7 +179,8 @@ export function GaiaSkeleton({ className }: { className?: string }) {
 export function GaiaSearchField({
   label, className, placeholder, clearLabel = "Effacer la recherche", inputProps, ...props
 }: Omit<ComponentProps<typeof SearchField>, "children" | "className"> & {
-  label: string;
+  /** May carry words for screen readers only, to tell two fields of the same visible label apart. */
+  label: ReactNode;
   className?: string;
   placeholder?: string;
   clearLabel?: string;
