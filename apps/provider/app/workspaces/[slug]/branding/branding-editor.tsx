@@ -213,7 +213,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
         <BrandingLoadingSkeleton />
       ) : saved ? (
         <div className="branding-editor">
-          <form className="gaia-form" action={action} method="post" noValidate onSubmit={save} onChange={revalidate} aria-labelledby="branding-edit-title" key={revision}>
+          <form className="gaia-form" action={action} method="post" noValidate onSubmit={save} onChange={revalidate} aria-labelledby="branding-edit-title">
             <div className="gaia-heading-info">
               <h3 id="branding-edit-title">Réglages de l’espace</h3>
               <GaiaInfoButton label="Informations sur les réglages de l’espace">
@@ -221,7 +221,8 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
               </GaiaInfoButton>
             </div>
             <input type="hidden" name="csrf" value={csrf} />
-            <fieldset disabled={Boolean(pending)}>
+            {/* Only the fields start again from the values read back: the buttons stay, and keep the focus. */}
+            <fieldset disabled={Boolean(pending)} key={revision}>
               <legend className="sr-only">Nom, logo et couleur</legend>
               <TextField className="gaia-text-field" name="name" defaultValue={saved.branding.name} isRequired validationBehavior="aria" isInvalid={Boolean(fieldErrors.name)}>
                 <Label className="gaia-label">Nom affiché</Label>
