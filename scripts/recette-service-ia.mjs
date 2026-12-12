@@ -242,6 +242,75 @@ try {
   assert.equal(tenantState.alpes.connections[prodId].key, prodRotatedKey);
   assert.equal(tenantState.jura.connections[prodId].key, prodRotatedKey);
 
+  // The entries of a menu that delete or cut off come last, in the order of the others, and are reached by
+  // the keyboard like them: down opens the menu on the first entry.
+  const prodMenu = prodDetails.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
+  await prodMenu.focus();
+  await prodMenu.press('ArrowDown');
+  const prodEntries = page.getByRole('menu').getByRole('menuitem');
+  assert.deepEqual((await prodEntries.allInnerTexts()).map(text => text.trim()),
+    ['Désactiver en urgence', 'Supprimer la connexion « Production »']);
+  const dangerous = await prodEntries.evaluateAll(entries => entries.map(entry => entry.hasAttribute('data-destructive')));
+  assert.deepEqual(dangerous, [...dangerous].sort(), 'Une entrée dangereuse précède une entrée ordinaire');
+  assert.equal(dangerous.at(-1), true);
+  assert.equal(await prodEntries.first().evaluate(entry => entry === document.activeElement), true);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await prodEntries.last().evaluate(entry => entry === document.activeElement), true);
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+
+  // On a touch screen, an invisible zone of 44 px surrounds each button of the console, which keeps its look:
+  // a touch just above or below it still reaches it, icon-only buttons included; a touch a pixel past the zone
+  // does not. With a mouse, there is no zone.
+  async function reach(button) {
+    await button.scrollIntoViewIfNeeded();
+    return button.evaluate((element) => {
+      const { top, bottom, left, width, height } = element.getBoundingClientRect();
+      const x = left + width / 2;
+      const zone = Math.max(0, (44 - height) / 2);
+      const at = (y) => element.contains(document.elementFromPoint(x, y));
+      return { height, zone, inside: [at(top - zone + 1), at(bottom + zone - 1)], past: [at(top - zone - 1), at(bottom + zone + 1)] };
+    });
+  }
+  const touchContext = await page.context().browser().newContext({
+    hasTouch: true, viewport: { width: 390, height: 844 }, storageState: await page.context().storageState(),
+  });
+  try {
+    const touchPage = await touchContext.newPage();
+    await touchPage.goto(`${origin}/service-ia`);
+    assert.equal(await touchPage.evaluate(() => matchMedia('(pointer: coarse)').matches), true, 'Pointeur tactile attendu');
+    const touchProd = touchPage.locator(`#connexion-${prodId}`);
+    const touched = [
+      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 36],
+      [touchPage.getByRole('button', { name: 'Déclarer un service IA', exact: true }), 36],
+      [touchProd.getByRole('button', { name: 'Remplacer la clé', exact: true }), 36],
+      [touchPage.getByRole('button', { name: 'Informations sur Service IA', exact: true }), 32],
+      [touchProd.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true }), 32],
+    ];
+    for (const [button, height] of touched) {
+      const measured = await reach(button);
+      const name = await button.getAttribute('aria-label') ?? await button.innerText();
+      assert.equal(Math.round(measured.height), height, `${name} : hauteur sur écran tactile`);
+      assert.deepEqual(measured.inside, [true, true], `${name} : un toucher juste au-dessus ou au-dessous l’atteint`);
+      assert.deepEqual(measured.past, [false, false], `${name} : un toucher au-delà de la zone de 44 px ne l’atteint pas`);
+    }
+    // A real touch just above the « … » of a connection opens its menu.
+    const touchMenu = touchProd.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
+    const box = await touchMenu.boundingBox();
+    await touchPage.touchscreen.tap(box.x + box.width / 2, box.y - 4);
+    await touchPage.getByRole('menuitem', { name: 'Désactiver en urgence', exact: true }).waitFor();
+    await touchPage.keyboard.press('Escape');
+  } finally {
+    await touchContext.close();
+  }
+  for (const button of [
+    prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }),
+    prodDetails.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true }),
+  ]) {
+    const { inside } = await reach(button);
+    assert.deepEqual(inside, [false, false], 'Pas de zone de toucher avec une souris');
+  }
+
   // Verify deleting unused Essais succeeds.
   await essaisDetails.locator('summary').click();
   await essaisDetails.getByRole('button', { name: 'Actions de la connexion « Essais »', exact: true }).click();
