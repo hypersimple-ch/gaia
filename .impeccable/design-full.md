@@ -1192,7 +1192,7 @@ l'entreprise ne les modifie pas.
 |---|---|---|
 | **Nom** | Gaia | Écran de connexion ; sous le nom de l'utilisateur, en bas de la barre de gauche |
 | **Logo** | Logo horizontal de Gaia | En haut de la barre de gauche ; au-dessus de la carte de connexion |
-| **Couleur principale** | `nuit` dans la console ; repli historique `#315C49` dans un espace sans couleur enregistrée | Actions, haut du dégradé de l’espace et ombre de ses panneaux |
+| **Couleur principale** | `nuit` dans la console et dans un espace sans couleur enregistrée | Actions, haut du dégradé de l’espace et ombre de ses panneaux |
 
 **Ce qui reste Gaia dans tous les espaces** (« Gaia en signature », Gilbert, 23.11.2026) :
 l'assistant s'appelle Gaia ; Outfit et Geist ; l'obsidienne, le blanc et les gris ; le rouge des
