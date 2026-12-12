@@ -48,7 +48,7 @@ export type TenantDatabase = CreditTables & {
   gaia_schema_migration: { version: number };
 };
 
-const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#315C49' };
+const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#263E6C' };
 const brandingColumns = ['name', 'logo_url as logoUrl', 'color'] as const;
 const invitationColumns = ['id', 'email', 'role', 'designer', 'sent_at as sentAt', 'expires_at as expiresAt'] as const;
 const now = sql<Date>`statement_timestamp()`;

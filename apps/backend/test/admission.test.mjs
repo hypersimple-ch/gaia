@@ -257,6 +257,7 @@ test('supplier can edit an existing workspace’s branding without replacing its
   const original = { name: 'Alpine', logoUrl: '', color: '#315c49' };
   const pendingBrand = { name: 'Alpine Group', logoUrl: '/alpine.svg', color: '#226699' };
   const activeBrand = { name: 'Alpine SA', logoUrl: 'https://assets.example.test/alpine.svg', color: '#226688' };
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), { name: 'Gaia', logoUrl: '', color: '#263E6C' });
   assert.equal((await updateBranding(tenant, original)).status, 409);
   const existing = await invitation(tenant, await provision(tenant, original));
 
