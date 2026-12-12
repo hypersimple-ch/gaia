@@ -357,13 +357,15 @@ body {
    -console); the console's screens never choose a size. The sign-in card keeps the application's. */
 .gaia-console .gaia-action-button:not([data-size="lg"], .auth-panel *) {
   min-block-size: 2.25rem;
+  padding-inline: 1rem;
   font-weight: 500;
 }
 
 /* On a touch screen, an invisible zone of 44 px surrounds each button of the console, which keeps its
-   look; the icon-only buttons (ⓘ, ⟳, …) keep their size and get the zone too. */
+   look; the icon-only buttons (ⓘ, ⟳, …, clearing a search, closing a notification) keep their size and get
+   the zone too. The sign-in card keeps the application's buttons. */
 @media (pointer: coarse) {
-  .gaia-console :is(.gaia-action-button:not([data-size="lg"], .auth-panel *), .gaia-info-button, .gaia-refresh, .gaia-dropdown-trigger)::before {
+  .gaia-console :is(.gaia-action-button:not([data-size="lg"]), .gaia-icon-button, .gaia-dropdown-trigger, .gaia-action-toast-close):not(.auth-panel *)::before {
     content: "";
     position: absolute;
     inset: min(0px, (100% - 2.75rem) / 2);

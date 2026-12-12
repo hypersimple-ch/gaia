@@ -3,6 +3,7 @@
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Separator } from "react-aria-components";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { orderMenuEntries } from "./menu-order";
 import { restoreTriggerFocus } from "./modal";
 import { useScreenTheme } from "./screen-theme";
 
@@ -20,8 +21,6 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
   const triggerRef = useRef<HTMLButtonElement>(null);
   const theme = useScreenTheme();
   const [open, setOpen] = useState(false);
-  // What deletes or cuts off comes last, after a line when other entries precede it (DESIGN.md, menus).
-  const ordered = [...items.filter(item => !item.destructive), ...items.filter(item => item.destructive)];
 
   function runCommand(command: Command) {
     const button = triggerRef.current;
@@ -43,11 +42,10 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
         onFocus={event => event.stopPropagation()}>{trigger}</Button>
       <Popover placement="bottom end" offset={4} className="gaia-dropdown" style={theme}>
         <Menu className="gaia-dropdown-menu">
-          {ordered.map(({ command, href, label, destructive }, index) => {
-            const firstDestructive = Boolean(destructive) && index > 0 && !ordered[index - 1].destructive;
+          {orderMenuEntries(items).map(({ item: { command, href, label, destructive }, lineBefore }) => {
             return (
               <Fragment key={command ?? href}>
-                {firstDestructive && <Separator className="gaia-dropdown-separator" />}
+                {lineBefore && <Separator className="gaia-dropdown-separator" />}
                 {command === undefined ? (
                   <MenuItem id={href} href={href} className="gaia-dropdown-item" data-destructive={destructive || undefined}>{label}</MenuItem>
                 ) : (
