@@ -39,6 +39,18 @@
   block-size: 1rem;
 }
 
+/* The banner of a status that asks something, as the maquette draws it (Q89): its pictogram muted and centred on
+   the text, even on two lines, and the banner no wider than the list of espaces. */
+.sheet-head + .notice {
+  align-items: center;
+  max-inline-size: 65rem;
+}
+
+.sheet-head + .notice .notice-icon {
+  align-self: center;
+  color: var(--muted);
+}
+
 .sheet-layout {
   display: grid;
   gap: 1.25rem;
