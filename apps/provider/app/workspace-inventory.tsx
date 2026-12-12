@@ -39,14 +39,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
 
   return (
     <InventoryRow slug={slug} name={name}
-      space={
-        <>
-          <WorkspaceSheetLink slug={slug} className="inventory-workspace-name" id={`espace-${slug}`}>{name}</WorkspaceSheetLink>
-          <span className="inventory-workspace-identifiers inventory-secondary">
-            <span>{slug}</span>
-          </span>
-        </>
-      }
+      space={<WorkspaceSheetLink slug={slug} className="inventory-workspace-name" id={`espace-${slug}`}>{name}</WorkspaceSheetLink>}
       origin={origin ? canEditWorkspaceSettings(workspace) ? <a className="inventory-origin-link" href={origin}>{origin}</a> : <span className="inventory-secondary">{origin}</span> : <span className="inventory-secondary">Non confirmée</span>}
       status={
         <>
