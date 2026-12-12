@@ -1,8 +1,9 @@
 .chat-model-picker { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100% - 44px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chat-model-picker .react-aria-Select { min-inline-size: 0; max-inline-size: 100%; }
-.chat-model-trigger { max-inline-size: 100%; min-inline-size: 0; display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 8px; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; }
+.chat-model-trigger { max-inline-size: 100%; min-inline-size: 0; display: flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 8px; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; }
 .chat-model-trigger > span:first-child, .chat-model-trigger svg { flex: none; }
-.chat-model-trigger .react-aria-SelectValue { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+/* A label is never cut nor shortened: a long model name wraps (DESIGN.md). */
+.chat-model-trigger .react-aria-SelectValue { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; text-align: start; }
 .chat-model-trigger[data-hovered] { background: #f1f4f8; }
 .chat-model-trigger[data-disabled] { opacity: .5; }
 .chat-model-trigger:focus-visible, .chat-model-popover .react-aria-ListBoxItem[data-focus-visible] { outline: 2px solid var(--accent, #263e6c); outline-offset: -2px; }

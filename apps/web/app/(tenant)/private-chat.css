@@ -13,7 +13,8 @@
 .chat-history-row { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 34px; padding-right: 3px; }
 .chat-history-row[data-selected], .chat-history-row:hover { background: var(--surface); }
 .chat-history-row[data-selected] { font-weight: 500; box-shadow: 0 1px 2px #0f111514; }
-.chat-history-row > button:first-child { flex: 1; min-width: 0; padding: 6px 0 6px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+/* A label is never cut nor shortened: a long title wraps (DESIGN.md). */
+.chat-history-row > button:first-child { flex: 1; min-width: 0; padding: 6px 0 6px 14px; overflow-wrap: anywhere; text-align: start; }
 @media (hover: hover) {
   .chat-history-row:not(:hover, :focus-within, [data-selected]) .chat-history-menu:not([aria-expanded="true"]) { opacity: 0; }
 }
@@ -21,6 +22,10 @@
 .chat-history-popover [role="menuitem"] { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
 .chat-history-popover [data-focused] { background: #f1f4f8; outline: none; }
 .chat-history-popover svg { color: var(--muted); }
+/* An entry that deletes: last, after a line, its text in the red of a text and its pictogram in the red of
+   frames and pictograms (DESIGN.md). */
+.chat-history-popover [role="menuitem"][data-destructive] { color: var(--rouge-texte); }
+.chat-history-popover [role="menuitem"][data-destructive] svg { color: var(--rouge); }
 .chat-delete-all, .chat-history-status { color: var(--muted); font-size: 13px; padding: 6px 14px; text-align: start; }
 .chat-delete-all[data-disabled], .chat-new[data-disabled], .chat-copy[data-disabled], .chat-send[data-disabled] { opacity: .45; }
 .chat-copy:not([data-disabled]):hover, .chat-history-menu:hover, .chat-history-search button:hover, .chat-delete-all:not([data-disabled]):hover { background: #e5e8ed; }
