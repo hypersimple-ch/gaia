@@ -568,8 +568,9 @@ Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans picto
 L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
 erreur tant que le champ n’est pas invalide.
 Le rouge canonique (`#D4574E`) n’est jamais un texte : il dessine le contour du
-bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse
-ou d’un statut en problème de la liste « Espaces ».
+bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse,
+d’un statut en problème de la liste « Espaces » ou d’un modèle disparu dans
+« Service IA ».
 `rouge-texte` est le seul rouge de texte : erreur sous un champ, bouton et entrée
 de menu qui suppriment ou qui coupent, et, dans la console, problème à corriger,
 comme le nom d’une route IA dont le modèle a disparu. Une erreur écrite en rouge
