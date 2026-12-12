@@ -731,7 +731,7 @@ export const consoleScreens = [
           await googleShown(page);
           await hydrated(page, '.gaia-info-button');
           await page.getByRole('button', { name: 'Informations sur les méthodes de connexion' }).click();
-          await page.getByRole('note').waitFor();
+          await page.locator('.gaia-info-popover').getByRole('note').waitFor();
         },
       },
     ],

@@ -56,7 +56,7 @@ const accentFallback = new RegExp(`var\\(\\s*${accent.property}\\s*,\\s*$`);
 // `valuePrefix` is the text of the value that precedes the colour.
 const isLiteralAccent = (colour, valuePrefix) => colour?.name === accent.colour && !accentFallback.test(valuePrefix);
 
-// The shared stylesheet may also name nuit beside the other colours, as `--nuit: <nuit>`, so that the fallback
+// The shared UI package may also name nuit beside its other colours, as `--nuit: <nuit>`, so that the fallback
 // reads var(--gaia-accent, var(--nuit)). A reference to that property anywhere else is nuit written in hard.
 const nuitProperty = `--${accent.colour}`;
 const nuitReference = new RegExp(`var\\(\\s*${nuitProperty}\\s*\\)`, 'g');
@@ -73,10 +73,10 @@ const nuitReferences = (value) => [...value.matchAll(nuitReference)]
   .filter((match) => !accentFallback.test(value.slice(0, match.index)))
   .map((match) => ({ offset: match.index, finding: accentFinding(match[0]) }));
 
-// The finding for a literal colour, if any. `named` is true where the shared stylesheet defines --nuit.
-function colourFinding(literal, valuePrefix, colours, named = false) {
+// The finding for a literal colour, if any. `nuitDefinition` is true where the shared UI package defines --nuit.
+function colourFinding(literal, valuePrefix, colours, nuitDefinition = false) {
   const match = colours.find((colour) => sameRgb(colour.rgb, literal.rgb));
-  if (isLiteralAccent(match, valuePrefix) && !named) return accentFinding(literal.text);
+  if (isLiteralAccent(match, valuePrefix) && !nuitDefinition) return accentFinding(literal.text);
   if (match) return null;
   const nearest = colours.toSorted((a, b) => distance(a.rgb, literal.rgb) - distance(b.rgb, literal.rgb))[0];
   const throughAccent = isLiteralAccent(nearest, valuePrefix) ? `, par var(${accent.property})` : '';
