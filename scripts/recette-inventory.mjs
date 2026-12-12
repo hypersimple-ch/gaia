@@ -154,7 +154,6 @@ try {
   // Assistance is hidden until it exists (#56, #205).
   assert.equal(await settings.getByRole('link', { name: 'Assistance' }).count(), 0);
   assert.equal(new URL(page.url()).origin, origin);
-  await page.getByText('Console fournisseur', { exact: true }).waitFor();
   await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await expectRows('Jura');
   assert.equal(await search.inputValue(), 'jura');

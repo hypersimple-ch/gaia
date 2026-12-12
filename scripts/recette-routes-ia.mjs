@@ -119,13 +119,13 @@ try {
 
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Production');
-  await page.getByLabel('Clé').fill(prodKey);
+  await page.getByLabel('Clé', { exact: true }).fill(prodKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await orionSection.getByText('Production · aucun espace concerné').waitFor();
 
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Essais');
-  await page.getByLabel('Clé').fill(essaisKey);
+  await page.getByLabel('Clé', { exact: true }).fill(essaisKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await orionSection.getByText('Essais · aucun espace concerné').waitFor();
 

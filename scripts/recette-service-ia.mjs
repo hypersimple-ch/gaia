@@ -116,13 +116,13 @@ try {
   // Register Production and Essais connections.
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Production');
-  await page.getByLabel('Clé').fill(prodKey);
+  await page.getByLabel('Clé', { exact: true }).fill(prodKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await orionSection.getByText('Production · aucun espace concerné').waitFor();
 
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Essais');
-  await page.getByLabel('Clé').fill(essaisKey);
+  await page.getByLabel('Clé', { exact: true }).fill(essaisKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await orionSection.getByText('Essais · aucun espace concerné').waitFor();
 
@@ -237,7 +237,7 @@ try {
   const rotateDialog = page.getByRole('dialog');
   await rotateDialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await rotateDialog.getByText('Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.', { exact: true }).waitFor();
-  await rotateDialog.getByLabel('Nouvelle clé').fill(prodRotatedKey);
+  await rotateDialog.getByLabel('Nouvelle clé', { exact: true }).fill(prodRotatedKey);
   await rotateDialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await page.getByText('Rotation confirmée et acquittée par 2 instances.').waitFor();
   assert.equal(tenantState.alpes.connections[prodId].key, prodRotatedKey);
