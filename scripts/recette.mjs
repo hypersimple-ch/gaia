@@ -696,13 +696,16 @@ async function replay(page) {
 
   // The fiche of an espace says which espace it is and where it stands (#227): its identifier under the
   // breadcrumb, after « Invitation transmise » while the link handed off is valid, or the status and its
-  // instruction in a banner above the tabs (`banner`, the label of the status). No « Assistance » tab
-  // remains, nor a note that names it.
-  async function assertSheetStatus(slug, {banner, handedOff = false}) {
+  // instruction in a banner above the tabs (`banner`, the label of the status), an error box announced as an
+  // alert for a problem (`problem`). No « Assistance » tab remains, nor a note that names it.
+  async function assertSheetStatus(slug, {banner, problem = false, handedOff = false}) {
     const identity = page.locator('.sheet-identity');
     await identity.getByText(slug, {exact:true}).waitFor();
     equal(await identity.getByText('Invitation transmise', {exact:true}).count(), handedOff ? 1 : 0, `« Invitation transmise » sur la fiche de ${slug}`);
-    if (banner) await page.getByRole('status').getByText(`${banner}.`, {exact:true}).waitFor();
+    if (banner) {
+      await page.locator(`.provider-content > .notice${problem ? '[data-error]' : ':not([data-error])'}`)
+        .and(page.getByRole(problem ? 'alert' : 'status')).getByText(`${banner}.`, {exact:true}).waitFor();
+    }
     else if (await page.locator('.provider-content > .notice').count()) throw Error(`Bandeau de statut inattendu sur la fiche de ${slug}`);
     const tabs = page.getByRole('navigation', {name:'Réglages de l’espace'});
     await tabs.getByRole('link', {name:'Accès', exact:true}).waitFor();
@@ -746,7 +749,7 @@ async function replay(page) {
     await page.getByRole('heading', {name, exact:true}).waitFor();
     await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
     await page.getByText('Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.', {exact:true}).waitFor();
-    await assertSheetStatus(slug, {banner:fromSecret ? 'Invitation non confirmée' : 'Déploiement non confirmé'});
+    await assertSheetStatus(slug, {banner:fromSecret ? 'Invitation non confirmée' : 'Déploiement non confirmé', problem:true});
     if (await page.locator(`a[href="${origin}"]`).count()) throw Error('Origine non confirmée ouverte depuis la fiche');
 
     const endpoint = `${supplier}/api/workspaces/${slug}/recovery`;

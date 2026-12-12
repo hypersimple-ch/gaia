@@ -60,7 +60,9 @@ export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, 
           <span>{slug}</span>
         </p>
       </div>
-      {status.kind === 'banner' && <Notice info><strong>{status.label}.</strong> {status.detail}</Notice>}
+      {status.kind === 'banner' && (
+        <Notice error={status.problem} info={!status.problem}><strong>{status.label}.</strong> {status.detail}</Notice>
+      )}
       {hasRecovery && <WorkspaceRecovery workspace={workspace} csrf={csrf} scope={searchParams} />}
       <div className="sheet-layout" id={hasRecovery ? undefined : 'reprise'} tabIndex={hasRecovery ? undefined : -1}>
         <GaiaTabNavigation aria-label="Réglages de l’espace">

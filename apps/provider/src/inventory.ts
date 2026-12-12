@@ -23,10 +23,10 @@ export const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
 
 // What the fiche of an espace says of its status, from the same labels, instructions and families as the
 // list: a banner above the tabs, with the label and its instruction, while something is to do, in progress
-// or a problem; « Invitation transmise » beside the identifier until the link handed off expires, as the
+// or a problem (an error box for a problem only); « Invitation transmise » beside the identifier until the link handed off expires, as the
 // list of invitations does (expire()); otherwise the identifier alone. The list keeps its status column.
 export type WorkspaceSheetStatus =
-  | { kind: 'banner'; label: string; detail: string }
+  | { kind: 'banner'; label: string; detail: string; problem: boolean }
   | { kind: 'handed-off'; label: string }
   | { kind: 'identifier' };
 
@@ -34,7 +34,7 @@ export function workspaceSheetStatus({ status, handoffUntil }: Pick<Workspace, '
   const { label, detail, tone } = workspaceStatuses[status];
   if (tone === 'done') return handoffUntil !== null && now < handoffUntil ? { kind: 'handed-off', label } : { kind: 'identifier' };
   if (tone === 'info') return { kind: 'identifier' };
-  return { kind: 'banner', label, detail };
+  return { kind: 'banner', label, detail, problem: tone === 'problem' };
 }
 
 export type WorkspaceAction = 'handoff' | 'resume' | 'recover' | 'secret' | 'reissue' | 'email' | 'branding';

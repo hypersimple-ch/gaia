@@ -82,14 +82,21 @@ const until = Date.parse('2026-12-26T10:00:00Z');
 
 test('the fiche shows the status and its instruction in a banner when something is to do, in progress or a problem', () => {
   assert.deepEqual(workspaceSheetStatus({ status: 'ready', handoffUntil: until }, until - 60_000), {
-    kind: 'banner', label: 'Invitation prête', detail: 'Transmettez le lien en privé au premier administrateur.',
+    kind: 'banner', label: 'Invitation prête', detail: 'Transmettez le lien en privé au premier administrateur.', problem: false,
   });
   assert.deepEqual(workspaceSheetStatus({ status: 'deploying', handoffUntil: null }, until), {
-    kind: 'banner', label: 'Déploiement en cours', detail: 'Cette étape peut prendre plusieurs minutes.',
+    kind: 'banner', label: 'Déploiement en cours', detail: 'Cette étape peut prendre plusieurs minutes.', problem: false,
   });
   assert.deepEqual(workspaceSheetStatus({ status: 'invitation_pending', handoffUntil: null }, until), {
-    kind: 'banner', label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.',
+    kind: 'banner', label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.', problem: true,
   });
+});
+
+test('only a problem shows its banner as an error: something to do or in progress stays information', () => {
+  const problems = ['deployment_uncertain', 'subnet_exhausted', 'provision_failed', 'invitation_pending', 'invitation_blocked', 'expired', 'reissue_uncertain'];
+  const others = ['deploying', 'issuing', 'ready', 'reissuing'];
+  for (const status of problems) assert.equal(workspaceSheetStatus({ status, handoffUntil: null }, until).problem, true, status);
+  for (const status of others) assert.equal(workspaceSheetStatus({ status, handoffUntil: null }, until).problem, false, status);
 });
 
 test('once the link is handed off, the fiche says « Invitation transmise » beside the identifier, without a banner, until the link expires', () => {
