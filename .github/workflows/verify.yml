@@ -83,6 +83,14 @@ jobs:
           GAIA_LOCAL_IMAGE: gaia-tenant:ci-replay
       # Exercise the production build replay just created, not a second build.
       - run: pnpm --filter @gaia/provider test
+      # The console's own browser recipes, on that same build, in Playwright's Chromium
+      # (recette.mjs above uses Google Chrome). Nothing ran them before (#226).
+      - uses: ./.github/actions/chromium
+      - run: pnpm exec playwright install chromium
+      - run: node scripts/recette-inventory.mjs
+      - run: node scripts/recette-service-ia.mjs
+      - run: node scripts/recette-routes-ia.mjs
+      - run: node scripts/recette-key-rotation.mjs
 
   design-screen:
     name: Design à l'écran (${{ matrix.shard }}/3)
