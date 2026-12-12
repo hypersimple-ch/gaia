@@ -807,6 +807,7 @@ async function replay(page) {
     } else if (await originField.count()) throw Error('Origine redemandée pour une instance connue');
     await submitSecret(provisionSecret, 'secret');
     await sheetStatus('Invitation prête');
+    await assertSheetStatus(slug, {banner:'Invitation prête'});
     await page.getByRole('heading', {name, exact:true}).waitFor();
     await page.getByRole('link', {name:'Ouvrir l’espace du client'}).waitFor();
     if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans la fiche après reprise');

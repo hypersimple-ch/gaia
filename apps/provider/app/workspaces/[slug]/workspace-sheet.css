@@ -40,12 +40,11 @@
 }
 
 /* The banner of a status that asks something, as the maquette draws it (Q89): its pictogram 18 px and centred on
-   the text, even on two lines, and the banner no wider than the list of espaces. Without `flex: none`, the
-   pictogram shrinks when the text wraps on a phone. Muted for something to do or in progress; a problem keeps
-   the red of the error box. */
+   the text, even on two lines. Without `flex: none`, the pictogram shrinks when the text wraps on a phone. Muted
+   for something to do or in progress; a problem keeps the red of the error box. `.provider-content` already
+   keeps the banner as narrow as the list of espaces. */
 .sheet-head + .notice {
   align-items: center;
-  max-inline-size: 65rem;
 }
 
 .sheet-head + .notice .notice-icon {
