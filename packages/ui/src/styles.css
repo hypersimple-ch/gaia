@@ -1337,9 +1337,9 @@ body:has(.auth-panel) .gaia-action-toast-close {
   outline-offset: 2px;
 }
 
-/* Forced colours drop the background that tells ⓘ and ⟳ apart: a border draws them. */
+/* Forced colours drop the background that tells ⓘ, ⟳ and « … » apart: a border draws them. */
 @media (forced-colors: active) {
-  .gaia-button.gaia-icon-button:is(.gaia-info-button, .gaia-refresh) { border: 1px solid ButtonText; }
+  .gaia-button.gaia-icon-button:is(.gaia-info-button, .gaia-refresh, .gaia-dropdown-trigger) { border: 1px solid ButtonText; }
 }
 
 .gaia-info-popover {
