@@ -196,7 +196,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
             </GaiaInfoButton>
           </div>
           <div className="provider-form-actions">
-            <ActionButton variant="primary" size="sm" isDisabled={routesDisabled} onPress={() => setAssignOpen(true)}>
+            <ActionButton variant="primary" isDisabled={routesDisabled} onPress={() => setAssignOpen(true)}>
               Affecter un modèle
             </ActionButton>
             <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les affectations'} isPending={refreshing} onPress={refresh} />
@@ -212,7 +212,6 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
                 </div>
                 <ActionButton
                   type="button"
-                  size="sm"
                   variant="ghost"
                   className="gaia-table-action"
                   isDisabled={routesDisabled}
@@ -294,7 +293,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
           onSaved={() => { setEditing(undefined); setNotice('Affectation poussée vers l’espace.'); refresh(); }}
         />
       )}
-    </> : <div className="provider-read-failure"><Notice error>Affectations indisponibles.</Notice><ActionButton size="sm" isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
+    </> : <div className="provider-read-failure"><Notice error>Affectations indisponibles.</Notice><ActionButton isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
     <ActionToast title={notice} onDismiss={() => setNotice(undefined)} />
   </>;
 }
@@ -383,7 +382,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
         <GaiaEmptyState
           title="Aucun modèle préenregistré disponible dans le registre commun."
           description="Déclarez un service, une connexion et préenregistrez un modèle dans « Service IA » ; un modèle disparu du service n’est jamais proposé."
-          action={<ActionLink href="/service-ia" variant="primary" size="sm">Configurer un service IA</ActionLink>}
+          action={<ActionLink href="/service-ia" variant="primary">Configurer un service IA</ActionLink>}
         />
       </GaiaModal>
     );

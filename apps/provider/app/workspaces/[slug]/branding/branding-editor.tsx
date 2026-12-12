@@ -244,7 +244,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
               </TextField>
             </fieldset>
             <div className="provider-form-actions">
-              <ActionButton type="submit" variant="primary" size="md" isDisabled={pending === 'verify'}
+              <ActionButton type="submit" variant="primary" isDisabled={pending === 'verify'}
                 isPending={pending === 'save'} pendingLabel="Enregistrement…">Enregistrer l’apparence</ActionButton>
               <RefreshButton aria-label="Vérifier l’apparence" isDisabled={pending === 'save'} isPending={pending === 'verify'} onPress={verify} />
               <GaiaInfoButton label="Informations sur la vérification de l’apparence">
@@ -257,7 +257,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
       ) : (
         <div className="provider-read-failure">
           <Notice error>{readFailure ?? readError.description}</Notice>
-          <ActionButton type="button" variant="secondary" size="md" isPending={pending === 'verify'} onPress={verify}>
+          <ActionButton type="button" variant="secondary" isPending={pending === 'verify'} onPress={verify}>
             Recharger l’apparence
           </ActionButton>
         </div>

@@ -45,7 +45,7 @@ export function CreditEditor({ slug, csrf, credits }: { slug: string; csrf: stri
       {!credits && <div className="provider-read-failure"><Notice error>Impossible d’actualiser les crédits. Les dernières données disponibles sont affichées.</Notice></div>}
       <CreditForm key={`${JSON.stringify(available)}:${refreshVersion}`} slug={slug} csrf={csrf} credits={available}
         readFailed={!credits} refreshing={refreshing} refresh={refresh} onSuccess={() => { setNotice('Modification enregistrée.'); refresh(); }} />
-    </> : <div className="provider-read-failure"><Notice error>Impossible de charger les crédits de cet espace.</Notice><ActionButton size="sm" isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
+    </> : <div className="provider-read-failure"><Notice error>Impossible de charger les crédits de cet espace.</Notice><ActionButton isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
     <ActionToast title={notice} onDismiss={() => setNotice(undefined)} />
   </>;
 }
@@ -143,7 +143,7 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
       </> : <>
         <input type="hidden" name="kind" value="initialize" />
         <div className="provider-credit-presets">
-          <ActionButton type="button" size="sm" variant="ghost" isDisabled={disabled} onPress={() => {
+          <ActionButton type="button" variant="ghost" isDisabled={disabled} onPress={() => {
             const range = nextMonthRange();
             setStartsOn(range.start);
             setEndsOn(range.end);

@@ -13,7 +13,8 @@ export const metadata: Metadata = { title: 'Console fournisseur Gaia' };
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const nonce = (await headers()).get('x-gaia-csp-nonce') ?? undefined;
   return (
-    <html lang="fr" className={`light ${gaiaFontClasses}`} data-theme="light">
+    // .gaia-console marks the console at the root, for its dialogs and menus too, open in a portal (DESIGN.md).
+    <html lang="fr" className={`light gaia-console ${gaiaFontClasses}`} data-theme="light">
       {/* React Aria applies this nonce to its runtime interaction styles. */}
       <head><meta name="csp-nonce" nonce={nonce} /></head>
       <body style={brandingTheme(gaiaNavy)}>

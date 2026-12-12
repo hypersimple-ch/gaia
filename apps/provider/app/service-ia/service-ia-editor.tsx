@@ -343,13 +343,13 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
             { label: selected.service.label },
             { label: selected.connection.label, href: `/service-ia?connexion=${encodeURIComponent(selected.connection.id)}`, current: true },
           ]}
-          action={<ActionLink variant="secondary" size="sm" href="/service-ia">Voir tout le registre</ActionLink>}
+          action={<ActionLink variant="secondary" href="/service-ia">Voir tout le registre</ActionLink>}
         />
       )}
 
       <div className="provider-section-head">
         <h2>Registre des services</h2>
-        <ActionButton variant="primary" size="md" isDisabled={Boolean(pending)}
+        <ActionButton variant="primary" isDisabled={Boolean(pending)}
           onPress={() => { setServiceErrors({}); setDeclareOpen(true); }}>
           Déclarer un service IA
         </ActionButton>
@@ -364,7 +364,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         <section key={service.id} id={`service-${service.id}`} className="service-ia-service" aria-labelledby={`service-${service.id}-heading`}>
           <div className="provider-section-head">
             <h2 id={`service-${service.id}-heading`}>{service.label}</h2>
-            <ActionButton variant="secondary" size="sm" isDisabled={Boolean(pending)}
+            <ActionButton variant="secondary" isDisabled={Boolean(pending)}
               onPress={() => { setConnectionErrors(previous => ({ ...previous, [service.id]: {} })); setAddingConnectionFor(service); }}>
               Ajouter une connexion
             </ActionButton>
@@ -393,7 +393,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
                     <div className="service-ia-connection-head">
                       <span className="service-ia-connection-name">{scopedLabel}</span>
                       <div className="provider-form-actions">
-                        <ActionButton size="sm" variant="secondary"
+                        <ActionButton variant="secondary"
                           onPress={() => { setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); setRotating({ connection, label: scopedLabel }); }}
                           isDisabled={Boolean(pending)}>
                           Remplacer la clé
@@ -623,7 +623,7 @@ function ConnectionModels({ serviceLabel, connection, filter, onFilter, status, 
   return (
     <div className="service-ia-connexion">
       <div className="provider-form-actions">
-        <ActionButton size="sm" variant="secondary" onPress={onDiscover} isPending={discovering} pendingLabel="Découverte…">
+        <ActionButton variant="secondary" onPress={onDiscover} isPending={discovering} pendingLabel="Découverte…">
           Découvrir les modèles de « {connection.label} »
         </ActionButton>
       </div>
@@ -646,7 +646,7 @@ function ConnectionModels({ serviceLabel, connection, filter, onFilter, status, 
             />
             <SpacesConcerned spaces={connection.modelSpaces[model.id] ?? []} connectionId={connection.id} />
             <div className="provider-form-actions">
-              <ActionButton size="sm" variant="secondary" onPress={() => onDelete(model)}>Supprimer {model.modelId}</ActionButton>
+              <ActionButton variant="secondary" onPress={() => onDelete(model)}>Supprimer {model.modelId}</ActionButton>
             </div>
           </li>)}
         </ul>
@@ -680,7 +680,7 @@ function ConnectionModels({ serviceLabel, connection, filter, onFilter, status, 
                     contextWindow={model.contextWindow}
                     maxOutputTokens={model.maxOutputTokens}
                   />
-                  <ActionButton size="sm" variant="secondary" onPress={() => onRegister(model.id)} isPending={registering === model.id}
+                  <ActionButton variant="secondary" onPress={() => onRegister(model.id)} isPending={registering === model.id}
                     pendingLabel="Préenregistrement…">Préenregistrer {model.id}</ActionButton>
                 </li>)}
               </ul>}

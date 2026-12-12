@@ -9,9 +9,11 @@
   --surface: #fff;
   --border: #e2e7ed;
   --field-border: #757d89;
-  --danger: #bd493f;
   --rouge: #d4574e;
+  /* The only red of a text (DESIGN.md, rouge-texte): an error under a field, a command that deletes or cuts off. */
+  --rouge-texte: #b9453b;
   --rouge-fond: #fdf5f4;
+  --rouge-bouton-fond: #faebea;
   --sidebar-top: #eef2f6;
   --sidebar-bottom: #f7f9fb;
   --neutral-surface: #f1f4f8;
@@ -343,11 +345,29 @@ body {
 
 .gaia-action-button[data-variant="destructive"] {
   border-color: var(--rouge);
-  background: var(--rouge-fond);
-  color: var(--danger);
+  background: var(--rouge-bouton-fond);
+  color: var(--rouge-texte);
 }
 .gaia-action-button[data-variant="destructive"]:where([data-hovered]:not([data-pending])) {
-  background: color-mix(in srgb, var(--rouge) 12%, var(--rouge-fond));
+  background: color-mix(in srgb, var(--rouge) 12%, var(--rouge-bouton-fond));
+}
+
+/* The console fournisseur marks its root (.gaia-console on <html>), so that its dialogs and menus, open in a
+   portal, belong to it too. Its buttons are 36 px high, on a phone and in dialogs too (DESIGN.md, entries
+   -console); the console's screens never choose a size. The sign-in card keeps the application's. */
+.gaia-console .gaia-action-button:not([data-size="lg"], .auth-panel *) {
+  min-block-size: 2.25rem;
+  font-weight: 500;
+}
+
+/* On a touch screen, an invisible zone of 44 px surrounds each button of the console, which keeps its
+   look; the icon-only buttons (ⓘ, ⟳, …) keep their size and get the zone too. */
+@media (pointer: coarse) {
+  .gaia-console :is(.gaia-action-button:not([data-size="lg"], .auth-panel *), .gaia-info-button, .gaia-refresh, .gaia-dropdown-trigger)::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 2.75rem) / 2);
+  }
 }
 
 @supports (corner-shape: squircle) {
@@ -361,13 +381,13 @@ body {
   margin-inline-start: 0.25rem;
 }
 .gaia-text-field[data-invalid] > .gaia-label,
-.gaia-select[data-invalid] > .gaia-label { color: var(--danger); }
+.gaia-select[data-invalid] > .gaia-label { color: var(--rouge-texte); }
 .gaia-description, .gaia-field-error {
   font-size: 0.875rem;
   line-height: 1.25rem;
   color: var(--muted);
 }
-.gaia-field-error { color: var(--danger); }
+.gaia-field-error { color: var(--rouge-texte); }
 .gaia-input {
   min-width: 0;
   width: 100%;
@@ -390,7 +410,7 @@ body {
   outline: 1px solid var(--focus, currentColor);
   outline-offset: 0;
 }
-.gaia-input[aria-invalid="true"] { border-color: var(--danger); }
+.gaia-input[aria-invalid="true"] { border-color: var(--rouge-texte); }
 .gaia-input:disabled { opacity: 0.5; }
 .gaia-spinner {
   display: inline-block;
@@ -500,8 +520,8 @@ body {
 }
 .auth-panel .gaia-form .gaia-input { padding-inline: 1rem; }
 
-.gaia-form .gaia-input[aria-invalid="true"] { border-color: var(--danger); }
-.gaia-form .gaia-field-error { color: var(--danger); }
+.gaia-form .gaia-input[aria-invalid="true"] { border-color: var(--rouge-texte); }
+.gaia-form .gaia-field-error { color: var(--rouge-texte); }
 .gaia-form .password-entry { position: relative; }
 .gaia-form .password-entry .gaia-input { padding-inline-end: 3rem; }
 
@@ -752,6 +772,8 @@ body {
 }
 
 .gaia-dropdown .gaia-dropdown-item:is([data-hovered], [data-focus-visible]) { background: #f1f4f8; }
+/* An entry that deletes or cuts off: last, after a line (GaiaDropdown), in the red of a text. */
+.gaia-dropdown .gaia-dropdown-item[data-destructive] { color: var(--rouge-texte); }
 .gaia-dropdown .gaia-dropdown-item:is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
@@ -859,7 +881,7 @@ body {
 .gaia-checkbox[data-selected] .gaia-checkbox-indicator { background: var(--accent); border-color: var(--accent); }
 .gaia-checkbox[data-selected] .gaia-checkbox-indicator svg { visibility: visible; }
 .gaia-checkbox[data-hovered]:not([data-disabled]) .gaia-checkbox-indicator { border-color: var(--accent); }
-.gaia-checkbox[data-invalid] .gaia-checkbox-indicator { border-color: var(--danger); }
+.gaia-checkbox[data-invalid] .gaia-checkbox-indicator { border-color: var(--rouge-texte); }
 .gaia-checkbox[data-focus-visible] .gaia-checkbox-indicator { outline: 2px solid var(--focus); outline-offset: 2px; }
 .gaia-checkbox[data-disabled] { color: var(--muted); cursor: default; }
 .gaia-checkbox[data-disabled] .gaia-checkbox-indicator { opacity: 0.55; }
@@ -891,8 +913,8 @@ body {
   font-size: 0.875rem;
 }
 
-.notice[data-error] { border-color: var(--danger); background: var(--rouge-fond); }
-.notice[data-error] .notice-icon { color: var(--danger); }
+.notice[data-error] { border-color: var(--rouge-texte); background: var(--rouge-fond); }
+.notice[data-error] .notice-icon { color: var(--rouge-texte); }
 .notice[data-note] { border-color: var(--border); background: var(--neutral-surface, #f1f4f8); }
 
 @supports (corner-shape: squircle) {
@@ -926,7 +948,7 @@ body {
 }
 
 .gaia-action-toast[data-error] {
-  border-color: var(--danger);
+  border-color: var(--rouge-texte);
   background: #fdf5f4;
 }
 
@@ -934,7 +956,7 @@ body {
 .gaia-action-toast-title { display: block; font-weight: 600; }
 .gaia-action-toast-description { display: block; color: var(--muted); }
 .gaia-action-toast-indicator { flex: none; color: inherit; }
-.gaia-action-toast[data-error] .gaia-action-toast-indicator { color: var(--danger); }
+.gaia-action-toast[data-error] .gaia-action-toast-indicator { color: var(--rouge-texte); }
 
 .gaia-action-toast-close {
   --close-size: 2rem;
@@ -1313,6 +1335,11 @@ body:has(.auth-panel) .gaia-action-toast-close {
   outline-offset: 2px;
 }
 
+/* Forced colours drop the background that tells ⓘ and ⟳ apart: a border draws them. */
+@media (forced-colors: active) {
+  .gaia-button.gaia-icon-button:is(.gaia-info-button, .gaia-refresh) { border: 1px solid ButtonText; }
+}
+
 .gaia-info-popover {
   z-index: 60;
   max-inline-size: min(26rem, calc(100vw - 2rem));
@@ -1356,11 +1383,10 @@ body:has(.auth-panel) .gaia-action-toast-close {
   text-align: start;
 }
 
+/* A label is never cut nor shortened: it wraps (DESIGN.md). */
 .gaia-select-value {
   min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .gaia-select-trigger[data-placeholder="true"] .gaia-select-value {

@@ -188,8 +188,8 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
         </fieldset>
       </section>
       <div className="provider-form-actions">
-        <ActionButton type="submit" variant="primary" size="md" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
-        <ActionLink href="/" variant="secondary" size="md">Annuler</ActionLink>
+        <ActionButton type="submit" variant="primary" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
+        <ActionLink href="/" variant="secondary">Annuler</ActionLink>
       </div>
     </form>
   );

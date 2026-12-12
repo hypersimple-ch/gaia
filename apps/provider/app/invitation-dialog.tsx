@@ -173,7 +173,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
               <Label className="gaia-label">Lien d’invitation</Label>
               <Input className="gaia-input" ref={invitationInput} autoComplete="off" />
             </TextField>
-            <ActionButton size="sm" variant="secondary" type="button" onPress={copy} isDisabled={changing}>
+            <ActionButton variant="secondary" type="button" onPress={copy} isDisabled={changing}>
               <Pictogram name="copier" /> Copier le lien
             </ActionButton>
           </>

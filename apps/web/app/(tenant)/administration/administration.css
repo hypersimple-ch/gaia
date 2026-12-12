@@ -242,7 +242,7 @@
 }
 
 .tenant-admin-dialog-feedback [role="alert"] [data-error="true"] {
-  color: var(--danger);
+  color: var(--rouge-texte);
 }
 
 
@@ -347,7 +347,7 @@
   border-radius: 999px;
   background: currentColor;
 }
-.tenant-credit-threshold { inline-size: 0.9375rem; block-size: 0.9375rem; color: var(--danger); }
+.tenant-credit-threshold { inline-size: 0.9375rem; block-size: 0.9375rem; color: var(--rouge-texte); }
 
 .tenant-credit-field {
   display: grid;

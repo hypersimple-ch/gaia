@@ -76,7 +76,7 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
           renderValue={item => item?.label ?? inventoryViews.tous}
           renderItem={item => item.label}
         />
-        <ActionLink className="inventory-create" href="/workspaces/new" variant="primary" size="md">
+        <ActionLink className="inventory-create" href="/workspaces/new" variant="primary">
           Créer un espace
         </ActionLink>
       </div>

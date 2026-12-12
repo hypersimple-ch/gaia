@@ -42,7 +42,6 @@ export function ProviderSidebar({ csrf, email, home, section }: {
         <ActionButton
           ref={toggle}
           type="button"
-          size="sm"
           variant="secondary"
           className="provider-menu-toggle"
           aria-expanded={open}
@@ -87,7 +86,7 @@ export function ProviderSidebar({ csrf, email, home, section }: {
           )}
           <form className="provider-logout" action="/api/logout" method="post">
             <input type="hidden" name="csrf" value={csrf} />
-            <ActionButton type="submit" size="sm" variant="secondary">Se déconnecter</ActionButton>
+            <ActionButton type="submit" variant="secondary">Se déconnecter</ActionButton>
           </form>
         </div>
       </div>

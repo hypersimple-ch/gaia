@@ -20,6 +20,8 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
   const triggerRef = useRef<HTMLButtonElement>(null);
   const theme = useScreenTheme();
   const [open, setOpen] = useState(false);
+  // What deletes or cuts off comes last, after a line when other entries precede it (DESIGN.md, menus).
+  const ordered = [...items.filter(item => !item.destructive), ...items.filter(item => item.destructive)];
 
   function runCommand(command: Command) {
     const button = triggerRef.current;
@@ -37,12 +39,12 @@ export function GaiaDropdown<Command extends string>({ label, trigger, triggerCl
       setOpen(next);
       if (!next) restoreTriggerFocus(triggerRef.current);
     }}>
-      <Button ref={triggerRef} className={triggerClassName} aria-label={label}
+      <Button ref={triggerRef} className={triggerClassName ? `${triggerClassName} gaia-dropdown-trigger` : "gaia-dropdown-trigger"} aria-label={label}
         onFocus={event => event.stopPropagation()}>{trigger}</Button>
       <Popover placement="bottom end" offset={4} className="gaia-dropdown" style={theme}>
         <Menu className="gaia-dropdown-menu">
-          {items.map(({ command, href, label, destructive }, index) => {
-            const firstDestructive = Boolean(destructive) && !items[index - 1]?.destructive && index > 0;
+          {ordered.map(({ command, href, label, destructive }, index) => {
+            const firstDestructive = Boolean(destructive) && index > 0 && !ordered[index - 1].destructive;
             return (
               <Fragment key={command ?? href}>
                 {firstDestructive && <Separator className="gaia-dropdown-separator" />}

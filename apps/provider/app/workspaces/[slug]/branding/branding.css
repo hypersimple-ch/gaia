@@ -70,7 +70,7 @@
 
 .branding-skeleton-heading { inline-size: 12rem; block-size: 1.5rem; }
 .branding-skeleton-field { inline-size: 100%; block-size: 2.75rem; }
-.branding-skeleton-button { inline-size: 11rem; block-size: 2.5rem; }
+.branding-skeleton-button { inline-size: 11rem; block-size: 2.25rem; }
 .branding-skeleton-preview { inline-size: 100%; block-size: 12rem; border-radius: 16px; }
 
 @supports (corner-shape: squircle) {

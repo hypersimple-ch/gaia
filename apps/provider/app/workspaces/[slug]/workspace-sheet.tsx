@@ -34,8 +34,8 @@ export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, 
   const status = workspaceSheetStatus(workspace, Date.now());
   const topbarAction = (showProvenance || clientHref) ? (
     <div className="sheet-topbar-actions">
-      {showProvenance && <ActionLink href={provenance.href} variant="secondary" size="sm">{provenance.label}</ActionLink>}
-      {clientHref && <ActionLink href={clientHref} variant="secondary" size="sm">Ouvrir l’espace du client</ActionLink>}
+      {showProvenance && <ActionLink href={provenance.href} variant="secondary">{provenance.label}</ActionLink>}
+      {clientHref && <ActionLink href={clientHref} variant="secondary">Ouvrir l’espace du client</ActionLink>}
     </div>
   ) : undefined;
 
