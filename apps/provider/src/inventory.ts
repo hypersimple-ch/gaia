@@ -37,7 +37,7 @@ export function workspaceSheetStatus({ status, handoffUntil }: Pick<Workspace, '
   return { kind: 'banner', label, detail };
 }
 
-export type WorkspaceAction ='handoff' | 'resume' | 'recover' | 'secret' | 'reissue' | 'email' | 'branding';
+export type WorkspaceAction = 'handoff' | 'resume' | 'recover' | 'secret' | 'reissue' | 'email' | 'branding';
 const actionLabels: Record<WorkspaceAction, string> = {
   handoff: 'Afficher le lien',
   resume: 'Reprendre l’invitation',

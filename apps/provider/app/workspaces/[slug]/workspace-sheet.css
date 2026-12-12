@@ -9,7 +9,7 @@
    while the link handed off is valid. */
 .sheet-head {
   display: grid;
-  gap: 0.125rem;
+  gap: 0.25rem;
   min-inline-size: 0;
 }
 
