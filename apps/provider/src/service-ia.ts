@@ -42,16 +42,25 @@ export function connectionTitle(connectionLabel: string, spacesCount: number): {
   return { name: connectionLabel, scope };
 }
 
+// What a cell shows for an information the service does not communicate.
+const notCommunicated = '—';
+
 /** Said once under the title of the page: the cells only show « — ». */
-export const notCommunicatedLegend = '« — » : information que le service ne communique pas.';
+export const notCommunicatedLegend = `« ${notCommunicated} » : information que le service ne communique pas.`;
 
 /**
- * What a cell of a model shows: its lines, or « — » for an information the service does not communicate,
- * with what a screen reader says in its place.
+ * A line of a cell: its text, or what it shows with « — » for an information the service does not
+ * communicate, and what a screen reader says in its place.
  */
-export type ModelCell = { lines: string[] } | { notCommunicated: string };
+export type CellLine = string | { shown: string; spoken: string };
 
-type PublishedModel = {
+/** What a cell of a model shows, line by line. */
+export type ModelCell = { lines: CellLine[] };
+
+const missing = (spoken: string, after = ''): CellLine => ({ shown: `${notCommunicated}${after}`, spoken });
+
+/** What a service published of a model, as its table shows it. */
+export type PublishedModel = {
   prices: readonly PublishedPrice[];
   capabilities: readonly string[];
   contextWindow: number | null;
@@ -75,11 +84,11 @@ function shifted(amount: string, shift: number): string {
   return decimals ? `${integer}.${decimals}` : integer;
 }
 
-// One line per direction, input first; a direction the service does not publish says so.
-function priceLines(prices: readonly PublishedPrice[]): string[] {
+// One line per direction, input first; a direction the service does not publish shows « — ».
+function priceLines(prices: readonly PublishedPrice[]): CellLine[] {
   return (['input', 'output'] as const).map((direction) => {
     const price = prices.find((entry) => entry.direction === direction);
-    if (!price) return `${directions[direction]} non communiquée`;
+    if (!price) return missing(`${directions[direction]} non communiquée`, ` en ${directions[direction]}`);
     const shift = perMillion[price.unit];
     return shift === undefined
       ? `${price.amount} ${price.currency} par ${price.unit} en ${directions[direction]}`
@@ -96,15 +105,18 @@ function tokenCount(count: number): string {
 /** The columns of a model in the table of its connection, from what its service published. */
 export function modelColumns(model: PublishedModel): Record<'price' | 'capabilities' | 'contextWindow' | 'maxOutputTokens', ModelCell> {
   return {
-    price: model.prices.length ? { lines: priceLines(model.prices) } : { notCommunicated: 'non communiqué' },
-    capabilities: model.capabilities.length ? { lines: [model.capabilities.join(', ')] } : { notCommunicated: 'non communiquées' },
-    contextWindow: model.contextWindow === null ? { notCommunicated: 'non communiquée' } : { lines: [tokenCount(model.contextWindow)] },
-    maxOutputTokens: model.maxOutputTokens === null ? { notCommunicated: 'non communiquée' } : { lines: [tokenCount(model.maxOutputTokens)] },
+    price: { lines: model.prices.length ? priceLines(model.prices) : [missing('non communiqué')] },
+    capabilities: { lines: [model.capabilities.length ? model.capabilities.join(', ') : missing('non communiquées')] },
+    contextWindow: { lines: [model.contextWindow === null ? missing('non communiquée') : tokenCount(model.contextWindow)] },
+    maxOutputTokens: { lines: [model.maxOutputTokens === null ? missing('non communiquée') : tokenCount(model.maxOutputTokens)] },
   };
 }
 
 /** Beyond this many discovered models, a connection offers a field to filter them. */
 export const discoveredFilterThreshold = 8;
+
+/** The discovered models a table shows under the line that counts them, and whether they can be filtered. */
+export type DiscoveredGroup<Model> = { title: string; filterable: boolean; shown: Model[] };
 
 /**
  * The discovered models of a connection it has not pre-registered yet, shown in its table under one line
@@ -114,7 +126,7 @@ export function discoveredGroup<Model extends { id: string }>(
   discovered: readonly Model[],
   registered: readonly { modelId: string }[],
   filter = '',
-): { title: string; filterable: boolean; shown: Model[] } | undefined {
+): DiscoveredGroup<Model> | undefined {
   const known = new Set(registered.map(({ modelId }) => modelId));
   const offered = discovered.filter(({ id }) => !known.has(id));
   if (!offered.length) return undefined;

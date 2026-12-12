@@ -9,7 +9,7 @@ import type { InstancePushResult } from '../../lib/connection-push';
 import type { AiModelDiscovery, AiRegisteredModel, DiscoveredModel, RegistrySpace } from '../../src/ai-services';
 import {
   connectionChoiceLabel, connectionTitle, discoveredGroup, keyReplacementScopeText, missingModelWarning, modelColumns,
-  notCommunicatedLegend, selectedConnection, type ModelCell,
+  notCommunicatedLegend, selectedConnection, type DiscoveredGroup, type ModelCell, type PublishedModel,
 } from '../../src/service-ia';
 
 type ConnectionAssignment = { slug: string; name: string; model: string; usage: string };
@@ -527,19 +527,23 @@ function emptyDiscovery(connectionId: string): AiModelDiscovery {
 }
 
 
-// « — » for an information the service does not communicate, with what a screen reader says in its place.
+// The lines of a cell; « — » for an information the service does not communicate, with what a screen reader
+// says in its place.
 function ModelValue({ cell }: { cell: ModelCell }) {
-  if ('notCommunicated' in cell) {
-    return <><span className="service-ia-dash" aria-hidden="true">—</span><span className="sr-only">{cell.notCommunicated}</span></>;
-  }
-  return <>{cell.lines.map(line => <span key={line} className="service-ia-line">{line}</span>)}</>;
+  return <>{cell.lines.map((line, index) => (
+    <span key={index} className="service-ia-line">
+      {typeof line === 'string' ? line : <>
+        <span className="service-ia-dash" aria-hidden="true">{line.shown}</span><span className="sr-only">{line.spoken}</span>
+      </>}
+    </span>
+  ))}</>;
 }
 
 // One model in the table of its connection: what its service published, the espaces that use it, its action.
 function ModelRow({ id, modelId, model, spaces, connectionId, withAlert, action }: {
   id: string;
   modelId: string;
-  model: Pick<DiscoveredModel, 'prices' | 'capabilities' | 'contextWindow' | 'maxOutputTokens'>;
+  model: PublishedModel;
   spaces: RegistrySpace[];
   connectionId: string;
   withAlert?: boolean;
@@ -567,9 +571,12 @@ function ModelRow({ id, modelId, model, spaces, connectionId, withAlert, action 
   );
 }
 
+// The columns of a table of models: Modèle, the four published values, Espaces and the action.
+const modelTableColumns = 7;
+
 // A line of the table across all its columns: the group of the discovered models, or an alert.
 function WideRow({ id, className, children, textValue }: { id: string; className: string; children: ReactNode; textValue: string }) {
-  return <Row id={id} textValue={textValue} className={className}><Cell colSpan={7}>{children}</Cell></Row>;
+  return <Row id={id} textValue={textValue} className={className}><Cell colSpan={modelTableColumns}>{children}</Cell></Row>;
 }
 
 // The models of a connection, one table per connection with the same fixed columns, so that they line up
@@ -577,7 +584,7 @@ function WideRow({ id, className, children, textValue }: { id: string; className
 function ModelTable({ labelledBy, connection, group, registering, onRegister, onDelete }: {
   labelledBy: string;
   connection: ConnectionView;
-  group: ReturnType<typeof discoveredGroup<DiscoveredModel>>;
+  group?: DiscoveredGroup<DiscoveredModel>;
   registering?: string;
   onRegister: (modelId: string) => void;
   onDelete: (model: AiRegisteredModel) => void;
@@ -594,20 +601,19 @@ function ModelTable({ labelledBy, connection, group, registering, onRegister, on
         <Column id="action" textValue="Action"><span className="sr-only">Action</span></Column>
       </TableHeader>
       <TableBody>
-        {connection.models.flatMap(model => [
-          <ModelRow key={model.id} id={model.id} modelId={model.modelId} model={model} connectionId={connection.id}
-            spaces={connection.modelSpaces[model.id] ?? []} withAlert={!model.available}
-            action={<GaiaTableAction onPress={() => onDelete(model)}>Supprimer<span className="sr-only"> {model.modelId}</span></GaiaTableAction>} />,
-          ...(model.available ? [] : [
-            <WideRow key={`disparu-${model.id}`} id={`disparu-${model.id}`} className="service-ia-alert-row"
-              textValue={missingModelWarning(model.modelId, model.missingSince)}>
-              <span className="service-ia-flag">
-                <Pictogram name="alerte" className="notice-icon" />
-                {missingModelWarning(model.modelId, model.missingSince)}
-              </span>
-            </WideRow>,
-          ]),
-        ])}
+        {connection.models.flatMap(model => {
+          const warning = model.available ? undefined : missingModelWarning(model.modelId, model.missingSince);
+          return [
+            <ModelRow key={model.id} id={model.id} modelId={model.modelId} model={model} connectionId={connection.id}
+              spaces={connection.modelSpaces[model.id] ?? []} withAlert={Boolean(warning)}
+              action={<GaiaTableAction onPress={() => onDelete(model)}>Supprimer<span className="sr-only"> {model.modelId}</span></GaiaTableAction>} />,
+            ...(warning ? [
+              <WideRow key={`disparu-${model.id}`} id={`disparu-${model.id}`} className="service-ia-alert-row" textValue={warning}>
+                <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />{warning}</span>
+              </WideRow>,
+            ] : []),
+          ];
+        })}
         {group && <WideRow id="decouverts" className="service-ia-group" textValue={group.title}>{group.title}</WideRow>}
         {group?.shown.map(model => (
           <ModelRow key={`decouvert-${model.id}`} id={`decouvert-${model.id}`} modelId={model.id} model={model} spaces={[]}
@@ -672,7 +678,7 @@ function ConnectionSection({
         </div>
       </div>
       {connection.disabledAt && <Notice error>Connexion désactivée en urgence depuis le {new Date(connection.disabledAt).toLocaleString('fr-CH')} : nouveaux appels bloqués.</Notice>}
-      {!connection.models.length && <p className="service-ia-empty">Aucun modèle préenregistré.</p>}
+      {!connection.models.length && !group && <p className="service-ia-empty">Aucun modèle préenregistré.</p>}
       {group?.filterable && (
         <GaiaSearchField
           className="service-ia-filter"

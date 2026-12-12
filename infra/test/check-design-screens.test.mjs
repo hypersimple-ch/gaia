@@ -123,8 +123,8 @@ test('the private chat shows each state the ticket lists, signed in as a member,
 
 test('the Service IA of the console shows each state of its tables (#231), its disappeared model at rest', () => {
   const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console service ia')
-    .map(({ etat, variante }) => `${etat}, ${variante}`);
-  for (const state of ['repos, undefined', 'attente, découverte', 'erreur sous un champ, découverte en panne', 'repos, connexion sans modèle',
+    .map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
+  for (const state of ['repos', 'attente, découverte', 'erreur sous un champ, découverte en panne', 'repos, connexion sans modèle',
     'repos, modèles découverts', 'repos, filtre des modèles découverts', 'vide, filtre sans résultat']) {
     assert.ok(shown.includes(state), state);
   }

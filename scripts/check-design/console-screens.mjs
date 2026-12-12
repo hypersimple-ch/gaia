@@ -429,6 +429,19 @@ export const consoleScreens = [
         },
       },
       {
+        // The search finds an espace by its identifier, which its row no longer shows under its name (#230):
+        // Menuiserie du Jura, whose state takes several lines.
+        etat: 'repos', variante: 'recherche par identifiant',
+        path: `/?q=${espaceDe('Échec du déploiement').slug}`,
+        async reached(page) {
+          const espace = espaceDe('Échec du déploiement');
+          await page.getByRole('heading', { name: 'Espaces', level: 1 }).waitFor();
+          await row(page, espace).getByText(espace.suivi, { exact: true }).waitFor();
+          await page.waitForFunction(() => document.querySelectorAll('tbody [role="row"]').length === 1);
+          await hydrated(page, '[role="row"]');
+        },
+      },
+      {
         // No espace matches the search: the list offers to clear it and the filter.
         etat: 'vide', variante: 'aucun résultat',
         path: '/?q=inexistant',
@@ -1156,8 +1169,8 @@ export const consoleScreens = [
           await serviceIaShown(page);
           await page.getByRole('button', { name: 'Supprimer memo-v1', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
-          await page.getByRole('button', { name: 'Fermer la notification', exact: true }).click();
           await connectionNamed(page, 'clé 2 · aucun espace').getByText('Aucun modèle préenregistré.', { exact: true }).waitFor();
+          // Its confirmation leaves by itself: the state is the connection, not the toast.
           await page.locator('.gaia-action-toast').waitFor({ state: 'detached' });
         },
       },

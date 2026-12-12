@@ -69,16 +69,10 @@
 .inventory-status[data-tone="todo"] svg { color: var(--accent); }
 
 .inventory-row-actions {
-  /* The height of a table action (@gaia/ui), its target. */
-  --inventory-action-height: 2.5rem;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 0.5rem;
-}
-
-@media (pointer: coarse) {
-  .inventory-row-actions { --inventory-action-height: 2.75rem; }
 }
 
 .inventory-more {
@@ -96,24 +90,14 @@
 
 @container gaia-table-wide (width >= 46rem) {
   /* Every first line of a row on the same line, so that it reads at once: a link or an action taller than a
-     line keeps its height (its target), centred on that line, and an action that wraps keeps its first line
-     there too. */
+     line keeps its height (its target), centred on that line. */
   .inventory-workspace-name,
   .inventory-origin-link { margin-block: calc((1lh - 2rem) / 2); }
 
   .inventory-row-actions {
     align-items: flex-start;
-    margin-block-start: calc((1lh - var(--inventory-action-height)) / 2);
+    margin-block-start: calc((1lh - var(--gaia-table-action-height)) / 2);
   }
 
-  .inventory-row-actions > .gaia-table-action {
-    align-items: flex-start;
-    padding-block: calc((var(--inventory-action-height) - 1lh) / 2);
-  }
-
-  .inventory-row-actions > .gaia-action-button.gaia-table-action[data-size] {
-    padding-block: calc((var(--inventory-action-height) - 1lh) / 2 - 1px);
-  }
-
-  .inventory-row-actions > .inventory-more { margin-block-start: calc((var(--inventory-action-height) - 2rem) / 2); }
+  .inventory-row-actions > .inventory-more { margin-block-start: calc((var(--gaia-table-action-height) - 2rem) / 2); }
 }

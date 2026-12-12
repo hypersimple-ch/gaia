@@ -8,6 +8,7 @@ import {
   keyReplacementScopeText,
   missingModelWarning,
   modelColumns,
+  notCommunicatedLegend,
   selectedConnection,
   serviceIaHref,
 } from '../src/service-ia.ts';
@@ -74,12 +75,13 @@ test('modelColumns gives each column of a model what its service published', () 
   });
 });
 
-test('modelColumns says « — » for each information the service does not communicate', () => {
+test('modelColumns shows « — » for each information the service does not communicate, and says it to a screen reader', () => {
+  assert.equal(notCommunicatedLegend, '« — » : information que le service ne communique pas.');
   assert.deepEqual(modelColumns({ prices: [], capabilities: [], contextWindow: null, maxOutputTokens: null }), {
-    price: { notCommunicated: 'non communiqué' },
-    capabilities: { notCommunicated: 'non communiquées' },
-    contextWindow: { notCommunicated: 'non communiquée' },
-    maxOutputTokens: { notCommunicated: 'non communiquée' },
+    price: { lines: [{ shown: '—', spoken: 'non communiqué' }] },
+    capabilities: { lines: [{ shown: '—', spoken: 'non communiquées' }] },
+    contextWindow: { lines: [{ shown: '—', spoken: 'non communiquée' }] },
+    maxOutputTokens: { lines: [{ shown: '—', spoken: 'non communiquée' }] },
   });
 });
 
@@ -89,10 +91,10 @@ test('modelColumns gives a price per million tokens whatever the unit the servic
     { direction: 'output', amount: '0.006', currency: 'CHF', unit: 'per_thousand_tokens' }),
   { lines: ['1.5 CHF en entrée', '6 CHF en sortie'] });
   assert.deepEqual(price({ direction: 'input', amount: '.5', currency: 'EUR', unit: 'per_token' }), {
-    lines: ['500000 EUR en entrée', 'sortie non communiquée'],
+    lines: ['500000 EUR en entrée', { shown: '— en sortie', spoken: 'sortie non communiquée' }],
   });
   assert.deepEqual(price({ direction: 'output', amount: '3', currency: 'USD', unit: 'per_request' }), {
-    lines: ['entrée non communiquée', '3 USD par per_request en sortie'],
+    lines: [{ shown: '— en entrée', spoken: 'entrée non communiquée' }, '3 USD par per_request en sortie'],
   });
 });
 

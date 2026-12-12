@@ -8,6 +8,36 @@ const prodKey = 'orion-prod-key-0123456789abcdef';
 const prodRotatedKey = 'orion-prod-rotated-0123456789abc';
 const essaisKey = 'orion-essais-key-0123456789ab';
 
+// Each row of a table of models reads at once (#231): the first lines of its cells on the same line, and
+// every action, « Supprimer » or « Préenregistrer », ending at the edge of its column.
+async function assertModelRowsReadAtOnce(table) {
+  const rows = await table.locator('tbody tr').evaluateAll(rows => rows.filter(row => row.querySelector('.gaia-table-action')).map(row => {
+    const firstLine = (element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: node => node.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+      const text = walker.nextNode();
+      if (!text) return null;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const [rect] = range.getClientRects();
+      return rect;
+    };
+    const cells = [...row.cells];
+    const label = cells.at(-1).querySelector('.gaia-action-label:not([aria-hidden="true"])') ?? cells.at(-1).querySelector('.gaia-table-action');
+    const lines = [...cells.slice(0, -1).map(firstLine), firstLine(label)].filter(Boolean);
+    const actionCell = cells.at(-1);
+    return {
+      name: cells[0].innerText.trim(),
+      middles: lines.map(rect => rect.top + rect.height / 2),
+      end: firstLine(label).right - (actionCell.getBoundingClientRect().right - parseFloat(getComputedStyle(actionCell).paddingInlineEnd)),
+    };
+  }));
+  assert.ok(rows.length > 1);
+  for (const { name, middles, end } of rows) {
+    assert.ok(Math.max(...middles) - Math.min(...middles) <= 1.5, `premières lignes de « ${name} » sur la même ligne : ${middles.map(value => value.toFixed(1)).join(', ')}`);
+    assert.ok(Math.abs(end) <= 0.5, `action de « ${name} » au bord de sa colonne (${end.toFixed(1)} px)`);
+  }
+}
+
 // The synthetic Orion answers its list of models at once, unless the recipe holds it (« Découverte… ») or
 // takes it down (the discovery fails and what was discovered stays).
 let orionHeld = Promise.resolve();
@@ -226,6 +256,7 @@ try {
     ['1.50 CHF en entrée\n6 CHF en sortie', 'chat, tools', '128\u202f000 tokens', '4\u202f096 tokens', 'Alpes\nJura']);
   await prodAtlas.getByRole('link', { name: 'Alpes' }).waitFor();
   await prodAtlas.getByRole('link', { name: 'Jura' }).waitFor();
+  await assertModelRowsReadAtOnce(prodTable);
   assert.equal(/500|800|600|900|barème/i.test(await prodConnection.innerText()), false, 'Aucun tarif Gaia dans le registre');
 
   // Essais: what Orion does not publish is « — », read « non communiqué » by a screen reader; no espace.
@@ -306,12 +337,14 @@ try {
   await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }));
   await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true }));
 
-  // Deleting the unused atlas-v2 of Essais leaves it without model; then deleting unused Essais succeeds.
+  // Deleting the unused atlas-v2 of Essais offers it again among the models discovered, in the table; then
+  // deleting unused Essais succeeds.
   await essaisConnection.getByRole('button', { name: 'Supprimer atlas-v2', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText('Modèle préenregistré supprimé.').waitFor();
-  await essaisConnection.getByText('Aucun modèle préenregistré.', { exact: true }).waitFor();
+  await essaisConnection.getByText('Découverts, pas encore préenregistrés (1)', { exact: true }).waitFor();
   await essaisConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).waitFor();
+  assert.equal(await essaisConnection.getByText('Aucun modèle préenregistré.', { exact: true }).count(), 0, 'Le tableau dit déjà qu’aucun modèle n’est préenregistré');
   await essaisConnection.getByRole('button', { name: 'Actions de la connexion « Essais »', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Supprimer la connexion « Essais »', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
