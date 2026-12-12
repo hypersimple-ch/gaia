@@ -403,7 +403,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
                           trigger={<Pictogram name="plus3" />}
                           triggerClassName="gaia-button gaia-icon-button service-ia-connection-more"
                           items={[
-                            ...(!connection.disabledAt ? [{ label: 'Désactiver en urgence…', command: 'disable' as const, destructive: true }] : []),
+                            ...(!connection.disabledAt ? [{ label: 'Désactiver en urgence', command: 'disable' as const, destructive: true }] : []),
                             { label: `Supprimer la connexion « ${connection.label} »`, command: 'delete' as const, destructive: true },
                           ]}
                           onCommand={(command) => {

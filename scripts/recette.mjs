@@ -605,7 +605,7 @@ async function replay(page) {
 
   async function renewByKeyboard(slug, workspaceName) {
     await page.goto(`${supplier}/workspaces/${slug}/access`);
-    const trigger = page.getByRole('button', {name:'Renouveler le lien…', exact:true});
+    const trigger = page.getByRole('button', {name:'Renouveler le lien', exact:true});
     const dialog = page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true});
     const cancel = dialog.getByRole('button', {name:'Annuler'});
     const confirm = dialog.getByRole('button', {name:/^(Renouveler le lien|Opération en cours…)$/});
@@ -1454,13 +1454,13 @@ async function replay(page) {
     if (needsCorrection) {
       await page.goto(`${supplier}/workspaces/${slug}/access`);
       await assertSheetStatus(slug, {handedOff:true});
-      await page.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true}).click();
+      await page.getByRole('button', {name:'Corriger l’adresse e-mail', exact:true}).click();
       const correction = page.getByRole('dialog', {name:'Corriger l’adresse e-mail', exact:true});
       const address = correction.getByLabel('Nouvelle adresse e-mail');
       await waitForFocus(address);
       const submitted = 'direction+retry@example.invalid';
       const correct = correction.getByRole('button', {name:'Corriger et créer un nouveau lien'});
-      const trigger = page.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true});
+      const trigger = page.getByRole('button', {name:'Corriger l’adresse e-mail', exact:true});
       const correctionPosts = [];
       const recordCorrection = request => {
         if (request.method() === 'POST' && request.url() === `${invitationEndpoint}/correct-email`) correctionPosts.push(request);
@@ -1915,7 +1915,7 @@ async function replay(page) {
   }
   await page.setViewportSize(resolution);
   await page.goto(`${supplier}/workspaces/${renewalTenant.slug}/access`);
-  await page.getByRole('button', {name:'Renouveler le lien…', exact:true}).click();
+  await page.getByRole('button', {name:'Renouveler le lien', exact:true}).click();
   await page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true})
     .getByRole('button', {name:'Renouveler le lien'}).click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
@@ -1928,7 +1928,7 @@ async function replay(page) {
     await page.reload();
   }
   await assertSheetStatus(renewalTenant.slug, {});
-  if (await page.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count()) {
+  if (await page.getByRole('button', {name:/^(Renouveler le lien|Corriger l’adresse e-mail)$/}).count()) {
     throw Error('Action de remplacement encore disponible après refus');
   }
   await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();

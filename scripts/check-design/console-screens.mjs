@@ -656,7 +656,7 @@ export const consoleScreens = [
       {
         etat: 'erreur sous un champ', variante: 'adresse e-mail',
         async reached(page) {
-          const shown = await accessDialog(page, 'Corriger l’adresse e-mail…', 'Corriger l’adresse e-mail');
+          const shown = await accessDialog(page, 'Corriger l’adresse e-mail', 'Corriger l’adresse e-mail');
           await shown.getByRole('button', { name: 'Corriger et créer un nouveau lien' }).click();
           await shown.getByText('Saisissez une adresse e-mail valide.').waitFor();
         },
@@ -673,7 +673,7 @@ export const consoleScreens = [
         etat: 'attente', variante: 'renouvellement du lien',
         reponses: { [`POST ${api}/invitation/reissue`]: held },
         async reached(page) {
-          const shown = await accessDialog(page, 'Renouveler le lien…', 'Renouveler la première invitation ?');
+          const shown = await accessDialog(page, 'Renouveler le lien', 'Renouveler la première invitation ?');
           await shown.getByRole('button', { name: 'Renouveler le lien' }).click();
           await shown.getByRole('button', { name: 'Opération en cours…' }).waitFor();
         },
@@ -717,11 +717,11 @@ export const consoleScreens = [
       },
       {
         etat: 'dialogue ouvert', variante: 'renouveler le lien',
-        reached: (page) => accessDialog(page, 'Renouveler le lien…', 'Renouveler la première invitation ?'),
+        reached: (page) => accessDialog(page, 'Renouveler le lien', 'Renouveler la première invitation ?'),
       },
       {
         etat: 'dialogue ouvert', variante: 'corriger l’adresse e-mail',
-        reached: (page) => accessDialog(page, 'Corriger l’adresse e-mail…', 'Corriger l’adresse e-mail'),
+        reached: (page) => accessDialog(page, 'Corriger l’adresse e-mail', 'Corriger l’adresse e-mail'),
       },
       { etat: 'dialogue ouvert', variante: 'désactiver', reached: disableDialog },
     ],
@@ -1170,7 +1170,7 @@ export const consoleScreens = [
         async reached(page) {
           await serviceIaShown(page);
           await page.getByRole('button', { name: 'Actions de la connexion « clé 1 »', exact: true }).first().click();
-          await page.getByRole('menuitem', { name: 'Désactiver en urgence…', exact: true }).waitFor();
+          await page.getByRole('menuitem', { name: 'Désactiver en urgence', exact: true }).waitFor();
         },
       },
       {

@@ -25,7 +25,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
     <InvitationAction action="handoff" slug={slug} name={name} csrf={csrf} label={workspaceActionLabel('handoff', workspace)} />
   ) : recovery ? (
     <WorkspaceSheetLink slug={slug} recovery className="gaia-table-action" aria-describedby={`espace-${slug}`}>
-      {workspaceActionLabel(recovery, workspace).replace(/…$/, '')}
+      {workspaceActionLabel(recovery, workspace)}
     </WorkspaceSheetLink>
   ) : primary === 'reissue' ? (
     <WorkspaceSheetLink slug={slug} section="access" className="gaia-table-action" aria-describedby={`espace-${slug}`}>

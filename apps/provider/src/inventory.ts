@@ -42,10 +42,10 @@ export type WorkspaceAction = 'handoff' | 'resume' | 'recover' | 'secret' | 'rei
 const actionLabels: Record<WorkspaceAction, string> = {
   handoff: 'Afficher le lien',
   resume: 'Reprendre l’invitation',
-  recover: 'Renseigner le déploiement vérifié…',
-  secret: 'Corriger le secret de provisionnement…',
-  reissue: 'Renouveler le lien…',
-  email: 'Corriger l’adresse e-mail…',
+  recover: 'Renseigner le déploiement vérifié',
+  secret: 'Corriger le secret de provisionnement',
+  reissue: 'Renouveler le lien',
+  email: 'Corriger l’adresse e-mail',
   branding: 'Modifier l’apparence',
 };
 

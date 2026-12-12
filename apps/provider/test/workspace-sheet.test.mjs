@@ -6,7 +6,7 @@ import {
   workspaceSheetHref,
   workspaceSheetProvenance,
 } from '../src/workspace-sheet.ts';
-import { workspaceSheetStatus } from '../src/inventory.ts';
+import { workspaceActionLabel, workspaceActions, workspaceSheetStatus, workspaceStatuses } from '../src/inventory.ts';
 
 const services = [
   {
@@ -109,4 +109,23 @@ test('once the link is handed off, the fiche says « Invitation transmise » bes
 
 test('a refused renewal is information: the fiche shows the identifier alone, without a banner, the Accès tab keeping the explanation', () => {
   assert.deepEqual(workspaceSheetStatus({ status: 'invitation_closed', handoffUntil: null }, until), { kind: 'identifier' });
+});
+
+test('a command never ends with « … », which only says that an action is in progress', () => {
+  const expired = { slug: 'alpes', name: 'Alpes', origin: 'https://alpes.example', status: 'expired', brandingUnconfirmed: 0, handoffUntil: null };
+  assert.deepEqual(workspaceActions(expired).map(action => workspaceActionLabel(action, expired)),
+    ['Renouveler le lien', 'Modifier l’apparence', 'Corriger l’adresse e-mail']);
+  const pending = { ...expired, status: 'invitation_pending' };
+  assert.deepEqual(workspaceActions(pending).map(action => workspaceActionLabel(action, pending)),
+    ['Reprendre l’invitation', 'Corriger le secret de provisionnement']);
+  const uncertain = { ...expired, origin: null, status: 'deployment_uncertain' };
+  assert.deepEqual(workspaceActions(uncertain).map(action => workspaceActionLabel(action, uncertain)), ['Renseigner le déploiement vérifié']);
+  for (const status of Object.keys(workspaceStatuses)) {
+    for (const brandingUnconfirmed of [0, 1]) {
+      const workspace = { ...expired, status, brandingUnconfirmed };
+      for (const action of workspaceActions(workspace)) {
+        assert.doesNotMatch(workspaceActionLabel(action, workspace), /…$/, `${status} : ${action}`);
+      }
+    }
+  }
 });
