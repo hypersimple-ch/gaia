@@ -720,7 +720,7 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   await page.getByLabel('Endpoint HTTPS public').fill(`${aiOrigin}/v1`);
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
   await page.getByText('Service IA déclaré.', { exact: true }).waitFor();
-  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 2 }) });
+  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 3 }) });
   await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
   await page.getByLabel('Nom de la connexion').fill('Production');
   await page.getByLabel('Clé', { exact: true }).fill('cle-fiction-prod-0123456789');
