@@ -66,11 +66,11 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   function openSearch() {
     if (search) return;
     setSearch(true);
-    window.history.replaceState(window.history.state, '', selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
+    window.history.replaceState(null, '', selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
   }
   function closeSearch() {
     setSearch(false); setQuery('');
-    window.history.replaceState(window.history.state, '', selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
+    window.history.replaceState(null, '', selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
   }
   function handleHistoryAction(action?: HistoryAction) {
     if (action?.kind === 'rename') navigate(action.thread.id);
@@ -78,7 +78,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   }
   function navigate(id?: string) {
     setSearch(false); setQuery('');
-    window.history.replaceState(window.history.state, '', id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
+    window.history.replaceState(null, '', id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
     if (id && id === selected) return;
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
@@ -142,7 +142,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       if (!selected) {
         const { id } = await response.json() as { id: string };
         localStorage.setItem(selectionKey, id);
-        window.history.replaceState(window.history.state, '', `/?thread=${encodeURIComponent(id)}`);
+        window.history.replaceState(null, '', `/?thread=${encodeURIComponent(id)}`);
         setSelected(id);
       }
       request.current = undefined;

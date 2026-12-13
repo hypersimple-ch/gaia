@@ -339,3 +339,31 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversations supprimées/).waitFor();
 });
+
+test('POST /api/chat/threads replays the same requestId across a full backend restart without duplicating the thread or inference', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const requestId = randomUUID();
+  const created = await f.request('/api/chat/threads', { message: 'Premier message durable', requestId });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id, status } = await created.json();
+  assert.equal(status, 'running');
+  assert.match(id, /^[0-9a-f-]{36}$/i);
+
+  for (let i = 0; i < 100; i++) {
+    const snapshot = await (await f.request(`/api/chat/threads/${id}`)).json();
+    if (snapshot.status !== 'running') break;
+    await delay(100);
+  }
+  assert.equal(f.prompts.length, 1);
+  const beforeThreads = await (await f.request('/api/chat/threads')).json();
+
+  await f.restart();
+
+  const replayed = await f.request('/api/chat/threads', { message: 'Premier message durable', requestId });
+  assert.equal(replayed.status, 202, await replayed.clone().text());
+  assert.deepEqual(await replayed.json(), { id, status: 'running' });
+  assert.equal(f.prompts.length, 1);
+  const afterThreads = await (await f.request('/api/chat/threads')).json();
+  assert.equal(afterThreads.length, beforeThreads.length);
+  assert.equal(afterThreads.filter(thread => thread.id === id).length, 1);
+});
