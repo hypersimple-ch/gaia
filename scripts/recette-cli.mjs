@@ -111,14 +111,17 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   const heading = name => page.getByRole('heading', { name, exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
   if (replayAdministration) await replayAdministration(page, origins);
-  // Representative cross-console budget transition (all data from the fictitious recipe).
+  // Representative cross-console credit limit and envelope transition (all data from the fictitious recipe).
   const address = 'direction@example.invalid';
   await page.goto(`${origins[0]}/administration?onglet=credits`);
-  await button('Modifier les budgets').click();
-  const currentBudget = page.getByRole('spinbutton', { name: `Budget en crédits pour ${address}`, exact: true });
-  await currentBudget.fill('125');
-  await button('Enregistrer les budgets').click();
-  await page.getByText('Budgets enregistrés', { exact: true }).waitFor();
+  if (await page.getByRole('heading', { name: 'Prochain cycle' }).count() !== 0) {
+    throw Error('La section Prochain cycle ne doit plus apparaître.');
+  }
+  await button('Modifier les limites').click();
+  const currentLimit = page.getByRole('spinbutton', { name: `Limite en crédits pour ${address}`, exact: true });
+  await currentLimit.fill('125');
+  await button('Enregistrer les limites').click();
+  await page.getByText('Limites enregistrées', { exact: true }).waitFor();
   const slug = new URL(origins[0]).hostname.split('.')[0];
   await page.goto(`${supplier}/workspaces/${slug}/credits?vue=tous`);
   await heading('Crédits IA').waitFor();
@@ -137,23 +140,25 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await envelope.getByText('800 crédits', { exact: true }).waitFor();
   await envelope.getByText('100 crédits', { exact: true }).waitFor();
   await page.goto(`${origins[0]}/administration?onglet=credits`);
-  const next = page.getByRole('region', { name: 'Prochain cycle', exact: true });
-  await next.getByText('800', { exact: true }).waitFor();
-  await next.getByRole('button', { name: 'Modifier les budgets du prochain cycle', exact: true }).click();
-  await next.getByRole('spinbutton', { name: `Budget en crédits pour ${address}`, exact: true }).fill('120');
-  await next.getByRole('button', { name: 'Enregistrer les budgets du prochain cycle', exact: true }).click();
-  await next.getByRole('row').filter({ hasText: address }).getByRole('cell', { name: '120', exact: true }).waitFor();
+  if (await page.getByRole('heading', { name: 'Prochain cycle' }).count() !== 0) {
+    throw Error('La section Prochain cycle ne doit plus apparaître après un ajustement fournisseur.');
+  }
+  await page.getByText('Niveau récurrent : 800 crédits.', { exact: false }).waitFor();
   const summary = await (await page.request.get(`${origins[0]}/api/admin/credits`)).json();
   if (summary.cycle.envelope !== 1100 || summary.next.envelope !== 800 ||
-      summary.members.find(member => member.email === address).budget !== 125 ||
-      summary.next.members.find(member => member.email === address).budget !== 120) {
-    throw Error('L’ajustement fournisseur et la répartition future ne correspondent pas aux budgets observés.');
+      summary.members.find(member => member.email === address).limit !== 125 ||
+      'members' in summary.next) {
+    throw Error('L’ajustement fournisseur et les limites individuelles ne correspondent pas aux données observées.');
   }
+  await button('Modifier les limites').click();
+  await currentLimit.fill('');
+  await button('Enregistrer les limites').click();
+  await page.getByText('Limites enregistrées', { exact: true }).waitFor();
   await page.goto(`${origins[0]}/administration?onglet=journal`);
-  const supplement = page.getByRole('row').filter({ hasText: 'Achat ponctuel fictif hors application' });
-  await supplement.getByText('ops/support@example.invalid', { exact: true }).waitFor();
-  const futureBudget = page.getByRole('row').filter({ hasText: 'Répartition future fictive' });
-  await futureBudget.getByText('Budget du prochain cycle modifié', { exact: false }).waitFor();
+  const envelopeEvent = page.getByRole('row').filter({ hasText: 'Enveloppe de crédits ajustée par Gaia' }).first();
+  await envelopeEvent.getByText('ops/support@example.invalid', { exact: true }).waitFor();
+  const limitEvent = page.getByRole('row').filter({ hasText: 'Limite individuelle modifiée' }).first();
+  await limitEvent.getByText(address, { exact: true }).waitFor();
   await page.goto(origins[1]);
   await page.locator('.workspace-account summary').click();
 
