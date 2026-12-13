@@ -292,6 +292,7 @@ const renameRequest = `PATCH /api/chat/threads/${chat.conversationId}`;
 const deleteRequest = `DELETE /api/chat/threads/${chat.conversationId}`;
 const acknowledgeRequest = `PUT /api/credits/alerts/${chat.creditAlerts.individual}/acknowledge`;
 const creditsRequest = 'GET /api/credits/me';
+const feedbackRequest = 'POST /api/feedback';
 
 // The history and the catalogue, as most states show them; with the conversation open, finished.
 const withHistory = { [threadsRequest]: answered(200, () => chat.threads()), [modelsRequest]: answered(200, chat.catalogue) };
@@ -355,6 +356,26 @@ async function searched(page) {
 async function openNavigation(page) {
   const toggle = page.getByRole('button', { name: 'Navigation' });
   if (await toggle.isVisible()) await toggle.click();
+}
+
+// The fenêtre « Votre avis sur Gaia », opened from « Donner votre avis » at the bottom of the sidebar (on a
+// phone, in the menu « Navigation », which stays open under it). The espace of the robot collects avis
+// d'utilisateur; a sending is always held or answered by the browser, never recorded.
+async function feedbackDialog(page) {
+  await newConversation(page);
+  await openNavigation(page);
+  await page.getByRole('button', { name: 'Donner votre avis' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+  return dialog;
+}
+
+// A fictitious avis, written and sent.
+async function feedbackSent(page) {
+  const dialog = await feedbackDialog(page);
+  await dialog.getByRole('textbox', { name: 'Votre message' }).fill('Le bouton « Copier » ne répond pas sur mon téléphone.\nJe dois sélectionner le texte à la main.');
+  await dialog.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  return dialog;
 }
 
 // The credit notices of the administrateur d'entreprise, their budget's then the company's, in the composer
@@ -726,6 +747,14 @@ export const screens = [
         },
       },
       {
+        etat: 'attente', variante: 'avis',
+        reponses: { ...withHistory, [feedbackRequest]: held },
+        async reached(page) {
+          const dialog = await feedbackSent(page);
+          await dialog.getByRole('button', { name: 'Envoi…' }).waitFor();
+        },
+      },
+      {
         // No model can answer: the draft is kept.
         etat: 'erreur sous un champ', variante: 'envoi refusé',
         path: conversationPath,
@@ -774,6 +803,24 @@ export const screens = [
         },
       },
       {
+        etat: 'erreur sous un champ', variante: 'avis vide',
+        reponses: withHistory,
+        async reached(page) {
+          const dialog = await feedbackDialog(page);
+          await dialog.getByRole('button', { name: 'Envoyer', exact: true }).click();
+          await dialog.getByRole('alert').getByText('Écrivez votre message avant d’envoyer.').waitFor();
+        },
+      },
+      {
+        // The espace cannot be reached: the text stays in the field.
+        etat: 'erreur sous un champ', variante: 'avis non parti',
+        reponses: { ...withHistory, [feedbackRequest]: answered(503, chat.unavailable) },
+        async reached(page) {
+          const dialog = await feedbackSent(page);
+          await dialog.getByRole('alert').getByText('Le message n’est pas parti. Votre texte est gardé : réessayez.').waitFor();
+        },
+      },
+      {
         etat: 'vide', variante: 'historique',
         reponses: { ...withHistory, [threadsRequest]: answered(200, chat.noThreads) },
         async reached(page) {
@@ -809,6 +856,15 @@ export const screens = [
         },
       },
       {
+        etat: 'réussite', variante: 'avis envoyé',
+        reponses: { ...withHistory, [feedbackRequest]: answered(204) },
+        async reached(page) {
+          const dialog = await feedbackSent(page);
+          await dialog.waitFor({ state: 'detached' });
+          await page.getByText('Merci, votre message est envoyé.').waitFor();
+        },
+      },
+      {
         // The member is no longer one: every interface of the chat refuses the session.
         etat: 'accès retiré',
         reponses: { [threadsRequest]: answered(401, chat.unauthorized), [modelsRequest]: answered(401, chat.unauthorized) },
@@ -818,6 +874,7 @@ export const screens = [
         },
       },
       { etat: 'dialogue ouvert', variante: 'supprimer la conversation', path: conversationPath, reponses: withConversation, reached: deleteDialog },
+      { etat: 'dialogue ouvert', variante: 'avis', reponses: withHistory, async reached(page) { await feedbackDialog(page); } },
       {
         etat: 'dialogue ouvert', variante: 'supprimer toutes les conversations',
         reponses: withHistory,

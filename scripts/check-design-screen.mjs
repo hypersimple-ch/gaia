@@ -90,6 +90,13 @@ async function enableGoogleLogin(page, tenant) {
   if (status !== 200) throw Error(`la connexion Google n’a pas pu être activée (/api/auth/google/setting : HTTP ${status}).`);
 }
 
+// Turns on « Recueillir les avis » in the disposable espace d'entreprise, through the setting the console
+// fournisseur changes: the application then shows « Donner votre avis ».
+async function collectFeedback(page, tenant) {
+  const { status, body } = await provisioning(page, tenant, 'PUT', '/api/feedback/setting', { enabled: true });
+  if (status !== 200 || body?.enabled !== true) throw Error(`le recueil des avis n’a pas pu être allumé (/api/feedback/setting : HTTP ${status}).`);
+}
+
 // The apparence as the espace stores it.
 const brandingOf = (apparence) => ({ name: apparence.entreprise, logoUrl: apparence.logo?.url ?? '', color: apparence.couleurPrimaire });
 
@@ -121,6 +128,7 @@ async function prepare(page, member, tenant) {
     call(page, 'POST', '/api/invitations/accept', { body: { token, password } }));
   await signIn(page, email, password);
   await enableGoogleLogin(page, tenant);
+  await collectFeedback(page, tenant);
 
   // A member, who uses the chat.
   const memberEmail = 'lea@example.test';

@@ -121,6 +121,20 @@ test('the private chat shows each state the ticket lists, signed in as a member,
   }
 });
 
+test('the private chat shows the fenêtre « Votre avis sur Gaia » open, sending, in its two errors and sent, as a member (#239)', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  const shown = chat.map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['dialogue ouvert, avis', 'attente, avis', 'erreur sous un champ, avis vide', 'erreur sous un champ, avis non parti',
+    'réussite, avis envoyé']) {
+    assert.ok(shown.includes(state), state);
+  }
+  // The espace of the robot is never changed: a sending is held or answered by the browser, never let through.
+  for (const { etat, variante, reponses } of chat) {
+    if (!['attente, avis', 'erreur sous un champ, avis non parti', 'réussite, avis envoyé'].includes(`${etat}, ${variante}`)) continue;
+    assert.ok(Object.hasOwn(reponses, 'POST /api/feedback'), `${etat}, ${variante}`);
+  }
+});
+
 test('the capacités of the console show « Recueillir les avis » on, off, pending and in error (#238)', () => {
   const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console capacités')
     .map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
