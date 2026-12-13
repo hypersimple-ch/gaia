@@ -23,7 +23,7 @@ import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-des
 import { creditAlerts, creditAlertsStatement } from './check-design/chat.mjs';
 import { consoleReaders, consoleScreens, consoleSessions } from './check-design/console-screens.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
-import { atRest, screenCheck } from './check-design/page.mjs';
+import { atRest, capturePage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { coverageOf, planOf, ScreenListError, screens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
 import { startDisposableConsoles } from './disposable-console.mjs';
@@ -265,7 +265,7 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
     const response = await page.goto(`${origin}${path}`);
     if (!response?.ok()) throw Error(`l’écran ne répond pas (HTTP ${response?.status() ?? 'inconnu'}).`);
     // The whole page, as it is inspected or as it stands when it fails, so that it shows what went wrong.
-    const capture = () => page.screenshot({ path: captureOf(render, pass, viewport), fullPage: true });
+    const capture = () => capturePage(page, captureOf(render, pass, viewport), { forcedColours });
     try {
       await render.reached(page);
       // A state the browser answers for is reached only once the page has asked.
