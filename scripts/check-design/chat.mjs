@@ -80,8 +80,8 @@ export const stoppedConversation = {
   messages: [question, { ...answerStart, model: answerModel }],
 };
 
-// A member whose budget is spent (GET /api/credits/me).
-export const exhaustedBudget = { percentUsed: 100, alerts: [] };
+// A member whose credits are exhausted (GET /api/credits/me).
+export const exhaustedCredits = { percentUsed: 100, exhausted: true, alerts: [] };
 
 // The 80 % credit alerts the administrateur d'entreprise has not read yet: that of their own budget, and
 // that of the company's envelope. They are not made-up answers: the server renders the page with them, so they are

@@ -42,13 +42,13 @@ _Avoid_ : Rôle, niveau de permission.
 
 **Route IA** : Affectation, dans un espace d’entreprise, d’un modèle préenregistré précis à un usage : chat, condensation du contexte ou mémoire persistante. Son nom local et ses tarifs d’entrée et de sortie sont propres à l’affectation ; sa configuration ne vaut pas qualification pour le pilote.
 
-**Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Le débit est fractionnaire, calculé en microcrédits exacts (10⁻⁶ crédit) à partir des tarifs en crédits par million de tokens propres à chaque affectation, sans arrondi supérieur par appel. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur budget individuel.
+**Crédit IA** : Unité représentant uniquement le coût des tokens d’inférence, pondéré selon le modèle utilisé ; les frais techniques sans inférence en sont exclus. Le débit est fractionnaire, calculé en microcrédits exacts (10⁻⁶ crédit) à partir des tarifs en crédits par million de tokens propres à chaque affectation, sans arrondi supérieur par appel. Les administrateurs d’entreprise voient les montants en crédits, tandis que les employés voient uniquement un pourcentage de leur limite individuelle lorsqu’une limite leur est fixée.
 _Avoid_ : Token comme unité affichée à l’utilisateur ; crédit comme compteur de tous les frais techniques.
 
-**Enveloppe mensuelle** : Quantité de crédits IA disponible pour une entreprise au titre de son abonnement, renouvelée chaque mois sans report des crédits inutilisés. Sa limite est modifiable par le super administrateur.
+**Enveloppe mensuelle** : Quantité de crédits IA disponible pour une entreprise au titre de son abonnement, partagée par défaut entre tous les membres de l’entreprise et renouvelée chaque mois sans report des crédits inutilisés. Sa limite est modifiable par le super administrateur.
 
-**Budget individuel** : Part de l’enveloppe mensuelle réservée à un utilisateur par l’administrateur d’entreprise, indisponible pour les autres utilisateurs. Les crédits non consommés peuvent être redistribués ; le total attribué reste limité à l’enveloppe disponible.
-_Avoid_ : Simple plafond sur une réserve commune non répartie.
+**Limite individuelle** : Plafond mensuel optionnel et non réservé fixé par l’administrateur d’entreprise pour un membre sur l’enveloppe mensuelle partagée, permanent d’un cycle à l’autre jusqu’à modification ou retrait.
+_Avoid_ : Budget réservé ; part exclusive retirée de l’enveloppe commune.
 
 **Mode de déploiement** : Fonctionnement local chez le client avec modèles locaux, ou hébergé avec modèles accessibles par API.
 

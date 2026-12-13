@@ -5,13 +5,14 @@ import { migrateFeedback, migrateFeedbackMessages } from './feedback.js';
 import type { TenantDatabase } from './store.js';
 import { migrateModelCatalogue } from './model-catalogue.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
+import { migrateCreditLimits } from './credit-limits-migration.js';
 import { migrateFractionalCreditUsage } from './credit-usage-migration.js';
 import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceSingletonUsages } from './inference.js';
 
 const adminEventActionCheck = sql`check (action in (
   'invitation_created', 'invitation_resent', 'invitation_cancelled',
-  'invitation_rights_changed', 'invitation_accepted', 'member_rights_changed', 'member_budget_changed',
-  'credit_envelope_changed', 'next_budget_changed'
+  'invitation_rights_changed', 'invitation_accepted', 'member_rights_changed', 'member_limit_changed',
+  'credit_envelope_changed'
 ))`;
 
 export async function migrate(database: Kysely<TenantDatabase>, origin: string, secret: string) {
@@ -122,20 +123,13 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         occurred_at timestamptz not null default clock_timestamp(),
         actor_email text not null,
         action text not null ${adminEventActionCheck},
-        target_email text not null,
-        reason varchar(160)
+        target_email text not null
       )`.execute(transaction);
       await sql`create index on gaia_journal.gaia_admin_event (occurred_at, id)`.execute(transaction);
     } else if (!installed || installed.version < 5) {
       await sql`alter table gaia_journal.gaia_admin_event
         drop constraint gaia_admin_event_action_check,
         add constraint gaia_admin_event_action_check ${adminEventActionCheck}`.execute(transaction);
-    }
-    if (!installed || installed.version < 6) {
-      if (journal.rows[0].present) {
-        await sql`alter table gaia_journal.gaia_admin_event add column reason varchar(160)`.execute(transaction);
-      }
-      await transaction.insertInto('gaia_schema_migration').values({ version: 6 }).execute();
     }
     if (!installed || installed.version < 7) {
       await sql`alter table gaia_member add column google_subject text unique`.execute(transaction);
@@ -157,7 +151,9 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateFractionalCreditUsage(transaction);
     await migrateFeedback(transaction);
     await migrateFeedbackMessages(transaction);
-    if (await migrateCreditRenewal(transaction)) {
+    const renewalMigrated = await migrateCreditRenewal(transaction);
+    const limitsMigrated = await migrateCreditLimits(transaction);
+    if (renewalMigrated || limitsMigrated) {
       await sql`alter table gaia_journal.gaia_admin_event
         drop constraint gaia_admin_event_action_check,
         add constraint gaia_admin_event_action_check ${adminEventActionCheck}`.execute(transaction);

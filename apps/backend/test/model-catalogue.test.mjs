@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { fundFirstMember } from './credit-setup.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const authorization = 'Bearer catalogue-fixture-provision-secret';
@@ -67,11 +68,7 @@ async function login(request) {
   const session = await request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
   const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-  const { members } = await (await request('/api/admin/users', { cookie })).json();
-  const startsOn = new Date().toISOString().slice(0, 10);
-  const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
-  const { cycleId } = await (await request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope: 100 } })).json();
-  assert.equal((await request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Fiction', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] } })).status, 200);
+  await fundFirstMember(request, cookie, { envelope: 100 });
   return cookie;
 }
 
@@ -599,28 +596,25 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await send.click();
   await page.getByText('Limites atteintes', { exact: true }).waitFor();
   assert.equal(await input.inputValue(), 'Brouillon fictif à garder');
-  assert.equal(calls.length, 17, 'auxiliary usage exhausted the budget before another conversational call');
+  assert.equal(calls.length, 17, 'auxiliary usage exhausted the individual limit before another conversational call');
   assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 3);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 100);
   await page.waitForFunction(() => document.querySelector('textarea')?.readOnly === true);
-  assert.equal(await send.isDisabled(), true, 'a confirmed exhausted individual budget stops another generation without discarding the draft');
+  assert.equal(await send.isDisabled(), true, 'a confirmed exhausted individual limit stops another generation without discarding the draft');
 
-  // The next-cycle draft belongs to the administration navigation, not its tab.
+  // The limits draft belongs to the administration navigation, not its tab.
   await page.goto(`${publicOrigin}/administration?onglet=credits`);
-  await page.getByRole('button', { name: 'Modifier les budgets du prochain cycle' }).click();
-  const next = page.getByRole('region', { name: 'Prochain cycle' });
-  const nextBudget = next.getByRole('spinbutton', { name: /Budget en crédits/ });
-  const nextReason = next.getByRole('textbox', { name: /Motif de la modification/ });
-  await nextBudget.fill('101');
-  await nextReason.fill('Répartition fictive prévue');
-  await next.getByText('Saisissez un nombre entier entre 0 et 100.', { exact: true }).waitFor();
-  await nextBudget.fill('90');
+  await page.getByRole('button', { name: 'Modifier les limites' }).click();
+  const limits = page.getByRole('region', { name: 'Limites individuelles' });
+  const memberLimit = limits.getByRole('spinbutton', { name: /Limite en crédits/ });
+  await memberLimit.fill('-1');
+  await limits.getByText('Saisissez un nombre entier positif ou nul, ou laissez vide pour ne pas fixer de limite.', { exact: true }).waitFor();
+  await memberLimit.fill('90');
   await page.getByRole('link', { name: 'Journal', exact: true }).click();
   await page.getByRole('link', { name: 'Crédits', exact: true }).click();
-  assert.equal(await nextBudget.inputValue(), '90');
-  assert.equal(await nextReason.inputValue(), 'Répartition fictive prévue');
-  await next.getByRole('button', { name: 'Enregistrer les budgets du prochain cycle' }).click();
-  await page.getByText('Budgets du prochain cycle enregistrés.', { exact: true }).waitFor();
+  assert.equal(await memberLimit.inputValue(), '90');
+  await page.getByRole('button', { name: 'Enregistrer les limites' }).click();
+  await page.getByText('Limites enregistrées', { exact: true }).waitFor();
   const oldCycle = (await (await request('/api/admin/credits', { cookie })).json()).cycle;
   await request.expireCycle(oldCycle.id, oldCycle.startsOn);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 0);
@@ -786,9 +780,8 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   failedReads.delete(creditsPath);
   await page.getByRole('button', { name: 'Réessayer', exact: true }).click();
   const amount = page.getByRole('spinbutton', { name: 'Enveloppe récurrente (crédits)' });
-  const reason = page.getByRole('textbox', { name: 'Motif de l’ajustement (obligatoire)' });
   await amount.fill('-1');
-  await reason.fill('Ajustement fictif');
+  await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
   await page.getByText('Saisissez un nombre entier de crédits dans les limites autorisées.', { exact: true }).waitFor();
   await amount.fill('110');
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();

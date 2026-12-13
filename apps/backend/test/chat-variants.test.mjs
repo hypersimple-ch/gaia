@@ -94,7 +94,6 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
   const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
-  assert.equal((await request('/api/admin/credits/allocations', { cycleId, reason: 'Budget fictif', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 90 }] }, 'PUT')).status, 200);
   let id;
   const path = () => `/api/chat/threads/${id}`;
   const send = async (message, options = {}) => {
@@ -171,10 +170,6 @@ test('history searches nonselected variants and deletion during generation canno
   assert.equal((await f.request(f.path, { title: 'intrusion' }, 'PATCH', headers)).status, 404);
   assert.equal((await f.request(f.path, undefined, 'DELETE', headers)).status, 404);
   assert.equal((await f.request(`/api/agent-controller/gaia-chat/sessions/${f.id}/messages`, { message: 'Autre membre' }, 'POST', headers)).status, 404);
-  const { members } = await (await f.request('/api/admin/users')).json();
-  const secondMember = members.find(member => member.email === secondEmail);
-  const credits = await (await f.request('/api/admin/credits')).json();
-  assert.equal((await f.request('/api/admin/credits/allocations', { cycleId: credits.cycle.id, reason: 'Budget second membre', allocations: [{ memberId: secondMember.id, previousBudget: 0, budget: 10 }] }, 'PUT')).status, 200);
   const otherCreated = await f.request('/api/chat/threads', { message: 'Message autre membre' }, 'POST', headers);
   assert.equal(otherCreated.status, 202, await otherCreated.clone().text());
   const { id: otherId } = await otherCreated.json();

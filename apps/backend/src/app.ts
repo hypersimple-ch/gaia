@@ -15,7 +15,7 @@ import { inferenceIdInput, inferenceStore } from './inference.js';
 import { modelCatalogue } from './model-catalogue.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
-  creditAlertIdInput, creditAlertInput, creditAllocationsInput, creditCycleInput, creditAdjustmentInput,
+  creditAlertIdInput, creditAlertInput, creditLimitsInput, creditCycleInput, creditAdjustmentInput,
   googleLoginSettingInput,
 } from './input.js';
 import { tenantStore, type TenantDatabase } from './store.js';
@@ -409,16 +409,10 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.get('/api/admin/credits/alert', async (context) =>
     adminResponse(context, await credits.companyAlert(context.get('adminId'))));
 
-  app.put('/api/admin/credits/allocations', limit, async (context) => {
-    const input = creditAllocationsInput.safeParse(await jsonBody(context));
+  app.put('/api/admin/credits/limits', limit, async (context) => {
+    const input = creditLimitsInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
-    return adminResponse(context, await credits.allocate(context.get('adminId'), input.data));
-  });
-
-  app.put('/api/admin/credits/next-allocations', limit, async (context) => {
-    const input = creditAllocationsInput.safeParse(await jsonBody(context));
-    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
-    return adminResponse(context, await credits.allocateNext(context.get('adminId'), input.data));
+    return adminResponse(context, await credits.setLimits(context.get('adminId'), input.data));
   });
 
   app.get('/api/admin/journal', async (context) =>

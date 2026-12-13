@@ -2,8 +2,8 @@ export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export {
-  ActionButton, ActionLink, EmailField, FieldFeedback, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea,
-  PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton,
+  ActionButton, ActionLink, CopyableField, EmailField, FieldFeedback, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea,
+  PasswordField, ReadOnlyEmail, ReadOnlyField, RefreshButton, SubmitButton,
 } from "./controls";
 export { GaiaDateField } from "./date-field";
 export { GaiaDisclosure } from "./disclosure";

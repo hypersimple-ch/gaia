@@ -171,6 +171,12 @@ components:
     textColor: "{colors.gris-texte}"
     rounded: "{rounded.controle}"
     height: "44px"
+  field-copyable:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    height: "44px"
   chat-input:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -360,6 +366,7 @@ selecteurs:
   field: ["input.gaia-input:not([readonly], .gaia-search-input)"]
   field-multiline: ["textarea.gaia-input"]
   field-readonly: [".locked-email .gaia-input"]
+  field-copyable: [".gaia-copyable-input"]
   chat-input: [".chat-composer-box"]
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
@@ -371,7 +378,7 @@ selecteurs:
   login-card: [".auth-panel"]
   alert: [".chat-credit-notices .credit-notice-content"]
   alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
-  tooltip: [".chat-tooltip"]
+  tooltip: [".chat-tooltip", ".gaia-tooltip"]
   menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
     - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible], [data-destructive])"
@@ -470,18 +477,29 @@ utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible
 Pendant l’attente, `isPending` bloque les activations répétées et l’indicateur
 CSS de Gaia remplace le pictogramme sans modifier les dimensions ni le nom accessible.
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
-ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des budgets,
-« Actualiser les budgets » ; dans Espaces, « Actualiser le suivi », à côté de
+ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des limites,
+« Actualiser les limites » ; dans Espaces, « Actualiser le suivi », à côté de
 l’heure du dernier relevé. Garder les données disponibles pendant l’actualisation
 et afficher l’avis d’échec si la reprise échoue. Si le premier chargement échoue,
 garder le bouton « Réessayer » avec son libellé visible.
-Dans l’édition des budgets, distinguer le réessai de lecture qui conserve le
+Dans l’édition des limites, distinguer le réessai de lecture qui conserve le
 brouillon de l’actualisation explicite qui le réinitialise : placer le réessai
 dans son propre contexte d’échec, sans déplacer l’action explicite.
 
 L’œil du champ de mot de passe conserve sa position et son état accessible.
 Son bouton RAC reste transparent même au survol et à l’appui, sans supprimer
 le focus ni le retour d’appui. Le bouton d’actualisation garde son fond de survol.
+
+Un champ non modifiable avec un élément intégré à droite (action texte comme
+« Modifier », bouton à pictogramme ou pictogramme seul) s’appuie sur
+`ReadOnlyField` de `@gaia/ui`. Pour un lien ou jeton à copier, `CopyableField`
+de `@gaia/ui` réutilise cette base en `obsidienne` sur `fond-neutre`, avec un
+bouton à pictogramme seul (`copier`, de 32 px) à droite du champ et son
+infobulle. Au clic, le presse-papiers reçoit la valeur d’origine, le pictogramme
+passe à `coche` et le champ affiche « Copié » pendant deux secondes (ou rétablit
+aussitôt la valeur si le champ reçoit le focus ou un appui). Si le presse-papiers
+échoue, la valeur reste visible, est sélectionnée et un message de repli s’affiche
+sous le champ via `FieldFeedback`.
 
 Pour un tableau de consultation adoptant le modèle « Membres », utiliser
 `GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données

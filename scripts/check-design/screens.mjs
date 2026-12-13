@@ -246,7 +246,7 @@ const tab = (heading) => async (page) => {
   await page.getByRole('heading', { name: heading, exact: true }).waitFor();
 };
 const usersTab = tab('Membres');
-const creditsTab = tab('Budgets individuels');
+const creditsTab = tab('Limites individuelles');
 const journalTab = tab('Journal des changements');
 
 // A loading state: the skeleton and the message that names what loads.
@@ -289,34 +289,27 @@ async function rowDialog(page, address, action, heading) {
   await page.getByRole('dialog').getByRole('heading', { name: heading, exact: true }).waitFor();
 }
 
-// The budgets of a cycle, the current one or the next, each in its own section of the credits tab: its
-// buttons, the interface that saves it and the message once saved.
-const cycles = {
-  courant: {
-    section: 'Budgets individuels', edit: 'Modifier les budgets', save: 'Enregistrer les budgets',
-    request: 'PUT /api/admin/credits/allocations', saved: 'Budgets enregistrés',
-  },
-  prochain: {
-    section: 'Prochain cycle', edit: 'Modifier les budgets du prochain cycle', save: 'Enregistrer les budgets du prochain cycle',
-    request: 'PUT /api/admin/credits/next-allocations', saved: 'Budgets du prochain cycle enregistrés.',
-  },
+// The individual limits section of the credits tab: its buttons, the interface that saves it and the
+// message once saved.
+const limitSection = {
+  section: 'Limites individuelles', edit: 'Modifier les limites', save: 'Enregistrer les limites',
+  request: 'PUT /api/admin/credits/limits', saved: 'Limites enregistrées',
 };
 
-// The budgets of a cycle in edition, the administrateur's budget typed in. Returns the cycle's section.
-async function budgetEdition(page, cycle, budget) {
+// The individual limits in edition, the administrateur's limit typed in. Returns the section.
+async function limitEdition(page, limit) {
   await creditsTab(page);
   // The section first: the table it holds is a region of the same name.
-  const section = page.getByRole('region', { name: cycle.section, exact: true }).first();
-  await section.getByRole('button', { name: cycle.edit, exact: true }).click();
-  await section.getByLabel(/^Budget en crédits/).first().fill(budget);
+  const section = page.getByRole('region', { name: limitSection.section, exact: true }).first();
+  await section.getByRole('button', { name: limitSection.edit, exact: true }).click();
+  await section.getByLabel(/^Limite en crédits/).first().fill(limit);
   return section;
 }
 
-// The budgets of a cycle, changed and saved with their reason. Returns the cycle's section.
-async function budgetSaved(page, cycle) {
-  const section = await budgetEdition(page, cycle, '300');
-  await section.getByLabel('Motif de la modification (obligatoire)').fill('Vérification du design');
-  await section.getByRole('button', { name: cycle.save, exact: true }).click();
+// The individual limits, changed and saved. Returns the section.
+async function limitSaved(page) {
+  const section = await limitEdition(page, '300');
+  await section.getByRole('button', { name: limitSection.save, exact: true }).click();
   return section;
 }
 
@@ -429,7 +422,7 @@ async function feedbackSent(page) {
 // of a new conversation.
 async function creditNotice(page) {
   await newConversation(page);
-  await page.getByText('Vous avez atteint 80 % de votre budget de crédits IA.').waitFor();
+  await page.getByText('Vous avez atteint 80 % de votre limite de crédits IA.').waitFor();
   await page.getByText('L’entreprise a atteint 80 % de son enveloppe de crédits IA.').waitFor();
 }
 
@@ -672,7 +665,7 @@ export const screens = [
         etat: 'repos',
         async reached(page) {
           await creditsTab(page);
-          await page.getByRole('button', { name: 'Modifier les budgets', exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Modifier les limites', exact: true }).waitFor();
         },
       },
       {
@@ -684,32 +677,30 @@ export const screens = [
           await page.getByText(/^Aucun cycle de crédits n’est en cours\./).waitFor();
         },
       },
-      ...Object.entries(cycles).flatMap(([variante, cycle]) => [
-          {
-            etat: 'erreur sous un champ', variante: `cycle ${variante}`,
-            async reached(page) {
-              const section = await budgetEdition(page, cycle, '-1');
-              await section.getByText(/^Saisissez un nombre entier entre/).waitFor();
-            },
-          },
-          {
-            etat: 'attente', variante: `cycle ${variante}`,
-            reponses: { [cycle.request]: held },
-            async reached(page) {
-              const section = await budgetSaved(page, cycle);
-              await section.getByRole('button', { name: 'Enregistrement…' }).waitFor();
-            },
-          },
-          {
-            // The budgets the espace gives back, as after a save.
-            etat: 'réussite', variante: `cycle ${variante}`,
-            reponses: { [cycle.request]: administration.budgetsSaved },
-            async reached(page) {
-              await budgetSaved(page, cycle);
-              await page.getByText(cycle.saved, { exact: true }).waitFor();
-            },
-          },
-      ]),
+      {
+        etat: 'erreur sous un champ',
+        async reached(page) {
+          const section = await limitEdition(page, '-1');
+          await section.getByText(/^Saisissez un nombre entier positif ou nul/).waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { [limitSection.request]: held },
+        async reached(page) {
+          const section = await limitSaved(page);
+          await section.getByRole('button', { name: 'Enregistrement…' }).waitFor();
+        },
+      },
+      {
+        // The limits the espace gives back, as after a save.
+        etat: 'réussite',
+        reponses: { [limitSection.request]: administration.limitsSaved },
+        async reached(page) {
+          await limitSaved(page);
+          await page.getByText(limitSection.saved, { exact: true }).waitFor();
+        },
+      },
       {
         etat: 'accès retiré',
         reponses: { 'GET /api/admin/credits': administration.forbidden },
@@ -718,7 +709,7 @@ export const screens = [
       { etat: 'menu ouvert', reached: accountMenu(creditsTab) },
     ],
     exclus: {
-      'dialogue ouvert': 'aucune boîte de dialogue ne s’y ouvre : les budgets se modifient dans la page.',
+      'dialogue ouvert': 'aucune boîte de dialogue ne s’y ouvre : les limites se modifient dans la page.',
     },
   },
   {
@@ -886,12 +877,12 @@ export const screens = [
         },
       },
       {
-        etat: 'erreur sous un champ', variante: 'budget épuisé',
+        etat: 'erreur sous un champ', variante: 'crédits épuisés',
         path: conversationPath,
-        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedBudget) },
+        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedCredits) },
         async reached(page) {
           await openConversation(page);
-          await page.getByText('Votre budget de crédits IA est épuisé.').waitFor();
+          await page.getByText('Les crédits IA disponibles sont épuisés.').waitFor();
         },
       },
       {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox, GaiaModal, Input, Label, Pictogram, TextField, type CheckboxProps } from "@gaia/ui";
+import { Checkbox, CopyableField, GaiaModal, Input, Label, Pictogram, TextField, type CheckboxProps } from "@gaia/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
@@ -13,7 +13,7 @@ export type UserAction =
 const text = {
   create: {
     title: "Inviter une personne",
-    description: "La personne n’aura accès à l’espace qu’après avoir accepté. Son budget initial sera de zéro crédit.",
+    description: "La personne n’aura accès à l’espace qu’après avoir accepté.",
     submit: "Créer l’invitation",
     success: "Invitation créée.",
   },
@@ -121,12 +121,10 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
   const id = useId();
   const request = useRef<AbortController | null>(null);
   const active = useRef(false);
-  const link = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; email?: boolean }>();
   const [handoff, setHandoff] = useState<(InvitationLink & { email: string })>();
-  const [copyStatus, setCopyStatus] = useState("");
   const content = text[action.kind];
   const target = action.kind === "create" ? undefined : action.target;
   const editRights = action.kind === "create" || action.kind === "member-rights" || action.kind === "invitation-rights";
@@ -212,20 +210,6 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     }
   }
 
-  async function copyLink() {
-    const input = link.current;
-    if (!input) return;
-    try {
-      await navigator.clipboard.writeText(input.value);
-      if (active.current) setCopyStatus("Lien copié.");
-    } catch {
-      if (!active.current) return;
-      input.focus();
-      input.select();
-      setCopyStatus(selectedLink);
-    }
-  }
-
   function cancel() {
     if (!request.current) onClose();
   }
@@ -239,22 +223,23 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
       headingRef={heading}
       isPending={busy}
       onClose={cancel}
-      actions={[
-        { id: "cancel", label: handoff ? "Fermer" : action.kind === "cancel" ? "Conserver l’invitation" : "Annuler",
-          variant: "secondary", autoFocus: !editRights && !handoff, onPress: cancel },
-        handoff
-          ? { id: "copy", label: "Copier le lien", variant: "primary", icon: <Pictogram name="copier" />, onPress: copyLink }
-          : { id: "submit", label: content.submit, variant: "primary", form: id, isPending: busy, pendingLabel: "En cours…" },
-      ]}
+      actions={handoff
+        ? [{ id: "cancel", label: "Fermer", variant: "secondary", onPress: cancel }]
+        : [
+            { id: "cancel", label: action.kind === "cancel" ? "Conserver l’invitation" : "Annuler",
+              variant: "secondary", autoFocus: !editRights, onPress: cancel },
+            { id: "submit", label: content.submit, variant: "primary", form: id, isPending: busy, pendingLabel: "En cours…" },
+          ]}
     >
       {handoff ? (
         <div className="gaia-form">
           <p>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} />.</p>
-          <TextField className="gaia-text-field" isReadOnly value={handoff.invitationUrl}>
-            <Label className="gaia-label">Lien d’invitation</Label>
-            <Input className="gaia-input" ref={link} autoComplete="off" spellCheck={false} />
-          </TextField>
-          <Feedback message={copyStatus} reserve={[selectedLink]} />
+          <CopyableField
+            label="Lien d’invitation"
+            value={handoff.invitationUrl}
+            copyLabel="Copier le lien"
+            fallbackMessage={selectedLink}
+          />
         </div>
       ) : (
         <form id={id} className="gaia-form" onSubmit={submit}>
