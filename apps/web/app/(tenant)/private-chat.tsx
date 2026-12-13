@@ -55,6 +55,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       const history: Thread[] = await response.json();
       setThreads(history);
       const remembered = params.has('new') ? null : params.get('thread') ?? localStorage.getItem(selectionKey);
+      if (params.has('new')) localStorage.removeItem(selectionKey);
       if (history.some(thread => thread.id === remembered)) {
         restoreOnRead.current = true;
         setSelected(remembered!);
@@ -85,17 +86,6 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     else localStorage.removeItem(selectionKey);
     setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
     setError(''); setConnectionLost(false); request.current = undefined;
-  }
-  async function createThread() {
-    setPending(true);
-    try {
-      const response = await fetch('/api/chat/threads', { method: 'POST' });
-      if (!response.ok) throw new Error();
-      const { id } = await response.json() as Thread;
-      navigate(id);
-      await refreshThreads();
-    } catch { setError('Impossible de créer la conversation.'); }
-    finally { setPending(false); }
   }
   useEffect(() => {
     if (!selected) return;
@@ -132,27 +122,28 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     if ((!content && !action.regenerateId) || pending || running || budgetExhausted || selected && !snapshot || !catalogue.available || restoreOnRead.current) return;
     setPending(true); setError('');
     try {
-      let id = selected;
-      if (!id) {
-        const response = await fetch('/api/chat/threads', { method: 'POST' });
-        if (!response.ok) throw new Error();
-        id = (await response.json()).id as string;
-        localStorage.setItem(selectionKey, id);
-        window.history.replaceState(window.history.state, '', `/?thread=${encodeURIComponent(id)}`);
-        setSelected(id);
-        await refreshThreads();
-      }
-      const key = JSON.stringify([id, content, action, catalogue.selection]);
-      if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? id };
-      const response = await fetch(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
-      });
+      const key = JSON.stringify([selected ?? 'new', content, action, catalogue.selection]);
+      if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? selected ?? '' };
+      const response = selected
+        ? await fetch(`/api/agent-controller/gaia-chat/sessions/${selected}/messages`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
+          })
+        : await fetch('/api/chat/threads', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: content, requestId: request.current.id, ...(catalogue.selection ? { model: catalogue.selection } : {}) }),
+          });
       if (!response.ok) {
         const body = await response.json().catch(() => undefined);
         if (body?.error === 'unavailable' || body?.error === 'context_incompatible') { request.current = undefined; void catalogue.resetDefault(); }
         setError(body?.error === 'limited' ? 'Limites atteintes' : body?.error === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.' : 'Génération indisponible. Votre brouillon est conservé.');
         return;
+      }
+      if (!selected) {
+        const { id } = await response.json() as { id: string };
+        localStorage.setItem(selectionKey, id);
+        window.history.replaceState(window.history.state, '', `/?thread=${encodeURIComponent(id)}`);
+        setSelected(id);
       }
       request.current = undefined;
       setDraft(''); setEditingId(undefined);
@@ -206,7 +197,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   return <div className="private-chat">
     <WorkspaceSidebar email={email} admin={admin} creditLabel={percent === null ? 'Aucun budget individuel' : `${percent} % de crédits consommés`}>
       <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} disabled={historyAction?.kind === 'rename'} />
-      <Button className="chat-new" onPress={createThread} isDisabled={!ready || pending || historyAction?.kind === 'rename'}><Pictogram name="plus" />Nouvelle conversation</Button>
+      <Button className="chat-new" onPress={() => navigate()} isDisabled={!ready || pending || historyAction?.kind === 'rename'}><Pictogram name="plus" />Nouvelle conversation</Button>
       <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending || historyAction?.kind === 'rename'} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={handleHistoryAction}
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     </WorkspaceSidebar>

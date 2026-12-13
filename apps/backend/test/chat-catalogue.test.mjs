@@ -311,3 +311,32 @@ test('Alpes and Jura keep independent names, descriptions, defaults and fallback
   const juraAfter = await (await jura('/api/chat/models', { cookie: juraCookie })).json();
   assert.deepEqual(juraAfter.models.map(model => [model.name, model.default]), [['Éclair', true]]);
 });
+
+test('POST /api/chat/threads refuses unavailable, context_incompatible, and disabled-connection requests without creating a thread', { timeout: 60_000, skip: !databaseUrl }, async t => {
+  const service = await syntheticService(t);
+  const request = await tenant(t, { testOrigins: service.origin });
+  const cookie = await login(request);
+
+  // 1. No chat route configured -> 503 unavailable, no thread created.
+  const noRoute = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+  assert.equal(noRoute.status, 503);
+  assert.deepEqual(await noRoute.json(), { error: 'unavailable' });
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
+
+  // 2. Route with default contextBytes (128 KiB) -> 503 context_incompatible for oversized first message, no thread created.
+  await pushConnection(request, 'connexion-test-1', 'Service/clé', `${service.origin}/v1`, keys.a1);
+  await pushAssignment(request, 'route-small-ctx', { connectionId: 'connexion-test-1', model: 'flash-v4', usage: 'chat', name: 'Standard', inputCreditsPerMillion: 100, outputCreditsPerMillion: 200 });
+  assert.equal((await chatSettings(request, { defaultRouteId: 'route-small-ctx', fallbackOrder: [] })).status, 200);
+  const tooLong = await request('/api/chat/threads', { cookie, body: { message: 'é'.repeat(64_000) } });
+  assert.equal(tooLong.status, 503);
+  assert.deepEqual(await tooLong.json(), { error: 'context_incompatible' });
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
+
+  // 3. Disabled inference connection -> 503 unavailable, no outbound call, no thread created.
+  assert.equal((await request('/api/inference/connections/connexion-test-1/disable', { method: 'POST', auth: true })).status, 200);
+  const disabled = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+  assert.equal(disabled.status, 503);
+  assert.deepEqual(await disabled.json(), { error: 'unavailable' });
+  assert.equal(service.received.length, 0);
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
+});

@@ -1235,3 +1235,144 @@ test('an incomplete technical failure does not debit the member', { timeout: 45_
   assert.equal((await (await tenant.request('/api/credits/me', { cookie: memberCookie })).json()).percentUsed, 0);
   assert.equal(calls, 1);
 });
+
+test('POST /api/chat/threads validates input, enforces pre-admission without creating empty threads, and creates atomically on 202', { timeout: 60_000 }, async (t) => {
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse atomique.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 });
+    res.end('data: [DONE]\n\n');
+  });
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-atomic-create.test');
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  const validId = '11111111-1111-4111-8111-111111111111';
+  for (const body of [
+    { message: '   \n\t  ' },
+    { message: 'Bonjour', editId: validId },
+    { message: 'Bonjour', regenerateId: validId },
+    { message: 'Bonjour', variantId: validId },
+    { editId: validId },
+  ]) {
+    const res = await tenant.request('/api/chat/threads', { cookie: memberCookie, body });
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.deepEqual(await res.json(), { error: 'invalid_request' });
+  }
+  const limited = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Sans budget' } });
+  assert.equal(limited.status, 409);
+  assert.deepEqual(await limited.json(), { error: 'limited' });
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie: memberCookie })).json(), []);
+
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: '  Bonjour   Gaia  ', requestId: validId } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const payload = await created.json();
+  assert.equal(payload.status, 'running');
+  assert.match(payload.id, /^[0-9a-f-]{36}$/i);
+
+  const settled = await readUntil(tenant, `/api/chat/threads/${payload.id}`, memberCookie, result => result.status !== 'running');
+  assert.equal(settled.status, 'complete');
+  assert.equal(settled.title, 'Bonjour Gaia');
+  assert.ok(settled.messages.some(m => m.text === 'Réponse atomique.'));
+
+  const list = await (await tenant.request('/api/chat/threads', { cookie: memberCookie })).json();
+  assert.deepEqual(list.map(item => ({ id: item.id, title: item.title })), [{ id: payload.id, title: 'Bonjour Gaia' }]);
+  assert.equal((await tenant.request(`/api/chat/threads/${payload.id}`, { cookie })).status, 404);
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+});
+
+test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is atomic across refusals and success', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse atomique web.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    res.end('data: [DONE]\n\n');
+  });
+  const portProbe = createServer();
+  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
+  const webPort = portProbe.address().port;
+  await new Promise(resolve => portProbe.close(resolve));
+  const origin = `http://localhost:${webPort}`;
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin);
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
+  t.after(() => { try { process.kill(-web.pid, 'SIGTERM'); } catch {} });
+  for (let i = 0; i < 300; i++) {
+    if ((await fetch(origin).catch(() => undefined))?.ok) break;
+    if (web.exitCode !== null) assert.fail(logs);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addCookies(cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  let threadCreates = 0;
+  let sessionMessages = 0;
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat/threads') threadCreates++;
+    if (req.method() === 'POST' && /^\/api\/agent-controller\/gaia-chat\/sessions\/.+\/messages$/.test(new URL(req.url()).pathname)) sessionMessages++;
+  });
+
+  // 1. Clicking « Nouvelle conversation » repeatedly and from administration opens /?new=1 without POST /api/chat/threads.
+  await page.goto(origin);
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  const textbox = page.getByRole('textbox', { name: 'Votre message' });
+  await textbox.fill('Brouillon à effacer');
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).click();
+  await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), '');
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  assert.equal(threadCreates, 0);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(threadCreates, 0);
+
+  // 2. Network error on first send keeps user on /?new=1 with draft intact and zero threads created.
+  await textbox.fill('Premier message résilient');
+  await page.route('**/api/chat/threads', route => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Génération indisponible. Votre brouillon est conservé.').waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), 'Premier message résilient');
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+  await page.unroute('**/api/chat/threads');
+
+  // 3. Pre-admission 409 limited on first send keeps user on /?new=1 with draft intact and zero threads created.
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Limites atteintes', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), 'Premier message résilient');
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+
+  // 4. Valid first send creates thread atomically in a single POST /api/chat/threads round-trip.
+  const adminMemberId = (await (await tenant.request('/api/admin/users', { cookie })).json()).members.find(m => m.role === 'admin').id;
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId: adminMemberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  const beforeCreates = threadCreates;
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Réponse atomique web.', { exact: true }).waitFor();
+  assert.equal(threadCreates - beforeCreates, 1);
+  assert.equal(sessionMessages, 0);
+  assert.match(new URL(page.url()).search, /^\?thread=/);
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Premier message résilient', exact: true }).waitFor();
+
+  // 5. Clicking « Nouvelle conversation » from the active thread resets to /?new=1 without POST /api/chat/threads.
+  const afterCreate = threadCreates;
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(threadCreates, afterCreate);
+});
