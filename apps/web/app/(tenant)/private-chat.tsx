@@ -23,6 +23,11 @@ function chatErrorMessage(status?: string, source: 'http' | 'sse' = 'http') {
   return 'Génération indisponible. Votre brouillon est conservé.';
 }
 
+function replaceUrl(url: string, syncRouter = false) {
+  if (!syncRouter && window.location.pathname + window.location.search === url) return;
+  window.history.replaceState(syncRouter ? null : window.history.state, '', url);
+}
+
 export function PrivateChat({ email, admin, initialPercent, children }: { email: string; admin: boolean; initialPercent: number | null; children: ReactNode }) {
   const router = useRouter();
   const catalogue = useModelCatalogue();
@@ -58,12 +63,14 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   }
   const selectionKey = `gaia-chat-selection:${email}`;
   useEffect(() => {
+    let disposed = false;
     const params = new URLSearchParams(window.location.search);
     setSearch(params.has('search'));
     void (async () => {
       const response = await fetch('/api/chat/threads');
       if (!response.ok) throw new Error();
       const history: Thread[] = await response.json();
+      if (disposed) return;
       setThreads(history);
       const remembered = params.has('new') ? null : params.get('thread') ?? localStorage.getItem(selectionKey);
       if (params.has('new')) localStorage.removeItem(selectionKey);
@@ -72,16 +79,17 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         setSelected(remembered!);
         localStorage.setItem(selectionKey, remembered!);
       }
-    })().catch(() => setError('Historique indisponible.')).finally(() => setReady(true));
+    })().catch(() => { if (!disposed) setError('Historique indisponible.'); }).finally(() => { if (!disposed) setReady(true); });
+    return () => { disposed = true; };
   }, [selectionKey]);
   function openSearch() {
     if (search) return;
     setSearch(true);
-    window.history.replaceState(null, '', selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
+    replaceUrl(selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
   }
   function closeSearch() {
     setSearch(false); setQuery('');
-    window.history.replaceState(null, '', selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
+    replaceUrl(selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
   }
   function handleHistoryAction(action?: HistoryAction) {
     if (action?.kind === 'rename') navigate(action.thread.id);
@@ -89,7 +97,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   }
   function navigate(id?: string) {
     setSearch(false); setQuery('');
-    window.history.replaceState(null, '', id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
+    replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
     if (id && id === selected) return;
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
@@ -110,7 +118,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         source.close();
         restoreOnRead.current = false;
         localStorage.removeItem(selectionKey);
-        window.history.replaceState(null, '', '/?new=1');
+        replaceUrl('/?new=1', true);
         setSelected(undefined);
         setSnapshot(undefined);
         setEditingId(undefined);
@@ -174,7 +182,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       if (!selected) {
         const { id } = await response.json() as { id: string };
         localStorage.setItem(selectionKey, id);
-        window.history.replaceState(null, '', `/?thread=${encodeURIComponent(id)}`);
+        replaceUrl(`/?thread=${encodeURIComponent(id)}`, true);
         setSelected(id);
       }
       request.current = undefined;
