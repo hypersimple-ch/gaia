@@ -79,34 +79,48 @@ export function compare(findings, known, entryOf) {
   };
 }
 
-// What an inherited finding shares with the entries it comes from: its rule, its component entry and its
-// pass, whatever its screen. A new screen, or a new state of a screen, shows the components of @gaia/ui with
-// the findings they already have elsewhere. Without a component entry, its element: one that carries a class
-// whatever its label (the link of a table row, under each name it shows), one without a class with the same
-// label only, since nothing else tells a bare button from another.
-const kindOf = (element) => { const [what] = element.split(' « '); return what.includes('.') ? what : element; };
-const kinKey = ({ rule, component, element, apparence, couleursForcees }) => keyOf([rule, component ?? kindOf(element), apparence, couleursForcees]);
+// An element without a component entry, as inheritance tells it from another. One that carries a class of
+// the interface is the same whatever its label: the link of a table row, under each name it shows. Any other
+// is the same with the same label only: nothing else tells a bare button from another, and the classes React
+// Aria gives every control (`react-aria-Button`) say nothing of the interface.
+function elementKind(element) {
+  const [name] = element.split(' « ');
+  const [, ...classes] = name.split(' ')[0].split('.');
+  return classes.some((className) => !className.startsWith('react-aria-')) ? name : element;
+}
 
-// The entries of the rendered check a finding on a screen is inherited from: none when it is of a new kind.
-// A finding on a line of DESIGN.md is never inherited, nor is a finding of `pnpm check:design`.
-export function kinOf(entry, known) {
-  if (entry.ecran === undefined) return [];
-  const [own, kin] = [keyOf(entry), kinKey(entry)];
-  return known.filter((other) => other.ecran !== undefined && keyOf(other) !== own && kinKey(other) === kin);
+// What an inherited finding shares with the entries it comes from: its rule, its component entry or its
+// element, and its pass. Null for a finding that has neither a component entry nor an element.
+const inheritanceKey = ({ rule, component, element, apparence, couleursForcees }) => (component ?? element) == null
+  ? null : keyOf([rule, component ?? elementKind(element), apparence, couleursForcees]);
+
+// The entries of a list a finding on a screen is inherited from: those that hold the same finding on another
+// screen. A new screen, or a new state of a screen, shows the components of @gaia/ui with the findings they
+// already have elsewhere. None when the finding is of a new kind, when the list already holds it, and for a
+// finding without a screen: one on a line of DESIGN.md, or one of `pnpm check:design`.
+export function inheritedFrom(entry, known) {
+  const [own, shared] = [keyOf(entry), inheritanceKey(entry)];
+  if (entry.ecran === undefined || shared === null || known.some((other) => keyOf(other) === own)) return [];
+  return known.filter((other) => other.ecran !== undefined && other.ecran !== entry.ecran && inheritanceKey(other) === shared);
 }
 
 // The screens that hold the entries a finding is inherited from, as a summary names them.
-export const screensOf = (kin) => [...new Set(kin.map(({ ecran }) => ecran))].sort().map((ecran) => `« ${ecran} »`).join(', ');
+export const screensOf = (entries) => [...new Set(entries.map(({ ecran }) => ecran))].sort().map((ecran) => `« ${ecran} »`).join(', ');
+
+// Sorts findings that a list does not hold, each with the entries it is inherited `from`, into those of a new
+// kind and those inherited.
+export const byInheritance = (missing) => ({ unknown: missing.filter(({ from }) => !from.length), inherited: missing.filter(({ from }) => from.length) });
 
 // The entries of a list the list of the base branch does not hold, over both checks. Those the base branch
-// already holds on another screen are `inherited`, each with the entries it comes from; the list never gets
+// already holds on another screen are `inherited`, each with the entries it comes `from`; the list never gets
 // longer otherwise, so the others are `refused`.
 export function addedEntries(lists, base) {
   const added = Object.keys(checks).flatMap((name) => {
     const held = new Set(base[name].map(keyOf));
-    return lists[name].filter((entry) => !held.has(keyOf(entry))).map((entry) => ({ entry, kin: name === 'screen' ? kinOf(entry, base.screen) : [] }));
+    return lists[name].filter((entry) => !held.has(keyOf(entry))).map((entry) => ({ entry, from: inheritedFrom(entry, base[name]) }));
   });
-  return { inherited: added.filter(({ kin }) => kin.length), refused: added.filter(({ kin }) => !kin.length).map(({ entry }) => entry) };
+  const { unknown, inherited } = byInheritance(added);
+  return { inherited, refused: unknown.map(({ entry }) => entry) };
 }
 
 // The exceptions of a DESIGN.md header, one per exempted value of a file or per selector, each with its
