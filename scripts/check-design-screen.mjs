@@ -25,7 +25,7 @@ import { consoleReaders, consoleScreens, consoleSessions } from './check-design/
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
-import { coverageOf, planOf, ScreenListError, screens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
+import { coverageOf, notReached, planOf, ScreenListError, screens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
 import { startDisposableConsoles } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
@@ -237,10 +237,11 @@ function consoleMismatch(shown) {
 
 // Opens a screen in one state at one width, in one pass, and returns its findings. `site` is the application
 // the screen belongs to: its origin, the sessions it is shown in, the data its answers are made from, its
-// readers, the options of its browser contexts, what its fictitious espaces answer (the console's), and why
-// a screen does not show its apparence (`mismatch`). A screen or a state that cannot be reached, a screen that
-// does not show its apparence, that requests something outside the machine or that tries to change the
-// application is an error: it must never pass as « no finding ».
+// readers, the options of its browser contexts, what its fictitious espaces answer (the console's), why a
+// screen does not show its apparence (`mismatch`), and the list of its screens (`list`, which a state not
+// reached names). A screen or a state that cannot be reached, a screen that does not show its apparence, that
+// requests something outside the machine or that tries to change the application is an error: it must never
+// pass as « no finding ».
 async function inspectScreen(browser, site, check, render, pass, viewport) {
   const { origin, donnees } = site;
   const { apparence, forcedColours } = pass;
@@ -266,7 +267,7 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
     } catch (error) {
       // A page that cannot even be captured must not hide why the state was not reached.
       await capture().catch(() => {});
-      throw Error(`l’état « ${stateLabel(render)} » n’a pas été atteint : ${error.message.split('\n')[0]}`);
+      throw notReached(render, error, site.list);
     }
     await atRest(page, { survol: render.survol });
     const shown = await shownApparence(page);
@@ -343,14 +344,14 @@ try {
       if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
     }
     const espace = await prepare(admin, member, tenant);
-    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, mismatch: apparenceMismatch };
+    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, mismatch: apparenceMismatch, list: 'scripts/check-design/screens.mjs' };
     // The console fournisseur, shown under Gaia's theme only: in the parts that hold a pass of Gaia par défaut.
     let consoles;
     if (shard.passes.some((pass) => pass.apparence === gaiaParDefaut)) {
       const started = await startDisposableConsoles(tenant);
       // The page writes the invitation link to its clipboard, as the fournisseur copies it.
       const consoleSite = ({ origin, session }) => ({
-        origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, mismatch: consoleMismatch,
+        origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, mismatch: consoleMismatch, list: 'scripts/check-design/console-screens.mjs',
         espacesFictifs: started.espaces, contextOptions: { permissions: ['clipboard-read', 'clipboard-write'] },
       });
       consoles = { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };

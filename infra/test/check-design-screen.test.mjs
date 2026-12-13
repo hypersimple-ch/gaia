@@ -10,6 +10,7 @@ import { answered, answerRequests, held, kept, streamed } from '../../scripts/ch
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
+import { notReached } from '../../scripts/check-design/screens.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -656,6 +657,31 @@ test('an event stream is answered with its events and stays open, as a server th
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
 });
 const EventSourceOpen = 1;
+
+test('a state not reached says what its gesture looked for and the list of screens to update, on one line', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(200);
+  await page.setContent('<!doctype html><h1>Connexion</h1><button>Continuer</button><button>Continuer</button>');
+  const render = { ecran: 'connexion', etat: 'erreur sous un champ', variante: 'adresse' };
+  const failure = async (gesture, list = 'scripts/check-design/screens.mjs') => {
+    const error = await gesture().then(() => assert.fail('le geste a réussi'), (thrown) => thrown);
+    return notReached(render, error, list).message;
+  };
+  const start = 'l’état « erreur sous un champ, adresse » n’a pas été atteint : ';
+  const end = ' ; si l’écran a changé, mettre à jour cet état dans scripts/check-design/screens.mjs.';
+
+  assert.equal(await failure(() => page.getByText('Saisissez une adresse e-mail valide.').waitFor()),
+    `${start}locator.waitFor: Timeout 200ms exceeded ; texte cherché : getByText('Saisissez une adresse e-mail valide.')${end}`);
+  assert.equal(await failure(() => page.getByRole('region', { name: 'Budgets', exact: true }).getByRole('button', { name: 'Modifier' }).click()),
+    `${start}locator.click: Timeout 200ms exceeded ; texte cherché : getByRole('region', { name: 'Budgets', exact: true }).getByRole('button', { name: 'Modifier' })${end}`);
+  // Two elements where one was expected: Playwright names the text in its first line.
+  assert.match(await failure(() => page.getByRole('button', { name: 'Continuer' }).click()),
+    /^l’état « erreur sous un champ, adresse » n’a pas été atteint : locator\.click: Error: strict mode violation: .* ; texte cherché : getByRole\('button', \{ name: 'Continuer' \}\) ; si l’écran a changé, mettre à jour cet état dans scripts\/check-design\/screens\.mjs\.$/);
+  // An error of the check itself, which has no text to look for.
+  assert.equal(await failure(async () => { throw Error('la page n’a pas fait la requête GET /api/admin/users.'); }, 'scripts/check-design/console-screens.mjs'),
+    `${start}la page n’a pas fait la requête GET /api/admin/users ; si l’écran a changé, mettre à jour cet état dans scripts/check-design/console-screens.mjs.`);
+});
 
 // The rules of contrast and distinction, tested on their own; the tests above leave them out.
 const legibilityRules = ['contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
