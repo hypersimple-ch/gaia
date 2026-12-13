@@ -16,22 +16,24 @@ export async function signedInAdmin({ origin, provisionSecret, work, browserArgs
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     if (!(await page.goto(`${origin}/connexion`))?.ok()) throw Error('Connexion indisponible.');
-    async function post(path, body, expectedStatus, authorization) {
-      const response = await page.evaluate(async ({ path, body, authorization }) => {
+    async function post(path, body, expectedStatus, authorization, method = 'POST') {
+      const response = await page.evaluate(async ({ path, body, authorization, method }) => {
         const response = await fetch(path, {
-          method: 'POST', redirect: 'error',
+          method, redirect: 'error',
           signal: AbortSignal.timeout(30_000),
           headers: { 'Content-Type': 'application/json', ...(authorization && { Authorization: authorization }) },
           body: JSON.stringify(body),
         });
         return { status: response.status, text: await response.text() };
-      }, { path, body, authorization });
+      }, { path, body, authorization, method });
       if (response.status !== expectedStatus) throw Error(`${path} : HTTP ${response.status}`);
       return response.text;
     }
     const { invitationUrl } = JSON.parse(await post('/api/provision', {
       name: 'Entreprise Démo', logoUrl: '', color: '#263E6C', email,
     }, 200, `Bearer ${provisionSecret}`));
+    // The espace collects avis d’utilisateur, as the console fournisseur sets it: « Donner votre avis » shows.
+    await post('/api/feedback/setting', { enabled: true }, 200, `Bearer ${provisionSecret}`, 'PUT');
     const { token } = parseInvitation(invitationUrl, origin);
     await post('/api/invitations/accept', { token, password }, 204);
     await post('/api/auth/sign-in/email', { email, password }, 200);

@@ -1,6 +1,7 @@
 import type { Branding } from "@gaia/provisioning";
 
-type Member = { email: string; role: "admin" | "member"; designer: boolean };
+// feedbackEnabled: the espace collects avis d’utilisateur. An espace predating the setting does not say.
+type Member = { email: string; role: "admin" | "member"; designer: boolean; feedbackEnabled?: boolean };
 
 export function backendUrl(pathname: string, search = "") {
   const origin = process.env.BACKEND_URL;

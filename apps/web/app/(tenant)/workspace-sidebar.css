@@ -11,6 +11,7 @@
 .workspace-navigation-toggle { display: none; }
 .workspace-nav-link, .workspace-admin-new { display: flex; align-items: center; gap: .625rem; min-height: 2.375rem; padding: .375rem .75rem; border-radius: var(--radius); font-size: .875rem; text-decoration: none; color: inherit; }
 .workspace-nav-link:hover { background: var(--accent-soft, #e5e8ed); }
+button.workspace-nav-link { inline-size: 100%; border: 0; background: transparent; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; }
 .workspace-admin-new { border: 1px solid var(--field-border, #8a92a0); background: white; font-weight: 500; }
 .workspace-destinations > .workspace-nav-link { margin-bottom: .5rem; background: white; border: 1px solid var(--border); color: var(--muted); }
 .workspace-destinations nav .workspace-nav-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

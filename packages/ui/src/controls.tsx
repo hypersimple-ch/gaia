@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, TextField } from "react-aria-components";
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Pictogram } from "./notice";
 
 type FieldFeedbackProps = {
@@ -174,6 +174,7 @@ export function PasswordField({
  */
 export function GaiaTextArea({
   name, label, value, onChange, isRequired, autoFocus, pending, maxLength, rows = 5, description, error, reserveLine = true,
+  inputRef,
 }: Pick<FieldFeedbackProps, "description" | "error" | "reserveLine"> & {
   name: string;
   label: string;
@@ -185,6 +186,8 @@ export function GaiaTextArea({
   /** The field stops at this length: no counter is shown. */
   maxLength?: number;
   rows?: number;
+  /** The field itself, for a screen that puts the focus back in it after an error. */
+  inputRef?: Ref<HTMLTextAreaElement>;
 }) {
   return (
     <TextField
@@ -199,7 +202,7 @@ export function GaiaTextArea({
       isInvalid={Boolean(error)}
     >
       <Label className="gaia-label">{label}</Label>
-      <TextArea className="gaia-input" rows={rows} maxLength={maxLength} />
+      <TextArea className="gaia-input" ref={inputRef} rows={rows} maxLength={maxLength} />
       <FieldFeedback reserveLine={reserveLine} description={description} error={error} />
     </TextField>
   );

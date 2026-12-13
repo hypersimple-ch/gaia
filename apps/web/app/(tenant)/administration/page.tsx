@@ -23,7 +23,7 @@ export default async function AdministrationPage() {
 
   return (
     <div className="workspace-admin-frame">
-      <WorkspaceSidebar email={member.email} admin administration>
+      <WorkspaceSidebar email={member.email} admin administration feedback={member.feedbackEnabled === true}>
         <a className="workspace-nav-link" href="/?search=1"><Pictogram name="loupe" />Rechercher</a>
         <a className="workspace-admin-new" href="/?new=1"><Pictogram name="plus" />Nouvelle conversation</a>
         {history && history.length > 0 && <nav aria-label="Historique privé">
