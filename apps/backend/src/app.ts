@@ -308,7 +308,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.get('/api/chat/threads/:id/events', async context => {
     const userId = context.get('chatUserId');
     const id = context.req.param('id');
-    let view = await chat!.read(userId, id);
+    let view = await chat!.read(userId, id, { includeDiscarded: true });
     if (!view) return context.json({ error: 'not_found' }, 404);
     return streamSSE(context, async stream => {
       while (view && !stream.aborted) {
@@ -317,7 +317,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
         await stream.sleep(200);
         const session = await getSession(context);
         if (session?.user.id !== userId || !await store.rightsFor(userId)) break;
-        view = await chat!.read(userId, id);
+        view = await chat!.read(userId, id, { includeDiscarded: true });
       }
     });
   });

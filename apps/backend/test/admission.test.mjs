@@ -1468,3 +1468,88 @@ test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is a
   assert.equal(createRequestIds.length, 4);
   assert.notEqual(createRequestIds[3], createRequestIds[0]);
 });
+
+test('web recipe: async refusal on first message returns to /?new=1 with draft, error, default model and empty history', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  let calls = 0;
+  const inference = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    calls++;
+    if (calls === 1) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 404, message: `No endpoints found for ${input.model}.` } }));
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: 'synthetic-retry', object: 'chat.completion.chunk', created: 1, model: input.model, choices, ...(usage ? { usage } : {}) })}\n\n`);
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse après refus.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 });
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
+  process.env.GAIA_TEST_INFERENCE_URL = `http://127.0.0.1:${inference.address().port}/v1`;
+  t.after(() => { delete process.env.GAIA_TEST_INFERENCE_URL; inference.close(); });
+
+  const portProbe = createServer();
+  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
+  const webPort = portProbe.address().port;
+  await new Promise(resolve => portProbe.close(resolve));
+  const origin = `http://localhost:${webPort}`;
+  const { tenant, cookie, initial } = await creditTeam(t, origin);
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  const adminMemberId = (await (await tenant.request('/api/admin/users', { cookie })).json()).members.find(m => m.role === 'admin').id;
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId: adminMemberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+
+  const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
+  t.after(() => { try { process.kill(-web.pid, 'SIGTERM'); } catch {} });
+  for (let i = 0; i < 300; i++) {
+    if ((await fetch(origin).catch(() => undefined))?.ok) break;
+    if (web.exitCode !== null) assert.fail(logs);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addCookies(cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  await page.goto(origin);
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+
+  const picker = page.getByRole('button', { name: /Modèle/ });
+  await page.getByRole('button', { name: /Gaia Flash/ }).waitFor();
+  const defaultLabel = await picker.textContent();
+  await picker.click();
+  const options = page.getByRole('option');
+  const count = await options.count();
+  if (count > 1) {
+    await options.nth(1).click();
+    assert.notEqual(await picker.textContent(), defaultLabel);
+  } else {
+    await page.keyboard.press('Escape');
+  }
+
+  const textbox = page.getByRole('textbox', { name: 'Votre message' });
+  await textbox.fill('Brouillon refusé asynchrone');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+
+  await page.getByText('Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), 'Brouillon refusé asynchrone');
+  assert.equal(await picker.textContent(), defaultLabel);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('gaia-chat-selection:'))), false);
+  const privateHistory = page.getByRole('navigation', { name: 'Historique privé' });
+  assert.equal(await privateHistory.getByRole('button', { name: 'Brouillon refusé asynchrone', exact: true }).count(), 0);
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Réponse après refus.', { exact: true }).waitFor();
+  assert.match(new URL(page.url()).search, /^\?thread=/);
+  await privateHistory.getByRole('button', { name: 'Brouillon refusé asynchrone', exact: true }).waitFor();
+});

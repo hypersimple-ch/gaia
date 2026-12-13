@@ -25,7 +25,16 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
     const input = JSON.parse(contents);
     prompts.push(input.messages);
     const message = input.messages.filter(message => message.role === 'user').at(-1).content;
-    const interrupted = JSON.stringify(message).includes('interrompre');
+    const text = JSON.stringify(message);
+    if (text.includes('refuser-toujours') || text.includes('refuser-une-fois') && prompts.length === 1) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 404, message: 'No endpoints found for deepseek/deepseek-v4.1-flash-20260910.' } }));
+    }
+    if (text.includes('erreur-technique')) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 500, message: 'Internal failure' } }));
+    }
+    const interrupted = text.includes('interrompre');
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `synthetic-${prompts.length}`, object: 'chat.completion.chunk', created: 1, model: 'deepseek/deepseek-v4.1-flash-20260910', choices, ...(usage ? { usage } : {}) })}\n\n`);
     chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse fictive ${prompts.length}` }, finish_reason: null }]);
@@ -394,4 +403,115 @@ test('POST /api/chat/threads replays the same requestId across a full backend re
   const afterThreads = await (await f.request('/api/chat/threads')).json();
   assert.equal(afterThreads.length, beforeThreads.length);
   assert.equal(afterThreads.filter(thread => thread.id === id).length, 1);
+});
+
+async function collectSnapshots(response) {
+  assert.equal(response.status, 200);
+  const snapshots = [];
+  let buffer = '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    for (;;) {
+      const boundary = buffer.indexOf('\n\n');
+      if (boundary < 0) break;
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const dataLine = frame.split('\n').find(line => line.startsWith('data: '));
+      if (dataLine) snapshots.push(JSON.parse(dataLine.slice(6)));
+    }
+  }
+  return snapshots;
+}
+
+test('first-turn async refusal purges the thread, emits discarded: true on SSE, survives restart, and frees requestId for retry', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const requestId = randomUUID();
+  const draft = 'refuser-une-fois premier message';
+  const created = await f.request('/api/chat/threads', { message: draft, requestId });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
+
+  const sseResponse = await f.request(`/api/chat/threads/${id}/events`);
+  const snapshots = await collectSnapshots(sseResponse);
+  const terminal = snapshots.at(-1);
+  assert.equal(terminal?.discarded, true, JSON.stringify(snapshots));
+  assert.equal(terminal?.status, 'unavailable');
+  assert.equal(terminal?.draft, draft);
+  assert.deepEqual(terminal?.messages, []);
+
+  assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
+  assert.equal((await f.request(`/api/chat/threads/${id}`)).status, 404);
+
+  await f.restart();
+  assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
+  assert.equal((await f.request(`/api/chat/threads/${id}`)).status, 404);
+
+  const retried = await f.request('/api/chat/threads', { message: draft, requestId });
+  assert.equal(retried.status, 202, await retried.clone().text());
+  const retryBody = await retried.json();
+  assert.notEqual(retryBody.id, id);
+
+  const retrySnapshots = await collectSnapshots(await f.request(`/api/chat/threads/${retryBody.id}/events`));
+  assert.equal(retrySnapshots.at(-1)?.status, 'complete');
+  assert.equal(retrySnapshots.at(-1)?.discarded, undefined);
+  const threads = await (await f.request('/api/chat/threads')).json();
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0].id, retryBody.id);
+});
+
+test('first-turn stop or technical error after user persistence preserves the thread', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+
+  // 1. Stop after user message + partial assistant response are persisted -> preserved
+  const stoppedLate = await f.request('/api/chat/threads', { message: 'interrompre après persistance', requestId: randomUUID() });
+  assert.equal(stoppedLate.status, 202);
+  const { id: lateId } = await stoppedLate.json();
+  for (let i = 0; i < 100; i++) {
+    const snap = await (await f.request(`/api/chat/threads/${lateId}`)).json();
+    if (snap.messages?.some(m => m.role === 'assistant' && m.text)) break;
+    await delay(50);
+  }
+  assert.equal((await f.request(`/api/agent-controller/gaia-chat/sessions/${lateId}/abort`, {})).status, 204);
+  const lateSnapshots = await collectSnapshots(await f.request(`/api/chat/threads/${lateId}/events`));
+  assert.equal(lateSnapshots.at(-1)?.discarded, undefined);
+  assert.equal(lateSnapshots.at(-1)?.status, 'stopped');
+  assert.equal(lateSnapshots.at(-1)?.messages.some(m => m.role === 'user' && m.text === 'interrompre après persistance'), true);
+
+  // 2. Technical failure after user message is persisted -> preserved
+  const errored = await f.request('/api/chat/threads', { message: 'erreur-technique après persistance', requestId: randomUUID() });
+  assert.equal(errored.status, 202);
+  const { id: errId } = await errored.json();
+  const errSnapshots = await collectSnapshots(await f.request(`/api/chat/threads/${errId}/events`));
+  assert.equal(errSnapshots.at(-1)?.discarded, undefined);
+  assert.equal(errSnapshots.at(-1)?.status, 'error');
+  assert.equal(errSnapshots.at(-1)?.messages.some(m => m.role === 'user' && m.text === 'erreur-technique après persistance'), true);
+
+  const threads = await (await f.request('/api/chat/threads')).json();
+  assert.deepEqual(new Set(threads.map(th => th.id)), new Set([lateId, errId]));
+});
+
+test('editing the first message of an existing conversation never purges the root conversation on async refusal', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const initial = await f.complete('Message initial conservé');
+  assert.equal(initial.status, 'complete');
+  const firstUserId = initial.messages.find(m => m.role === 'user').id;
+
+  const editRes = await f.send('refuser-toujours édition premier message', { editId: firstUserId, variantId: initial.variantId });
+  assert.equal(editRes.status, 202, await editRes.clone().text());
+  const snapshots = await collectSnapshots(await f.request(`${f.path}/events`));
+  const terminal = snapshots.at(-1);
+  assert.equal(terminal?.discarded, undefined);
+  assert.equal(terminal?.status, 'unavailable');
+  assert.equal(terminal?.draft, 'refuser-toujours édition premier message');
+  assert.equal(terminal?.variants.length, 2);
+
+  const threads = await (await f.request('/api/chat/threads')).json();
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0].id, f.id);
+  const rootSnapshot = await f.select(initial.variantId);
+  assert.deepEqual(texts(rootSnapshot), ['Message initial conservé', 'Réponse fictive 1']);
 });
