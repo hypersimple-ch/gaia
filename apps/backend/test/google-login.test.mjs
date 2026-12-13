@@ -99,7 +99,7 @@ test('Google admission is invitation-bound and returning login uses only the sta
   const accepted = await signIn(alpine, 'valid', alpine.token);
   assert.equal(accepted.headers.get('location'), alpine.origin);
   const session = cookies(accepted);
-  assert.deepEqual(await (await alpine.request('/api/me', undefined, session)).json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await (await alpine.request('/api/me', undefined, session)).json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
   assert.equal((await alpine.request('/api/invitations/preview', { token: alpine.token })).status, 404);
   const consumed = await alpine.request('/api/auth/google/start', { token: alpine.token });
   assert.equal(consumed.status, 404);
@@ -107,7 +107,7 @@ test('Google admission is invitation-bound and returning login uses only the sta
   assert.notEqual((await alpine.request('/api/auth/sign-in/email', { email, password })).status, 200);
   assert.equal((await leman.request('/api/me', undefined, session)).status, 401);
   const returning = await signIn(alpine, 'renamed');
-  assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(returning))).json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(returning))).json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
   assert.equal((await signIn(alpine, 'other-subject')).headers.get('location'), `${alpine.origin}/connexion?google=refused`);
   const duplicate = await alpine.request('/api/admin/invitations', {
     email: 'other@example.test', role: 'member', designer: true,
@@ -119,19 +119,19 @@ test('Google admission is invitation-bound and returning login uses only the sta
   assert.deepEqual(await (await alpine.request('/api/invitations/preview', { token: secondToken })).json(), { email: 'other@example.test' });
   const invitedMember = await signIn(alpine, 'other-valid', secondToken);
   assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(invitedMember))).json(),
-    { email: 'other@example.test', role: 'member', designer: true });
+    { email: 'other@example.test', role: 'member', designer: true, feedbackEnabled: false });
 
   const independent = await tenant(t, 'https://independent.test', true);
   const independentLogin = await signIn(independent, 'valid', independent.token);
   assert.deepEqual(await (await independent.request('/api/me', undefined, cookies(independentLogin))).json(),
-    { email, role: 'admin', designer: false });
+    { email, role: 'admin', designer: false, feedbackEnabled: false });
   assert.equal((await independent.request('/api/me', undefined, session)).status, 401);
   assert.equal((await alpine.request('/api/me', undefined, cookies(independentLogin))).status, 401);
 
   assert.equal((await leman.request('/api/invitations/accept', { token: leman.token, password })).status, 204);
   const passwordLogin = await leman.request('/api/auth/sign-in/email', { email, password });
   assert.equal(passwordLogin.status, 200);
-  assert.deepEqual(await (await leman.request('/api/me', undefined, cookies(passwordLogin))).json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await (await leman.request('/api/me', undefined, cookies(passwordLogin))).json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
   const setting = '/api/auth/google/setting';
   const authorization = `Bearer ${provisionSecret}`;
   assert.equal((await alpine.request(setting, { google: false, revision: 1 }, session)).status, 401);
@@ -141,7 +141,7 @@ test('Google admission is invitation-bound and returning login uses only the sta
   assert.equal((await alpine.request('/api/me', undefined, session)).status, 200);
   assert.equal((await alpine.request(setting, { google: true, revision: 2 }, undefined, authorization)).status, 200);
   assert.deepEqual(await (await alpine.request('/api/me', undefined, cookies(await signIn(alpine, 'renamed')))).json(),
-    { email, role: 'admin', designer: false });
+    { email, role: 'admin', designer: false, feedbackEnabled: false });
   assert.equal((await leman.request('/api/auth/sign-in/email', { email, password })).status, 200);
   alpine.stopBroker();
   assert.equal((await alpine.request('/api/auth/google/start', {})).status, 503);
@@ -162,10 +162,10 @@ test('two simultaneous admissions of the same pending invitation create only one
   assert.equal(refused.headers.get('location'), `${space.origin}/invitation?google=refused`);
   assert.equal((await space.request('/api/me', undefined, cookies(refused))).status, 401);
   const session = cookies(accepted[0]);
-  assert.deepEqual(await (await space.request('/api/me', undefined, session)).json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await (await space.request('/api/me', undefined, session)).json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
   assert.equal((await space.request('/api/invitations/preview', { token: space.token })).status, 404);
   const returning = await signIn(space, 'renamed');
-  assert.deepEqual(await (await space.request('/api/me', undefined, cookies(returning))).json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await (await space.request('/api/me', undefined, cookies(returning))).json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
 });
 
 test('a transfer cannot open a tenant session in another browser, another space, or a second time', async (t) => {
@@ -248,7 +248,7 @@ test('a stale callback from an earlier sign-in does not cancel the sign-in that 
 
   const accepted = await send(await brokerCallback(space, newer, 'valid'));
   assert.equal(accepted.headers.get('location'), space.origin);
-  assert.deepEqual(await (await send('/api/me')).json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await (await send('/api/me')).json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
 });
 
 test('Google login client requests identity scopes only', () => {

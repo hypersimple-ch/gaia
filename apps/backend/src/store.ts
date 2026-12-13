@@ -46,6 +46,7 @@ export type TenantDatabase = CreditTables & {
     reason: Generated<string | null>;
   };
   user: { id: string; email: string };
+  gaia_feedback: { id: Generated<string>; created_at: Generated<Date>; user_id: string; email: string; page: string; message: string };
   gaia_schema_migration: { version: number };
 };
 

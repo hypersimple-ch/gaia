@@ -9,7 +9,7 @@ import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
 import type { PrivateChat } from './chat.js';
 import { creditsStore } from './credits.js';
-import { feedbackSettingInput, feedbackStore } from './feedback.js';
+import { feedbackInput, feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
 import { inferenceIdInput, inferenceStore } from './inference.js';
 import { modelCatalogue } from './model-catalogue.js';
@@ -91,6 +91,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
 
   // Whether the espace collects avis d’utilisateur (ticket #238): the applied state is answered.
   app.get('/api/feedback/setting', requireProvisionBearer, async (context) => context.json(await feedback.setting()));
+  app.get('/api/feedback/provider', requireProvisionBearer, async (context) => context.json({ feedback: await feedback.list() }));
   app.put('/api/feedback/setting', requireProvisionBearer, limit, async (context) => {
     const input = feedbackSettingInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
@@ -234,7 +235,21 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const session = await getSession(context);
     const member = session && await store.rightsFor(session.user.id);
     if (!session || !member) return context.json({ error: 'unauthorized' }, 401);
-    return context.json({ email: session.user.email, ...member });
+    // Whether the espace collects avis d’utilisateur: the application shows « Donner votre avis » or not.
+    return context.json({ email: session.user.email, ...member, feedbackEnabled: (await feedback.setting()).enabled });
+  });
+
+  // An avis d’utilisateur, from a member or an administrateur d’entreprise. Nobody reads one back here: the
+  // administration channel alone lists them (GET /api/feedback/provider).
+  app.post('/api/feedback', requireSameOrigin, limit, async (context) => {
+    const session = await getSession(context);
+    if (!session) return context.json({ error: 'unauthorized' }, 401);
+    const input = feedbackInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await feedback.send(session.user.id, input.data);
+    if (result === 'unauthorized') return context.json({ error: result }, 401);
+    if (result === 'feedback_disabled') return context.json({ error: result }, 409);
+    return context.body(null, 204);
   });
 
   app.get('/api/credits/me', async (context) => {
