@@ -330,7 +330,11 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByText('Aucune conversation trouvée.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Effacer la recherche' }).click();
   await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
-  await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).count(), 0);
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Pour tout supprimer');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await privateHistory.getByRole('button', { name: 'Pour tout supprimer', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversations supprimées/).waitFor();
