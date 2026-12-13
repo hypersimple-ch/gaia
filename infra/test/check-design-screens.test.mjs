@@ -99,10 +99,10 @@ test('every loading and pending state holds a server response in the browser, ke
   }
 });
 
-test('a state is inspected with the pointer away from its controls, but for the success toasts of the console, which the pointer keeps open', () => {
+test('a state is inspected with the pointer away from its controls, but for the tooltip of the chat and the success toasts of the console, which the pointer keeps open', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
+    ['chat privé, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
       'console service ia, réussite', 'console service ia, réussite', 'console service ia, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
@@ -118,6 +118,23 @@ test('the private chat shows each state the ticket lists, signed in as a member,
   }
   for (const { etat, variante, session } of chat) {
     assert.equal(session, variante?.includes('avis de crédits') ? 'administrateur' : 'membre', `${etat}, ${variante}`);
+  }
+});
+
+test('the nine states that escaped the check (#245) are shown: tooltip, sign-in refusals, lapsed session, server error, pending Google button, and the edit, stop and copy of the chat', () => {
+  const shown = planOf(screens).map(({ ecran, etat, variante }) => `${ecran} : ${etat}, ${variante}`);
+  for (const state of [
+    'chat privé : repos, infobulle',
+    'connexion : erreur sous un champ, connexion Google refusée',
+    'connexion : erreur sous un champ, mot de passe incorrect',
+    'administration utilisateurs : accès retiré, session expirée',
+    'administration utilisateurs : erreur sous un champ, erreur serveur',
+    'connexion : attente, connexion Google',
+    'chat privé : repos, modification d’un message',
+    'chat privé : repos, réponse arrêtée',
+    'chat privé : réussite, copié',
+  ]) {
+    assert.ok(shown.includes(state), state);
   }
 });
 
@@ -226,7 +243,7 @@ test('the chat responses the browser gives have the shapes the backend returns',
   const now = Date.parse('2026-12-07T10:00:00Z');
   for (const item of [...chat.threads(now), ...chat.searchResults(now)]) hasShape(item, thread, 'conversation de l’historique');
   assert.ok(chat.searchResults(now).every((item) => `${item.title} ${item.snippet}`.includes(chat.searchQuery)));
-  for (const [name, view] of Object.entries({ terminée: chat.conversation, 'en cours': chat.runningConversation })) {
+  for (const [name, view] of Object.entries({ terminée: chat.conversation, 'en cours': chat.runningConversation, arrêtée: chat.stoppedConversation })) {
     hasShape(view, snapshot, `conversation ${name}`);
     for (const item of view.messages) {
       hasShape(item, message, `message de la conversation ${name}`);
@@ -235,6 +252,7 @@ test('the chat responses the browser gives have the shapes the backend returns',
     for (const item of view.variants) hasShape(item, variant, `variante de la conversation ${name}`);
   }
   assert.equal(chat.runningConversation.status, 'running');
+  assert.equal(chat.stoppedConversation.status, 'stopped');
   assert.ok(chat.conversation.variants.length > 1);
   assert.deepEqual(Object.keys(chat.catalogue), ['models']);
   assert.ok(chat.catalogue.models.length > 1);

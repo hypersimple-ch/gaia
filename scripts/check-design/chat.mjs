@@ -70,6 +70,13 @@ export const runningConversation = {
   unattachedContexts: [],
 };
 
+// The same conversation once « Arrêter » stopped Gaia: the start of the answer, kept with the model that gave
+// it, as the espace keeps an answer it stopped.
+export const stoppedConversation = {
+  ...runningConversation, status: 'stopped',
+  messages: [question, { ...runningConversation.messages[1], model: answerModel }],
+};
+
 // A member whose budget is spent (GET /api/credits/me).
 export const exhaustedBudget = { percentUsed: 100, alerts: [] };
 

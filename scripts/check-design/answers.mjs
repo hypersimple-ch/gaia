@@ -13,7 +13,8 @@ export const held = Object.freeze({ held: true });
 export const kept = Object.freeze({ status: 204, kept: true });
 
 // A request answered with this status and this JSON body, or with the body this function gives from the
-// prepared espace d'entreprise.
+// prepared espace d'entreprise. A body that is a string is answered as text, as a server answers an
+// unexpected error.
 export const answered = (status, body) => Object.freeze({ status, body });
 
 // The JSON body of an answer, for this prepared espace.
@@ -113,6 +114,7 @@ export async function answerRequests(page, answers, espace) {
     }
     if (answer.kept) return route.fulfill({ status: 204 });
     const body = bodyOf(answer, espace);
+    if (typeof body === 'string') return route.fulfill({ status: answer.status, contentType: 'text/plain; charset=UTF-8', body });
     return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(body) });
   });
   return {

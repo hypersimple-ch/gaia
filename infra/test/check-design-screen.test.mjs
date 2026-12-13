@@ -10,7 +10,7 @@ import { answered, answerRequests, held, kept, streamed } from '../../scripts/ch
 import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
-import { notReached } from '../../scripts/check-design/screens.mjs';
+import { holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -577,6 +577,19 @@ test('the browser holds or answers the requests a state names, lets the others t
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
 });
 
+test('a request answered with a text is answered as text, as a server answers an unexpected error', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  await answerRequests(page, { 'GET /api/broken': answered(500, 'Internal Server Error') }, {});
+  await page.goto('https://espace.invalid/');
+  const result = await page.evaluate(async () => {
+    const response = await fetch('/api/broken');
+    return [response.status, response.headers.get('content-type'), await response.text()];
+  });
+  assert.deepEqual(result, [500, 'text/plain; charset=UTF-8', 'Internal Server Error']);
+});
+
 test('the requests a state names are awaited a while: a page may ask once it already shows the state', async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -657,6 +670,22 @@ test('an event stream is answered with its events and stays open, as a server th
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
 });
 const EventSourceOpen = 1;
+
+test('once its timers are held, a page never fires those of a second or more it starts, but still fires shorter ones', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent('<!doctype html><p>Page</p>');
+  await page.evaluate(() => { window.fired = []; setTimeout(() => window.fired.push('avant'), 1000); });
+  await holdTimers(page);
+  await page.evaluate(() => {
+    setTimeout(() => window.fired.push('court'), 50);
+    // As « Copié » leaves the chat.
+    clearTimeout(setTimeout(() => window.fired.push('long'), 2000));
+    setTimeout(() => window.fired.push('long'), 1000);
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 2500); });
+  assert.deepEqual(await page.evaluate(() => window.fired), ['court', 'avant']);
+});
 
 test('a state not reached says what its gesture looked for and the list of screens to update, on one line', async (t) => {
   const page = await browser.newPage();

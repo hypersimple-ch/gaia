@@ -8,6 +8,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import * as administration from '../../../scripts/check-design/administration.mjs';
 import { bodyOf } from '../../../scripts/check-design/answers.mjs';
+import * as connexion from '../../../scripts/check-design/connexion.mjs';
 
 const { Pool } = pg;
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -940,7 +941,7 @@ function assertShape(made, real, where) {
 // A response of the espace as an answer: its status and its body.
 const answerOf = async (response) => ({ status: response.status, body: await response.json() });
 
-test('the administration answers the rendered design check makes up have the status and the shape of the real ones', { timeout: 45_000 }, async (t) => {
+test('the administration and sign-in answers the rendered design check makes up have the status and the shape of the real ones', { timeout: 45_000 }, async (t) => {
   const { tenant, cookie, memberCookie, adminId, memberId, initial } = await creditTeam(t, 'design-check.test');
   const admin = (path, options) => tenant.request(path, { cookie, ...options }).then(answerOf);
 
@@ -950,6 +951,10 @@ test('the administration answers the rendered design check makes up have the sta
   const withoutCycle = await admin('/api/admin/credits');
   const refused = await Promise.all(['users', 'credits', 'journal'].map((section) =>
     tenant.request(`/api/admin/${section}`, { cookie: memberCookie }).then(answerOf)));
+  // What it answers once the session has lapsed: as to someone signed out; and to a wrong password.
+  const signedOut = await Promise.all(['users', 'credits', 'journal'].map((section) =>
+    tenant.request(`/api/admin/${section}`).then(answerOf)));
+  const wrongPassword = await answerOf(await signIn(tenant, 'mot-de-passe-fictif'));
 
   // An espace prepared as the check prepares its own (scripts/check-design-screen.mjs: a pending invitation, a
   // credit cycle in which both have a budget), with other amounts and without the 80 % alerts, which the
@@ -978,6 +983,8 @@ test('the administration answers the rendered design check makes up have the sta
   compare('aucun cycle de crédits', administration.noCycle, withoutCycle);
   compare('journal vide', administration.noEvent, await admin('/api/admin/journal'));
   for (const real of refused) compare('accès retiré', administration.forbidden, real);
+  for (const real of signedOut) compare('session expirée', administration.sessionExpired, real);
+  compare('mot de passe incorrect', connexion.wrongPassword, wrongPassword);
   compare('invitation créée', administration.invitationCreated, created);
   compare('budgets enregistrés', administration.budgetsSaved, saved);
   compare('budgets du prochain cycle enregistrés', administration.budgetsSaved, savedNext);

@@ -306,7 +306,11 @@ try {
       if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
     }
     const espace = await prepare(admin, member, tenant);
-    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, screensFile: 'scripts/check-design/screens.mjs' };
+    // The page writes Gaia's answer to its clipboard, as the member copies it.
+    const site = {
+      origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, screensFile: 'scripts/check-design/screens.mjs',
+      contextOptions: { permissions: ['clipboard-read', 'clipboard-write'] },
+    };
     // The console fournisseur, shown under Gaia's theme only: in the parts that hold a pass of Gaia par défaut.
     let consoles;
     if (shard.passes.some((pass) => pass.apparence === gaiaParDefaut)) {
