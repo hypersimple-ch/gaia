@@ -187,10 +187,9 @@ test('chat falls back in the configured order to another connection when the pri
   await pushAssignment(request, 'route-eco', { connectionId: 'connexion-b-cle-1', model: 'flash-v4', usage: 'chat', name: 'Éco', inputCreditsPerMillion: 40, outputCreditsPerMillion: 80 });
   assert.equal((await chatSettings(request, { defaultRouteId: 'route-good', fallbackOrder: ['route-fast', 'route-eco'] })).status, 200);
 
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  // No model requested: the default assignment (Good) is the primary; it fails with a retryable provider
-  // error, so the answer comes from the next assignment in the fallback order, on another connection.
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour' } })).status, 202);
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const view = await finished(request, cookie, id);
   assert.equal(view.status, 'complete', JSON.stringify(view));
   assert.equal(serviceA.received.length, 1);
@@ -223,11 +222,12 @@ test('a provider error advances through the whole fallback order, and a substitu
   assert.equal((await chatSettings(request, { defaultRouteId: 'route-good', fallbackOrder: ['route-fast', 'route-eco'] })).status, 200);
   const { models } = await (await request('/api/chat/models', { cookie })).json();
   const good = models.find(model => model.name === 'Good');
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour', model: good.id } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const send = message => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message, model: good.id } });
 
   // Good fails (503), Fast fails (503), Éco answers: the order is followed to the next eligible assignment.
-  assert.equal((await send('Bonjour')).status, 202);
   const view = await finished(request, cookie, id);
   assert.equal(view.status, 'complete', JSON.stringify(view));
   assert.equal(serviceA.received.length, 1);
@@ -274,8 +274,9 @@ test('Alpes and Jura keep independent names, descriptions, defaults and fallback
 
   async function defaultChat(request, cookie) {
     const { models } = await (await request('/api/chat/models', { cookie })).json();
-    const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-    assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour' } })).status, 202);
+    const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+    assert.equal(created.status, 202, await created.clone().text());
+    const { id } = await created.json();
     const view = await finished(request, cookie, id);
     assert.equal(view.status, 'complete', JSON.stringify(view));
     return { models, answer: view.messages.at(-1).model };

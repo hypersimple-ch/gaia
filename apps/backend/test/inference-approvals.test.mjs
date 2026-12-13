@@ -137,8 +137,9 @@ test('explicitly approved assignment change applies only to future calls, preser
   })).status, 200);
 
   // 1. Produce an initial response with Good (beta-v3 at 500/1500).
-  const { id: threadId } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${threadId}/messages`, { cookie, body: { message: 'Premier appel', model: 'route-good' } })).status, 202);
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Premier appel', model: 'route-good' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id: threadId } = await created.json();
   const firstRun = await finished(request, cookie, threadId);
   assert.equal(firstRun.status, 'complete');
   const firstAssistant = firstRun.messages.findLast(m => m.role === 'assistant');

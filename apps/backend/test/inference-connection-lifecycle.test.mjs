@@ -201,8 +201,12 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   const sendChat = (threadId, message, model) => server.request(`/api/agent-controller/gaia-chat/sessions/${threadId}/messages`, {
     method: 'POST', cookie, body: { message, model },
   });
-  const threadRotate = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
-  assert.equal((await sendChat(threadRotate.id, 'HOLD avant rotation', routeB)).status, 202);
+  const startThread = (message, model) => server.request('/api/chat/threads', {
+    method: 'POST', cookie, body: { message, model },
+  });
+  const threadRotateRes = await startThread('HOLD avant rotation', routeB);
+  assert.equal(threadRotateRes.status, 202);
+  const threadRotate = await threadRotateRes.json();
   await serviceB.waitHeld(1);
 
   const rotatedRes = await server.request(`/api/inference/connections/${connB}`, {
@@ -227,17 +231,21 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   assert.equal(serviceB.received[0].authorization, `Bearer ${keys.b1}`);
 
   // Next call on connB uses the NEW key without re-approving the route.
-  const threadNext = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
-  assert.equal((await sendChat(threadNext.id, 'Après rotation', routeB)).status, 202);
+  const threadNextRes = await startThread('Après rotation', routeB);
+  assert.equal(threadNextRes.status, 202);
+  const threadNext = await threadNextRes.json();
   assert.equal((await finished(server.request, cookie, threadNext.id)).status, 'complete');
   assert.equal(serviceB.received.length, 2);
   assert.equal(serviceB.received[1].authorization, `Bearer ${keys.b1Rotated}`);
 
   // 2. Emergency disable on connB while one call on connA and one call on connB are both in-flight.
-  const threadA = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
-  const threadB = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
-  assert.equal((await sendChat(threadA.id, 'HOLD sur A', routeA)).status, 202);
-  assert.equal((await sendChat(threadB.id, 'HOLD sur B', routeB)).status, 202);
+  const [threadARes, threadBRes] = await Promise.all([
+    startThread('HOLD sur A', routeA),
+    startThread('HOLD sur B', routeB),
+  ]);
+  assert.equal(threadARes.status, 202);
+  assert.equal(threadBRes.status, 202);
+  const [threadA, threadB] = await Promise.all([threadARes.json(), threadBRes.json()]);
   await Promise.all([serviceA.waitHeld(1), serviceB.waitHeld(1)]);
 
   const disableRes = await server.request(`/api/inference/connections/${connB}/disable`, { method: 'POST', auth: true });
@@ -258,14 +266,14 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
 
   // New call on disabled connB is blocked before any outbound request.
   const receivedBCount = serviceB.received.length;
-  const threadBlocked = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
-  const blockedRes = await sendChat(threadBlocked.id, 'Nouveau sur B désactivée', routeB);
+  const blockedRes = await startThread('Nouveau sur B désactivée', routeB);
   assert.equal(blockedRes.status, 503);
   assert.equal(serviceB.received.length, receivedBCount, 'no outbound request sent for disabled connection');
 
   // New call on connA continues to succeed.
-  const threadA2 = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
-  assert.equal((await sendChat(threadA2.id, 'Nouveau sur A active', routeA)).status, 202);
+  const threadA2Res = await startThread('Nouveau sur A active', routeA);
+  assert.equal(threadA2Res.status, 202);
+  const threadA2 = await threadA2Res.json();
   assert.equal((await finished(server.request, cookie, threadA2.id)).status, 'complete');
 
   // 3. Restart server: disabled state persists across restarts.
@@ -276,7 +284,9 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   });
   const persisted = await (await server.request(`/api/inference/connections/${connB}`, { auth: true })).json();
   assert.ok(persisted.disabledAt);
-  const blockedAfterRestart = await sendChat(threadBlocked.id, 'Après redémarrage', routeB);
+  const blockedNewAfterRestart = await startThread('Après redémarrage', routeB);
+  assert.equal(blockedNewAfterRestart.status, 503);
+  const blockedAfterRestart = await sendChat(threadA2.id, 'Après redémarrage', routeB);
   assert.equal(blockedAfterRestart.status, 503);
   assert.equal(serviceB.received.length, receivedBCount);
   const logs = server.output();
@@ -330,11 +340,11 @@ test('conversational fallback skips disabled reserve connection and succeeds on 
 
   assert.equal((await server.request('/api/inference/connections/conn_disabled/disable', { method: 'POST', auth: true })).status, 200);
 
-  const thread = await (await server.request('/api/chat/threads', { method: 'POST', cookie, body: {} })).json();
-  const sent = await server.request(`/api/agent-controller/gaia-chat/sessions/${thread.id}/messages`, {
+  const sent = await server.request('/api/chat/threads', {
     method: 'POST', cookie, body: { message: 'Repli après connexion désactivée', model: 'route_primary' },
   });
   assert.equal(sent.status, 202);
+  const thread = await sent.json();
   const result = await finished(server.request, cookie, thread.id);
   assert.equal(result.status, 'complete');
   assert.equal(servicePrimary.received.length, 1);

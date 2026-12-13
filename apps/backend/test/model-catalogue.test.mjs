@@ -138,20 +138,22 @@ test('an exhausted expired cycle cannot interrupt a concurrent funded conversati
   const cookie = await login(request);
   const admin = async () => (await request('/api/admin/credits', { cookie })).json();
   const initial = await admin();
-  const create = async () => (await (await request('/api/chat/threads', { cookie, body: {} })).json()).id;
-  const send = (id, message) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } });
-  const oldId = await create(), newId = await create();
+  const start = async (message) => {
+    const res = await request('/api/chat/threads', { cookie, body: { message } });
+    assert.equal(res.status, 202, await res.clone().text());
+    return (await res.json()).id;
+  };
   async function held(call) {
     for (let i = 0; i < 100 && !controls.holdCalls.get(call); i++) await new Promise(resolve => setTimeout(resolve, 25));
     assert.equal(typeof controls.holdCalls.get(call), 'function');
   }
-  assert.equal((await send(oldId, 'Ancien cycle')).status, 202);
+  const oldId = await start('Ancien cycle');
   await held(1);
   await request.expireCycle(initial.cycle.id, initial.cycle.startsOn);
   const renewed = await admin();
   assert.notEqual(renewed.cycle.id, initial.cycle.id);
   assert.equal(renewed.cycle.consumed, 0);
-  assert.equal((await send(newId, 'Nouveau cycle')).status, 202);
+  const newId = await start('Nouveau cycle');
   await held(2);
   controls.holdCalls.get(1)();
   assert.equal((await finished(request, cookie, oldId)).status, 'limited');
@@ -205,9 +207,10 @@ test('approved conversational fallback uses the actual route and preserves the p
   const approve = (expectedRevision, models, fallbackNames) => request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision, defaultName: initial.defaultName, models, fallbackNames } });
   assert.equal((await approve(initial.revision, models, ['Modèle non approuvé'])).status, 400);
   assert.equal((await approve(initial.revision, models, [initial.defaultName, 'Secours', 'Réserve'])).status, 200);
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
   const preferred = (await (await request('/api/chat/models', { cookie })).json()).models.find(item => item.default);
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Fiction de secours', model: preferred.id } })).status, 202);
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Fiction de secours', model: preferred.id } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const result = await finished(request, cookie, id);
   assert.equal(result.status, 'complete', JSON.stringify(result));
   assert.equal(result.preferredModel, preferred.id);
@@ -249,8 +252,9 @@ test('approved conversational fallback uses the actual route and preserves the p
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 35);
   revision = (await (await request(modelPath, { auth: true })).json()).revision;
   assert.equal((await approve(revision, models, [initial.defaultName, 'Secours', 'Réserve'])).status, 200);
-  const { id: doomed } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${doomed}/messages`, { cookie, body: { message: 'Suppression pendant secours', model: preferred.id } })).status, 202);
+  const doomedCreated = await request('/api/chat/threads', { cookie, body: { message: 'Suppression pendant secours', model: preferred.id } });
+  assert.equal(doomedCreated.status, 202, await doomedCreated.clone().text());
+  const { id: doomed } = await doomedCreated.json();
   for (let i = 0; calls.length < 9 && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(calls.length, 9);
   assert.equal((await request(`/api/chat/threads/${doomed}`, { cookie, method: 'DELETE' })).status, 204);
@@ -278,10 +282,14 @@ test('native condensation uses a separate approved and billed route without eras
     models: initial.models.map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
     fallbackNames: [initial.defaultName] };
   assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: approval })).status, 200);
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  const send = message => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } });
+  let id;
+  const send = message => id
+    ? request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } })
+    : request('/api/chat/threads', { cookie, body: { message } });
   for (let turn = 1; turn <= 10; turn++) {
-    assert.equal((await send(`Échange fictif ${turn}${turn === 1 ? ' BLEU-42' : ''}`)).status, 202);
+    const sent = await send(`Échange fictif ${turn}${turn === 1 ? ' BLEU-42' : ''}`);
+    assert.equal(sent.status, 202, await sent.clone().text());
+    if (!id) id = (await sent.json()).id;
     assert.equal((await finished(request, cookie, id)).status, 'complete');
   }
   const before = await finished(request, cookie, id);
@@ -326,8 +334,9 @@ test('native condensation uses a separate approved and billed route without eras
   assert.doesNotMatch(JSON.stringify(calls[12].messages), /Synthèse fictive : dossier BLEU-42/);
   assert.equal((await request(`/api/chat/threads/${id}/variants/${id}/select`, { cookie, body: {} })).status, 204);
   assert.deepEqual((await finished(request, cookie, id)).messages, after.messages);
-  const { id: independent } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${independent}/messages`, { cookie, body: { message: 'Conversation indépendante' } })).status, 202);
+  const independentCreated = await request('/api/chat/threads', { cookie, body: { message: 'Conversation indépendante' } });
+  assert.equal(independentCreated.status, 202, await independentCreated.clone().text());
+  const { id: independent } = await independentCreated.json();
   assert.equal((await finished(request, cookie, independent)).status, 'complete');
   assert.doesNotMatch(JSON.stringify(calls[13].messages), /BLEU-42/);
   controls.auxiliaryMode = 'refuse';
@@ -358,19 +367,23 @@ test('condensation stop, receipt refusal and renewal settle the authorizing step
   assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: initial.revision,
     defaultName: initial.defaultName, models: initial.models.map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
     condensationFingerprint: initial.condensationRoute.fingerprint } })).status, 200);
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  const session = `/api/agent-controller/gaia-chat/sessions/${id}`;
+  let id;
+  const session = () => `/api/agent-controller/gaia-chat/sessions/${id}`;
   for (let turn = 1; turn <= 10; turn++) {
-    assert.equal((await request(`${session}/messages`, { cookie, body: { message: `Échange fictif ${turn}` } })).status, 202);
+    const sent = id
+      ? await request(`${session()}/messages`, { cookie, body: { message: `Échange fictif ${turn}` } })
+      : await request('/api/chat/threads', { cookie, body: { message: `Échange fictif ${turn}` } });
+    assert.equal(sent.status, 202, await sent.clone().text());
+    if (!id) id = (await sent.json()).id;
     assert.equal((await finished(request, cookie, id)).status, 'complete');
   }
   controls.auxiliaryMode = 'hold-after-usage';
-  assert.equal((await request(`${session}/messages`, { cookie, body: { message: 'Arrêt volontaire' } })).status, 202);
+  assert.equal((await request(`${session()}/messages`, { cookie, body: { message: 'Arrêt volontaire' } })).status, 202);
   for (let i = 0; calls.length < 11 && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(calls.length, 11);
   // The fixture deliberately never finishes the response; allow its confirmed receipt to arrive.
   await new Promise(resolve => setTimeout(resolve, 250));
-  assert.equal((await request(`${session}/abort`, { cookie, body: {} })).status, 204);
+  assert.equal((await request(`${session()}/abort`, { cookie, body: {} })).status, 204);
   const stopped = await finished(request, cookie, id);
   assert.equal(stopped.status, 'stopped');
   assert.equal(stopped.draft, 'Arrêt volontaire');
@@ -380,14 +393,14 @@ test('condensation stop, receipt refusal and renewal settle the authorizing step
   await request.restart();
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 77, 'a confirmed stopped step is charged once across restart');
   controls.auxiliaryMode = 'hold';
-  assert.equal((await request(`${session}/messages`, { cookie, body: { message: 'Arrêt sans reçu' } })).status, 202);
+  assert.equal((await request(`${session()}/messages`, { cookie, body: { message: 'Arrêt sans reçu' } })).status, 202);
   for (let i = 0; calls.length < 12 && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(calls.length, 12);
-  assert.equal((await request(`${session}/abort`, { cookie, body: {} })).status, 204);
+  assert.equal((await request(`${session()}/abort`, { cookie, body: {} })).status, 204);
   assert.equal((await finished(request, cookie, id)).status, 'stopped');
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 77, 'no usage is estimated without a receipt');
   controls.auxiliaryMode = 'foreign';
-  assert.equal((await request(`${session}/messages`, { cookie, body: { message: 'Identité non approuvée' } })).status, 202);
+  assert.equal((await request(`${session()}/messages`, { cookie, body: { message: 'Identité non approuvée' } })).status, 202);
   const foreign = await finished(request, cookie, id);
   assert.equal(foreign.status, 'error');
   assert.equal(foreign.draft, 'Identité non approuvée');
@@ -397,7 +410,7 @@ test('condensation stop, receipt refusal and renewal settle the authorizing step
   const prior = await admin();
   controls.auxiliaryMode = undefined;
   controls.holdCalls = new Map([[14, null]]);
-  assert.equal((await request(`${session}/messages`, { cookie, body: { message: 'Renouvellement entre les étapes' } })).status, 202);
+  assert.equal((await request(`${session()}/messages`, { cookie, body: { message: 'Renouvellement entre les étapes' } })).status, 202);
   for (let i = 0; i < 100 && !controls.holdCalls.get(14); i++) await new Promise(resolve => setTimeout(resolve, 25));
   assert.equal(typeof controls.holdCalls.get(14), 'function');
   await request.expireCycle(prior.cycle.id, prior.cycle.startsOn);
@@ -428,9 +441,10 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   assert.equal((await request(modelPath, { cookie, method: 'PUT', body: { ...changes, approve: true } })).status, 401);
   assert.equal((await approval({ ...changes, approve: true, models: [{ ...changes.models[0], routeId: 'unqualified-route' }, changes.models[1]] })).status, 400);
   assert.equal((await approval({ ...changes, approve: true, models: [{ ...changes.models[0], fingerprint: '0'.repeat(64) }, changes.models[1]] })).status, 400);
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Premier texte', model: first.id } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const send = (message, model) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message, model } });
-  assert.equal((await send('Premier texte', first.id)).status, 202);
   const firstView = await finished(request, cookie, id);
   assert.equal(firstView.status, 'complete', JSON.stringify(firstView));
   const original = firstView.messages.find(message => message.role === 'assistant');
@@ -492,9 +506,8 @@ test('client environment cannot activate a development or unknown route', { time
   assert.equal(catalogue.condensationRoute, undefined);
   assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision, defaultName: '', models: [], condensationFingerprint: 'a'.repeat(64) } })).status, 400);
   assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision, defaultName: 'Flash', models: [{ name: 'Flash', description: 'Fiction', routeId: 'development-flash', fingerprint: catalogue.models[0].fingerprint }] } })).status, 400);
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Fiction' } })).status, 503);
-  assert.deepEqual((await (await request(`/api/chat/threads/${id}`, { cookie })).json()).messages, []);
+  assert.equal((await request('/api/chat/threads', { cookie, body: { message: 'Fiction' } })).status, 503);
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
 });
 
 test('web: choose a second approved model, inspect condensation and fallback, preserve rejected draft', { timeout: 120_000, skip: process.env.GAIA_CATALOGUE_WEB_RECIPE !== 'yes' }, async t => {
@@ -615,8 +628,9 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   // A withdrawn preferred model must remain explicit and allow server-side fallback.
   const catalogue = await (await request(modelPath, { auth: true })).json();
   const alternateId = catalogue.models.find(model => model.name === longName).id;
-  const fresh = (await (await request('/api/chat/threads', { cookie, body: {} })).json()).id;
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${fresh}/messages`, { cookie, body: { message: 'Choix avant retrait', model: alternateId } })).status, 202);
+  const freshCreated = await request('/api/chat/threads', { cookie, body: { message: 'Choix avant retrait', model: alternateId } });
+  assert.equal(freshCreated.status, 202, await freshCreated.clone().text());
+  const fresh = (await freshCreated.json()).id;
   assert.equal((await finished(request, cookie, fresh)).status, 'complete');
   assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision,
     defaultName: catalogue.defaultName, models: catalogue.models.filter(model => model.id !== alternateId).map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
