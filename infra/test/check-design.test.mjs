@@ -812,3 +812,53 @@ test('--json writes an empty list when nothing drifts, and stops without a file 
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /--json sans fichier/);
 });
+
+const designWithMotion = (motion) => design.replace('rounded:', `motion:\n${motion}\nrounded:`);
+
+test('reads a motion list in the DESIGN.md header, as @google/design.md 0.5.0 writes it', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithMotion([
+      '  changement-d-etat:',
+      '    duration: 100ms',
+      '    delay: 0ms',
+      '    timingFunction: ease-out',
+      '  entree-de-surface:',
+      '    duration: 250ms',
+      '    timingFunction: "cubic-bezier(0.2, 0, 0, 1)"',
+      '  pas-a-pas:',
+      '    duration: 1200.5ms',
+      '    delay: 50ms',
+      '    timingFunction: steps(4, end)',
+    ].join('\n')),
+    'apps/web/app/page.tsx': "import { Card } from '@gaia/ui';\n",
+  });
+
+  const result = check(root, { strict: true });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.findings, []);
+});
+
+test('fails in every mode on a malformed motion list, naming the entry', (t) => {
+  const page = { 'apps/web/app/page.tsx': "import { Card } from '@gaia/ui';\n" };
+  const broken = {
+    'not a table': ['  - duration: 100ms', /motion/],
+    'entry not a table': ['  rapide: 100ms', /motion\.rapide/],
+    'duration in seconds': ['  rapide:\n    duration: 0.1s\n    timingFunction: ease', /motion\.rapide\.duration/],
+    'duration without unit': ['  rapide:\n    duration: 100\n    timingFunction: ease', /motion\.rapide\.duration/],
+    'negative delay': ['  rapide:\n    duration: 100ms\n    delay: -10ms\n    timingFunction: ease', /motion\.rapide\.delay/],
+    'unknown easing': ['  rapide:\n    duration: 100ms\n    timingFunction: bounce', /motion\.rapide\.timingFunction/],
+    'missing duration': ['  rapide:\n    timingFunction: ease', /motion\.rapide\.duration/],
+    'missing timingFunction': ['  rapide:\n    duration: 100ms', /motion\.rapide\.timingFunction/],
+    'unknown property': ['  rapide:\n    duration: 100ms\n    timingFunction: ease\n    durée: 100ms', /motion\.rapide\.durée/],
+  };
+
+  for (const [name, [motion, message]] of Object.entries(broken)) {
+    const root = fixture(t, { ...page, 'DESIGN.md': designWithMotion(motion) });
+    for (const strict of [false, true]) {
+      const result = check(root, { strict });
+      assert.notEqual(result.status, 0, `${name}, strict: ${strict}`);
+      assert.match(result.stderr, message, `${name}, strict: ${strict}`);
+    }
+  }
+});

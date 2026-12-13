@@ -123,7 +123,38 @@ function lengthTokens(entries) {
   });
 }
 
-// The allowed values: the palette, the radii, the font sizes and the file exceptions.
+// The motion list, as @google/design.md 0.5.0 writes and validates it: a name for each movement, with its
+// duration, its delay (0ms when it has none) and its timing function. Durations are in ms only, and the
+// timing functions are those the Google checker knows. A malformed list stops the check, as an unreadable
+// header does: a movement nobody can read would otherwise pass unchecked.
+const motionProperties = ['duration', 'delay', 'timingFunction'];
+const duration = /^\d+(\.\d+)?ms$/;
+const isTable = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const timingFunction = /^(linear|ease|ease-in|ease-out|ease-in-out|steps\(.+\)|cubic-bezier\(.+\))$/;
+export function readMotion({ tokens }) {
+  const motion = tokens.motion ?? {};
+  if (!isTable(motion)) fail('motion, dans DESIGN.md, doit être une table nom : { duration, delay, timingFunction }.');
+  return Object.entries(motion).map(([name, entry]) => {
+    const at = `motion.${name}`;
+    if (!isTable(entry)) fail(`${at}, dans DESIGN.md, doit être une table { duration, delay, timingFunction }.`);
+    for (const property of Object.keys(entry)) {
+      if (!motionProperties.includes(property)) fail(`${at}.${property}, dans DESIGN.md, n’est pas une propriété de mouvement (${motionProperties.join(', ')}).`);
+    }
+    const time = (property, value) => {
+      if (value === undefined) fail(`${at}.${property} manque, dans DESIGN.md : une durée en ms est attendue (100ms, par exemple).`);
+      if (!duration.test(String(value))) fail(`${at}.${property}, dans DESIGN.md, doit être une durée en ms (100ms, par exemple), reçu « ${value} ».`);
+      return Number.parseFloat(value);
+    };
+    if (entry.timingFunction === undefined) fail(`${at}.timingFunction manque, dans DESIGN.md : une courbe CSS est attendue (ease-out, cubic-bezier(…)…).`);
+    const curve = String(entry.timingFunction).trim();
+    if (!timingFunction.test(curve)) {
+      fail(`${at}.timingFunction, dans DESIGN.md, doit être linear, ease, ease-in, ease-out, ease-in-out, steps(…) ou cubic-bezier(…), reçu « ${entry.timingFunction} ».`);
+    }
+    return { name, duration: time('duration', entry.duration), delay: time('delay', entry.delay ?? '0ms'), timingFunction: curve };
+  });
+}
+
+// The allowed values: the palette, the radii, the font sizes, the motion list and the file exceptions.
 export function readDesign(root) {
   const header = readHeader(root);
   const { tokens } = header;
@@ -132,6 +163,7 @@ export function readDesign(root) {
     colours: palette(tokens),
     radii: lengthTokens(Object.entries(tokens.rounded ?? {}).map(([name, value]) => [`rounded.${name}`, name, value])),
     fontSizes: lengthTokens(typography.map(([name, style]) => [`typography.${name}.fontSize`, name, style.fontSize])),
+    motion: readMotion(header),
     exceptions: readExceptions(header).files,
   };
 }
