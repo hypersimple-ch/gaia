@@ -3,7 +3,7 @@
 import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
-import { Button, GaiaSpinner, Label, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
+import { ActionButton, Button, GaiaSpinner, Label, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChatHistory, ChatSearch, HistoryActions, HistoryRename, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
@@ -194,7 +194,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
   const composer = <form className="chat-composer" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
     <div className="chat-credit-notices">{children}</div>
     <div className="chat-composer-status" data-error={statusError || undefined} role="status">{composerStatus && <>{statusError && <Pictogram name="alerte" />}<span>{composerStatus === 'Limites atteintes' ? <strong>{composerStatus}</strong> : composerStatus}{budgetExhausted && composerStatus === 'Limites atteintes' && <small>Votre budget de crédits IA est épuisé.</small>}</span></>}</div>
-    {editingId && <p className="chat-editing">Modification d’un message <Button type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</Button></p>}
+    {editingId && <p className="chat-editing">Modification d’un message <ActionButton variant="ghost" size="sm" type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</ActionButton></p>}
     <div className="chat-composer-box">
       <TextField isDisabled={!ready} isReadOnly={budgetExhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); submitDraft(); } }} /></TextField>
       <div className="chat-actions">
