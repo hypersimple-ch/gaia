@@ -15,7 +15,7 @@ export function ProviderSidebar({ csrf, email, home, section }: {
   csrf: string;
   email?: string;
   home?: boolean;
-  section?: 'service-ia';
+  section?: 'service-ia' | 'avis';
 }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -72,6 +72,16 @@ export function ProviderSidebar({ csrf, email, home, section }: {
           >
             <Pictogram name="cle" />
             <span>Service IA</span>
+          </a>
+          <a
+            className="gaia-sidebar-item"
+            href="/avis"
+            data-current={section === 'avis' ? 'true' : undefined}
+            aria-current={section === 'avis' ? 'page' : undefined}
+            onClick={() => setOpen(false)}
+          >
+            <Pictogram name="avis" />
+            <span>Avis</span>
           </a>
         </nav>
         <div className="provider-sidebar-footer">
