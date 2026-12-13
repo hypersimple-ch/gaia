@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -42,9 +42,9 @@ function fixture(t, files) {
   return root;
 }
 
-function check(root, { strict = false, env = {} } = {}) {
+function check(root, { strict = false, json, env = {} } = {}) {
   const { GITHUB_ACTIONS: _, ...base } = process.env;
-  const result = spawnSync(process.execPath, [command, ...(strict ? ['--strict'] : []), root],
+  const result = spawnSync(process.execPath, [command, ...(strict ? ['--strict'] : []), ...(json === undefined ? [] : [`--json=${json}`]), root],
     { encoding: 'utf8', env: { ...base, ...env } });
   // A finding starts with « file:line [rule] »; everything else is prose.
   const findings = result.stdout.split('\n').flatMap((line) => {
@@ -775,4 +775,40 @@ test('reads a conditional style object, accepts a computed theme key and leaves 
     { file: 'apps/web/app/panel.tsx', line: 3, rule: 'couleur' },
     { file: 'apps/web/app/panel.tsx', line: 3, rule: 'style' },
   ]);
+});
+
+test('--json also writes the findings to a file, one object each, for a program to read', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithExceptions([
+      '  - fichier: apps/web/app/logo.tsx',
+      '    valeurs: ["#EA4335"]',
+      '    raison: Couleurs de marque du logo Google.',
+    ].join('\n')),
+    'apps/web/app/logo.tsx': "\nimport { Input } from 'react-aria-components';\nexport const Logo = () => <path stroke=\"#123456\" />;\n",
+  });
+  const file = join(root, 'ecarts.json');
+
+  const result = check(root, { json: file });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.findings.length, 3, result.stdout);
+  const written = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(written.map(({ message, ...finding }) => finding), [
+    { rule: 'import', file: 'apps/web/app/logo.tsx', line: 2, value: 'react-aria-components' },
+    { rule: 'couleur', file: 'apps/web/app/logo.tsx', line: 3, value: '#123456' },
+    { rule: 'exception', file: 'DESIGN.md', line: 10, value: '#EA4335' },
+  ]);
+  for (const { message } of written) assert.equal(typeof message, 'string');
+});
+
+test('--json writes an empty list when nothing drifts, and stops without a file to write', (t) => {
+  const root = fixture(t, { 'apps/web/app/page.tsx': "import { Card } from '@gaia/ui';\n" });
+  const file = join(root, 'ecarts.json');
+
+  assert.equal(check(root, { json: file }).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), []);
+
+  const missing = check(root, { json: '' });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /--json sans fichier/);
 });

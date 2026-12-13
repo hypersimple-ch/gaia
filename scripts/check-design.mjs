@@ -1,6 +1,8 @@
 // Design check: reports interface code that drifts from DESIGN.md.
-// Usage: pnpm check:design [--strict] [root]
-import { readdirSync, readFileSync } from 'node:fs';
+// With --json=<file>, it also writes its findings to that file, one object per finding, for a program to
+// read: see `record`.
+// Usage: pnpm check:design [--strict] [--json=<file>] [root]
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyExceptions, DesignError, readDesign } from './check-design/design.mjs';
@@ -51,9 +53,15 @@ function check(root, design) {
 }
 
 const name = 'Vérification du design';
-const { strict, operands: roots } = readOptions(name, 'pnpm check:design [--strict] [racine]');
+const usage = 'pnpm check:design [--strict] [--json=<fichier>] [racine]';
+const { strict, values, operands: roots } = readOptions(name, usage, process.argv.slice(2), ['json']);
 if (roots.length > 1) stop(name, `une seule racine à inspecter, reçu ${roots.join(', ')}.`);
+if (values.json === '') stop(name, `--json sans fichier. Usage : ${usage}`);
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
+
+// A finding as --json writes it: its rule, its file (relative to the inspected root), its line, the value
+// found and the message, in French.
+const record = ({ rule, file, line, value, message }) => ({ rule, file, line, value, message });
 
 let design;
 try { design = readDesign(root); }
@@ -61,3 +69,4 @@ catch (error) { if (error instanceof DesignError) stop(name, error.message); thr
 const findings = applyExceptions(check(root, design), design.exceptions);
 // File paths are relative to the inspected root, as the pull request shows them.
 report(name, findings.map((finding) => ({ where: `${finding.file}:${finding.line}`, ...finding })), { strict, title: 'Design' });
+if (values.json) writeFileSync(values.json, `${JSON.stringify(findings.map(record), null, 2)}\n`);

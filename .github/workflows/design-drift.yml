@@ -8,7 +8,7 @@ name: Dérive plantée du design
 # the fictitious espaces, which the console fournisseur shows.
 # DESIGN.md and the interface leave the check as it is: « Design à l'écran »
 # already reports a DESIGN.md entry whose selectors no longer match anything,
-# as a warning in the log of its first part, not as a failure.
+# in its first part, which the design ratchet then fails.
 # What only sets the scene (the disposable espace, Docker, invitations, the
 # test's copies) fails loudly in « Design à l'écran » or « Aperçus isolés »,
 # which run on every pull request.

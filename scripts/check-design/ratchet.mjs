@@ -1,0 +1,118 @@
+// The design ratchet: how a finding of the design checks is told from another, the list of known findings
+// the repository keeps, and what a run of a check changes to it. A finding the list does not hold is new; an
+// entry of the list no longer found is to be removed. The list only ever gets shorter.
+
+// The list of known findings, at the root of a checkout: one list per check, by the name of its command.
+export const listName = 'design-ecarts-connus.json';
+export const checks = { code: 'check:design', screen: 'check:design:screen' };
+
+// A list that cannot be read: the ratchet stops rather than pass as « nothing known ».
+export class ListError extends Error {}
+
+// A finding of `pnpm check:design` as the list knows it: by its rule, its file and the value found. Not by
+// its line, which moves with the code around it, nor by its message.
+export const codeEntry = ({ rule, file, value }) => ({ rule, file, value });
+
+// A finding of `pnpm check:design:screen` as the list knows it. On a screen: by its rule, its screen, its
+// component entry (or, without one, its element) and its pass, the apparence with forced colours or not. Not
+// by its state, its width or its message. The ids React and React Aria generate change from one render to the
+// next, and with the elements around them; the numbers an element shows (a time, a date) change between two
+// runs: neither tells an element apart. On a line of DESIGN.md: by its rule and its component entry, or the
+// selector of its exception; not by its line, which moves with the lines above it.
+const anonymous = (element) => element?.replace(/#[^\s.«]*(?:react-aria|_[rR]_)[^\s.«]*/g, '#(généré)').replace(/\d+/g, '0');
+export function screenEntry({ rule, ecran, component, element, selector, apparence, couleursForcees }) {
+  if (!ecran) return component ? { rule, component } : { rule, selector };
+  return { rule, ecran, ...(component ? { component } : { element: anonymous(element) }), apparence, couleursForcees: Boolean(couleursForcees) };
+}
+
+// How the pass of a finding on a screen reads: its apparence, with forced colours or not.
+export const passLabel = ({ apparence, couleursForcees }) => (couleursForcees ? `${apparence}, couleurs forcées` : apparence);
+
+// How an entry reads, in a summary: « rule · file · value », « rule · screen · component or element · pass »,
+// or « rule · DESIGN.md · component or selector ».
+export function labelOf({ rule, file, value, ecran, component, element, selector, apparence, couleursForcees }) {
+  if (file !== undefined) return [rule, file, value].join(' · ');
+  if (ecran === undefined) return [rule, 'DESIGN.md', component ?? selector].join(' · ');
+  return [rule, ecran, component ?? element, passLabel({ apparence, couleursForcees })].join(' · ');
+}
+
+// What tells an entry from another: its fields, in the order its check gives them.
+const keyOf = (entry) => JSON.stringify(entry);
+
+const sameFields = (a, b) => keyOf(Object.entries(a).sort()) === keyOf(Object.entries(b).sort());
+
+// The entries of each check, read from the text of the list. An entry must read exactly as its check would
+// write it: anything else would never be found, and would stay in the list for ever.
+export function readList(text) {
+  const fail = (message) => { throw new ListError(`${listName} : ${message}`); };
+  let lists;
+  try { lists = JSON.parse(text); } catch (error) { fail(`JSON illisible (${error.message}).`); }
+  if (lists === null || typeof lists !== 'object' || Array.isArray(lists)) fail('une table de deux listes est attendue.');
+  const read = (check, entryOf) => {
+    const entries = lists[check];
+    if (!Array.isArray(entries)) fail(`la liste « ${check} » manque.`);
+    const seen = new Set();
+    return entries.map((entry, index) => {
+      const where = `entrée n° ${index + 1} de « ${check} »`;
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) fail(`${where} : une entrée est attendue.`);
+      const canonical = entryOf(entry);
+      if (!sameFields(canonical, entry) || Object.values(canonical).some((value) => !['string', 'boolean'].includes(typeof value))) {
+        fail(`${where} : elle ne se lit pas comme un écart de cette vérification (${JSON.stringify(entry)}).`);
+      }
+      if (seen.has(keyOf(canonical))) fail(`${where} : elle y figure deux fois.`);
+      seen.add(keyOf(canonical));
+      return canonical;
+    });
+  };
+  return { code: read(checks.code, codeEntry), screen: read(checks.screen, screenEntry) };
+}
+
+// What a run of a check changes to the list: the findings the list does not hold (`added`, each with the
+// findings that share its entry) and the entries no longer found (`stale`).
+export function compare(findings, known, entryOf) {
+  const found = Map.groupBy(findings, (finding) => keyOf(entryOf(finding)));
+  const held = new Set(known.map(keyOf));
+  return {
+    added: [...found].filter(([key]) => !held.has(key)).map(([, same]) => ({ entry: entryOf(same[0]), findings: same })),
+    stale: known.filter((entry) => !found.has(keyOf(entry))),
+  };
+}
+
+// The entries of a list the list of the base branch does not hold, over both checks: the list never gets
+// longer, so each is refused.
+export const addedEntries = (lists, base) => Object.keys(checks).flatMap((name) => {
+  const held = new Set(base[name].map(keyOf));
+  return lists[name].filter((entry) => !held.has(keyOf(entry)));
+});
+
+// The exceptions of a DESIGN.md header, one per exempted value of a file or per selector, each with its
+// reason: what a pull request adds to them or removes from them is shown first to whoever merges it. Read as
+// they are written, without judging them: the checks stop on a malformed one.
+function exceptionsOf(tokens) {
+  const list = Array.isArray(tokens.exceptions) ? tokens.exceptions : [];
+  return list.flatMap((entry) => {
+    if (entry === null || typeof entry !== 'object') return [{ what: JSON.stringify(entry), reason: '' }];
+    const reason = String(entry.raison ?? '').trim();
+    if (entry.selecteur !== undefined) return [{ selector: true, what: String(entry.selecteur).trim(), reason }];
+    return [entry.valeurs].flat().map((value) => ({ what: `${entry.fichier} · ${value}`, reason }));
+  });
+}
+
+// The exceptions a DESIGN.md header adds to those of another, and those it removes.
+export function exceptionChanges(before, after) {
+  const missingFrom = (others) => { const held = new Set(others.map(keyOf)); return (exception) => !held.has(keyOf(exception)); };
+  const [old, current] = [exceptionsOf(before), exceptionsOf(after)];
+  return { added: current.filter(missingFrom(old)), removed: old.filter(missingFrom(current)) };
+}
+
+// The text of the list: one entry per line, in the order of what they read as, so that a pull request shows
+// the entries it removes, and nothing else.
+export function formatList(lists) {
+  const ordered = (entries) => entries.map((entry) => [labelOf(entry), keyOf(entry)])
+    .sort(([a, x], [b, y]) => (a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0)).map(([, key]) => `    ${key}`);
+  const written = Object.entries(checks).map(([name, check]) => {
+    const lines = ordered(lists[name]);
+    return `  ${JSON.stringify(check)}: [${lines.length ? `\n${lines.join(',\n')}\n  ` : ''}]`;
+  });
+  return `{\n${written.join(',\n')}\n}\n`;
+}
