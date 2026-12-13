@@ -455,12 +455,12 @@ utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible
 Pendant l’attente, `isPending` bloque les activations répétées et l’indicateur
 CSS de Gaia remplace le pictogramme sans modifier les dimensions ni le nom accessible.
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
-ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des budgets,
-« Actualiser les budgets » ; dans Espaces, « Actualiser le suivi », à côté de
+ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des limites,
+« Actualiser les limites » ; dans Espaces, « Actualiser le suivi », à côté de
 l’heure du dernier relevé. Garder les données disponibles pendant l’actualisation
 et afficher l’avis d’échec si la reprise échoue. Si le premier chargement échoue,
 garder le bouton « Réessayer » avec son libellé visible.
-Dans l’édition des budgets, distinguer le réessai de lecture qui conserve le
+Dans l’édition des limites, distinguer le réessai de lecture qui conserve le
 brouillon de l’actualisation explicite qui le réinitialise : placer le réessai
 dans son propre contexte d’échec, sans déplacer l’action explicite.
 

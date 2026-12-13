@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { held, kept } from '../../scripts/check-design/answers.mjs';
 import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
+import * as administration from '../../scripts/check-design/administration.mjs';
 import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
@@ -38,6 +39,14 @@ test('the check opens connexion, invitation, the three administration tabs and t
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
     for (const [etat, raison] of Object.entries(exclus)) assert.ok(raison.trim(), `${nom}, ${etat}`);
   }
+  const adminCredits = screens.find(({ nom }) => nom === 'administration crédits');
+  assert.ok(adminCredits);
+  assert.equal(adminCredits.etats.some(({ variante }) => variante?.includes('prochain')), false);
+  for (const etat of ['attente', 'réussite']) {
+    const entry = adminCredits.etats.find((candidate) => candidate.etat === etat);
+    assert.ok(entry?.reponses?.['PUT /api/admin/credits/limits'], `administration crédits ${etat} should mock PUT /api/admin/credits/limits`);
+  }
+  assert.ok(administration.limitsSaved);
 });
 
 test('the console fournisseur opens connexion, its espaces, a new espace, and the fiche of an espace, each accounting for every state', () => {
