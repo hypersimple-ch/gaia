@@ -12,7 +12,8 @@ export async function createWorkspaceInvitation(page, supplier, tenant, email, l
   ]) await form.getByLabel(label, { exact: true }).fill(value);
   await button('Créer l’espace').click();
   await page.getByRole('heading', { name: 'Espaces', exact: true }).waitFor();
-  const row = page.getByRole('row').filter({ has: page.getByRole('rowheader').getByText(slug, { exact: true }) });
+  // The identifier no longer shows under the name (#230): a row is found by the link of its name.
+  const row = page.getByRole('row').filter({ has: page.getByRole('rowheader').locator(`[id="espace-${slug}"]`) });
   const showLink = row.getByRole('button', { name: 'Afficher le lien', exact: true });
   const failed = row.getByText(/^(Déploiement non confirmé|Invitation non confirmée|Reprise refusée)$/);
   const refresh = button('Actualiser le suivi');
