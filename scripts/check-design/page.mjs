@@ -808,6 +808,40 @@ export async function atRest(page, { survol = false } = {}) {
   });
 }
 
+// The height of the document, as far as it scrolls.
+const documentHeight = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+
+// Saves a screenshot of the whole page at `path`, what lies below the screen included, as the page stands.
+// Under forced colours, it never captures beyond the screen, as Playwright does for a page taller or wider than
+// it: Chromium then drops their emulation, from the capture and from everything measured after it, though
+// the page still matches (forced-colors: active). The screen is made as tall as the page instead, for the time
+// of the capture, then put back, and the page scrolled back where it was. So what is fixed to the screen (a
+// dialog, say) is placed on the whole page, and what sticks out on the right is cut.
+export async function capturePage(page, path, { forcedColours = false } = {}) {
+  if (!forcedColours) {
+    await page.screenshot({ path, fullPage: true });
+    return;
+  }
+  const screen = page.viewportSize();
+  if (await page.evaluate(documentHeight) <= screen.height) {
+    await page.screenshot({ path });
+    return;
+  }
+  const scrolled = await page.evaluate(() => ({ left: window.scrollX, top: window.scrollY }));
+  try {
+    // A page can grow with the screen, by a height in vh: it is measured again, a few times at most.
+    for (let times = 0; times < 3; times += 1) {
+      const height = await page.evaluate(documentHeight);
+      if (height <= page.viewportSize().height) break;
+      await page.setViewportSize({ width: screen.width, height });
+    }
+    await page.screenshot({ path });
+  } finally {
+    await page.setViewportSize(screen);
+    await page.evaluate((position) => window.scrollTo({ ...position, behavior: 'instant' }), scrolled);
+  }
+}
+
 // The width of a phone, at which the document must not scroll horizontally and no text may be clipped.
 const phoneWidth = 390;
 
