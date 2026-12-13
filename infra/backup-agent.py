@@ -153,15 +153,18 @@ def make_handler(config: dict):
 
         def send_text(self, status: int, body: str, extra_headers: dict[str, str] | None = None) -> None:
             encoded = body.encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Length", str(len(encoded)))
-            self.send_header("Connection", "close")
-            if extra_headers:
-                for key, value in extra_headers.items():
-                    self.send_header(key, value)
-            self.end_headers()
-            self.wfile.write(encoded)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.send_header("Connection", "close")
+                if extra_headers:
+                    for key, value in extra_headers.items():
+                        self.send_header(key, value)
+                self.end_headers()
+                self.wfile.write(encoded)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
             self.close_connection = True
 
         def handle_request(self) -> None:
@@ -186,6 +189,7 @@ def make_handler(config: dict):
                 self.send_text(409, "Backup already in progress\n")
                 return
 
+            headers_sent = False
             try:
                 os.makedirs(tmpdir, mode=0o700, exist_ok=True)
                 with tempfile.TemporaryDirectory(prefix="gaia-backup-", dir=tmpdir) as work:
@@ -221,6 +225,7 @@ def make_handler(config: dict):
                     self.send_header("X-Gaia-Backup-Plain-Bytes", str(plain_bytes))
                     self.send_header("X-Gaia-Backup-Schemas", schemas)
                     self.send_header("X-Gaia-Backup-Excluded", EXCLUDED_OBJECTS)
+                    headers_sent = True
                     self.end_headers()
 
                     with open(age_path, "rb") as cipher_file:
@@ -230,9 +235,14 @@ def make_handler(config: dict):
                                 break
                             self.wfile.write(chunk)
                     self.close_connection = True
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
             except Exception as exc:
                 self.log_message("backup error: %s", exc)
-                self.send_text(500, "Backup failed\n")
+                if not headers_sent:
+                    self.send_text(500, "Backup failed\n")
+                else:
+                    self.close_connection = True
             finally:
                 lock.release()
 

@@ -401,6 +401,47 @@ test('ensureBucket rejects BucketAlreadyExists (409) and tampered lifecycle veri
   });
   const c2 = createS3Client({ endpoint: s3BadVerify.endpoint, accessKey: ACCESS_KEY, secretKey: SECRET_KEY });
   await assert.rejects(() => c2.ensureBucket('b1', 30), /lifecycle/i);
+
+  const badLifecycleCases = [
+    {
+      label: 'missing expire-gaia-restore-staging',
+      xml: '<LifecycleConfiguration><Rule><ID>expire-gaia-backups</ID><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule><Rule><ID>abort-incomplete-multipart</ID><Status>Enabled</Status><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>',
+    },
+    {
+      label: 'disabled expire-gaia-restore-staging',
+      xml: '<LifecycleConfiguration><Rule><ID>expire-gaia-backups</ID><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule><Rule><ID>expire-gaia-restore-staging</ID><Status>Disabled</Status><Expiration><Days>1</Days></Expiration></Rule><Rule><ID>abort-incomplete-multipart</ID><Status>Enabled</Status><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>',
+    },
+    {
+      label: 'wrong days on expire-gaia-restore-staging',
+      xml: '<LifecycleConfiguration><Rule><ID>expire-gaia-backups</ID><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule><Rule><ID>expire-gaia-restore-staging</ID><Status>Enabled</Status><Expiration><Days>2</Days></Expiration></Rule><Rule><ID>abort-incomplete-multipart</ID><Status>Enabled</Status><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>',
+    },
+    {
+      label: 'missing abort-incomplete-multipart',
+      xml: '<LifecycleConfiguration><Rule><ID>expire-gaia-backups</ID><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule><Rule><ID>expire-gaia-restore-staging</ID><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule></LifecycleConfiguration>',
+    },
+    {
+      label: 'disabled abort-incomplete-multipart',
+      xml: '<LifecycleConfiguration><Rule><ID>expire-gaia-backups</ID><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule><Rule><ID>expire-gaia-restore-staging</ID><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule><Rule><ID>abort-incomplete-multipart</ID><Status>Disabled</Status><AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>',
+    },
+    {
+      label: 'wrong days on abort-incomplete-multipart',
+      xml: '<LifecycleConfiguration><Rule><ID>expire-gaia-backups</ID><Status>Enabled</Status><Expiration><Days>30</Days></Expiration></Rule><Rule><ID>expire-gaia-restore-staging</ID><Status>Enabled</Status><Expiration><Days>1</Days></Expiration></Rule><Rule><ID>abort-incomplete-multipart</ID><Status>Enabled</Status><AbortIncompleteMultipartUpload><DaysAfterInitiation>7</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>',
+    },
+  ];
+  for (const { label, xml } of badLifecycleCases) {
+    const mock = await startMockS3(t, {
+      onRequest(req, res, { url }) {
+        if (req.method === 'GET' && url.searchParams.has('lifecycle')) {
+          res.writeHead(200, { 'content-type': 'application/xml' });
+          res.end(xml);
+          return true;
+        }
+        return false;
+      },
+    });
+    const client = createS3Client({ endpoint: mock.endpoint, accessKey: ACCESS_KEY, secretKey: SECRET_KEY });
+    await assert.rejects(() => client.ensureBucket('b1', 30), /lifecycle/i, `Expected rejection for ${label}`);
+  }
 });
 
 test('listObjects paginates with NextContinuationToken and decodes XML entities', async (t) => {

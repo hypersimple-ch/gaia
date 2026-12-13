@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
+import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -78,7 +79,7 @@ async function startAgent(t, { secret = 'top-secret-token', recipient, dumpComma
     await new Promise((r) => setTimeout(r, 25));
   }
   if (!existsSync(socketPath)) throw new Error(`Agent did not create socket: ${stderr}`);
-  return { socketPath, tmpDir, child, dir };
+  return { socketPath, tmpDir, child, dir, getStderr: () => stderr };
 }
 
 test('backup-agent.py enforces Unix socket permissions, routing, auth, encryption, headers, and temp cleanup', async (t) => {
@@ -160,4 +161,62 @@ test('backup-agent.py returns 409 when a backup is already running', async (t) =
   });
   assert.equal(second.status, 409);
   assert.equal((await first).status, 200);
+});
+
+test('backup-agent.py returns 500 before headers on dump failure and handles mid-stream client disconnect cleanly', async (t) => {
+  const { recipient } = generateAgeKeypair();
+  const work = mkdtempSync(join(tmpdir(), 'gaia-agent-err-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const largePayloadPath = join(work, 'large.bin');
+  writeFileSync(largePayloadPath, randomBytes(4 * 1024 * 1024));
+  const failFlagPath = join(work, 'fail');
+  writeFileSync(failFlagPath, '1');
+
+  const { socketPath, tmpDir, getStderr } = await startAgent(t, {
+    secret: 'err-secret',
+    recipient,
+    dumpCommand: `if [ -f "${failFlagPath}" ]; then exit 2; fi; cat "${largePayloadPath}"`,
+    schemaCommand: 'printf "public"',
+  });
+
+  // Pre-header failure returns 500
+  const failed = await unixRequest(socketPath, {
+    method: 'POST',
+    path: '/_gaia/backup',
+    headers: { authorization: 'Bearer err-secret' },
+  });
+  assert.equal(failed.status, 500);
+  assert.equal(failed.body.toString('utf8'), 'Backup failed\n');
+  assert.deepEqual(readdirSync(tmpDir), []);
+
+  // Remove failure flag so next request streams 4 MB and client aborts right after 200 headers
+  rmSync(failFlagPath);
+  const headSeen = await new Promise((resolve, reject) => {
+    const sock = netConnect(socketPath, () => {
+      sock.write('POST /_gaia/backup HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer err-secret\r\n\r\n');
+    });
+    let buf = '';
+    sock.on('data', (chunk) => {
+      buf += chunk.toString('latin1');
+      if (buf.includes('\r\n\r\n')) {
+        sock.destroy();
+        resolve(buf);
+      }
+    });
+    sock.on('error', reject);
+  });
+  assert.match(headSeen, /^HTTP\/1\.1 200 /);
+  await new Promise((r) => setTimeout(r, 100));
+
+  // No traceback from trying to send_text(500) on a broken pipe after headers were sent
+  assert.doesNotMatch(getStderr(), /Traceback|BrokenPipeError|ConnectionResetError/);
+  assert.deepEqual(readdirSync(tmpDir), []);
+
+  // Subsequent request still succeeds (lock released, server healthy)
+  const ok = await unixRequest(socketPath, {
+    method: 'POST',
+    path: '/_gaia/backup',
+    headers: { authorization: 'Bearer err-secret' },
+  });
+  assert.equal(ok.status, 200);
 });

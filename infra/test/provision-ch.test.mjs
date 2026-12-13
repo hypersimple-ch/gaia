@@ -174,6 +174,25 @@ test('reset deletes state.previousServer too before releasing the floating IP', 
   assert.equal(existsSync(f.stateFile), false);
 });
 
+test('reset deletes state.pendingRestoreServer too before releasing the floating IP', (t) => {
+  const pendingVm = '66666666-6666-6666-6666-666666666666';
+  const f = fixture(t, {
+    state: { pendingRestoreServer: pendingVm },
+    cloud: {
+      servers: [
+        { ID: vm, Name: resource, slug: 'societe-a' },
+        { ID: pendingVm, Name: `${resource}-restore-efgh`, slug: 'societe-a' },
+        { ID: other, Name: 'unrelated-vm', slug: 'societe-b' },
+      ],
+    },
+  });
+  const result = f.reset();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.cloudState().servers.map(({ ID }) => ID), [other]);
+  assert.deepEqual(f.cloudState().ips, []);
+  assert.equal(existsSync(f.stateFile), false);
+});
+
 test('reset tolerates transient Nova server list lag after server delete --wait', (t) => {
   const f = fixture(t, { cloud: { deleteLag: 2 } });
   const result = f.reset();

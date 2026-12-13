@@ -308,6 +308,22 @@ function restoreEnv(restore) {
   ].join('\n');
 }
 
+const composeArgs = [
+  'docker',
+  'compose',
+  '--project-name',
+  'gaia',
+  '--project-directory',
+  '/opt/gaia',
+  '--env-file',
+  '/opt/gaia/.env',
+  '-f',
+  '/opt/gaia/compose.yaml',
+  '-f',
+  '/opt/gaia/public.yaml',
+];
+const composeBase = composeArgs.join(' ');
+
 const restoreScript = `#!/usr/bin/env bash
 set -euo pipefail
 umask 077
@@ -345,8 +361,7 @@ if [[ "$actual_plain" != "$GAIA_RESTORE_PLAIN_SHA256" ]]; then
 fi
 
 compose() {
-  docker compose --project-name gaia --project-directory /opt/gaia --env-file /opt/gaia/.env \\
-    -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml "$@"
+  ${composeBase} "$@"
 }
 
 ready=0
@@ -372,14 +387,14 @@ const restoreBootstrapCommand = `set -euo pipefail
 trap 'echo GAIA_RESTORE_FAILED | tee /dev/console' ERR
 mkdir -p /run/gaia-backup && chmod 0700 /run/gaia-backup
 systemctl enable --now docker
-docker compose --project-name gaia --project-directory /opt/gaia --env-file /opt/gaia/.env -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml up -d postgres
+${composeBase} up -d postgres
 /opt/gaia/restore.sh
-docker compose --project-name gaia --project-directory /opt/gaia --env-file /opt/gaia/.env -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml up -d
+${composeBase} up -d
 systemctl daemon-reload
 systemctl enable --now gaia-backup-agent.service
 ready=0
 for i in $(seq 1 90); do
-  if docker compose --project-name gaia --project-directory /opt/gaia --env-file /opt/gaia/.env -f /opt/gaia/compose.yaml -f /opt/gaia/public.yaml exec -T backend node -e "fetch('http://127.0.0.1:4000/api/branding').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
+  if ${composeBase} exec -T backend node -e "fetch('http://127.0.0.1:4000/api/branding').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
     ready=1
     break
   fi
@@ -417,7 +432,7 @@ export function cloudConfig(state, { restore } = {}) {
     ? `  - [ bash, -c, ${JSON.stringify(restoreBootstrapCommand)} ]`
     : `  - [ sh, -c, "mkdir -p /run/gaia-backup && chmod 0700 /run/gaia-backup" ]
   - [ systemctl, enable, --now, docker ]
-  - [ docker, compose, --project-name, gaia, --project-directory, /opt/gaia, --env-file, /opt/gaia/.env, -f, /opt/gaia/compose.yaml, -f, /opt/gaia/public.yaml, up, --detach ]
+  - [ ${composeArgs.join(', ')}, up, --detach ]
   - [ systemctl, daemon-reload ]
   - [ systemctl, enable, --now, gaia-backup-agent.service ]`;
 
