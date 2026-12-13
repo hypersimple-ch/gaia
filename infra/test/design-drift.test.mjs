@@ -14,7 +14,7 @@ const repository = fileURLToPath(new URL('../../', import.meta.url));
 // A finding as `pnpm check:design:screen --json` writes it.
 const finding = (fields) => ({
   rule: 'rayon', ecran: 'connexion', etat: 'repos', variante: null, apparence: 'Jaune', couleursForcees: false, largeur: 390,
-  component: null, element: null, file: null, line: null, ...fields,
+  component: null, element: null, selector: null, file: null, line: null, ...fields,
 });
 const radius = { rule: 'rayon', ecran: 'connexion', component: 'button-primary-large', apparence: 'Jaune' };
 
@@ -73,10 +73,15 @@ test('a planted finding the unmodified copy already reports cannot be told: it i
   assert.deepEqual(result.missing, ['rayon · connexion · button-primary-large · Jaune']);
 });
 
-test('a finding on a line of DESIGN.md is told by its rule, line and component', () => {
+test('a finding on a line of DESIGN.md is told by its rule and its component or the selector of its exception, whatever its line', () => {
   const unseen = { rule: 'non-affichee', ecran: null, apparence: null, component: 'tooltip', file: 'DESIGN.md', line: 295 };
-  const result = compareDrift({ baseline: [finding(unseen)], planted: [finding(unseen), finding({ ...unseen, component: 'menu', line: 296 })], expected: [] });
-  assert.deepEqual(result.extra, ['non-affichee · DESIGN.md:296 · menu']);
+  const useless = { rule: 'exception', ecran: null, apparence: null, selector: '.google', file: 'DESIGN.md', line: 12 };
+  const result = compareDrift({
+    baseline: [finding(unseen), finding(useless)],
+    planted: [finding({ ...unseen, line: 296 }), finding({ ...unseen, component: 'menu', line: 297 }), finding({ ...useless, line: 13 }), finding({ ...useless, selector: '.apple', line: 14 })],
+    expected: [],
+  });
+  assert.deepEqual(result.extra, ['non-affichee · DESIGN.md · menu', 'exception · DESIGN.md · .apple']);
 });
 
 test('each part of the check expects the planted drift under its own apparences, and none under forced colours', () => {

@@ -309,11 +309,11 @@ if (values.json === '') stop(name, `--json sans fichier. Usage : ${usage}`);
 
 // A finding as --json writes it: its rule; on a screen, the screen, its state and variant, the apparence,
 // whether colours are forced, the width, the component entry (null for an element without one) and the
-// element; on a line of DESIGN.md, the file, the line and the component entry; and the message, in French.
-// What does not apply is null.
+// element; on a line of DESIGN.md, the file, the line and the component entry or the selector of the
+// exception; and the message, in French. What does not apply is null.
 const record = ({ rule, ecran = null, etat = null, variante = null, apparence = null, couleursForcees = null, largeur = null,
-  component = null, element = null, file = null, line = null, message }) =>
-  ({ rule, ecran, etat, variante, apparence, couleursForcees, largeur, component, element, file, line, message });
+  component = null, element = null, selector = null, file = null, line = null, message }) =>
+  ({ rule, ecran, etat, variante, apparence, couleursForcees, largeur, component, element, selector, file, line, message });
 
 // An unreadable design or list of screens stops the check before anything is started.
 let check, plan, consolePlan, shard;
