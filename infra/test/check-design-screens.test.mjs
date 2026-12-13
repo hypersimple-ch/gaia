@@ -294,7 +294,7 @@ function hasShape(value, keys, what) {
 
 test('the chat responses the browser gives have the shapes the backend returns', () => {
   const thread = declaredKeys('apps/backend/src/chat.ts', 'const result: {');
-  const snapshot = declaredKeys('apps/backend/src/chat.ts', 'read(userId: string, id: string): Promise<{');
+  const snapshot = declaredKeys('apps/backend/src/chat.ts', 'read(userId: string, id: string, options?: { includeDiscarded?: boolean }): Promise<{');
   const message = declaredKeys('apps/backend/src/chat.ts', 'type ChatMessage = {');
   const variant = declaredKeys('apps/backend/src/chat.ts', 'type Variant = {');
   const answerModel = declaredKeys('apps/backend/src/model-catalogue.ts', 'export type ModelTrace = {');

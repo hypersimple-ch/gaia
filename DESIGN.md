@@ -105,6 +105,7 @@ spacing:
   marge-de-page: "24px"
   dans-un-dialogue: "24px"
   dans-la-carte-de-connexion: "32px"
+# borderColor et borderWidth : le vérificateur @google/design.md (0.5.0) ne connaît pas ces deux propriétés et les signale. Ces avertissements sont connus : les ignorer. Le robot du design, lui, les compare à l'écran.
 components:
   button-primary:
     backgroundColor: "{colors.nuit}"

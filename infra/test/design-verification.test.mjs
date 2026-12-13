@@ -18,6 +18,7 @@ const tokens = {
   typography: { action: { fontFamily: 'Geist', fontSize: '14px', fontWeight: 500 } },
   components: {
     'button-primary': { backgroundColor: '{colors.nuit}', textColor: '{colors.blanc}', rounded: '{rounded.controle}', height: '36px', typography: '{typography.action}' },
+    'button-primary-telephone': { backgroundColor: '{colors.nuit}', height: '44px' },
     tooltip: { backgroundColor: '{colors.obsidienne}' },
   },
   selecteurs: { 'button-primary': ['.gaia-button-primary'], tooltip: ['.gaia-tooltip'] },
@@ -39,6 +40,7 @@ const screen = [
   onScreen({ rule: 'fond', component: 'button-primary', element: primary, selector: '.gaia-button-primary', property: 'fond', found: '#314873', expected: 'couleur primaire de l’espace #F2C94C (nuit)', apparence: 'Jaune' }),
   onScreen({ rule: 'typographie', component: 'button-primary', element: primary, selector: '.gaia-button-primary', property: 'graisse', found: '600', expected: '500 (typography.action)' }),
   onScreen({ rule: 'typographie', component: 'button-primary', element: primary, selector: '.gaia-button-primary', property: 'police', found: 'Outfit, sans-serif', expected: 'Geist (typography.action)', ecran: 'invitation' }),
+  onScreen({ rule: 'hauteur', component: 'button-primary-telephone', element: primary, selector: '.gaia-button-primary', property: 'hauteur', found: '40px', expected: '44px', largeur: 390 }),
   onScreen({ rule: 'sans-fiche', element: 'button#react-aria123 « Dismiss »', found: 'button', expected: 'une fiche ou une exception', box: { x: 10, y: 10, width: 60, height: 32 } }),
   onScreen({ rule: 'sans-fiche', element: 'button#react-aria456 « Dismiss »', found: 'button', expected: 'une fiche ou une exception', ecran: 'chat privé' }),
   onScreen({ rule: 'sans-fiche', element: 'input#(généré).gaia-input', found: 'textbox', expected: 'une fiche ou une exception' }),
@@ -103,7 +105,7 @@ test('the page has its parts, the rule of decision at the top, and a verdict on 
   // One line per entry and rule, one per line of DESIGN.md; one per kind of element without an entry (the
   // two « Dismiss » are one); one per value of the code; one per state shown at 390 px.
   const [entries, unknown, values, measures, borders, phone] = model.parts.map(({ lines }) => lines.map(({ title }) => title));
-  assert.deepEqual(entries.sort(), ['button-primary · fond', 'button-primary · hauteur', 'button-primary · typographie', 'exception « .ancien » · exception', 'tooltip · non-affichee']);
+  assert.deepEqual(entries.sort(), ['button-primary · fond', 'button-primary · hauteur', 'button-primary · typographie', 'button-primary-telephone · hauteur', 'exception « .ancien » · exception', 'tooltip · non-affichee']);
   assert.deepEqual(unknown.sort(), ['button#(généré) « Dismiss »', 'input#(généré).gaia-input']);
   assert.deepEqual(values.sort(), ['#263e6c · accent', '#5b6270 · couleur', '12px · exception']);
   assert.deepEqual([measures.length, borders.length, phone.length], [1, 1, 3]);
@@ -124,6 +126,13 @@ test('a line of disagreement shows the values of the entry, of the mockup and of
   assert.equal(line.specimens.fiche.height, '36px');
   assert.equal(line.specimens.ecran.height, '40px');
   assert.match(line.classement, /À vérifier dans l’historique : le code de ses classes a changé le 2026-12-04, après la fiche \(2026-12-01\)/);
+});
+
+test('a line of a phone variant shows the values of the variant, with the selectors of its entry', () => {
+  const line = sample().parts[0].lines.find(({ title }) => title === 'button-primary-telephone · hauteur');
+
+  assert.ok(line.fiche.some(([property, value]) => property === 'height' && value === '44px'));
+  assert.deepEqual(line.selectors, ['.gaia-button-primary']);
 });
 
 test('a line is classified by where it is found and by which of the entry and the code changed last', () => {

@@ -7,7 +7,7 @@ import { streamSSE } from 'hono/streaming';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
-import type { PrivateChat } from './chat.js';
+import type { PrivateChat, SendResult } from './chat.js';
 import { creditsStore } from './credits.js';
 import { feedbackInput, feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
@@ -277,11 +277,38 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     context.set('chatUserId', session.user.id);
     await next();
   });
+  const chatMessageLimit = bodyLimit({ maxSize: 128 * 1024 });
+  const chatOptionKeys = ['requestId', 'variantId', 'editId', 'regenerateId'] as const;
+  function parseChatMessageInput(input: unknown, allowedKeys: readonly (typeof chatOptionKeys)[number][]) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || !('message' in input) || typeof input.message !== 'string' ||
+      input.message.length > 100_000 || ('model' in input && (typeof input.model !== 'string' || input.model.length > 120 || !input.model))) return undefined;
+    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string } = {};
+    if ('model' in input) options.model = input.model as string;
+    for (const key of chatOptionKeys) {
+      if (key in input) {
+        if (!allowedKeys.includes(key)) return undefined;
+        const value = (input as Record<string, unknown>)[key];
+        if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(value)) return undefined;
+        options[key] = value;
+      }
+    }
+    if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return undefined;
+    return { message: input.message, options };
+  }
+  function chatErrorResponse(context: Context, result: Exclude<SendResult, 'accepted'>) {
+    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' || result === 'context_incompatible' ? 503 : result === 'invalid_request' ? 400 : 409);
+  }
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
   app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
   app.get('/api/chat/models', async context => context.json(await catalogue.view()));
   app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
-  app.post('/api/chat/threads', async context => context.json(await chat!.create(context.get('chatUserId')), 201));
+  app.post('/api/chat/threads', chatMessageLimit, async context => {
+    const parsed = parseChatMessageInput(await jsonBody(context), ['requestId']);
+    if (!parsed) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.createAndSend(context.get('chatUserId'), parsed.message, parsed.options);
+    if (result.status === 'accepted') return context.json({ id: result.id, status: 'running' }, 202);
+    return chatErrorResponse(context, result.status);
+  });
   app.delete('/api/chat/threads', async context => {
     await chat!.remove(context.get('chatUserId'));
     return context.body(null, 204);
@@ -307,7 +334,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.get('/api/chat/threads/:id/events', async context => {
     const userId = context.get('chatUserId');
     const id = context.req.param('id');
-    let view = await chat!.read(userId, id);
+    let view = await chat!.read(userId, id, { includeDiscarded: true });
     if (!view) return context.json({ error: 'not_found' }, 404);
     return streamSSE(context, async stream => {
       while (view && !stream.aborted) {
@@ -316,27 +343,16 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
         await stream.sleep(200);
         const session = await getSession(context);
         if (session?.user.id !== userId || !await store.rightsFor(userId)) break;
-        view = await chat!.read(userId, id);
+        view = await chat!.read(userId, id, { includeDiscarded: true });
       }
     });
   });
-  app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', bodyLimit({ maxSize: 128 * 1024 }), async context => {
-    const input = await jsonBody(context);
-    if (!input || typeof input !== 'object' || !('message' in input) || typeof input.message !== 'string' ||
-      input.message.length > 100_000 || ('model' in input && (typeof input.model !== 'string' || input.model.length > 120 || !input.model))) return context.json({ error: 'invalid_request' }, 400);
-    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string } = {};
-    if ('model' in input) options.model = input.model as string;
-    for (const key of ['requestId', 'variantId', 'editId', 'regenerateId'] as const) {
-      if (key in input) {
-        const value = (input as Record<string, unknown>)[key];
-        if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(value)) return context.json({ error: 'invalid_request' }, 400);
-        options[key] = value;
-      }
-    }
-    if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return context.json({ error: 'invalid_request' }, 400);
-    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message, options);
+  app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', chatMessageLimit, async context => {
+    const parsed = parseChatMessageInput(await jsonBody(context), chatOptionKeys);
+    if (!parsed) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), parsed.message, parsed.options);
     if (result === 'accepted') return context.json({ status: 'running' }, 202);
-    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' || result === 'context_incompatible' ? 503 : result === 'invalid_request' ? 400 : 409);
+    return chatErrorResponse(context, result);
   });
   app.post('/api/agent-controller/gaia-chat/sessions/:id/abort', async context => {
     return await chat!.stop(context.get('chatUserId'), context.req.param('id'))
