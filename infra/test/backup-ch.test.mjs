@@ -488,6 +488,36 @@ test('backup-ch.mjs restore failure cleans replacement VM and staging object whi
   assert.equal(keys.some((k) => k.startsWith('restore/')), false);
 });
 
+test('backup-ch.mjs restore rolls back cleanly if floating ip set fails, keeping live state.server and state.backupSecret intact', async (t) => {
+  const newVmId = '88888888-8888-8888-8888-888888888888';
+  const f = await setupFixture(t, {
+    ec2Credentials: [{ access: S3_ACCESS, secret: S3_SECRET, tenant_id: project }],
+    consoleLog: 'GAIA_RESTORE_READY\n',
+  });
+  const cloud = f.readCloud();
+  cloud.nextServerId = newVmId;
+  cloud.fail = ['floating ip set'];
+  writeFileSync(f.cloudFile, JSON.stringify(cloud));
+
+  assert.equal((await f.runCli(['backup', 'societe-a'])).status, 0);
+  const res = await f.runCli(['restore', 'societe-a'], { GAIA_CH_ALLOW_SPEND: 'yes' });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /floating ip set/i);
+
+  const afterCloud = f.readCloud();
+  assert.deepEqual(afterCloud.servers.map((s) => s.ID), [f.vm]);
+  assert.equal(afterCloud.ips[0].port_id, 'port-old');
+
+  const finalState = f.readState();
+  assert.equal(finalState.server, f.vm);
+  assert.equal(finalState.backupSecret, f.state.backupSecret);
+  assert.equal(finalState.previousServer, undefined);
+  assert.equal(finalState.pendingRestoreServer, undefined);
+
+  const keys = [...f.s3.buckets.get(f.state.backupBucket).objects.keys()];
+  assert.equal(keys.some((k) => k.startsWith('restore/')), false);
+});
+
 test('backup-ch.mjs backup-all processes ready tenants and exits 1 if any fails; purge requires --confirm-purge', async (t) => {
   const f = await setupFixture(t, {
     ec2Credentials: [{ access: S3_ACCESS, secret: S3_SECRET, tenant_id: project }],

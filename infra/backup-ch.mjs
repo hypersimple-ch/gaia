@@ -1,41 +1,25 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   ageKeypair, cloudConfig, createNovaServer, defaultStateDir, deleteServer, openstack,
   requireSpend, settings, stateFile, userDataFile, verifyScope, waitForServerActiveAndPort,
 } from './ch-common.mjs';
-import { command, readState, saveState, secret, waitForTenant, withTenantLock } from './provision-common.mjs';
+import {
+  checkSlug, command, ensureStateDir, isSlug, readState, saveState, secret, waitForTenant,
+  withTenantLock,
+} from './provision-common.mjs';
 import { createS3Client, s3EndpointForRegion, validateRetentionDays } from './s3-ch.mjs';
 
 const RPO_MAX_SECONDS = 86_400;
-const isSlug = (slug) => typeof slug === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug);
 
 function sha256Hex(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
-}
-
-function checkSlug(slug) {
-  if (!isSlug(slug)) {
-    throw new Error('Slug DNS invalide (1 à 63 lettres minuscules ASCII, chiffres ou tirets intérieurs).');
-  }
-  return slug;
-}
-
-function ensureStateDir(stateDir) {
-  process.umask(0o077);
-  const root = resolve(stateDir);
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  const directory = statSync(root);
-  if (directory.uid !== process.getuid() || (directory.mode & 0o077)) {
-    throw new Error('L’état doit appartenir à ce compte et être accessible à lui seul (chmod 700).');
-  }
-  return root;
 }
 
 function loadReadyState(root, slug, config) {
@@ -428,17 +412,21 @@ async function restoreTenant(root, slug, backupKey) {
       slug,
       state,
     });
+    state.pendingRestoreServer = newServer;
+    saveState(file, state);
+
     const newPort = await waitForServerActiveAndPort(os, newServer, state.network);
     await waitForRestoreBootstrap(os, newServer, 600_000);
+    await os.runCli('floating', 'ip', 'set', '--port', newPort, state.fip);
 
     const previousServer = state.server;
     state.previousServer = previousServer;
     state.server = newServer;
     state.backupSecret = newBackupSecret;
+    delete state.pendingRestoreServer;
     saveState(file, state);
 
-    await os.runCli('floating', 'ip', 'set', '--port', newPort, state.fip);
-    await waitForTenant(state.origin, 300_000);
+    await waitForTenant(state.origin, 720_000);
     await s3.deleteObject(state.backupBucket, stagingKey);
     if (previousServer && previousServer !== newServer) {
       await deleteServer(os, previousServer);
@@ -466,7 +454,17 @@ async function restoreTenant(root, slug, backupKey) {
     };
   } catch (error) {
     if (newServer && state.server !== newServer) {
-      await deleteServer(os, newServer).catch(() => {});
+      let deleted = false;
+      try {
+        await deleteServer(os, newServer);
+        deleted = true;
+      } catch {
+        // Keep pendingRestoreServer in state so reset can clean it up later.
+      }
+      if (deleted && state.pendingRestoreServer === newServer) {
+        delete state.pendingRestoreServer;
+        saveState(file, state);
+      }
     }
     await s3.deleteObject(state.backupBucket, stagingKey).catch(() => {});
     throw error;

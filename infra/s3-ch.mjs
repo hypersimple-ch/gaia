@@ -163,21 +163,34 @@ function xmlBlocks(xml, tag) {
   return [...xml.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => m[1]);
 }
 
-function verifyLifecycleXml(xml, expectedDays) {
-  const rules = [...xml.matchAll(/<Rule>([\s\S]*?)<\/Rule>/g)].map((m) => m[1]);
-  const backupRule = rules.find((rule) => xmlTag(rule, 'ID') === 'expire-gaia-backups');
-  if (!backupRule) {
-    throw new Error('S3 lifecycle verification failed: missing expire-gaia-backups rule.');
+function requireEnabledLifecycleRule(rules, id) {
+  const rule = rules.find((candidate) => xmlTag(candidate, 'ID') === id);
+  if (!rule) {
+    throw new Error(`S3 lifecycle verification failed: missing ${id} rule.`);
   }
-  const status = xmlTag(backupRule, 'Status');
+  const status = xmlTag(rule, 'Status');
   if (status !== 'Enabled') {
-    throw new Error(`S3 lifecycle verification failed: expire-gaia-backups status is "${status ?? 'missing'}", expected Enabled.`);
+    throw new Error(`S3 lifecycle verification failed: ${id} status is "${status ?? 'missing'}", expected Enabled.`);
   }
-  const expiration = xmlTag(backupRule, 'Expiration') ?? '';
-  const daysText = xmlTag(expiration, 'Days');
-  const days = daysText && /^\d+$/.test(daysText) ? Number(daysText) : NaN;
-  if (!Number.isInteger(days) || days > MAX_RETENTION_DAYS || days !== expectedDays) {
-    throw new Error(`S3 lifecycle verification failed: expire-gaia-backups Days is "${daysText ?? 'missing'}", expected ${expectedDays} (<= ${MAX_RETENTION_DAYS}).`);
+  return rule;
+}
+
+function verifyLifecycleXml(xml, expectedDays) {
+  const rules = xmlBlocks(xml, 'Rule');
+  const checks = [
+    { id: 'expire-gaia-backups', container: 'Expiration', field: 'Days', expected: expectedDays, max: MAX_RETENTION_DAYS },
+    { id: 'expire-gaia-restore-staging', container: 'Expiration', field: 'Days', expected: 1 },
+    { id: 'abort-incomplete-multipart', container: 'AbortIncompleteMultipartUpload', field: 'DaysAfterInitiation', expected: 1 },
+  ];
+  for (const { id, container, field, expected, max } of checks) {
+    const rule = requireEnabledLifecycleRule(rules, id);
+    const section = xmlTag(rule, container) ?? '';
+    const valueText = xmlTag(section, field);
+    const value = valueText && /^\d+$/.test(valueText) ? Number(valueText) : NaN;
+    if (!Number.isInteger(value) || (max !== undefined && value > max) || value !== expected) {
+      const bound = max !== undefined ? ` (<= ${max})` : '';
+      throw new Error(`S3 lifecycle verification failed: ${id} ${field} is "${valueText ?? 'missing'}", expected ${expected}${bound}.`);
+    }
   }
 }
 

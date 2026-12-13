@@ -96,6 +96,7 @@ await run(import.meta.url, defaultStateDir(), {
     const os = openstack(config);
     const savedServer = savedId(state.server, 'de l’instance');
     const savedPreviousServer = savedId(state.previousServer, 'de l’instance précédente');
+    const savedPendingRestoreServer = savedId(state.pendingRestoreServer, 'de l’instance de restauration');
     savedId(state.fip, 'de l’IP flottante');
     state.deleting = true;
     saveState(file, state);
@@ -106,8 +107,12 @@ await run(import.meta.url, defaultStateDir(), {
       saveState(file, state);
       await deleteServer(os, server);
     }
-    if (savedPreviousServer && savedPreviousServer.toLowerCase() !== server?.toLowerCase()) {
-      await deleteServer(os, savedPreviousServer);
+    const deletedIds = new Set(server ? [server.toLowerCase()] : []);
+    for (const extraServer of [savedPreviousServer, savedPendingRestoreServer]) {
+      if (extraServer && !deletedIds.has(extraServer.toLowerCase())) {
+        await deleteServer(os, extraServer);
+        deletedIds.add(extraServer.toLowerCase());
+      }
     }
     const fip = await floatingIpId(os, state);
     if (fip) {
