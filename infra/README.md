@@ -204,7 +204,80 @@ La régression du CLI se joue hors ligne depuis la racine : `node --test infra/t
 
 ### Preuve avant ouverture
 
-Avec autorisation, provisionner deux espaces fictifs depuis la console fournisseur. Conserver, sans secrets, la région, les deux ID Nova, les deux ports/IP et noms DNS, le certificat valide de chaque origine et le résultat du parcours rejouable (même adresse invitée, mots de passe/sessions indépendants). Puis supprimer les deux espaces fictifs et vérifier dans le projet que les deux VM et les deux IP flottantes ont disparu. La sauvegarde quotidienne et la restauration isolée en Suisse relèvent de [#32](https://github.com/hypersimple-ch/gaia/issues/32) ; ce provisionnement ne configure ni stockage de sauvegarde ni haute disponibilité.
+Avec autorisation, provisionner deux espaces fictifs depuis la console fournisseur. Conserver, sans secrets, la région, les deux ID Nova, les deux ports/IP et noms DNS, le certificat valide de chaque origine et le résultat du parcours rejouable (même adresse invitée, mots de passe/sessions indépendants). Puis supprimer les deux espaces fictifs et vérifier dans le projet que les deux VM et les deux IP flottantes ont disparu. Le provisionnement configure sur chaque VM l’agent de sauvegarde chiffrée ; la planification quotidienne, le stockage objet suisse et la restauration isolée sont décrits dans [Sauvegardes quotidiennes et restauration isolée en Suisse (#32)](#sauvegardes-quotidiennes-et-restauration-isolée-en-suisse-32), sans haute disponibilité active-active.
+
+## Sauvegardes quotidiennes et restauration isolée en Suisse (#32)
+
+### Architecture et garanties
+
+- **Export logique sélectif :** sur la VM de l’espace, `infra/export-tenant-backup.sh` vérifie d’abord que la base est migrée (`gaia_journal.gaia_admin_event` présente et `public.gaia_admin_event` absente), puis exécute `pg_dump --format=custom --no-owner --no-privileges --schema=public --exclude-table-data=public.session` et inclut `--schema=gaia_chat` lorsque ce schéma existe. Le schéma `gaia_journal` et les données de `public.session` sont strictement exclus. Ne pas utiliser `pg_dumpall`, de snapshot de VM ou de volume, de sauvegarde physique PostgreSQL ni d’archivage WAL/PITR.
+- **Chiffrement asymétrique côté VM :** l’agent `infra/backup-agent.py` (unité `gaia-backup-agent.service`) tourne localement sur la VM, écoute exclusivement sur le socket Unix `/run/gaia-backup/agent.sock` (permissions `0600`, répertoire `/run/gaia-backup` en `0700`) derrière Caddy (`POST /_gaia/backup`), et vérifie un jeton Bearer (`backupSecret` dans `/opt/gaia/backup-agent.env`, mode `0600`) par comparaison à temps constant (`hmac.compare_digest` sur empreinte SHA-256). Les requêtes concurrentes reçoivent `409`. L’agent chiffre l’export dans un répertoire temporaire `0700` avec `age -r <backupAgeRecipient>` avant l’envoi HTTPS, renvoie les empreintes et métadonnées dans les en-têtes `X-Gaia-Backup-*`, puis supprime immédiatement ses fichiers temporaires. Seule la clé publique `backupAgeRecipient` est présente sur la VM ; la clé privée `backupAgeIdentity` ne quitte jamais l’état privé du contrôleur (`GAIA_CH_STATE_DIR/<slug>.json`).
+- **Zéro identifiant cloud sur la VM :** aucune VM d’espace ne reçoit d’identifiant OpenStack, Swift ou S3 (ni pour la sauvegarde quotidienne ni pour les restaurations).
+- **Contrôle avant dépôt S3 :** le contrôleur (`infra/backup-ch.mjs`) contrôle l’empreinte SHA-256 chiffrée, déchiffre localement dans un répertoire temporaire `0700` avec `backupAgeIdentity`, vérifie l’empreinte SHA-256 et la taille en clair, puis inspecte `pg_restore --list` pour refuser tout dump contenant `gaia_journal`, `gaia_admin_event` ou `TABLE DATA public session`. En cas d’écart, rien n’est téléversé sur S3.
+- **Stockage objet S3 suisse et rétention bornée :** chaque espace utilise son compartiment dédié `gaia-backup-<resource>` dans Infomaniak Public Cloud Object Storage de la même région suisse (`dc3-a` → `https://s3.pub1.infomaniak.cloud`, `dc4-a` → `https://s3.pub2.infomaniak.cloud`), via `infra/s3-ch.mjs`. À chaque sauvegarde, le contrôleur configure et vérifie par lecture (`PUT ?lifecycle` avec `Content-MD5` puis `GET ?lifecycle`) les règles de cycle de vie du compartiment :
+  - `expire-gaia-backups` sur `backups/` : expiration entre `1` et `90` jours (`30` par défaut) ;
+  - `expire-gaia-restore-staging` sur `restore/` : expiration à `1` jour ;
+  - `abort-incomplete-multipart` : annulation des envois fragmentés incomplets à `1` jour.
+
+### Prérequis et variables du contrôleur
+
+En plus des prérequis OpenStack de `infra/provision-ch.mjs`, le contrôleur doit disposer de `age`, `age-keygen` et `pg_restore` (`postgresql-client`).
+
+| Variable | Rôle |
+| --- | --- |
+| `GAIA_CH_BACKUP_RETENTION_DAYS` | Durée de conservation S3 des archives `backups/`, en jours entiers de `1` à `90` (défaut `30`). |
+| `GAIA_CH_S3_ACCESS_KEY`, `GAIA_CH_S3_SECRET_KEY` | Identifiants S3 explicites du contrôleur (à définir ensemble). S’ils sont absents, `infra/backup-ch.mjs` utilise les identifiants EC2 OpenStack du projet (`openstack ec2 credentials list`, créés automatiquement lors de `backup` si aucun n’existe), sans jamais persister la clé secrète S3 dans l’état JSON de l’espace. |
+| `GAIA_CH_S3_SIGNING_REGION` | Région de signature AWS SigV4 (défaut `us-east-1`). |
+| `GAIA_CH_ALLOW_SPEND` | Doit valoir `yes` pour `restore` (création d’une VM de remplacement). `backup`, `backup-all`, `list`, `verify` et `purge` n’allouent aucune VM ni IP flottante. |
+
+### Planification quotidienne sur le contrôleur
+
+Installer les unités systemd fournies (`infra/systemd/gaia-backup-ch.service` et `infra/systemd/gaia-backup-ch.timer`), en adaptant `WorkingDirectory`, `ExecStart` et `EnvironmentFile=` (contenant `GAIA_CH_PROJECT_ID`, `GAIA_CH_REGION`, `GAIA_CH_STATE_DIR` et les variables OpenStack / S3) dans un fichier privé sur le contrôleur :
+
+```sh
+sudo cp infra/systemd/gaia-backup-ch.service infra/systemd/gaia-backup-ch.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gaia-backup-ch.timer
+```
+
+Le timer `gaia-backup-ch.timer` déclenche `infra/backup-ch.mjs backup-all` chaque jour à `02:30:00 UTC` (`RandomizedDelaySec=15m`, `Persistent=true`). `backup-all` traite chaque espace prêt et hors suppression sous verrou par slug (`flock`), journalise le bilan JSON sur stdout/journald et quitte avec le code `1` si au moins un espace échoue.
+
+### Procédures opérateur (`infra/backup-ch.mjs`)
+
+Toutes les commandes ci-dessous s’exécutent depuis le contrôleur avec le même `GAIA_CH_STATE_DIR`, `GAIA_CH_PROJECT_ID`, `GAIA_CH_REGION` et les identifiants OpenStack (ou S3) du projet ; elles ne doivent jamais être journalisées avec des secrets :
+
+```sh
+# Sauvegarder immédiatement un espace précis ou tous les espaces prêts
+node infra/backup-ch.mjs backup <slug>
+node infra/backup-ch.mjs backup-all
+
+# Lister les sauvegardes S3 d’un espace (avec âge et indicateur withinRpo24h)
+node infra/backup-ch.mjs list <slug>
+
+# Vérifier l’intégrité, le déchiffrement, l’exclusion gaia_journal/public.session et le RPO <= 24h
+node infra/backup-ch.mjs verify <slug> [backup-key]
+
+# Restaurer sur une nouvelle VM isolée, sans SSH, sans impact sur les autres espaces
+GAIA_CH_ALLOW_SPEND=yes node infra/backup-ch.mjs restore <slug> [backup-key]
+
+# Purger irréversiblement toutes les sauvegardes et le compartiment S3 d’un espace
+node infra/backup-ch.mjs purge <slug> --confirm-purge
+```
+
+Déroulement de `restore <slug> [backup-key]` :
+
+1. Vérification complète de la sauvegarde ciblée (ou de la plus récente), y compris le contrôle RPO `<= 24 h` (`86400` s), le déchiffrement côté contrôleur et `pg_restore --list`.
+2. Rechiffrement de l’export vérifié avec une paire de clés `age` éphémère à usage unique, dépôt temporaire sous `restore/<aléa>.pgdump.age` et génération d’une URL pré-signée en lecture seule valable `1800` secondes.
+3. Création d’une nouvelle VM Nova isolée (`<resource>-restore-<suffix>`) configurée par cloud-init sans accès SSH et avec un nouveau `backupSecret` : la VM télécharge l’archive pré-signée, vérifie les empreintes SHA-256 chiffrée puis en clair, déchiffre et détruit immédiatement `/opt/gaia/restore.env` et la clé éphémère, réinitialise les schémas puis exécute `pg_restore`, démarre la pile Docker Compose et `gaia-backup-agent.service`, vérifie `/api/branding` en local puis écrit `GAIA_RESTORE_READY` (ou `GAIA_RESTORE_FAILED`) sur la console.
+4. Ce n’est qu’après observation de `GAIA_RESTORE_READY` que le contrôleur bascule l’IP flottante de l’espace vers le port de la nouvelle VM, vérifie la disponibilité HTTPS (`waitForTenant`), supprime l’objet de staging `restore/…` puis détruit l’ancienne VM. Les espaces voisins et leurs données ne sont jamais touchés.
+5. En cas d’échec avant la bascule, le contrôleur détruit la VM de remplacement et l’objet de staging tout en conservant intactes l’ancienne VM, son IP flottante, l’enregistrement DNS et les sauvegardes S3.
+
+### Périmètre explicite et qualification
+
+- **Périmètre couvert :** sauvegarde et restauration d’un **espace d’entreprise unique** (base PostgreSQL : schéma `public` sans les lignes `public.session`, et schéma `gaia_chat` lorsqu’il existe). Ne sont inclus ni `gaia_journal`, ni les fichiers externes Google Drive, ni les messages Gmail.
+- **Suppressions métier :** la vérification de bout en bout garantissant que les suppressions de données métier (par exemple les conversations privées `#35`) ne réapparaissent pas après restauration sur les versions applicatives finales relève de la recette d’acceptation intégrée (`#58`), conformément à `#32`.
+- **Preuve automatisée hors ligne / locale :** `node --test infra/test/s3-ch.test.mjs infra/test/provision-ch.test.mjs infra/test/backup-agent.test.mjs infra/test/backup-ch.test.mjs` et les tests d’intégration Docker/Caddy/PostgreSQL (`infra/test/backup-export.integration.mjs`, `infra/test/backup-restore.integration.mjs`).
+- **Qualification réelle sur Infomaniak Public Cloud : EN ATTENTE / À CONSIGNER.** Aucune sauvegarde ni restauration réelle contre `s3.pub1.infomaniak.cloud` / `s3.pub2.infomaniak.cloud` ou Nova/Neutron Infomaniak n’a été exécutée par ce changement. Après autorisation de dépense (`GAIA_CH_ALLOW_SPEND=yes`), exécuter et consigner (sans secrets) sur un espace fictif dédié : provisionnement, saisie de données fictives, `backup`, `list`, `verify`, `restore` (contrôle des données restaurées, de l’absence de `gaia_journal` et des anciennes sessions, de la conservation d’un espace témoin voisin et de la suppression de l’ancienne VM), puis `purge <slug> --confirm-purge` et `infra/provision-ch.mjs reset <slug>`.
 
 ## Conservation du journal d’administration
 
@@ -219,7 +292,7 @@ Ne pas utiliser de dump global, de snapshot de VM ou de volume, de sauvegarde ph
 Une suppression durable rend immédiatement indisponibles la conversation et toutes ses variantes, y compris si une génération est en cours. Le backend arrête la génération, attend que les écritures en cours se terminent, puis supprime les sessions et les fils Mastra canoniques, leurs messages et métadonnées. En cas d’échec, la demande de purge persiste et le backend réessaie chaque minute et au démarrage suivant. La limite contractuelle de purge active est de 30 jours ; un service arrêté ou défaillant doit être remis en service avant cette échéance. Les écritures comptables sans contenu, la mémoire personnelle et les fichiers externes restent inchangés. Les futurs dérivés et pièces jointes propres à une conversation devront participer à cette même purge.
 Le stockage composite Mastra ne rend durable que le domaine mémoire du chat. Les domaines indépendants de notifications, scores, observabilité et tâches ne sont pas activés sur ce parcours ; les suppressions passent uniquement par les API publiques de session et de mémoire. Toute activation future d’un domaine contenant des données privées exige au préalable une suppression ciblée prise en charge.
 
-Le seul export local pris en charge sélectionne `public` : il exclut intégralement `gaia_chat`, qui contient les conversations, les variantes et les demandes de purge. Les nouvelles archives locales ne contiennent donc aucune copie privée à conserver jusqu’à l’échéance de 90 jours. Ne pas conserver d’anciennes archives locales contenant `gaia_chat`, ni utiliser de snapshots ou dumps globaux. La politique de sauvegarde hébergée (expiration au plus tard à 90 jours et prévention de la réapparition après restauration) reste à mettre en œuvre et à vérifier dans [#32](https://github.com/hypersimple-ch/gaia/issues/32).
+Le seul export local pris en charge sélectionne `public` : il exclut intégralement `gaia_chat`, qui contient les conversations, les variantes et les demandes de purge. Les nouvelles archives locales ne contiennent donc aucune copie privée à conserver jusqu’à l’échéance de 90 jours. Ne pas conserver d’anciennes archives locales contenant `gaia_chat`, ni utiliser de snapshots ou dumps globaux. Pour les déploiements suisses sur Infomaniak, la sauvegarde logique hébergée applique une expiration S3 configurée et vérifiée à au plus 90 jours (30 jours par défaut) selon [Sauvegardes quotidiennes et restauration isolée en Suisse (#32)](#sauvegardes-quotidiennes-et-restauration-isolée-en-suisse-32) ; la vérification de non-réapparition des suppressions de données métier après restauration sur les versions finales reste couverte par la recette d’acceptation intégrée (`#58`).
 
 ### Preuve locale, données fictives
 

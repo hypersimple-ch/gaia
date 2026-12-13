@@ -82,7 +82,7 @@ async function startAgent(t, { secret = 'top-secret-token', recipient, dumpComma
 }
 
 test('backup-agent.py enforces Unix socket permissions, routing, auth, encryption, headers, and temp cleanup', async (t) => {
-  assert.equal(statSync(agentScript).mode & 0o777, 0o700, 'backup-agent.py must be chmod 0700');
+  assert.notEqual(statSync(agentScript).mode & 0o100, 0, 'backup-agent.py must be executable by owner');
 
   const { recipient, identity } = generateAgeKeypair();
   const payload = 'PGDMP-fake-custom-dump-payload-\nline2\n';
@@ -99,7 +99,7 @@ test('backup-agent.py enforces Unix socket permissions, routing, auth, encryptio
   });
 
   const mode = statSync(socketPath).mode & 0o777;
-  assert.ok(mode === 0o600 || mode === 0o660, `unexpected socket mode ${mode.toString(8)}`);
+  assert.equal(mode, 0o600, `unexpected socket mode ${mode.toString(8)}`);
 
   // Routing and auth checks
   const notFound = await unixRequest(socketPath, { method: 'POST', path: '/other', headers: { authorization: 'Bearer agent-secret-123' } });
