@@ -17,6 +17,7 @@ type Workspace = {
   invitation_consumed_at: Date | null;
   google_login_enabled: Generated<boolean>;
   google_login_revision: Generated<number>;
+  feedback_enabled: Generated<boolean>;
 };
 
 type Rights = { role: 'admin' | 'member'; designer: boolean };

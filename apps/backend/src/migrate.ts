@@ -1,6 +1,7 @@
 import { getMigrations } from 'better-auth/db/migration';
 import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
+import { migrateFeedback } from './feedback.js';
 import type { TenantDatabase } from './store.js';
 import { migrateModelCatalogue } from './model-catalogue.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
@@ -154,6 +155,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateInferenceRouteApprovals(transaction);
     await migrateInferenceConnectionDisable(transaction);
     await migrateFractionalCreditUsage(transaction);
+    await migrateFeedback(transaction);
     if (await migrateCreditRenewal(transaction)) {
       await sql`alter table gaia_journal.gaia_admin_event
         drop constraint gaia_admin_event_action_check,

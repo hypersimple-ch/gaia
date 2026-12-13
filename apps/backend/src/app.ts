@@ -9,6 +9,7 @@ import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
 import type { PrivateChat } from './chat.js';
 import { creditsStore } from './credits.js';
+import { feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
 import { inferenceIdInput, inferenceStore } from './inference.js';
 import { modelCatalogue } from './model-catalogue.js';
@@ -45,6 +46,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   });
   const credits = creditsStore(database);
   const catalogue = modelCatalogue(database);
+  const feedback = feedbackStore(database);
   // The keys of the pushed inference connections are encrypted with a secret of this instance, which the
   // supplier console does not hold.
   const inference = inferenceStore(database, authSecret);
@@ -84,6 +86,15 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const input = googleLoginSettingInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     const setting = await store.updateGoogleLoginSetting(input.data);
+    return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
+  });
+
+  // Whether the espace collects avis d’utilisateur (ticket #238): the applied state is answered.
+  app.get('/api/feedback/setting', requireProvisionBearer, async (context) => context.json(await feedback.setting()));
+  app.put('/api/feedback/setting', requireProvisionBearer, limit, async (context) => {
+    const input = feedbackSettingInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const setting = await feedback.updateSetting(input.data);
     return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
   });
 
