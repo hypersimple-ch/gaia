@@ -25,12 +25,15 @@ export function screenEntry({ rule, ecran, component, element, selector, apparen
   return { rule, ecran, ...(component ? { component } : { element: anonymous(element) }), apparence, couleursForcees: Boolean(couleursForcees) };
 }
 
+// How the pass of a finding on a screen reads: its apparence, with forced colours or not.
+export const passLabel = ({ apparence, couleursForcees }) => (couleursForcees ? `${apparence}, couleurs forcées` : apparence);
+
 // How an entry reads, in a summary: « rule · file · value », « rule · screen · component or element · pass »,
 // or « rule · DESIGN.md · component or selector ».
 export function labelOf({ rule, file, value, ecran, component, element, selector, apparence, couleursForcees }) {
   if (file !== undefined) return [rule, file, value].join(' · ');
   if (ecran === undefined) return [rule, 'DESIGN.md', component ?? selector].join(' · ');
-  return [rule, ecran, component ?? element, couleursForcees ? `${apparence}, couleurs forcées` : apparence].join(' · ');
+  return [rule, ecran, component ?? element, passLabel({ apparence, couleursForcees })].join(' · ');
 }
 
 // What tells an entry from another: its fields, in the order its check gives them.
@@ -54,7 +57,7 @@ export function readList(text) {
       if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) fail(`${where} : une entrée est attendue.`);
       const canonical = entryOf(entry);
       if (!sameFields(canonical, entry) || Object.values(canonical).some((value) => !['string', 'boolean'].includes(typeof value))) {
-        fail(`${where} : elle ne se lit pas comme un écart de ce contrôle (${JSON.stringify(entry)}).`);
+        fail(`${where} : elle ne se lit pas comme un écart de cette vérification (${JSON.stringify(entry)}).`);
       }
       if (seen.has(keyOf(canonical))) fail(`${where} : elle y figure deux fois.`);
       seen.add(keyOf(canonical));
@@ -85,7 +88,7 @@ export const addedEntries = (lists, base) => Object.keys(checks).flatMap((name) 
 // The exceptions of a DESIGN.md header, one per exempted value of a file or per selector, each with its
 // reason: what a pull request adds to them or removes from them is shown first to whoever merges it. Read as
 // they are written, without judging them: the checks stop on a malformed one.
-export function exceptionsOf(tokens) {
+function exceptionsOf(tokens) {
   const list = Array.isArray(tokens.exceptions) ? tokens.exceptions : [];
   return list.flatMap((entry) => {
     if (entry === null || typeof entry !== 'object') return [{ what: JSON.stringify(entry), reason: '' }];

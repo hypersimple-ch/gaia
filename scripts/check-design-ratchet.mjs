@@ -15,7 +15,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DesignError, readHeader } from './check-design/design.mjs';
-import { addedEntries, checks, codeEntry, compare, exceptionChanges, formatList, labelOf, ListError, listName, readList, screenEntry } from './check-design/ratchet.mjs';
+import { addedEntries, checks, codeEntry, compare, exceptionChanges, formatList, labelOf, ListError, listName, passLabel, readList, screenEntry } from './check-design/ratchet.mjs';
 import { readOptions, stop } from './check-design/report.mjs';
 import { passes, ScreenListError, shardOf, stateLabel } from './check-design/screens.mjs';
 
@@ -24,6 +24,8 @@ const usage = 'pnpm check:design:ratchet [--code=<fichier>] [--screen=<fichier>]
 const { values, given: { prune }, operands: roots } = readOptions(name, usage, process.argv.slice(2), ['code', 'screen', 'shard', 'base'], ['prune']);
 if (values.code === undefined && values.screen === undefined && values.base === undefined) stop(name, `rien à juger. Usage : ${usage}`);
 if (values.shard !== undefined && values.screen === undefined) stop(name, `--shard ne va qu’avec --screen. Usage : ${usage}`);
+for (const option of ['code', 'screen']) if (values[option] === '') stop(name, `--${option} sans fichier. Usage : ${usage}`);
+if (values.base === '') stop(name, `--base sans dossier. Usage : ${usage}`);
 if (roots.length > 1) stop(name, `une seule racine, reçu ${roots.join(', ')}.`);
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
 
@@ -56,10 +58,12 @@ function listOf(folder) {
 
 const known = listOf(root) ?? stop(name, `liste des écarts connus introuvable (${join(root, listName)}).`);
 
-// Markdown takes a text as it is inside a code span longer than any run of backticks it holds.
+// Markdown takes a text as it is inside a fence longer than any run of backticks it holds; in a code span,
+// with a space on each side when it holds one, so that a backtick at its edge is not read as the fence.
+const fenceOf = (text, shortest) => '`'.repeat(Math.max(shortest - 1, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1);
 const code = (text) => {
-  const fence = '`'.repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1);
-  return `${fence}${text}${fence}`;
+  const [fence, space] = [fenceOf(text, 1), text.includes('`') ? ' ' : ''];
+  return `${fence}${space}${text}${space}${fence}`;
 };
 // Outside one, what Markdown would read as markup is escaped.
 const plain = (text) => text.replace(/[\\`*_<>|[\]#~]/g, '\\$&');
@@ -69,21 +73,6 @@ const count = (number, one, many) => `${number} ${number > 1 ? many : one}`;
 const summary = [`## ${name}`];
 let failed = false;
 let pruned = false;
-
-// Against the base branch: the entries the branch adds to the list, whatever the findings given.
-if (values.base !== undefined) {
-  const base = listOf(resolve(values.base));
-  summary.push('', `### ${code(listName)} par rapport à la branche de base`, '');
-  const added = base ? addedEntries(known, base) : [];
-  if (!base) summary.push('La branche de base n’a pas encore de liste des écarts connus : c’est sa création, rien à comparer.');
-  else if (!added.length) summary.push('Aucune entrée ajoutée à la liste.');
-  else {
-    failed = true;
-    summary.push(`**${count(added.length, 'entrée ajoutée', 'entrées ajoutées')}** à la liste, absente${added.length > 1 ? 's' : ''} de celle de la branche de base. `
-      + 'La liste ne s’allonge jamais : retirer ces entrées, et corriger les écarts.', '');
-    for (const entry of added) summary.push(`- ${code(labelOf(entry))}`);
-  }
-}
 
 // The lines of DESIGN.md a checkout changes from another, as the hunks of a unified diff; none when it
 // changes nothing.
@@ -97,36 +86,50 @@ function changedLines(before, after) {
   return stdout.slice(Math.max(0, stdout.search(/^@@/m))).trimEnd();
 }
 
-// Against the base branch: every change of DESIGN.md, the exceptions first. Nothing here fails: it is for a
-// human to approve.
+// Against the base branch, whatever the findings given.
 if (values.base !== undefined) {
-  const base = resolve(values.base);
-  const lines = changedLines(base, root);
+  const baseFolder = resolve(values.base);
+
+  // The entries the branch adds to the list fail.
+  const baseList = listOf(baseFolder);
+  summary.push('', `### ${code(listName)} par rapport à la branche de base`, '');
+  const added = baseList ? addedEntries(known, baseList) : [];
+  if (!baseList) summary.push('La branche de base n’a pas encore de liste des écarts connus : c’est sa création, rien à comparer.');
+  else if (!added.length) summary.push('Aucune entrée ajoutée à la liste.');
+  else {
+    failed = true;
+    summary.push(`**${count(added.length, 'entrée ajoutée', 'entrées ajoutées')}** à la liste, absente${added.length > 1 ? 's' : ''} de celle de la branche de base. `
+      + 'La liste ne s’allonge jamais : retirer ces entrées, et corriger les écarts.', '');
+    for (const entry of added) summary.push(`- ${code(labelOf(entry))}`);
+  }
+
+  // Every change of DESIGN.md, the exceptions first. None fails: each is for a human to approve.
+  const lines = changedLines(baseFolder, root);
   if (!lines) summary.push('', `${code('DESIGN.md')} : aucun changement par rapport à la branche de base.`);
   else {
     summary.push('', `### Changements de ${code('DESIGN.md')} par rapport à la branche de base`, '',
       'Pour la personne qui fusionne : chaque changement de `DESIGN.md` est approuvé par un humain, les exceptions d’abord.', '');
     try {
-      const { added, removed } = exceptionChanges(readHeader(base).tokens, readHeader(root).tokens);
+      const { added: more, removed } = exceptionChanges(readHeader(baseFolder).tokens, readHeader(root).tokens);
       const listed = ({ selector, what, reason }) => `- ${selector ? 'sélecteur ' : ''}${code(what)} — ${plain(reason)}`;
-      if (!added.length && !removed.length) summary.push('Exceptions : aucun changement.');
-      if (added.length) summary.push(`**${count(added.length, 'exception ajoutée', 'exceptions ajoutées')}**`, '', ...added.map(listed));
-      if (added.length && removed.length) summary.push('');
+      if (!more.length && !removed.length) summary.push('Exceptions : aucun changement.');
+      if (more.length) summary.push(`**${count(more.length, 'exception ajoutée', 'exceptions ajoutées')}**`, '', ...more.map(listed));
+      if (more.length && removed.length) summary.push('');
       if (removed.length) summary.push(`**${count(removed.length, 'exception retirée', 'exceptions retirées')}**`, '', ...removed.map(listed));
     } catch (error) {
       if (!(error instanceof DesignError)) throw error;
       summary.push(`Exceptions : elles n’ont pas pu être lues (${plain(error.message)}) ; les chercher dans les lignes changées.`);
     }
-    const fence = '`'.repeat(Math.max(2, ...(lines.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+    const fence = fenceOf(lines, 3);
     summary.push('', 'Toutes les lignes changées :', '', `${fence}diff`, lines, fence);
   }
 }
 
 // Judges the findings of one check against its list: the new findings and the entries to remove both fail.
-// With --prune, the entries to remove leave the list instead. Only the entries `inScope` are compared: those
-// the findings could hold. `label` names what was run, `whereOf` says where a finding is, and `others` how the
-// findings that share its entry are counted.
-function judge({ list, label = '', option, findings, entryOf, inScope = () => true, whereOf, others }) {
+// With --prune, the entries to remove leave the list instead. `list` names the check, as its option does. Only
+// the entries `inScope` are compared: those the findings could hold. `label` names what was run, `whereOf`
+// says where a finding is, and `others` how the findings that share its entry are counted.
+function judge({ list, label = '', findings, entryOf, inScope = () => true, whereOf, others }) {
   const entries = known[list].filter(inScope);
   const { added, stale } = compare(findings, entries, entryOf);
   summary.push('', `### ${code(`pnpm ${checks[list]}`)}${label}`, '');
@@ -150,14 +153,14 @@ function judge({ list, label = '', option, findings, entryOf, inScope = () => tr
   } else {
     failed = true;
     summary.push('', `**${count(stale.length, 'entrée à retirer', 'entrées à retirer')}** de ${code(listName)} : l’écart n’est plus trouvé. `
-      + `Commande, avec les mêmes écarts : ${code(`pnpm check:design:ratchet --${option}=<fichier> --prune`)}.`, '');
+      + `Commande, avec les mêmes écarts : ${code(`pnpm check:design:ratchet --${list}=<fichier> --prune`)}.`, '');
   }
   for (const entry of stale) summary.push(`- ${code(labelOf(entry))}`);
 }
 
 if (values.code !== undefined) {
   judge({
-    list: 'code', option: 'code', findings: readFindings(values.code, checks.code), entryOf: codeEntry,
+    list: 'code', findings: readFindings(values.code, checks.code), entryOf: codeEntry,
     whereOf: ({ file, line }) => `${file}:${line}`, others: ['autre ligne', 'autres lignes'],
   });
 }
@@ -168,12 +171,12 @@ if (values.screen !== undefined) {
   catch (error) { if (error instanceof ScreenListError) stop(name, error.message); throw error; }
   const among = (list, { apparence, couleursForcees }) => list.some((pass) => pass.apparence.nom === apparence && pass.forcedColours === couleursForcees);
   judge({
-    list: 'screen', label: shard.label, option: 'screen', findings: readFindings(values.screen, checks.screen), entryOf: screenEntry,
+    list: 'screen', label: shard.label, findings: readFindings(values.screen, checks.screen), entryOf: screenEntry,
     // A part holds the entries of its own passes. The first also holds those on lines of DESIGN.md, which it
     // alone reports, and those of a pass that no longer exists, which no part would ever find.
     inScope: (entry) => (entry.ecran === undefined ? shard.first : among(shard.passes, entry) || (shard.first && !among(passes, entry))),
     whereOf: ({ ecran, etat, variante, apparence, couleursForcees, largeur, file, line }) => (ecran
-      ? `${ecran} (${stateLabel({ etat, variante })}, ${couleursForcees ? `${apparence}, couleurs forcées` : apparence}, ${largeur} px)`
+      ? `${ecran} (${stateLabel({ etat, variante })}, ${passLabel({ apparence, couleursForcees })}, ${largeur} px)`
       : `${file}:${line}`),
     others: ['autre état ou largeur', 'autres états ou largeurs'],
   });

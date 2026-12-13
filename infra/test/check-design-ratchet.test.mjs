@@ -35,7 +35,7 @@ const listOf = ({ code = [], screen = [] } = {}) => JSON.stringify({ 'check:desi
 // (`design`), with the findings of each check it is given (`code`, `screen`), the part of the rendered check
 // they come from (`shard`) and the folder of the base branch (`base`: its list and its DESIGN.md). Returns
 // its exit status, the summary it wrote for the CI task, and the list as it left it.
-function ratchet(t, { list, design, code, screen, shard, base, prune = false, env = {} }) {
+function ratchet(t, { list, design, code, screen, shard, base, prune = false, options: more = [], env = {} }) {
   const root = folder(t);
   if (list !== undefined) writeFileSync(join(root, listFile), list);
   if (design !== undefined) writeFileSync(join(root, 'DESIGN.md'), design);
@@ -55,7 +55,7 @@ function ratchet(t, { list, design, code, screen, shard, base, prune = false, en
   if (prune) options.push('--prune');
   const summaryFile = join(root, 'resume.md');
   const { GITHUB_ACTIONS: _, GITHUB_STEP_SUMMARY: __, ...inherited } = process.env;
-  const result = spawnSync(process.execPath, [command, ...options, root],
+  const result = spawnSync(process.execPath, [command, ...options, ...more, root],
     { encoding: 'utf8', env: { ...inherited, GITHUB_STEP_SUMMARY: summaryFile, ...env } });
   let summary = '';
   try { summary = readFileSync(summaryFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -234,6 +234,9 @@ test('the ratchet stops, in every mode, on what it cannot read: no findings, no 
     'an element with the id React gave it': { list: listOf({ screen: [{ rule: 'sans-fiche', ecran: 'connexion', element: 'a#react-aria123-_r_c_', apparence: 'Jaune', couleursForcees: false }] }), screen: [] },
     'a part without the rendered check': { list: listOf(), code: [], shard: '1/3' },
     'a part that does not exist': { list: listOf(), screen: [], shard: '4/3' },
+    'findings without a file': { list: listOf(), options: ['--code='] },
+    'findings of the rendered check without a file': { list: listOf(), options: ['--screen='] },
+    'a base branch without a folder': { list: listOf(), design: designOf(), code: [], options: ['--base='] },
     'a base branch without DESIGN.md': { list: listOf(), design: designOf(), base: { list: listOf() }, code: [] },
     'a branch without DESIGN.md': { list: listOf(), base: { list: listOf(), design: designOf() }, code: [] },
   };
@@ -332,6 +335,13 @@ test('a DESIGN.md left as the base branch has it is said unchanged; without the 
   const alone = ratchet(t, { list: listOf(), design: designOf(), code: [] });
   assert.equal(alone.status, 0, alone.summary);
   assert.doesNotMatch(alone.summary, /DESIGN\.md/);
+});
+
+test('a value that holds a backtick still reads as it is in the summary', (t) => {
+  const result = ratchet(t, { list: listOf(), code: [inCode({ value: 'a`' }), inCode({ value: '`b``c' })] });
+  assert.equal(result.status, 1);
+  assert.match(result.summary, /^- `` couleur · apps\/web\/app\/page\.tsx · a` `` — /m);
+  assert.match(result.summary, /^- ``` couleur · apps\/web\/app\/page\.tsx · `b``c ``` — /m);
 });
 
 test('in GitHub Actions, a failure is also an error annotation that sends to the summary of the task', (t) => {
