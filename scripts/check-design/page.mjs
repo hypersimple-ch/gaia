@@ -57,7 +57,13 @@ async function collect({ components, exceptions, interactive, properties, survey
   // The states that mark an element as selected, checked, pressed or current.
   const selectedState = '[aria-selected="true"], [aria-checked="true"], [aria-checked="mixed"], [aria-pressed="true"], '
     + '[aria-current]:not([aria-current="false"]), :checked:not(option), [data-selected]';
-  const controlElements = new Set(interactive.map(({ element }) => element));
+  // Each interactive element with its role, the first it is found under.
+  const roles = new Map();
+  for (const { element, role } of interactive) if (!roles.has(element)) roles.set(element, role);
+  const controlElements = new Set(roles.keys());
+  // The roles of the controls a text they show names: a button or a link that shows a text is found by it.
+  // A field, a drop-down list, a checkbox or a switch is found by its box, whatever text goes with it.
+  const rolesNamedByText = new Set(['button', 'link']);
   // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks.
   const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
   const selectionKinds = new Set([...boundaryKinds, 'icône']);
@@ -316,7 +322,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   // Each button and field once, by the borders and outlines that draw it, its own and those of what it
   // contains, as forced colours leave them; a field also by those of the boxes just around it, no taller
   // than half again the field, as a field with an action beside it is drawn. A hidden, disabled or exempted
-  // control is left out.
+  // control is left out, and so is a field one can only read.
   function forcedBorders() {
     const record = recorder();
     const controls = [];
@@ -334,7 +340,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (!['button', 'textbox', 'combobox', 'checkbox', 'switch'].includes(role) || seen.has(element)) continue;
       seen.add(element);
       const subject = subjectOf(element);
-      if (!subject || !shown(subject) || insideExempt(element) || exempt.has(subject) || inactive(element)) continue;
+      if (!subject || !shown(subject) || insideExempt(element) || exempt.has(subject) || inactive(element) || readOnlyOutOfReach(element)) continue;
       const boxes = [...familyOf(subject), ...(['textbox', 'combobox'].includes(role) ? framing(subject) : [])];
       controls.push({ label: describe(subject), marks: marksAround(boxes, borderKinds).map(record.mark) });
     }
@@ -379,11 +385,13 @@ async function collect({ components, exceptions, interactive, properties, survey
     }
 
     // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
+    // Only a control whose boundary is the only cue that it is one: not a control that a text it shows names,
+    // nor a field one can only read.
     const controls = [];
     for (const element of controlElements) {
-      const subject = subjectOf(element);
-      if (!subject || !shown(subject) || exempt.has(element) || exempt.has(subject) || inactive(element)
-        || element.matches(selectedState) || subject.matches(selectedState)) continue;
+      const subject = measuredControl(element);
+      if (!subject || element.matches(selectedState) || subject.matches(selectedState)) continue;
+      if (namedByText(element, subject)) continue;
       controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(record.mark) });
     }
 
@@ -431,12 +439,9 @@ async function collect({ components, exceptions, interactive, properties, survey
 
   // Each control that takes focus once, with the marks that change when it has keyboard focus, as they are
   // then: its own, those of what it contains, and those of its ancestors, which may draw the indicator for
-  // it. The focus is then put back where it was.
+  // it. A field one can only read is not a control. The focus is then put back where it was.
   async function focusIndicators() {
-    const candidates = [...controlElements].filter((element) => {
-      const subject = subjectOf(element);
-      return subject && shown(subject) && !exempt.has(element) && !exempt.has(subject) && !inactive(element);
-    });
+    const candidates = [...controlElements].filter(measuredControl);
     const marksNear = (subject) => marksAround([...familyOf(subject), ...ancestry(subject).slice(1)], focusKinds);
     // A state set on focus, by a framework, is set before the next task.
     const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -601,6 +606,26 @@ async function collect({ components, exceptions, interactive, properties, survey
   // A disabled control and what it contains, exempt from contrast, as in WCAG.
   function inactive(element) {
     return Boolean(element.closest(':disabled, [aria-disabled="true"], [data-disabled]'));
+  }
+
+  // What draws a control whose boundary and focus are measured, or null: a control shown, neither exempt nor
+  // disabled, and not a field one can only read.
+  function measuredControl(element) {
+    const subject = subjectOf(element);
+    return subject && shown(subject) && !exempt.has(element) && !exempt.has(subject) && !inactive(element)
+      && !readOnlyOutOfReach(element) ? subject : null;
+  }
+
+  // A field one can only read: read-only, and out of the keyboard's order. It shows a value, as a text does.
+  function readOnlyOutOfReach(element) {
+    return ['textbox', 'combobox'].includes(roles.get(element)) && element.matches('[readonly], [aria-readonly="true"]') && element.tabIndex < 0;
+  }
+
+  // Whether a control is named by a text it shows, of its own or of what it contains: a button or a link, not
+  // the button of a drop-down list, whose text is the value chosen.
+  function namedByText(element, subject) {
+    return rolesNamedByText.has(roles.get(element)) && !element.matches('[aria-haspopup="listbox"]')
+      && familyOf(subject).some((box) => !(box instanceof SVGElement) && textColour(box) !== null);
   }
 
   // Out of reach: inert, or hidden from assistive technologies, as what lies under a modal dialog is.

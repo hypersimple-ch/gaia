@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import * as administration from '../../../scripts/check-design/administration.mjs';
+import { bodyOf } from '../../../scripts/check-design/answers.mjs';
 
 const { Pool } = pg;
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -918,6 +920,67 @@ test('the next cycle applies its planned allocation without carrying credits, us
   assert.equal(currentCompany.cycle.consumed, 64);
   assert.equal(currentCompany.alerts.length, 1);
   assert.notEqual(currentCompany.alerts[0].id, oldCompanyAlert.id);
+});
+
+// Asserts that an answer the rendered design check makes up has the shape of the espace's real answer: the
+// same type, the same keys and values of the same shape, the items of a list as those of the real list. An
+// empty list has the shape of any list: the check empties lists the espace fills.
+function assertShape(made, real, where) {
+  const kind = (value) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
+  assert.equal(kind(made), kind(real), `${where} : ${kind(made)} au lieu de ${kind(real)}`);
+  if (kind(made) === 'array') {
+    if (made.length) assert.ok(real.length, `${where} : la vraie liste est vide, rien à quoi comparer`);
+    made.forEach((item, index) => assertShape(item, real[Math.min(index, real.length - 1)], `${where}[${index}]`));
+  } else if (kind(made) === 'object') {
+    assert.deepEqual(Object.keys(made).sort(), Object.keys(real).sort(), `${where} : clés`);
+    for (const key of Object.keys(made)) assertShape(made[key], real[key], `${where}.${key}`);
+  }
+}
+
+// A response of the espace as an answer: its status and its body.
+const answerOf = async (response) => ({ status: response.status, body: await response.json() });
+
+test('the administration answers the rendered design check makes up have the status and the shape of the real ones', { timeout: 45_000 }, async (t) => {
+  const { tenant, cookie, memberCookie, adminId, memberId, initial } = await creditTeam(t, 'design-check.test');
+  const admin = (path, options) => tenant.request(path, { cookie, ...options }).then(answerOf);
+
+  // What an espace answers before it is prepared as the check prepares it: no pending invitation, no credit
+  // cycle; and what the administration answers someone who is not administrateur.
+  const withoutInvitation = await admin('/api/admin/users');
+  const withoutCycle = await admin('/api/admin/credits');
+  const refused = await Promise.all(['users', 'credits', 'journal'].map((section) =>
+    tenant.request(`/api/admin/${section}`, { cookie: memberCookie }).then(answerOf)));
+
+  // An espace prepared as the check prepares its own (scripts/check-design-screen.mjs: a pending invitation, a
+  // credit cycle in which both have a budget), with other amounts and without the 80 % alerts, which the
+  // made-up answers pass on as the espace gives them; then what the administration answers for it: the data
+  // the made-up answers are made from.
+  const invited = await admin('/api/admin/invitations', { body: { email: 'ada.design@example.test', role: 'member', designer: true } });
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  const budgets = (path, allocations) => admin(`/api/admin/credits/${path}`, { method: 'PUT', body: { cycleId, reason: 'Vérification du design', allocations } });
+  assert.equal((await budgets('allocations', [{ memberId: adminId, previousBudget: 0, budget: 40 }, { memberId, previousBudget: 0, budget: 10 }])).status, 200);
+  const espace = {
+    invitation: { url: invited.body.invitationUrl, expiresAt: invited.body.expiresAt },
+    donnees: { users: (await admin('/api/admin/users')).body, credits: (await admin('/api/admin/credits')).body, journal: (await admin('/api/admin/journal')).body },
+  };
+
+  // What the espace answers to the actions the check shows succeeding: an invitation created, budgets saved.
+  const created = await admin('/api/admin/invitations', { body: { email: 'nouvelle.personne@example.test', role: 'member', designer: false } });
+  const saved = await budgets('allocations', [{ memberId: adminId, previousBudget: 40, budget: 30 }]);
+  const planned = (await admin('/api/admin/credits')).body.next.members.find(({ id }) => id === adminId).budget;
+  const savedNext = await budgets('next-allocations', [{ memberId: adminId, previousBudget: planned, budget: planned - 1 }]);
+
+  const compare = (name, answer, real) => {
+    assert.equal(answer.status, real.status, `${name} : statut`);
+    assertShape(bodyOf(answer, espace), real.body, name);
+  };
+  compare('aucune invitation', administration.noInvitation, withoutInvitation);
+  compare('aucun cycle de crédits', administration.noCycle, withoutCycle);
+  compare('journal vide', administration.noEvent, await admin('/api/admin/journal'));
+  for (const real of refused) compare('accès retiré', administration.forbidden, real);
+  compare('invitation créée', administration.invitationCreated, created);
+  compare('budgets enregistrés', administration.budgetsSaved, saved);
+  compare('budgets du prochain cycle enregistrés', administration.budgetsSaved, savedNext);
 });
 
 test('month-end renewals catch up to the original calendar anchor after idle cycles', { timeout: 45_000 }, async (t) => {

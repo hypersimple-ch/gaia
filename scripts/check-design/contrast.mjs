@@ -1,7 +1,9 @@
 // The rules of contrast and distinction of the rendered design check, from what the page survey measured:
-// every text reaches 4.5:1 against its background; a control's boundary, a selection indicator and a focus
-// indicator reach 3:1 against what is behind them; the primary action and a disabled control stay apart from
-// the destructive action and from the same control enabled by 1.5:1. Ratios are those of WCAG.
+// every text reaches 4.5:1 against its background; a control's boundary, where it is the only cue that the
+// control is one (the survey leaves out a button or a link a text it shows names, and a field one can only
+// read), a selection indicator and a focus indicator reach 3:1 against what is behind them; the primary
+// action and a disabled control stay apart from the destructive action and from the same control enabled by
+// 1.5:1. Ratios are those of WCAG.
 //
 // The page sends computed values only. Each box (an element or a pseudo-element) is a node: its parent, its
 // background (colour and image) and its opacity. Each mark (a text, a fill, a border, an outline, a ring, an
