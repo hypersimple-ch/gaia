@@ -4,13 +4,14 @@ import { authOptions } from './auth.js';
 import type { TenantDatabase } from './store.js';
 import { migrateModelCatalogue } from './model-catalogue.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
+import { migrateCreditLimits } from './credit-limits-migration.js';
 import { migrateFractionalCreditUsage } from './credit-usage-migration.js';
 import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceSingletonUsages } from './inference.js';
 
 const adminEventActionCheck = sql`check (action in (
   'invitation_created', 'invitation_resent', 'invitation_cancelled',
-  'invitation_rights_changed', 'invitation_accepted', 'member_rights_changed', 'member_budget_changed',
-  'credit_envelope_changed', 'next_budget_changed'
+  'invitation_rights_changed', 'invitation_accepted', 'member_rights_changed', 'member_limit_changed',
+  'credit_envelope_changed'
 ))`;
 
 export async function migrate(database: Kysely<TenantDatabase>, origin: string, secret: string) {
@@ -147,7 +148,9 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateInferenceRouteApprovals(transaction);
     await migrateInferenceConnectionDisable(transaction);
     await migrateFractionalCreditUsage(transaction);
-    if (await migrateCreditRenewal(transaction)) {
+    const renewalMigrated = await migrateCreditRenewal(transaction);
+    const limitsMigrated = await migrateCreditLimits(transaction);
+    if (renewalMigrated || limitsMigrated) {
       await sql`alter table gaia_journal.gaia_admin_event
         drop constraint gaia_admin_event_action_check,
         add constraint gaia_admin_event_action_check ${adminEventActionCheck}`.execute(transaction);

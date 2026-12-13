@@ -212,12 +212,12 @@ test('Alpes and Jura debit B/clé 1/flash-v4 fractionally at their own tariffs',
 test('fractional usage is capped exactly, deduplicated, and crosses the 80% threshold', { timeout: 60_000, skip: !databaseUrl }, async t => {
   const space = await tenant(t);
   const { cookie, memberId, cycleId } = await login(space, { envelope: 100, budget: 100 });
-  const allocate = (allocations) => space.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations } });
+  const limit = (limits) => space.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits } });
   await space.accounting(async accounting => {
     const step = await accounting.startStep(memberId);
-    // 79.5 consumed of a 100 budget: no alert yet (5 × 79.5 < 4 × 100).
+    // 79.5 consumed of a 100 limit: no alert yet (5 × 79.5 < 4 × 100).
     assert.deepEqual(await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 79_500_000 }), { charged: 79.5, exhausted: false });
-    assert.deepEqual(await own(space, cookie), { percentUsed: 79, alerts: [] });
+    assert.deepEqual(await own(space, cookie), { percentUsed: 79, exhausted: false, alerts: [] });
     // A replayed event returns the prior settlement without debiting again.
     const event = { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 400_000 };
     assert.deepEqual(await accounting.recordUsage(step, event), { charged: 0.4, exhausted: false });
@@ -225,12 +225,11 @@ test('fractional usage is capped exactly, deduplicated, and crosses the 80% thre
     assert.equal((await admin(space, cookie)).cycle.consumed, 79.9);
     // The same event id with different data is refused.
     await assert.rejects(() => accounting.recordUsage(step, { ...event, weightedMicrocredits: 500_000 }), /already used for different usage/);
-    // A budget cannot drop below fractional consumption.
-    assert.deepEqual(await (await allocate([{ memberId, previousBudget: 100, budget: 79 }])).json(), { error: 'budget_below_usage' });
     // Reducing to 80 with 79.9 consumed crosses the individual 80% threshold exactly.
-    assert.equal((await allocate([{ memberId, previousBudget: 100, budget: 80 }])).status, 200);
+    assert.equal((await limit([{ memberId, previousLimit: 100, limit: 80 }])).status, 200);
     const personal = await own(space, cookie);
     assert.equal(personal.percentUsed, 99);
+    assert.equal(personal.exhausted, false);
     assert.equal(personal.alerts.length, 1);
     assert.deepEqual((await admin(space, cookie)).alerts, [], 'the company envelope is not at its threshold yet');
     // The remaining 0.1 caps a larger fractional event exactly: no leak beyond the budget.
@@ -257,7 +256,6 @@ test('fractional usage completed after expiry settles once against the authorizi
     await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 600_000 });
     await space.prepare('UPDATE gaia_credit_cycle SET starts_on = $2::date - 28, ends_on = $2::date WHERE id = $1', [cycleId, startsOn]);
     await space.prepare('INSERT INTO gaia_credit_cycle (id, starts_on, ends_on, envelope) VALUES ($1, $2, $3, 100)', [nextId, startsOn, endsOn]);
-    await space.prepare('INSERT INTO gaia_credit_allocation (cycle_id, user_id, budget) VALUES ($1, $2, 100)', [nextId, memberId]);
     // 0.5 weighted against the 0.4 remaining of the authorizing cycle: charged exactly 0.4, once.
     const event = { id: randomUUID(), model: 'Modèle B', weightedMicrocredits: 500_000 };
     assert.deepEqual(await accounting.recordUsage(step, event), { charged: 0.4, exhausted: true });
@@ -268,4 +266,52 @@ test('fractional usage completed after expiry settles once against the authorizi
   assert.equal(summary.cycle.consumed, 0);
   assert.deepEqual(summary.byModel, []);
   assert.equal((await own(space, cookie)).percentUsed, 0);
+});
+
+test('shared envelope works without limits, and optional limits cap without reserving', { timeout: 60_000, skip: !databaseUrl }, async t => {
+  const space = await tenant(t);
+  const { cookie, memberId, cycleId } = await login(space, { envelope: 10, budget: null });
+  // Removed allocation endpoints return 404.
+  assert.equal((await space.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, limits: [] } })).status, 404);
+  assert.equal((await space.request('/api/admin/credits/next-allocations', { method: 'PUT', cookie, body: { cycleId, limits: [] } })).status, 404);
+  assert.deepEqual(await own(space, cookie), { percentUsed: null, exhausted: false, alerts: [] });
+
+  await space.accounting(async accounting => {
+    const step = await accounting.startStep(memberId);
+    assert.ok(step, 'member without individual limit can start immediately on the shared envelope');
+    // Consume 8 of 10: triggers company 80% alert, never an individual alert when limit is null.
+    assert.deepEqual(await accounting.recordUsage(step, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 8_000_000 }), { charged: 8, exhausted: false });
+    assert.deepEqual(await own(space, cookie), { percentUsed: null, exhausted: false, alerts: [] });
+    assert.equal((await admin(space, cookie)).alerts.length, 1);
+
+    // Lowering limit below consumed (5 < 8) is allowed, blocks immediately, and caps in-flight debit at 0.
+    const inFlight = await accounting.startStep(memberId);
+    assert.ok(inFlight);
+    assert.equal((await space.request('/api/admin/credits/limits', {
+      method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 5 }] },
+    })).status, 200);
+    const overLimit = await own(space, cookie);
+    assert.equal(overLimit.percentUsed, 100);
+    assert.equal(overLimit.exhausted, true);
+    assert.equal(overLimit.alerts.length, 1);
+    assert.equal(await accounting.startStep(memberId), undefined);
+    assert.deepEqual(await accounting.recordUsage(inFlight, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 1_000_000 }), { charged: 0, exhausted: true });
+
+    // Setting limit to 0 yields percentUsed: null and exhausted: true.
+    assert.equal((await space.request('/api/admin/credits/limits', {
+      method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: 5, limit: 0 }] },
+    })).status, 200);
+    assert.equal((await own(space, cookie)).percentUsed, null);
+    assert.equal((await own(space, cookie)).exhausted, true);
+
+    // Raising limit above envelope (20 > 10) is allowed; debit is still capped by company remaining (2).
+    assert.equal((await space.request('/api/admin/credits/limits', {
+      method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: 0, limit: 20 }] },
+    })).status, 200);
+    assert.deepEqual(await own(space, cookie), { percentUsed: 40, exhausted: false, alerts: overLimit.alerts });
+    const cappedStep = await accounting.startStep(memberId);
+    assert.deepEqual(await accounting.recordUsage(cappedStep, { id: randomUUID(), model: 'Modèle A', weightedMicrocredits: 5_000_000 }), { charged: 2, exhausted: true });
+    assert.equal((await own(space, cookie)).exhausted, true);
+    assert.equal(await accounting.startStep(memberId), undefined);
+  });
 });
