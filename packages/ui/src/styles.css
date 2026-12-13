@@ -351,7 +351,7 @@ body {
   text-decoration: underline;
   text-underline-offset: 0.16em;
 }
-.gaia-action-button[data-variant="ghost"]:where(:not(.modify-email)):where([data-hovered]:not([data-pending])) {
+.gaia-action-button[data-variant="ghost"]:where([data-hovered]:not([data-pending])) {
   text-decoration-thickness: 2px;
 }
 
@@ -633,64 +633,181 @@ body {
   flex: none;
 }
 
-.locked-email { position: relative; }
-.gaia-form .locked-email .gaia-input {
+.gaia-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.gaia-readonly-control {
+  position: relative;
+  min-inline-size: 0;
+}
+
+/* #8a92a0 (gris-champ) is the lightest DESIGN.md border reaching WCAG 3:1 on #fff for
+   keyboard-focusable read-only fields; tabindex="-1" fields keep the lighter #c3ccd7 border. */
+.gaia-readonly-control[data-layout="overlay"] > .gaia-input {
+  height: 2.75rem;
+  min-height: 2.75rem;
+  padding-inline: 0.875rem;
+  border: 1px solid #8a92a0;
+  background: var(--auth-neutral-surface, var(--neutral-surface));
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.auth-panel .gaia-readonly-control[data-layout="overlay"] > .gaia-input {
+  padding-inline-start: 1rem;
+}
+
+.gaia-readonly-control[data-layout="overlay"][data-has-trailing="true"] > .gaia-input {
   padding-inline-end: 3rem;
-  background: var(--auth-neutral-surface);
-  color: var(--muted);
+}
+
+.gaia-readonly-control[data-layout="overlay"] > .gaia-input[tabindex="-1"] {
+  border-color: #c3ccd7;
+}
+
+.gaia-readonly-control[data-layout="overlay"][data-borderless="true"] > .gaia-input {
   border: 0;
 }
 
-.auth-panel .locked-email .auth-pictogram {
+.gaia-readonly-control[data-layout="overlay"] > .gaia-readonly-trailing {
   position: absolute;
   inset-block-start: 50%;
-  inset-inline-end: 0.875rem;
+  inset-inline-end: 0.375rem;
   translate: 0 -50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
   color: var(--muted);
+}
+
+.gaia-readonly-control[data-layout="overlay"] > .gaia-readonly-trailing:not(:has(button, a, input, [tabindex])) {
   pointer-events: none;
 }
 
-.email-with-modifier {
+.gaia-readonly-control[data-layout="inline"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  min-height: var(--gaia-control-height);
-  border: 1px solid #c3ccd7;
+  min-height: var(--gaia-control-height, 2.75rem);
+  border: 1px solid #8a92a0;
   border-radius: var(--field-radius);
-  background: var(--auth-neutral-surface);
+  background: var(--auth-neutral-surface, var(--neutral-surface));
 }
 
-.email-with-modifier:has(> .modify-email:is(:focus-visible, [data-focus-visible])) {
-  border-color: var(--focus);
-  outline: 1px solid var(--focus);
-  outline-offset: 0;
-
-  > .modify-email {
-    outline: none;
-    box-shadow: none;
-  }
+.gaia-readonly-control[data-layout="inline"]:has(> .gaia-input[tabindex="-1"]) {
+  border-color: #c3ccd7;
 }
 
-.auth-panel .email-with-modifier .gaia-input {
+.gaia-readonly-control[data-layout="inline"][data-borderless="true"] {
+  border: 0;
+}
+
+.gaia-readonly-control[data-layout="inline"] > .gaia-input {
   min-width: 0;
   min-height: 0;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--foreground);
 }
 
-:is(.email-with-modifier, .locked-email) .gaia-input:not(:focus) { text-overflow: ellipsis; }
-
-.gaia-form :is(.email-with-modifier, .locked-email) .gaia-input:focus {
-  outline: none;
-  box-shadow: none;
+.gaia-readonly-control[data-layout="inline"] > .gaia-readonly-trailing {
+  display: flex;
+  align-items: stretch;
+  flex: none;
 }
 
-.auth-panel .gaia-action-button.modify-email {
+.gaia-readonly-control[data-layout="inline"] > .gaia-readonly-trailing .gaia-action-button[data-variant="ghost"] {
   height: auto;
   min-height: 0;
   font-size: 0.875rem;
   line-height: 1.25rem;
   text-underline-offset: 0.1875rem;
+}
+
+.gaia-readonly-control[data-layout="inline"]:has(> .gaia-input[tabindex="-1"]):has(> .gaia-readonly-trailing :is(:focus-visible, [data-focus-visible])) {
+  border-color: var(--focus);
+  outline: 1px solid var(--focus);
+  outline-offset: 0;
+
+  > .gaia-readonly-trailing :is(:focus-visible, [data-focus-visible]) {
+    outline: none;
+    box-shadow: none;
+  }
+}
+
+.gaia-readonly-control[data-muted="true"] > .gaia-input {
+  color: var(--muted);
+}
+
+.gaia-readonly-control > .gaia-input:not(:focus) {
+  text-overflow: ellipsis;
+}
+
+.gaia-readonly-control > .gaia-input[tabindex="-1"]:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Embedded controls in read-only fields keep a transparent background across all states (DESIGN.md). */
+.gaia-readonly-trailing :is(.gaia-button, .gaia-action-button[data-variant="ghost"]):where([data-hovered]:not([data-pending])) {
+  background-color: transparent;
+}
+
+.gaia-button.gaia-copy-button {
+  inline-size: 2rem;
+  block-size: 2rem;
+  height: 2rem;
+  min-block-size: 0;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.gaia-button.gaia-copy-button:where([data-hovered]:not([data-pending])) {
+  background-color: transparent;
+  color: var(--foreground);
+}
+
+.gaia-button.gaia-copy-button:is(:focus-visible, [data-focus-visible]) {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 0;
+}
+
+@media (pointer: coarse) {
+  .gaia-button.gaia-copy-button::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 2.75rem) / 2);
+  }
+}
+
+.gaia-tooltip {
+  z-index: 120;
+  max-inline-size: min(260px, calc(100vw - 24px));
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--foreground);
+  color: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
+}
+
+@supports (corner-shape: squircle) {
+  .gaia-readonly-control[data-layout="overlay"] > .gaia-input,
+  .gaia-readonly-control[data-layout="inline"],
+  .gaia-button.gaia-copy-button { border-radius: 999px; corner-shape: squircle; }
+  .gaia-tooltip { border-radius: 16px; corner-shape: squircle; }
 }
 
 .auth-panel .gaia-button { font-weight: 500; }
@@ -1043,13 +1160,13 @@ body:has(.auth-panel) .gaia-action-toast-close {
   }
 
   .auth-panel,
-  .auth-panel :is(.gaia-input, .gaia-button, .notice, .email-with-modifier) { corner-shape: squircle; }
+  .auth-panel :is(.gaia-input, .gaia-button, .notice, .gaia-readonly-control[data-layout="inline"]) { corner-shape: squircle; }
 }
 
 @media (forced-colors: active) {
   .gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
 
-  .email-with-modifier:has(> .modify-email:is(:focus-visible, [data-focus-visible])) {
+  .gaia-readonly-control[data-layout="inline"]:has(> .gaia-input[tabindex="-1"]):has(> .gaia-readonly-trailing :is(:focus-visible, [data-focus-visible])) {
     border-color: Highlight;
     outline-color: Highlight;
   }
@@ -1361,7 +1478,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
 
 /* Forced colours drop the background that tells ⓘ, ⟳ and « … » apart: a border draws them. */
 @media (forced-colors: active) {
-  .gaia-button.gaia-icon-button:is(.gaia-info-button, .gaia-refresh, .gaia-dropdown-trigger) { border: 1px solid ButtonText; }
+  .gaia-button.gaia-icon-button:is(.gaia-info-button, .gaia-refresh, .gaia-dropdown-trigger, .gaia-copy-button) { border: 1px solid ButtonText; }
 }
 
 .gaia-info-popover {

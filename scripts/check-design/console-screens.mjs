@@ -465,7 +465,7 @@ export const consoleScreens = [
         async reached(page) {
           const shown = await invitationShown(page);
           await shown.getByRole('button', { name: 'Copier le lien' }).click();
-          await shown.getByText('Lien copié.', { exact: true }).waitFor();
+          await shown.getByRole('status').getByText('Copié', { exact: true }).waitFor();
         },
       },
       {

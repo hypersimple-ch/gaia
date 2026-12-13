@@ -1107,17 +1107,23 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       const copy = button(dialog, 'Copier le lien');
       const close = button(dialog, 'Fermer');
       const linkStep = await geometry(invitationLink, copy, close);
+      const invitationUrl = await readInvitationLink();
       await copy.click();
-      const copyResult = dialog.getByRole('status').getByText('Lien copié.', { exact: true });
+      const copyResult = dialog.getByRole('status').getByText('Copié', { exact: true });
       await copyResult.waitFor();
       if (!await dialog.isVisible()) throw Error('Copier a fermé la remise du lien.');
       if (await invitationLink.isEditable()
-        || await dialog.getByRole('alert').filter({ hasText: 'Lien copié.' }).count()
-        || !await invitationLink.evaluate(async element => await navigator.clipboard.readText() === element.value)) {
+        || await invitationLink.inputValue() !== 'Copié'
+        || await dialog.getByRole('alert').filter({ hasText: 'Copié' }).count()
+        || await page.evaluate(() => navigator.clipboard.readText()) !== invitationUrl) {
         throw Error('Le lien remis n’est pas en lecture seule, correctement copié et annoncé comme confirmation.');
       }
       await unchanged('Le retour de copie', linkStep, invitationLink, copy, close);
-      const invitationUrl = await discloseLink();
+      await invitationLink.focus();
+      if (await invitationLink.inputValue() !== invitationUrl) {
+        throw Error('Le focus sur le champ copiable n’a pas rétabli la valeur d’origine.');
+      }
+      await discloseLink();
       await expectFocus(inviteButton, 'Fermeture de la remise du lien');
       const announced = refreshToast.getByRole('alert');
       await announced.getByText('Invitation créée.', { exact: true }).waitFor();

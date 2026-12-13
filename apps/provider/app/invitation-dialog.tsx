@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, FieldFeedback, GaiaModal, GaiaTableModalTrigger, Input, Label, Notice, Pictogram, TextField, type GaiaModalAction } from '@gaia/ui';
+import { CopyableField, FieldFeedback, GaiaModal, GaiaTableModalTrigger, Input, Label, Notice, TextField, type GaiaModalAction } from '@gaia/ui';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
@@ -41,14 +41,11 @@ export function InvitationAction({ label, ...invitation }: InvitationProps & { l
 
 export function InvitationDialog({ action, slug, name, csrf, onClose }: InvitationProps & { onClose: () => void }) {
   const formId = useId();
-  const invitationInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   const mutating = useRef(false);
-  const copying = useRef(false);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [copyStatus, setCopyStatus] = useState('');
   const [emailError, setEmailError] = useState(false);
   const { title, instructions, submit, operation } = details[action];
   const endpoint = `/api/workspaces/${slug}/invitation`;
@@ -61,7 +58,6 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
     mutating.current = !disclose;
     setBusy(true);
     setError('');
-    setCopyStatus('');
     let navigating = false;
     try {
       const response = await fetch(`${endpoint}/${kind}`, { method: 'POST', body, cache: 'no-store', signal: controller.signal });
@@ -120,24 +116,6 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
     void post(operation, body);
   }
 
-  async function copy() {
-    const input = invitationInput.current;
-    if (!input || !handoff || request.current || copying.current) return;
-    copying.current = true;
-    setCopyStatus('');
-    try {
-      await navigator.clipboard.writeText(handoff.invitationUrl);
-      if (invitationInput.current === input && !request.current) setCopyStatus('Lien copié.');
-    } catch {
-      if (invitationInput.current !== input || request.current) return;
-      input.focus();
-      input.select();
-      setCopyStatus('Le lien est sélectionné. Copiez-le avec le raccourci clavier de votre appareil.');
-    } finally {
-      copying.current = false;
-    }
-  }
-
   // Disclosure can be cancelled safely. Once a change is submitted, wait for its result.
   const changing = busy && (action !== 'handoff' || handoff !== null);
   function cancel() {
@@ -169,20 +147,20 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
         {handoff && (
           <>
             <p>Destinataire : <strong>{handoff.email}</strong></p>
-            <TextField className="gaia-text-field" isReadOnly value={handoff.invitationUrl}>
-              <Label className="gaia-label">Lien d’invitation</Label>
-              <Input className="gaia-input" ref={invitationInput} autoComplete="off" />
-            </TextField>
-            <ActionButton variant="secondary" type="button" onPress={copy} isDisabled={changing}>
-              <Pictogram name="copier" /> Copier le lien
-            </ActionButton>
+            <CopyableField
+              label="Lien d’invitation"
+              value={handoff.invitationUrl}
+              copyLabel="Copier le lien"
+              fallbackMessage="Le lien est sélectionné. Copiez-le avec le raccourci clavier de votre appareil."
+              isDisabled={changing}
+            />
           </>
         )}
         <div className="invitation-feedback">
           {error && <Notice error>{error}</Notice>}
-          {((busy && !changing) || copyStatus) && (
+          {busy && !changing && (
             <p className="inventory-secondary" role="status">
-              {busy && !changing ? 'Chargement de l’invitation…' : copyStatus}
+              Chargement de l’invitation…
             </p>
           )}
         </div>
