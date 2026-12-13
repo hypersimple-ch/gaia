@@ -53,9 +53,12 @@ async function checked(command, args, options) {
 
 try {
   const selectors = process.argv.slice(2);
+  // `--web` runs only the browser recipes of the chat and the catalogue, as the CI does: one at a time,
+  // since each starts its own Next.js dev server in this checkout.
+  const webRecipes = selectors.length === 1 && selectors[0] === '--web';
   const suites = selectors.length ? (await readdir(join(backend, 'test'))).filter(file => !file.startsWith('.') && file.endsWith('.test.mjs')).sort() : [];
-  const selected = selectors.length === 1 ? suites.find(file => file === `${selectors[0]}.test.mjs`) : undefined;
-  if (selectors.length && !selected) throw new Error(`Unknown backend suite selection: ${selectors.join(' ')}. Available: ${suites.map(file => file.slice(0, -9)).join(', ')}`);
+  const selected = selectors.length === 1 && !webRecipes ? suites.find(file => file === `${selectors[0]}.test.mjs`) : undefined;
+  if (selectors.length && !webRecipes && !selected) throw new Error(`Unknown backend suite selection: ${selectors.join(' ')}. Available: --web, ${suites.map(file => file.slice(0, -9)).join(', ')}`);
   requireLocalDocker(process.env);
   await checked('pnpm', ['--filter', '@gaia/backend...', 'run', 'build'], { cancellable: true });
   checkInterrupted();
@@ -77,9 +80,13 @@ try {
   if (!/^127\.0\.0\.1:\d+$/.test(endpoint)) throw new Error(`Unexpected PostgreSQL endpoint: ${endpoint}`);
   checkInterrupted();
   const databaseUrl = `postgresql://postgres:${password}@${endpoint}/postgres`;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(PG[A-Z]+|DATABASE_URL|TEST_DATABASE_URL|NODE_TEST_CONTEXT)$/.test(key)));
+  // The web recipes need `--web`, which runs them one at a time: an exported switch must not start them in parallel.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(PG[A-Z]+|DATABASE_URL|TEST_DATABASE_URL|NODE_TEST_CONTEXT|GAIA_CHAT_WEB_RECIPE|GAIA_CATALOGUE_WEB_RECIPE)$/.test(key)));
   env.TEST_DATABASE_URL = databaseUrl;
-  const [command, args] = selected ? [process.execPath, ['--test', join('test', selected)]] : ['pnpm', ['run', 'test']];
+  if (webRecipes) Object.assign(env, { GAIA_CHAT_WEB_RECIPE: 'yes', GAIA_CATALOGUE_WEB_RECIPE: 'yes' });
+  const [command, args] = webRecipes
+    ? [process.execPath, ['--test', '--test-concurrency=1', '--test-name-pattern=^web\\b', ...suites.map(file => join('test', file))]]
+    : selected ? [process.execPath, ['--test', join('test', selected)]] : ['pnpm', ['run', 'test']];
   process.exitCode = (await run(command, args, { cwd: backend, env, cancellable: true })).code;
 } catch (error) {
   console.error(`Backend test setup failed: ${error.message}`);
