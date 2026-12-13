@@ -12,13 +12,15 @@ import { WorkspaceSidebar } from './workspace-sidebar';
 type ContextStage = { id: string; summary: string; model: AnswerModel };
 type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
 
-function chatErrorMessage(status?: string) {
-  return status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.'
-    : status === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.'
-    : status === 'limited' ? 'Limites atteintes'
-    : status === 'stopped' ? 'Génération arrêtée.'
-    : status === 'error' ? 'La génération a échoué.'
-    : 'Génération indisponible. Votre brouillon est conservé.';
+function chatErrorMessage(status?: string, source: 'http' | 'sse' = 'http') {
+  if (status === 'limited') return 'Limites atteintes';
+  if (status === 'context_incompatible') return 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.';
+  if (source === 'sse') {
+    if (status === 'unavailable') return 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.';
+    if (status === 'stopped') return 'Génération arrêtée.';
+    if (status === 'error') return 'La génération a échoué.';
+  }
+  return 'Génération indisponible. Votre brouillon est conservé.';
 }
 
 export function PrivateChat({ email, admin, initialPercent, children }: { email: string; admin: boolean; initialPercent: number | null; children: ReactNode }) {
@@ -115,7 +117,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         setConnectionLost(false);
         request.current = undefined;
         if (next.draft) setDraft(current => current || next.draft || '');
-        setError(chatErrorMessage(next.status));
+        setError(chatErrorMessage(next.status, 'sse'));
         if (next.status === 'unavailable' || next.status === 'context_incompatible') void catalogue.resetDefault();
         router.refresh();
         void refreshThreads().catch(() => setError('Historique indisponible.'));
@@ -166,7 +168,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       if (!response.ok) {
         const body = await response.json().catch(() => undefined);
         if (body?.error === 'unavailable' || body?.error === 'context_incompatible') { request.current = undefined; void catalogue.resetDefault(); }
-        setError(chatErrorMessage(typeof body?.error === 'string' ? body.error : undefined));
+        setError(chatErrorMessage(typeof body?.error === 'string' ? body.error : undefined, 'http'));
         return;
       }
       if (!selected) {
