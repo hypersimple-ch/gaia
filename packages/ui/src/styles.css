@@ -814,6 +814,10 @@ body {
   background: rgb(15 17 21 / 32%);
   overscroll-behavior: contain;
 }
+/* A window arrives at once and leaves in the fade of a notification. */
+@media (prefers-reduced-motion: no-preference) {
+  .gaia-modal-backdrop[data-exiting] { opacity: 0; transition: opacity 150ms ease; }
+}
 .gaia-modal-container { inline-size: min(32.5rem, 100%); min-inline-size: 0; margin: auto; }
 @media (width < 40rem) {
   .gaia-modal-container { margin-block-end: 0; }

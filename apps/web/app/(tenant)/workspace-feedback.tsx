@@ -40,7 +40,8 @@ export function WorkspaceFeedback({ administration }: { administration: boolean 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.current) return;
+    // The window that fades out after a sending no longer sends.
+    if (request.current || !open) return;
     const text = message.trim();
     if (!text) {
       refuse(emptyMessage);
@@ -82,7 +83,7 @@ export function WorkspaceFeedback({ administration }: { administration: boolean 
       setSent(false);
       setOpen(true);
     }}><Pictogram name="avis" />Donner votre avis</Button>
-    {open && <GaiaModal title="Votre avis sur Gaia" isPending={busy} onClose={close}
+    <GaiaModal title="Votre avis sur Gaia" isOpen={open} isPending={busy} onClose={close}
       description="Un problème, une idée, une remarque : écrivez-nous. L’équipe Gaia lit chaque message."
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: close },
@@ -98,7 +99,7 @@ export function WorkspaceFeedback({ administration }: { administration: boolean 
             if (error === emptyMessage && value.trim()) setError(undefined);
           }} />
       </form>
-    </GaiaModal>}
+    </GaiaModal>
     <ActionToast title={sent && !open ? 'Merci, votre message est envoyé.' : undefined} onDismiss={() => setSent(false)} />
   </>;
 }

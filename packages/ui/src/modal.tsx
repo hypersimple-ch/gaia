@@ -58,7 +58,7 @@ export type GaiaModalAction = {
 
 export function GaiaModal({
   title, subject, description, children, actions, onClose, className, headingRef,
-  isPending = false,
+  isPending = false, isOpen = true,
 }: {
   title: string;
   subject?: string;
@@ -67,6 +67,8 @@ export function GaiaModal({
   actions: readonly GaiaModalAction[];
   onClose: () => void;
   isPending?: boolean;
+  /** Closed, the window leaves in a fade, as a notification does. Unmounted instead, it leaves at once. */
+  isOpen?: boolean;
   className?: string;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
@@ -79,7 +81,7 @@ export function GaiaModal({
   }
 
   return (
-    <ModalOverlay isOpen onOpenChange={open => { if (!open) close(); }}
+    <ModalOverlay isOpen={isOpen} onOpenChange={open => { if (!open) close(); }}
       className="gaia-modal-backdrop" isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
       <Modal className="gaia-modal-container" style={theme}>
         <Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} aria-describedby={describedBy}>

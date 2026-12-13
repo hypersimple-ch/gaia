@@ -862,6 +862,8 @@ export const screens = [
           const dialog = await feedbackSent(page);
           await dialog.waitFor({ state: 'detached' });
           await page.getByText('Merci, votre message est envoyé.').waitFor();
+          // The window has faded out: the focus is back on what opened it.
+          await page.getByRole('button', { name: 'Donner votre avis' }).and(page.locator(':focus')).waitFor();
         },
       },
       {
