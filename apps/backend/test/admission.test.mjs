@@ -136,7 +136,7 @@ async function sessionCookie(response) {
 async function assertAdmin(tenant, cookie) {
   const response = await tenant.request('/api/me', { cookie });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await response.json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
 }
 
 function tenantFixture(t) {
@@ -353,7 +353,7 @@ test('company invitations bind one normalized address, rotate links, and activat
   assert.equal((await signIn(tenant, loser, address)).status, 401);
   const memberCookie = await sessionCookie(await signIn(tenant, winner, address));
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: memberCookie })).json(),
-    { email: address, role: 'member', designer: true });
+    { email: address, role: 'member', designer: true, feedbackEnabled: false });
   assert.equal((await tenant.request('/api/admin/users', { cookie: memberCookie })).status, 403);
   assert.equal((await tenant.request(path, { cookie: memberCookie, body })).status, 403);
   assert.equal((await tenant.request(`${path}/${id}/resend`, { cookie, method: 'POST' })).status, 404);
@@ -405,7 +405,7 @@ test('administrator changes take effect on existing sessions without permitting 
   assert.deepEqual(changes.map(({ status }) => status), [204, 204]);
   assert.equal((await change(initialCookie, newId, { designer: false })).status, 204);
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: newCookie })).json(),
-    { email: newAddress, role: 'admin', designer: false });
+    { email: newAddress, role: 'admin', designer: false, feedbackEnabled: false });
 
   const [initial, promoted] = await Promise.all([
     change(initialCookie, newId, { role: 'member', designer: true }),
@@ -421,7 +421,7 @@ test('administrator changes take effect on existing sessions without permitting 
   const state = await (await tenant.request('/api/admin/users', { cookie: remainingCookie })).json();
   assert.deepEqual(state.members.map(({ role }) => role).sort(), ['admin', 'member']);
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: demotedCookie })).json(), {
-    email: initial.status === 204 ? newAddress : email, role: 'member', designer: true,
+    email: initial.status === 204 ? newAddress : email, role: 'member', designer: true, feedbackEnabled: false,
   });
   const { events } = await (await tenant.request('/api/admin/journal', { cookie: remainingCookie })).json();
   assert.deepEqual(events.filter(({ action }) => action === 'member_rights_changed').map(({ actorEmail, targetEmail }) =>
@@ -844,7 +844,7 @@ test('provider adjustments are authorized, preserve current budgets, and expose 
     next: { startsOn: initial.endsOn, endsOn: (await admin()).next.endsOn, envelope: 120 },
   }, 'the provider receives envelope details, not private individual data');
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: memberCookie })).json(), {
-    email: 'colleague@example.test', role: 'member', designer: false,
+    email: 'colleague@example.test', role: 'member', designer: false, feedbackEnabled: false,
   });
   assert.equal((await tenant.request('/api/admin/credits', { cookie: memberCookie })).status, 403);
   const { events } = await (await tenant.request('/api/admin/journal', { cookie })).json();

@@ -17,6 +17,7 @@ type Workspace = {
   invitation_consumed_at: Date | null;
   google_login_enabled: Generated<boolean>;
   google_login_revision: Generated<number>;
+  feedback_enabled: Generated<boolean>;
 };
 
 type Rights = { role: 'admin' | 'member'; designer: boolean };
@@ -45,6 +46,7 @@ export type TenantDatabase = CreditTables & {
     reason: Generated<string | null>;
   };
   user: { id: string; email: string };
+  gaia_feedback: { id: Generated<string>; created_at: Generated<Date>; user_id: string; email: string; page: string; message: string };
   gaia_schema_migration: { version: number };
 };
 

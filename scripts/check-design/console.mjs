@@ -73,6 +73,32 @@ export const catalogueVide = { revision: '00000000-0000-4000-8000-000000000000',
 export const connexionGoogle = { google: true, revision: 3 };
 export const connexionGoogleDesactivee = { google: false, revision: 3 };
 
+// « Recueillir les avis » of an espace (GET /api/feedback/setting, ticket #238): on, as in the espace of the
+// pilot; and off, as in every espace until the fournisseur turns it on.
+export const recueilAvis = { enabled: true };
+export const recueilAvisEteint = { enabled: false };
+
+// The avis d'utilisateur each espace answers (GET /api/feedback/provider), newest first: fictitious people
+// and messages, each page of the closed list, a message of several lines and a long address. An espace of the
+// inventory that is not named here answers that it has none.
+const avis = (id, createdAt, email, page, message) => ({ id, createdAt, email, page, message });
+const avisParEspace = {
+  'cabinet-alpes': [
+    avis('5f0c2b1e-8a47-4d39-b6f2-0c9e7d1a3b54', '2026-12-12T13:32:00.000Z', 'marie.rochat@cabinet-alpes.example', 'chat',
+      'Le bouton « Copier » ne répond pas sur mon téléphone.\nJe dois sélectionner le texte à la main, puis le coller dans mon courrier.'),
+    avis('7a1d4e6c-2b35-4f80-9c1e-6d8f0a2b4c71', '2026-12-09T07:12:00.000Z', 'p.nguyen@cabinet-alpes.example', 'administration-journal',
+      'Le journal est clair. Une idée : pouvoir le filtrer par personne.'),
+  ],
+  'carbone-architectes': [
+    avis('9c3e5f7a-4d16-4b92-8e0f-1a2b3c4d5e68', '2026-12-12T08:05:00.000Z', 'l.favre@carbone-architectes.example', 'administration-credits',
+      'Je ne comprends pas la différence entre l’enveloppe et le budget individuel.\n\nEst-ce que les crédits non utilisés reviennent à l’entreprise à la fin du mois ?'),
+    avis('2e4a6c8e-0b13-4d57-a9c1-3f5b7d9e1a26', '2026-12-10T16:48:00.000Z', 'jean-baptiste.de-montmollin@carbone-architectes.example', 'administration-utilisateurs',
+      'Très pratique pour inviter mes collègues, merci.'),
+  ],
+};
+export const aucunAvis = { feedback: [] };
+export const avisDe = (slug) => ({ feedback: avisParEspace[slug] ?? [] });
+
 // The common registry of AI services the console holds (« Modèles », ticket #209): two fictitious services,
 // each with its named inference connections. No key appears here: a key is never read back.
 export const registreServices = [

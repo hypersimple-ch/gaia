@@ -137,12 +137,12 @@ const harness = await startProviderRecetteHarness({
 try {
   const { origin, orionOrigin, tenantState, page } = harness;
 
-  // Verify global navigation has only Espaces and Service IA, and persistent Console fournisseur brand.
+  // Verify global navigation has only Espaces, Service IA and Avis, and persistent Console fournisseur brand.
   await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).getByText('Console fournisseur', { exact: true }).waitFor();
   const navLinks = page.getByRole('navigation', { name: 'Console fournisseur' }).getByRole('link');
   assert.deepEqual(
     (await navLinks.allInnerTexts()).map(text => text.trim()),
-    ['Espaces', 'Service IA'],
+    ['Espaces', 'Service IA', 'Avis'],
   );
 
   // Legacy /modeles redirects to /service-ia.

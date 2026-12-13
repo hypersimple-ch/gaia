@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, FieldError, Input, Label, SearchField, Text, TextField } from "react-aria-components";
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, TextField } from "react-aria-components";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Pictogram } from "./notice";
 
 type FieldFeedbackProps = {
@@ -165,6 +165,66 @@ export function PasswordField({
       </div>
       <FieldFeedback reserveLine={reserveLine} description={description} error={error} messages={messages} />
     </TextField>
+  );
+}
+
+/**
+ * A field of several lines, with its label (DESIGN.md, field-multiline). Entrée adds a line. While `pending`,
+ * the text can be read and selected, not changed.
+ */
+export function GaiaTextArea({
+  name, label, value, onChange, isRequired, autoFocus, pending, maxLength, rows = 5, description, error, reserveLine = true,
+  inputRef,
+}: Pick<FieldFeedbackProps, "description" | "error" | "reserveLine"> & {
+  name: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  isRequired?: boolean;
+  autoFocus?: boolean;
+  pending?: boolean;
+  /** The field stops at this length: no counter is shown. */
+  maxLength?: number;
+  rows?: number;
+  /** The field itself, for a screen that puts the focus back in it after an error. */
+  inputRef?: Ref<HTMLTextAreaElement>;
+}) {
+  return (
+    <TextField
+      className="gaia-text-field"
+      name={name}
+      value={value}
+      onChange={onChange}
+      isRequired={isRequired}
+      autoFocus={autoFocus}
+      isReadOnly={pending}
+      validationBehavior="aria"
+      isInvalid={Boolean(error)}
+    >
+      <Label className="gaia-label">{label}</Label>
+      <TextArea className="gaia-input" ref={inputRef} rows={rows} maxLength={maxLength} />
+      <FieldFeedback reserveLine={reserveLine} description={description} error={error} />
+    </TextField>
+  );
+}
+
+/**
+ * An interrupteur, then its label (DESIGN.md, switch). It shows the state it is given. While `isPending`, it
+ * stays in that state, keeps the focus and ignores a second press; the Gaia spinner shows after the label, at
+ * a place always kept, so that the label never moves.
+ */
+export function GaiaSwitch({ children, isPending, isReadOnly, ...props }: Omit<ComponentProps<typeof SwitchField>, "children" | "className"> & {
+  children: ReactNode;
+  isPending?: boolean;
+}) {
+  return (
+    <SwitchField {...props} isReadOnly={isPending || isReadOnly} className="gaia-switch-field">
+      <SwitchButton className="gaia-switch" data-pending={isPending || undefined}>
+        <span className="gaia-switch-indicator" aria-hidden="true"><span className="gaia-switch-thumb" /></span>
+        <span className="gaia-switch-label">{children}</span>
+        <span className="gaia-switch-progress" aria-hidden="true">{isPending && <GaiaSpinner />}</span>
+      </SwitchButton>
+    </SwitchField>
   );
 }
 
