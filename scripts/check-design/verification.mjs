@@ -167,6 +167,10 @@ function mockupValue(element, property) {
   return element.values[mockupProperty[property]] ?? null;
 }
 
+// The kind of an element, as a mockup and the application may draw it: a button and a link that look alike
+// are often one in a mockup and the other in the code.
+const kindOf = (tag) => (['button', 'a'].includes(tag) ? 'action' : tag);
+
 // The values the delivered mockups give the elements of a line, found by their kind and the text they show
 // (an element with no text cannot be found in them): for each property, the distinct values with the mockups
 // that show them. `searched` lists the texts looked for.
@@ -174,10 +178,10 @@ export function mockupValuesOf(occurrences, mockups) {
   const sought = new Map();
   for (const { element } of occurrences) {
     const text = shownText(element);
-    if (text) sought.set(`${tagOf(element)}|${text}`, { tag: tagOf(element), text });
+    if (text) sought.set(`${kindOf(tagOf(element))}|${text}`, { kind: kindOf(tagOf(element)), text });
   }
   const properties = [...new Set(occurrences.map(({ property }) => property).filter(Boolean))];
-  const matches = mockups.filter((candidate) => [...sought.values()].some(({ tag, text }) => candidate.tag === tag
+  const matches = mockups.filter((candidate) => [...sought.values()].some(({ kind, text }) => kindOf(candidate.tag) === kind
     && (text.endsWith('…') ? candidate.text.startsWith(text.slice(0, -1)) : candidate.text === text)));
   const values = properties.map((property) => {
     const found = Map.groupBy(matches.map((element) => ({ value: mockupValue(element, property), file: element.file }))

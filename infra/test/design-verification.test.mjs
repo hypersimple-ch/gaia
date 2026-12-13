@@ -137,12 +137,16 @@ test('a line is classified by where it is found and by which of the entry and th
 test('an element is found in the mockups by its kind and its text, a text cut by an ellipsis by its beginning', () => {
   const mockups = [
     { file: 'a.html', tag: 'button', text: 'Préparation de l’assemblée générale de la coopérative', values: { height: '34px' } },
-    { file: 'b.html', tag: 'a', text: 'Continuer', values: { height: '20px' } },
+    { file: 'b.html', tag: 'label', text: 'Continuer', values: { height: '20px' } },
+    { file: 'c.html', tag: 'a', text: 'Voir le journal', values: { height: '40px' } },
   ];
   const found = mockupValuesOf([{ element: 'button.chat-result « Préparation de l’assemblée générale de l… »', property: 'hauteur' },
     { element: 'button « Continuer »', property: 'hauteur' }], mockups);
 
   assert.deepEqual(found.values, [{ property: 'hauteur', values: [{ value: '34px', files: ['a.html'] }] }]);
+  // A link of the mockup drawn as a button in the code is the same action.
+  assert.deepEqual(mockupValuesOf([{ element: 'button.gaia-button « Voir le journal »', property: 'hauteur' }], mockups).values,
+    [{ property: 'hauteur', values: [{ value: '40px', files: ['c.html'] }] }]);
   assert.deepEqual(mockupValuesOf([{ element: 'input#email.gaia-input', property: 'hauteur' }], mockups).searched, []);
 });
 
@@ -179,7 +183,7 @@ test('a verdict given on the page stays when it is closed and opened again, and 
   const kept = again.locator('.line[data-id="desaccord:button-primary:hauteur"]');
   assert.equal(await kept.getByLabel('La fiche est en retard : la mettre à jour').isChecked(), true);
   assert.equal(await kept.getByLabel('Note').inputValue(), '36 px sur ordinateur, décidé le 12.12');
-  assert.match(await again.locator('.decided').textContent(), /^1 lignes tranchées sur \d+$/);
+  assert.match(await again.locator('.decided').textContent(), /^1 ligne tranchée sur \d+$/);
 
   const [download] = await Promise.all([again.waitForEvent('download'), again.getByRole('button', { name: 'Exporter la liste de travail (Markdown)' }).click()]);
   const text = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString('utf8'));

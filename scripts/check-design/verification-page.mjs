@@ -212,7 +212,8 @@ const script = (storage, generated) => `
       const own = lines.filter((line) => line.dataset.part === part.dataset.partCount);
       part.textContent = own.filter((line) => line.hasAttribute('data-decided')).length + ' / ' + own.length;
     }
-    document.querySelector('.decided').textContent = lines.filter((line) => line.hasAttribute('data-decided')).length + ' lignes tranchées sur ' + lines.length;
+    const decided = lines.filter((line) => line.hasAttribute('data-decided')).length;
+    document.querySelector('.decided').textContent = decided + (decided > 1 ? ' lignes tranchées' : ' ligne tranchée') + ' sur ' + lines.length;
   };
   const changed = (line) => {
     const given = read(line);
