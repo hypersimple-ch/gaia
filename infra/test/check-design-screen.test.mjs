@@ -9,7 +9,7 @@ import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
 import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
-import { atRest, screenCheck } from '../../scripts/check-design/page.mjs';
+import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -1223,6 +1223,68 @@ test('couleurs-forcees: under forced colours only this rule applies; otherwise i
   const usual = (await run(t, design)).findings.map((finding) => finding.rule);
   assert.ok(!usual.includes('couleurs-forcees'), JSON.stringify(usual));
   for (const rule of ['fond', 'sans-fiche', 'contraste-texte', 'erreur-sans-phrase', 'debordement']) assert.ok(usual.includes(rule), rule);
+});
+
+// A page `height` px tall, on nuit, with a button at the bottom that shows a border under forced colours only:
+// a transparent one, which they draw. Open on a phone, as the command opens it, under forced colours or not.
+async function nuitPage(t, height, { forcedColours = true } = {}) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  t.after(() => page.close());
+  if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>
+    <div style="display: flex; align-items: end; height: ${height}px; padding: 24px; background: #263E6C">${forcedButton('border: 1px solid transparent')}</div>`);
+  return page;
+}
+
+// The size of a capture, and how many of its pixels are exactly the given colour, from the given row of the
+// image on, read in Chromium.
+async function pixelsOf(t, file, hex, { from = 0 } = {}) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  return page.evaluate(async ({ data, rgb, from }) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.fromBase64(data)], { type: 'image/png' }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, from, bitmap.width, bitmap.height - from).data;
+    let count = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index] === rgb[0] && pixels[index + 1] === rgb[1] && pixels[index + 2] === rgb[2]) count += 1;
+    }
+    return { width: bitmap.width, height: bitmap.height, count };
+  }, { data: readFileSync(file).toString('base64'), rgb: [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16)), from });
+}
+
+// A screen 844 px tall at 390 px, captured at two image pixels per page pixel: a page exactly as tall fits it.
+test('couleurs-forcees: a page taller than the screen is captured and inspected under forced colours, before and after its capture, as one that fits', async (t) => {
+  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const folder = mkdtempSync(join(tmpdir(), 'gaia check-design-screen-capture-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  for (const [height, shown] of [[844, 844], [2000, 2000]]) {
+    const page = await nuitPage(t, height);
+    const found = async () => (await check.inspect(page, gaiaParDefaut, { forcedColours: true })).map((finding) => `${finding.rule} ${finding.element}`);
+    assert.deepEqual(await found(), [], `${height} px, avant la capture`);
+    const file = join(folder, `${height}.png`);
+    await capturePage(page, file, { forcedColours: true });
+    assert.deepEqual(await found(), [], `${height} px, après la capture`);
+    assert.deepEqual(await pixelsOf(t, file, '#263E6C'), { width: 780, height: shown * 2, count: 0 }, `${height} px, capture`);
+    // The button, at the bottom of the page, is drawn on the capture in the text colour of forced colours.
+    assert.ok((await pixelsOf(t, file, '#000000', { from: (shown - 100) * 2 })).count > 0, `${height} px, bas de la capture`);
+  }
+});
+
+test('couleurs-forcees: a page not under forced colours in their pass, or under them in another, stops the inspection', async (t) => {
+  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const off = await nuitPage(t, 600, { forcedColours: false });
+  await assert.rejects(check.inspect(off, gaiaParDefaut, { forcedColours: true }), /^Error: la page n’est pas en couleurs forcées, alors que ce passage l’est ; /);
+  const on = await nuitPage(t, 600);
+  await assert.rejects(check.inspect(on, gaiaParDefaut), /^Error: la page est en couleurs forcées, alors que ce passage ne l’est pas ; /);
+  // A capture beyond the screen leaves a page that still matches (forced-colors: active), but no longer
+  // paints them.
+  const dropped = await nuitPage(t, 2000);
+  await dropped.screenshot({ fullPage: true });
+  await assert.rejects(check.inspect(dropped, gaiaParDefaut, { forcedColours: true }),
+    /^Error: la page n’est pas en couleurs forcées, alors que ce passage l’est : elle répond encore à \(forced-colors: active\), mais ne les applique plus ; /,
+    'Chromium garde peut-être maintenant les couleurs forcées après une capture au-delà de l’écran : ce cas ne se reproduit plus ainsi');
 });
 
 // The rules of the logo, tested on their own; the tests above leave them out.
