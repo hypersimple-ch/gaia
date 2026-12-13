@@ -322,7 +322,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   // Each button and field once, by the borders and outlines that draw it, its own and those of what it
   // contains, as forced colours leave them; a field also by those of the boxes just around it, no taller
   // than half again the field, as a field with an action beside it is drawn. A hidden, disabled or exempted
-  // control is left out.
+  // control is left out, and so is a field one can only read.
   function forcedBorders() {
     const record = recorder();
     const controls = [];
@@ -340,7 +340,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (!['button', 'textbox', 'combobox', 'checkbox', 'switch'].includes(role) || seen.has(element)) continue;
       seen.add(element);
       const subject = subjectOf(element);
-      if (!subject || !shown(subject) || insideExempt(element) || exempt.has(subject) || inactive(element)) continue;
+      if (!subject || !shown(subject) || insideExempt(element) || exempt.has(subject) || inactive(element) || readOnlyOutOfReach(element)) continue;
       const boxes = [...familyOf(subject), ...(['textbox', 'combobox'].includes(role) ? framing(subject) : [])];
       controls.push({ label: describe(subject), marks: marksAround(boxes, borderKinds).map(record.mark) });
     }

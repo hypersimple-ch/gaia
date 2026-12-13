@@ -1315,6 +1315,15 @@ test('couleurs-forcees: a hidden, disabled or exempted control is silent', async
   { forcedColours: true, exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
 });
 
+test('couleurs-forcees: a read-only field the keyboard reaches is a control; one out of its reach is not', async (t) => {
+  const readOnly = (name, attributes = '') => `<input aria-label="${name}" value="ada@example.test" readonly ${attributes} style="border: 0; background: #F1F4F8">`;
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', `
+    ${readOnly('Lecture seule au clavier')}
+    ${readOnly('Lecture seule hors du clavier', 'tabindex="-1"')}`, { forcedColours: true }), [
+    'couleurs-forcees input « Lecture seule au clavier »',
+  ]);
+});
+
 test('couleurs-forcees: under forced colours only this rule applies; otherwise it does not', async (t) => {
   const page = `<div style="width: 600px"><p style="color: #C3CCD7">Pâle</p>
     <input aria-label="Adresse" aria-invalid="true"><button class="piece" style="border: 0; background: #F1F4F8">Envoyer</button></div>`;

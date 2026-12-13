@@ -102,7 +102,6 @@
     {"rule":"couleurs-forcees","ecran":"console service ia","element":"button#(généré).gaia-button.gaia-icon-button « Effacer la recherche »","apparence":"Gaia par défaut","couleursForcees":true},
     {"rule":"couleurs-forcees","ecran":"invitation","element":"button#(généré).gaia-button.gaia-icon-button « Afficher : choisissez un mot de passe »","apparence":"Gaia par défaut","couleursForcees":true},
     {"rule":"couleurs-forcees","ecran":"invitation","element":"button#(généré).gaia-button.gaia-icon-button « Afficher : répétez-le »","apparence":"Gaia par défaut","couleursForcees":true},
-    {"rule":"couleurs-forcees","ecran":"invitation","element":"input#email.gaia-input","apparence":"Gaia par défaut","couleursForcees":true},
     {"rule":"dimensions","ecran":"administration crédits","component":"avatar","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"dimensions","ecran":"administration crédits","component":"avatar","apparence":"Gris","couleursForcees":false},
     {"rule":"dimensions","ecran":"administration crédits","component":"avatar","apparence":"Jaune","couleursForcees":false},
