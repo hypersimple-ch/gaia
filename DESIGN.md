@@ -408,6 +408,8 @@ exceptions:
     raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
   - selecteur: ".google-login-button"
     raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
+  - selecteur: ".chat-copy:hover, .chat-history-menu:hover, .chat-history-search > button:hover"
+    raison: "Survol des boutons à pictogramme du chat : son fond pâle (#E5E8ED), sous 3:1 et qui ne suit pas la couleur de l'espace, est gardé par décision du responsable du design (#245)."
 ---
 
 # Design System: Gaia

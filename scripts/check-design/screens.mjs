@@ -16,8 +16,9 @@
 // have a budget, and the two 80 % alerts the administrateur has not read (budget and envelope); a pending
 // invitation for ada@example.test, the one the invitation screen opens (`espace.invitation`); and the
 // answers of the administration interfaces for that espace (`espace.donnees`: users, credits, journal), from
-// which administration.mjs makes the answers the espace does not give by itself.
-// The private chat has no model and no conversation in it: what it shows comes from chat.mjs.
+// which administration.mjs makes the answers the espace does not give by itself; connexion.mjs makes the
+// refusal of a wrong password. The private chat has no model and no conversation in it: what it shows comes
+// from chat.mjs.
 import { readdirSync } from 'node:fs';
 import { sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -25,6 +26,7 @@ import * as administration from './administration.mjs';
 import { answered, held, streamed } from './answers.mjs';
 import { apparences, gaiaParDefaut } from './apparences.mjs';
 import * as chat from './chat.mjs';
+import * as connexion from './connexion.mjs';
 
 // A phone and a laptop: every state is shown at both widths, unless it exists at only one of them.
 export const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
@@ -192,6 +194,16 @@ function byPrecedence(a, b) {
   return 0;
 }
 
+// From here on, the page never fires the timers of a second or more it starts, so that what leaves on its own
+// after a while stays while the state is inspected, as a held request keeps a state waiting: « Copié », two
+// seconds. Shorter timers, which a click or a transition may need, still fire, and so do those already started.
+export async function holdTimers(page) {
+  await page.evaluate(() => {
+    const start = window.setTimeout;
+    window.setTimeout = (callback, delay, ...rest) => (delay >= 1000 ? 0 : start(callback, delay, ...rest));
+  });
+}
+
 // What shows the connexion screen at its first step.
 async function addressStep(page) {
   await page.getByRole('heading', { name: 'Connexion', exact: true }).waitFor();
@@ -205,6 +217,13 @@ async function passwordStep(page) {
   await page.getByLabel('Adresse e-mail').fill('admin@example.test');
   await page.getByRole('button', { name: 'Continuer' }).click();
   await page.getByRole('button', { name: 'Se connecter', exact: true }).waitFor();
+}
+
+// A password typed in at the second step, and sent.
+async function passwordSubmitted(page) {
+  await passwordStep(page);
+  await page.getByLabel('Mot de passe', { exact: true }).fill('mot-de-passe-fictif');
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
 }
 
 // The invitation screen, once the link is verified.
@@ -320,13 +339,21 @@ async function newConversation(page) {
   await modelChosen(page);
 }
 
-// The conversation open: its title, the question, Gaia's answer and its variants.
-async function openConversation(page) {
+// A conversation open: its title, the question and Gaia's answer, whole or begun.
+async function shownConversation(page) {
   await page.getByRole('heading', { name: chat.conversation.title, level: 1 }).waitFor();
   await page.getByRole('article', { name: 'Gaia' }).getByText(/^Voici les cinq points essentiels/).waitFor();
-  await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
   await modelChosen(page);
 }
+
+// The conversation open, finished, with its variants.
+async function openConversation(page) {
+  await shownConversation(page);
+  await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
+}
+
+// An action under a message of the open conversation: one of Gaia's (`Gaia`) or of the member's (`Vous`).
+const messageAction = (page, author, action) => page.getByRole('article', { name: author }).getByRole('button', { name: action, exact: true });
 
 // The menu of the open conversation, from its header, then one of its items.
 async function conversationMenu(page, item) {
@@ -435,9 +462,33 @@ export const screens = [
         etat: 'attente',
         reponses: { 'POST /api/auth/sign-in/email': held },
         async reached(page) {
-          await passwordStep(page);
-          await page.getByLabel('Mot de passe', { exact: true }).fill('mot-de-passe-fictif');
-          await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+          await passwordSubmitted(page);
+          await page.getByRole('button', { name: 'Connexion…' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'mot de passe incorrect',
+        reponses: { 'POST /api/auth/sign-in/email': connexion.wrongPassword },
+        async reached(page) {
+          await passwordSubmitted(page);
+          await page.getByText('Adresse e-mail ou mot de passe incorrect', { exact: true }).waitFor();
+        },
+      },
+      {
+        // Back from Google with an account the espace does not know.
+        etat: 'erreur sous un champ', variante: 'connexion Google refusée',
+        path: '/connexion?google=refused',
+        async reached(page) {
+          await addressStep(page);
+          await page.getByText('Connexion Google refusée', { exact: true }).waitFor();
+        },
+      },
+      {
+        etat: 'attente', variante: 'connexion Google',
+        reponses: { 'POST /api/auth/google/start': held },
+        async reached(page) {
+          await addressStep(page);
+          await page.getByRole('button', { name: 'Se connecter avec Google' }).click();
           await page.getByRole('button', { name: 'Connexion…' }).waitFor();
         },
       },
@@ -573,9 +624,28 @@ export const screens = [
         },
       },
       {
+        // The espace fails while the members load: the tab offers to try again.
+        etat: 'erreur sous un champ', variante: 'erreur serveur',
+        reponses: { 'GET /api/admin/users': administration.serverError },
+        async reached(page) {
+          await usersTab(page);
+          await page.getByText('Impossible de charger cette page.', { exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
         etat: 'accès retiré',
         reponses: { 'GET /api/admin/users': administration.forbidden },
         reached: accessRemoved,
+      },
+      {
+        etat: 'accès retiré', variante: 'session expirée',
+        reponses: { 'GET /api/admin/users': administration.sessionExpired },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
+          await page.getByText('Votre session a expiré.', { exact: true }).waitFor();
+          await page.getByRole('link', { name: 'Se reconnecter' }).waitFor();
+        },
       },
       { etat: 'menu ouvert', reached: accountMenu(usersTab) },
     ],
@@ -703,6 +773,39 @@ export const screens = [
       },
       { etat: 'repos', variante: 'renommage', path: conversationPath, reponses: withConversation, reached: renaming },
       { etat: 'repos', variante: 'avis de crédits', session: 'administrateur', reponses: withHistory, reached: creditNotice },
+      {
+        // The pointer on the copy of Gaia's answer: its tooltip, which the pointer keeps open.
+        etat: 'repos', variante: 'infobulle',
+        path: conversationPath, reponses: withConversation, survol: true,
+        async reached(page) {
+          await openConversation(page);
+          // React Aria opens a tooltip on hover only once the pointer has moved in the page, as a hand moves a
+          // mouse: on a page just opened, the pointer enters the button before its first move.
+          await page.mouse.move(1, 1);
+          await messageAction(page, 'Gaia', 'Copier').hover();
+          await page.getByRole('tooltip').filter({ hasText: 'Copier' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'modification d’un message',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) {
+          await openConversation(page);
+          await messageAction(page, 'Vous', 'Modifier').click();
+          await page.getByText('Modification d’un message').waitFor();
+          await page.getByRole('button', { name: 'Envoyer la modification' }).waitFor();
+        },
+      },
+      {
+        // What « Arrêter » leaves: the start of Gaia's answer, and the conversation stopped.
+        etat: 'repos', variante: 'réponse arrêtée',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.stoppedConversation]]) },
+        async reached(page) {
+          await shownConversation(page);
+          await page.getByText('Génération arrêtée.', { exact: true }).waitFor();
+        },
+      },
       {
         // The history is still asked: nothing can be written yet.
         etat: 'chargement', variante: 'historique',
@@ -864,6 +967,18 @@ export const screens = [
           const dialog = await deleteDialog(page);
           await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
           await page.getByText('Conversation supprimée.').waitFor();
+        },
+      },
+      {
+        // « Copié » would leave after two seconds, before the state is inspected: the page's timers are held
+        // first. The page writes the answer to its clipboard.
+        etat: 'réussite', variante: 'copié',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) {
+          await openConversation(page);
+          await holdTimers(page);
+          await messageAction(page, 'Gaia', 'Copier').click();
+          await page.getByText('Copié', { exact: true }).waitFor();
         },
       },
       {
