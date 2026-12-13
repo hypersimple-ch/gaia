@@ -1,7 +1,8 @@
 // The design ratchet as a command: given the findings of the design checks (their --json), the list of known
 // findings of the branch and that of the base branch, in disposable folders, it fails on any finding the list
-// does not hold, on any entry the base branch does not hold, and on any entry no longer found. No browser, no
-// Docker.
+// does not hold, on any entry the base branch does not hold, and on any entry no longer found. A finding of
+// the rendered check that the list already holds on another screen is inherited: --inherit adds it to the
+// list, and the base branch lets it in. No browser, no Docker.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -152,11 +153,14 @@ test('a finding on a screen is told by its rule, screen, component entry and pas
     onScreen({ ecran: 'invitation' }),
     onScreen({ apparence: 'Gaia par défaut', couleursForcees: true, rule: 'couleurs-forcees' })] });
   assert.equal(others.status, 1);
-  assert.match(others.summary, /3 nouveaux écarts/);
+  // Another pass or another rule is a new finding; another screen alone is not in the list either, but
+  // inherited from the screen the list holds it on.
+  assert.match(others.summary, /2 nouveaux écarts/);
   // Where it shows first, what the check says of it, and how many more times it shows.
   assert.match(others.summary, /`rayon · connexion · button-primary-large · Rouge` — connexion \(attente, Rouge, 1366 px\) : rayon : trouvé « 4px », attendu « 999px »\. \(et 1 autre état ou largeur\)/);
-  assert.match(others.summary, /`rayon · invitation · button-primary-large · Jaune`/);
   assert.match(others.summary, /`couleurs-forcees · connexion · button-primary-large · Gaia par défaut, couleurs forcées`/);
+  assert.match(others.summary, /1 écart hérité/);
+  assert.match(others.summary, /`rayon · invitation · button-primary-large · Jaune`.* Déjà connu sur « connexion »\./);
 });
 
 test('an element without a component entry is the same whatever the ids React gives it and the numbers it shows', (t) => {
@@ -357,6 +361,100 @@ test('in GitHub Actions, a failure is also an error annotation that sends to the
   const passed = ratchet(t, { list: listOf({ code: [known] }), code: [inCode()], env });
   assert.equal(passed.status, 0, passed.stderr);
   assert.doesNotMatch(passed.stdout, /::error/);
+});
+
+// A finding of a component entry the list already holds on another screen, and one of a kind it does not hold.
+const row = { rule: 'hauteur', ecran: 'console espaces', component: 'table-row', apparence: 'Gaia par défaut', couleursForcees: false };
+const onRow = (fields) => onScreen({ rule: 'hauteur', ecran: 'console espaces', component: 'table-row', apparence: 'Gaia par défaut',
+  message: 'hauteur : trouvé « 200px », attendu « 52px ».', ...fields });
+const unknownKind = onScreen({ ecran: 'console avis', component: 'button-primary', apparence: 'Gaia par défaut' });
+
+test('a finding the list holds on another screen is inherited: it still fails, and the summary tells it from a new one', (t) => {
+  const result = ratchet(t, { list: listOf({ screen: [row] }), screen: [onRow(), onRow({ ecran: 'console avis' }), onRow({ ecran: 'console avis', largeur: 1366 }), unknownKind] });
+  assert.equal(result.status, 1);
+  assert.match(result.summary, /\*\*1 nouvel écart\*\*, absent de `design-ecarts-connus\.json` : à corriger avant la fusion\./);
+  assert.match(result.summary, /`rayon · console avis · button-primary · Gaia par défaut`/);
+  // The inherited one: where the list already holds it, and the command that adds it.
+  assert.match(result.summary, /\*\*1 écart hérité\*\*/);
+  assert.match(result.summary, /`hauteur · console avis · table-row · Gaia par défaut` — console avis \(repos, Gaia par défaut, 390 px\) : hauteur : trouvé « 200px », attendu « 52px »\. \(et 1 autre état ou largeur\) Déjà connu sur « console espaces »\./);
+  assert.match(result.summary, /`pnpm check:design:ratchet --screen=<fichier> --inherit`/);
+  // Nothing is written without --inherit.
+  assert.equal(result.left, listOf({ screen: [row] }));
+});
+
+test('--inherit adds the inherited findings to the list, and only them: a finding of a new kind still fails', (t) => {
+  const list = listOf({ screen: [row] });
+  const heir = { ...row, ecran: 'console avis' };
+
+  const added = ratchet(t, { list, screen: [onRow(), onRow({ ecran: 'console avis' })], options: ['--inherit'] });
+  assert.equal(added.status, 0, added.summary);
+  assert.match(added.summary, /\*\*1 écart hérité ajouté\*\* à `design-ecarts-connus\.json`/);
+  assert.match(added.summary, /`hauteur · console avis · table-row · Gaia par défaut`.* Déjà connu sur « console espaces »\./);
+  // Written as the list is: one entry per line, in its order.
+  assert.equal(added.left, formatList({ code: [], screen: [heir, row] }));
+
+  const mixed = ratchet(t, { list, screen: [onRow(), onRow({ ecran: 'console avis' }), unknownKind], options: ['--inherit'] });
+  assert.equal(mixed.status, 1);
+  assert.match(mixed.summary, /1 nouvel écart/);
+  assert.deepEqual(JSON.parse(mixed.left)['check:design:screen'], [heir, row]);
+
+  // Nothing inherited: the list is not rewritten.
+  const none = ratchet(t, { list, screen: [onRow()], options: ['--inherit'] });
+  assert.equal(none.status, 0, none.summary);
+  assert.equal(none.left, list);
+});
+
+test('a finding is inherited from the same rule, component entry and pass only; without an entry, from the same element', (t) => {
+  const link = { rule: 'sans-fiche', ecran: 'console espaces', element: 'a.gaia-table-action « Atelier Léman »', apparence: 'Gaia par défaut', couleursForcees: false };
+  const bare = { rule: 'sans-fiche', ecran: 'console espaces', element: 'button#(généré) « Dismiss »', apparence: 'Gaia par défaut', couleursForcees: false };
+  const onDesign = { rule: 'fiche-absente', component: 'tooltip' };
+  const list = listOf({ screen: [row, link, bare, onDesign] });
+  const stillHeld = [onRow(), onScreen({ ...link, component: null }), onScreen({ ...bare, component: null }),
+    onScreen({ rule: 'fiche-absente', ecran: null, apparence: null, component: 'tooltip', file: 'DESIGN.md', line: 230 })];
+  const elsewhere = (fields) => onScreen({ rule: 'sans-fiche', ecran: 'console avis', component: null, apparence: 'Gaia par défaut', ...fields });
+
+  const inherited = ratchet(t, { list, options: ['--inherit'], screen: [...stillHeld,
+    // An element that carries a class is the same whatever its label, on another screen or on the same one.
+    elsewhere({ element: 'a.gaia-table-action « Cabinet des Alpes »' }), elsewhere({ ecran: 'console espaces', element: 'a.gaia-table-action « Rouge Conseil »' }),
+    // An element without a class is the same with the same label only.
+    elsewhere({ element: 'button#react-aria123-_r_5_ « Dismiss »' })] });
+  assert.equal(inherited.status, 0, inherited.summary);
+  assert.match(inherited.summary, /3 écarts hérités ajoutés/);
+
+  const refused = ratchet(t, { list, options: ['--inherit'], screen: [...stillHeld,
+    elsewhere({ element: 'button#react-aria123-_r_5_ « Fermer »' }),
+    elsewhere({ rule: 'contraste-controle', element: 'a.gaia-table-action « Cabinet des Alpes »' }),
+    onRow({ ecran: 'console avis', apparence: 'Jaune' }),
+    onRow({ ecran: 'console avis', rule: 'couleurs-forcees', couleursForcees: true }),
+    // A finding on a line of DESIGN.md is never inherited.
+    onScreen({ rule: 'fiche-absente', ecran: null, apparence: null, component: 'menu', file: 'DESIGN.md', line: 235 })] });
+  assert.equal(refused.status, 1);
+  assert.match(refused.summary, /5 nouveaux écarts/);
+  assert.doesNotMatch(refused.summary, /hérité/);
+  assert.equal(refused.left, list);
+});
+
+test('the list of the code never inherits, and --inherit goes with --screen only', (t) => {
+  const result = ratchet(t, { list: listOf({ code: [known] }), code: [inCode(), inCode({ file: 'apps/provider/app/page.tsx' })], options: ['--inherit'] });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--inherit ne va qu’avec --screen/);
+  assert.equal(result.left, listOf({ code: [known] }));
+});
+
+test('with the base branch, an inherited entry added to the list passes and is named to whoever merges; any other still fails', (t) => {
+  const base = { list: listOf({ code: [known], screen: [row] }), design: '' };
+  const heir = { ...row, ecran: 'console avis' };
+
+  const inherited = ratchet(t, { list: listOf({ code: [known], screen: [row, heir] }), design: '', base, code: [inCode()] });
+  assert.equal(inherited.status, 0, inherited.summary);
+  assert.match(inherited.summary, /\*\*1 entrée héritée ajoutée\*\* à la liste/);
+  assert.match(inherited.summary, /`hauteur · console avis · table-row · Gaia par défaut` — déjà connu sur « console espaces »/);
+
+  const other = ratchet(t, { list: listOf({ code: [known], screen: [row, heir, { ...row, ecran: 'console avis', apparence: 'Rouge' }] }), design: '', base, code: [inCode()] });
+  assert.equal(other.status, 1);
+  assert.match(other.summary, /\*\*1 entrée ajoutée\*\* à la liste, absente de celle de la branche de base/);
+  assert.match(other.summary, /`hauteur · console avis · table-row · Rouge`/);
+  assert.match(other.summary, /1 entrée héritée ajoutée/);
 });
 
 test('the list the repository keeps reads, and is written as --prune would write it', () => {

@@ -38,7 +38,8 @@ jobs:
       - run: docker pull postgres:17-alpine && node --test infra/test/journal-retention.integration.mjs
       # The design ratchet (#241): fails on a finding design-ecarts-connus.json
       # does not hold, on an entry no longer found, and on an entry the list of
-      # the base branch does not hold. Its summary also lists every change of
+      # the base branch does not hold, unless that list already holds the same
+      # finding on another screen (#268). Its summary also lists every change of
       # DESIGN.md since the base branch, for whoever merges. Last, and even when
       # a step above failed, so that one run shows every failure.
       - name: Cliquet du design

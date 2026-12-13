@@ -1,6 +1,7 @@
 // The design ratchet: how a finding of the design checks is told from another, the list of known findings
 // the repository keeps, and what a run of a check changes to it. A finding the list does not hold is new; an
-// entry of the list no longer found is to be removed. The list only ever gets shorter.
+// entry of the list no longer found is to be removed. The list only ever gets shorter, but for the inherited
+// findings of the rendered check: those it already holds on another screen.
 
 // The list of known findings, at the root of a checkout: one list per check, by the name of its command.
 export const listName = 'design-ecarts-connus.json';
@@ -78,12 +79,35 @@ export function compare(findings, known, entryOf) {
   };
 }
 
-// The entries of a list the list of the base branch does not hold, over both checks: the list never gets
-// longer, so each is refused.
-export const addedEntries = (lists, base) => Object.keys(checks).flatMap((name) => {
-  const held = new Set(base[name].map(keyOf));
-  return lists[name].filter((entry) => !held.has(keyOf(entry)));
-});
+// What an inherited finding shares with the entries it comes from: its rule, its component entry and its
+// pass, whatever its screen. A new screen, or a new state of a screen, shows the components of @gaia/ui with
+// the findings they already have elsewhere. Without a component entry, its element: one that carries a class
+// whatever its label (the link of a table row, under each name it shows), one without a class with the same
+// label only, since nothing else tells a bare button from another.
+const kindOf = (element) => { const [what] = element.split(' « '); return what.includes('.') ? what : element; };
+const kinKey = ({ rule, component, element, apparence, couleursForcees }) => keyOf([rule, component ?? kindOf(element), apparence, couleursForcees]);
+
+// The entries of the rendered check a finding on a screen is inherited from: none when it is of a new kind.
+// A finding on a line of DESIGN.md is never inherited, nor is a finding of `pnpm check:design`.
+export function kinOf(entry, known) {
+  if (entry.ecran === undefined) return [];
+  const [own, kin] = [keyOf(entry), kinKey(entry)];
+  return known.filter((other) => other.ecran !== undefined && keyOf(other) !== own && kinKey(other) === kin);
+}
+
+// The screens that hold the entries a finding is inherited from, as a summary names them.
+export const screensOf = (kin) => [...new Set(kin.map(({ ecran }) => ecran))].sort().map((ecran) => `« ${ecran} »`).join(', ');
+
+// The entries of a list the list of the base branch does not hold, over both checks. Those the base branch
+// already holds on another screen are `inherited`, each with the entries it comes from; the list never gets
+// longer otherwise, so the others are `refused`.
+export function addedEntries(lists, base) {
+  const added = Object.keys(checks).flatMap((name) => {
+    const held = new Set(base[name].map(keyOf));
+    return lists[name].filter((entry) => !held.has(keyOf(entry))).map((entry) => ({ entry, kin: name === 'screen' ? kinOf(entry, base.screen) : [] }));
+  });
+  return { inherited: added.filter(({ kin }) => kin.length), refused: added.filter(({ kin }) => !kin.length).map(({ entry }) => entry) };
+}
 
 // The exceptions of a DESIGN.md header, one per exempted value of a file or per selector, each with its
 // reason: what a pull request adds to them or removes from them is shown first to whoever merges it. Read as
