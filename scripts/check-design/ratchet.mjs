@@ -20,7 +20,7 @@ export const codeEntry = ({ rule, file, value }) => ({ rule, file, value });
 // next, and with the elements around them; the numbers an element shows (a time, a date) change between two
 // runs: neither tells an element apart. On a line of DESIGN.md: by its rule and its component entry, or the
 // selector of its exception; not by its line, which moves with the lines above it.
-const anonymous = (element) => element?.replace(/#[^\s.«]*(?:react-aria|_[rR]_)[^\s.«]*/g, '#(généré)').replace(/\d+/g, '0');
+export const anonymous = (element) => element?.replace(/#[^\s.«]*(?:react-aria|_[rR]_)[^\s.«]*/g, '#(généré)').replace(/\d+/g, '0');
 export function screenEntry({ rule, ecran, component, element, selector, apparence, couleursForcees }) {
   if (!ecran) return component ? { rule, component } : { rule, selector };
   return { rule, ecran, ...(component ? { component } : { element: anonymous(element) }), apparence, couleursForcees: Boolean(couleursForcees) };
@@ -83,7 +83,7 @@ export function compare(findings, known, entryOf) {
 // the interface is the same whatever its label: the link of a table row, under each name it shows. Any other
 // is the same with the same label only: nothing else tells a bare button from another, and the classes React
 // Aria gives every control (`react-aria-Button`) say nothing of the interface.
-function elementKind(element) {
+export function elementKind(element) {
   const [name] = element.split(' « ');
   const [, ...classes] = name.split(' ')[0].split('.');
   return classes.some((className) => !className.startsWith('react-aria-')) ? name : element;
