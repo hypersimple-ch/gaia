@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { formatList, readList } from '../../scripts/check-design/ratchet.mjs';
 
 const command = fileURLToPath(new URL('../../scripts/check-design-ratchet.mjs', import.meta.url));
 const listFile = 'design-ecarts-connus.json';
@@ -356,4 +357,10 @@ test('in GitHub Actions, a failure is also an error annotation that sends to the
   const passed = ratchet(t, { list: listOf({ code: [known] }), code: [inCode()], env });
   assert.equal(passed.status, 0, passed.stderr);
   assert.doesNotMatch(passed.stdout, /::error/);
+});
+
+test('the list the repository keeps reads, and is written as --prune would write it', () => {
+  const text = readFileSync(fileURLToPath(new URL(`../../${listFile}`, import.meta.url)), 'utf8');
+  // Otherwise the first entry removed would rewrite lines no fix touched.
+  assert.equal(formatList(readList(text)), text);
 });
