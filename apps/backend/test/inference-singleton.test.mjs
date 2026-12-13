@@ -194,15 +194,12 @@ test('the chat selector never offers condensation or memory, and a chat call ref
   assert.deepEqual(models.map(model => model.name), ['Good']);
   assert.ok(!models.some(model => model.id === 'route-condensation' || model.id === 'route-memo-v1'), JSON.stringify(models));
 
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
   for (const routeId of ['route-memo-v1', 'route-condensation']) {
-    const refused = await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour', model: routeId } });
+    const refused = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour', model: routeId } });
     assert.equal(refused.status, 503, routeId);
     assert.equal((await refused.json()).error, 'unavailable');
-    const view = await finished(request, cookie, id);
-    assert.equal(view.status, 'unavailable');
-    assert.equal(view.draft, 'Bonjour');
   }
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
   assert.equal(service.received.length, 0, 'no inference call for a condensation or memory route id');
 });
 
@@ -222,10 +219,14 @@ test('condensation calls its own stored route and connection, traces it, and nev
   await pushAssignment(request, 'route-condensation', { connectionId: 'connexion-b-cle-1', model: 'flash-v4', usage: 'condensation', name: 'Condensation', inputCreditsPerMillion: 1000, outputCreditsPerMillion: 2000 });
   await pushAssignment(request, 'route-memo-v1', { connectionId: 'connexion-a-cle-2', model: 'memo-v1', usage: 'memory', name: 'Mémoire', inputCreditsPerMillion: 300, outputCreditsPerMillion: 900 });
 
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  const send = message => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } });
+  let id;
+  const send = message => id
+    ? request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } })
+    : request('/api/chat/threads', { cookie, body: { message } });
   for (let turn = 1; turn <= 10; turn++) {
-    assert.equal((await send(`Échange fictif ${turn}${turn === 1 ? ' BLEU-42' : ''}`)).status, 202);
+    const sent = await send(`Échange fictif ${turn}${turn === 1 ? ' BLEU-42' : ''}`);
+    assert.equal(sent.status, 202, await sent.clone().text());
+    if (!id) id = (await sent.json()).id;
     assert.equal((await finished(request, cookie, id)).status, 'complete');
   }
   const before = await finished(request, cookie, id);
@@ -275,10 +276,14 @@ test('condensation refuses a substituted model without falling back to a chat mo
   await pushAssignment(request, 'route-good', { connectionId: 'connexion-a-cle-1', model: 'beta-v3', usage: 'chat', name: 'Good', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500 });
   await pushAssignment(request, 'route-condensation', { connectionId: 'connexion-b-cle-1', model: 'flash-v4', usage: 'condensation', name: 'Condensation', inputCreditsPerMillion: 1000, outputCreditsPerMillion: 2000 });
 
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  const send = message => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } });
+  let id;
+  const send = message => id
+    ? request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } })
+    : request('/api/chat/threads', { cookie, body: { message } });
   for (let turn = 1; turn <= 10; turn++) {
-    assert.equal((await send(`Échange fictif ${turn}`)).status, 202);
+    const sent = await send(`Échange fictif ${turn}`);
+    assert.equal(sent.status, 202, await sent.clone().text());
+    if (!id) id = (await sent.json()).id;
     assert.equal((await finished(request, cookie, id)).status, 'complete');
   }
   assert.equal((await send('Synthèse finale')).status, 202);

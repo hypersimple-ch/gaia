@@ -25,7 +25,16 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
     const input = JSON.parse(contents);
     prompts.push(input.messages);
     const message = input.messages.filter(message => message.role === 'user').at(-1).content;
-    const interrupted = JSON.stringify(message).includes('interrompre');
+    const text = JSON.stringify(message);
+    if (text.includes('refuser-toujours') || text.includes('refuser-une-fois') && prompts.length === 1) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 404, message: 'No endpoints found for deepseek/deepseek-v4.1-flash-20260910.' } }));
+    }
+    if (text.includes('erreur-technique')) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 500, message: 'Internal failure' } }));
+    }
+    const interrupted = text.includes('interrompre');
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `synthetic-${prompts.length}`, object: 'chat.completion.chunk', created: 1, model: 'deepseek/deepseek-v4.1-flash-20260910', choices, ...(usage ? { usage } : {}) })}\n\n`);
     chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse fictive ${prompts.length}` }, finish_reason: null }]);
@@ -85,11 +94,18 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
   const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
-  assert.equal((await request('/api/admin/credits/allocations', { cycleId, reason: 'Budget fictif', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] }, 'PUT')).status, 200);
-  const { id } = await (await request('/api/chat/threads', {})).json();
-  const path = `/api/chat/threads/${id}`;
-  const send = (message, options = {}) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { message, requestId: randomUUID(), ...options });
-  const read = async () => (await request(path)).json();
+  assert.equal((await request('/api/admin/credits/allocations', { cycleId, reason: 'Budget fictif', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 90 }] }, 'PUT')).status, 200);
+  let id;
+  const path = () => `/api/chat/threads/${id}`;
+  const send = async (message, options = {}) => {
+    if (!id) {
+      const response = await request('/api/chat/threads', { message, requestId: randomUUID(), ...options });
+      if (response.status === 202) id = (await response.clone().json()).id;
+      return response;
+    }
+    return request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { message, requestId: randomUUID(), ...options });
+  };
+  const read = async () => (await request(path())).json();
   async function until(predicate) {
     for (let i = 0; i < 100; i++) { const snapshot = await read(); if (predicate(snapshot)) return snapshot; await delay(100); }
     assert.fail(`Expected chat transition: ${JSON.stringify(await read())}`);
@@ -99,22 +115,23 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
     assert.equal(result.status, 202, await result.clone().text());
     return until(snapshot => snapshot.status !== 'running');
   }
-  async function select(variantId) { assert.equal((await request(`${path}/variants/${variantId}/select`, {}, 'POST')).status, 204); return read(); }
+  async function select(variantId) { assert.equal((await request(`${path()}/variants/${variantId}/select`, {}, 'POST')).status, 204); return read(); }
   async function consumed() { return (await (await request('/api/admin/credits')).json()).cycle.consumed; }
-  return { id, path, prompts, request, send, read, until, complete, select, consumed, restart: async () => { await stop('SIGKILL'); await start(); }, get port() { return port; }, origin, cookie };
+  return { get id() { return id; }, get path() { return path(); }, prompts, request, send, read, until, complete, select, consumed, restart: async () => { await stop('SIGKILL'); await start(); }, get port() { return port; }, origin, cookie };
 }
 
 const texts = snapshot => snapshot.messages.map(message => message.text);
 
 test('private history supports title search, rename and durable deletion', { timeout: 60_000 }, async t => {
   const f = await fixture(t);
+  await f.complete('Première demande fictive');
   assert.equal((await f.request(f.path, { title: 'Projet Fictif' }, 'PATCH')).status, 204);
   const [titleMatch] = await (await f.request('/api/chat/threads?q=fictif')).json();
   assert.equal(titleMatch.id, f.id);
   assert.equal(titleMatch.title, 'Projet Fictif');
   assert.ok(Number.isFinite(Date.parse(titleMatch.updatedAt)));
   assert.equal(titleMatch.snippet, undefined);
-  assert.equal((await f.complete('Première demande fictive')).title, 'Projet Fictif');
+  assert.equal((await f.complete('Deuxième demande')).title, 'Projet Fictif');
   assert.equal((await f.request('/api/chat/threads?q=fictif', undefined, 'GET', { cookie: '' })).status, 401);
   assert.equal((await f.request(f.path, undefined, 'DELETE')).status, 204);
   assert.equal((await f.request(f.path)).status, 404);
@@ -154,7 +171,18 @@ test('history searches nonselected variants and deletion during generation canno
   assert.equal((await f.request(f.path, { title: 'intrusion' }, 'PATCH', headers)).status, 404);
   assert.equal((await f.request(f.path, undefined, 'DELETE', headers)).status, 404);
   assert.equal((await f.request(`/api/agent-controller/gaia-chat/sessions/${f.id}/messages`, { message: 'Autre membre' }, 'POST', headers)).status, 404);
-  const { id: otherId } = await (await f.request('/api/chat/threads', {}, 'POST', headers)).json();
+  const { members } = await (await f.request('/api/admin/users')).json();
+  const secondMember = members.find(member => member.email === secondEmail);
+  const credits = await (await f.request('/api/admin/credits')).json();
+  assert.equal((await f.request('/api/admin/credits/allocations', { cycleId: credits.cycle.id, reason: 'Budget second membre', allocations: [{ memberId: secondMember.id, previousBudget: 0, budget: 10 }] }, 'PUT')).status, 200);
+  const otherCreated = await f.request('/api/chat/threads', { message: 'Message autre membre' }, 'POST', headers);
+  assert.equal(otherCreated.status, 202, await otherCreated.clone().text());
+  const { id: otherId } = await otherCreated.json();
+  for (let i = 0; i < 100; i++) {
+    const view = await (await f.request(`/api/chat/threads/${otherId}`, undefined, 'GET', headers)).json();
+    if (view.status !== 'running') break;
+    await delay(100);
+  }
   assert.equal((await f.request(`/api/chat/threads/${otherId}`, { title: 'Secret autre membre' }, 'PATCH', headers)).status, 204);
   assert.deepEqual(await search('Secret autre membre'), []);
   const charged = await f.consumed();
@@ -165,14 +193,23 @@ test('history searches nonselected variants and deletion during generation canno
   assert.equal((await f.send('Ne pas ressusciter')).status, 404);
   assert.equal((await f.request(`${f.path}/variants/${original.variantId}/select`, {})).status, 404);
   assert.deepEqual(await search('Secret'), []);
-  await f.request('/api/chat/threads', {});
-  await f.request('/api/chat/threads', {});
+  await f.restart();
+  assert.equal(await f.consumed(), charged);
+  for (const text of ['À supprimer 1', 'À supprimer 2']) {
+    const extra = await f.request('/api/chat/threads', { message: text });
+    assert.equal(extra.status, 202, await extra.clone().text());
+    const { id: extraId } = await extra.json();
+    for (let i = 0; i < 100; i++) {
+      const view = await (await f.request(`/api/chat/threads/${extraId}`)).json();
+      if (view.status !== 'running') break;
+      await delay(100);
+    }
+  }
   assert.equal((await f.request('/api/chat/threads', undefined, 'DELETE')).status, 204);
   await f.restart();
   assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
   assert.deepEqual(await search('Secret', headers), [otherId]);
   assert.equal((await f.request(f.path)).status, 404);
-  assert.equal(await f.consumed(), charged);
 });
 
 test('editing and regenerating preserve earlier paths; selection changes only canonical context', { timeout: 60_000 }, async t => {
@@ -330,8 +367,151 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByText('Aucune conversation trouvée.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Effacer la recherche' }).click();
   await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
-  await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).count(), 0);
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Pour tout supprimer');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await privateHistory.getByRole('button', { name: 'Pour tout supprimer', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversations supprimées/).waitFor();
+});
+
+test('POST /api/chat/threads replays the same requestId across a full backend restart without duplicating the thread or inference', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const requestId = randomUUID();
+  const created = await f.request('/api/chat/threads', { message: 'Premier message durable', requestId });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id, status } = await created.json();
+  assert.equal(status, 'running');
+  assert.match(id, /^[0-9a-f-]{36}$/i);
+
+  for (let i = 0; i < 100; i++) {
+    const snapshot = await (await f.request(`/api/chat/threads/${id}`)).json();
+    if (snapshot.status !== 'running') break;
+    await delay(100);
+  }
+  assert.equal(f.prompts.length, 1);
+  const beforeThreads = await (await f.request('/api/chat/threads')).json();
+
+  await f.restart();
+
+  const replayed = await f.request('/api/chat/threads', { message: 'Premier message durable', requestId });
+  assert.equal(replayed.status, 202, await replayed.clone().text());
+  assert.deepEqual(await replayed.json(), { id, status: 'running' });
+  assert.equal(f.prompts.length, 1);
+  const afterThreads = await (await f.request('/api/chat/threads')).json();
+  assert.equal(afterThreads.length, beforeThreads.length);
+  assert.equal(afterThreads.filter(thread => thread.id === id).length, 1);
+});
+
+async function collectSnapshots(response) {
+  assert.equal(response.status, 200);
+  const snapshots = [];
+  let buffer = '';
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    for (;;) {
+      const boundary = buffer.indexOf('\n\n');
+      if (boundary < 0) break;
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const dataLine = frame.split('\n').find(line => line.startsWith('data: '));
+      if (dataLine) snapshots.push(JSON.parse(dataLine.slice(6)));
+    }
+  }
+  return snapshots;
+}
+
+test('first-turn async refusal purges the thread, emits discarded: true on SSE, survives restart, and frees requestId for retry', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const requestId = randomUUID();
+  const draft = 'refuser-une-fois premier message';
+  const created = await f.request('/api/chat/threads', { message: draft, requestId });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
+
+  const sseResponse = await f.request(`/api/chat/threads/${id}/events`);
+  const snapshots = await collectSnapshots(sseResponse);
+  const terminal = snapshots.at(-1);
+  assert.equal(terminal?.discarded, true, JSON.stringify(snapshots));
+  assert.equal(terminal?.status, 'unavailable');
+  assert.equal(terminal?.draft, draft);
+  assert.deepEqual(terminal?.messages, []);
+
+  assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
+  assert.equal((await f.request(`/api/chat/threads/${id}`)).status, 404);
+
+  await f.restart();
+  assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
+  assert.equal((await f.request(`/api/chat/threads/${id}`)).status, 404);
+
+  const retried = await f.request('/api/chat/threads', { message: draft, requestId });
+  assert.equal(retried.status, 202, await retried.clone().text());
+  const retryBody = await retried.json();
+  assert.notEqual(retryBody.id, id);
+
+  const retrySnapshots = await collectSnapshots(await f.request(`/api/chat/threads/${retryBody.id}/events`));
+  assert.equal(retrySnapshots.at(-1)?.status, 'complete');
+  assert.equal(retrySnapshots.at(-1)?.discarded, undefined);
+  const threads = await (await f.request('/api/chat/threads')).json();
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0].id, retryBody.id);
+});
+
+test('first-turn stop or technical error after user persistence preserves the thread', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+
+  // 1. Stop after user message + partial assistant response are persisted -> preserved
+  const stoppedLate = await f.request('/api/chat/threads', { message: 'interrompre après persistance', requestId: randomUUID() });
+  assert.equal(stoppedLate.status, 202);
+  const { id: lateId } = await stoppedLate.json();
+  for (let i = 0; i < 100; i++) {
+    const snap = await (await f.request(`/api/chat/threads/${lateId}`)).json();
+    if (snap.messages?.some(m => m.role === 'assistant' && m.text)) break;
+    await delay(50);
+  }
+  assert.equal((await f.request(`/api/agent-controller/gaia-chat/sessions/${lateId}/abort`, {})).status, 204);
+  const lateSnapshots = await collectSnapshots(await f.request(`/api/chat/threads/${lateId}/events`));
+  assert.equal(lateSnapshots.at(-1)?.discarded, undefined);
+  assert.equal(lateSnapshots.at(-1)?.status, 'stopped');
+  assert.equal(lateSnapshots.at(-1)?.messages.some(m => m.role === 'user' && m.text === 'interrompre après persistance'), true);
+
+  // 2. Technical failure after user message is persisted -> preserved
+  const errored = await f.request('/api/chat/threads', { message: 'erreur-technique après persistance', requestId: randomUUID() });
+  assert.equal(errored.status, 202);
+  const { id: errId } = await errored.json();
+  const errSnapshots = await collectSnapshots(await f.request(`/api/chat/threads/${errId}/events`));
+  assert.equal(errSnapshots.at(-1)?.discarded, undefined);
+  assert.equal(errSnapshots.at(-1)?.status, 'error');
+  assert.equal(errSnapshots.at(-1)?.messages.some(m => m.role === 'user' && m.text === 'erreur-technique après persistance'), true);
+
+  const threads = await (await f.request('/api/chat/threads')).json();
+  assert.deepEqual(new Set(threads.map(th => th.id)), new Set([lateId, errId]));
+});
+
+test('editing the first message of an existing conversation never purges the root conversation on async refusal', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const initial = await f.complete('Message initial conservé');
+  assert.equal(initial.status, 'complete');
+  const firstUserId = initial.messages.find(m => m.role === 'user').id;
+
+  const editRes = await f.send('refuser-toujours édition premier message', { editId: firstUserId, variantId: initial.variantId });
+  assert.equal(editRes.status, 202, await editRes.clone().text());
+  const snapshots = await collectSnapshots(await f.request(`${f.path}/events`));
+  const terminal = snapshots.at(-1);
+  assert.equal(terminal?.discarded, undefined);
+  assert.equal(terminal?.status, 'unavailable');
+  assert.equal(terminal?.draft, 'refuser-toujours édition premier message');
+  assert.equal(terminal?.variants.length, 2);
+
+  const threads = await (await f.request('/api/chat/threads')).json();
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0].id, f.id);
+  const rootSnapshot = await f.select(initial.variantId);
+  assert.deepEqual(texts(rootSnapshot), ['Message initial conservé', 'Réponse fictive 1']);
 });
