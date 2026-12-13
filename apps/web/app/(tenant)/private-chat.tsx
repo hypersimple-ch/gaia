@@ -261,7 +261,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         {visibleMessages.map((message, index) => {
           const isWriting = writing && index === visibleMessages.length - 1;
           return <article key={message.id} className={`chat-message chat-${message.role}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>
-            {message.role === 'user' ? <p className="chat-message-text">{message.text}</p> : <div className="chat-message-text chat-message-markdown"><GaiaMarkdown>{message.text}</GaiaMarkdown>{isWriting && <span className="chat-writing-cursor" aria-hidden="true" />}</div>}
+            {message.role === 'user' ? <p className="chat-message-text">{message.text}</p> : <div className="chat-message-text chat-message-markdown"><GaiaMarkdown onCopyError={() => setError('Copie impossible.')}>{message.text}</GaiaMarkdown>{isWriting && <span className="chat-writing-cursor" aria-hidden="true" />}</div>}
             {message.fallback && <p role="status">Secours conversationnel utilisé : votre préférence de modèle est conservée.</p>}
             {message.context && <details><summary>Contexte condensé par Mastra</summary><p>{message.context.summary}</p><AnswerModelLabel model={message.context.model} /></details>}
             <div className="chat-message-toolbar">
