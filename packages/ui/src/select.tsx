@@ -1,9 +1,10 @@
 "use client";
 
-import { Button, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } from "react-aria-components";
+import { Button, Label, ListBox, ListBoxItem, Select, SelectValue } from "react-aria-components";
 import type { ReactNode } from "react";
 import { FieldFeedback } from "./controls";
 import { useErrorMessageRef } from "./field-error";
+import { Popover } from "./hidden-close";
 import { Pictogram } from "./notice";
 import { useScreenTheme } from "./screen-theme";
 

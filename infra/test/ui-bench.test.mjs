@@ -61,3 +61,49 @@ test('a field that falls in error when its form is checked then points to its me
   await page.getByText('Saisissez un nombre entier.').waitFor();
   assert.ok((await invalidFields(page)).includes('Budget → Saisissez un nombre entier.'), JSON.stringify(await invalidFields(page)));
 });
+
+test('the button that closes a notification is named « Fermer la notification »', async (t) => {
+  const page = await openBench(browser, '/notification');
+  t.after(() => page.close());
+  const region = page.getByRole('region', { name: 'Notifications' });
+  await region.getByText('Modifications enregistrées.').waitFor();
+  assert.deepEqual(await region.getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+    ['Fermer la notification']);
+});
+
+// The names of the buttons React Aria hides at the edges of an open dialog or popover, for screen readers on a
+// phone, which have no Escape key: it names them in the browser's language, « Dismiss » in this Chromium.
+const hiddenCloseButtons = (page) => page.getByRole('button', { name: /^(Fermer|Dismiss|Rejeter)$/ })
+  .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
+
+test('the hidden button that closes a dialog is named « Fermer », also once a pending action is over', async (t) => {
+  const page = await openBench(browser, '/dialogue');
+  t.after(() => page.close());
+  await page.getByRole('dialog', { name: 'Renommer la conversation' }).waitFor();
+  assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
+  // While the action waits, React Aria takes the button away, and puts it back once it is over.
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-pending]'));
+  await page.getByRole('button', { name: /^(Fermer|Dismiss|Rejeter)$/ }).waitFor({ state: 'attached' });
+  assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
+});
+
+test('the hidden buttons that close a menu or a list are named « Fermer »', async (t) => {
+  const page = await openBench(browser, '/menus');
+  t.after(() => page.close());
+  for (const [trigger, popover] of [
+    [page.getByRole('button', { name: 'Actions du membre' }), page.getByRole('menu')],
+    [page.getByRole('button', { name: /Rôle/ }), page.getByRole('listbox')],
+    [page.getByRole('button', { name: 'Actions de la conversation' }), page.getByRole('menu')],
+  ]) {
+    await trigger.click();
+    await popover.waitFor();
+    assert.deepEqual(await hiddenCloseButtons(page), ['Fermer', 'Fermer'], await trigger.textContent());
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached' });
+  }
+  // The explanation behind ⓘ does not trap the focus: one button, after it.
+  await page.getByRole('button', { name: 'À propos du rôle' }).click();
+  await page.getByText('Un administrateur gère les membres.').waitFor();
+  assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
+});
