@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { flushSync } from "react-dom";
 
 export type Rights = { role: "admin" | "member"; designer: boolean };
-export type Member = Rights & { id: string; email: string; limit: number | null };
+export type Member = Rights & { id: string; email: string };
 export type Invitation = Rights & { id: string; email: string; sentAt: string; expiresAt: string };
 export type InvitationLink = { invitationUrl: string; expiresAt: string };
 

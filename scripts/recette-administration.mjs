@@ -228,7 +228,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const users = grid(target, 'Membres');
     const cachedAddress = 'recette.cache@example.invalid';
     const replacementAddress = 'recette.cache-renouvele@example.invalid';
-    const snapshot = email => ({ members: [{ id: email, email, role: 'admin', designer: false, budget: 0 }], invitations: [] });
+    const snapshot = email => ({ members: [{ id: email, email, role: 'admin', designer: false }], invitations: [] });
     const journalApi = `${origin}/api/admin/journal`;
     await delayed(target, usersApi, { json: snapshot(cachedAddress) }, async release => {
       const request = target.waitForRequest(usersApi);
@@ -389,7 +389,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const originalAdmin = table.getByRole('rowheader', { name: /^direction@example\.invalid/ });
     await originalAdmin.waitFor();
     await delayed(target, usersApi, {
-      json: { members: [{ id: 'updated', email: refreshedAddress, role: 'admin', designer: false, budget: 0 }], invitations: [] },
+      json: { members: [{ id: 'updated', email: refreshedAddress, role: 'admin', designer: false }], invitations: [] },
     }, async release => {
       await retry.click();
       await originalAdmin.waitFor();
