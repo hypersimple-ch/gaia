@@ -129,9 +129,6 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         drop constraint gaia_admin_event_action_check,
         add constraint gaia_admin_event_action_check ${adminEventActionCheck}`.execute(transaction);
     }
-    if (!installed || installed.version < 6) {
-      await transaction.insertInto('gaia_schema_migration').values({ version: 6 }).execute();
-    }
     if (!installed || installed.version < 7) {
       await sql`alter table gaia_member add column google_subject text unique`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 7 }).execute();
@@ -141,10 +138,6 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         add column google_login_enabled boolean not null default false,
         add column google_login_revision integer not null default 0 check (google_login_revision >= 0)`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 8 }).execute();
-    }
-    if (!installed || installed.version < 9) {
-      await sql`alter table gaia_journal.gaia_admin_event drop column if exists reason`.execute(transaction);
-      await transaction.insertInto('gaia_schema_migration').values({ version: 9 }).execute();
     }
     await migrateModelCatalogue(transaction);
     await migrateInferenceConnections(transaction);

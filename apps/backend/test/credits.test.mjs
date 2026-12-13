@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import { fundFirstMember } from './credit-setup.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const provisionSecret = 'fractional-credits-provision-secret';
@@ -70,12 +71,8 @@ async function login(t, { envelope = 100, budget = envelope } = {}) {
   const session = await t.request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
   const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-  const { members } = await (await t.request('/api/admin/users', { cookie })).json();
-  const startsOn = new Date().toISOString().slice(0, 10);
-  const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
-  const { cycleId } = await (await t.request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope } })).json();
-  assert.equal((await t.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId: members[0].id, previousBudget: 0, budget }] } })).status, 200);
-  return { cookie, memberId: members[0].id, cycleId, startsOn, endsOn };
+  const cycle = await fundFirstMember(t.request, cookie, { envelope, budget });
+  return { cookie, ...cycle };
 }
 
 const admin = (t, cookie) => t.request('/api/admin/credits', { cookie }).then(response => response.json());
