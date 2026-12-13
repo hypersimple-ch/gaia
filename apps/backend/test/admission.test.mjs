@@ -979,7 +979,7 @@ test('the administration answers the rendered design check makes up have the sta
   compare('journal vide', administration.noEvent, await admin('/api/admin/journal'));
   for (const real of refused) compare('accès retiré', administration.forbidden, real);
   compare('invitation créée', administration.invitationCreated, created);
-  compare('limites enregistrées', administration.budgetsSaved, saved);
+  compare('limites enregistrées', administration.limitsSaved, saved);
 });
 
 test('month-end renewals catch up to the original calendar anchor after idle cycles', { timeout: 45_000 }, async (t) => {
