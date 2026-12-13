@@ -275,6 +275,17 @@ try {
   await breadcrumb.getByRole('link', { name: 'Essais' }).waitFor();
   assert.equal(await page.locator(`#connexion-${essaisId}`).getAttribute('data-selected'), 'true');
   assert.equal(await page.locator(`#connexion-${prodId}`).getAttribute('data-selected'), null);
+  // The targeted connection is told by a 3 px rule in the main colour at its left, along its content.
+  const rule = await page.locator(`#connexion-${essaisId}`).evaluate((section) => {
+    const css = getComputedStyle(section, '::before');
+    const box = section.getBoundingClientRect();
+    const name = section.querySelector('h4 span').getBoundingClientRect();
+    return { colour: css.backgroundColor, accent: getComputedStyle(section.querySelector('h4 span')).color,
+      width: css.width, left: Number.parseFloat(css.left), nameLeft: name.left - box.left };
+  });
+  assert.equal(rule.width, '3px', 'Filet de la connexion ciblée');
+  assert.equal(rule.colour, rule.accent, 'Filet et nom de la connexion ciblée dans la couleur principale');
+  assert.ok(rule.left < 0 && rule.left + 3 < rule.nameLeft, `Filet à gauche du contenu : ${JSON.stringify(rule)}`);
 
   // Return to full registry via Voir tout le registre.
   await page.getByRole('link', { name: 'Voir tout le registre' }).click();

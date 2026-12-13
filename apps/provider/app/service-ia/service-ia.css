@@ -18,9 +18,10 @@
 
 /* One card per service, with continuous corners (16 px; 10 px where they cannot be drawn). */
 .service-ia-service {
+  --service-ia-card-inline: 1.5rem;
   display: grid;
   min-inline-size: 0;
-  padding: 1.25rem 1.5rem 0.25rem;
+  padding: 1.25rem var(--service-ia-card-inline) 0.25rem;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
@@ -31,7 +32,7 @@
 }
 
 @media (width < 40rem) {
-  .service-ia-service { padding-inline: 1rem; }
+  .service-ia-service { --service-ia-card-inline: 1rem; }
 }
 
 .service-ia-service-head {
@@ -65,7 +66,23 @@
 }
 
 .service-ia-connection-scope { color: var(--muted); font-weight: 400; }
+
+/* The connection a link targets (?connexion=): a 3 px rule in the main colour in the margin of the card,
+   along its content, and its name in that colour. */
+.service-ia-connection[data-selected="true"] { position: relative; }
+.service-ia-connection[data-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 1rem 1.25rem;
+  inset-inline-start: calc(var(--service-ia-card-inline) / -2 - 3px);
+  inline-size: 3px;
+  background: var(--accent);
+}
 .service-ia-connection[data-selected="true"] .service-ia-connection-title > :first-child { color: var(--accent); }
+
+@media (forced-colors: active) {
+  .service-ia-connection[data-selected="true"]::before { forced-color-adjust: none; background: Highlight; }
+}
 
 .service-ia-connection-actions {
   display: flex;
