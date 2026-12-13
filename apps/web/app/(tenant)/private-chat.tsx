@@ -12,7 +12,7 @@ import { WorkspaceSidebar } from './workspace-sidebar';
 type ContextStage = { id: string; summary: string; model: AnswerModel };
 type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
 
-function discardedError(status: Snapshot['status']) {
+function chatErrorMessage(status?: string) {
   return status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.'
     : status === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.'
     : status === 'limited' ? 'Limites atteintes'
@@ -115,7 +115,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
         setConnectionLost(false);
         request.current = undefined;
         if (next.draft) setDraft(current => current || next.draft || '');
-        setError(discardedError(next.status));
+        setError(chatErrorMessage(next.status));
         if (next.status === 'unavailable' || next.status === 'context_incompatible') void catalogue.resetDefault();
         router.refresh();
         void refreshThreads().catch(() => setError('Historique indisponible.'));
@@ -166,7 +166,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       if (!response.ok) {
         const body = await response.json().catch(() => undefined);
         if (body?.error === 'unavailable' || body?.error === 'context_incompatible') { request.current = undefined; void catalogue.resetDefault(); }
-        setError(body?.error === 'limited' ? 'Limites atteintes' : body?.error === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.' : 'Génération indisponible. Votre brouillon est conservé.');
+        setError(chatErrorMessage(typeof body?.error === 'string' ? body.error : undefined));
         return;
       }
       if (!selected) {
@@ -178,7 +178,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
       request.current = undefined;
       setDraft(''); setEditingId(undefined);
       void refreshThreads().catch(() => setError('Historique indisponible.'));
-    } catch { setError('Génération indisponible. Votre brouillon est conservé.'); }
+    } catch { setError(chatErrorMessage()); }
     finally { setPending(false); }
   }
   async function selectVariant(id: string) {

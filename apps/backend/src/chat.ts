@@ -195,11 +195,10 @@ type Status = 'running' | 'complete' | 'stopped' | 'error' | 'limited' | 'unavai
 type Variant = { id: string; title?: string };
 type ConversationState = { variantId: string; variantIds: string[]; acceptedIds: string[] };
 type SendOptions = { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string };
-type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'context_incompatible' | 'accepted' | 'invalid_request';
+export type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'context_incompatible' | 'accepted' | 'invalid_request';
 export interface PrivateChat {
   list(userId: string, query?: string): Promise<{ id: string; title?: string }[]>;
   createAndSend(userId: string, content: string, options?: Pick<SendOptions, 'requestId' | 'model'>): Promise<{ status: 'accepted'; id: string } | { status: Exclude<SendResult, 'accepted'> }>;
-  releaseRequest(userId: string, requestId: string): Promise<void>;
   rename(userId: string, id: string, title: string): Promise<'accepted' | 'not_found' | 'busy'>;
   remove(userId: string, id?: string): Promise<boolean>;
   read(userId: string, id: string, options?: { includeDiscarded?: boolean }): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; draft?: string; discarded?: boolean } | undefined>;
@@ -209,6 +208,30 @@ export interface PrivateChat {
   abortConnection(connectionId: string): number;
   start(): Promise<void>;
   close(): Promise<void>;
+}
+
+function createKeyedMap<V>() {
+  const outer = new Map<string, Map<string, V>>();
+  return {
+    get(k1: string, k2: string): V | undefined { return outer.get(k1)?.get(k2); },
+    set(k1: string, k2: string, value: V) {
+      let inner = outer.get(k1);
+      if (!inner) { inner = new Map(); outer.set(k1, inner); }
+      inner.set(k2, value);
+    },
+    delete(k1: string, k2: string) {
+      const inner = outer.get(k1);
+      if (!inner) return;
+      inner.delete(k2);
+      if (inner.size === 0) outer.delete(k1);
+    },
+    prune(shouldDelete: (value: V) => boolean) {
+      for (const [k1, inner] of outer) {
+        for (const [k2, value] of inner) if (shouldDelete(value)) inner.delete(k2);
+        if (inner.size === 0) outer.delete(k1);
+      }
+    },
+  };
 }
 
 function requiredInstanceSecret() {
@@ -284,15 +307,14 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   }
   // Serialize admission and variant selection before the first asynchronous operation.
   const admitting = new Set<string>();
-  const inflightCreates = new Map<string, ReturnType<PrivateChat['createAndSend']>>();
+  const inflightCreates = createKeyedMap<ReturnType<PrivateChat['createAndSend']>>();
   const deleted = new Set<string>();
   type ThreadView = NonNullable<Awaited<ReturnType<PrivateChat['read']>>>;
-  const discardedSnapshots = new Map<string, { userId: string; expiresAt: number; view: ThreadView }>();
+  const discardedSnapshots = createKeyedMap<{ expiresAt: number; view: ThreadView }>();
   function recordDiscardedSnapshot(userId: string, id: string, status: Status, draft: string) {
     const now = Date.now();
-    for (const [key, entry] of discardedSnapshots) if (entry.expiresAt <= now) discardedSnapshots.delete(key);
-    discardedSnapshots.set(`${userId}\0${id}`, {
-      userId,
+    discardedSnapshots.prune(entry => entry.expiresAt <= now);
+    discardedSnapshots.set(userId, id, {
       expiresAt: now + 60_000,
       view: { id, status, messages: [], variantId: id, variants: [], unattachedContexts: [], draft, discarded: true },
     });
@@ -368,6 +390,14 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   }
   async function session(userId: string, id: string) {
     return controller.createSession({ id, resourceId: userId, ownerId: userId, threadId: id });
+  }
+  async function resetPreferredModel(thread: Awaited<ReturnType<typeof session>>['thread']) {
+    await thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
+  }
+  async function findThreadByRequest(userId: string, requestId: string): Promise<string | undefined> {
+    const existing = await sql<{ thread_id: string }>`select thread_id from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${requestId}`.execute(database);
+    const existingId = existing.rows[0]?.thread_id;
+    return existingId && !deleted.has(existingId) ? existingId : undefined;
   }
   async function selected(userId: string, id: string) {
     const root = await session(userId, id);
@@ -564,7 +594,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
             if (aux.generationId || aux.reportedModel) await recordModelReceipt(database, aux.eventId, aux);
             if (aux.incompatible && !abort.signal.aborted) {
               outcome.reason = 'context_incompatible';
-              await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
+              await resetPreferredModel(root.thread);
             }
           }
         }
@@ -591,7 +621,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           await store.cancelPendingSignals({ threadId: state.variantId, ids });
           await memory.deleteMessages(ids);
           outcome.reason = receipt.incompatible ? 'context_incompatible' : 'unavailable';
-          await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
+          await resetPreferredModel(root.thread);
           await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
           return;
         }
@@ -651,14 +681,12 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
               await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${id}, ${userId}) on conflict do nothing`.execute(trx);
               await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and thread_id = ${id}`.execute(trx);
             });
-            if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
-            run.status = status;
           } else {
             if (inputPersisted && outcome.reason !== 'unavailable' && outcome.reason !== 'context_incompatible') await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: null });
-            if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
             await current.thread.setSetting({ key: 'gaiaRunStatus', value: status });
-            run.status = status;
           }
+          if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
+          run.status = status;
         } finally {
           unsubscribe();
           if (runs.get(id) === run) runs.delete(id);
@@ -738,9 +766,8 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       const execute = async (): ReturnType<PrivateChat['createAndSend']> => {
         await init();
         if (options.requestId) {
-          const existing = await sql<{ thread_id: string }>`select thread_id from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${options.requestId}`.execute(database);
-          const existingId = existing.rows[0]?.thread_id;
-          if (existingId && !deleted.has(existingId)) return { status: 'accepted', id: existingId };
+          const existingId = await findThreadByRequest(userId, options.requestId);
+          if (existingId) return { status: 'accepted', id: existingId };
         }
         const decision = await admitTurn(userId, content, options.model, []);
         if (!decision.ok) return { status: decision.status };
@@ -748,9 +775,8 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         if (options.requestId) {
           const inserted = await sql<{ thread_id: string }>`insert into gaia_chat.gaia_thread_request (user_id, request_id, thread_id) values (${userId}, ${options.requestId}, ${id}) on conflict (user_id, request_id) do nothing returning thread_id`.execute(database);
           if (!inserted.rows.length) {
-            const existing = await sql<{ thread_id: string }>`select thread_id from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${options.requestId}`.execute(database);
-            const existingId = existing.rows[0]?.thread_id;
-            if (existingId && !deleted.has(existingId)) return { status: 'accepted', id: existingId };
+            const existingId = await findThreadByRequest(userId, options.requestId);
+            if (existingId) return { status: 'accepted', id: existingId };
             await sql`update gaia_chat.gaia_thread_request set thread_id = ${id} where user_id = ${userId} and request_id = ${options.requestId}`.execute(database);
           }
         }
@@ -768,25 +794,21 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
       };
       if (!options.requestId) return execute();
-      const key = `${userId}\0${options.requestId}`;
-      const inflight = inflightCreates.get(key);
+      const requestId = options.requestId;
+      const inflight = inflightCreates.get(userId, requestId);
       if (inflight) return inflight;
-      const work = execute().finally(() => { if (inflightCreates.get(key) === work) inflightCreates.delete(key); });
-      inflightCreates.set(key, work);
+      const work = execute().finally(() => { if (inflightCreates.get(userId, requestId) === work) inflightCreates.delete(userId, requestId); });
+      inflightCreates.set(userId, requestId, work);
       return work;
-    },
-    async releaseRequest(userId: string, requestId: string) {
-      await init();
-      await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${requestId}`.execute(database);
     },
     async read(userId: string, id: string, options?: { includeDiscarded?: boolean }) {
       const thread = await own(userId, id);
       if (!thread || deleted.has(id)) {
         if (options?.includeDiscarded) {
-          const entry = discardedSnapshots.get(`${userId}\0${id}`);
-          if (entry && entry.userId === userId) {
+          const entry = discardedSnapshots.get(userId, id);
+          if (entry) {
             if (entry.expiresAt > Date.now()) return entry.view;
-            discardedSnapshots.delete(`${userId}\0${id}`);
+            discardedSnapshots.delete(userId, id);
           }
         }
         return;
@@ -855,7 +877,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         const decision = await admitTurn(userId, content, requested, messages);
         if (!decision.ok) {
           if (decision.status !== 'limited') {
-            if (decision.resetPreference) await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
+            if (decision.resetPreference) await resetPreferredModel(root.thread);
             await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
             await current.thread.setSetting({ key: 'gaiaFallbackModel', value: null });
             await current.thread.setSetting({ key: 'gaiaRunStatus', value: decision.status });

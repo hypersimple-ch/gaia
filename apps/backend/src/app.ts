@@ -7,7 +7,7 @@ import { streamSSE } from 'hono/streaming';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
-import type { PrivateChat } from './chat.js';
+import type { PrivateChat, SendResult } from './chat.js';
 import { creditsStore } from './credits.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
 import { inferenceIdInput, inferenceStore } from './inference.js';
@@ -269,7 +269,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return undefined;
     return { message: input.message, options };
   }
-  function chatErrorResponse(context: Context, result: string) {
+  function chatErrorResponse(context: Context, result: Exclude<SendResult, 'accepted'>) {
     return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' || result === 'context_incompatible' ? 503 : result === 'invalid_request' ? 400 : 409);
   }
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
