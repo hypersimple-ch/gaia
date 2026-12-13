@@ -21,7 +21,8 @@ async function adminPage(context, entry) {
   const page = await context.newPage();
   assert.equal((await page.goto(entry.url)).status(), 200);
   assert.equal(new URL(page.url()).pathname, '/administration');
-  assert.deepEqual(await api(page, '/api/me'), { status: 200, data: { email: admin, role: 'admin', designer: false } });
+  // The fixture turns « Recueillir les avis » on, as the console fournisseur would: « Donner votre avis » shows.
+  assert.deepEqual(await api(page, '/api/me'), { status: 200, data: { email: admin, role: 'admin', designer: false, feedbackEnabled: true } });
   return page;
 }
 
