@@ -1,6 +1,6 @@
 // Avis d’utilisateur (ticket #224): the espace keeps whether it collects them, off by default, read and
 // changed over the administration channel only (#238). A member or an administrateur d’entreprise sends
-// one from the application; only the administration channel reads them back (#239). Every feedback message
+// one from the application; only the administration channel reads them back (#239). Every avis
 // here is fictitious.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -84,7 +84,7 @@ const send = (space, cookie, body, origin = space.origin) => space.request('/api
 const received = async (space) => (await (await space.request('/api/feedback/provider', { headers: { authorization } })).json()).feedback;
 const me = async (space, cookie) => (await space.request('/api/me', { headers: { cookie } })).json();
 
-test('an espace collects no feedback by default; only the administration channel reads and changes the setting, kept after a reload and isolated per espace', async t => {
+test('an espace collects no avis d’utilisateur by default; only the administration channel reads and changes the setting, kept after a reload and isolated per espace', async t => {
   const alpine = await tenant(t, 'https://alpine.test');
   const leman = await tenant(t, 'https://leman.test');
 
@@ -113,8 +113,8 @@ test('an espace collects no feedback by default; only the administration channel
   assert.deepEqual(await read(await alpine.reload()), { enabled: false });
 });
 
-test('an espace installed before feedback existed migrates without a manual step, and collects none', async t => {
-  // The schema as the previous release left it: no trace of the feedback feature.
+test('an espace installed before the avis d’utilisateur existed migrates without a manual step, and collects none', async t => {
+  // The schema as the previous release left it: no trace of the avis d’utilisateur.
   const existing = await tenant(t, 'https://existing.test', {
     async before(db) {
       await sql`alter table gaia_workspace drop column feedback_enabled`.execute(db);
@@ -131,7 +131,7 @@ test('an espace installed before feedback existed migrates without a manual step
   assert.deepEqual((await received(existing)).map(({ message }) => message), ['Tout marche bien chez nous.']);
 });
 
-test('the member view says whether the espace collects feedback', async t => {
+test('the member view says whether the espace collects avis d’utilisateur', async t => {
   const space = await tenant(t, 'https://alpine.test');
   const people = await space.people();
 
@@ -141,7 +141,7 @@ test('the member view says whether the espace collects feedback', async t => {
   assert.equal((await me(space, people.admin)).feedbackEnabled, true);
 });
 
-test('a member and an administrateur d’entreprise send feedback from a page of the application; the administration channel alone reads it, newest first', async t => {
+test('a member and an administrateur d’entreprise send an avis d’utilisateur from a page of the application; the administration channel alone reads them, newest first', async t => {
   const space = await tenant(t, 'https://alpine.test');
   const other = await tenant(t, 'https://leman.test');
   const people = await space.people();
@@ -160,6 +160,8 @@ test('a member and an administrateur d’entreprise send feedback from a page of
     { message: '', page: 'chat' },
     { message: ' \n\t ', page: 'chat' },
     { message: 'a'.repeat(4001), page: 'chat' },
+    // A character the database cannot store is a malformed request, not a failure of the espace.
+    { message: 'Une idée.\u0000', page: 'chat' },
     { message: 'Une idée.', page: 'reglages' },
     { message: 'Une idée.', page: 'https://alpine.test/?thread=42' },
     { message: 'Une idée.' },
@@ -191,7 +193,7 @@ test('a member and an administrateur d’entreprise send feedback from a page of
   }
   assert.equal(new Set(list.map(({ id }) => id)).size, list.length);
 
-  // Nobody reads feedback but the administration channel: not the sender, not the administrateur d’entreprise.
+  // Nobody reads the avis but the administration channel: not the sender, not the administrateur d’entreprise.
   assert.equal((await space.request('/api/feedback/provider')).status, 401);
   assert.equal((await space.request('/api/feedback/provider', { headers: { authorization: 'Bearer wrong' } })).status, 401);
   for (const [cookie, paths] of [[people.member, ['/api/feedback', '/api/feedback/me']], [people.admin, ['/api/feedback', '/api/feedback/me', '/api/admin/feedback']]]) {
@@ -201,7 +203,7 @@ test('a member and an administrateur d’entreprise send feedback from a page of
     }
   }
 
-  // Turned off, the espace refuses new feedback and keeps what it received, after a restart too; another
+  // Turned off, the espace refuses a new avis and keeps what it received, after a restart too; another
   // espace holds none of it.
   assert.equal((await change(space.request, false)).status, 200);
   assert.equal((await send(space, people.member, first)).status, 409);
