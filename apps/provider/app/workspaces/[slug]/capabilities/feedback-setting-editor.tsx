@@ -1,25 +1,27 @@
 'use client';
 
-import { ActionButton, ActionToast, GaiaSwitch, Notice, RefreshButton } from '@gaia/ui';
+import { ActionButton, ActionToast, GaiaSwitch, Notice } from '@gaia/ui';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { FeedbackSetting } from '../../../../src/workspaces';
 
 // « Recueillir les avis » of an espace (#238). A change leaves at once, without a confirmation dialog; the
-// interrupteur only ever shows the state the espace confirmed.
+// interrupteur only ever shows the state the espace confirmed. Without a state read in the espace, « État
+// indisponible » and « Réessayer » take its place; the focus follows what replaces the control it was on.
 export function FeedbackSettingEditor({ slug, csrf, initialSetting }: { slug: string; csrf: string; initialSetting?: FeedbackSetting }) {
   const router = useRouter();
   const [setting, setSetting] = useState(initialSetting);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const [hasRead, setHasRead] = useState(!!initialSetting);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [retried, setRetried] = useState(false);
   const [lastRead, setLastRead] = useState(initialSetting);
   const [refreshing, startTransition] = useTransition();
   if (initialSetting !== lastRead) {
     setLastRead(initialSetting);
     setSetting(initialSetting);
     if (initialSetting) {
-      setHasRead(true);
+      setUnconfirmed(false);
       setError(undefined);
     }
   }
@@ -45,7 +47,7 @@ export function FeedbackSettingEditor({ slug, csrf, initialSetting }: { slug: st
     } catch {
       // What the espace holds is no longer known: nothing is shown as its state until it is read again.
       setSetting(undefined);
-      setHasRead(true);
+      setUnconfirmed(true);
       setError('Impossible de confirmer la modification. Actualisez la page avant de réessayer.');
     } finally {
       setPending(false);
@@ -54,14 +56,13 @@ export function FeedbackSettingEditor({ slug, csrf, initialSetting }: { slug: st
 
   return <section className="gaia-form" aria-label="Réglage du recueil des avis">
     {setting ? (
-      <GaiaSwitch isSelected={setting.enabled} isPending={pending} onChange={enabled => void change(enabled)}>
+      <GaiaSwitch autoFocus={retried} isSelected={setting.enabled} isPending={pending} onChange={enabled => void change(enabled)}>
         Recueillir les avis
       </GaiaSwitch>
     ) : <>
       <Notice error>Recueillir les avis : <strong>État indisponible</strong></Notice>
       <div className="provider-form-actions">
-        {hasRead ? <RefreshButton aria-label="Actualiser le recueil des avis" isPending={refreshing} onPress={refresh} />
-          : <ActionButton isPending={refreshing} onPress={refresh}>Réessayer</ActionButton>}
+        <ActionButton autoFocus={unconfirmed} isPending={refreshing} onPress={() => { setRetried(true); refresh(); }}>Réessayer</ActionButton>
       </div>
     </>}
     <ActionToast title={error} error onDismiss={() => setError(undefined)} />
