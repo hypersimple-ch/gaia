@@ -48,6 +48,13 @@ async function collect({ components, exceptions, interactive, properties, survey
     const name = `${element.localName}${element.id ? `#${element.id}` : ''}${classes}`;
     return text ? `${name} « ${text.length > 40 ? `${text.slice(0, 40)}…` : text} »` : name;
   };
+  // Where an element is drawn, in pixels of the page, from the top left corner of the document: where a
+  // screenshot of the whole page shows it.
+  const boxOf = (element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const round = (value) => Math.round(value * 10) / 10;
+    return { x: round(left + window.scrollX), y: round(top + window.scrollY), width: round(width), height: round(height) };
+  };
 
   // A border or an outline paints when it has a style and a width.
   const painting = (style, width) => !['none', 'hidden'].includes(style) && Number.parseFloat(width) > 0;
@@ -108,7 +115,7 @@ async function collect({ components, exceptions, interactive, properties, survey
         const { width, height } = element.getBoundingClientRect();
         const computed = getComputedStyle(element);
         const style = Object.fromEntries(properties.map((property) => [property, computed.getPropertyValue(property)]));
-        elements.push({ label: describe(element), width, height, style, node: surfaces.node(element) });
+        elements.push({ label: describe(element), box: boxOf(element), width, height, style, node: surfaces.node(element) });
       }
       return { selector, elements };
     });
@@ -126,7 +133,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   const reported = new Set();
   const unknown = interactive.filter(({ element }) => !reported.has(element) && reported.add(element)
     && !described.has(element) && !drawnAsDescribed(element) && !exempt.has(element) && shown(element))
-    .map(({ element, role }) => ({ role, label: describe(element) }));
+    .map(({ element, role }) => ({ role, label: describe(element), box: boxOf(element) }));
   // The colours an element or one of its pseudo-elements paints, each with what it colours. A colour that
   // paints nothing is left out: a text colour without text of its own, which only passes to the children, a
   // border or an outline without width, a decoration without a line.
@@ -931,7 +938,8 @@ const phoneWidth = 390;
 // emulation and only the rule of forced colours applies. A page that is not under forced colours with
 // `forcedColours`, or is under them without, stops the inspection. The rules of overflow apply when the page
 // is at most 390 px wide. Each finding names its rule, the element, the value found and what is expected; a
-// component finding also names its component and selector. Height, width and size are those of the element's
+// component finding also names its component, its selector and what it compares (`property`). A finding on
+// an element with or without an entry gives its box (`box`, see boxOf in collect). Height, width and size are those of the element's
 // border box as it is drawn: a transform still running would change them, so a page is inspected at rest
 // (`atRest`). A selector Chromium cannot read is a DesignError, not a finding.
 //
@@ -988,16 +996,16 @@ export function screenCheck(header) {
           const through = shownThrough(surfaces, element.node);
           for (const { rule, what, found, expected } of mismatches(component.expected, { ...element, through }, espace)) {
             findings.push({
-              rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
+              rule, property: what, component: component.name, selector, element: element.label, box: element.box, apparence: apparence.nom, found, expected: String(expected),
               message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
             });
           }
         }
       }
     }
-    for (const { role, label } of collected.unknown) {
+    for (const { role, label, box } of collected.unknown) {
       findings.push({
-        rule: 'sans-fiche', element: label, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
+        rule: 'sans-fiche', element: label, box, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
         message: `élément interactif (rôle ${role}) sans fiche ni exception : ${label} ; à relier à une fiche dans selecteurs, ou à inscrire dans exceptions.`,
       });
     }

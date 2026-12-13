@@ -12,7 +12,7 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
+import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
 
 const reach = async () => {};
 
@@ -528,4 +528,14 @@ test('every page of the application and of the console fournisseur is opened by 
       `Voir le README, « Vérification du design à l’écran ». Pour vérifier : node --test infra/test/check-design-screens.test.mjs`,
     ].join('\n')));
   assert.deepEqual(help, [], `\n${help.join('\n\n')}\n`);
+});
+
+// The README names the screenshots so; the page of verification of DESIGN.md finds them by these names.
+test('a screenshot is named screen, state and variant, apparence, forced colours and width, without accents', () => {
+  assert.equal(captureName({ ecran: 'connexion', etat: 'repos' }, { apparence: 'Gaia par défaut', couleursForcees: false }, 390),
+    'connexion_repos_gaia-par-defaut_390px.png');
+  assert.equal(captureName({ ecran: 'administration crédits', etat: 'attente', variante: 'cycle courant' }, { apparence: 'Jaune', couleursForcees: false }, 1366),
+    'administration-credits_attente-cycle-courant_jaune_1366px.png');
+  assert.equal(captureName({ ecran: 'invitation', etat: 'repos' }, { apparence: 'Gaia par défaut', couleursForcees: true }, 1366),
+    'invitation_repos_gaia-par-defaut_couleurs-forcees_1366px.png');
 });
