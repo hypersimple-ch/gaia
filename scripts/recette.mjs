@@ -2040,7 +2040,7 @@ async function replay(page) {
   await modifyAddress.waitFor();
   await assertEnterpriseSignInBrand('Atelier du Léman', '');
   await assertContrast('Action soulignée Modifier', 4.5, modifyAddress, 'color',
-    modifyAddress.locator('..'));
+    page.locator('.gaia-readonly-control', { has: modifyAddress }));
   await page.goto(`${origins[0]}/invitation`);
   const returnLink = page.getByRole('link', {name:'Retour à la connexion'});
   const rejectedPanel = page.getByRole('region', {name:'Bienvenue'});
