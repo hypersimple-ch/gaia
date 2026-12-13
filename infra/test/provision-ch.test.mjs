@@ -154,3 +154,97 @@ for (const state of [null, {}]) {
     assert.deepEqual(f.cloudState().calls, []);
   });
 }
+
+test('reset deletes state.previousServer too before releasing the floating IP', (t) => {
+  const prevVm = '55555555-5555-5555-5555-555555555555';
+  const f = fixture(t, {
+    state: { previousServer: prevVm },
+    cloud: {
+      servers: [
+        { ID: vm, Name: `${resource}-restore-abcd`, slug: 'societe-a' },
+        { ID: prevVm, Name: resource, slug: 'societe-a' },
+        { ID: other, Name: 'unrelated-vm', slug: 'societe-b' },
+      ],
+    },
+  });
+  const result = f.reset();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.cloudState().servers.map(({ ID }) => ID), [other]);
+  assert.deepEqual(f.cloudState().ips, []);
+  assert.equal(existsSync(f.stateFile), false);
+});
+
+test('reset tolerates transient Nova server list lag after server delete --wait', (t) => {
+  const f = fixture(t, { cloud: { deleteLag: 2 } });
+  const result = f.reset();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.cloudState().servers, []);
+  assert.deepEqual(f.cloudState().ips, []);
+  assert.equal(existsSync(f.stateFile), false);
+});
+
+test('ch-common generates backup identity and cloudConfig includes backup agent and restore bootstrap without cloud secrets', async () => {
+  const { ensureBackupIdentity, cloudConfig } = await import('../ch-common.mjs');
+  const state = await ensureBackupIdentity({
+    region: 'dc3-a',
+    project,
+    origin,
+    zone,
+    zoneId: other,
+    resource,
+    image: `registry.example/gaia@sha256:${'a'.repeat(64)}`,
+    databasePassword: 'db-pw',
+    authSecret: 'auth-sec',
+    provisionSecret: 'prov-sec',
+  });
+  assert.match(state.backupSecret, /^[a-f0-9]{64}$/);
+  assert.match(state.backupAgeRecipient, /^age1[0-9a-z]+$/);
+  assert.match(state.backupAgeIdentity, /^AGE-SECRET-KEY-1[0-9A-Z]+$/);
+  assert.equal(state.backupBucket, `gaia-backup-${resource}`);
+
+  const cfg = cloudConfig(state);
+  assert.match(cfg, /\/opt\/gaia\/backup-agent\.py/);
+  assert.match(cfg, /\/opt\/gaia\/export-tenant-backup\.sh/);
+  assert.match(cfg, /\/opt\/gaia\/backup-agent\.env/);
+  assert.match(cfg, /\/etc\/systemd\/system\/gaia-backup-agent\.service/);
+  assert.match(cfg, /\/run\/gaia-backup/);
+  assert.doesNotMatch(cfg, new RegExp(state.backupAgeIdentity));
+
+  const restoreCfg = cloudConfig(state, {
+    restore: {
+      url: 'https://s3.pub1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
+      cipherSha256: 'c'.repeat(64),
+      plainSha256: 'd'.repeat(64),
+      ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
+    },
+  });
+  assert.match(restoreCfg, /\/opt\/gaia\/restore\.env/);
+  assert.match(restoreCfg, /\/opt\/gaia\/restore\.sh/);
+  assert.match(restoreCfg, /GAIA_RESTORE_READY/);
+  assert.match(restoreCfg, /GAIA_RESTORE_FAILED/);
+});
+
+test('provision generates backup metadata in state and cloud-init user-data without OpenStack/S3 secrets', (t) => {
+  const f = fixture(t, {
+    state: null,
+    cloud: { records: [], servers: [], ips: [], zonePolls: 0 },
+  });
+  const result = f.run([]);
+  // Stops at waitForDns because espaces.example.ch has no real DNS, after saving state & creating the VM.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Attente DNS dépassée/);
+  const saved = JSON.parse(readFileSync(f.stateFile, 'utf8'));
+  assert.match(saved.backupSecret, /^[a-f0-9]{64}$/);
+  assert.match(saved.backupAgeRecipient, /^age1[0-9a-z]+$/);
+  assert.match(saved.backupAgeIdentity, /^AGE-SECRET-KEY-1[0-9A-Z]+$/);
+  assert.equal(saved.backupBucket, `gaia-backup-${saved.resource}`);
+  const cloud = f.cloudState();
+  assert.equal(cloud.createdUserData.length, 1);
+  const userData = cloud.createdUserData[0].userData;
+  assert.match(userData, /\/opt\/gaia\/backup-agent\.py/);
+  assert.match(userData, /\/opt\/gaia\/backup-agent\.env/);
+  assert.doesNotMatch(userData, new RegExp(saved.backupAgeIdentity));
+  // Ensure waitForDns checked zone status before calling resolve4
+  const zoneShowCount = cloud.calls.filter(({ args }) => args[0] === 'zone' && args[1] === 'show').length;
+  assert.ok(zoneShowCount >= 2, 'waitForDns must poll zone show until ACTIVE/NONE');
+});
