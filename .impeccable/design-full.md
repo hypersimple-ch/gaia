@@ -703,6 +703,7 @@ résultat de page, utiliser une notification `Toast` centrée en haut de la fen�
 du focus : titre court pour le résultat, description facultative pour le détail ou la prochaine
 action. Une confirmation est temporaire (pause au focus), une erreur reste jusqu’à fermeture ou nouvel
 essai. La notification disparaît en fondu, sauf si la réduction des animations est activée.
+Un dialogue arrive d’un coup et part de même, en fondu de 150 ms.
 `ActionToast` isole la file et les notifications RAC. La surface arrondie (24 px)
 porte une petite croix ronde au coin supérieur droit : visible au survol ou au
 focus clavier, toujours visible au toucher. Sa cible ne recouvre pas le texte.

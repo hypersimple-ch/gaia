@@ -451,6 +451,8 @@ elles sont toutes `sm` (dans la console, à la taille commune de ses boutons).
 Une action associée à un formulaire le soumet avec sa validation native ; une action
 de copie laisse le dialogue ouvert. Annuler, Échap et le clic extérieur ferment sans
 soumettre, sauf pendant une mutation.
+Un dialogue arrive d’un coup et part en fondu de 150 ms, comme la notification ;
+sans animation avec `prefers-reduced-motion: reduce`.
 Sur grand écran, grouper ces actions à droite, à leur largeur naturelle. Si une
 action passe seule sur une ligne, elle en occupe toute la largeur. Sous `40rem`,
 les actions du pied utilisent un texte de 15 px et une hauteur minimale de 44 px
