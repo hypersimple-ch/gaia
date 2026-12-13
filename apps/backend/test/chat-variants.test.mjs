@@ -85,7 +85,7 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
   const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
-  assert.equal((await request('/api/admin/credits/allocations', { cycleId, allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] }, 'PUT')).status, 200);
+  assert.equal((await request('/api/admin/credits/limits', { cycleId, limits: [{ memberId: members[0].id, previousLimit: null, limit: 100 }] }, 'PUT')).status, 200);
   const { id } = await (await request('/api/chat/threads', {})).json();
   const path = `/api/chat/threads/${id}`;
   const send = (message, options = {}) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { message, requestId: randomUUID(), ...options });

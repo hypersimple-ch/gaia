@@ -39,15 +39,17 @@ export const creditAdjustmentInput = z.object({
   actor: z.string().trim().toLowerCase().max(254).regex(/^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+\.[^\s@\p{Cc}]+$/u),
 }).strict().refine(({ kind, amount }) => kind !== 'supplement' || amount > 0);
 
-export const creditAllocationsInput = z.object({
+const optionalCreditLimit = creditsAmount.nullable();
+
+export const creditLimitsInput = z.object({
   cycleId: z.uuid(),
-  allocations: z.array(z.object({
+  limits: z.array(z.object({
     memberId: z.string().min(1).max(128),
-    previousBudget: creditsAmount,
-    budget: creditsAmount,
+    previousLimit: optionalCreditLimit,
+    limit: optionalCreditLimit,
   }).strict()).min(1),
-}).strict().refine(({ allocations }) =>
-  new Set(allocations.map(({ memberId }) => memberId)).size === allocations.length);
+}).strict().refine(({ limits }) =>
+  new Set(limits.map(({ memberId }) => memberId)).size === limits.length);
 
 export const creditAlertInput = z.object({ scope: z.enum(['company', 'individual']) }).strict();
 export const creditAlertIdInput = z.uuid();
