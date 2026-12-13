@@ -127,9 +127,10 @@ if (values.base !== undefined) {
 
 // Judges the findings of one check against its list: the new findings and the entries to remove both fail.
 // With --prune, the entries to remove leave the list instead. `list` names the check, as its option does. Only
-// the entries `inScope` are compared: those the findings could hold. `label` names what was run, `whereOf`
-// says where a finding is, and `others` how the findings that share its entry are counted.
-function judge({ list, label = '', findings, entryOf, inScope = () => true, whereOf, others }) {
+// the entries `inScope` are compared: those the findings could hold, which `scope` names as an option of this
+// command. `label` names what was run, `whereOf` says where a finding is, and `others` how the findings that
+// share its entry are counted.
+function judge({ list, label = '', scope = '', findings, entryOf, inScope = () => true, whereOf, others }) {
   const entries = known[list].filter(inScope);
   const { added, stale } = compare(findings, entries, entryOf);
   summary.push('', `### ${code(`pnpm ${checks[list]}`)}${label}`, '');
@@ -153,7 +154,7 @@ function judge({ list, label = '', findings, entryOf, inScope = () => true, wher
   } else {
     failed = true;
     summary.push('', `**${count(stale.length, 'entrée à retirer', 'entrées à retirer')}** de ${code(listName)} : l’écart n’est plus trouvé. `
-      + `Commande, avec les mêmes écarts : ${code(`pnpm check:design:ratchet --${list}=<fichier> --prune`)}.`, '');
+      + `Retirer ces lignes de la liste, ou, avec les mêmes écarts : ${code(`pnpm check:design:ratchet --${list}=<fichier>${scope} --prune`)}.`, '');
   }
   for (const entry of stale) summary.push(`- ${code(labelOf(entry))}`);
 }
@@ -171,7 +172,7 @@ if (values.screen !== undefined) {
   catch (error) { if (error instanceof ScreenListError) stop(name, error.message); throw error; }
   const among = (list, { apparence, couleursForcees }) => list.some((pass) => pass.apparence.nom === apparence && pass.forcedColours === couleursForcees);
   judge({
-    list: 'screen', label: shard.label, findings: readFindings(values.screen, checks.screen), entryOf: screenEntry,
+    list: 'screen', label: shard.label, scope: values.shard === undefined ? '' : ` --shard=${values.shard}`, findings: readFindings(values.screen, checks.screen), entryOf: screenEntry,
     // A part holds the entries of its own passes. The first also holds those on lines of DESIGN.md, which it
     // alone reports, and those of a pass that no longer exists, which no part would ever find.
     inScope: (entry) => (entry.ecran === undefined ? shard.first : among(shard.passes, entry) || (shard.first && !among(passes, entry))),

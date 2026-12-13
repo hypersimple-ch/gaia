@@ -208,6 +208,9 @@ test('a part of the rendered check compares only the entries of its own passes; 
   assert.deepEqual(removed(none('3/3').summary), ['rayon · connexion · button-primary-large · Jaune']);
   assert.deepEqual(removed(none('1/3').summary), ['non-affichee · DESIGN.md · tooltip', 'rayon · connexion · button-primary-large · Apparence retirée', 'rayon · connexion · button-primary-large · Gaia par défaut']);
   assert.equal(removed(none(undefined).summary).length, 6);
+  // The command the summary gives removes the entries of the part only: it names the part.
+  assert.match(none('3/3').summary, /`pnpm check:design:ratchet --screen=<fichier> --shard=3\/3 --prune`/);
+  assert.match(none(undefined).summary, /`pnpm check:design:ratchet --screen=<fichier> --prune`/);
 
   // A finding of a part is new even when another part knows the same under its own pass.
   const other = ratchet(t, { list: listOf({ screen: [radius] }), shard: '2/3', screen: [onScreen({ apparence: 'Rouge' })] });
