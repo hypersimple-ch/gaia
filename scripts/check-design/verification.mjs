@@ -7,14 +7,12 @@
 // Nothing here reads a file, runs Git or opens a browser: the command (scripts/design-verification.mjs)
 // gathers what it needs and hands it over, so that a sample run can be checked without them.
 import { anonymous, elementKind } from './ratchet.mjs';
+import { gaiaParDefaut } from './apparences.mjs';
 import { captureName, stateLabel } from './screens.mjs';
 import { isHexColour, rgbToHex } from './colours.mjs';
 
-// The rules that compare an element with its component entry.
-export const entryRules = ['fond', 'texte', 'rayon', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne'];
-
 // The apparence whose colours the component entries name: under it, nuit is nuit.
-const reference = 'Gaia par défaut';
+export const reference = gaiaParDefaut.nom;
 
 // The interface code the page covers: the application and @gaia/ui, and the lines of DESIGN.md the code
 // check reports (an exception without effect). The console fournisseur's own code is left out.
@@ -37,8 +35,10 @@ export const classesOf = (text) => [...new Set([...(text ?? '').replace(/« .* �
 export const placeOf = ({ ecran, etat, variante, apparence, couleursForcees, largeur }) =>
   `${ecran} · ${stateLabel({ etat, variante })} · ${apparence}${couleursForcees ? ', couleurs forcées' : ''} · ${largeur} px`;
 
-const plural = (count, one, many = `${one}s`) => `${count} ${count > 1 ? many : one}`;
-const sortedBy = (list, keyOf) => [...list].sort((a, b) => keyOf(b) - keyOf(a));
+export const plural = (count, one, many = `${one}s`) => `${count} ${count > 1 ? many : one}`;
+// A list sorted from the highest key to the lowest.
+const highestFirst = (list, keyOf) => [...list].sort((a, b) => keyOf(b) - keyOf(a));
+const mostFoundFirst = (lines) => highestFirst(lines, ({ occurrences }) => occurrences.length);
 
 // The findings sorted by what the page does with them: `entries`, findings that set a component entry against
 // the screen or that a line of DESIGN.md carries; `unknown`, elements without an entry; `others`, the other
@@ -56,29 +56,30 @@ export function sortScreenFindings(findings, consoleScreens) {
   return sorted;
 }
 
-// The occurrence of a finding that best shows it: under Gaia par défaut, at 1366 px, with its box and its
-// screenshot when there is one.
+// The occurrence of a finding that best shows it: under Gaia par défaut, with its box and its screenshot when
+// there is one, at rest, at 1366 px.
 function representative(occurrences, captures) {
-  const score = (finding) => (finding.apparence === reference ? 8 : 0) + (finding.couleursForcees ? 0 : 4)
-    + (finding.box && captures.has(captureOf(finding)) ? 2 : 0) + (finding.largeur === 1366 ? 1 : 0);
-  return sortedBy(occurrences, score)[0];
+  const score = (finding) => (finding.apparence === reference ? 16 : 0) + (finding.couleursForcees ? 0 : 8)
+    + (finding.box && captures.has(captureOf(finding)) ? 4 : 0) + (finding.etat === 'repos' ? 2 : 0) + (finding.largeur === 1366 ? 1 : 0);
+  return highestFirst(occurrences, score)[0];
 }
 
 // The screenshot of a finding on a screen.
 export const captureOf = (finding) => captureName(finding, finding, finding.largeur);
 
-// An image of a finding: its screenshot, and the element's box in it, if the run gave one.
+// An image of a finding: its screenshot, its width in pixels of the page (wider than the screen when the page
+// overflows), and the element's box in it, if the run gave one. `captures` gives the width of each screenshot.
 function imageOf(finding, captures) {
   if (!finding?.ecran) return null;
   const capture = captureOf(finding);
   if (!captures.has(capture)) return { missing: capture };
-  return { capture, box: finding.box ?? null, largeur: finding.largeur, place: placeOf(finding) };
+  return { capture, box: finding.box ?? null, width: captures.get(capture) ?? finding.largeur, place: placeOf(finding) };
 }
 
 // The distinct values found, each with how often and where, the most frequent first.
 function valuesOf(occurrences) {
   const groups = Map.groupBy(occurrences, ({ property, found, expected }) => JSON.stringify([property ?? null, found ?? null, expected ?? null]));
-  return sortedBy([...groups.values()].map((same) => ({
+  return highestFirst([...groups.values()].map((same) => ({
     property: same[0].property ?? null, found: same[0].found ?? null, expected: same[0].expected ?? null,
     count: same.length, occurrences: same,
   })), ({ count }) => count);
@@ -141,11 +142,11 @@ function foundStyle(property, found) {
 
 // The two specimens of a line: the element as its entry draws it, and with what the screen shows in place of
 // each property that differs (the value most often found under Gaia par défaut).
-function specimensOf(entry, values, text) {
+function specimensOf(entry, occurrences, text) {
   if (!entry) return null;
   const fiche = entryStyle(entry.expected);
   const ecran = { ...fiche };
-  const byProperty = Map.groupBy(values.filter(({ occurrences }) => occurrences.some((finding) => finding.apparence === reference)), ({ property }) => property);
+  const byProperty = Map.groupBy(valuesOf(occurrences.filter(({ apparence, couleursForcees }) => apparence === reference && !couleursForcees)), ({ property }) => property);
   let drawn = false;
   for (const [property, list] of byProperty) {
     const style = foundStyle(property, list[0].found);
@@ -164,6 +165,10 @@ const mockupProperty = {
 };
 function mockupValue(element, property) {
   if (property === 'largeur × hauteur') return element.width && element.height ? `${element.width} × ${element.height}` : null;
+  // A mockup seldom sets a minimum height: the height it draws then says what it wanted.
+  if (property === 'hauteur minimale' && ['auto', '0px'].includes(element.values.minHeight)) {
+    return element.height ? `aucune, hauteur dessinée ${element.height}` : null;
+  }
   return element.values[mockupProperty[property]] ?? null;
 }
 
@@ -211,7 +216,7 @@ export function classify({ rule, occurrences, history }) {
   }
   const [fiche, code] = [history.fiche[0]?.date, history.code[0]?.date];
   if (later(code, fiche)) {
-    return `Fiche peut-être en retard : le code a changé le ${code}${fiche ? `, après la fiche (${fiche})` : ', la fiche jamais'}. À vérifier dans l’historique.`;
+    return `À vérifier dans l’historique : le code de ses classes a changé le ${code}${fiche ? `, après la fiche (${fiche})` : ', la fiche jamais'}. La fiche n’est en retard que si ce changement voulait ce que montre l’écran.`;
   }
   if (fiche) return `Écran à corriger : la fiche (${fiche}) est plus récente que le code${code ? ` (${code})` : ''}.`;
   return 'Écran à corriger : rien dans l’historique ne montre une fiche en retard.';
@@ -235,7 +240,7 @@ const screensOf = (occurrences) => [...new Set(occurrences.map(({ ecran }) => ec
 function disagreements(findings, { components, captures, mockups, history }) {
   const byEntry = new Map(components.map((entry) => [entry.name, entry]));
   const groups = Map.groupBy(findings, ({ rule, component, selector }) => (component ? `${component}:${rule}` : `${rule}:${selector}`));
-  return [...groups].map(([key, occurrences]) => {
+  return mostFoundFirst([...groups].map(([key, occurrences]) => {
     const [{ rule, component, selector }] = occurrences;
     const entry = byEntry.get(component);
     const onScreen = occurrences.filter(({ ecran }) => ecran);
@@ -254,17 +259,17 @@ function disagreements(findings, { components, captures, mockups, history }) {
       selectors: entry?.selectors ?? [],
       mockup: onScreen.length ? mockupValuesOf(onScreen, mockups) : null,
       image: imageOf(shown, captures),
-      specimens: onScreen.length ? specimensOf(entry, values, shownText(shown?.element)) : null,
+      specimens: onScreen.length ? specimensOf(entry, onScreen, shownText(shown?.element)) : null,
       history: lineHistory, classement: classify({ rule, occurrences: onScreen, history: lineHistory }),
       screens: screensOf(onScreen),
     };
-  }).sort((a, b) => b.occurrences.length - a.occurrences.length);
+  }));
 }
 
 // The lines of interactive elements without an entry: one per kind of element, as the ratchet tells them apart.
 function withoutEntry(findings, { captures, history }) {
   const groups = Map.groupBy(findings, ({ element }) => elementKind(anonymous(element)));
-  return [...groups].map(([kind, occurrences]) => {
+  return mostFoundFirst([...groups].map(([kind, occurrences]) => {
     const shown = representative(occurrences, captures);
     return {
       id: `sans-fiche:${kind}`, kind: 'sans-fiche', title: kind, occurrences,
@@ -273,13 +278,13 @@ function withoutEntry(findings, { captures, history }) {
       image: imageOf(shown, captures), screens: screensOf(occurrences),
       history: { code: history.code(classesOf(kind)) },
     };
-  }).sort((a, b) => b.occurrences.length - a.occurrences.length);
+  }));
 }
 
 // The lines of values of the code DESIGN.md does not hold: one per rule and value.
 function codeValues(findings, { history }) {
   const groups = Map.groupBy(findings, ({ rule, value }) => `${rule}:${value}`);
-  return [...groups].map(([key, occurrences]) => {
+  return mostFoundFirst([...groups].map(([key, occurrences]) => {
     const [{ rule, value }] = occurrences;
     const files = [...new Set(occurrences.map(({ file }) => file))];
     return {
@@ -287,17 +292,17 @@ function codeValues(findings, { history }) {
       colour: typeof value === 'string' && isHexColour(value) ? value : null,
       files, history: { value: history.value(String(value), files) },
     };
-  }).sort((a, b) => b.occurrences.length - a.occurrences.length);
+  }));
 }
 
 // The lines of the other findings of the application's screens, for information: one per rule and component
 // entry or kind of element.
 function otherFindings(findings) {
   const groups = Map.groupBy(findings, ({ rule, component, element }) => `${rule}:${component ?? elementKind(anonymous(element ?? ''))}`);
-  return [...groups].map(([key, occurrences]) => ({
+  return mostFoundFirst([...groups].map(([key, occurrences]) => ({
     id: `autre:${key}`, kind: 'autre', title: key.replace(':', ' · '), occurrences, message: occurrences[0].message,
     screens: screensOf(occurrences),
-  })).sort((a, b) => b.occurrences.length - a.occurrences.length);
+  })));
 }
 
 // The lines of the phone: every state of every screen of the application at 390 px.
@@ -306,7 +311,7 @@ function phoneStates(renders, captures) {
     const capture = captureName(render, { apparence: reference, couleursForcees: false }, 390);
     return {
       id: `telephone:${render.ecran}:${stateLabel(render)}`, kind: 'telephone', title: `${render.ecran} · ${stateLabel(render)}`,
-      image: captures.has(capture) ? { capture, box: null, largeur: 390, place: `${render.ecran} · ${stateLabel(render)} · ${reference} · 390 px` } : { missing: capture },
+      image: captures.has(capture) ? { capture, box: null, width: captures.get(capture) ?? 390, place: `${render.ecran} · ${stateLabel(render)} · ${reference} · 390 px` } : { missing: capture },
     };
   });
 }
@@ -322,9 +327,14 @@ export const verdicts = {
   'sans-fiche': [['rattacher', 'Rattacher à une fiche existante'], ['creer', 'Créer une fiche'], ['defaut', 'Défaut du code']],
   code: [['entrer', 'Entrer dans DESIGN.md'], ['sortir', 'Sortir du code']],
   mesure: [['confirmer', 'Confirmer le retrait'], ['annuler', 'Annuler le retrait']],
-  bord: [['757D89', 'Garder #757D89 partout'], ['8A92A0', 'Garder #8A92A0 (gris-champ) partout']],
+  // One per value the page finds for the border of the fields (see fieldBorderChoices).
+  bord: [],
   telephone: [['juste', 'Juste : il devient la référence et donne une fiche de variante'], ['corriger', 'À corriger : il sera dessiné avant d’être codé']],
 };
+
+// The verdicts of the border of the fields: keep one of the values found, everywhere.
+export const fieldBorderChoices = (values) => values.map(({ value, where }) =>
+  [value.replace('#', ''), `Garder ${value} partout${where.some((place) => place.includes('gris-champ')) ? ' (gris-champ)' : ''}`]);
 
 // What the page shows, part by part, from what the command gathered:
 // - `screen`: the findings of the run of `pnpm check:design:screen` (its --json, all parts together);
@@ -332,7 +342,7 @@ export const verdicts = {
 // - `components`: the component entries of DESIGN.md, as readComponents gives them;
 // - `consoleScreens`: the names of the console fournisseur's screens;
 // - `phone`: the renders of the application's screens shown at 390 px (ecran, etat, variante);
-// - `captures`: the names of the screenshots of the run;
+// - `captures`: the screenshots of the run, each name with its width in pixels of the page;
 // - `mockups`: the elements of the delivered mockups, as measureMockups gives them;
 // - `history`: `fiche(name)`, `code(classes)` and `value(value, files)`, each the commits, newest first;
 // - `measures`: the measures Mateo removed, each with its commit and the lines it removed;
@@ -348,7 +358,10 @@ export function verificationOf({ screen, code, components, consoleScreens, phone
     { id: 'sans-fiche', title: 'Éléments sans fiche', intro: 'Éléments interactifs qu’aucune fiche ne décrit : les rattacher à une fiche existante, créer une fiche, ou les classer comme défaut du code.', lines: withoutEntry(sorted.unknown, context) },
     { id: 'code', title: 'Valeurs du code absentes de DESIGN.md', intro: 'Écarts de pnpm check:design dans l’application et @gaia/ui : la valeur entre dans DESIGN.md, ou sort du code.', lines: codeValues(ownCode, context) },
     { id: 'mesures', title: 'Mesures retirées par Mateo', intro: 'Mesures que le guide de design donnait et qu’un commit de Mateo a retirées : confirmer ou annuler le retrait.', lines: measures.map((measure) => ({ ...measure, id: `mesure:${measure.id}`, kind: 'mesure' })) },
-    { id: 'bord', title: 'Bord des champs', intro: 'Deux gris pour le bord des champs : une seule valeur est retenue.', lines: [{ id: 'bord-des-champs', kind: 'bord', title: 'Bord des champs', values: fieldBorders.values, images: fieldBorders.images.map((finding) => imageOf(finding, captures)).filter(Boolean) }] },
+    { id: 'bord', title: 'Bord des champs', intro: 'Plusieurs gris pour le bord des champs : une seule valeur est retenue.', lines: [{
+      id: 'bord-des-champs', kind: 'bord', title: 'Bord des champs', values: fieldBorders.values, choices: fieldBorderChoices(fieldBorders.values),
+      images: fieldBorders.images.map((finding) => imageOf(finding, captures)).filter(Boolean),
+    }] },
     { id: 'telephone', title: 'Téléphone', intro: 'Chaque écran et chaque état de l’application à 390 px, sous Gaia par défaut, tirés des captures du robot.', lines: phoneStates(phone, captures) },
   ];
   return {

@@ -12,6 +12,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gaiaParDefaut } from './check-design/apparences.mjs';
 import { readComponents } from './check-design/components.mjs';
 import { consoleScreens } from './check-design/console-screens.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
@@ -59,6 +60,9 @@ const screen = findingFiles.flatMap((path) => {
   return findings;
 });
 const captures = new Map(files.filter((path) => path.endsWith('.png')).map((path) => [path.split(/[\\/]/).at(-1), path]));
+// The width of a screenshot in pixels of the page, from its PNG header: the robot captures at a density of 2.
+const density = 2;
+const widthOf = (path) => readFileSync(path).readUInt32BE(16) / density;
 
 // The findings of pnpm check:design on this checkout.
 function codeFindings() {
@@ -146,7 +150,7 @@ sheetLines.forEach((line, index) => {
 });
 const fieldColour = header.tokens.colors?.['gris-champ'];
 if (fieldColour) add(String(fieldColour), `DESIGN.md:${header.lineOf(['colors', 'gris-champ'])} (gris-champ)`);
-const shot = (ecran, etat, variante = null) => ({ ecran, etat, variante, apparence: 'Gaia par défaut', couleursForcees: false, largeur: 1366, box: null });
+const shot = (ecran, etat, variante = null) => ({ ecran, etat, variante, apparence: gaiaParDefaut.nom, couleursForcees: false, largeur: 1366, box: null });
 const fieldBorders = {
   values: [...borders].map(([value, where]) => ({ value, where })),
   images: [shot('connexion', 'repos'), shot('administration utilisateurs', 'dialogue ouvert', 'inviter une personne')],
@@ -165,7 +169,7 @@ const model = verificationOf({
   screen, code, components, history, measures, fieldBorders, mockups,
   consoleScreens: new Set(consoleScreens.map(({ nom }) => nom)),
   phone: planOf(screens).filter(({ largeurs }) => largeurs.includes(390)).map(({ ecran, etat, variante }) => ({ ecran, etat, variante })),
-  captures: new Set(captures.keys()),
+  captures: new Map([...captures].map(([capture, path]) => [capture, widthOf(path)])),
   generated: { date: new Date().toISOString().slice(0, 10), commit: git('rev-parse', '--short', 'HEAD').trim(), run: shown(run) },
 });
 

@@ -3,14 +3,14 @@
 // without reading anything outside its folder. Each line of a part holds its verdict; the page keeps the
 // verdicts in the browser (localStorage), and exports them: as Markdown, the work list of « Compléter
 // DESIGN.md » (#249), and as JSON, which another copy of the page takes back.
-import { placeOf, verdicts } from './verification.mjs';
+import { placeOf, plural, verdicts } from './verification.mjs';
 
 // The folder of the screenshots, next to the page.
 export const imagesFolder = 'images';
 
 const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-const plural = (count, one, many = `${one}s`) => `${count} ${count > 1 ? many : one}`;
-const imagePath = (capture) => `${imagesFolder}/${encodeURIComponent(capture)}`;
+// Escaped for an attribute and for url(…) alike.
+const imagePath = (capture) => `${imagesFolder}/${encodeURIComponent(capture).replace(/['()]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 const styleOf = (style) => Object.entries(style).map(([property, value]) => `${property}: ${value}`).join('; ');
 
 // A screenshot, or the part of it that shows the element of a finding, with the element outlined. It opens
@@ -21,17 +21,17 @@ function imageView(image, { width = 520, height = 300, caption = 'Aujourd’hui'
   const path = imagePath(image.capture);
   const place = `<figcaption>${escape(caption)} : ${escape(image.place)}</figcaption>`;
   if (!image.box) {
-    const shown = Math.min(width, image.largeur === 390 ? 260 : width);
+    const shown = Math.min(width, image.width <= 390 ? 260 : width);
     return `<figure class="capture"><a href="${path}" target="_blank"><img src="${path}" alt="${escape(image.place)}" loading="lazy" style="width: ${shown}px"></a>${place}</figure>`;
   }
   const { x, y, width: boxWidth, height: boxHeight } = image.box;
   const margin = 24;
   const [left, top] = [Math.max(0, x - margin), Math.max(0, y - margin)];
-  const [cropWidth, cropHeight] = [Math.min(image.largeur - left, boxWidth + 2 * margin), boxHeight + 2 * margin];
+  const [cropWidth, cropHeight] = [Math.min(image.width - left, boxWidth + 2 * margin), boxHeight + 2 * margin];
   const scale = Math.min(1, width / cropWidth, height / cropHeight);
   const px = (value) => `${Math.round(value * scale * 10) / 10}px`;
   return `<figure class="capture"><a class="crop" href="${path}" target="_blank" title="Ouvrir la capture entière" style="${styleOf({
-    width: px(cropWidth), height: px(cropHeight), 'background-image': `url('${path}')`, 'background-size': `${px(image.largeur)} auto`,
+    width: px(cropWidth), height: px(cropHeight), 'background-image': `url('${path}')`, 'background-size': `${px(image.width)} auto`,
     'background-position': `-${px(left)} -${px(top)}`,
   })}"><span class="mark" style="${styleOf({ left: px(x - left), top: px(y - top), width: px(boxWidth), height: px(boxHeight) })}"></span></a>${place}</figure>`;
 }
@@ -53,8 +53,8 @@ function occurrencesView(occurrences, attribute = 'data-ecart') {
 }
 
 // The verdict of a line: one choice among those of its kind, a detail where it needs one, and a note.
-function verdictView(line, number, fiches) {
-  const choices = verdicts[line.kind];
+function verdictView(line, number) {
+  const choices = line.choices ?? verdicts[line.kind];
   if (!choices) return '';
   const name = `verdict-${number}`;
   const detail = line.kind === 'sans-fiche'
@@ -105,7 +105,7 @@ function bodyOf(line) {
         <div class="history"><section><h4>Historique de la valeur</h4>${introduced ? `<p>Introduite par :</p>${commits([introduced])}<p>Changements, du plus récent :</p>` : ''}${commits(line.history.value.slice(0, 4))}</section></div>`;
     }
     case 'mesure': return `<p><code>${escape(line.file)}</code> disait :</p><pre>${escape(line.removed.join('\n'))}</pre>
-      <p>Retiré par :</p>${commits([line.commit])}${line.today ? `<p class="quiet">${escape(line.today)}</p>` : ''}`;
+      <p>Retiré par :</p>${commits([line.commit])}`;
     case 'bord': return `<div class="borders">${line.values.map(({ value, where }) => `<figure><div class="field" style="border-color: ${escape(value)}">Adresse e-mail</div>
         <figcaption><code>${escape(value)}</code> : ${escape(where.join(' ; '))}</figcaption></figure>`).join('')}</div>
       <div class="pictures">${line.images.map((image) => imageView(image, { caption: 'Capture' })).join('')}</div>`;
@@ -115,13 +115,13 @@ function bodyOf(line) {
   }
 }
 
-function lineView(line, number, part, fiches) {
+function lineView(line, number, part) {
   const count = line.occurrences ? `<span class="count">${plural(line.occurrences.length, 'écart')}</span>` : '';
   const attribute = line.kind === 'code' ? 'data-code' : 'data-ecart';
   return `<article class="line" id="ligne-${number}" data-id="${escape(line.id)}" data-part="${escape(part.title)}" data-title="${escape(line.title)}"${verdicts[line.kind] ? '' : ' data-info'}>
     <header><h3>${escape(line.title)}</h3>${count}</header>
     ${bodyOf(line)}
-    ${verdictView(line, number, fiches)}
+    ${verdictView(line, number)}
     ${line.occurrences ? occurrencesView(line.occurrences, attribute) : ''}
   </article>`;
 }
@@ -140,7 +140,7 @@ pre { white-space: pre-wrap; background: white; border: 1px solid var(--filet); 
 .quiet { color: var(--gris); }
 .rule { background: white; border: 2px solid var(--nuit); border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
 .toolbar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--fond); padding: 12px 0; border-bottom: 1px solid var(--filet); }
-.toolbar button, .toolbar label.file { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--gris); background: white; cursor: pointer; }
+.toolbar button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--gris); background: white; cursor: pointer; }
 .toolbar .status { color: #B9453B; }
 nav ul { padding-left: 20px; }
 .line { background: white; border: 1px solid var(--filet); border-radius: 12px; padding: 16px; margin: 12px 0; }
@@ -282,6 +282,7 @@ const script = (storage, generated) => `
     }
     event.target.value = '';
   });
+  document.querySelector('.take-back').addEventListener('click', () => document.querySelector('.import').click());
   document.querySelector('.hide').addEventListener('change', (event) => document.body.classList.toggle('hide-decided', event.target.checked));
 })();
 `;
@@ -297,7 +298,7 @@ export function verificationPage(model, { fonts = [], fiches = [] } = {}) {
   let number = 0;
   const sections = parts.map((part) => `<section class="part" id="${escape(part.id)}">
     <h2>${escape(part.title)}</h2><p class="quiet">${escape(part.intro)}</p>
-    ${part.lines.length ? part.lines.map((line) => lineView(line, ++number, part, fiches)).join('\n') : '<p>Aucune ligne.</p>'}
+    ${part.lines.length ? part.lines.map((line) => lineView(line, ++number, part)).join('\n') : '<p>Aucune ligne.</p>'}
   </section>`).join('\n');
   const faces = fonts.map(({ family, weight, style: fontStyle = 'normal', data }) =>
     `@font-face { font-family: ${JSON.stringify(family)}; font-weight: ${weight}; font-style: ${fontStyle}; src: url(data:font/woff2;base64,${data}) format("woff2"); }`).join('\n');
@@ -320,7 +321,7 @@ export function verificationPage(model, { fonts = [], fiches = [] } = {}) {
   <strong class="decided"></strong>
   <button type="button" class="export-markdown">Exporter la liste de travail (Markdown)</button>
   <button type="button" class="export-json">Enregistrer les verdicts (JSON)</button>
-  <label class="file">Reprendre des verdicts (JSON) <input type="file" class="import" accept="application/json,.json" hidden></label>
+  <button type="button" class="take-back">Reprendre des verdicts (JSON)</button><input type="file" class="import" accept="application/json,.json" hidden>
   <label><input type="checkbox" class="hide"> Masquer les lignes tranchées</label>
   <span class="status" role="status"></span>
 </div>

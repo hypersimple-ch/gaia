@@ -65,7 +65,8 @@ const code = [
 
 const commit = (date, subject) => ({ hash: 'abc1234', date, author: 'Mateo Tiedra', subject });
 const history = { fiche: () => [commit('2026-12-01', 'fiche')], code: () => [commit('2026-12-04', 'code')], value: () => [commit('2026-12-02', 'valeur')] };
-const captures = new Set(['connexion_repos_gaia-par-defaut_1366px.png', 'connexion_repos_gaia-par-defaut_390px.png', 'chat-prive_repos_gaia-par-defaut_390px.png']);
+// The screenshots of the run, each with its width in pixels of the page.
+const captures = new Map([['connexion_repos_gaia-par-defaut_1366px.png', 1366], ['connexion_repos_gaia-par-defaut_390px.png', 390], ['chat-prive_repos_gaia-par-defaut_390px.png', 390]]);
 
 function sample(overrides = {}) {
   return verificationOf({
@@ -106,6 +107,8 @@ test('the page has its parts, the rule of decision at the top, and a verdict on 
   assert.deepEqual(unknown.sort(), ['button#(généré) « Dismiss »', 'input#(généré).gaia-input']);
   assert.deepEqual(values.sort(), ['#263e6c · accent', '#5b6270 · couleur', '12px · exception']);
   assert.deepEqual([measures.length, borders.length, phone.length], [1, 1, 3]);
+  // The border of the fields offers to keep each value the page finds.
+  assert.deepEqual(model.parts[4].lines[0].choices, [['757D89', 'Garder #757D89 partout'], ['8A92A0', 'Garder #8A92A0 partout (gris-champ)']]);
   const decided = model.parts.flatMap(({ lines }) => lines).length;
   assert.equal(html.match(/<fieldset class="verdict">/g).length, decided);
 });
@@ -117,10 +120,10 @@ test('a line of disagreement shows the values of the entry, of the mockup and of
   assert.ok(line.fiche.some(([property, value]) => property === 'height' && value === '36px'));
   assert.deepEqual(line.mockup.values, [{ property: 'hauteur', values: [{ value: '44px', files: ['connexion-1-adresse.html'] }] }]);
   // The screenshot under Gaia par défaut at 1366 px, where the element is.
-  assert.deepEqual(line.image, { capture: 'connexion_repos_gaia-par-defaut_1366px.png', box: { x: 100, y: 200, width: 120, height: 40 }, largeur: 1366, place: 'connexion · repos · Gaia par défaut · 1366 px' });
+  assert.deepEqual(line.image, { capture: 'connexion_repos_gaia-par-defaut_1366px.png', box: { x: 100, y: 200, width: 120, height: 40 }, width: 1366, place: 'connexion · repos · Gaia par défaut · 1366 px' });
   assert.equal(line.specimens.fiche.height, '36px');
   assert.equal(line.specimens.ecran.height, '40px');
-  assert.match(line.classement, /Fiche peut-être en retard : le code a changé le 2026-12-04, après la fiche \(2026-12-01\)/);
+  assert.match(line.classement, /À vérifier dans l’historique : le code de ses classes a changé le 2026-12-04, après la fiche \(2026-12-01\)/);
 });
 
 test('a line is classified by where it is found and by which of the entry and the code changed last', () => {
@@ -129,7 +132,7 @@ test('a line is classified by where it is found and by which of the entry and th
 
   assert.match(classify({ rule: 'hauteur', occurrences: [at(390), at(390)], history: history() }), /^Téléphone seulement/);
   assert.match(classify({ rule: 'fond', occurrences: [at(1366, 'attente')], history: history() }), /^État « attente » seulement/);
-  assert.match(classify({ rule: 'fond', occurrences: [at(1366)], history: history('2026-12-01', '2026-12-04') }), /^Fiche peut-être en retard/);
+  assert.match(classify({ rule: 'fond', occurrences: [at(1366)], history: history('2026-12-01', '2026-12-04') }), /^À vérifier dans l’historique/);
   assert.match(classify({ rule: 'fond', occurrences: [at(1366)], history: history('2026-12-04', '2026-12-01') }), /^Écran à corriger : la fiche \(2026-12-04\)/);
   assert.match(classify({ rule: 'fond', occurrences: [at(1366)], history: history() }), /^Écran à corriger : rien dans l’historique/);
 });
@@ -158,7 +161,7 @@ test('the page reads nothing outside its folder: its images are in images/, its 
   for (const address of addresses) {
     assert.ok(address.startsWith('#') || address.startsWith('data:') || /^images\/[^/]+$/.test(address), `adresse hors du dossier : ${address}`);
   }
-  assert.deepEqual(imagesOf(sample()).sort(), [...captures].sort());
+  assert.deepEqual(imagesOf(sample()).sort(), [...captures.keys()].sort());
 });
 
 test('a verdict given on the page stays when it is closed and opened again, and is exported with its line', async (t) => {
