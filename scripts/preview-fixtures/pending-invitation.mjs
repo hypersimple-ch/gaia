@@ -2,7 +2,7 @@ import https from 'node:https';
 import { parseInvitation } from './invitation.mjs';
 
 export async function pendingInvitation({ origin, provisionSecret, ca, signal }) {
-  const body = JSON.stringify({ name: 'Atelier Démo', logoUrl: '/gaia.svg', color: '#315c49', email: 'ada@example.test' });
+  const body = JSON.stringify({ name: 'Atelier Démo', logoUrl: '/gaia.svg', color: '#263E6C', email: 'ada@example.test' });
   const invitation = await new Promise((resolve, reject) => {
     const request = https.request(new URL('/api/provision', origin), {
       method: 'POST', ca, family: 4,

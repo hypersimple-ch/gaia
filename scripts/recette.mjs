@@ -38,6 +38,8 @@ async function replay(page) {
   const [correctionTenant, renewalTenant] = tenants;
   const origins = [];
   const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
+  // DESIGN.md rouge-texte (#B9453B): an error under a field and the frame of an error written in red.
+  const rougeTexte = rgb(185, 69, 59);
   function equal(actual, expected, subject) {
     if (actual !== expected) throw Error(`${subject} : ${actual} au lieu de ${expected}`);
   }
@@ -88,6 +90,8 @@ async function replay(page) {
     await workspace(slug).getByRole('rowheader').getByRole('link').click();
     await page.getByLabel('Couleur des actions').fill(color);
     await page.getByRole('button', {name:'Enregistrer l’apparence'}).click();
+    await page.getByText('Apparence enregistrée.', {exact:true}).waitFor();
+    await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
     await page.getByRole('heading', {name:'Espaces', exact:true}).waitFor();
   }
   async function assertProviderAssets(response) {
@@ -463,13 +467,14 @@ async function replay(page) {
     await page.goto(invitation);
     const error = page.getByRole('alert').filter({hasText:'Ce lien d’invitation est incomplet ou n’est plus valable'});
     await error.waitFor();
-    equal(await rendered(error, 'border-top-color'), rgb(189, 73, 63), 'Bordure de l’erreur d’invitation');
+    equal(await rendered(error, 'border-top-color'), rougeTexte, 'Bordure de l’erreur d’invitation');
     equal(await rendered(error, 'background-color'), rgb(253, 245, 244), 'Fond de l’erreur d’invitation');
     equal(await rendered(error, 'color'), rgb(15, 17, 21), 'Texte de l’erreur d’invitation');
     if (await page.getByLabel('Adresse e-mail').count()) throw Error(`Adresse affichée pour un lien ${state}`);
   }
+  // The identifier no longer shows under the name (#230): a row is found by the link of its name.
   const workspace = slug => page.getByRole('row').filter({
-    has: page.getByRole('rowheader').getByText(slug, {exact:true}),
+    has: page.getByRole('rowheader').locator(`[id="espace-${slug}"]`),
   });
 
   const focused = locator => locator.evaluate(element => element === document.activeElement);
@@ -603,7 +608,7 @@ async function replay(page) {
 
   async function renewByKeyboard(slug, workspaceName) {
     await page.goto(`${supplier}/workspaces/${slug}/access`);
-    const trigger = page.getByRole('button', {name:'Renouveler le lien…', exact:true});
+    const trigger = page.getByRole('button', {name:'Renouveler le lien', exact:true});
     const dialog = page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true});
     const cancel = dialog.getByRole('button', {name:'Annuler'});
     const confirm = dialog.getByRole('button', {name:/^(Renouveler le lien|Opération en cours…)$/});
@@ -692,6 +697,26 @@ async function replay(page) {
     }
   }
 
+  // The fiche of an espace says which espace it is and where it stands (#227): its identifier under the
+  // breadcrumb, after « Invitation transmise » while the link handed off is valid, or the status and its
+  // instruction in a banner above the tabs (`banner`, the label of the status), an error box announced as an
+  // alert for a problem (`problem`). No « Assistance » tab remains, nor a note that names it.
+  async function assertSheetStatus(slug, {banner, problem = false, handedOff = false}) {
+    const identity = page.locator('.sheet-identity');
+    await identity.getByText(slug, {exact:true}).waitFor();
+    equal(await identity.getByText('Invitation transmise', {exact:true}).count(), handedOff ? 1 : 0, `« Invitation transmise » sur la fiche de ${slug}`);
+    if (banner) {
+      await page.locator(`.provider-content > .notice${problem ? '[data-error]' : ':not([data-error])'}`)
+        .and(page.getByRole(problem ? 'alert' : 'status')).getByText(`${banner}.`, {exact:true}).waitFor();
+    }
+    else if (await page.locator('.provider-content > .notice').count()) throw Error(`Bandeau de statut inattendu sur la fiche de ${slug}`);
+    const tabs = page.getByRole('navigation', {name:'Réglages de l’espace'});
+    await tabs.getByRole('link', {name:'Accès', exact:true}).waitFor();
+    if (await tabs.getByRole('link', {name:'Assistance'}).count() || await page.getByText(/Assistance/).count()) {
+      throw Error(`Assistance encore citée sur la fiche de ${slug}`);
+    }
+  }
+
   async function awaitStatus(slug, status) {
     const row = workspace(slug);
     const expected = row.getByText(status, {exact:true});
@@ -726,7 +751,8 @@ async function replay(page) {
     const recovery = page.getByRole('region', {name:'Reprise du déploiement'});
     await page.getByRole('heading', {name, exact:true}).waitFor();
     await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
-    await page.getByText(/Les réglages distants et l’Assistance sont indisponibles/).waitFor();
+    await page.getByText('Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.', {exact:true}).waitFor();
+    await assertSheetStatus(slug, {banner:fromSecret ? 'Invitation non confirmée' : 'Déploiement non confirmé', problem:true});
     if (await page.locator(`a[href="${origin}"]`).count()) throw Error('Origine non confirmée ouverte depuis la fiche');
 
     const endpoint = `${supplier}/api/workspaces/${slug}/recovery`;
@@ -748,7 +774,8 @@ async function replay(page) {
       await page.waitForURL(`${destination}${feedback ? `&reprise=${feedback}` : ''}#reprise`);
     }
     async function sheetStatus(status) {
-      const expected = page.getByText(status, {exact:true});
+      // The fiche shows the status in its banner: « <status>. <instruction> ».
+      const expected = page.getByText(`${status}.`, {exact:true});
       const deadline = Date.now() + 120_000;
       const refresh = recovery.getByRole('button', {name:'Actualiser le suivi'});
       while (Date.now() < deadline) {
@@ -783,10 +810,11 @@ async function replay(page) {
     } else if (await originField.count()) throw Error('Origine redemandée pour une instance connue');
     await submitSecret(provisionSecret, 'secret');
     await sheetStatus('Invitation prête');
+    await assertSheetStatus(slug, {banner:'Invitation prête'});
     await page.getByRole('heading', {name, exact:true}).waitFor();
-    await page.getByRole('link', {name:'Ouvrir l’origine cliente'}).waitFor();
+    await page.getByRole('link', {name:'Ouvrir l’espace du client'}).waitFor();
     if ((await page.content()).includes(provisionSecret)) throw Error('Secret présent dans la fiche après reprise');
-    await page.getByRole('link', {name:'Retour aux espaces'}).click();
+    await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
     equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après reprise');
     equal(new URL(page.url()).searchParams.get('vue'), filter, 'Filtre conservé après reprise');
     await page.goto(supplier);
@@ -922,13 +950,29 @@ async function replay(page) {
     }
     await assertIconOnly();
     const link = page.getByRole('navigation', {name:'Console fournisseur'}).getByRole('link', {name:'Espaces'});
+    // On a phone, the navigation is in the « Menu » drawer, closed until it is opened.
+    const menu = page.getByRole('button', {name:/^(Menu|Fermer)$/});
+    if (width === 390) {
+      if (await link.isVisible()) throw Error('Navigation visible avant l’ouverture du tiroir à 390 px');
+      await menu.click();
+      equal(await menu.getAttribute('aria-expanded'), 'true', 'Tiroir « Menu » ouvert');
+      equal(await menu.innerText(), 'Fermer', 'Bouton du tiroir ouvert');
+    }
     await link.hover();
     equal(await rendered(link, 'text-decoration-line'), 'none', 'Lien de navigation sans soulignement au survol');
     await page.keyboard.press('Tab');
     await link.focus();
     if (!await link.evaluate(element => element.matches(':focus-visible'))) throw Error('Lien Espaces sans focus clavier');
     equal(await link.getAttribute('aria-current'), 'page', 'Lien Espaces courant');
+    if (width === 390) {
+      await page.keyboard.press('Escape');
+      await link.waitFor({state:'hidden'});
+      await waitForFocus(menu);
+      equal(await menu.innerText(), 'Menu', 'Échap ferme le tiroir « Menu »');
+      equal(await menu.getAttribute('aria-expanded'), 'false', 'Tiroir « Menu » fermé par Échap');
+    }
   }
+  console.log('OK : tiroir « Menu » à 390 px, fermé par Échap, focus rendu à « Menu ».');
   let firstRadius;
   for (const {slug, name: baseName, color, password} of tenants) {
     const invitationEndpoint = `${supplier}/api/workspaces/${slug}/invitation`;
@@ -979,7 +1023,7 @@ async function replay(page) {
             await form.getByRole('alert').filter({hasText:message}).waitFor();
             equal(await field.getAttribute('aria-invalid'), 'true', `Champ invalide : ${message}`);
             equal(await field.evaluate(input => getComputedStyle(input.labels[0]).color),
-              rgb(189, 73, 63), 'Le libellé signale également le champ invalide');
+              rougeTexte, 'Le libellé signale également le champ invalide');
             const described = await field.evaluate(element => (element.getAttribute('aria-describedby') ?? '')
               .split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' '));
             if (!described.includes(message)) throw Error(`Erreur non associée au champ : ${message}`);
@@ -1074,7 +1118,7 @@ async function replay(page) {
       await page.getByText('Apparence initiale non confirmée par l’instance', {exact:true}).waitFor();
       await page.getByText(color, {exact:true}).waitFor();
       if (await page.getByRole('button', {name:'Enregistrer l’apparence'}).count()) throw Error('Édition possible avant confirmation du déploiement');
-      await page.getByRole('link', {name:'Retour aux espaces'}).click();
+      await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
       equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après fiche bloquée');
       equal(new URL(page.url()).searchParams.get('vue'), 'deploiement-bloque', 'Filtre conservé après fiche bloquée');
       await page.goto(supplier);
@@ -1102,7 +1146,7 @@ async function replay(page) {
         }
         await nativePage.waitForURL(`${supplier}/workspaces/${slug}/branding?vue=a-traiter&q=${slug}#reprise`);
         const deadline = Date.now() + 120_000;
-        while (!await nativePage.getByText('Invitation non confirmée', {exact:true}).isVisible()) {
+        while (!await nativePage.getByText('Invitation non confirmée.', {exact:true}).isVisible()) {
           if (Date.now() > deadline) throw Error('Reprise sans JavaScript : nouveau blocage non observable');
           await nativePage.waitForTimeout(650);
           await nativePage.reload();
@@ -1357,7 +1401,7 @@ async function replay(page) {
         handoff.getByRole('button', {name:'Confirmer la transmission'}).click(),
       ]);
       equal(response.status(), 204, 'Confirmation de transmission');
-      const row = await awaitStatus(slug, 'Transmission confirmée');
+      const row = await awaitStatus(slug, 'Invitation transmise');
       if (await row.getByRole('button', {name:'Afficher le lien'}).count()) throw Error('Lien encore disponible après confirmation');
     }
     if (needsCorrection) {
@@ -1412,13 +1456,14 @@ async function replay(page) {
     await acknowledge();
     if (needsCorrection) {
       await page.goto(`${supplier}/workspaces/${slug}/access`);
-      await page.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true}).click();
+      await assertSheetStatus(slug, {handedOff:true});
+      await page.getByRole('button', {name:'Corriger l’adresse e-mail', exact:true}).click();
       const correction = page.getByRole('dialog', {name:'Corriger l’adresse e-mail', exact:true});
       const address = correction.getByLabel('Nouvelle adresse e-mail');
       await waitForFocus(address);
       const submitted = 'direction+retry@example.invalid';
       const correct = correction.getByRole('button', {name:'Corriger et créer un nouveau lien'});
-      const trigger = page.getByRole('button', {name:'Corriger l’adresse e-mail…', exact:true});
+      const trigger = page.getByRole('button', {name:'Corriger l’adresse e-mail', exact:true});
       const correctionPosts = [];
       const recordCorrection = request => {
         if (request.method() === 'POST' && request.url() === `${invitationEndpoint}/correct-email`) correctionPosts.push(request);
@@ -1681,6 +1726,15 @@ async function replay(page) {
     await page.getByText(name, {exact:true}).first().waitFor();
     origins.push(origin);
     if (needsCorrection) {
+      // A read the console cannot make is said once, in the box that offers to read again, without a notification.
+      const lapsed = 'La session n’est plus valide. Retournez à la console avant de réessayer.';
+      await page.route(`${supplier}/api/workspaces/${slug}/branding/verify`, route => route.fulfill({status:401}), {times:1});
+      await page.goto(`${supplier}/workspaces/${slug}/branding`);
+      await page.getByRole('alert').filter({hasText:lapsed}).waitFor();
+      await page.getByRole('button', {name:'Recharger l’apparence'}).waitFor();
+      equal(await page.getByText(lapsed).count(), 1, 'Échec de lecture de l’apparence affiché une seule fois');
+      equal(await page.getByRole('region', {name:'Notifications'}).getByText(lapsed).count(), 0, 'Échec de lecture sans notification');
+      console.log('OK : échec de lecture de l’apparence affiché une seule fois, dans l’encadré.');
       // Exercise the notification timers without spending 6 seconds of wall time per check.
       await page.clock.install();
       await page.goto(supplier);
@@ -1691,7 +1745,7 @@ async function replay(page) {
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       equal(await branding.getByLabel('Couleur des actions').inputValue(), color, 'Couleur enregistrée dans la console');
       const preview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'});
-      const verify = page.getByRole('button', {name:/^(Vérifier l’apparence|Vérification de l’apparence…)$/});
+      const verify = page.getByRole('button', {name:'Vérifier l’apparence'});
       const save = branding.getByRole('button', {name:/^(Enregistrer l’apparence|Enregistrement…)$/});
       const title = branding.getByLabel('Nom affiché');
       const notifications = page.getByRole('region', {name:'Notifications'});
@@ -1791,7 +1845,7 @@ async function replay(page) {
         const stableVerify = await preserveGeometry(title, logo, accent, preview, verify, save);
         await holdProviderPost(`${endpoint}/verify`, async release => {
           await verify.press('Enter');
-          await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
+          await page.locator('.gaia-refresh[data-pending]').and(verify).waitFor();
           await stableVerify('Vérification de l’apparence en cours');
           await waitForFocus(verify);
           await page.keyboard.press('Enter');
@@ -1808,7 +1862,7 @@ async function replay(page) {
         }, {status:503, body:'{}', contentType:'application/json'});
         await holdProviderPost(`${endpoint}/verify`, async release => {
           await verify.press('Enter');
-          await page.getByRole('button', {name:'Vérification de l’apparence…', exact:true}).waitFor();
+          await page.locator('.gaia-refresh[data-pending]').and(verify).waitFor();
           await stableVerify('Nouvelle vérification de l’apparence en cours');
           await page.keyboard.press('Enter');
           release();
@@ -1848,6 +1902,9 @@ async function replay(page) {
           await stableSave('Nouvel enregistrement de l’apparence en cours');
           await page.keyboard.press('Enter');
           release();
+          await notifications.getByText('Apparence enregistrée.', {exact:true}).waitFor();
+          await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
+          await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
           await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
         });
         equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après modification');
@@ -1861,20 +1918,23 @@ async function replay(page) {
   }
   await page.setViewportSize(resolution);
   await page.goto(`${supplier}/workspaces/${renewalTenant.slug}/access`);
-  await page.getByRole('button', {name:'Renouveler le lien…', exact:true}).click();
+  await page.getByRole('button', {name:'Renouveler le lien', exact:true}).click();
   await page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true})
     .getByRole('button', {name:'Renouveler le lien'}).click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   const refusalDeadline = Date.now() + 120_000;
-  while (!await page.getByText('Renouvellement refusé', {exact:true}).isVisible()) {
+  // A refused renewal has no banner: the Accès tab explains it.
+  const refusal = 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.';
+  while (!await page.getByText(refusal, {exact:true}).isVisible()) {
     if (Date.now() > refusalDeadline) throw Error('Renouvellement refusé non confirmé');
     await page.waitForTimeout(650);
     await page.reload();
   }
-  if (await page.getByRole('button', {name:/^(Renouveler le lien…|Corriger l’adresse e-mail…)$/}).count()) {
+  await assertSheetStatus(renewalTenant.slug, {});
+  if (await page.getByRole('button', {name:/^(Renouveler le lien|Corriger l’adresse e-mail)$/}).count()) {
     throw Error('Action de remplacement encore disponible après refus');
   }
-  await page.getByRole('link', {name:'Retour aux espaces'}).click();
+  await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
   const jura = workspace(renewalTenant.slug);
   await awaitStatus(renewalTenant.slug, 'Renouvellement refusé');
   await selectInventoryFilter('a-traiter');

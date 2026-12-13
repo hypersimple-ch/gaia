@@ -4,7 +4,8 @@
 // Each screen names its address, whose session it is shown in (`session`, if anyone's; a state may name its
 // own), the states it is shown in and, for each of the nine states it does not take, why. Each state says
 // how a user brings the screen there (`reached`, which also waits for what shows the state) and which
-// requests the browser answers in place of the espace (`reponses`, see answers.mjs). A state is inspected
+// requests the browser answers in place of the espace (`reponses`, see answers.mjs). A state is shown at each
+// width of `viewports`, unless it names the only ones where it exists (`largeurs`). A state is inspected
 // with the pointer away from what `reached` clicked, unless the pointer holds it (`survol: true`), as it
 // keeps a toast open. A state never changes the espace d'entreprise: the command refuses any other request
 // that would. So every state starts from the same espace, prepared once, and the order of this list does not
@@ -21,6 +22,9 @@ import { sep } from 'node:path';
 import { answered, held, streamed } from './answers.mjs';
 import { apparences, gaiaParDefaut } from './apparences.mjs';
 import * as chat from './chat.mjs';
+
+// A phone and a laptop: every state is shown at both widths, unless it exists at only one of them.
+export const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
 
 // Every state a screen can take.
 export const states = ['repos', 'chargement', 'attente', 'erreur sous un champ', 'vide', 'réussite', 'accès retiré',
@@ -58,8 +62,9 @@ export const sessions = ['administrateur', 'membre'];
 export class ScreenListError extends Error {}
 
 // The renders of a list of screens, one per state and variant, each with its screen's name, its address
-// and its session (the state's own, if it has one), among `sessions` (by default, the espace's), and whether
-// the pointer holds it (`survol`, which it does not unless the state says so). A screen must account for
+// and its session (the state's own, if it has one), among `sessions` (by default, the espace's), whether
+// the pointer holds it (`survol`, which it does not unless the state says so), and the widths it is shown at
+// (`largeurs`, among those of `viewports`; by default, all of them). A screen must account for
 // each of the nine states once: shown in it, or left out with a reason. The console fournisseur's states may
 // also name their inventory and what its fictitious espaces answer (console-screens.mjs).
 export function planOf(list, { sessions: allowed = sessions } = {}) {
@@ -73,15 +78,19 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
     if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
     if (!known(session)) fail(`l’écran « ${nom} » est montré à une session inconnue « ${session} ».`);
     const shown = new Set();
-    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, reponses = {}, espaceFictif = {}, inventaire }) => {
+    const widths = viewports.map(({ width }) => width);
+    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
       const label = `« ${stateLabel({ etat, variante })} »`;
       if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
       if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
       if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
       if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
       if (typeof survol !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} un survol qui n’est ni true ni false.`);
+      if (!Array.isArray(largeurs) || !largeurs.length || largeurs.some((width) => !widths.includes(width))) {
+        fail(`l’écran « ${nom} » montre l’état ${label} à des largeurs inconnues ; connues : ${widths.join(' et ')} px.`);
+      }
       shown.add(label);
-      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, reponses, espaceFictif, inventaire };
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, reponses, espaceFictif, inventaire, largeurs };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
     for (const [etat, raison] of Object.entries(exclus)) {
@@ -95,10 +104,12 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
   });
 }
 
-// The lines that say, per screen, the states shown and those left out with why.
+// The lines that say, per screen, the states shown (with their width, when they are shown at only one) and
+// those left out with why.
 export function coverageOf(list) {
+  const only = ({ largeurs }) => (largeurs && largeurs.length < viewports.length ? ` (${largeurs.join(' et ')} px seulement)` : '');
   return list.flatMap(({ nom, etats, exclus }) => [
-    `${nom} : ${etats.map((etat) => stateLabel(etat)).join(' ; ')}.`,
+    `${nom} : ${etats.map((etat) => `${stateLabel(etat)}${only(etat)}`).join(' ; ')}.`,
     ...Object.entries(exclus).map(([etat, raison]) => `  sans « ${etat} » : ${raison}`),
   ]);
 }

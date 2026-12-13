@@ -207,7 +207,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     async function replaceInvitation(space, correctedEmail) {
       const access = `${supplier}/workspaces/${space.slug}/access`;
       await operator.goto(access);
-      await button(operator, correctedEmail ? 'Corriger l’adresse e-mail…' : 'Renouveler le lien…').click();
+      await button(operator, correctedEmail ? 'Corriger l’adresse e-mail' : 'Renouveler le lien').click();
       const dialog = operator.getByRole('dialog');
       if (correctedEmail) await dialog.getByLabel('Nouvelle adresse e-mail').fill(correctedEmail);
       await dialog.getByRole('button', { name: correctedEmail ? 'Corriger et créer un nouveau lien' : 'Renouveler le lien', exact: true }).click();
@@ -232,7 +232,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       invitations.set(space.slug, replacement);
       await dialog.getByRole('button', { name: 'Confirmer la transmission', exact: true }).click();
       await dialog.waitFor({ state: 'hidden' });
-      await operator.getByText('Transmission confirmée', { exact: true }).waitFor();
+      await operator.getByText('Invitation transmise', { exact: true }).waitFor();
     }
     await replaceInvitation(a);
     await replaceInvitation(b, 'corrige@example.invalid');

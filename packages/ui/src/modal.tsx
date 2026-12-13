@@ -48,7 +48,7 @@ export function GaiaTableModalTrigger({ label, describedBy, children }: {
 export type GaiaModalAction = {
   id: string;
   label: string;
-  variant: "primary" | "secondary";
+  variant: "primary" | "secondary" | "destructive";
   autoFocus?: boolean;
   isDisabled?: boolean;
   isPending?: boolean;

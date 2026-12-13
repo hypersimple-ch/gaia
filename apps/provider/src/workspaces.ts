@@ -16,7 +16,8 @@ const maxOutput = 16 * 1024;
 
 type Status = 'deploying' | 'deployment_uncertain' | 'subnet_exhausted' | 'provision_failed' | 'issuing' | 'invitation_pending' | 'invitation_blocked'
   | 'ready' | 'complete' | 'expired' | 'reissuing' | 'reissue_uncertain' | 'invitation_closed';
-export type Workspace = { slug: string; name: string; origin: string | null; status: Status; brandingUnconfirmed: number };
+// `handoffUntil`: when the invitation link last issued expires, kept once it is handed off (the link is not).
+export type Workspace = { slug: string; name: string; origin: string | null; status: Status; brandingUnconfirmed: number; handoffUntil: number | null };
 type Pending = { input: ProvisionInput; secret?: string };
 type Handoff = { email: string; invitationUrl: string };
 type InvitationRequest = { input: ProvisionInput } | { email?: string };
@@ -333,7 +334,7 @@ function sameBranding(actual: Branding, expected: Branding) {
 }
 
 const workspaceSelection = `
-  SELECT workspace.slug, name, origin, status, (branding_intent.slug IS NOT NULL) AS brandingUnconfirmed
+  SELECT workspace.slug, name, origin, status, (branding_intent.slug IS NOT NULL) AS brandingUnconfirmed, handoff_until AS handoffUntil
   FROM workspace LEFT JOIN branding_intent USING (slug)`;
 
 export function openWorkspaces(): WorkspaceStore {
@@ -822,7 +823,8 @@ export function openWorkspaces(): WorkspaceStore {
       if (workspace(slug)?.status !== 'ready') throw new InputError('Aucun lien d’invitation à clôturer.');
       transaction(() => {
         clear(slug);
-        database.prepare("UPDATE workspace SET status = 'complete', handoff_until = NULL WHERE slug = ?").run(slug);
+        // The link is forgotten; its expiry stays, for the fiche to say « Invitation transmise » until then.
+        database.prepare("UPDATE workspace SET status = 'complete' WHERE slug = ?").run(slug);
       });
     },
   };

@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./fonts": "./src/fonts.ts",
@@ -10,6 +13,7 @@
   },
   "dependencies": {
     "@gaia/provisioning": "workspace:*",
+    "@internationalized/date": "3.12.4",
     "react-aria-components": "1.22.1",
     "tailwindcss": "^4.3.0"
   },

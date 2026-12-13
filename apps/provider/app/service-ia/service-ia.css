@@ -1,73 +1,187 @@
 .service-ia-registry {
   display: grid;
   gap: 1.5rem;
-  max-inline-size: 46rem;
-}
-
-.service-ia-intro,
-.service-ia-endpoint,
-.service-ia-empty,
-.service-ia-status,
-.service-ia-published,
-.service-ia-flag,
-.service-ia-spaces,
-.service-ia-model-scope { color: var(--muted); font-size: 0.875rem; }
-
-.service-ia-service { display: grid; gap: 1rem; }
-
-.service-ia-service h2 { font: 600 1.1875rem/1.3 var(--font-display); }
-
-.service-ia-endpoint { overflow-wrap: anywhere; }
-
-.service-ia-connections {
-  display: grid;
-  gap: 0.75rem;
   min-inline-size: 0;
 }
 
-.service-ia-connection-name { font-weight: 600; }
-
-.service-ia-connexion { display: grid; gap: 0.75rem; min-inline-size: 0; }
-
-.service-ia-registered h4 { font: 600 0.875rem/1.4 var(--font-sans); margin: 0; }
-
-.service-ia-registered ul,
-.service-ia-discovered {
-  display: grid;
-  gap: 0.75rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* Said once, right under the head of the registry, for every « — » of the tables. */
+.service-ia-legend {
+  margin-block-start: -0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
-.service-ia-registered li,
-.service-ia-discovered li { display: grid; gap: 0.25rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.service-ia-endpoint,
+.service-ia-empty,
+.service-ia-status,
+.service-ia-spaces { color: var(--muted); font-size: 0.875rem; }
 
-.service-ia-discovered li { padding-block-end: 0.75rem; border-block-end: 1px solid var(--border); }
+/* One card per service, with continuous corners (16 px; 10 px where they cannot be drawn). */
+.service-ia-service {
+  --service-ia-card-inline: 1.5rem;
+  display: grid;
+  min-inline-size: 0;
+  padding: 1.25rem var(--service-ia-card-inline) 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
 
-.service-ia-discovered li:last-child { border-block-end: 0; padding-block-end: 0; }
+@supports (corner-shape: squircle) {
+  .service-ia-service { border-radius: 16px; corner-shape: squircle; }
+}
 
-.service-ia-model-title {
+@media (width < 40rem) {
+  .service-ia-service { --service-ia-card-inline: 1rem; }
+}
+
+.service-ia-service-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding-block-end: 1rem;
 }
 
-.service-ia-spaces a {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 0.16em;
+.service-ia-service-name { min-inline-size: 0; }
+.service-ia-endpoint { margin-block-start: 0.125rem; overflow-wrap: anywhere; }
+
+/* A connection is always open: its title line, its table, then « Découvrir les modèles ». */
+.service-ia-connection {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding-block: 1rem 1.25rem;
+  border-block-start: 1px solid var(--border);
+  scroll-margin-block-start: 1rem;
 }
 
-.service-ia-published { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+.service-ia-connection-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
 
-.service-ia-flag { display: flex; align-items: baseline; gap: .375rem; }
-.service-ia-flag .notice-icon { color: var(--danger); }
+.service-ia-connection-scope { color: var(--muted); font-weight: 400; }
 
-.service-ia-connection-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+/* The connection a link targets (?connexion=): a 3 px rule in the main colour in the margin of the card,
+   along its content, and its name in that colour. */
+.service-ia-connection[data-selected="true"] { position: relative; }
+.service-ia-connection[data-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 1rem 1.25rem;
+  inset-inline-start: calc(var(--service-ia-card-inline) / -2 - 3px);
+  inline-size: 3px;
+  background: var(--accent);
+}
+.service-ia-connection[data-selected="true"] .service-ia-connection-title > :first-child { color: var(--accent); }
 
-.service-ia-filter { display: grid; gap: 0.25rem; }
+@media (forced-colors: active) {
+  .service-ia-connection[data-selected="true"]::before { forced-color-adjust: none; background: Highlight; }
+}
+
+.service-ia-connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.service-ia-connection-more {
+  inline-size: 2rem;
+  block-size: 2rem;
+  height: 2rem;
+  color: var(--muted);
+}
+
+@supports (corner-shape: squircle) {
+  .service-ia-connection-more { border-radius: 999px; corner-shape: squircle; }
+}
+
+.service-ia-filter { max-inline-size: 20rem; }
+
+/* The same fixed columns in every table, so that they line up from one connection to the next. */
+.service-ia-table { table-layout: fixed; overflow-wrap: anywhere; }
+.service-ia-table :is(th, td) { vertical-align: top; }
+.service-ia-model { font-size: 0.8125rem; font-weight: 600; }
+.service-ia-line { display: block; }
+.service-ia-dash,
+.service-ia-none { color: var(--muted); }
+
+.service-ia-spaces-cell a { color: var(--accent); }
+
+/* A table action is taller than the line it sits on: it keeps its height (its target), centred on the first
+   line of the row, without making the row taller. */
+.service-ia-action { display: flex; }
+
+.service-ia-group > td {
+  padding-block-start: 1.25rem;
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.service-ia-group-empty > td { color: var(--muted); }
+
+/* A model that disappeared from its service: its alert line reads as part of its row. */
+.service-ia-with-alert > :is(th, td) { border-block-end: 0; }
+.service-ia-alert-row > td { padding-block-start: 0; }
+
+.service-ia-flag {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.service-ia-flag svg {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin-block-start: 0.125rem;
+  color: var(--rouge);
+}
+
+@container gaia-table-wide (width >= 46rem) {
+  /* The action column holds « Préenregistrement… » on one line at 1366 px. */
+  .service-ia-table thead th:nth-child(1) { width: 14%; }
+  .service-ia-table thead th:nth-child(2) { width: 16%; }
+  .service-ia-table thead th:nth-child(3) { width: 11%; }
+  .service-ia-table thead th:nth-child(4) { width: 14%; }
+  .service-ia-table thead th:nth-child(5) { width: 12%; }
+  .service-ia-table thead th:nth-child(6) { width: 15%; }
+  .service-ia-action {
+    justify-content: flex-end;
+    margin-block: calc((1lh - var(--gaia-table-action-height)) / 2);
+  }
+  /* At the end of its column, the text of an action ends at its edge, whatever it reserves while it waits. */
+  .service-ia-action .gaia-table-action { margin-inline: 0 -0.25rem; text-align: end; }
+  .service-ia-action .gaia-table-action .gaia-action-label { justify-content: end; }
+}
+
+/* On a phone, each model stacks with the labels of its columns. */
+@container gaia-table-wide (width < 46rem) {
+  .service-ia-line { display: inline; }
+  :is(.service-ia-line, .service-ia-spaces-cell a) + :is(.service-ia-line, a)::before { content: ", "; color: var(--foreground); }
+  .service-ia-table tbody tr.service-ia-with-alert { padding-block-end: 0; border-block-end: 0; }
+  .service-ia-table tbody tr.service-ia-alert-row { padding-block-start: 0.25rem; }
+  .service-ia-group > td { padding-block-start: 0.75rem; }
+}
+
+/* « Découvrir les modèles » keeps close to the table it fills. */
+.service-ia-discovery {
+  display: grid;
+  justify-items: start;
+  margin-block-start: -0.5rem;
+}
+
+.service-ia-error { color: var(--rouge-texte); font-size: 0.875rem; }
 
 .service-ia-impact { display: grid; gap: 0.375rem; }
 .service-ia-impact-list,

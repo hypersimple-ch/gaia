@@ -30,7 +30,7 @@ export async function signedInAdmin({ origin, provisionSecret, work, browserArgs
       return response.text;
     }
     const { invitationUrl } = JSON.parse(await post('/api/provision', {
-      name: 'Entreprise Démo', logoUrl: '', color: '#315c49', email,
+      name: 'Entreprise Démo', logoUrl: '', color: '#263E6C', email,
     }, 200, `Bearer ${provisionSecret}`));
     const { token } = parseInvitation(invitationUrl, origin);
     await post('/api/invitations/accept', { token, password }, 204);

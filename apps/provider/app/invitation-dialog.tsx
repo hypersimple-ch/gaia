@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, FieldFeedback, GaiaModal, GaiaTableModalTrigger, Input, Label, Pictogram, TextField, type GaiaModalAction } from '@gaia/ui';
+import { ActionButton, FieldFeedback, GaiaModal, GaiaTableModalTrigger, Input, Label, Notice, Pictogram, TextField, type GaiaModalAction } from '@gaia/ui';
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import './invitation-actions.css';
@@ -173,16 +173,18 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
               <Label className="gaia-label">Lien d’invitation</Label>
               <Input className="gaia-input" ref={invitationInput} autoComplete="off" />
             </TextField>
-            <ActionButton size="sm" variant="secondary" type="button" onPress={copy} isDisabled={changing}>
+            <ActionButton variant="secondary" type="button" onPress={copy} isDisabled={changing}>
               <Pictogram name="copier" /> Copier le lien
             </ActionButton>
           </>
         )}
         <div className="invitation-feedback">
-          <p role="alert">{error}</p>
-          <p className="inventory-secondary" role="status">
-            {busy && !changing ? 'Chargement de l’invitation…' : copyStatus}
-          </p>
+          {error && <Notice error>{error}</Notice>}
+          {((busy && !changing) || copyStatus) && (
+            <p className="inventory-secondary" role="status">
+              {busy && !changing ? 'Chargement de l’invitation…' : copyStatus}
+            </p>
+          )}
         </div>
       </form>
     </GaiaModal>

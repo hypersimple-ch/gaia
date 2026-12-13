@@ -1,10 +1,16 @@
 'use client';
 
-import { ActionButton, ActionToast, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDisclosure, GaiaModal, Input, Label, Notice, Pictogram, SearchField, TextField } from '@gaia/ui';
-import { useState, type FormEvent } from 'react';
+import {
+  ActionButton, ActionLink, ActionToast, Cell, Column, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDropdown, GaiaEmptyState, GaiaModal,
+  GaiaSearchField, GaiaTable, GaiaTableAction, Input, Label, Notice, PasswordField, Pictogram, Row, TableBody, TableHeader, TextField,
+} from '@gaia/ui';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import type { InstancePushResult } from '../../lib/connection-push';
-import type { AiModelDiscovery, AiRegisteredModel, RegistrySpace } from '../../src/ai-services';
-import { connectionChoiceLabel, connectionSummaryText, initialOpenConnections, keyReplacementScopeText, selectedConnection } from '../../src/service-ia';
+import type { AiModelDiscovery, AiRegisteredModel, DiscoveredModel, RegistrySpace } from '../../src/ai-services';
+import {
+  connectionChoiceLabel, connectionTitle, discoveredGroup, keyReplacementScopeText, missingModelWarning, modelColumns,
+  notCommunicatedLegend, selectedConnection, type DiscoveredGroup, type ModelCell, type PublishedModel,
+} from '../../src/service-ia';
 
 type ConnectionAssignment = { slug: string; name: string; model: string; usage: string };
 type Connection = { id: string; serviceId: string; label: string; disabledAt?: string; createdAt: string };
@@ -13,9 +19,7 @@ type Service = { id: string; label: string; endpoint: string; connections: Conne
 type Feedback = { title: string; description?: string; error?: boolean };
 
 const unconfirmed: Feedback = { title: 'Enregistrement non confirmé', description: 'Actualisez la page avant de réessayer.', error: true };
-const tokens = new Intl.NumberFormat('fr-CH');
 
-// A field of one of the two forms: its label, its help, the error the console answered under it.
 function Field({ name, label, help, error, type = 'text', autoComplete, maxLength, disabled }: {
   name: string; label: string; help: string; error?: string; type?: string; autoComplete?: string; maxLength: number; disabled: boolean;
 }) {
@@ -29,51 +33,17 @@ function Field({ name, label, help, error, type = 'text', autoComplete, maxLengt
   );
 }
 
-// What a service published of a model, told in words: what is not published is said so, never guessed.
-function publishedMetadata(model: { capabilities: string[]; contextWindow: number | null; maxOutputTokens: number | null }) {
-  return <>
-    <span>Capacités : {model.capabilities.length ? model.capabilities.join(', ') : 'non communiquées'}</span>
-    <span>Fenêtre de contexte : {model.contextWindow === null ? 'non communiquée' : `${tokens.format(model.contextWindow)} tokens`}</span>
-    <span>Sortie maximale : {model.maxOutputTokens === null ? 'non communiquée' : `${tokens.format(model.maxOutputTokens)} tokens`}</span>
-  </>;
-}
-
-// Shared model header and published metadata for both pre-registered and discovered models.
-function ModelSummary({
-  scopedLabel,
-  modelId,
-  priceLabel,
-  capabilities,
-  contextWindow,
-  maxOutputTokens,
-  warning,
-}: {
-  scopedLabel: string;
-  modelId: string;
-  priceLabel: string;
-  capabilities: string[];
-  contextWindow: number | null;
-  maxOutputTokens: number | null;
-  warning?: string;
-}) {
-  return <>
-    <span className="service-ia-model-title">
-      <span className="service-ia-model-scope">{scopedLabel} / </span>
-      <GaiaCode>{modelId}</GaiaCode>
-    </span>
-    {warning && <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />{warning}</span>}
-    <span className="service-ia-published">Prix publié : {priceLabel}</span>
-    <span className="service-ia-published">{publishedMetadata({ capabilities, contextWindow, maxOutputTokens })}</span>
-  </>;
-}
 
 export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId }: {
   csrf: string;
   services: Service[];
   selectedConnectionId?: string;
 }) {
+  const declareFormId = useId();
+  const connFormId = useId();
   const [services, setServices] = useState(initial);
-  const [openConnections, setOpenConnections] = useState(() => initialOpenConnections(initial, selectedConnectionId));
+  const [declareOpen, setDeclareOpen] = useState(false);
+  const [addingConnectionFor, setAddingConnectionFor] = useState<Service>();
   const [serviceErrors, setServiceErrors] = useState<{ label?: string; endpoint?: string }>({});
   const [connectionErrors, setConnectionErrors] = useState<Record<string, { label?: string; key?: string }>>({});
   const [modelErrors, setModelErrors] = useState<Record<string, string>>({});
@@ -93,16 +63,6 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
 
   const selected = selectedConnection(services, selectedConnectionId);
 
-  function setConnectionOpen(connectionId: string, open: boolean) {
-    setOpenConnections(previous => {
-      if (previous.has(connectionId) === open) return previous;
-      const next = new Set(previous);
-      if (open) next.add(connectionId);
-      else next.delete(connectionId);
-      return next;
-    });
-  }
-
   async function submit(action: string, body: URLSearchParams, what: string): Promise<boolean> {
     if (pending) return false;
     setPending(what);
@@ -121,11 +81,12 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
       if (what === 'service') {
         setServices(previous => [...previous, { ...created, connections: [] }]);
         setServiceErrors({});
+        setDeclareOpen(false);
       } else {
         setServices(previous => previous.map(service => service.id === created.serviceId
           ? { ...service, connections: [...service.connections, { ...created, discovery: emptyDiscovery(created.id), models: [], spaces: [], assignments: [], modelSpaces: {} }] } : service));
-        setConnectionOpen(created.id, true);
         setConnectionErrors(previous => ({ ...previous, [what]: {} }));
+        setAddingConnectionFor(undefined);
       }
       setResult({ title: what === 'service' ? 'Service IA déclaré.' : 'Connexion d’inférence enregistrée.' });
       return true;
@@ -152,7 +113,6 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     void submit(`/api/ai-services/${encodeURIComponent(serviceId)}/connections`, body, serviceId).then((recorded) => { if (recorded) form.reset(); });
   }
 
-  // The connection is asked for the models its key gives access to: the list of models, and nothing else.
   async function discover(connectionId: string) {
     if (pending) return;
     setPending(`discovery:${connectionId}`);
@@ -166,15 +126,11 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         return;
       }
       if (!response.ok) throw new Error('non confirmé');
-      // What the connection now knows: the models its key gives access to, and those pre-registered, as they
-      // now stand — a model the service no longer declares is flagged here, and kept.
       const { discovery, models } = await response.json() as { discovery: AiModelDiscovery; models: AiRegisteredModel[] };
       setServices(previous => previous.map(service => ({
         ...service,
         connections: service.connections.map(connection => connection.id === connectionId ? { ...connection, discovery, models } : connection),
       })));
-      // A failed discovery is told by its notice, which stays as long as the failure does; a successful one
-      // says how many models the key gives access to.
       setStatuses(previous => ({
         ...previous,
         [connectionId]: discovery.failure ? ''
@@ -187,8 +143,6 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     }
   }
 
-  // Deleting a pre-registered model or an inference connection (ticket #215): still assigned in at least one
-  // espace, the console refuses and names them; once no space uses it, the registry drops it.
   async function confirmDelete() {
     if (!deleting || pending) return;
     setPending(`delete:${deleting.id}`);
@@ -310,8 +264,6 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     });
   }
 
-  // A model is pre-registered among those this connection discovered: the identifier is the one the service
-  // declared, and the console refuses any other.
   async function registerModel(connectionId: string, modelId: string) {
     if (pending) return;
     setPending(`model:${connectionId}:${modelId}`);
@@ -349,93 +301,122 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
             { label: selected.service.label },
             { label: selected.connection.label, href: `/service-ia?connexion=${encodeURIComponent(selected.connection.id)}`, current: true },
           ]}
-          action={<a className="provider-control provider-control-outline" href="/service-ia">Voir tout le registre</a>}
+          action={<ActionLink variant="secondary" href="/service-ia">Voir tout le registre</ActionLink>}
         />
       )}
-      <p className="service-ia-intro">Registre commun · Modèles préenregistrés par service et connexion d’inférence nommée.
-        Un service se déclare une fois par son endpoint HTTPS public, qui ne change plus ensuite. Chaque connexion porte sa propre clé :
-        écrite une seule fois, chiffrée au repos, jamais renvoyée par une lecture et jamais envoyée ailleurs qu’à l’endpoint déclaré.
-        Le registre publie les tarifs externes communiqués par le service (ou « non communiqué »), sans aucun barème en crédits Gaia.</p>
 
-      {services.length === 0 ? <p className="service-ia-empty">Aucun service IA déclaré pour l’instant.</p> : services.map(service => (
-        <section key={service.id} id={`service-${service.id}`} className="gaia-form service-ia-service" aria-labelledby={`service-${service.id}-heading`}>
-          <h2 id={`service-${service.id}-heading`}>{service.label}</h2>
-          <p className="service-ia-endpoint">Endpoint déclaré : <span>{service.endpoint}</span></p>
-          {service.connections.length === 0
-            ? <p className="service-ia-empty">Aucune connexion d’inférence enregistrée pour ce service.</p>
-            : <div className="service-ia-connections">
-              {service.connections.map(connection => {
-                const isSelected = selected?.connection.id === connection.id;
-                const scopedLabel = connectionChoiceLabel(service.label, connection.label);
-                return (
-                  <GaiaDisclosure
-                    key={connection.id}
-                    id={`connexion-${connection.id}`}
-                    className="service-ia-connection"
-                    open={openConnections.has(connection.id)}
-                    selected={isSelected}
-                    onToggle={(open) => setConnectionOpen(connection.id, open)}
-                    summary={connectionSummaryText(connection.label, connection.spaces.length)}
-                  >
-                    <div className="service-ia-connection-head">
-                      <span className="service-ia-connection-name">{scopedLabel}</span>
-                      <div className="provider-form-actions">
-                        <ActionButton onPress={() => { setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); setRotating({ connection, label: scopedLabel }); }}
-                          isDisabled={Boolean(pending)}>Remplacer la clé</ActionButton>
-                        {!connection.disabledAt && <ActionButton onPress={() => { setDisableError(undefined); setDisableResults(undefined); setDisabling({ connection, label: scopedLabel }); }}
-                          isDisabled={Boolean(pending)}>Désactiver en urgence</ActionButton>}
-                        <ActionButton onPress={() => { setDeleteRefusal(undefined); setDeleting({ kind: 'connection', id: connection.id, label: scopedLabel }); }}
-                          isDisabled={Boolean(pending)}>Supprimer la connexion « {connection.label} »</ActionButton>
-                      </div>
-                    </div>
-                    {connection.disabledAt && <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />Connexion désactivée en urgence depuis le {new Date(connection.disabledAt).toLocaleString('fr-CH')} : nouveaux appels bloqués.</span>}
-                    <SpacesConcerned spaces={connection.spaces} connectionId={connection.id} />
-                    <ConnectionModels
-                      serviceLabel={service.label}
-                      connection={connection}
-                      filter={filters[connection.id] ?? ''}
-                      onFilter={(value) => setFilters(previous => ({ ...previous, [connection.id]: value }))}
-                      status={statuses[connection.id]}
-                      error={modelErrors[connection.id]}
-                      discovering={pending === `discovery:${connection.id}`}
-                      registering={pending?.startsWith(`model:${connection.id}:`) ? pending.slice(`model:${connection.id}:`.length) : undefined}
-                      onDiscover={() => void discover(connection.id)}
-                      onRegister={(modelId) => void registerModel(connection.id, modelId)}
-                      onDelete={(model) => { setDeleteRefusal(undefined); setDeleting({ kind: 'model', id: model.id, label: `${scopedLabel} / ${model.modelId}` }); }}
-                    />
-                  </GaiaDisclosure>
-                );
-              })}
-            </div>}
-          <form className="gaia-form" onSubmit={(event) => registerConnection(service.id, event)}>
-            <fieldset disabled={pending === service.id}>
-              <legend>Enregistrer une connexion d’inférence</legend>
-              <Field name="label" label="Nom de la connexion" help="Un nom unique dans ce service, par exemple « clé 1 »." maxLength={80}
-                error={connectionErrors[service.id]?.label} disabled={pending === service.id} />
-              <Field name="key" label="Clé" type="password" autoComplete="off" maxLength={512}
-                help="Écrite une seule fois : elle n’est jamais renvoyée par une lecture." error={connectionErrors[service.id]?.key} disabled={pending === service.id} />
-            </fieldset>
-            <div className="provider-form-actions">
-              <ActionButton type="submit" isPending={pending === service.id} pendingLabel="Enregistrement…">Enregistrer la connexion</ActionButton>
+      <div className="provider-section-head">
+        <h2>Registre des services</h2>
+        <ActionButton variant="primary" isDisabled={Boolean(pending)}
+          onPress={() => { setServiceErrors({}); setDeclareOpen(true); }}>
+          Déclarer un service IA
+        </ActionButton>
+      </div>
+
+      {services.length === 0 ? (
+        <GaiaEmptyState
+          title="Aucun service IA déclaré pour l’instant."
+          description="Déclarez un service compatible OpenAI et ses connexions d’inférence pour préenregistrer des modèles."
+        />
+      ) : <>
+        <p className="service-ia-legend">{notCommunicatedLegend}</p>
+        {services.map(service => (
+          <section key={service.id} id={`service-${service.id}`} className="service-ia-service" aria-labelledby={`service-${service.id}-heading`}>
+            <div className="service-ia-service-head">
+              <div className="service-ia-service-name">
+                <h3 id={`service-${service.id}-heading`}>{service.label}</h3>
+                <p className="service-ia-endpoint">{service.endpoint}</p>
+              </div>
+              <ActionButton variant="secondary" isDisabled={Boolean(pending)}
+                onPress={() => { setConnectionErrors(previous => ({ ...previous, [service.id]: {} })); setAddingConnectionFor(service); }}>
+                Ajouter une connexion
+              </ActionButton>
             </div>
-          </form>
-        </section>
-      ))}
+            {service.connections.length === 0 ? (
+              <GaiaEmptyState
+                className="service-ia-connection"
+                title="Aucune connexion d’inférence enregistrée pour ce service."
+                description="Ajoutez une connexion nommée pour découvrir et préenregistrer les modèles disponibles."
+              />
+            ) : service.connections.map(connection => {
+              const scopedLabel = connectionChoiceLabel(service.label, connection.label);
+              return (
+                <ConnectionSection
+                  key={connection.id}
+                  serviceHeadingId={`service-${service.id}-heading`}
+                  connection={connection}
+                  selected={selected?.connection.id === connection.id}
+                  pending={pending}
+                  filter={filters[connection.id] ?? ''}
+                  onFilter={(value) => setFilters(previous => ({ ...previous, [connection.id]: value }))}
+                  status={statuses[connection.id]}
+                  error={modelErrors[connection.id]}
+                  onReplaceKey={() => { setRotationKey(''); setRotationError(undefined); setRotationResults(undefined); setRotating({ connection, label: scopedLabel }); }}
+                  onCommand={(command) => {
+                    if (pending) return;
+                    if (command === 'disable') {
+                      setDisableError(undefined);
+                      setDisableResults(undefined);
+                      setDisabling({ connection, label: scopedLabel });
+                    } else {
+                      setDeleteRefusal(undefined);
+                      setDeleting({ kind: 'connection', id: connection.id, label: scopedLabel });
+                    }
+                  }}
+                  onDiscover={() => void discover(connection.id)}
+                  onRegister={(modelId) => void registerModel(connection.id, modelId)}
+                  onDelete={(model) => { setDeleteRefusal(undefined); setDeleting({ kind: 'model', id: model.id, label: `${scopedLabel} / ${model.modelId}` }); }}
+                />
+              );
+            })}
+          </section>
+        ))}
+      </>}
 
-      <section className="gaia-form service-ia-service" aria-labelledby="service-ia-declarer">
-        <h2 id="service-ia-declarer">Déclarer un service IA</h2>
-        <form className="gaia-form" onSubmit={declareService}>
+      {declareOpen && <GaiaModal
+        title="Déclarer un service IA"
+        description="Un service se déclare une fois par son endpoint HTTPS public compatible OpenAI."
+        onClose={() => { if (pending !== 'service') setDeclareOpen(false); }}
+        isPending={pending === 'service'}
+        actions={[
+          { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: () => setDeclareOpen(false) },
+          { id: 'declare', label: 'Déclarer le service', variant: 'primary', form: declareFormId, isPending: pending === 'service', pendingLabel: 'Déclaration…' },
+        ]}>
+        <form id={declareFormId} className="gaia-form" onSubmit={declareService}>
           <fieldset disabled={pending === 'service'}>
             <Field name="label" label="Nom du service" help="Le nom sous lequel le service apparaît dans le registre commun." maxLength={80}
-              error={serviceErrors.label} disabled={pending === 'service'} />
+              autoComplete="off" error={serviceErrors.label} disabled={pending === 'service'} />
             <Field name="endpoint" label="Endpoint HTTPS public" help="L’adresse de base de l’API compatible OpenAI, par exemple https://service.exemple.ch/v1. Elle ne pourra plus être modifiée."
-              maxLength={2048} error={serviceErrors.endpoint} disabled={pending === 'service'} />
+              type="url" autoComplete="url" maxLength={2048} error={serviceErrors.endpoint} disabled={pending === 'service'} />
           </fieldset>
-          <div className="provider-form-actions">
-            <ActionButton type="submit" variant="primary" isPending={pending === 'service'} pendingLabel="Déclaration…">Déclarer le service</ActionButton>
-          </div>
         </form>
-      </section>
+      </GaiaModal>}
+
+      {addingConnectionFor && <GaiaModal
+        title="Enregistrer une connexion d’inférence"
+        subject={addingConnectionFor.label}
+        onClose={() => { if (pending !== addingConnectionFor.id) setAddingConnectionFor(undefined); }}
+        isPending={pending === addingConnectionFor.id}
+        actions={[
+          { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: () => setAddingConnectionFor(undefined) },
+          { id: 'add-connection', label: 'Enregistrer la connexion', variant: 'primary', form: connFormId, isPending: pending === addingConnectionFor.id, pendingLabel: 'Enregistrement…' },
+        ]}>
+        <form id={connFormId} className="gaia-form" onSubmit={(event) => registerConnection(addingConnectionFor.id, event)}>
+          <fieldset disabled={pending === addingConnectionFor.id}>
+            <Field name="label" label="Nom de la connexion" help="Un nom unique dans ce service, par exemple « clé 1 »." maxLength={80}
+              autoComplete="off" error={connectionErrors[addingConnectionFor.id]?.label} disabled={pending === addingConnectionFor.id} />
+            <PasswordField
+              name="key"
+              label="Clé"
+              autoComplete="new-password"
+              maxLength={512}
+              description="Écrite une seule fois : elle n’est jamais renvoyée par une lecture."
+              error={connectionErrors[addingConnectionFor.id]?.key}
+              pending={pending === addingConnectionFor.id}
+            />
+          </fieldset>
+        </form>
+      </GaiaModal>}
 
       {deleting && <GaiaModal
         title={deleting.kind === 'model' ? 'Supprimer ce modèle préenregistré ?' : 'Supprimer cette connexion d’inférence ?'}
@@ -447,10 +428,11 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         isPending={pending === `delete:${deleting.id}`}
         actions={[
           { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => { setDeleting(undefined); setDeleteRefusal(undefined); } },
-          { id: 'delete', label: 'Supprimer', variant: 'primary', isPending: pending === `delete:${deleting.id}`, pendingLabel: 'Suppression…', onPress: () => void confirmDelete() },
+          { id: 'delete', label: 'Supprimer', variant: 'destructive', isPending: pending === `delete:${deleting.id}`, pendingLabel: 'Suppression…', onPress: () => void confirmDelete() },
         ]}>
         {deleteRefusal && <Notice error>{deleteRefusal.error}</Notice>}
       </GaiaModal>}
+
       {rotating && <GaiaModal
         title="Remplacer la clé de connexion"
         subject={rotating.label}
@@ -467,16 +449,20 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
           scopeText={keyReplacementScopeText(rotating.label, rotating.connection.spaces)}
         />
         <form className="gaia-form" onSubmit={(event) => void confirmRotate(event)}>
-          <TextField className="gaia-text-field" name="key" type="password" value={rotationKey} onChange={setRotationKey}
-            isRequired isInvalid={Boolean(rotationError)} isDisabled={pending === `rotate:${rotating.connection.id}`}
-            validationBehavior="aria" autoComplete="new-password">
-            <Label className="gaia-label">Nouvelle clé</Label>
-            <Input className="gaia-input" maxLength={512} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-            <FieldFeedback reserveLine description="Écriture seule, chiffrée au repos, jamais renvoyée ni journalisée." error={rotationError} />
-          </TextField>
+          <PasswordField
+            name="key"
+            label="Nouvelle clé"
+            autoComplete="new-password"
+            maxLength={512}
+            description="Écriture seule, chiffrée au repos, jamais renvoyée ni journalisée."
+            error={rotationError}
+            pending={pending === `rotate:${rotating.connection.id}`}
+            onChange={setRotationKey}
+          />
         </form>
         {rotationResults && <PartialPushNotice what="Rotation" results={rotationResults} />}
       </GaiaModal>}
+
       {disabling && <GaiaModal
         title="Désactiver la connexion en urgence ?"
         subject={disabling.label}
@@ -485,7 +471,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         isPending={pending === `disable:${disabling.connection.id}`}
         actions={[
           { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => { setDisabling(undefined); setDisableError(undefined); setDisableResults(undefined); } },
-          { id: 'disable', label: disableResults ? 'Réessayer la coupure' : 'Confirmer la coupure d’urgence', variant: 'primary', isPending: pending === `disable:${disabling.connection.id}`, pendingLabel: 'Coupure…', onPress: () => void confirmDisable() },
+          { id: 'disable', label: disableResults ? 'Réessayer la coupure' : 'Confirmer la coupure d’urgence', variant: 'destructive', isPending: pending === `disable:${disabling.connection.id}`, pendingLabel: 'Coupure…', onPress: () => void confirmDisable() },
         ]}>
         <ConnectionImpact spaces={disabling.connection.spaces} assignments={disabling.connection.assignments} />
         {disableError && <Notice error>{disableError}</Notice>}
@@ -495,21 +481,12 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
   );
 }
 
-// The espaces d'entreprise concerned by a connection or a pre-registered model (ticket #215): those whose
-// assignments use it, named; none is concerned when no assignment names it.
-function SpacesConcerned({ spaces, connectionId }: { spaces: RegistrySpace[]; connectionId?: string }) {
+function SpacesConcerned({ spaces }: { spaces: RegistrySpace[] }) {
   return <p className="service-ia-spaces">{spaces.length
-    ? <>Espaces concernés : {spaces.map((space, index) => <span key={space.slug}>
-      {index > 0 ? ', ' : ''}
-      {connectionId
-        ? <a href={`/workspaces/${encodeURIComponent(space.slug)}/catalogue?depuis=connexion&connexion=${encodeURIComponent(connectionId)}`}>{space.name}</a>
-        : space.name}
-    </span>)}</>
+    ? `Espaces concernés : ${spaces.map(space => space.name).join(', ')}`
     : 'Aucun espace concerné : aucune affectation ne l’utilise.'}</p>;
 }
 
-// Pre-rotation and pre-disable impact (ticket #218 / #204): every concerned espace and its assignments, or an
-// explicit indication that no space uses the connection.
 function ConnectionImpact({ spaces, assignments, scopeText }: {
   spaces: RegistrySpace[];
   assignments: ConnectionAssignment[];
@@ -530,7 +507,6 @@ function ConnectionImpact({ spaces, assignments, scopeText }: {
   );
 }
 
-// Explicit partial push state when at least one instance failed to acknowledge (ADR 0001, ticket #218).
 function PartialPushNotice({ what, results }: { what: string; results: InstancePushResult[] }) {
   return (
     <Notice error>
@@ -546,92 +522,187 @@ function PartialPushNotice({ what, results }: { what: string; results: InstanceP
   );
 }
 
-// What a connection has never been asked for yet.
 function emptyDiscovery(connectionId: string): AiModelDiscovery {
   return { connectionId, refreshedAt: null, failedAt: null, failure: null, models: [] };
 }
 
-// The models of one connection: those it discovered and that are not pre-registered yet, offered one by one,
-// and those the operator pre-registered, with what their service published. No identifier is typed here: the
-// only models offered are those the service declared for this key.
-function ConnectionModels({ serviceLabel, connection, filter, onFilter, status, error, discovering, registering, onDiscover, onRegister, onDelete }: {
-  serviceLabel: string;
+
+// The lines of a cell; « — » for an information the service does not communicate, with what a screen reader
+// says in its place.
+function ModelValue({ cell }: { cell: ModelCell }) {
+  return <>{cell.lines.map((line, index) => (
+    <span key={index} className="service-ia-line">
+      {typeof line === 'string' ? line : <>
+        <span className="service-ia-dash" aria-hidden="true">{line.shown}</span><span className="sr-only">{line.spoken}</span>
+      </>}
+    </span>
+  ))}</>;
+}
+
+// One model in the table of its connection: what its service published, the espaces that use it, its action.
+function ModelRow({ id, modelId, model, spaces, connectionId, withAlert, action }: {
+  id: string;
+  modelId: string;
+  model: PublishedModel;
+  spaces: RegistrySpace[];
+  connectionId: string;
+  withAlert?: boolean;
+  action: ReactNode;
+}) {
+  const columns = modelColumns(model);
+  return (
+    <Row id={id} textValue={modelId} className={withAlert ? 'service-ia-with-alert' : undefined}>
+      <Cell><code className="service-ia-model">{modelId}</code></Cell>
+      <Cell data-label="Prix par million de tokens"><ModelValue cell={columns.price} /></Cell>
+      <Cell data-label="Capacités"><ModelValue cell={columns.capabilities} /></Cell>
+      <Cell data-label="Fenêtre de contexte"><ModelValue cell={columns.contextWindow} /></Cell>
+      <Cell data-label="Sortie maximale"><ModelValue cell={columns.maxOutputTokens} /></Cell>
+      <Cell data-label="Espaces" className="service-ia-spaces-cell">
+        {spaces.length
+          ? spaces.map(space => (
+            <a key={space.slug} className="service-ia-line"
+              href={`/workspaces/${encodeURIComponent(space.slug)}/catalogue?depuis=connexion&connexion=${encodeURIComponent(connectionId)}`}>
+              {space.name}
+            </a>))
+          : <span className="service-ia-none">Aucun</span>}
+      </Cell>
+      <Cell className="service-ia-action-cell"><div className="service-ia-action">{action}</div></Cell>
+    </Row>
+  );
+}
+
+// The columns of a table of models: Modèle, the four published values, Espaces and the action.
+const modelTableColumns = 7;
+
+// A line of the table across all its columns: the group of the discovered models, or an alert.
+function WideRow({ id, className, children, textValue }: { id: string; className: string; children: ReactNode; textValue: string }) {
+  return <Row id={id} textValue={textValue} className={className}><Cell colSpan={modelTableColumns}>{children}</Cell></Row>;
+}
+
+// The models of a connection, one table per connection with the same fixed columns, so that they line up
+// from one connection to the next: the pre-registered models, then those discovered and not pre-registered yet.
+function ModelTable({ labelledBy, connection, group, registering, onRegister, onDelete }: {
+  labelledBy: string;
   connection: ConnectionView;
+  group?: DiscoveredGroup<DiscoveredModel>;
+  registering?: string;
+  onRegister: (modelId: string) => void;
+  onDelete: (model: AiRegisteredModel) => void;
+}) {
+  return (
+    <GaiaTable heading={labelledBy} className="service-ia-table" stackAt="46rem">
+      <TableHeader>
+        <Column id="model" isRowHeader>Modèle</Column>
+        <Column id="price">Prix par million de tokens</Column>
+        <Column id="capabilities">Capacités</Column>
+        <Column id="context">Fenêtre de contexte</Column>
+        <Column id="output">Sortie maximale</Column>
+        <Column id="spaces">Espaces</Column>
+        <Column id="action" textValue="Action"><span className="sr-only">Action</span></Column>
+      </TableHeader>
+      <TableBody>
+        {connection.models.flatMap(model => {
+          const warning = model.available ? undefined : missingModelWarning(model.modelId, model.missingSince);
+          return [
+            <ModelRow key={model.id} id={model.id} modelId={model.modelId} model={model} connectionId={connection.id}
+              spaces={connection.modelSpaces[model.id] ?? []} withAlert={Boolean(warning)}
+              action={<GaiaTableAction onPress={() => onDelete(model)}>Supprimer<span className="sr-only"> {model.modelId}</span></GaiaTableAction>} />,
+            ...(warning ? [
+              <WideRow key={`disparu-${model.id}`} id={`disparu-${model.id}`} className="service-ia-alert-row" textValue={warning}>
+                <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />{warning}</span>
+              </WideRow>,
+            ] : []),
+          ];
+        })}
+        {group && <WideRow id="decouverts" className="service-ia-group" textValue={group.title}>{group.title}</WideRow>}
+        {group?.shown.map(model => (
+          <ModelRow key={`decouvert-${model.id}`} id={`decouvert-${model.id}`} modelId={model.id} model={model} spaces={[]}
+            connectionId={connection.id}
+            action={<GaiaTableAction onPress={() => onRegister(model.id)} isPending={registering === model.id} pendingLabel="Préenregistrement…">
+              Préenregistrer<span className="sr-only"> {model.id}</span>
+            </GaiaTableAction>} />
+        ))}
+        {group && !group.shown.length && (
+          <WideRow id="decouverts-filtres" className="service-ia-group-empty" textValue="Aucun modèle découvert ne correspond à ce filtre.">
+            Aucun modèle découvert ne correspond à ce filtre.
+          </WideRow>
+        )}
+      </TableBody>
+    </GaiaTable>
+  );
+}
+
+// A named inference connection of a service, always open: its title and actions, its table of models, and
+// « Découvrir les modèles », a real request to the service, with what it answered just below.
+function ConnectionSection({
+  serviceHeadingId, connection, selected, pending, filter, onFilter, status, error, onReplaceKey, onCommand, onDiscover, onRegister, onDelete,
+}: {
+  serviceHeadingId: string;
+  connection: ConnectionView;
+  selected: boolean;
+  pending?: string;
   filter: string;
   onFilter: (value: string) => void;
   status?: string;
   error?: string;
-  discovering: boolean;
-  registering?: string;
+  onReplaceKey: () => void;
+  onCommand: (command: 'disable' | 'delete') => void;
   onDiscover: () => void;
   onRegister: (modelId: string) => void;
   onDelete: (model: AiRegisteredModel) => void;
 }) {
-  const { discovery, models } = connection;
-  const registered = new Set(models.map(({ modelId }) => modelId));
-  const offered = discovery.models.filter(({ id }) => !registered.has(id));
-  const needle = filter.trim().toLocaleLowerCase('fr');
-  const shown = needle ? offered.filter(({ id }) => id.toLocaleLowerCase('fr').includes(needle)) : offered;
-  const scopedLabel = connectionChoiceLabel(serviceLabel, connection.label);
+  const { name, scope } = connectionTitle(connection.label, connection.spaces.length);
+  const nameId = `connexion-${connection.id}-nom`;
+  const labelledBy = `${serviceHeadingId} ${nameId}`;
+  const group = discoveredGroup(connection.discovery.models, connection.models, filter);
+  const discovering = pending === `discovery:${connection.id}`;
+  const registering = pending?.startsWith(`model:${connection.id}:`) ? pending.slice(`model:${connection.id}:`.length) : undefined;
   return (
-    <div className="service-ia-connexion">
-      <div className="provider-form-actions">
-        <ActionButton onPress={onDiscover} isPending={discovering} pendingLabel="Découverte…">Découvrir les modèles de « {connection.label} »</ActionButton>
+    <section id={`connexion-${connection.id}`} className="service-ia-connection" data-selected={selected || undefined}>
+      <div className="service-ia-connection-head">
+        <h4 className="service-ia-connection-title">
+          <span id={nameId}>{name}</span> <span className="service-ia-connection-scope">· {scope}</span>
+        </h4>
+        <div className="service-ia-connection-actions">
+          <ActionButton variant="secondary" onPress={onReplaceKey} isDisabled={Boolean(pending)}>Remplacer la clé</ActionButton>
+          <GaiaDropdown
+            label={`Actions de la connexion « ${connection.label} »`}
+            trigger={<Pictogram name="plus3" />}
+            triggerClassName="gaia-button gaia-icon-button service-ia-connection-more"
+            items={[
+              ...(!connection.disabledAt ? [{ label: 'Désactiver en urgence', command: 'disable' as const, destructive: true }] : []),
+              { label: `Supprimer la connexion « ${connection.label} »`, command: 'delete' as const, destructive: true },
+            ]}
+            onCommand={onCommand}
+          />
+        </div>
       </div>
-      {discovery.failure && <Notice error>Découverte impossible : {discovery.failure} Ce qui était découvert reste affiché.</Notice>}
-      {status && <p className="service-ia-status" role="status">{status}</p>}
-      {error && <Notice error>{error}</Notice>}
-
-      {models.length > 0 && <div className="service-ia-registered">
-        <h4>Modèles préenregistrés</h4>
-        <ul>
-          {models.map(model => <li key={model.id} className={model.available ? undefined : 'service-ia-missing'}>
-            <ModelSummary
-              scopedLabel={scopedLabel}
-              modelId={model.modelId}
-              priceLabel={model.priceLabel}
-              capabilities={model.capabilities}
-              contextWindow={model.contextWindow}
-              maxOutputTokens={model.maxOutputTokens}
-              warning={model.available ? undefined : `Disparu du service depuis le ${new Date(model.missingSince ?? '').toLocaleString('fr-CH')} : conservé, aucune nouvelle affectation ne peut le nommer.`}
-            />
-            <SpacesConcerned spaces={connection.modelSpaces[model.id] ?? []} connectionId={connection.id} />
-            <div className="provider-form-actions">
-              <ActionButton onPress={() => onDelete(model)}>Supprimer {model.modelId}</ActionButton>
-            </div>
-          </li>)}
-        </ul>
-      </div>}
-
-      {discovery.refreshedAt === null && discovery.failure === null
-        ? <p className="service-ia-empty">Aucun modèle découvert pour cette connexion.</p>
-        : offered.length === 0
-          ? <p className="service-ia-empty">{discovery.models.length
-            ? 'Tous les modèles découverts sont préenregistrés.'
-            : discovery.failure ? 'Aucun modèle découvert pour cette connexion.' : 'Le service ne déclare aucun modèle pour cette clé.'}</p>
-          : <>
-            <SearchField className="service-ia-filter" value={filter} onChange={onFilter} isDisabled={discovering}>
-              <Label className="gaia-label">Filtrer les modèles découverts de « {connection.label} »</Label>
-              <Pictogram name="loupe" />
-              <Input className="gaia-input" placeholder="Filtrer" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-            </SearchField>
-            {shown.length === 0
-              ? <p className="service-ia-empty">Aucun modèle découvert ne correspond à ce filtre.</p>
-              : <ul className="service-ia-discovered">
-                {shown.map(model => <li key={model.id}>
-                  <ModelSummary
-                    scopedLabel={scopedLabel}
-                    modelId={model.id}
-                    priceLabel={model.priceLabel}
-                    capabilities={model.capabilities}
-                    contextWindow={model.contextWindow}
-                    maxOutputTokens={model.maxOutputTokens}
-                  />
-                  <ActionButton onPress={() => onRegister(model.id)} isPending={registering === model.id}
-                    pendingLabel="Préenregistrement…">Préenregistrer {model.id}</ActionButton>
-                </li>)}
-              </ul>}
-          </>}
-    </div>
+      {connection.disabledAt && <Notice error>Connexion désactivée en urgence depuis le {new Date(connection.disabledAt).toLocaleString('fr-CH')} : nouveaux appels bloqués.</Notice>}
+      {!connection.models.length && !group && <p className="service-ia-empty">Aucun modèle préenregistré.</p>}
+      {group?.filterable && (
+        <GaiaSearchField
+          className="service-ia-filter"
+          label={<>Filtrer<span className="sr-only"> les modèles découverts de « {connection.label} »</span></>}
+          value={filter}
+          onChange={onFilter}
+          isDisabled={discovering}
+          inputProps={{ spellCheck: false, autoCapitalize: 'none', autoCorrect: 'off' }}
+        />
+      )}
+      {(connection.models.length > 0 || group) && (
+        <ModelTable labelledBy={labelledBy} connection={connection} group={group} registering={registering}
+          onRegister={onRegister} onDelete={onDelete} />
+      )}
+      <div className="service-ia-discovery">
+        <GaiaTableAction onPress={onDiscover} isPending={discovering} pendingLabel="Découverte…">
+          Découvrir les modèles<span className="sr-only"> de « {connection.label} »</span>
+        </GaiaTableAction>
+        {connection.discovery.failure && (
+          <p className="service-ia-error" role="alert">Découverte impossible : {connection.discovery.failure} Ce qui était découvert reste affiché.</p>
+        )}
+        {error && <p className="service-ia-error" role="alert">{error}</p>}
+        {status && <p className="service-ia-status" role="status">{status}</p>}
+      </div>
+    </section>
   );
 }

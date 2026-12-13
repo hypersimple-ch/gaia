@@ -2,6 +2,8 @@
 
 :root {
   color-scheme: light;
+  /* The target of a table action (GaiaTableAction or a link of a row): 40 px, 44 px on a touch screen. */
+  --gaia-table-action-height: 2.5rem;
   --font-sans: var(--gaia-font-geist, Geist), system-ui, sans-serif;
   --font-display: var(--gaia-font-outfit, Outfit), var(--font-sans);
   --foreground: #0f1115;
@@ -9,12 +11,23 @@
   --surface: #fff;
   --border: #e2e7ed;
   --field-border: #757d89;
-  --danger: #bd493f;
+  --rouge: #d4574e;
+  /* The only red of a text (DESIGN.md, rouge-texte): an error under a field, a command that deletes or cuts off. */
+  --rouge-texte: #b9453b;
+  --rouge-fond: #fdf5f4;
+  --rouge-bouton-fond: #faebea;
+  --sidebar-top: #eef2f6;
+  --sidebar-bottom: #f7f9fb;
+  --neutral-surface: #f1f4f8;
+  --nuit: #263e6c;
+  --blanc: #fff;
+  /* Default height of a control; the console and the panels set their own. */
+  --gaia-control-height: 2.75rem;
 }
 
 body {
   color: var(--foreground);
-  background: #f1f4f8;
+  background: var(--neutral-surface);
   font-family: var(--font-sans);
   /* x-height from Geist's OS/2 table, to size the system fallback. */
   font-size-adjust: 0.53;
@@ -25,7 +38,10 @@ body {
 .gaia-tab-navigation {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1.5rem;
+  /* 0.75rem between wrapped rows, so the underline never touches the next row. */
+  gap: 0.75rem 1.5rem;
+  /* The first tab's text lines up with the page text: its inline padding sits outside. */
+  margin-inline-start: -0.625rem;
   border-block-end: 1px solid var(--border);
 }
 
@@ -33,11 +49,13 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.375rem 0.125rem 0.625rem;
+  padding: 0 0.625rem 0.6875rem;
   margin-block-end: -1px;
   border-block-end: 2px solid transparent;
   color: var(--muted);
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
   text-decoration: none;
   transition: color 150ms ease, border-block-end-color 150ms ease;
 }
@@ -55,7 +73,7 @@ body {
 
 .gaia-tab-navigation > a[aria-current="page"] {
   border-block-end-color: var(--accent);
-  color: var(--auth-modifier-text, var(--accent));
+  color: var(--foreground);
 }
 
 .gaia-tab-navigation > a:focus-visible {
@@ -118,14 +136,14 @@ body {
   .gaia-tab-navigation::after { content: none; }
   .gaia-tab-navigation > a:not([aria-current="page"]) {
     border-block-end: 0;
-    padding-block-end: calc(0.625rem + 2px);
+    padding-block-end: calc(0.6875rem + 2px);
   }
   .gaia-tab-navigation > a[aria-current="page"] { border-block-end-color: LinkText; }
 }
 
 .gaia-screen {
-  --accent: var(--gaia-accent, #315c49);
-  --accent-foreground: var(--gaia-accent-text, #fff);
+  --accent: var(--gaia-accent, var(--nuit));
+  --accent-foreground: var(--gaia-accent-text, var(--blanc));
   --focus: color-mix(in srgb, var(--accent), black 48%);
   --radius: 16px;
   --field-radius: 10px;
@@ -133,7 +151,7 @@ body {
   place-items: center;
   min-height: 100svh;
   padding: clamp(1rem, 5vw, 2.5rem);
-  background: linear-gradient(var(--gaia-gradient-top, #f1f4f8), #f1f4f8 65%);
+  background: linear-gradient(var(--gaia-gradient-top, var(--neutral-surface)), var(--neutral-surface) 65%);
 }
 
 .gaia-shell {
@@ -258,7 +276,7 @@ body {
 .gaia-icon-button { inline-size: 2.5rem; padding: 0; }
 /* Keep sign-in button text on the same compositing layer at rest and during a press. */
 :where(.auth-panel) .gaia-button { transform: translateZ(0); line-height: calc(20 / 14); }
-.gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, #f1f4f8); }
+.gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, var(--neutral-surface)); }
 .gaia-button:where([data-pressed]:not([data-pending])) { transform: scale(0.985); }
 .gaia-button:disabled { opacity: 0.5; cursor: default; }
 .gaia-button:is(:focus-visible, [data-focus-visible]) {
@@ -303,6 +321,7 @@ body {
 }
 
 @media (pointer: coarse) {
+  :root { --gaia-table-action-height: 2.75rem; }
   .gaia-action-button[data-size="md"] { min-block-size: 2.75rem; }
 }
 
@@ -323,12 +342,12 @@ body {
   color: var(--foreground);
 }
 .gaia-action-button[data-variant="secondary"]:where([data-hovered]:not([data-pending])) {
-  background: var(--auth-neutral-surface, #f1f4f8);
+  background: var(--auth-neutral-surface, var(--neutral-surface));
 }
 
 .gaia-action-button[data-variant="ghost"] {
   background: transparent;
-  color: var(--auth-modifier-text, var(--accent));
+  color: var(--foreground);
   text-decoration: underline;
   text-underline-offset: 0.16em;
 }
@@ -336,27 +355,59 @@ body {
   text-decoration-thickness: 2px;
 }
 
+.gaia-action-button[data-variant="destructive"] {
+  border-color: var(--rouge);
+  background: var(--rouge-bouton-fond);
+  color: var(--rouge-texte);
+}
+.gaia-action-button[data-variant="destructive"]:where([data-hovered]:not([data-pending])) {
+  background: color-mix(in srgb, var(--rouge) 12%, var(--rouge-bouton-fond));
+}
+
+/* The console fournisseur marks its root (.gaia-console on <html>), so that its dialogs and menus, open in a
+   portal, belong to it too. Its buttons are 36 px high, on a phone and in dialogs too (DESIGN.md, entries
+   -console); the console's screens never choose a size. The sign-in card keeps the application's. */
+.gaia-console .gaia-action-button:not([data-size="lg"], .auth-panel *) {
+  min-block-size: 2.25rem;
+  padding-inline: 1rem;
+  font-weight: 500;
+}
+
+/* On a touch screen, an invisible zone of 44 px surrounds each button of the console, which keeps its
+   look; the icon-only buttons (ⓘ, ⟳, …, clearing a search, closing a notification) keep their size and get
+   the zone too. The sign-in card keeps the application's buttons. */
+@media (pointer: coarse) {
+  .gaia-console :is(.gaia-action-button:not([data-size="lg"]), .gaia-icon-button, .gaia-dropdown-trigger, .gaia-action-toast-close):not(.auth-panel *)::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 2.75rem) / 2);
+  }
+}
+
 @supports (corner-shape: squircle) {
   .gaia-action-button[data-size] { border-radius: 999px; corner-shape: squircle; }
 }
 
 .gaia-label { font-size: 0.875rem; line-height: 1.25rem; }
-.gaia-text-field[data-required] > .gaia-label::after {
+.gaia-text-field[data-required] > .gaia-label::after,
+.gaia-select[data-required] > .gaia-label::after {
   content: "*" / "";
-  margin-inline-start: 0.125rem;
+  margin-inline-start: 0.25rem;
 }
-.gaia-text-field[data-invalid] > .gaia-label { color: var(--danger); }
+.gaia-text-field[data-invalid] > .gaia-label,
+.gaia-select[data-invalid] > .gaia-label { color: var(--rouge-texte); }
 .gaia-description, .gaia-field-error {
   font-size: 0.875rem;
   line-height: 1.25rem;
   color: var(--muted);
 }
-.gaia-field-error { color: var(--danger); }
+.gaia-field-error { color: var(--rouge-texte); }
 .gaia-input {
   min-width: 0;
   width: 100%;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
   background: var(--surface);
   color: var(--foreground);
   line-height: 1.5;
@@ -373,7 +424,7 @@ body {
   outline: 1px solid var(--focus, currentColor);
   outline-offset: 0;
 }
-.gaia-input[aria-invalid="true"] { border-color: var(--danger); }
+.gaia-input[aria-invalid="true"] { border-color: var(--rouge-texte); }
 .gaia-input:disabled { opacity: 0.5; }
 .gaia-spinner {
   display: inline-block;
@@ -406,14 +457,27 @@ body {
   .gaia-spinner { border-color: ButtonText; border-inline-end-color: transparent; }
 }
 
-.gaia-form, .gaia-form .gaia-text-field {
+.gaia-form, .gaia-form .gaia-text-field, .gaia-form .gaia-select {
   display: grid;
   align-items: start;
   min-width: 0;
   gap: 1rem;
 }
 
-.gaia-form .gaia-text-field { gap: 0.25rem; }
+.gaia-form fieldset {
+  display: grid;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.gaia-form .gaia-text-field,
+.gaia-form .gaia-select { gap: 0.25rem; }
+:where(.gaia-form):not(.auth-panel .gaia-form) > :is(.gaia-text-field, .gaia-select):has(.gaia-field-feedback-reserved) {
+  margin-block-end: -0.375rem;
+}
 .member-details { gap: 0.375rem; }
 .gaia-field-feedback {
   display: grid;
@@ -448,9 +512,20 @@ body {
 .member-details dt { color: var(--muted); font-size: 0.875rem; }
 
 .gaia-form .gaia-input {
-  min-height: var(--gaia-control-height, 3rem);
+  min-height: var(--gaia-field-height, var(--gaia-control-height));
   border-radius: var(--field-radius);
-  font-size: 1rem;
+  font-size: 0.9375rem;
+}
+
+.gaia-form textarea.gaia-input {
+  border-radius: 16px;
+}
+
+@supports (corner-shape: squircle) {
+  .gaia-form textarea.gaia-input {
+    border-radius: 26px;
+    corner-shape: squircle;
+  }
 }
 
 .auth-panel .gaia-form .gaia-input {
@@ -459,8 +534,8 @@ body {
 }
 .auth-panel .gaia-form .gaia-input { padding-inline: 1rem; }
 
-.gaia-form .gaia-input[aria-invalid="true"] { border-color: var(--danger); }
-.gaia-form .gaia-field-error { color: var(--danger); }
+.gaia-form .gaia-input[aria-invalid="true"] { border-color: var(--rouge-texte); }
+.gaia-form .gaia-field-error { color: var(--rouge-texte); }
 .gaia-form .password-entry { position: relative; }
 .gaia-form .password-entry .gaia-input { padding-inline-end: 3rem; }
 
@@ -480,13 +555,70 @@ body {
 
 @supports (corner-shape: squircle) {
   .gaia-refresh { border-radius: 999px; corner-shape: squircle; }
+  .gaia-search-input { border-radius: 999px; corner-shape: squircle; }
+  .gaia-button.gaia-search-clear { corner-shape: squircle; }
+}
+
+.gaia-search-field {
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.gaia-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.gaia-search-icon {
+  position: absolute;
+  inset-inline-start: 0.75rem;
+  inline-size: 1rem;
+  block-size: 1rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.gaia-input.gaia-search-input {
+  min-block-size: var(--gaia-control-height);
+  padding-block: 0.375rem;
+  /* The clear button's place stays reserved, empty or not (DESIGN.md, search-field). */
+  padding-inline-start: 2.25rem;
+  padding-inline-end: 2.25rem;
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.gaia-search-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.gaia-button.gaia-search-clear {
+  position: absolute;
+  inset-inline-end: 0.25rem;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.gaia-button.gaia-search-clear > svg {
+  inline-size: 0.9375rem;
+  block-size: 0.9375rem;
+}
+
+.gaia-search-field[data-empty] .gaia-search-clear {
+  display: none;
 }
 
 .gaia-form .password-entry > .password-toggle {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  inline-size: var(--gaia-control-height, 3rem);
+  inline-size: var(--gaia-control-height);
   block-size: 100%;
   border-radius: var(--auth-icon-radius, var(--field-radius));
   padding: 0;
@@ -578,7 +710,7 @@ body {
 }
 
 .gaia-action-content {
-  display: grid;
+  display: inline-grid;
   grid-template-columns: 1rem minmax(0, auto) 1rem;
   gap: 0.375rem;
   min-inline-size: 0;
@@ -610,8 +742,8 @@ body {
 :where(.gaia-screen) a { text-decoration: underline; text-underline-offset: 0.15em; }
 
 .gaia-dropdown {
-  --accent: var(--gaia-accent, #315c49);
-  --accent-foreground: var(--gaia-accent-text, #fff);
+  --accent: var(--gaia-accent, var(--nuit));
+  --accent-foreground: var(--gaia-accent-text, var(--blanc));
   --focus: color-mix(in srgb, var(--accent), black 48%);
   inline-size: 17.5rem;
   max-inline-size: calc(100vw - 2rem);
@@ -624,6 +756,13 @@ body {
 }
 
 .gaia-dropdown-menu { padding: 0; outline: none; }
+
+.gaia-dropdown-separator {
+  block-size: 1px;
+  margin: 0.25rem 0.375rem;
+  border: 0;
+  background: var(--border);
+}
 
 .gaia-dropdown .gaia-dropdown-item {
   display: flex;
@@ -643,7 +782,9 @@ body {
   overflow-wrap: anywhere;
 }
 
-.gaia-dropdown .gaia-dropdown-item:is([data-hovered], [data-focus-visible]) { background: #f1f4f8; }
+.gaia-dropdown .gaia-dropdown-item:is([data-hovered], [data-focus-visible]) { background: var(--neutral-surface); }
+/* An entry that deletes or cuts off: last, after a line (GaiaDropdown), in the red of a text. */
+.gaia-dropdown .gaia-dropdown-item[data-destructive] { color: var(--rouge-texte); }
 .gaia-dropdown .gaia-dropdown-item:is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
@@ -679,8 +820,8 @@ body {
 }
 
 .gaia-modal {
-  --accent: var(--gaia-accent, #315c49);
-  --accent-foreground: var(--gaia-accent-text, #fff);
+  --accent: var(--gaia-accent, var(--nuit));
+  --accent-foreground: var(--gaia-accent-text, var(--blanc));
   --focus: color-mix(in srgb, var(--accent), black 48%);
   --field-radius: 12px;
   --gaia-control-height: 2.625rem;
@@ -751,7 +892,7 @@ body {
 .gaia-checkbox[data-selected] .gaia-checkbox-indicator { background: var(--accent); border-color: var(--accent); }
 .gaia-checkbox[data-selected] .gaia-checkbox-indicator svg { visibility: visible; }
 .gaia-checkbox[data-hovered]:not([data-disabled]) .gaia-checkbox-indicator { border-color: var(--accent); }
-.gaia-checkbox[data-invalid] .gaia-checkbox-indicator { border-color: var(--danger); }
+.gaia-checkbox[data-invalid] .gaia-checkbox-indicator { border-color: var(--rouge-texte); }
 .gaia-checkbox[data-focus-visible] .gaia-checkbox-indicator { outline: 2px solid var(--focus); outline-offset: 2px; }
 .gaia-checkbox[data-disabled] { color: var(--muted); cursor: default; }
 .gaia-checkbox[data-disabled] .gaia-checkbox-indicator { opacity: 0.55; }
@@ -783,9 +924,13 @@ body {
   font-size: 0.875rem;
 }
 
-.notice[data-error] { border-color: var(--danger); background: #fdf5f4; }
-.notice[data-error] .notice-icon { color: var(--danger); }
-.notice[data-note] { border-color: var(--border); background: var(--auth-neutral-surface, #f1f4f8); }
+.notice[data-error] { border-color: var(--rouge-texte); background: var(--rouge-fond); }
+.notice[data-error] .notice-icon { color: var(--rouge-texte); }
+.notice[data-note] { border-color: var(--border); background: var(--neutral-surface); }
+
+@supports (corner-shape: squircle) {
+  .notice { border-radius: 19px; corner-shape: squircle; }
+}
 
 .gaia-action-toast-region {
   position: fixed;
@@ -814,15 +959,15 @@ body {
 }
 
 .gaia-action-toast[data-error] {
-  border-color: var(--danger);
-  background: #fdf5f4;
+  border-color: var(--rouge-texte);
+  background: var(--rouge-fond);
 }
 
 .gaia-action-toast-message { flex: 1; min-width: 0; }
 .gaia-action-toast-title { display: block; font-weight: 600; }
 .gaia-action-toast-description { display: block; color: var(--muted); }
 .gaia-action-toast-indicator { flex: none; color: inherit; }
-.gaia-action-toast[data-error] .gaia-action-toast-indicator { color: var(--danger); }
+.gaia-action-toast[data-error] .gaia-action-toast-indicator { color: var(--rouge-texte); }
 
 .gaia-action-toast-close {
   --close-size: 2rem;
@@ -944,20 +1089,20 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-table thead th {
-  background: var(--auth-neutral-surface, #f1f4f8);
+  background: var(--auth-neutral-surface, var(--neutral-surface));
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .gaia-table tr > :is(th, td):first-child {
-  border-start-start-radius: var(--field-radius, 10px);
-  border-end-start-radius: var(--field-radius, 10px);
+  border-start-start-radius: var(--field-radius);
+  border-end-start-radius: var(--field-radius);
 }
 
 .gaia-table tr > :is(th, td):last-child {
-  border-start-end-radius: var(--field-radius, 10px);
-  border-end-end-radius: var(--field-radius, 10px);
+  border-start-end-radius: var(--field-radius);
+  border-end-end-radius: var(--field-radius);
 }
 
 .gaia-table tbody tr:is(:hover, [data-hovered="true"]) > :is(th, td) {
@@ -996,7 +1141,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
     gap: 0.375rem;
     padding-block: 0.75rem;
     border-block-end: 1px solid var(--border);
-    border-radius: var(--field-radius, 10px);
+    border-radius: var(--field-radius);
   }
 
   & tbody :is(th, td) {
@@ -1018,25 +1163,41 @@ body:has(.auth-panel) .gaia-action-toast-close {
   .gaia-table-scroll .gaia-table { @apply gaia-table-stacked; }
 }
 
-a.gaia-table-action {
-  color: var(--auth-modifier-text, var(--accent));
+:is(a, button).gaia-table-action {
+  color: var(--foreground);
   block-size: auto;
-  padding-inline: 0.25rem;
+  /* The first line of the action is centred in its target, however many lines follow it. */
+  padding: calc((var(--gaia-table-action-height) - 1lh) / 2) 0.25rem;
+  margin-inline-start: -0.25rem;
   text-align: start;
   white-space: normal;
   display: inline-flex;
-  align-items: center;
-  min-block-size: 3rem;
-  font-size: 1rem;
+  align-items: flex-start;
+  min-block-size: var(--gaia-table-action-height);
+  font-size: 0.875rem;
   font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
 }
 
-a.gaia-table-action:hover { text-decoration-thickness: 2px; }
-a.gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
-
-@media (pointer: coarse) {
-  a.gaia-table-action { min-block-size: 2.75rem; }
+/* GaiaTableAction is an ActionButton: neither its size nor the console's may move its text off the edge of
+   the column, where a table action link starts, nor change its height or the height of its lines. Its
+   transparent border, which forced colours draw, takes the place of a pixel of padding. */
+.gaia-action-button.gaia-table-action[data-size] {
+  min-block-size: var(--gaia-table-action-height);
+  padding: calc((var(--gaia-table-action-height) - 1lh) / 2 - 1px) calc(0.25rem - 1px);
+  line-height: inherit;
 }
+
+/* Its text stays where it is while it waits too: the spinner comes after the text, and takes room only then;
+   the label it waits with, reserved under the other, may take more lines without moving the first. */
+.gaia-table-action .gaia-action-content { grid-template-columns: minmax(0, auto) auto; gap: 0; align-items: start; }
+.gaia-table-action .gaia-action-label { grid-area: 1 / 1; justify-content: start; }
+.gaia-table-action .gaia-action-progress { grid-area: 1 / 2; }
+.gaia-table-action .gaia-action-progress:not(:empty) { margin-inline-start: 0.375rem; }
+
+:is(a, button).gaia-table-action:hover { text-decoration-thickness: 2px; }
+:is(a, button).gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
 
 @media (forced-colors: active) {
   .gaia-table-scroll:focus-visible { outline-color: Highlight; }
@@ -1068,8 +1229,16 @@ a.gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
 }
 
 .gaia-breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2rem;
   color: var(--accent);
   text-decoration: none;
+}
+
+.gaia-breadcrumb a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
 .gaia-breadcrumb [aria-current] {
@@ -1081,8 +1250,8 @@ a.gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
   display: inline-flex;
   align-items: center;
   padding: 0.125rem 0.5rem;
-  border-radius: 999px;
-  background: var(--auth-neutral-surface, #f1f4f8);
+  border-radius: 7px;
+  background: var(--neutral-surface);
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -1093,16 +1262,21 @@ a.gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
   font-weight: 600;
   padding: 0.125rem 0.375rem;
   border-radius: 4px;
-  background: var(--auth-neutral-surface, #f1f4f8);
+  background: var(--neutral-surface);
 }
 
 .gaia-disclosure {
   interpolate-size: allow-keywords;
   border: 1px solid var(--border);
-  border-radius: 19px;
+  border-radius: 12px;
   background: var(--surface);
   padding: 0.75rem 1rem;
   min-inline-size: 0;
+}
+
+@supports (corner-shape: squircle) {
+  .gaia-badge { border-radius: 999px; corner-shape: squircle; }
+  .gaia-disclosure { border-radius: 19px; corner-shape: squircle; }
 }
 
 .gaia-disclosure[data-selected="true"] {
@@ -1148,4 +1322,224 @@ a.gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
   .gaia-disclosure::details-content {
     transition: none;
   }
+}
+
+.gaia-heading-info {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.gaia-heading-info > :first-child {
+  min-inline-size: 0;
+}
+
+.gaia-button.gaia-icon-button.gaia-info-button {
+  inline-size: 2rem;
+  block-size: 2rem;
+  height: 2rem;
+  min-block-size: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  flex: none;
+}
+
+.gaia-button.gaia-icon-button.gaia-info-button:is([data-hovered], :hover, [aria-expanded="true"]) {
+  background: var(--auth-neutral-surface, var(--neutral-surface));
+  color: var(--foreground);
+}
+
+.gaia-button.gaia-icon-button.gaia-info-button:is(:focus-visible, [data-focus-visible]) {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 2px;
+}
+
+/* Forced colours drop the background that tells ⓘ, ⟳ and « … » apart: a border draws them. */
+@media (forced-colors: active) {
+  .gaia-button.gaia-icon-button:is(.gaia-info-button, .gaia-refresh, .gaia-dropdown-trigger) { border: 1px solid ButtonText; }
+}
+
+.gaia-info-popover {
+  z-index: 60;
+  max-inline-size: min(26rem, calc(100vw - 2rem));
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.84375rem;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
+}
+
+.gaia-info-popover-content p { margin: 0; }
+.gaia-info-popover-content p + p { margin-block-start: 0.5rem; }
+
+@supports (corner-shape: squircle) {
+  .gaia-info-popover { border-radius: 26px; corner-shape: squircle; }
+}
+
+.gaia-select {
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.gaia-select-trigger {
+  justify-content: space-between;
+  inline-size: 100%;
+  min-block-size: var(--gaia-field-height, var(--gaia-control-height));
+  block-size: auto;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  white-space: normal;
+  text-align: start;
+}
+
+/* A label is never cut nor shortened: it wraps (DESIGN.md). */
+.gaia-select-value {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.gaia-select-trigger[data-placeholder="true"] .gaia-select-value {
+  color: var(--muted);
+}
+
+.gaia-select-popover {
+  z-index: 60;
+  background: var(--surface);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 0.375rem;
+  inline-size: min(max(var(--trigger-width), 16rem), 32rem, calc(100vw - 2rem));
+  max-block-size: 50vh;
+  overflow: auto;
+  box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
+}
+
+.gaia-select-popover .react-aria-ListBox { display: grid; gap: 0.25rem; outline: none; }
+.gaia-select-popover .react-aria-ListBoxItem {
+  cursor: pointer;
+  padding: 0.5rem 0.625rem;
+  min-block-size: 2rem;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.gaia-select-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered]) {
+  background: var(--neutral-surface);
+}
+.gaia-select-popover .react-aria-ListBoxItem[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.gaia-date-input {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  min-block-size: var(--gaia-field-height, var(--gaia-control-height));
+  font-variant-numeric: tabular-nums;
+}
+
+.gaia-date-segment {
+  padding: 0.125rem 0.25rem;
+  border-radius: 4px;
+  outline: none;
+}
+
+.gaia-date-segment[data-placeholder="true"] {
+  color: var(--muted);
+}
+
+.gaia-date-segment[data-focused="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.gaia-empty-state {
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  max-inline-size: 56ch;
+}
+
+.gaia-empty-state-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.gaia-empty-state-description {
+  margin: 0;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.gaia-empty-state-action {
+  margin-block-start: 0.5rem;
+}
+
+.gaia-sidebar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  inline-size: 100%;
+  block-size: 2.125rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 10px;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.gaia-sidebar-item:hover {
+  background: var(--surface);
+  text-decoration: none;
+}
+
+.gaia-sidebar-item[data-current="true"] {
+  background: var(--surface);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(15 17 21 / 7%), 0 0 0 1px rgb(15 17 21 / 4%);
+}
+
+.gaia-sidebar-item > svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  flex: none;
+  color: var(--muted);
+}
+
+.gaia-sidebar-item[data-current="true"] > svg {
+  color: var(--foreground);
+}
+
+.gaia-preview-panel {
+  box-shadow: 0 0.75rem 2rem var(--gaia-panel-shadow);
+}
+
+@supports (corner-shape: squircle) {
+  .gaia-select-trigger,
+  .gaia-date-input,
+  .gaia-sidebar-item { border-radius: 999px; corner-shape: squircle; }
+  .gaia-select-popover { border-radius: 26px; corner-shape: squircle; }
+  .gaia-select-popover .react-aria-ListBoxItem { border-radius: 16px; corner-shape: squircle; }
 }

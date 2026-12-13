@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionButton, ActionToast, Button, GaiaModal, GaiaSpinner, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, TextField } from '@gaia/ui';
+import { ActionButton, ActionToast, Button, GaiaModal, GaiaSpinner, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, Separator, TextField } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
 
 import { groupHistory, historyDate, type HistoryThread } from './history-groups';
@@ -11,7 +11,9 @@ export function HistoryActions({ thread, onAction, disabled }: { thread: History
   return <MenuTrigger>
     <Button className="chat-history-menu" aria-label={`Actions sur ${thread.title || 'Sans titre'}`} isDisabled={disabled}><Pictogram name="plus3" /></Button>
     <Popover className="chat-history-popover"><Menu onAction={key => onAction({ kind: key === 'rename' ? 'rename' : 'delete', thread })}>
-      <MenuItem id="rename"><Pictogram name="crayon" />Renommer</MenuItem><MenuItem id="delete"><Pictogram name="corbeille" />Supprimer</MenuItem>
+      <MenuItem id="rename"><Pictogram name="crayon" />Renommer</MenuItem>
+      <Separator className="gaia-dropdown-separator" />
+      <MenuItem id="delete" data-destructive><Pictogram name="corbeille" />Supprimer</MenuItem>
     </Menu></Popover>
   </MenuTrigger>;
 }
@@ -139,7 +141,7 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
       isPending={busy} onClose={() => setAction(undefined)}
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => setAction(undefined) },
-        { id: 'delete', label: 'Supprimer', variant: 'primary', form: 'chat-history-action', isPending: busy, pendingLabel: 'En cours…' },
+        { id: 'delete', label: 'Supprimer', variant: 'destructive', form: 'chat-history-action', isPending: busy, pendingLabel: 'En cours…' },
       ]}>
       <form id="chat-history-action" onSubmit={event => { event.preventDefault(); void apply(); }}>
         {error && <p role="alert">{error}</p>}

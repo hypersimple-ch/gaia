@@ -17,7 +17,7 @@ export function AccessInvitationActions({ slug, name, csrf, canHandoff, canReiss
   }, []);
   const actions: { id: Action; label: string }[] = [];
   if (canHandoff) actions.push({ id: 'handoff', label: 'Afficher le lien' });
-  if (canReissue) actions.push({ id: 'reissue', label: 'Renouveler le lien…' }, { id: 'email', label: 'Corriger l’adresse e-mail…' });
+  if (canReissue) actions.push({ id: 'reissue', label: 'Renouveler le lien' }, { id: 'email', label: 'Corriger l’adresse e-mail' });
   return <>
     <div className="provider-form-actions">
       {actions.map(({ id, label }, index) => <ActionButton key={id} variant={index === 0 ? 'primary' : 'secondary'} aria-haspopup="dialog"
