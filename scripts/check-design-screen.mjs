@@ -19,7 +19,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { answerRequests } from './check-design/answers.mjs';
-import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from './check-design/apparences.mjs';
+import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from './check-design/apparences.mjs';
 import { creditAlerts, creditAlertsStatement } from './check-design/chat.mjs';
 import { consoleReaders, consoleScreens, consoleSessions } from './check-design/console-screens.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
@@ -197,48 +197,10 @@ async function isolatedContext(browser, { origin }, options, { readOnly = false,
   return { context, escaped, writes };
 }
 
-// What the screen shows of the apparence: the company name, the logo (its address, and whether it loaded,
-// once every image has finished loading or failing) and the couleur primaire, which the theme of the espace
-// passes to the page as the accent property (packages/ui/src/theme.ts).
-const shownApparence = (page) => page.evaluate(async () => {
-  await document.fonts.ready;
-  const brand = document.querySelector('.gaia-brand');
-  const logo = brand?.querySelector('img');
-  if (logo) await logo.decode().catch(() => {});
-  return {
-    name: brand?.querySelector('span')?.textContent.trim() ?? null,
-    logo: logo ? { src: logo.src, loaded: logo.complete && logo.naturalWidth > 0 } : null,
-    accent: getComputedStyle(document.querySelector('.gaia-screen') ?? document.body).getPropertyValue('--gaia-accent').trim(),
-  };
-});
-
-// Why the screen does not show the apparence, or null when it does: its name, its logo (one that loads, or
-// one whose address fails), and its couleur primaire.
-function apparenceMismatch(shown, apparence) {
-  const problems = [];
-  if (shown.name !== apparence.entreprise) problems.push(`nom « ${shown.name ?? 'absent'} », attendu « ${apparence.entreprise} »`);
-  const { logo } = apparence;
-  if (!logo && shown.logo) problems.push(`logo « ${shown.logo.src} », attendu aucun`);
-  if (logo && shown.logo?.src !== logo.url) problems.push(`logo « ${shown.logo?.src ?? 'absent'} », attendu « ${logo.url} »`);
-  else if (logo && shown.logo.loaded !== Boolean(logo.svg)) problems.push(`logo ${shown.logo.loaded ? 'chargé' : 'non chargé'}, attendu ${logo.svg ? 'chargé' : 'en échec (HTTP 404)'}`);
-  if (shown.accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
-    problems.push(`couleur primaire « ${shown.accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »`);
-  }
-  return problems.length ? `l’apparence « ${apparence.nom} » : ${problems.join(', ')}` : null;
-}
-
-// Why a screen of the console fournisseur does not show Gaia's theme, or null when it does: whatever the
-// pass, its couleur primaire is nuit.
-function consoleMismatch(shown) {
-  const nuit = gaiaParDefaut.couleurPrimaire;
-  return shown.accent.toLowerCase() === nuit.toLowerCase() ? null
-    : `le thème de Gaia : couleur primaire « ${shown.accent || 'absente'} », attendu « ${nuit} »`;
-}
-
 // Opens a screen in one state at one width, in one pass, and returns its findings. `site` is the application
 // the screen belongs to: its origin, the sessions it is shown in, the data its answers are made from, its
 // readers, the options of its browser contexts, what its fictitious espaces answer (the console's), why a
-// screen does not show its apparence (`mismatch`), and the list of its screens (`list`, which a state not
+// screen does not show its apparence (`failure`), and the list of its screens (`list`, which a state not
 // reached names). A screen or a state that cannot be reached, a screen that does not show its apparence, that
 // requests something outside the machine or that tries to change the application is an error: it must never
 // pass as « no finding ».
@@ -279,8 +241,8 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
       if (writes.length) throw Error(`l’écran a voulu modifier l’espace, refusé : ${[...new Set(writes)].join(', ')}.`);
     };
     nothingLeft();
-    const mismatch = site.mismatch(shown, apparence);
-    if (mismatch) throw Error(`l’écran n’affiche pas ${mismatch}.`);
+    const failure = site.failure(shown, apparence);
+    if (failure) throw Error(failure);
     const findings = await check.inspect(page, apparence, { forcedColours });
     nothingLeft();
     // An element without an entry is named in the message.
@@ -344,14 +306,14 @@ try {
       if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
     }
     const espace = await prepare(admin, member, tenant);
-    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, mismatch: apparenceMismatch, list: 'scripts/check-design/screens.mjs' };
+    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, list: 'scripts/check-design/screens.mjs' };
     // The console fournisseur, shown under Gaia's theme only: in the parts that hold a pass of Gaia par défaut.
     let consoles;
     if (shard.passes.some((pass) => pass.apparence === gaiaParDefaut)) {
       const started = await startDisposableConsoles(tenant);
       // The page writes the invitation link to its clipboard, as the fournisseur copies it.
       const consoleSite = ({ origin, session }) => ({
-        origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, mismatch: consoleMismatch, list: 'scripts/check-design/console-screens.mjs',
+        origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, failure: consoleFailure, list: 'scripts/check-design/console-screens.mjs',
         espacesFictifs: started.espaces, contextOptions: { permissions: ['clipboard-read', 'clipboard-write'] },
       });
       consoles = { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };

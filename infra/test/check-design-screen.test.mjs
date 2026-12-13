@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
-import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
+import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
 import { notReached } from '../../scripts/check-design/screens.mjs';
@@ -681,6 +681,45 @@ test('a state not reached says what its gesture looked for and the list of scree
   // An error of the check itself, which has no text to look for.
   assert.equal(await failure(async () => { throw Error('la page n’a pas fait la requête GET /api/admin/users.'); }, 'scripts/check-design/console-screens.mjs'),
     `${start}la page n’a pas fait la requête GET /api/admin/users ; si l’écran a changé, mettre à jour cet état dans scripts/check-design/console-screens.mjs.`);
+});
+
+// A screen as GaiaScreen draws it (packages/ui/src/surfaces.tsx): the theme passes the couleur primaire to the
+// page as the accent property, and the bar shows the logo, if any, and the company name.
+const brandedScreen = ({ name, logo, accent }) => `<!doctype html><main class="gaia-screen" style="--gaia-accent: ${accent}">
+  <header class="gaia-brand">${logo ? `<img src="${logo}" alt="">` : ''}<span>${name}</span></header></main>`;
+
+test('a screen that does not show the apparence of its pass fails, saying what it shows in its place', async (t) => {
+  // A page on which the logos are served as the command serves them, or, with `failing`, all fail: a logo
+  // the browser has loaded once stays loaded on its page.
+  const pageOf = async ({ failing = false } = {}) => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.route(`${logoOrigin}/**`, (route) => route.fulfill(logoResponse(route.request().url(), failing ? [] : apparences)));
+    return page;
+  };
+  const [served, failing] = [await pageOf(), await pageOf({ failing: true })];
+  const shown = async (screen, page = served) => {
+    await page.setContent(brandedScreen(screen));
+    return shownApparence(page);
+  };
+  const [gaia, , presqueNoir, , gris] = apparences;
+  const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: apparence.couleurPrimaire });
+
+  // Each apparence shown as it is, the failing logo of Gris included, passes.
+  for (const apparence of apparences) assert.equal(apparenceFailure(await shown(as(apparence)), apparence), null, apparence.nom);
+  assert.equal(apparenceFailure(await shown(as(gaia)), jaune),
+    'l’écran n’affiche pas l’apparence « Jaune » : nom « Gaia », attendu « Boulangerie du Soleil », logo « absent », attendu « https://logos.invalid/banniere-large.svg », couleur primaire « #263E6C », attendu « #F2C94C ».');
+  assert.equal(apparenceFailure(await shown({ ...as(gaia), logo: presqueNoir.logo.url }), gaia),
+    'l’écran n’affiche pas l’apparence « Gaia par défaut » : logo « https://logos.invalid/carre.svg », attendu aucun.');
+  assert.equal(apparenceFailure(await shown({ ...as(gris), logo: presqueNoir.logo.url }), gris),
+    'l’écran n’affiche pas l’apparence « Gris » : logo « https://logos.invalid/carre.svg », attendu « https://logos.invalid/introuvable.png ».');
+  assert.equal(apparenceFailure(await shown(as(jaune), failing), jaune), 'l’écran n’affiche pas l’apparence « Jaune » : logo non chargé, attendu chargé.');
+  assert.equal(apparenceFailure(await shown({ ...as(jaune), name: 'Gaia', accent: '' }, failing), jaune),
+    'l’écran n’affiche pas l’apparence « Jaune » : nom « Gaia », attendu « Boulangerie du Soleil », logo non chargé, attendu chargé, couleur primaire « absente », attendu « #F2C94C ».');
+
+  // The console fournisseur shows Gaia's theme, whatever the pass.
+  assert.equal(consoleFailure(await shown(as(gaia))), null);
+  assert.equal(consoleFailure(await shown(as(jaune))), 'l’écran n’affiche pas le thème de Gaia : couleur primaire « #F2C94C », attendu « #263E6C ».');
 });
 
 // The rules of contrast and distinction, tested on their own; the tests above leave them out.

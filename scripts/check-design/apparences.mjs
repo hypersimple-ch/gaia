@@ -64,6 +64,45 @@ export function logoResponse(url, known = apparences) {
     : { status: 404, contentType: 'text/plain; charset=utf-8', headers, body: 'Logo introuvable.' };
 }
 
+// What a screen shows of the apparence: the company name, the logo (its address, and whether it loaded, once
+// every image has finished loading or failing) and the couleur primaire, which the theme of the espace passes
+// to the page as the accent property (packages/ui/src/theme.ts).
+export const shownApparence = (page) => page.evaluate(async () => {
+  await document.fonts.ready;
+  const brand = document.querySelector('.gaia-brand');
+  const logo = brand?.querySelector('img');
+  if (logo) await logo.decode().catch(() => {});
+  return {
+    name: brand?.querySelector('span')?.textContent.trim() ?? null,
+    logo: logo ? { src: logo.src, loaded: logo.complete && logo.naturalWidth > 0 } : null,
+    accent: getComputedStyle(document.querySelector('.gaia-screen') ?? document.body).getPropertyValue('--gaia-accent').trim(),
+  };
+});
+
+// Why a screen of the application fails, as it does not show the apparence of its pass, or null when it
+// shows it (`shown`, as shownApparence reads it): its name, its logo (one that loads, or one whose address
+// fails) and its couleur primaire.
+export function apparenceFailure(shown, apparence) {
+  const problems = [];
+  if (shown.name !== apparence.entreprise) problems.push(`nom « ${shown.name ?? 'absent'} », attendu « ${apparence.entreprise} »`);
+  const { logo } = apparence;
+  if (!logo && shown.logo) problems.push(`logo « ${shown.logo.src} », attendu aucun`);
+  if (logo && shown.logo?.src !== logo.url) problems.push(`logo « ${shown.logo?.src ?? 'absent'} », attendu « ${logo.url} »`);
+  else if (logo && shown.logo.loaded !== Boolean(logo.svg)) problems.push(`logo ${shown.logo.loaded ? 'chargé' : 'non chargé'}, attendu ${logo.svg ? 'chargé' : 'en échec (HTTP 404)'}`);
+  if (shown.accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
+    problems.push(`couleur primaire « ${shown.accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »`);
+  }
+  return problems.length ? `l’écran n’affiche pas l’apparence « ${apparence.nom} » : ${problems.join(', ')}.` : null;
+}
+
+// Why a screen of the console fournisseur fails, as it does not show Gaia's theme, or null when it shows it:
+// whatever the pass, its couleur primaire is nuit.
+export function consoleFailure(shown) {
+  const nuit = gaiaParDefaut.couleurPrimaire;
+  return shown.accent.toLowerCase() === nuit.toLowerCase() ? null
+    : `l’écran n’affiche pas le thème de Gaia : couleur primaire « ${shown.accent || 'absente'} », attendu « ${nuit} ».`;
+}
+
 // The colours of the displayed espace that stand for the nuit palette colours of DESIGN.md: its couleur
 // primaire for nuit, and for nuit-doux the pale shade the apparence module derives from it (as the theme
 // derives its other shades from Gaia's navy). Under Gaia par défaut, they are nuit and nuit-doux themselves.
