@@ -14,7 +14,7 @@ export default async function WorkspacePage() {
   const { personal, company } = await getCreditStatus(cookie, admin);
 
   return (
-    <PrivateChat email={member.email} admin={admin} feedback={member.feedbackEnabled === true} initialPercent={personal?.percentUsed ?? null}>
+    <PrivateChat email={member.email} admin={admin} collectsFeedback={member.feedbackEnabled} initialPercent={personal?.percentUsed ?? null}>
       {personal && <CreditNotices alerts={personal.alerts} scope="individual" />}
       {company && <CreditNotices alerts={company.alerts} scope="company" />}
     </PrivateChat>

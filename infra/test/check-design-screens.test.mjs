@@ -144,16 +144,16 @@ test('the capacités of the console show « Recueillir les avis » on, off, pend
   }
 });
 
-test('the page « Avis » of the console shows its list, no feedback, and an espace that did not answer (#240)', () => {
+test('the page « Avis » of the console shows its list, no avis, and an espace that did not answer (#240)', () => {
   const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console avis');
   const names = shown.map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
   for (const state of ['repos', 'vide', 'erreur sous un champ, espace sans réponse', 'chargement, actualisation']) assert.ok(names.includes(state), state);
-  // Only one espace is silent in that state: the feedback of the others stays.
+  // Only one espace is silent in that state: the avis of the others stay.
   const silent = shown.find(({ variante }) => variante === 'espace sans réponse');
   assert.deepEqual(Object.keys(silent.espaceFictif), ['GET /api/feedback/provider @carbone-architectes']);
 });
 
-test('the feedback the fictitious espaces answer is fictitious, in the shape an espace returns, newest first', () => {
+test('the avis d’utilisateur the fictitious espaces answer are fictitious, in the shape an espace returns, newest first', () => {
   const source = readFileSync(new URL('../../apps/backend/src/feedback.ts', import.meta.url), 'utf8');
   const columns = /\.select\(\[([^\]]+)\]\)/.exec(source.slice(source.indexOf('list() {')))[1];
   const keys = [...columns.matchAll(/'(?:\w+ as )?(\w+)'/g)].map(([, key]) => key);

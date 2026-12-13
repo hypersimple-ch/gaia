@@ -16,7 +16,7 @@ export async function signedInAdmin({ origin, provisionSecret, work, browserArgs
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     if (!(await page.goto(`${origin}/connexion`))?.ok()) throw Error('Connexion indisponible.');
-    async function post(path, body, expectedStatus, authorization, method = 'POST') {
+    async function send(path, body, expectedStatus, authorization, method = 'POST') {
       const response = await page.evaluate(async ({ path, body, authorization, method }) => {
         const response = await fetch(path, {
           method, redirect: 'error',
@@ -29,14 +29,14 @@ export async function signedInAdmin({ origin, provisionSecret, work, browserArgs
       if (response.status !== expectedStatus) throw Error(`${path} : HTTP ${response.status}`);
       return response.text;
     }
-    const { invitationUrl } = JSON.parse(await post('/api/provision', {
+    const { invitationUrl } = JSON.parse(await send('/api/provision', {
       name: 'Entreprise Démo', logoUrl: '', color: '#263E6C', email,
     }, 200, `Bearer ${provisionSecret}`));
     // The espace collects avis d’utilisateur, as the console fournisseur sets it: « Donner votre avis » shows.
-    await post('/api/feedback/setting', { enabled: true }, 200, `Bearer ${provisionSecret}`, 'PUT');
+    await send('/api/feedback/setting', { enabled: true }, 200, `Bearer ${provisionSecret}`, 'PUT');
     const { token } = parseInvitation(invitationUrl, origin);
-    await post('/api/invitations/accept', { token, password }, 204);
-    await post('/api/auth/sign-in/email', { email, password }, 200);
+    await send('/api/invitations/accept', { token, password }, 204);
+    await send('/api/auth/sign-in/email', { email, password }, 200);
     const url = `${origin}/administration`;
     // This server-rendered protected route redirects guests and non-admins.
     // A successful navigation to the intended URL is independent of UI copy.

@@ -1370,7 +1370,7 @@ export const consoleScreens = [
         },
       },
       {
-        // One espace does not answer: a grey line names it, and the feedback of the others stays.
+        // One espace does not answer: a grey line names it, and the avis of the others stay.
         etat: 'erreur sous un champ', variante: 'espace sans réponse',
         espaceFictif: { [`GET /api/feedback/provider @${transmis.slug}`]: answered(503, { error: 'unavailable' }) },
         async reached(page) {

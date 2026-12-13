@@ -1,7 +1,7 @@
 // The avis d’utilisateur of every espace, as the page « Avis » of the console reads them (ticket #240): over
 // the administration channel of each espace whose provisioning is confirmed, merged newest first with the
 // name of the espace, an espace that does not answer named without losing the others. Fictitious instances
-// answer; every feedback message here is fictitious.
+// answer; every avis here is fictitious.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -64,7 +64,7 @@ async function consoleState(t, answers) {
     asked.push(`${target.slug} ${path}`);
     return answers[target.slug](path);
   });
-  // Neither the text of a feedback nor an address may reach a log of the console.
+  // Neither the text of an avis nor an address may reach a log of the console.
   const logged = [];
   for (const stream of [process.stdout, process.stderr]) {
     const write = stream.write.bind(stream);
@@ -76,7 +76,7 @@ async function consoleState(t, answers) {
 const list = (feedback) => () => Response.json({ feedback });
 const named = (silent) => silent.map(({ name }) => name);
 
-test('the console reads the feedback of every espace whose provisioning is confirmed, newest first, with the name of each espace', { timeout: 15_000 }, async (t) => {
+test('the console reads the avis d’utilisateur of every espace whose provisioning is confirmed, newest first, with the name of each espace', { timeout: 15_000 }, async (t) => {
   const { store, asked, logged } = await consoleState(t, { alpes: list(alpes), jura: list(jura), leman: list([]) });
 
   const { feedback, silent } = await store.readFeedback();
@@ -85,7 +85,7 @@ test('the console reads the feedback of every espace whose provisioning is confi
     { ...jura[0], slug: 'jura', workspace: 'Fiduciaire du Jura' },
     { ...alpes[1], slug: 'alpes', workspace: 'Cabinet des Alpes' },
   ]);
-  // An espace that answers without any feedback is not named; an espace not confirmed is not asked.
+  // An espace that answers without any avis is not named; an espace not confirmed is not asked.
   assert.deepEqual(silent, []);
   assert.deepEqual(asked.sort(), ['alpes /api/feedback/provider', 'jura /api/feedback/provider', 'leman /api/feedback/provider']);
   for (const { email, message } of [...alpes, ...jura]) {
@@ -93,7 +93,7 @@ test('the console reads the feedback of every espace whose provisioning is confi
   }
 });
 
-test('an espace that does not answer, or whose answer is not a list of feedback, is named; the feedback of the others stays', { timeout: 15_000 }, async (t) => {
+test('an espace that does not answer, or whose answer is not a list of avis d’utilisateur, is named; the avis of the others stay', { timeout: 15_000 }, async (t) => {
   const answers = { alpes: list(alpes), jura: list(jura), leman: list([]) };
   const { store, logged } = await consoleState(t, answers);
   const kept = [{ ...alpes[0], slug: 'alpes', workspace: 'Cabinet des Alpes' }, { ...alpes[1], slug: 'alpes', workspace: 'Cabinet des Alpes' }];
@@ -122,13 +122,13 @@ test('an espace that does not answer, or whose answer is not a list of feedback,
   assert.ok(!logged.some((line) => line.includes(alpes[0].email) || line.includes(jura[0].email)), 'an address reached a log');
 });
 
-test('the feedback of an espace is read up to 2 MiB, a limit of its own: every other answer of an espace stays within 16 KiB', { timeout: 15_000 }, async (t) => {
+test('the avis d’utilisateur of an espace are read up to 2 MiB, a limit of its own: every other answer of an espace stays within 16 KiB', { timeout: 15_000 }, async (t) => {
   const long = (count) => Array.from({ length: count }, (_, index) =>
     avis(`3e4f5a6b-7c8d-4e9f-a0b1-${String(index).padStart(12, '0')}`, new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString(), 'lea@alpes.example', 'chat', 'é'.repeat(4000)));
   const answers = { alpes: list(long(200)), jura: list(jura), leman: list([]) };
   const { store } = await consoleState(t, answers);
 
-  // 200 feedback of the longest size: about 1.6 MiB, far above the 16 KiB of the other readings.
+  // 200 avis of the longest size: about 1.6 MiB, far above the 16 KiB of the other readings.
   assert.ok(Buffer.byteLength(JSON.stringify({ feedback: long(200) })) > 1.5 * 1024 * 1024);
   const read = await store.readFeedback();
   assert.equal(read.feedback.length, 201);
@@ -147,7 +147,7 @@ test('the feedback of an espace is read up to 2 MiB, a limit of its own: every o
   await assert.rejects(store.readFeedbackSetting('alpes'));
 });
 
-test('the page names the espaces that did not answer, the page of a feedback and its Swiss date', async () => {
+test('the page names the espaces that did not answer, the page of an avis d’utilisateur and its Swiss date', async () => {
   const { feedbackDate, feedbackPageLabel, silentSpacesSentence } = await import('../src/feedback.ts');
 
   assert.equal(silentSpacesSentence([]), undefined);

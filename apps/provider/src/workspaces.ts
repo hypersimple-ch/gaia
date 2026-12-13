@@ -35,8 +35,8 @@ export type GoogleLoginSetting = { google: boolean; revision: number };
 export type FeedbackSetting = { enabled: boolean };
 
 // An avis d’utilisateur as the page « Avis » shows it (ticket #240): what the espace answers, and the espace
-// it comes from. `silent`: the espaces that did not answer, whose feedback is not shown. Neither the text of
-// a feedback nor an address is ever logged.
+// it comes from. `silent`: the espaces that did not answer, whose avis are not shown. Neither the text of
+// an avis nor an address is ever logged.
 export type ProviderFeedback = { id: string; createdAt: string; email: string; page: string; message: string; slug: string; workspace: string };
 export type FeedbackReading = { feedback: ProviderFeedback[]; silent: { slug: string; name: string }[] };
 
@@ -58,7 +58,7 @@ export type WorkspaceStore = {
   // « Recueillir les avis » (ticket #238): read in the espace, and confirmed against the state it applied.
   readFeedbackSetting(slug: string): Promise<FeedbackSetting>;
   updateFeedbackSetting(slug: string, change: FeedbackSetting): Promise<FeedbackSetting>;
-  // The feedback of every espace whose provisioning is confirmed, whether it still collects any, newest first.
+  // The avis of every espace whose provisioning is confirmed, whether it still collects any, newest first.
   readFeedback(): Promise<FeedbackReading>;
   // The inference configuration of an espace (tickets #211/#212), read and pushed over the administration
   // channel. A connection push carries a write-only key; it is never returned by a read nor logged.
@@ -360,7 +360,7 @@ async function requestFeedbackSetting(target: Deployment, change?: FeedbackSetti
   return { enabled: data.enabled };
 }
 
-// The feedback an espace received, as it answers them. An answer that is not exactly a list of feedback is
+// The avis an espace received, as it answers them. An answer that is not exactly a list of avis is
 // rejected whole; the page is kept as the espace names it.
 async function requestFeedback(target: Deployment) {
   const response = await fetch(`${target.origin}/api/feedback/provider`, {

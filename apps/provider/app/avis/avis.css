@@ -35,5 +35,3 @@
 }
 
 .feedback-follow-up > :only-child { margin-inline-start: auto; }
-
-.feedback-summary { color: var(--muted); font-size: 0.875rem; }

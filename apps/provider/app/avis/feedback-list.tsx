@@ -7,14 +7,15 @@ import { useTransition } from 'react';
 type Feedback = { id: string; createdAt: string; date: string; workspace: string; href: string; email: string; page: string; message: string };
 
 // The table of the page « Avis », on the model of the journal of the administration. The message is plain
-// text, whole, with its line breaks. While the page is read again, what it showed stays on screen.
-export function FeedbackList({ feedback, silent }: { feedback: Feedback[]; silent?: string }) {
+// text, whole, with its line breaks. `silentSpaces`: the sentence that names the espaces that did not answer.
+// While the page is read again, what it showed stays on screen.
+export function FeedbackList({ feedback, silentSpaces }: { feedback: Feedback[]; silentSpaces?: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   return (
     <>
-      {silent && <p className="provider-muted">{silent}</p>}
+      {silentSpaces && <p className="provider-muted">{silentSpaces}</p>}
       <div className="feedback-list">
         {feedback.length ? (
           <GaiaTable heading="main-title" className="feedback-table" stackAt="46rem">
@@ -44,7 +45,7 @@ export function FeedbackList({ feedback, silent }: { feedback: Feedback[]; silen
           />
         )}
         <div className="feedback-follow-up">
-          {feedback.length > 0 && <p className="feedback-summary" role="status">{feedback.length === 1 ? '1 avis.' : `${feedback.length} avis.`}</p>}
+          {feedback.length > 0 && <p className="provider-muted" role="status">{feedback.length === 1 ? '1 avis.' : `${feedback.length} avis.`}</p>}
           <RefreshButton aria-label="Actualiser les avis" isPending={pending} onPress={() => {
             if (!pending) startTransition(() => router.refresh());
           }} />

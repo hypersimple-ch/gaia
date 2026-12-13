@@ -24,7 +24,7 @@ export default async function FeedbackPage() {
       section="avis"
     >
       <FeedbackList
-        silent={silentSpacesSentence(silent.map(({ name }) => name))}
+        silentSpaces={silentSpacesSentence(silent.map(({ name }) => name))}
         feedback={feedback.map(({ id, slug, workspace, createdAt, email, page, message }) => ({
           // An identifier is only unique within its espace.
           id: `${slug}:${id}`, workspace, email, message, createdAt,

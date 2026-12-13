@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { POST as saveSetting } from '../app/api/workspaces/[slug]/feedback/route.ts';
 import { initializeProvider } from '../lib/runtime.ts';
 
-test('only an authenticated supplier switches the collection of feedback, confirmed against the state the espace applied', { timeout: 20_000 }, async (t) => {
+test('only an authenticated supplier switches « Recueillir les avis », confirmed against the state the espace applied', { timeout: 20_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'gaia-feedback-setting-'));
   const command = join(directory, 'fixture.mjs');
   const slug = 'alpes';
