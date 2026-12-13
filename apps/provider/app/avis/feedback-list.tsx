@@ -8,7 +8,8 @@ type Feedback = { id: string; createdAt: string; date: string; workspace: string
 
 // The table of the page « Avis », on the model of the journal of the administration. The message is plain
 // text, whole, with its line breaks. `silentSpaces`: the sentence that names the espaces that did not answer.
-// While the page is read again, what it showed stays on screen.
+// While the page is read again, what it showed stays on screen. An espace that did not answer may hold avis:
+// the empty state, which says there is none, shows only when every espace answered.
 export function FeedbackList({ feedback, silentSpaces }: { feedback: Feedback[]; silentSpaces?: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -38,7 +39,7 @@ export function FeedbackList({ feedback, silentSpaces }: { feedback: Feedback[];
               ))}
             </TableBody>
           </GaiaTable>
-        ) : (
+        ) : !silentSpaces && (
           <GaiaEmptyState
             title="Aucun avis pour l’instant."
             description="Les avis apparaissent ici dès qu’une personne en envoie depuis un espace où « Recueillir les avis » est allumé."

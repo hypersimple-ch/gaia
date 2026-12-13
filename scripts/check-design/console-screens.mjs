@@ -1379,12 +1379,13 @@ export const consoleScreens = [
         },
       },
       {
-        // No espace answers: all are named, above the empty state.
+        // No espace answers: all are named, and nothing says that there is no avis.
         etat: 'erreur sous un champ', variante: 'aucun espace ne répond',
         espaceFictif: { 'GET /api/feedback/provider': answered(503, { error: 'unavailable' }) },
         async reached(page) {
           await page.getByText(/^.+, .+ et .+ n’ont pas répondu : leurs avis ne sont pas affichés\.$/).waitFor();
-          await page.getByText('Aucun avis pour l’instant.', { exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Actualiser les avis' }).waitFor();
+          await page.getByText('Aucun avis pour l’instant.', { exact: true }).waitFor({ state: 'detached' });
         },
       },
       {
