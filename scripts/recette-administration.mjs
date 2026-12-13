@@ -424,14 +424,12 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       has: page.getByRole('rowheader', { name: email, exact: true }),
     });
     const budget = target => target.getByRole('spinbutton', { name: `Budget en crédits pour ${email}`, exact: true });
-    const reasonField = target => target.getByLabel('Motif de la modification (obligatoire)', { exact: true });
     const modify = target => button(target, 'Modifier les budgets');
     const save = target => button(target, 'Enregistrer les budgets');
     const readBudget = value => budgetRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${value}$`) }).waitFor();
-    const editBudget = async (target, amount, reason) => {
+    const editBudget = async (target, amount) => {
       await modify(target).click();
       await budget(target).fill(amount);
-      await reasonField(target).fill(reason);
     };
     const loadError = page.getByText('Impossible de charger cette page.', { exact: true });
     const retry = button(page, 'Réessayer');
@@ -460,9 +458,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await loadError.waitFor({ state: 'hidden' });
     });
 
-    const reason = `Répartition pour la recette : ${'référence'.repeat(12)}`;
     await page.setViewportSize({ width: 1366, height: 900 });
-    await editBudget(page, '120', '');
+    await editBudget(page, '120');
     const [refreshBox, cancelBox, saveBox] = await Promise.all([
       button(page, 'Actualiser les budgets'), button(page, 'Annuler'), save(page),
     ].map(action => action.boundingBox()));
@@ -473,9 +470,6 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       throw Error('Les actions d’édition des budgets ne sont pas alignées et espacées sur une ligne.');
     }
     await save(page).click();
-    await expectFocus(reasonField(page), 'Le motif est nécessaire pour enregistrer un budget');
-    await reasonField(page).fill(reason);
-    await save(page).click();
     const confirmation = page.getByText('Budgets enregistrés', { exact: true });
     const journalShortcut = link(page, 'Voir le journal');
     await confirmation.waitFor();
@@ -483,7 +477,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await journalShortcut.click();
     await page.waitForURL(journalUrl);
     const journal = grid(page, 'Journal des changements');
-    const event = journal.getByRole('row').filter({ has: page.getByText(`Motif : ${reason}`, { exact: true }) });
+    const event = journal.getByRole('row').filter({
+      has: page.getByRole('rowheader', { name: /^Budget individuel modifié(?:\s|$)/ }),
+    }).first();
     await event.waitFor();
     const refresh = button(page, 'Actualiser');
     const readyRefresh = refresh.and(page.locator(':not([aria-disabled="true"])'));
@@ -519,11 +515,6 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }
       if (width === 1000) await change.getByText(email, { exact: true }).waitFor();
       else if (await cells.last().innerText() !== email) throw Error(`Adresse concernée absente à ${width} px.`);
-      const explanation = change.getByText(`Motif : ${reason}`, { exact: true });
-      await explanation.waitFor();
-      if (!await explanation.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) {
-        throw Error(`Le motif budgétaire déborde de la cellule à ${width} px.`);
-      }
     }
     await link(page, 'Crédits').click();
     await readBudget('120');

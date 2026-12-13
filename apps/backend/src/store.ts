@@ -42,7 +42,6 @@ export type TenantDatabase = CreditTables & {
     actor_email: string;
     action: AdminAction;
     target_email: string;
-    reason: Generated<string | null>;
   };
   user: { id: string; email: string };
   gaia_schema_migration: { version: number };
@@ -347,7 +346,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
     journal(actorId: string) {
       return withAdmin(actorId, false, async (transaction) => ({
         events: await transaction.selectFrom('gaia_journal.gaia_admin_event')
-          .select(['id', 'occurred_at as occurredAt', 'actor_email as actorEmail', 'action', 'target_email as targetEmail', 'reason'])
+          .select(['id', 'occurred_at as occurredAt', 'actor_email as actorEmail', 'action', 'target_email as targetEmail'])
           .where('occurred_at', '>', adminJournalCutoff)
           .orderBy('occurred_at', 'desc').orderBy('id', 'desc').execute(),
       }));

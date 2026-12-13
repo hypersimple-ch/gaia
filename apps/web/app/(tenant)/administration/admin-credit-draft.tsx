@@ -7,7 +7,6 @@ export type CreditDraft = {
   cycleId: string;
   previousBudgets: Record<string, number>;
   values: Record<string, string>;
-  reason: string;
   pending: boolean;
   error: string;
 };

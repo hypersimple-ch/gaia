@@ -138,7 +138,7 @@ async function prepare(page, member, tenant) {
   const allocations = credits.members.filter((person) => person.email in budgets)
     .map((person) => ({ memberId: person.id, previousBudget: person.budget, budget: budgets[person.email] }));
   await succeed('les budgets n’ont pas pu être réglés (PUT /api/admin/credits/allocations)', call(page,
-    'PUT', '/api/admin/credits/allocations', { body: { cycleId: credits.cycle.id, reason: 'Préparation de la vérification du design', allocations } }));
+    'PUT', '/api/admin/credits/allocations', { body: { cycleId: credits.cycle.id, allocations } }));
 
   // The 80 % alerts of the administrateur, their own and the company's, unread. Only credits really spent by a
   // model bring one, and a disposable espace has no model: they are written in the database, which no

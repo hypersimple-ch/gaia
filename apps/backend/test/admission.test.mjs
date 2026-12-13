@@ -480,10 +480,9 @@ test('expired and cancelled links cannot admit users, and the journal exposes on
   const response = await tenant.request(journalPath, { cookie });
   assert.equal(response.status, 200);
   const { events } = await response.json();
-  for (const { id, occurredAt, reason, ...entry } of events) {
+  for (const { id, occurredAt, ...entry } of events) {
     assert.match(id, /^[0-9a-f-]{36}$/);
     assert.equal(new Date(occurredAt).toISOString(), occurredAt);
-    assert.equal(reason, null);
     assert.deepEqual(Object.keys(entry).sort(), ['action', 'actorEmail', 'targetEmail']);
   }
   assert.deepEqual(events.map(({ actorEmail, action, targetEmail }) => [actorEmail, action, targetEmail]), [
@@ -576,16 +575,14 @@ test('the company envelope bounds concurrent and multi-member allocations throug
   assert.equal((await initialize({ ...initial, envelope: 101 }, bearer)).status, 409);
 
   const allocation = (id, previousBudget, budget) => ({ memberId: id, previousBudget, budget });
-  const allocate = (allocations, { reason = 'Répartition initiale', ...options } = {}) => tenant.request('/api/admin/credits/allocations', {
-    method: 'PUT', cookie, body: { cycleId, allocations, reason }, ...options,
+  const allocate = (allocations, options = {}) => tenant.request('/api/admin/credits/allocations', {
+    method: 'PUT', cookie, body: { cycleId, allocations }, ...options,
   });
   assert.equal((await tenant.request('/api/admin/credits', { cookie: memberCookie })).status, 403);
   assert.equal((await allocate([allocation(memberId, 0, 1)], { cookie: memberCookie })).status, 403);
   assert.equal((await allocate([allocation(memberId, 0, 1)], { requestOrigin: 'https://other.test' })).status, 403);
   const allocations = [allocation(memberId, 0, 1)];
-  for (const reason of [undefined, '   ', 'a'.repeat(161)]) {
-    assert.equal((await allocate(allocations, { body: { cycleId, allocations, reason } })).status, 400);
-  }
+  assert.equal((await allocate(allocations, { body: { cycleId, allocations, reason: 'unexpected' } })).status, 400);
   const contenders = await Promise.all([adminId, memberId].map((id) => allocate([allocation(id, 0, 70)])));
   assert.deepEqual(contenders.map(({ status }) => status).sort(), [200, 409]);
   assert.equal((await tenant.request('/api/credits/me')).status, 401);
@@ -597,8 +594,7 @@ test('the company envelope bounds concurrent and multi-member allocations throug
   assert.equal(before.cycle.unallocated, 30);
   assert.equal((await allocate([allocation(winner, 70, 35), allocation(loser, 0, 66)])).status, 409);
   assert.deepEqual(await (await credits()).json(), before, 'a rejected batch changes neither budget');
-  const updated = await allocate([allocation(loser, 0, 60), allocation(winner, 70, 40)],
-    { reason: '  Rééquilibrage du budget  ' });
+  const updated = await allocate([allocation(loser, 0, 60), allocation(winner, 70, 40)]);
   assert.equal(updated.status, 200);
   const after = await updated.json();
   assert.equal(after.cycle.unallocated, 0);
@@ -609,11 +605,11 @@ test('the company envelope bounds concurrent and multi-member allocations throug
   assert.equal((await tenant.request('/api/admin/journal', { cookie: memberCookie })).status, 403);
   const { events } = await (await tenant.request('/api/admin/journal', { cookie })).json();
   const budgetEvents = events.filter(({ action }) => action === 'member_budget_changed');
-  assert.deepEqual(budgetEvents.map(({ actorEmail, targetEmail, reason }) => [actorEmail, targetEmail, reason]).sort(), [
-    [email, email, 'Rééquilibrage du budget'],
-    [email, 'colleague@example.test', 'Rééquilibrage du budget'],
-    [email, winner === adminId ? email : 'colleague@example.test', 'Répartition initiale'],
-  ].sort(), 'only committed budgets appear in the administrative journal, with the same reason for both changes');
+  assert.deepEqual(budgetEvents.map(({ actorEmail, targetEmail }) => [actorEmail, targetEmail]).sort(), [
+    [email, email],
+    [email, 'colleague@example.test'],
+    [email, winner === adminId ? email : 'colleague@example.test'],
+  ].sort(), 'only committed budgets appear in the administrative journal');
   assert.ok(budgetEvents.every(({ occurredAt }) => new Date(occurredAt).toISOString() === occurredAt));
 });
 
@@ -625,7 +621,7 @@ test('durable threshold notices are scoped and redistribution preserves charged 
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
   const allocate = (allocations) => tenant.request('/api/admin/credits/allocations', {
-    method: 'PUT', cookie, body: { cycleId, allocations, reason: 'Répartition des crédits' },
+    method: 'PUT', cookie, body: { cycleId, allocations },
   });
   const admin = async () => (await tenant.request('/api/admin/credits', { cookie })).json();
   const own = async (userCookie = memberCookie) => (await tenant.request('/api/credits/me', { cookie: userCookie })).json();
@@ -675,7 +671,7 @@ test('HTTP shows capped, deduplicated usage and separates company notices from p
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
   const allocated = await tenant.request('/api/admin/credits/allocations', {
-    method: 'PUT', cookie, body: { cycleId, reason: 'Répartition initiale', allocations: [
+    method: 'PUT', cookie, body: { cycleId, allocations: [
       { memberId, previousBudget: 0, budget: 90 }, { memberId: adminId, previousBudget: 0, budget: 10 },
     ] },
   });
@@ -741,7 +737,7 @@ test('usage completed after expiry settles once against the authorizing budget, 
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
   const allocated = await tenant.request('/api/admin/credits/allocations', {
-    method: 'PUT', cookie, body: { cycleId, reason: 'Répartition initiale',
+    method: 'PUT', cookie, body: { cycleId,
       allocations: [{ memberId, previousBudget: 0, budget: 90 }] },
   });
   assert.equal(allocated.status, 200);
@@ -812,14 +808,14 @@ test('provider adjustments are authorized, preserve current budgets, and expose 
   const authorization = `Bearer ${provisionSecret}`;
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization })).json();
   const allocate = (allocations) => tenant.request('/api/admin/credits/allocations', {
-    method: 'PUT', cookie, body: { cycleId, allocations, reason: 'Répartition' },
+    method: 'PUT', cookie, body: { cycleId, allocations },
   });
   assert.equal((await allocate([
     { memberId: adminId, previousBudget: 0, budget: 40 },
     { memberId, previousBudget: 0, budget: 60 },
   ])).status, 200);
   const adjust = (kind, amount, expectedEnvelope, expectedNextEnvelope, bearer = authorization) => tenant.request('/api/credits/adjust', {
-    authorization: bearer, cookie, body: { cycleId, kind, amount, expectedEnvelope, expectedNextEnvelope, reason: 'Contrat pilote', actor: 'gaia@example.test' },
+    authorization: bearer, cookie, body: { cycleId, kind, amount, expectedEnvelope, expectedNextEnvelope, actor: 'gaia@example.test' },
   });
   assert.equal((await adjust('recurring', 80, 100, 100, 'Bearer invalid')).status, 401);
   assert.equal((await adjust('recurring', 80, 100, 100)).status, 200);
@@ -848,8 +844,8 @@ test('provider adjustments are authorized, preserve current budgets, and expose 
   });
   assert.equal((await tenant.request('/api/admin/credits', { cookie: memberCookie })).status, 403);
   const { events } = await (await tenant.request('/api/admin/journal', { cookie })).json();
-  assert.equal(events.filter(({ action, actorEmail, reason }) =>
-    action === 'credit_envelope_changed' && actorEmail === 'gaia@example.test' && reason === 'Contrat pilote').length, 3);
+  assert.equal(events.filter(({ action, actorEmail }) =>
+    action === 'credit_envelope_changed' && actorEmail === 'gaia@example.test').length, 3);
 });
 
 test('the next cycle applies its planned allocation without carrying credits, usage, or alert acknowledgements forward', { timeout: 45_000 }, async (t) => {
@@ -857,16 +853,16 @@ test('the next cycle applies its planned allocation without carrying credits, us
   const authorization = `Bearer ${provisionSecret}`;
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization })).json();
   const allocate = (path, allocations, actor = cookie) => tenant.request(`/api/admin/credits/${path}`, {
-    method: 'PUT', cookie: actor, body: { cycleId, allocations, reason: 'Répartition' },
+    method: 'PUT', cookie: actor, body: { cycleId, allocations },
   });
   assert.equal((await allocate('allocations', [{ memberId, previousBudget: 0, budget: 100 }])).status, 200);
   assert.equal((await tenant.request('/api/credits/adjust', {
     authorization, body: { cycleId, kind: 'recurring', amount: 80, expectedEnvelope: 100, expectedNextEnvelope: 100,
-      reason: 'Baisse prévue', actor: 'gaia@example.test' },
+      actor: 'gaia@example.test' },
   })).status, 200);
   assert.equal((await tenant.request('/api/credits/adjust', {
     authorization, body: { cycleId, kind: 'supplement', amount: 30, expectedEnvelope: 100, expectedNextEnvelope: 80,
-      reason: 'Achat hors application', actor: 'gaia@example.test' },
+      actor: 'gaia@example.test' },
   })).status, 200);
   assert.equal((await allocate('allocations', [{ memberId, previousBudget: 100, budget: 130 }])).status, 200);
   const planned = [{ memberId, previousBudget: 80, budget: 55 }, { memberId: adminId, previousBudget: 0, budget: 25 }];
@@ -891,7 +887,7 @@ test('the next cycle applies its planned allocation without carrying credits, us
   const { events } = await (await tenant.request('/api/admin/journal', { cookie })).json();
   const plannedEvents = events.filter(event => event.action === 'next_budget_changed');
   assert.equal(plannedEvents.length, 2);
-  assert.ok(plannedEvents.every(event => event.actorEmail === email && event.reason === 'Répartition' &&
+  assert.ok(plannedEvents.every(event => event.actorEmail === email &&
     new Date(event.occurredAt).toISOString() === event.occurredAt));
   // Arrange elapsed time without invoking a private renewal function or creating the new cycle.
   await tenant.prepare('UPDATE gaia_credit_cycle SET starts_on = $2::date - 28, ends_on = $2::date WHERE id = $1',
@@ -957,7 +953,7 @@ test('the administration answers the rendered design check makes up have the sta
   // the made-up answers are made from.
   const invited = await admin('/api/admin/invitations', { body: { email: 'ada.design@example.test', role: 'member', designer: true } });
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  const budgets = (path, allocations) => admin(`/api/admin/credits/${path}`, { method: 'PUT', body: { cycleId, reason: 'Vérification du design', allocations } });
+  const budgets = (path, allocations) => admin(`/api/admin/credits/${path}`, { method: 'PUT', body: { cycleId, allocations } });
   assert.equal((await budgets('allocations', [{ memberId: adminId, previousBudget: 0, budget: 40 }, { memberId, previousBudget: 0, budget: 10 }])).status, 200);
   const espace = {
     invitation: { url: invited.body.invitationUrl, expiresAt: invited.body.expiresAt },
@@ -988,7 +984,7 @@ test('month-end renewals catch up to the original calendar anchor after idle cyc
   const authorization = `Bearer ${provisionSecret}`;
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization })).json();
   assert.equal((await tenant.request('/api/admin/credits/allocations', {
-    method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 70 }], reason: 'Budget récurrent' },
+    method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 70 }] },
   })).status, 200);
   const now = new Date();
   const year = now.getUTCFullYear();
@@ -1058,7 +1054,7 @@ test('private chat delivers a persisted result and caps charged inference at the
   });
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-usage.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
   const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
   const path = `/api/chat/threads/${id}`;
   assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis hello' } })).status, 202);
@@ -1092,7 +1088,7 @@ test('recipe: translate synthetic greeting using the approved OpenRouter develop
   assert.ok(endpoint && Number(endpoint.pricing.prompt) <= 0.000001 && Number(endpoint.pricing.completion) <= 0.000002);
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-real-dev.test', { developmentInference: true });
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
   const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
   const path = `/api/chat/threads/${id}`;
   assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis uniquement en français : Hello, fictional team.' } })).status, 202);
@@ -1122,7 +1118,7 @@ test('stopping one chat preserves its partial response and charges reported usag
   });
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-stop.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
   const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
   const path = `/api/chat/threads/${id}`;
   const command = `/api/agent-controller/gaia-chat/sessions/${id}`;
@@ -1152,7 +1148,7 @@ test('web recipe: a private chat submits free text, streams, stops and copies it
   const origin = `http://localhost:${webPort}`;
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '';
   web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
@@ -1199,7 +1195,7 @@ test('simultaneous private chats cannot exceed their budget and the first settle
   });
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-concurrent.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
   const create = async () => (await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json()).id;
   const [slow, fast] = await Promise.all([create(), create()]);
   const send = (id, message) => tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message } });
@@ -1227,7 +1223,7 @@ test('an incomplete technical failure does not debit the member', { timeout: 45_
   });
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-failure.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
   const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
   assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Une demande fictive' } })).status, 202);
   const result = await readUntil(tenant, `/api/chat/threads/${id}`, memberCookie, result => result.status !== 'running');

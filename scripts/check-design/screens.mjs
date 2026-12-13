@@ -286,10 +286,9 @@ async function budgetEdition(page, cycle, budget) {
   return section;
 }
 
-// The budgets of a cycle, changed and saved with their reason. Returns the cycle's section.
+// The budgets of a cycle, changed and saved. Returns the cycle's section.
 async function budgetSaved(page, cycle) {
   const section = await budgetEdition(page, cycle, '300');
-  await section.getByLabel('Motif de la modification (obligatoire)').fill('Vérification du design');
   await section.getByRole('button', { name: cycle.save, exact: true }).click();
   return section;
 }

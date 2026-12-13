@@ -117,22 +117,18 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await button('Modifier les budgets').click();
   const currentBudget = page.getByRole('spinbutton', { name: `Budget en crédits pour ${address}`, exact: true });
   await currentBudget.fill('125');
-  await page.getByLabel('Motif de la modification (obligatoire)', { exact: true }).fill('Budget actuel fictif');
   await button('Enregistrer les budgets').click();
   await page.getByText('Budgets enregistrés', { exact: true }).waitFor();
   const slug = new URL(origins[0]).hostname.split('.')[0];
   await page.goto(`${supplier}/workspaces/${slug}/credits?vue=tous`);
   await heading('Crédits IA').waitFor();
   const amount = page.getByRole('spinbutton', { name: 'Enveloppe récurrente (crédits)' });
-  const reason = page.getByLabel('Motif de l’ajustement (obligatoire)', { exact: true });
   await amount.fill('800');
-  await reason.fill('Baisse fictive au prochain cycle');
   await button('Appliquer l’ajustement').click();
   await page.getByRole('region', { name: 'Enveloppe actuelle et renouvellement' })
     .getByText('800 crédits', { exact: true }).waitFor();
   await page.getByText('Supplément ponctuel', { exact: true }).click();
   await page.getByRole('spinbutton', { name: 'Crédits supplémentaires', exact: true }).fill('100');
-  await reason.fill('Achat ponctuel fictif hors application');
   await button('Appliquer l’ajustement').click();
   await page.getByRole('region', { name: 'Enveloppe actuelle et renouvellement' })
     .getByText('100 crédits', { exact: true }).waitFor();
@@ -145,7 +141,6 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   await next.getByText('800', { exact: true }).waitFor();
   await next.getByRole('button', { name: 'Modifier les budgets du prochain cycle', exact: true }).click();
   await next.getByRole('spinbutton', { name: `Budget en crédits pour ${address}`, exact: true }).fill('120');
-  await next.getByLabel('Motif de la modification (obligatoire)', { exact: true }).fill('Répartition future fictive');
   await next.getByRole('button', { name: 'Enregistrer les budgets du prochain cycle', exact: true }).click();
   await next.getByRole('row').filter({ hasText: address }).getByRole('cell', { name: '120', exact: true }).waitFor();
   const summary = await (await page.request.get(`${origins[0]}/api/admin/credits`)).json();

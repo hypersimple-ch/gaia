@@ -74,7 +74,7 @@ async function login(t, { envelope = 100, budget = envelope } = {}) {
   const startsOn = new Date().toISOString().slice(0, 10);
   const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
   const { cycleId } = await (await t.request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope } })).json();
-  assert.equal((await t.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Fiction', allocations: [{ memberId: members[0].id, previousBudget: 0, budget }] } })).status, 200);
+  assert.equal((await t.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId: members[0].id, previousBudget: 0, budget }] } })).status, 200);
   return { cookie, memberId: members[0].id, cycleId, startsOn, endsOn };
 }
 
@@ -215,7 +215,7 @@ test('Alpes and Jura debit B/clé 1/flash-v4 fractionally at their own tariffs',
 test('fractional usage is capped exactly, deduplicated, and crosses the 80% threshold', { timeout: 60_000, skip: !databaseUrl }, async t => {
   const space = await tenant(t);
   const { cookie, memberId, cycleId } = await login(space, { envelope: 100, budget: 100 });
-  const allocate = (allocations) => space.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations, reason: 'Fiction' } });
+  const allocate = (allocations) => space.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations } });
   await space.accounting(async accounting => {
     const step = await accounting.startStep(memberId);
     // 79.5 consumed of a 100 budget: no alert yet (5 × 79.5 < 4 × 100).

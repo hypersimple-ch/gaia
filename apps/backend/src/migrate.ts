@@ -121,8 +121,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         occurred_at timestamptz not null default clock_timestamp(),
         actor_email text not null,
         action text not null ${adminEventActionCheck},
-        target_email text not null,
-        reason varchar(160)
+        target_email text not null
       )`.execute(transaction);
       await sql`create index on gaia_journal.gaia_admin_event (occurred_at, id)`.execute(transaction);
     } else if (!installed || installed.version < 5) {
@@ -131,9 +130,6 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         add constraint gaia_admin_event_action_check ${adminEventActionCheck}`.execute(transaction);
     }
     if (!installed || installed.version < 6) {
-      if (journal.rows[0].present) {
-        await sql`alter table gaia_journal.gaia_admin_event add column reason varchar(160)`.execute(transaction);
-      }
       await transaction.insertInto('gaia_schema_migration').values({ version: 6 }).execute();
     }
     if (!installed || installed.version < 7) {
@@ -145,6 +141,10 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         add column google_login_enabled boolean not null default false,
         add column google_login_revision integer not null default 0 check (google_login_revision >= 0)`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 8 }).execute();
+    }
+    if (!installed || installed.version < 9) {
+      await sql`alter table gaia_journal.gaia_admin_event drop column if exists reason`.execute(transaction);
+      await transaction.insertInto('gaia_schema_migration').values({ version: 9 }).execute();
     }
     await migrateModelCatalogue(transaction);
     await migrateInferenceConnections(transaction);

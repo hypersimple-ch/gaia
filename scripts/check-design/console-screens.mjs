@@ -202,10 +202,9 @@ async function creditsShown(page) {
   await hydrated(page, '.provider-credit-form');
 }
 
-// The adjustment of the envelope, with its reason, sent.
+// The adjustment of the envelope, sent.
 async function adjusted(page) {
   await creditsShown(page);
-  await page.getByLabel('Motif de l’ajustement (obligatoire)').fill('Vérification du design');
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
 }
 
@@ -996,11 +995,12 @@ export const consoleScreens = [
         },
       },
       {
-        etat: 'erreur sous un champ', variante: 'motif',
+        etat: 'erreur sous un champ', variante: 'montant',
         async reached(page) {
           await creditsShown(page);
+          await page.getByRole('spinbutton', { name: 'Enveloppe récurrente (crédits)' }).fill('');
           await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
-          await page.getByText('Indiquez un motif.').waitFor();
+          await page.getByText('Saisissez un nombre entier de crédits dans les limites autorisées.').waitFor();
         },
       },
       {

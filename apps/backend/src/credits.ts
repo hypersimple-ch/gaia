@@ -270,7 +270,7 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
         }).where('cycle_id', '=', cycle.id).execute();
         const workspace = await transaction.selectFrom('gaia_workspace').select('admin_email').executeTakeFirstOrThrow();
         await transaction.insertInto('gaia_journal.gaia_admin_event').values({
-          actor_email: input.actor, action: 'credit_envelope_changed', target_email: workspace.admin_email, reason: input.reason,
+          actor_email: input.actor, action: 'credit_envelope_changed', target_email: workspace.admin_email,
         }).execute();
         return { cycleId: cycle.id };
       });
@@ -293,7 +293,7 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
           if (member.budget !== previousBudget) return 'allocation_changed' as const;
           if (member.budget === budget) continue;
           member.budget = budget;
-          events.push({ actor_email: actor.email, action: 'next_budget_changed' as const, target_email: member.email, reason: input.reason });
+          events.push({ actor_email: actor.email, action: 'next_budget_changed' as const, target_email: member.email });
         }
         if ([...members.values()].reduce((sum, member) => sum + member.budget, 0) > plan.next.envelope) return 'envelope_exceeded' as const;
         if (events.length) {
@@ -373,7 +373,7 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
           allocated += budget - previousBudget;
           changes.push({ cycle_id: cycle.id, user_id: memberId, budget });
           events.push({ actor_email: actor.email, action: 'member_budget_changed' as const,
-            target_email: current.email, reason: input.reason });
+            target_email: current.email });
           if (!reachesThreshold(current.consumedMicro, microBudget(previousBudget)) && reachesThreshold(current.consumedMicro, microBudget(budget))) {
             alerts.push({ cycle_id: cycle.id, scope: 'individual', subject: memberId });
           }

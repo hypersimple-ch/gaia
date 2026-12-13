@@ -21,7 +21,6 @@ type AdminEvent = {
   actorEmail: string;
   action: keyof typeof actions;
   targetEmail: string;
-  reason: string | null;
 };
 
 export function AdminJournal() {
@@ -55,7 +54,6 @@ export function AdminJournal() {
                   <Cell>
                     {actions[event.action]}
                     {compactTable && <span className="tenant-admin-cell-detail">{event.targetEmail}</span>}
-                    {event.reason && <span className="tenant-admin-journal-reason">Motif : {event.reason}</span>}
                   </Cell>
                   {!compactTable && <Cell data-label="Adresse concernée">{event.targetEmail}</Cell>}
                 </Row>

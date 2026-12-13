@@ -71,7 +71,7 @@ async function login(request) {
   const startsOn = new Date().toISOString().slice(0, 10);
   const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
   const { cycleId } = await (await request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope: 100 } })).json();
-  assert.equal((await request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Fiction', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] } })).status, 200);
+  assert.equal((await request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] } })).status, 200);
   return cookie;
 }
 
@@ -597,15 +597,12 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await page.getByRole('button', { name: 'Modifier les budgets du prochain cycle' }).click();
   const next = page.getByRole('region', { name: 'Prochain cycle' });
   const nextBudget = next.getByRole('spinbutton', { name: /Budget en crédits/ });
-  const nextReason = next.getByRole('textbox', { name: /Motif de la modification/ });
   await nextBudget.fill('101');
-  await nextReason.fill('Répartition fictive prévue');
   await next.getByText('Saisissez un nombre entier entre 0 et 100.', { exact: true }).waitFor();
   await nextBudget.fill('90');
   await page.getByRole('link', { name: 'Journal', exact: true }).click();
   await page.getByRole('link', { name: 'Crédits', exact: true }).click();
   assert.equal(await nextBudget.inputValue(), '90');
-  assert.equal(await nextReason.inputValue(), 'Répartition fictive prévue');
   await next.getByRole('button', { name: 'Enregistrer les budgets du prochain cycle' }).click();
   await page.getByText('Budgets du prochain cycle enregistrés.', { exact: true }).waitFor();
   const oldCycle = (await (await request('/api/admin/credits', { cookie })).json()).cycle;
@@ -772,9 +769,7 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   failedReads.delete(creditsPath);
   await page.getByRole('button', { name: 'Réessayer', exact: true }).click();
   const amount = page.getByRole('spinbutton', { name: 'Enveloppe récurrente (crédits)' });
-  const reason = page.getByRole('textbox', { name: 'Motif de l’ajustement (obligatoire)' });
   await amount.fill('-1');
-  await reason.fill('Ajustement fictif');
   await page.getByText('Saisissez un nombre entier de crédits dans les limites autorisées.', { exact: true }).waitFor();
   await amount.fill('110');
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();

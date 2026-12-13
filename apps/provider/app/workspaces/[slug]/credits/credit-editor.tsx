@@ -59,7 +59,6 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [uncertain, setUncertain] = useState(false);
-  const [reason, setReason] = useState('');
   const [startsOn, setStartsOn] = useState(() => cycle ? '' : isoDate(new Date()));
   const [endsOn, setEndsOn] = useState(() => cycle ? '' : addOneMonth(isoDate(new Date())));
   const [touched, setTouched] = useState<Set<string>>(new Set());
@@ -78,14 +77,13 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
   const minAmount = kind === 'supplement' ? 1 : 0;
   const amountError = !/^\d+$/.test(amount) || !Number.isInteger(value) || value < minAmount || value > 2147483647 || (immediate ?? 0) > 2147483647
     ? 'Saisissez un nombre entier de crédits dans les limites autorisées.' : undefined;
-  const reasonError = !reason.trim() ? 'Indiquez un motif.' : undefined;
   const dateError = !endsOn || endsOn <= startsOn ? 'Le renouvellement doit suivre le début du cycle.' : undefined;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled) return;
-    if (amountError || (cycle && reasonError) || (!cycle && (!startsOn || dateError))) {
-      setTouched(new Set(['startsOn', 'endsOn', 'amount', 'reason']));
+    if (amountError || (!cycle && (!startsOn || dateError))) {
+      setTouched(new Set(['startsOn', 'endsOn', 'amount']));
       return;
     }
     const body = new URLSearchParams();
@@ -181,17 +179,12 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
         <Input className="gaia-input" inputMode="numeric" min={minAmount} max={2147483647} step={1} required onInvalid={event => invalid(event, 'amount')} />
         <FieldFeedback reserveLine error={touched.has('amount') ? amountError : undefined} />
       </TextField>
-      {cycle && next && <>
-        <TextField name="reason" value={reason} onChange={setReason} onBlur={() => touch('reason')} isRequired validationBehavior="aria" className="gaia-text-field" isReadOnly={disabled} isInvalid={touched.has('reason') && Boolean(reasonError)}>
-          <Label className="gaia-label">Motif de l’ajustement (obligatoire)</Label>
-          <Input className="gaia-input" maxLength={160} required pattern=".*\S.*" autoComplete="off" onInvalid={event => invalid(event, 'reason')} />
-          <FieldFeedback reserveLine error={touched.has('reason') ? reasonError : undefined} />
-        </TextField>
+      {cycle && next && (
         <dl className="provider-credit-totals">
           <div><dt>Enveloppe après ajustement</dt><dd>{amountError ? '—' : `${units.format(immediate!)} crédits`}</dd></div>
           <div><dt>Au prochain renouvellement</dt><dd>{amountError ? '—' : `${units.format(future!)} crédits`}</dd></div>
         </dl>
-      </>}
+      )}
       <div className="provider-form-actions">
         <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">{cycle ? 'Appliquer l’ajustement' : 'Configurer le cycle'}</ActionButton>
         {(cycle || readFailed) && (

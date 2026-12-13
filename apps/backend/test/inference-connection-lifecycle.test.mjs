@@ -99,7 +99,7 @@ async function login(request) {
   const { cycleId } = await (await request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope: 100 } })).json();
   assert.equal((await request('/api/admin/credits/allocations', {
     method: 'PUT', cookie,
-    body: { cycleId, reason: 'Lifecycle', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] },
+    body: { cycleId, allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] },
   })).status, 200);
   return cookie;
 }

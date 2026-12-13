@@ -153,8 +153,7 @@
   max-inline-size: 16rem;
 }
 
-.tenant-admin-cell-detail,
-.tenant-admin-journal-reason {
+.tenant-admin-cell-detail {
   display: block;
   margin-block-start: 0.125rem;
   color: var(--muted);
@@ -370,8 +369,6 @@
   gap: 0.75rem;
   margin-block-start: 0.75rem;
 }
-
-.tenant-credit-reason { max-inline-size: 32rem; }
 
 .tenant-credit-models {
   max-inline-size: 32rem;

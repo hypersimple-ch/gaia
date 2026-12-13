@@ -256,7 +256,6 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     const overview = operator.getByRole('region', { name: 'Enveloppe actuelle et renouvellement' });
     await overview.waitFor();
     await operator.getByLabel('Enveloppe récurrente (crédits)', { exact: true }).fill('800');
-    await operator.getByLabel('Motif de l’ajustement (obligatoire)', { exact: true }).fill('Baisse de recette isolée');
     await button(operator, 'Appliquer l’ajustement').click();
     await overview.getByText('800 crédits', { exact: true }).waitFor();
     await operator.reload();

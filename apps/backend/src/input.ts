@@ -37,12 +37,10 @@ export const creditAdjustmentInput = z.object({
   kind: z.enum(['recurring', 'supplement']),
   amount: creditsAmount,
   actor: z.string().trim().toLowerCase().max(254).regex(/^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+\.[^\s@\p{Cc}]+$/u),
-  reason: z.string().max(160).trim().min(1).refine((reason) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(reason)),
 }).strict().refine(({ kind, amount }) => kind !== 'supplement' || amount > 0);
 
 export const creditAllocationsInput = z.object({
   cycleId: z.uuid(),
-  reason: z.string().max(160).trim().min(1).refine((reason) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(reason)),
   allocations: z.array(z.object({
     memberId: z.string().min(1).max(128),
     previousBudget: creditsAmount,
