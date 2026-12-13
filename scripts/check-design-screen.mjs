@@ -128,17 +128,17 @@ async function prepare(page, member, tenant) {
   await admit(page, tenant, memberEmail, memberPassword);
   await signIn(member, memberEmail, memberPassword);
 
-  // A credit cycle under way, from today, in which the administrateur and the member have a budget.
+  // A credit cycle under way, from today, in which the administrateur has a limit and the member has none.
   const day = 24 * 3600 * 1000;
   const date = (time) => new Date(time).toISOString().slice(0, 10);
   await succeed('le cycle de crédits n’a pas pu être ouvert (POST /api/credits/initialize)', provisioning(page, tenant,
     'POST', '/api/credits/initialize', { startsOn: date(Date.now()), endsOn: date(Date.now() + 30 * day), envelope: 1000 }));
   const credits = await succeed('les crédits n’ont pas pu être lus (GET /api/admin/credits)', call(page, 'GET', '/api/admin/credits'));
-  const budgets = { [email]: 400, [memberEmail]: 100 };
-  const allocations = credits.members.filter((person) => person.email in budgets)
-    .map((person) => ({ memberId: person.id, previousBudget: person.budget, budget: budgets[person.email] }));
-  await succeed('les budgets n’ont pas pu être réglés (PUT /api/admin/credits/allocations)', call(page,
-    'PUT', '/api/admin/credits/allocations', { body: { cycleId: credits.cycle.id, allocations } }));
+  const configuredLimits = { [email]: 400 };
+  const limits = credits.members.filter((person) => person.email in configuredLimits)
+    .map((person) => ({ memberId: person.id, previousLimit: person.limit, limit: configuredLimits[person.email] }));
+  await succeed('les limites n’ont pas pu être réglées (PUT /api/admin/credits/limits)', call(page,
+    'PUT', '/api/admin/credits/limits', { body: { cycleId: credits.cycle.id, limits } }));
 
   // The 80 % alerts of the administrateur, their own and the company's, unread. Only credits really spent by a
   // model bring one, and a disposable espace has no model: they are written in the database, which no

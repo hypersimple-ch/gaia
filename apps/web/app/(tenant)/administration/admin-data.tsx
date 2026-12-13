@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { flushSync } from "react-dom";
 
 export type Rights = { role: "admin" | "member"; designer: boolean };
-export type Member = Rights & { id: string; email: string; budget: number };
+export type Member = Rights & { id: string; email: string; limit: number | null };
 export type Invitation = Rights & { id: string; email: string; sentAt: string; expiresAt: string };
 export type InvitationLink = { invitationUrl: string; expiresAt: string };
 
@@ -179,11 +179,11 @@ export function AdminSkeleton({ section }: { section: "users" | "credits" | "jou
           <>
             <GaiaSkeleton className="tenant-admin-skeleton-summary" />
             <div className="tenant-credit-totals">
-              {Array.from({ length: 4 }, (_, index) => (
+              {Array.from({ length: 3 }, (_, index) => (
                 <div key={index}><GaiaSkeleton /><GaiaSkeleton /></div>
               ))}
             </div>
-            <h2>Budgets individuels</h2>
+            <h2>Limites individuelles</h2>
           </>
         )}
         {section === "users" && <GaiaSkeleton className="tenant-admin-skeleton-summary" />}

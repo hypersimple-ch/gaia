@@ -13,7 +13,7 @@ export type UserAction =
 const text = {
   create: {
     title: "Inviter une personne",
-    description: "La personne n’aura accès à l’espace qu’après avoir accepté. Son budget initial sera de zéro crédit.",
+    description: "La personne n’aura accès à l’espace qu’après avoir accepté.",
     submit: "Créer l’invitation",
     success: "Invitation créée.",
   },
