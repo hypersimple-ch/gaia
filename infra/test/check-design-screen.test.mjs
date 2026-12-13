@@ -183,8 +183,9 @@ test('borders: each side that paints has the colour of the entry, and each side 
     ['contour #0F1115 #0F1115 #0F1115 #D4574E']);
   assert.deepEqual(await findings(obsidienne, 'border: 1px solid rgb(15 17 21 / 50%)'), ['contour rgba(15, 17, 21, 0.5)']);
   assert.deepEqual(await findings(obsidienne, 'border: none'), ['contour aucun contour']);
-  // Only the sides that paint are compared.
+  // Only the sides that paint are compared; a finding says which side paints what.
   assert.deepEqual(await findings(obsidienne, 'border-bottom: 1px solid #0F1115'), []);
+  assert.deepEqual(await findings(obsidienne, 'border-bottom: 1px solid #D4574E'), ['contour aucun aucun #D4574E aucun']);
   // A border on one side, written as four widths, top, right, bottom, left.
   assert.deepEqual(await findings({ borderWidth: '0 1px 0 0' }, 'border-right: 1px solid #0F1115'), []);
   assert.deepEqual(await findings({ borderWidth: '1px' }, 'border-right: 1px solid #0F1115'), ['contour-epaisseur 0px 1px 0px 0px']);

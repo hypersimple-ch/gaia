@@ -142,7 +142,8 @@ function lengthTokens(entries) {
 // header does: a movement nobody can read would otherwise pass unchecked.
 const motionProperties = ['duration', 'delay', 'timingFunction'];
 const duration = /^\d+(\.\d+)?ms$/;
-const isTable = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+// A YAML table: keys and values, not a list nor a single value.
+export const isTable = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const timingFunction = /^(linear|ease|ease-in|ease-out|ease-in-out|steps\(.+\)|cubic-bezier\(.+\))$/;
 export function readMotion({ tokens }) {
   const motion = tokens.motion ?? {};

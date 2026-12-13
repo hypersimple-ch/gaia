@@ -827,17 +827,19 @@ function* mismatches(expected, { style, width, height, through }, espace) {
   const borders = ['top', 'right', 'bottom', 'left'].map((side) => ({
     colour: style[`border-${side}-color`], width: pixelLength(style[`border-${side}-width`]),
   }));
-  const four = (values) => (values.every((value) => value === values[0]) ? values[0] : values.join(' '));
+  // Four sides as CSS writes them, top, right, bottom, left, or one value when they are all the same.
+  const showSides = (values) => (values.every((value) => value === values[0]) ? values[0] : values.join(' '));
   if (borderColor) {
     const painted = borders.filter(({ width }) => width > 0);
     if (!painted.length) yield { rule: 'contour', what: 'couleur du contour', found: 'aucun contour', expected: borderColor.label };
     else if (!painted.every(({ colour }) => sameColour(colour, borderColor))) {
-      yield { rule: 'contour', what: 'couleur du contour', found: four(painted.map(({ colour }) => showColour(colour))), expected: borderColor.label };
+      const found = showSides(borders.map(({ colour, width }) => (width > 0 ? showColour(colour) : 'aucun')));
+      yield { rule: 'contour', what: 'couleur du contour', found, expected: borderColor.label };
     }
   }
   if (expected.borderWidth && !borders.every(({ width }, index) => near(width, expected.borderWidth.sides[index]))) {
     yield {
-      rule: 'contour-epaisseur', what: 'épaisseur du contour', found: four(borders.map(({ width }) => showPixels(width))), expected: expected.borderWidth.label,
+      rule: 'contour-epaisseur', what: 'épaisseur du contour', found: showSides(borders.map(({ width }) => showPixels(width))), expected: expected.borderWidth.label,
     };
   }
 }
@@ -949,14 +951,17 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 // `inspect(page, apparence, { forcedColours })` returns the findings of one page open in Chromium, rendered
 // with the given apparence de l'espace; with `forcedColours`, the page is rendered under forced-colours
 // emulation and only the rule of forced colours applies. A page that is not under forced colours with
-// `forcedColours`, or is under them without, stops the inspection. The rules of overflow apply when the page
-// is at most 390 px wide. Each finding names its rule, the element, the value found and what is expected; a
+// `forcedColours`, or is under them without, stops the inspection. The rules of overflow, and the phone
+// variants of the component entries, apply when the page is at most 390 px wide. A selector exception that
+// names one rule exempts its elements from that rule only: the page is gathered once more for each rule
+// such exceptions name. Each finding names its rule, the element, the value found and what is expected; a
 // component finding also names its component and selector. Height, width and size are those of the element's
 // border box as it is drawn: a transform still running would change them, so a page is inspected at rest
 // (`atRest`). A selector Chromium cannot read is a DesignError, not a finding.
 //
-// `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed
-// and the selector exceptions that matched nothing, each with its selector. It also lists the entries marked prevue, for information.
+// `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed,
+// the phone variants no page showed at 390 px, and the selector exceptions that matched nothing, each with
+// its selector. It also lists the entries marked prevue, and their phone variants, for information.
 export function screenCheck(header) {
   const components = readComponents(header);
   const exceptions = readExceptions(header).selectors;
@@ -980,8 +985,8 @@ export function screenCheck(header) {
     const interactive = (await Promise.all(interactiveRoles.map(async (role) => (await page.getByRole(role).elementHandles())
       .map((element) => ({ element, role }))))).flat();
     const narrow = isNarrow(page);
-    // One survey of the page, in which the given selector exceptions exempt the elements they match.
-    async function survey(exempting) {
+    // What the page shows, gathered once, with the given selector exceptions exempting the elements they match.
+    async function gather(exempting) {
       const collected = await page.evaluate(collect, {
         components: compared.map(({ selectors }) => ({ selectors })),
         exceptions: exempting.map(({ selector }) => ({ selector })),
@@ -1001,11 +1006,11 @@ export function screenCheck(header) {
       return collected;
     }
     try {
-      let findings = judge(await survey(everyRule));
-      // The findings of a rule that exceptions name come from a survey in which they exempt their elements,
-      // as an exception of every rule would; those of the other rules, from the survey without them.
+      let findings = judge(await gather(everyRule));
+      // The findings of a rule that exceptions name come from a gathering in which they exempt their elements,
+      // as an exception of every rule would; those of the other rules, from the gathering without them.
       for (const [rule, own] of oneRule) {
-        const exempted = judge(await survey([...everyRule, ...own])).filter((finding) => finding.rule === rule);
+        const exempted = judge(await gather([...everyRule, ...own])).filter((finding) => finding.rule === rule);
         findings = [...findings.filter((finding) => finding.rule !== rule), ...exempted];
       }
       // A rule an exception could not name would be a rule no exception can silence.
@@ -1016,7 +1021,7 @@ export function screenCheck(header) {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
     }
 
-    // The findings of one survey of the page.
+    // The findings of one gathering of the page.
     function judge(collected) {
       if (forcedColours) return forcedColoursFindings(collected.forced, { apparence });
       const findings = [];

@@ -1,11 +1,10 @@
 // Reads what the rendered design check compares: the component entries of the DESIGN.md front matter, each
 // with the values its properties resolve to, and the CSS selectors that carry it on screen (`selecteurs`).
 import { hexToRgb, isHexColour } from './colours.mjs';
-import { DesignError } from './design.mjs';
+import { DesignError, isTable } from './design.mjs';
 import { pixels } from './lengths.mjs';
 
 const fail = (message) => { throw new DesignError(message); };
-const isTable = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // A component entry that no screen shows yet says so in `selecteurs`, instead of listing selectors.
 const planned = 'prevue';
@@ -87,7 +86,7 @@ const readers = {
   size: (_tokens, value, where) => dimension(value, where),
   width: (_tokens, value, where) => dimension(value, where),
   padding: (_tokens, value, where) => fourSides(value, where),
-  // Unknown to @google/design.md 0.5.0, which warns about them: DESIGN.md says so beside its entries.
+  // Unknown to @google/design.md 0.5.0, which warns about them: these warnings are known (README).
   borderColor: colour,
   borderWidth: (_tokens, value, where) => fourSides(value, where),
 };
@@ -111,7 +110,7 @@ function expectedOf(tokens, name, entry) {
 
 // The suffix of the variant of an entry for a phone's width: `login-card-telephone` takes the place of
 // `login-card` there, on the elements of its selectors.
-const phone = '-telephone';
+const phoneSuffix = '-telephone';
 
 // The component entries of a DESIGN.md header: for each, what it expects and where it shows, and its variant
 // for a phone (`phone`: its name and what it expects), if it has one. A `selecteurs` key that does not cover
@@ -123,9 +122,9 @@ export function readComponents({ tokens }) {
   const selecteurs = tokens.selecteurs ?? {};
   if (!isTable(selecteurs)) fail(`selecteurs, dans DESIGN.md, doit être une table fiche : liste de sélecteurs CSS, ou ${planned}.`);
   const variants = new Map();
-  for (const name of Object.keys(components).filter((key) => key.endsWith(phone))) {
-    const base = name.slice(0, -phone.length);
-    if (base.endsWith(phone)) fail(`la fiche « ${name} » de DESIGN.md : une variante pour téléphone n’a pas elle-même de variante.`);
+  for (const name of Object.keys(components).filter((key) => key.endsWith(phoneSuffix))) {
+    const base = name.slice(0, -phoneSuffix.length);
+    if (base.endsWith(phoneSuffix)) fail(`la fiche « ${name} » de DESIGN.md : une variante pour téléphone n’a pas elle-même de variante.`);
     if (!Object.hasOwn(components, base)) {
       fail(`la fiche « ${name} » de DESIGN.md est la variante pour téléphone de « ${base} », qui n’est pas une fiche de components.`);
     }
