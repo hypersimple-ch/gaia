@@ -223,7 +223,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await target.reload();
     await target.getByRole('region', { name: 'Crédits', exact: true }).getByRole('heading', { name: 'Enveloppe de crédits IA' }).waitFor();
     // The server-rendered navigation is visible before React hydrates it.
-    await target.getByRole('table', { name: 'Budgets individuels' }).or(target.getByText(/Aucun cycle de crédits/)).waitFor();
+    await target.getByRole('table', { name: 'Limites individuelles' }).or(target.getByText(/Aucun cycle de crédits/)).waitFor();
     if (await selection('Crédits').getAttribute('aria-current') !== 'page') throw Error('La sélection directe n’est pas conservée au rechargement.');
     const users = grid(target, 'Membres');
     const cachedAddress = 'recette.cache@example.invalid';
@@ -419,17 +419,17 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const creditsUrl = `${administrationUrl}?onglet=credits`;
     const journalUrl = `${administrationUrl}?onglet=journal`;
     const heading = page.getByRole('heading', { name: 'Enveloppe de crédits IA', exact: true });
-    const table = page.getByRole('table', { name: 'Budgets individuels', exact: true });
-    const budgetRow = table.getByRole('row').filter({
+    const table = page.getByRole('table', { name: 'Limites individuelles', exact: true });
+    const limitRow = table.getByRole('row').filter({
       has: page.getByRole('rowheader', { name: email, exact: true }),
     });
-    const budget = target => target.getByRole('spinbutton', { name: `Budget en crédits pour ${email}`, exact: true });
-    const modify = target => button(target, 'Modifier les budgets');
-    const save = target => button(target, 'Enregistrer les budgets');
-    const readBudget = value => budgetRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${value}$`) }).waitFor();
-    const editBudget = async (target, amount) => {
+    const limitInput = target => target.getByRole('spinbutton', { name: `Limite en crédits pour ${email}`, exact: true });
+    const modify = target => button(target, 'Modifier les limites');
+    const save = target => button(target, 'Enregistrer les limites');
+    const readLimit = value => limitRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${value}$`) }).waitFor();
+    const editLimit = async (target, amount) => {
       await modify(target).click();
-      await budget(target).fill(amount);
+      await limitInput(target).fill(amount);
     };
     const loadError = page.getByText('Impossible de charger cette page.', { exact: true });
     const retry = button(page, 'Réessayer');
@@ -454,31 +454,38 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await unchanged('Le réessai initial des crédits', before, loadError, running);
       await expectFocus(running, 'Réessai initial des crédits en cours');
       release();
-      await readBudget('0');
+      await readLimit('Aucune');
+      await limitRow.getByRole('cell').last().filter({ hasText: /^—$/ }).waitFor();
+      if (await limitRow.locator('meter').count() !== 0) {
+        throw Error('Un membre sans limite individuelle ne doit pas afficher de jauge.');
+      }
+      if (await page.getByRole('heading', { name: 'Prochain cycle' }).count() !== 0) {
+        throw Error('La section Prochain cycle ne doit plus apparaître.');
+      }
       await loadError.waitFor({ state: 'hidden' });
     });
 
     await page.setViewportSize({ width: 1366, height: 900 });
-    await editBudget(page, '120');
+    await editLimit(page, '120');
     const [refreshBox, cancelBox, saveBox] = await Promise.all([
-      button(page, 'Actualiser les budgets'), button(page, 'Annuler'), save(page),
+      button(page, 'Actualiser les limites'), button(page, 'Annuler'), save(page),
     ].map(action => action.boundingBox()));
     if (Math.abs(cancelBox.y - saveBox.y) > 1
       || Math.abs(cancelBox.y + cancelBox.height - saveBox.y - saveBox.height) > 1
       || Math.abs(refreshBox.y + refreshBox.height / 2 - cancelBox.y - cancelBox.height / 2) > 1
       || refreshBox.x + refreshBox.width >= cancelBox.x || cancelBox.x + cancelBox.width >= saveBox.x) {
-      throw Error('Les actions d’édition des budgets ne sont pas alignées et espacées sur une ligne.');
+      throw Error('Les actions d’édition des limites ne sont pas alignées et espacées sur une ligne.');
     }
     await save(page).click();
-    const confirmation = page.getByText('Budgets enregistrés', { exact: true });
+    const confirmation = page.getByText('Limites enregistrées', { exact: true });
     const journalShortcut = link(page, 'Voir le journal');
     await confirmation.waitFor();
-    await readBudget('120');
+    await readLimit('120');
     await journalShortcut.click();
     await page.waitForURL(journalUrl);
     const journal = grid(page, 'Journal des changements');
     const event = journal.getByRole('row').filter({
-      has: page.getByRole('rowheader', { name: /^Budget individuel modifié(?:\s|$)/ }),
+      has: page.getByRole('rowheader', { name: /^Limite individuelle modifiée(?:\s|$)/ }),
     }).first();
     await event.waitFor();
     const refresh = button(page, 'Actualiser');
@@ -505,7 +512,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await page.setViewportSize({ width, height: 900 });
       await journal.getByRole('columnheader', { name: 'Adresse concernée', exact: true })
         .waitFor({ state: width === 1000 ? 'detached' : 'attached' });
-      const change = event.getByRole('rowheader', { name: /^Budget individuel modifié(?:\s|$)/ });
+      const change = event.getByRole('rowheader', { name: /^Limite individuelle modifiée(?:\s|$)/ });
       await change.waitFor();
       const cells = event.getByRole('gridcell');
       const date = await cells.first().boundingBox();
@@ -517,17 +524,17 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       else if (await cells.last().innerText() !== email) throw Error(`Adresse concernée absente à ${width} px.`);
     }
     await link(page, 'Crédits').click();
-    await readBudget('120');
-    await assertColumns(table, ['Membre', 'Budget', 'Consommé', 'Restant']);
+    await readLimit('120');
+    await assertColumns(table, ['Membre', 'Limite', 'Consommé', 'Restant']);
     await readyRefresh.waitFor();
-    await checkRetainedRefresh(creditsApi, table, () => readBudget('120'), 'Enter',
-      'Les budgets pendant leur actualisation');
+    await checkRetainedRefresh(creditsApi, table, () => readLimit('120'), 'Enter',
+      'Les limites pendant leur actualisation');
     for (const width of [390, 1000, 1366]) {
       await page.setViewportSize({ width, height: 900 });
-      await budgetRow.getByText(/0\s*%/).waitFor();
-      await budgetRow.locator('meter').waitFor({ state: width === 1000 ? 'hidden' : 'visible' });
+      await limitRow.getByText(/0\s*%/).waitFor();
+      await limitRow.locator('meter').waitFor({ state: width === 1000 ? 'hidden' : 'visible' });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
-        throw Error(`Le tableau des budgets déborde de la fenêtre à ${width} px.`);
+        throw Error(`Le tableau des limites déborde de la fenêtre à ${width} px.`);
       }
     }
 
@@ -548,7 +555,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await refresh.and(target.locator(':not([aria-disabled="true"])')).waitFor();
       });
       await modify(target).tap();
-      const explicitRefresh = button(target, 'Actualiser les budgets');
+      const explicitRefresh = button(target, 'Actualiser les limites');
       await squareRefresh(explicitRefresh, 48);
       await delayed(target, creditsApi, null, async release => {
         await explicitRefresh.tap();
@@ -560,17 +567,17 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await touch.close();
     }
 
-    const refreshBudgets = button(page, 'Actualiser les budgets');
-    await editBudget(page, '130');
-    await refreshBudgets.press('Space');
-    await readBudget('120');
-    await budget(page).waitFor({ state: 'detached' });
+    const refreshLimits = button(page, 'Actualiser les limites');
+    await editLimit(page, '130');
+    await refreshLimits.press('Space');
+    await readLimit('120');
+    await limitInput(page).waitFor({ state: 'detached' });
 
-    await editBudget(page, '140');
+    await editLimit(page, '140');
     await concurrent.goto(creditsUrl);
-    await editBudget(concurrent, '125');
+    await editLimit(concurrent, '125');
     await save(concurrent).click();
-    await concurrent.getByText('Budgets enregistrés', { exact: true }).waitFor();
+    await concurrent.getByText('Limites enregistrées', { exact: true }).waitFor();
     await page.bringToFront();
     let implicitWrites = 0;
     const countWrites = request => {
@@ -586,13 +593,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await link(page, 'Crédits').click();
         await page.waitForURL(creditsUrl);
         await revalidation;
-        await budget(page).waitFor();
-        if (await budget(page).inputValue() !== '140') {
+        await limitInput(page).waitFor();
+        if (await limitInput(page).inputValue() !== '140') {
           throw Error('Le brouillon n’est pas immédiatement disponible pendant la relecture.');
         }
         release();
-        await budgetRow.getByRole('cell').last().filter({ hasText: /^125$/ }).waitFor();
-        if (attempts() !== 1 || await budget(page).inputValue() !== '140') {
+        await limitRow.getByRole('cell').last().filter({ hasText: /^125$/ }).waitFor();
+        if (attempts() !== 1 || await limitInput(page).inputValue() !== '140') {
           throw Error('Le retour et la relecture des crédits ont perdu le brouillon.');
         }
       });
@@ -601,52 +608,52 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       page.off('request', countWrites);
     }
     await save(page).click();
-    const conflict = page.getByText('Un budget a été modifié depuis l’ouverture de cette page. Actualisez les budgets avant de réessayer.', { exact: true });
+    const conflict = page.getByText('Une limite a été modifiée depuis l’ouverture de cette page. Actualisez les limites avant de réessayer.', { exact: true });
     await conflict.waitFor();
     const assertDraft = async () => {
       await conflict.waitFor();
-      if (await budget(page).inputValue() !== '140') {
+      if (await limitInput(page).inputValue() !== '140') {
         throw Error('L’actualisation a remplacé un brouillon sans données confirmées.');
       }
     };
     await delayed(page, creditsApi, { status: 502 }, async (release, attempts) => {
-      await refreshBudgets.scrollIntoViewIfNeeded();
-      const before = await geometry(refreshBudgets);
-      await squareRefresh(refreshBudgets);
-      await refreshBudgets.press('Enter');
-      await pendingRefresh(refreshBudgets);
-      await expectFocus(refreshBudgets, 'L’actualisation explicite des budgets en cours');
-      await unchanged('L’actualisation explicite des budgets', before, refreshBudgets);
-      await refreshBudgets.press('Enter');
-      if (attempts() !== 1) throw Error('Une actualisation des budgets est déjà en cours.');
+      await refreshLimits.scrollIntoViewIfNeeded();
+      const before = await geometry(refreshLimits);
+      await squareRefresh(refreshLimits);
+      await refreshLimits.press('Enter');
+      await pendingRefresh(refreshLimits);
+      await expectFocus(refreshLimits, 'L’actualisation explicite des limites en cours');
+      await unchanged('L’actualisation explicite des limites', before, refreshLimits);
+      await refreshLimits.press('Enter');
+      if (attempts() !== 1) throw Error('Une actualisation des limites est déjà en cours.');
       await assertDraft();
       release();
       await page.getByText(refreshError, { exact: true }).waitFor();
       await assertDraft();
-      await unchanged('La commande explicite après un échec', before, refreshBudgets);
+      await unchanged('La commande explicite après un échec', before, refreshLimits);
       await squareRefresh(retry);
       const cue = page.getByText('Échec de lecture : réessayer sans effacer le brouillon.', { exact: true });
-      const [[, explicitY,, explicitHeight], [, cueY], [, retryY]] = await geometry(refreshBudgets, cue, retry);
+      const [[, explicitY,, explicitHeight], [, cueY], [, retryY]] = await geometry(refreshLimits, cue, retry);
       if (cueY < explicitY + explicitHeight || retryY < explicitY + explicitHeight) {
         throw Error('Le réessai ordinaire n’est pas séparé des actions de modification.');
       }
-      if (attempts() !== 1) throw Error('Une actualisation concurrente des budgets a été envoyée.');
+      if (attempts() !== 1) throw Error('Une actualisation concurrente des limites a été envoyée.');
     });
     await delayed(page, creditsApi, null, async release => {
-      await refreshBudgets.scrollIntoViewIfNeeded();
-      const before = await geometry(refreshBudgets);
-      await refreshBudgets.click();
-      await pendingRefresh(refreshBudgets);
-      await unchanged('Le réessai explicite des budgets', before, refreshBudgets);
+      await refreshLimits.scrollIntoViewIfNeeded();
+      const before = await geometry(refreshLimits);
+      await refreshLimits.click();
+      await pendingRefresh(refreshLimits);
+      await unchanged('Le réessai explicite des limites', before, refreshLimits);
       await assertDraft();
       release();
-      await readBudget('125');
-      await budget(page).waitFor({ state: 'detached' });
+      await readLimit('125');
+      await limitInput(page).waitFor({ state: 'detached' });
       await conflict.waitFor({ state: 'hidden' });
     });
 
     // A retry of a failed background read is not a request to discard the draft.
-    await editBudget(page, '130');
+    await editLimit(page, '130');
     await link(page, 'Journal').click();
     await delayed(page, creditsApi, { status: 502 }, async release => {
       const reading = page.waitForRequest(creditsApi);
@@ -657,16 +664,16 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     });
     await delayed(page, creditsApi, null, async (release, attempts) => {
       await retry.scrollIntoViewIfNeeded();
-      const before = await geometry(refreshBudgets, retry);
+      const before = await geometry(refreshLimits, retry);
       await retry.press('Space');
       await pendingRefresh(retry);
-      await expectFocus(retry, 'Réessai ordinaire des budgets en cours');
-      await unchanged('Les commandes de lecture pendant le réessai ordinaire', before, refreshBudgets, retry);
+      await expectFocus(retry, 'Réessai ordinaire des limites en cours');
+      await unchanged('Les commandes de lecture pendant le réessai ordinaire', before, refreshLimits, retry);
       await retry.press('Enter');
       release();
       await page.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       await save(page).and(page.locator(':enabled')).waitFor();
-      if (await budget(page).inputValue() !== '130') {
+      if (await limitInput(page).inputValue() !== '130') {
         throw Error('Le réessai ordinaire a supprimé le brouillon.');
       }
       if (attempts() !== 1) throw Error('Le réessai ordinaire a envoyé plusieurs demandes.');
@@ -674,9 +681,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await button(page, 'Annuler').click();
 
     // A failed save can finish while Journal is selected; its error belongs to the retained draft.
-    await editBudget(page, '130');
-    await delayed(page, `${creditsApi}/allocations`, { status: 409, json: { error: 'allocation_changed' } }, async release => {
-      const saving = page.waitForRequest(`${creditsApi}/allocations`);
+    await editLimit(page, '130');
+    await delayed(page, `${creditsApi}/limits`, { status: 409, json: { error: 'limit_changed' } }, async release => {
+      const saving = page.waitForRequest(`${creditsApi}/limits`);
       await save(page).click();
       await saving;
       await link(page, 'Journal').click();
@@ -684,11 +691,11 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await link(page, 'Crédits').click();
       await conflict.waitFor();
-      if (await budget(page).inputValue() !== '130') {
+      if (await limitInput(page).inputValue() !== '130') {
         throw Error('La réponse d’enregistrement hors du panneau a perdu le brouillon.');
       }
-      await refreshBudgets.click();
-      await readBudget('125');
+      await refreshLimits.click();
+      await readLimit('125');
     });
 
     // Both orders of a successful PUT and a stale GET on a return to Credits.
@@ -698,10 +705,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       const oldSnapshot = await oldResponse.json();
       const staleMember = oldSnapshot.members.find(member => member.email === email);
       staleMember.consumed += 1;
-      const staleRemaining = String(staleMember.budget - staleMember.consumed);
-      await editBudget(page, amount);
-      await delayed(page, `${creditsApi}/allocations`, null, async releaseSave => {
-        const saving = page.waitForRequest(`${creditsApi}/allocations`);
+      const staleRemaining = staleMember.limit === null ? '—' : String(staleMember.limit - staleMember.consumed);
+      await editLimit(page, amount);
+      await delayed(page, `${creditsApi}/limits`, null, async releaseSave => {
+        const saving = page.waitForRequest(`${creditsApi}/limits`);
         await save(page).click();
         await saving;
         await link(page, 'Journal').click();
@@ -710,104 +717,114 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
           const reading = page.waitForRequest(creditsApi);
           await link(page, 'Crédits').click();
           await reading;
-          await budget(page).waitFor();
+          await limitInput(page).waitFor();
           if (staleFirst) {
             const response = page.waitForResponse(creditsApi);
             releaseRead();
             await response;
             // Wait until the revalidation is reflected, not merely until bytes arrived.
-            await budgetRow.getByRole('cell').last().filter({ hasText: new RegExp(`^${staleRemaining}$`) }).waitFor();
+            await limitRow.getByRole('cell').last().filter({ hasText: new RegExp(`^${staleRemaining}$`) }).waitFor();
           }
           releaseSave();
-          await budget(page).waitFor({ state: 'detached' });
-          await readBudget(amount);
+          await limitInput(page).waitFor({ state: 'detached' });
+          await readLimit(amount);
           if (!staleFirst) {
             const response = page.waitForResponse(creditsApi);
             releaseRead();
             await response;
             await modify(page).and(page.locator(':enabled')).waitFor();
-            await readBudget(amount);
+            await readLimit(amount);
           }
         });
       });
     }
 
     // An untouched member must take its baseline from the snapshot visible at first edit.
-    const otherBudget = target => target.getByRole('spinbutton', {
-      name: 'Budget en crédits pour direction@example.invalid', exact: true,
+    const otherLimit = target => target.getByRole('spinbutton', {
+      name: 'Limite en crédits pour direction@example.invalid', exact: true,
     });
     await concurrent.goto(creditsUrl);
     await modify(concurrent).click();
-    const previous = await otherBudget(concurrent).inputValue();
-    const changed = String(Number(previous) + 1);
-    await editBudget(page, '130');
-    await otherBudget(concurrent).fill(changed);
+    const previous = await otherLimit(concurrent).inputValue();
+    const changed = String(Number(previous || '0') + 1);
+    await editLimit(page, '130');
+    await otherLimit(concurrent).fill(changed);
     await save(concurrent).click();
-    await concurrent.getByText('Budgets enregistrés', { exact: true }).waitFor();
+    await concurrent.getByText('Limites enregistrées', { exact: true }).waitFor();
     await link(page, 'Journal').click();
     await link(page, 'Crédits').click();
     await save(page).and(page.locator(':enabled')).waitFor();
-    if (await otherBudget(page).inputValue() !== changed) throw Error('Le second membre n’a pas été actualisé.');
-    await otherBudget(page).fill(previous);
+    if (await otherLimit(page).inputValue() !== changed) throw Error('Le second membre n’a pas été actualisé.');
+    await otherLimit(page).fill(previous);
     await save(page).click();
-    await readBudget('130');
+    await readLimit('130');
     const otherRow = table.getByRole('row').filter({
       has: page.getByRole('rowheader', { name: 'direction@example.invalid', exact: true }),
     });
-    await otherRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${previous}$`) }).waitFor();
-    await editBudget(page, '125');
+    await otherRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${previous || 'Aucune'}$`) }).waitFor();
+    await editLimit(page, '125');
     await save(page).click();
-    await readBudget('125');
+    await readLimit('125');
     for (const [status, message] of accessErrors) {
-      await editBudget(page, '130');
-      await delayed(page, `${creditsApi}/allocations`, { status }, async release => {
+      await editLimit(page, '130');
+      await delayed(page, `${creditsApi}/limits`, { status }, async release => {
         await save(page).click();
         await button(page, 'Enregistrement…').waitFor();
         release();
         await page.getByText(message, { exact: true }).waitFor();
         await table.waitFor({ state: 'detached' });
-        await budget(page).waitFor({ state: 'detached' });
+        await limitInput(page).waitFor({ state: 'detached' });
         if (status === 401) await link(page, 'Se reconnecter').waitFor();
         await link(page, 'Journal').click();
         await page.getByText(message, { exact: true }).waitFor();
         await link(page, 'Crédits').click();
         await page.getByText(message, { exact: true }).waitFor();
-        await budget(page).waitFor({ state: 'detached' });
+        await limitInput(page).waitFor({ state: 'detached' });
       });
       await page.reload();
       await page.waitForURL(creditsUrl);
-      await readBudget('125');
+      await readLimit('125');
     }
     for (const [status, message] of accessErrors) {
-      await editBudget(page, '130');
+      await editLimit(page, '130');
       await delayed(page, `${origin}/api/admin/journal`, { status }, async release => {
         await link(page, 'Journal').click();
         release();
         await page.getByText(message, { exact: true }).waitFor();
         await link(page, 'Crédits').click();
         await page.getByText(message, { exact: true }).waitFor();
-        await budget(page).waitFor({ state: 'detached' });
+        await limitInput(page).waitFor({ state: 'detached' });
       });
       await page.reload();
-      await readBudget('125');
+      await readLimit('125');
     }
-    await editBudget(page, '131');
+    await editLimit(page, '131');
     await link(page, 'Espace de travail').click();
     await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
     await page.goBack();
     await page.waitForURL(creditsUrl);
-    await readBudget('125');
-    await budget(page).waitFor({ state: 'detached' });
+    await readLimit('125');
+    await limitInput(page).waitFor({ state: 'detached' });
 
-    await editBudget(page, '132');
+    await editLimit(page, '132');
     await page.goto(otherOrigin);
     await link(page, 'Administration').click();
     await link(page, 'Crédits').click();
     await page.getByRole('heading', { name: 'Enveloppe de crédits IA', exact: true }).waitFor();
-    await budget(page).waitFor({ state: 'detached' });
+    await limitInput(page).waitFor({ state: 'detached' });
     await page.goto(creditsUrl);
-    await readBudget('125');
-    await budget(page).waitFor({ state: 'detached' });
+    await readLimit('125');
+    await limitInput(page).waitFor({ state: 'detached' });
+
+    // Removing an individual limit returns the member to the shared envelope.
+    await editLimit(page, '');
+    await save(page).click();
+    await confirmation.waitFor();
+    await readLimit('Aucune');
+    await limitRow.getByRole('cell').last().filter({ hasText: /^—$/ }).waitFor();
+    if (await limitRow.locator('meter').count() !== 0) {
+      throw Error('La jauge doit disparaître après le retrait de la limite individuelle.');
+    }
     await link(page, 'Utilisateurs').click();
     await page.waitForURL(administrationUrl);
   }

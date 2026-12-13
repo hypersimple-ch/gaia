@@ -220,7 +220,7 @@ const tab = (heading) => async (page) => {
   await page.getByRole('heading', { name: heading, exact: true }).waitFor();
 };
 const usersTab = tab('Membres');
-const creditsTab = tab('Budgets individuels');
+const creditsTab = tab('Limites individuelles');
 const journalTab = tab('Journal des changements');
 
 // A loading state: the skeleton and the message that names what loads.
