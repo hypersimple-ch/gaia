@@ -199,6 +199,7 @@ type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'context_in
 export interface PrivateChat {
   list(userId: string, query?: string): Promise<{ id: string; title?: string }[]>;
   createAndSend(userId: string, content: string, options?: Pick<SendOptions, 'requestId' | 'model'>): Promise<{ status: 'accepted'; id: string } | { status: Exclude<SendResult, 'accepted'> }>;
+  releaseRequest(userId: string, requestId: string): Promise<void>;
   rename(userId: string, id: string, title: string): Promise<'accepted' | 'not_found' | 'busy'>;
   remove(userId: string, id?: string): Promise<boolean>;
   read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; draft?: string } | undefined>;
@@ -283,6 +284,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   }
   // Serialize admission and variant selection before the first asynchronous operation.
   const admitting = new Set<string>();
+  const inflightCreates = new Map<string, ReturnType<PrivateChat['createAndSend']>>();
   const deleted = new Set<string>();
   const readers = new Map<string, number>();
   const purging = new Set<string>();
@@ -324,6 +326,12 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     return initialized ??= (async () => {
       await controller.init();
       await sql`create table if not exists gaia_chat.gaia_pending_deletion (id text primary key, user_id text not null)`.execute(database);
+      await sql`create table if not exists gaia_chat.gaia_thread_request (
+        user_id text not null,
+        request_id text not null,
+        thread_id text not null,
+        primary key (user_id, request_id)
+      )`.execute(database);
       const pending = await sql<{ id: string }>`select id from gaia_chat.gaia_pending_deletion`.execute(database);
       for (const row of pending.rows) deleted.add(row.id);
       await purge();
@@ -689,7 +697,10 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       for (const target of targets) deleted.add(target);
       try {
         await database.transaction().execute(async trx => {
-          for (const target of targets) await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${target}, ${userId}) on conflict do nothing`.execute(trx);
+          for (const target of targets) {
+            await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${target}, ${userId}) on conflict do nothing`.execute(trx);
+            await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and thread_id = ${target}`.execute(trx);
+          }
         });
       } catch (error) {
         for (const target of targets) deleted.delete(target);
@@ -701,17 +712,49 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       return true;
     },
     async createAndSend(userId: string, content: string, options: Pick<SendOptions, 'requestId' | 'model'> = {}) {
+      const execute = async (): ReturnType<PrivateChat['createAndSend']> => {
+        await init();
+        if (options.requestId) {
+          const existing = await sql<{ thread_id: string }>`select thread_id from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${options.requestId}`.execute(database);
+          const existingId = existing.rows[0]?.thread_id;
+          if (existingId && !deleted.has(existingId)) return { status: 'accepted', id: existingId };
+        }
+        const decision = await admitTurn(userId, content, options.model, []);
+        if (!decision.ok) return { status: decision.status };
+        const id = randomUUID();
+        if (options.requestId) {
+          const inserted = await sql<{ thread_id: string }>`insert into gaia_chat.gaia_thread_request (user_id, request_id, thread_id) values (${userId}, ${options.requestId}, ${id}) on conflict (user_id, request_id) do nothing returning thread_id`.execute(database);
+          if (!inserted.rows.length) {
+            const existing = await sql<{ thread_id: string }>`select thread_id from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${options.requestId}`.execute(database);
+            const existingId = existing.rows[0]?.thread_id;
+            if (existingId && !deleted.has(existingId)) return { status: 'accepted', id: existingId };
+            await sql`update gaia_chat.gaia_thread_request set thread_id = ${id} where user_id = ${userId} and request_id = ${options.requestId}`.execute(database);
+          }
+        }
+        admitting.add(id);
+        try {
+          const root = await session(userId, id);
+          const state: ConversationState = { variantId: id, variantIds: [id], acceptedIds: [] };
+          await startRun({ id, userId, content, options, root, current: root, state, pinCheckThreadId: id, admission: decision.admission });
+          return { status: 'accepted', id };
+        } catch (error) {
+          if (options.requestId) {
+            await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${options.requestId} and thread_id = ${id}`.execute(database).catch(() => {});
+          }
+          throw error;
+        } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
+      };
+      if (!options.requestId) return execute();
+      const key = `${userId}\0${options.requestId}`;
+      const inflight = inflightCreates.get(key);
+      if (inflight) return inflight;
+      const work = execute().finally(() => { if (inflightCreates.get(key) === work) inflightCreates.delete(key); });
+      inflightCreates.set(key, work);
+      return work;
+    },
+    async releaseRequest(userId: string, requestId: string) {
       await init();
-      const decision = await admitTurn(userId, content, options.model, []);
-      if (!decision.ok) return { status: decision.status };
-      const id = randomUUID();
-      admitting.add(id);
-      try {
-        const root = await session(userId, id);
-        const state: ConversationState = { variantId: id, variantIds: [id], acceptedIds: [] };
-        await startRun({ id, userId, content, options, root, current: root, state, pinCheckThreadId: id, admission: decision.admission });
-        return { status: 'accepted', id };
-      } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
+      await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${requestId}`.execute(database);
     },
     async read(userId: string, id: string) {
       const thread = await own(userId, id);
