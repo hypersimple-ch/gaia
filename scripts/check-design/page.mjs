@@ -61,9 +61,9 @@ async function collect({ components, exceptions, interactive, properties, survey
   const roles = new Map();
   for (const { element, role } of interactive) if (!roles.has(element)) roles.set(element, role);
   const controlElements = new Set(roles.keys());
-  // The roles of the controls a text they show names: a button, a link, a tab or a menu item that shows a
-  // text is found by it. A field, a checkbox or a switch is found by its box, whatever text goes with it.
-  const namedByText = new Set(['button', 'link', 'tab', 'menuitem']);
+  // The roles of the controls a text they show names: a button or a link that shows a text is found by it.
+  // A field, a drop-down list, a checkbox or a switch is found by its box, whatever text goes with it.
+  const rolesNamedByText = new Set(['button', 'link']);
   // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks.
   const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
   const selectionKinds = new Set([...boundaryKinds, 'icône']);
@@ -389,10 +389,9 @@ async function collect({ components, exceptions, interactive, properties, survey
     // nor a field one can only read.
     const controls = [];
     for (const element of controlElements) {
-      const subject = subjectOf(element);
-      if (!subject || !shown(subject) || exempt.has(element) || exempt.has(subject) || inactive(element) || readOnly(element)
-        || element.matches(selectedState) || subject.matches(selectedState)) continue;
-      if (namedByText.has(roles.get(element)) && showsText(subject)) continue;
+      const subject = measuredControl(element);
+      if (!subject || element.matches(selectedState) || subject.matches(selectedState)) continue;
+      if (namedByText(element, subject)) continue;
       controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(record.mark) });
     }
 
@@ -442,10 +441,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   // then: its own, those of what it contains, and those of its ancestors, which may draw the indicator for
   // it. A field one can only read is not a control. The focus is then put back where it was.
   async function focusIndicators() {
-    const candidates = [...controlElements].filter((element) => {
-      const subject = subjectOf(element);
-      return subject && shown(subject) && !exempt.has(element) && !exempt.has(subject) && !inactive(element) && !readOnly(element);
-    });
+    const candidates = [...controlElements].filter(measuredControl);
     const marksNear = (subject) => marksAround([...familyOf(subject), ...ancestry(subject).slice(1)], focusKinds);
     // A state set on focus, by a framework, is set before the next task.
     const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -612,14 +608,24 @@ async function collect({ components, exceptions, interactive, properties, survey
     return Boolean(element.closest(':disabled, [aria-disabled="true"], [data-disabled]'));
   }
 
+  // What draws a control whose boundary and focus are measured, or null: a control shown, neither exempt nor
+  // disabled, and not a field one can only read.
+  function measuredControl(element) {
+    const subject = subjectOf(element);
+    return subject && shown(subject) && !exempt.has(element) && !exempt.has(subject) && !inactive(element)
+      && !readOnlyOutOfReach(element) ? subject : null;
+  }
+
   // A field one can only read: read-only, and out of the keyboard's order. It shows a value, as a text does.
-  function readOnly(element) {
+  function readOnlyOutOfReach(element) {
     return ['textbox', 'combobox'].includes(roles.get(element)) && element.matches('[readonly], [aria-readonly="true"]') && element.tabIndex < 0;
   }
 
-  // Whether a control shows a text of its own, or of what it contains: what a reader sees as its name.
-  function showsText(subject) {
-    return familyOf(subject).some((box) => !(box instanceof SVGElement) && textColour(box) !== null);
+  // Whether a control is named by a text it shows, of its own or of what it contains: a button or a link, not
+  // the button of a drop-down list, whose text is the value chosen.
+  function namedByText(element, subject) {
+    return rolesNamedByText.has(roles.get(element)) && !element.matches('[aria-haspopup="listbox"]')
+      && familyOf(subject).some((box) => !(box instanceof SVGElement) && textColour(box) !== null);
   }
 
   // Out of reach: inert, or hidden from assistive technologies, as what lies under a modal dialog is.

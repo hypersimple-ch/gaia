@@ -9,10 +9,10 @@ import { answered } from './answers.mjs';
 // The members, without any pending invitation (GET /api/admin/users).
 export const noInvitation = answered(200, ({ donnees }) => ({ ...donnees.users, invitations: [] }));
 
-// No credit cycle under way, as in an espace whose envelope Gaia has not set yet (GET /api/admin/credits).
+// No credit cycle under way (GET /api/admin/credits).
 export const noCycle = answered(200, ({ donnees }) => ({ cycle: null, alerts: donnees.credits.alerts }));
 
-// A journal whose changes are all older than 90 days (GET /api/admin/journal).
+// A journal without any change (GET /api/admin/journal).
 export const noEvent = answered(200, ({ donnees }) => ({ ...donnees.journal, events: [] }));
 
 // What an administration interface answers someone who is no longer administrateur d'entreprise.

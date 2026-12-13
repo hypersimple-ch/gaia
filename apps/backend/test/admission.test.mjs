@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import * as administration from '../../../scripts/check-design/administration.mjs';
+import { bodyOf } from '../../../scripts/check-design/answers.mjs';
 
 const { Pool } = pg;
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -950,8 +951,10 @@ test('the administration answers the rendered design check makes up have the sta
   const refused = await Promise.all(['users', 'credits', 'journal'].map((section) =>
     tenant.request(`/api/admin/${section}`, { cookie: memberCookie }).then(answerOf)));
 
-  // The espace as the check prepares it (scripts/check-design-screen.mjs): a pending invitation, and a credit
-  // cycle in which both have a budget; then what the administration answers for it.
+  // An espace prepared as the check prepares its own (scripts/check-design-screen.mjs: a pending invitation, a
+  // credit cycle in which both have a budget), with other amounts and without the 80 % alerts, which the
+  // made-up answers pass on as the espace gives them; then what the administration answers for it: the data
+  // the made-up answers are made from.
   const invited = await admin('/api/admin/invitations', { body: { email: 'ada.design@example.test', role: 'member', designer: true } });
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   const budgets = (path, allocations) => admin(`/api/admin/credits/${path}`, { method: 'PUT', body: { cycleId, reason: 'Vérification du design', allocations } });
@@ -968,9 +971,8 @@ test('the administration answers the rendered design check makes up have the sta
   const savedNext = await budgets('next-allocations', [{ memberId: adminId, previousBudget: planned, budget: planned - 1 }]);
 
   const compare = (name, answer, real) => {
-    const body = typeof answer.body === 'function' ? answer.body(espace) : answer.body;
     assert.equal(answer.status, real.status, `${name} : statut`);
-    assertShape(body, real.body, name);
+    assertShape(bodyOf(answer, espace), real.body, name);
   };
   compare('aucune invitation', administration.noInvitation, withoutInvitation);
   compare('aucun cycle de crédits', administration.noCycle, withoutCycle);

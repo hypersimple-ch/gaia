@@ -664,9 +664,9 @@ test('a state not reached says what its gesture looked for and the list of scree
   page.setDefaultTimeout(200);
   await page.setContent('<!doctype html><h1>Connexion</h1><button>Continuer</button><button>Continuer</button>');
   const render = { ecran: 'connexion', etat: 'erreur sous un champ', variante: 'adresse' };
-  const failure = async (gesture, list = 'scripts/check-design/screens.mjs') => {
+  const failure = async (gesture, screensFile = 'scripts/check-design/screens.mjs') => {
     const error = await gesture().then(() => assert.fail('le geste a réussi'), (thrown) => thrown);
-    return notReached(render, error, list).message;
+    return notReached(render, error, screensFile).message;
   };
   const start = 'l’état « erreur sous un champ, adresse » n’a pas été atteint : ';
   const end = ' ; si l’écran a changé, mettre à jour cet état dans scripts/check-design/screens.mjs.';
@@ -702,7 +702,7 @@ test('a screen that does not show the apparence of its pass fails, saying what i
     await page.setContent(brandedScreen(screen));
     return shownApparence(page);
   };
-  const [gaia, , presqueNoir, , gris] = apparences;
+  const [gaia, presqueNoir, gris] = ['Gaia par défaut', 'Presque noir', 'Gris'].map((nom) => apparences.find((apparence) => apparence.nom === nom));
   const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: apparence.couleurPrimaire });
 
   // Each apparence shown as it is, the failing logo of Gris included, passes.
@@ -839,7 +839,7 @@ test('contraste-controle: a control told only by its boundary, whose fill or bor
   await fourCases(t, 'contraste-controle', (colour) => iconControl(`background: #FFFFFF; border: 1px solid ${colour}`), steps.marque);
 });
 
-test('contraste-controle: a boundary below 3:1 is reported where it is the only cue of the control, not on a button or a link that shows a text', async (t) => {
+test('contraste-controle: a boundary below 3:1 is reported where it is the only cue of the control, not on a button or a link that shows a text; a drop-down list shows its value, not its name', async (t) => {
   assert.deepEqual(await legibility(t, `
     ${iconControl('background: #FFFFFF; border: 1px solid #C3CCD7', 'Icône au contour pâle')}
     ${control('background: #FFFFFF; border: 1px solid #C3CCD7', 'Texte au contour pâle')}
@@ -847,9 +847,12 @@ test('contraste-controle: a boundary below 3:1 is reported where it is the only 
     ${control('background: #F1F4F8', 'Texte au fond pâle')}
     <a href="/aide" style="display: inline-block; padding: 4px; border: 1px solid #C3CCD7; color: #0F1115">Lien au contour pâle</a>
     <input aria-label="Champ au contour pâle" value="Valeur" style="border: 1px solid #C3CCD7; background: #FFFFFF; color: #0F1115">
-    ${box('#C3CCD7', 'Case au contour pâle')}`, { rules: ['contraste-controle'] }), [
+    ${box('#C3CCD7', 'Case au contour pâle')}
+    <button aria-haspopup="listbox" style="border: 1px solid #C3CCD7; background: #FFFFFF; color: #0F1115">Liste au contour pâle</button>
+    <button aria-haspopup="listbox" style="border: 1px solid #8A92A0; background: #FFFFFF; color: #0F1115">Liste au contour lisible</button>`, { rules: ['contraste-controle'] }), [
     'contraste-controle button « Icône au contour pâle »',
     'contraste-controle button « Icône au fond pâle »',
+    'contraste-controle button « Liste au contour pâle »',
     'contraste-controle input « Champ au contour pâle »',
     'contraste-controle label « Case au contour pâle »',
   ]);

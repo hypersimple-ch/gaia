@@ -38,14 +38,14 @@ export const stateLabel = ({ etat, variante }) => (variante ? `${etat}, ${varian
 
 // Why a state was not reached, on one line, from what its gestures threw: the first line of the error, the
 // text a gesture looked for, as Playwright's call log names it (« waiting for getByText('…') »), and the list
-// of screens to update, should the screen have changed (`list`, from the root of the repository).
-export function notReached(render, error, list) {
+// of screens to update, should the screen have changed (`screensFile`, from the root of the repository).
+export function notReached(render, error, screensFile) {
   const [first, ...rest] = stripVTControlCharacters(String(error?.message ?? error)).split('\n');
   const sought = [...new Set(rest.map((line) => /^\s*- waiting for ((?:getBy|locator\(|frameLocator\(|internal:).+?)(?: to be (?:visible|hidden|attached|detached))?\s*$/.exec(line)?.[1])
     .filter(Boolean))];
   return Error([`l’état « ${stateLabel(render)} » n’a pas été atteint : ${first.trim().replace(/[.:]$/, '')}`,
     ...(sought.length ? [`texte cherché : ${sought.join(', ')}`] : []),
-    `si l’écran a changé, mettre à jour cet état dans ${list}.`].join(' ; '));
+    `si l’écran a changé, mettre à jour cet état dans ${screensFile}.`].join(' ; '));
 }
 
 // The passes over the screens: each apparence once, and Gaia par défaut a second time under forced-colours

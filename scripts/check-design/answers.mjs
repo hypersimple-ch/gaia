@@ -16,6 +16,9 @@ export const kept = Object.freeze({ status: 204, kept: true });
 // prepared espace d'entreprise.
 export const answered = (status, body) => Object.freeze({ status, body });
 
+// The JSON body of an answer, for this prepared espace.
+export const bodyOf = (answer, espace) => (typeof answer.body === 'function' ? answer.body(espace) : answer.body);
+
 // An event stream answered with these events (`[type, data]`, the data as JSON), or with those this function
 // gives from the prepared espace, and kept open after them, as a server still streaming: the page reads it
 // with EventSource. Playwright can only answer a request whole, and a stream that ends makes EventSource
@@ -109,7 +112,7 @@ export async function answerRequests(page, answers, espace) {
         body: eventsOf(answer, espace).map(([type, data]) => `event: ${type}\ndata: ${data}\n\n`).join('') });
     }
     if (answer.kept) return route.fulfill({ status: 204 });
-    const body = typeof answer.body === 'function' ? answer.body(espace) : answer.body;
+    const body = bodyOf(answer, espace);
     return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(body) });
   });
   return {
