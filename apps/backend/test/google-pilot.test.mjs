@@ -295,7 +295,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
       const result = await me(page, a);
       assert.equal(result.status(), 200);
-      assert.deepEqual(await result.json(), { email, role: 'admin', designer: false });
+      assert.deepEqual(await result.json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
       const users = await page.request.get(`${a.origin}/api/admin/users`, { headers: { origin: a.origin } });
       assert.equal(users.status(), 200);
       return users.json();

@@ -10,7 +10,7 @@ export function ProviderConsole({ title, titleInfo, titleInfoLabel, csrf, email,
   csrf: string;
   email?: string;
   home?: boolean;
-  section?: 'service-ia';
+  section?: 'service-ia' | 'avis';
   topbarAction?: ReactNode;
   children: ReactNode;
 }) {

@@ -1,0 +1,37 @@
+/* Page « Avis » (ticket #240): the avis d’utilisateur of every espace, in a table that stacks on a narrow
+   screen like the inventory. */
+.feedback-list {
+  inline-size: 100%;
+  max-inline-size: 65rem;
+  display: grid;
+  gap: 0.625rem;
+}
+
+.provider-content > .feedback-list:has(> .gaia-empty-state) { gap: 1rem; }
+
+.feedback-table { overflow-wrap: anywhere; }
+.feedback-table :is(th, td) { vertical-align: top; }
+
+@container gaia-table-wide (width >= 46rem) {
+  .feedback-table thead th:nth-child(2) { inline-size: 9.5rem; }
+  .feedback-table thead th:nth-child(3) { inline-size: 12rem; }
+  .feedback-table thead th:nth-child(4) { inline-size: 9rem; }
+}
+
+/* The link of the espace keeps its target without making its line taller than the others. */
+.feedback-table .gaia-table-action { margin-block: calc((1lh - var(--gaia-table-action-height)) / 2); }
+
+/* The message as it was written: whole, with its line breaks. */
+.feedback-message { white-space: pre-wrap; }
+
+/* « N avis. » then, at the end of the line, « Actualiser les avis »; alone at the end without feedback. */
+.feedback-follow-up {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem 1rem;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  min-block-size: 2.25rem;
+}
+
+.feedback-follow-up > :only-child { margin-inline-start: auto; }

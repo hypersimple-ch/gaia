@@ -3,10 +3,13 @@
 import { Button, Pictogram } from '@gaia/ui';
 import { useId, useState, type ReactNode } from 'react';
 import { SignOutForm } from './sign-out-form';
+import { WorkspaceFeedback } from './workspace-feedback';
 import './workspace-sidebar.css';
 
-export function WorkspaceSidebar({ email, admin, administration = false, children, creditLabel }: {
+export function WorkspaceSidebar({ email, admin, administration = false, collectsFeedback, children, creditLabel }: {
   email: string; admin: boolean; administration?: boolean; children: ReactNode; creditLabel?: string;
+  /** The espace collects avis d’utilisateur: « Donner votre avis » shows above the account. */
+  collectsFeedback: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -22,6 +25,7 @@ export function WorkspaceSidebar({ email, admin, administration = false, childre
       <div className="workspace-account-area">
         {administration && <a className="workspace-nav-link" href="/"><Pictogram name="gauche" /> Espace de travail</a>}
         {admin && <a className="workspace-nav-link" aria-current={administration ? 'page' : undefined} href="/administration"><Pictogram name="admin" />Administration</a>}
+        {collectsFeedback && <WorkspaceFeedback administration={administration} />}
         <details className="workspace-account">
           <summary><span aria-hidden="true" className="workspace-avatar">{initials}</span><span className="workspace-identity"><span>{email}</span>{creditLabel && <small>{creditLabel}</small>}</span><Pictogram name="chevrons" /></summary>
           <SignOutForm />
