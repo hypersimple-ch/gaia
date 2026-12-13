@@ -121,6 +121,15 @@ test('the private chat shows each state the ticket lists, signed in as a member,
   }
 });
 
+test('the capacités of the console show « Recueillir les avis » on, off, pending and in error (#238)', () => {
+  const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console capacités')
+    .map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
+  for (const state of ['repos', 'repos, recueil des avis éteint', 'repos, provisionnement non confirmé', 'attente, recueil des avis',
+    'erreur sous un champ, état indisponible', 'erreur sous un champ, modification non confirmée', 'réussite, recueil des avis éteint']) {
+    assert.ok(shown.includes(state), state);
+  }
+});
+
 test('the Service IA of the console shows each state of its tables (#231), its disappeared model at rest', () => {
   const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console service ia')
     .map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
@@ -278,6 +287,10 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
   hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
   assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);
+  const feedback = declaredKeys(provider('workspaces.ts'), 'export type FeedbackSetting = {');
+  hasShape(fournisseur.recueilAvis, feedback, 'recueil des avis');
+  hasShape(fournisseur.recueilAvisEteint, feedback, 'recueil des avis éteint');
+  assert.deepEqual([fournisseur.recueilAvis.enabled, fournisseur.recueilAvisEteint.enabled], [true, false]);
 });
 
 test('the common registry of AI services the console shows answers in the shapes the registry declares, and holds no key', () => {

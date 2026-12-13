@@ -108,10 +108,17 @@ async function collect({ components, exceptions, interactive, properties, survey
     return { matched, selectors: bySelector };
   });
 
+  // A visually hidden control is drawn by its label (a case, an interrupteur): the entry that describes the
+  // label, or a box inside it, describes the control.
+  const drawnAsDescribed = (element) => {
+    if (!tuckedAway(element)) return false;
+    const label = subjectOf(element);
+    return Boolean(label) && (described.has(label) || [...label.querySelectorAll('*')].some((box) => described.has(box)));
+  };
   // An element with several roles is reported once, under the first.
   const reported = new Set();
   const unknown = interactive.filter(({ element }) => !reported.has(element) && reported.add(element)
-    && !described.has(element) && !exempt.has(element) && shown(element))
+    && !described.has(element) && !drawnAsDescribed(element) && !exempt.has(element) && shown(element))
     .map(({ element, role }) => ({ role, label: describe(element) }));
   // The colours an element or one of its pseudo-elements paints, each with what it colours. A colour that
   // paints nothing is left out: a text colour without text of its own, which only passes to the children, a

@@ -181,11 +181,35 @@ async function recovered(page) {
   await page.getByRole('button', { name: 'Reprendre sur l’instance vérifiée' }).click();
 }
 
-// The capabilities of the espace, its two sections shown.
+// The capabilities of the espace, its three sections shown.
 async function capabilitiesShown(page) {
   await page.getByRole('heading', { name: 'Capacités', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Avis des utilisateurs' }).waitFor();
   await page.getByRole('heading', { name: 'Outils métier Google' }).waitFor();
   await page.getByRole('heading', { name: 'Options métier de l’espace' }).waitFor();
+}
+
+// « Recueillir les avis » (#238): the interrupteur, which says what the espace answered, once React has
+// hydrated it. Its field is visually hidden: its label is what a pointer reaches.
+const feedbackSwitch = (page) => page.getByRole('switch', { name: 'Recueillir les avis' });
+async function feedbackShown(page, { enabled = true } = {}) {
+  await capabilitiesShown(page);
+  await feedbackSwitch(page).and(page.locator(enabled ? ':checked' : ':not(:checked)')).waitFor({ state: 'attached' });
+  await hydrated(page, '.gaia-switch');
+}
+
+// The interrupteur pressed: the console asks the espace for the other state.
+async function feedbackChanged(page) {
+  await feedbackShown(page);
+  await page.locator('.gaia-switch').click();
+}
+
+// The espace does not answer: the console cannot tell whether it collects avis.
+const feedbackUnread = { 'GET /api/feedback/setting': answered(503, { error: 'unavailable' }) };
+async function feedbackUnavailable(page) {
+  await capabilitiesShown(page);
+  await page.getByText('Recueillir les avis : État indisponible').waitFor();
+  await hydrated(page, '.provider-form-actions button');
 }
 
 // The routes IA of the espace, its current assignments shown and the section hydrated.
@@ -776,22 +800,85 @@ export const consoleScreens = [
     path: pageOf('capabilities'),
     session: 'fournisseur',
     etats: [
-      { etat: 'repos', reached: capabilitiesShown },
+      // « Recueillir les avis » on, as the espace answers it.
+      { etat: 'repos', reached: feedbackShown },
       {
+        etat: 'repos', variante: 'recueil des avis éteint',
+        espaceFictif: { 'GET /api/feedback/setting': answered(200, fournisseur.recueilAvisEteint) },
+        reached: (page) => feedbackShown(page, { enabled: false }),
+      },
+      {
+        // No interrupteur and no ⓘ: a grey line says why, under the heading of the block.
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('capabilities', enAttente),
-        reached: (page) => unconfirmed(page, 'Capacités', reglagesDistants),
+        async reached(page) {
+          await unconfirmed(page, 'Capacités', reglagesDistants);
+          await page.getByText('Recueil des avis indisponible : le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
+        },
+      },
+      {
+        // « Réessayer » reads the espace again: its answer held, the button waits.
+        etat: 'chargement', variante: 'nouvelle lecture du recueil des avis',
+        espaceFictif: feedbackUnread,
+        reponses: { [`GET ${pageOf('capabilities')}?_rsc`]: held },
+        async reached(page) {
+          await feedbackUnavailable(page);
+          await page.getByRole('button', { name: 'Réessayer' }).click();
+          await page.locator('.gaia-action-button[data-pending]').filter({ hasText: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        // The interrupteur stays in the state the espace confirmed; the spinner shows after its label.
+        etat: 'attente', variante: 'recueil des avis',
+        reponses: { [`POST ${api}/feedback`]: held },
+        async reached(page) {
+          await feedbackChanged(page);
+          await page.locator('.gaia-switch[data-pending] .gaia-spinner').waitFor();
+          await feedbackSwitch(page).and(page.locator(':checked')).waitFor({ state: 'attached' });
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'état indisponible',
+        espaceFictif: feedbackUnread,
+        async reached(page) {
+          await feedbackUnavailable(page);
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'modification non confirmée',
+        reponses: { [`POST ${api}/feedback`]: answered(503, {}) },
+        async reached(page) {
+          await feedbackChanged(page);
+          await page.locator('.gaia-action-toast').filter({ hasText: 'Impossible de confirmer la modification.' }).waitFor();
+          await page.getByText('Recueillir les avis : État indisponible').waitFor();
+        },
+      },
+      {
+        // The espace confirms the change: off.
+        etat: 'réussite', variante: 'recueil des avis éteint',
+        reponses: { [`POST ${api}/feedback`]: answered(200, fournisseur.recueilAvisEteint) },
+        async reached(page) {
+          await feedbackChanged(page);
+          await feedbackSwitch(page).and(page.locator(':not(:checked)')).waitFor({ state: 'attached' });
+          await page.locator('.gaia-switch:not([data-pending])').waitFor();
+        },
+      },
+      {
+        // The ⓘ of the avis, pinned open by a click: its explanation floats beside the heading.
+        etat: 'menu ouvert', variante: 'informations',
+        async reached(page) {
+          await feedbackShown(page);
+          await hydrated(page, '.gaia-info-button');
+          await page.getByRole('button', { name: 'Informations sur les avis des utilisateurs' }).click();
+          await page.locator('.gaia-info-popover').getByRole('note').waitFor();
+        },
       },
     ],
     exclus: {
-      chargement: serverRendered,
-      attente: 'aucune action ne s’y fait : les réglages de ces capacités ne sont pas encore disponibles.',
-      'erreur sous un champ': 'aucun champ ne s’y remplit.',
       vide: noList,
-      réussite: 'aucune action ne s’y fait.',
       'accès retiré': sessionLapsed,
       'dialogue ouvert': noDialog,
-      'menu ouvert': noMenu,
     },
   },
   {

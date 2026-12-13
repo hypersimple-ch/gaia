@@ -73,6 +73,11 @@ export const catalogueVide = { revision: '00000000-0000-4000-8000-000000000000',
 export const connexionGoogle = { google: true, revision: 3 };
 export const connexionGoogleDesactivee = { google: false, revision: 3 };
 
+// « Recueillir les avis » of an espace (GET /api/feedback/setting, ticket #238): on, as in the espace of the
+// pilot; and off, as in every espace until the fournisseur turns it on.
+export const recueilAvis = { enabled: true };
+export const recueilAvisEteint = { enabled: false };
+
 // The common registry of AI services the console holds (« Modèles », ticket #209): two fictitious services,
 // each with its named inference connections. No key appears here: a key is never read back.
 export const registreServices = [

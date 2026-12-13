@@ -144,6 +144,7 @@ async function serveEspaces(directory) {
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
         case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
+        case 'GET /api/feedback/setting': return send(200, fournisseur.recueilAvis);
         case 'GET /api/inference/routes':
           return send(200, {
             routes: fournisseur.affectationsDe(slug).map((item) => ({
