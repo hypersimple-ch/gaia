@@ -11,6 +11,11 @@ const secret = 'regression-only-provisioning-secret';
 const email = 'markdown@example.test';
 const password = 'Markdown-regression-passphrase';
 
+const CODE_BLOCK_TEXT = [
+  'const greeting = "bonjour";',
+  'const long_spaceless_token_0123456789_abcdefghijklmnopqrstuvwxyz_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_abcdefghijklmnopqrstuvwxyz = true;',
+].join('\n');
+
 const STREAM_FIRST_CHUNK = '## Synthèse\n\n**En direct** avec `code` et **gras incomplet';
 const STREAM_REMAINING_MARKDOWN = [
   '**.\n\n',
@@ -33,7 +38,10 @@ const STREAM_REMAINING_MARKDOWN = [
   'HTML brut : <script>window.__gaiaXss=1</script> <img src="x" onerror="window.__gaiaXss=2"> <div class="raw-html-injected">Non interprété</div>\n\n',
   '| Colonne A | Colonne B | Colonne C | Colonne D | Colonne E | Colonne F | Colonne G |\n',
   '| --- | --- | --- | --- | --- | --- | --- |\n',
-  '| ValeurAlphaLongue | ValeurBravoLongue | ValeurCharlieLongue | ValeurDeltaLongue | ValeurEchoLongue | ValeurFoxtrotLongue | ValeurGolfLongue |\n',
+  '| ValeurAlphaLongue | ValeurBravoLongue | ValeurCharlieLongue | ValeurDeltaLongue | ValeurEchoLongue | ValeurFoxtrotLongue | ValeurGolfLongue |\n\n',
+  '```ts\n',
+  `${CODE_BLOCK_TEXT}\n`,
+  '```\n',
 ];
 
 async function fixture(t, { origin }) {
@@ -51,6 +59,14 @@ async function fixture(t, { origin }) {
   let continueFirstStream;
   const waitFirstStreamContinue = new Promise(resolve => {
     continueFirstStream = resolve;
+  });
+  let releaseCodeStream;
+  const codeStreamOpened = new Promise(resolve => {
+    releaseCodeStream = resolve;
+  });
+  let continueCodeStream;
+  const waitCodeStreamContinue = new Promise(resolve => {
+    continueCodeStream = resolve;
   });
 
   const inference = createServer(async (req, res) => {
@@ -74,8 +90,19 @@ async function fixture(t, { origin }) {
     };
 
     if (text.includes('interrompre')) {
-      writeChunk([{ index: 0, delta: { role: 'assistant', content: '### Réponse interrompue\n\nContenu **formaté** avant arrêt.' }, finish_reason: null }]);
+      writeChunk([{ index: 0, delta: { role: 'assistant', content: '### Réponse interrompue\n\nContenu **formaté** avant arrêt.\n\n```sh\necho "interrompu"\n```' }, finish_reason: null }]);
       req.on('close', () => { if (!res.writableEnded) res.end(); });
+      return;
+    }
+
+    if (text.includes('streaming-code')) {
+      writeChunk([{ index: 0, delta: { role: 'assistant', content: '```js\nconst streamingLine = 1;\n' }, finish_reason: null }]);
+      releaseCodeStream();
+      await waitCodeStreamContinue;
+      writeChunk([{ index: 0, delta: { content: 'const streamingDone = 2;\n```\n' }, finish_reason: null }]);
+      writeChunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+      writeChunk([], { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 });
+      res.end('data: [DONE]\n\n');
       return;
     }
 
@@ -119,6 +146,7 @@ async function fixture(t, { origin }) {
 
   t.after(async () => {
     continueFirstStream();
+    continueCodeStream();
     try {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
       await closed;
@@ -163,6 +191,8 @@ async function fixture(t, { origin }) {
     cookie,
     firstStreamOpened,
     continueFirstStream,
+    codeStreamOpened,
+    continueCodeStream,
   };
 }
 
@@ -194,7 +224,10 @@ test('web: assistant responses render live GFM Markdown safely while keeping use
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
   await context.addCookies(f.cookie.split('; ').map(pair => ({
     name: pair.slice(0, pair.indexOf('=')),
     value: pair.slice(pair.indexOf('=') + 1),
@@ -282,25 +315,76 @@ test('web: assistant responses render live GFM Markdown safely while keeping use
   assert.notEqual(focusOutline.style, 'none');
   assert.notEqual(focusOutline.width, '0px');
 
-  // Verify table wrapper and 390 px layout without page horizontal overflow.
+  // Verify table wrapper, fenced code block, copy interactions, and 390 px layout without page horizontal overflow.
   const tableScroll = markdownRoot.locator('.gaia-markdown-table-scroll');
   assert.equal(await tableScroll.locator('table.gaia-markdown-table').count(), 1);
   assert.equal(await tableScroll.locator('table.gaia-table').count(), 0);
+
+  const codeBlock = markdownRoot.locator('.gaia-markdown-code-block');
+  assert.equal(await codeBlock.count(), 1);
+  const codePre = codeBlock.locator('pre.gaia-markdown-pre');
+  const codeEl = codePre.locator('code');
+  await codeEl.waitFor();
+  assert.equal(await codeEl.locator('span').count(), 0);
+  assert.equal((await codeEl.innerText()).includes('```'), false);
+
+  const codeCopyButton = codeBlock.getByRole('button', { name: 'Copier le code', exact: true });
+  const codeCopyStatus = codeBlock.locator('.gaia-markdown-code-status[role="status"]');
+  assert.equal(await codeCopyStatus.textContent(), '');
+
+  // Click copy button -> exact raw code copied + transient "Copié" announcement.
+  await codeCopyButton.click();
+  await codeCopyStatus.getByText('Copié', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_BLOCK_TEXT);
+  await codeCopyStatus.waitFor({ state: 'hidden', timeout: 5_000 });
+  assert.equal(await codeCopyStatus.textContent(), '');
+
+  // Keyboard Tab focus order from last Markdown link -> Enter activates copy -> Space activates copy.
+  await links.last().focus();
+  let reachedCopyButton = false;
+  for (let step = 0; step < 3; step++) {
+    await page.keyboard.press('Tab');
+    if (await codeCopyButton.evaluate(el => document.activeElement === el)) {
+      reachedCopyButton = true;
+      break;
+    }
+  }
+  assert.equal(reachedCopyButton, true);
+  const codeCopyFocusOutline = await codeCopyButton.evaluate(el => {
+    const style = getComputedStyle(el);
+    return { style: style.outlineStyle, width: style.outlineWidth };
+  });
+  assert.notEqual(codeCopyFocusOutline.style, 'none');
+  assert.notEqual(codeCopyFocusOutline.width, '0px');
+
+  await page.evaluate(() => navigator.clipboard.writeText('stale-before-enter'));
+  await page.keyboard.press('Enter');
+  await codeCopyStatus.getByText('Copié', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_BLOCK_TEXT);
+  await codeCopyStatus.waitFor({ state: 'hidden', timeout: 5_000 });
+
+  await page.evaluate(() => navigator.clipboard.writeText('stale-before-space'));
+  await page.keyboard.press('Space');
+  await codeCopyStatus.getByText('Copié', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_BLOCK_TEXT);
 
   const desktop = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileMetrics = await page.evaluate(() => {
     const scrollBox = document.querySelector('.gaia-markdown-table-scroll');
+    const pre = document.querySelector('.gaia-markdown-pre');
     return {
       docOverflow: document.documentElement.scrollWidth > window.innerWidth,
       tableScrollsInternally: scrollBox ? scrollBox.scrollWidth > scrollBox.clientWidth : false,
+      preScrollsInternally: pre ? pre.scrollWidth > pre.clientWidth : false,
     };
   });
   assert.equal(mobileMetrics.docOverflow, false);
   assert.equal(mobileMetrics.tableScrollsInternally, true);
+  assert.equal(mobileMetrics.preScrollsInternally, true);
   await page.setViewportSize(desktop);
 
-  // Verify stopped response and conversation variants render formatted Markdown.
+  // Verify stopped response and conversation variants render formatted Markdown and fenced code blocks.
   await page.getByRole('button', { name: 'Modifier', exact: true }).click();
   await page.getByRole('textbox', { name: 'Votre message' }).fill('Demande à interrompre');
   await page.getByRole('button', { name: 'Envoyer la modification' }).click();
@@ -308,9 +392,42 @@ test('web: assistant responses render live GFM Markdown safely while keeping use
   await page.getByRole('button', { name: 'Arrêter', exact: true }).click();
   await page.getByText('Génération arrêtée.').waitFor();
   await markdownRoot.locator('strong', { hasText: 'formaté' }).waitFor();
+  await markdownRoot.locator('.gaia-markdown-code-block pre.gaia-markdown-pre code', { hasText: 'echo "interrompu"' }).waitFor();
+  await markdownRoot.locator('.gaia-markdown-code-block').getByRole('button', { name: 'Copier le code', exact: true }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'echo "interrompu"');
 
-  // Switch back to first variant and verify rich Markdown is rendered.
+  // Switch back to first variant and verify rich Markdown + fenced code block are rendered.
   await page.getByRole('button', { name: 'Variante précédente', exact: true }).click();
   await markdownRoot.locator('h1', { hasText: 'Titre principal' }).waitFor();
   await markdownRoot.locator('table.gaia-markdown-table').waitFor();
+  await markdownRoot.locator('.gaia-markdown-code-block pre.gaia-markdown-pre code').waitFor();
+
+  // Verify streaming fenced code block renders cleanly mid-stream and completes accurately, plus copy error relay.
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('streaming-code');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await f.codeStreamOpened;
+  const streamingCodeBlock = markdownRoot.locator('.gaia-markdown-code-block');
+  await streamingCodeBlock.locator('pre.gaia-markdown-pre code', { hasText: 'const streamingLine = 1;' }).waitFor();
+  await assistantArticle.locator('.chat-writing-cursor').waitFor();
+  assert.equal((await streamingCodeBlock.locator('pre.gaia-markdown-pre code').innerText()).includes('```'), false);
+
+  f.continueCodeStream();
+  await assistantArticle.locator('.chat-writing-cursor').waitFor({ state: 'detached' });
+  await streamingCodeBlock.locator('pre.gaia-markdown-pre code', { hasText: 'const streamingDone = 2;' }).waitFor();
+  await streamingCodeBlock.getByRole('button', { name: 'Copier le code', exact: true }).click();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    'const streamingLine = 1;\nconst streamingDone = 2;',
+  );
+
+  // Clipboard write failure relays to the web app error banner.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+    });
+  });
+  await streamingCodeBlock.getByRole('button', { name: 'Copier le code', exact: true }).click();
+  await page.locator('.chat-composer-status[data-error]').getByText('Copie impossible.').waitFor();
 });
