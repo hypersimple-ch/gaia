@@ -561,14 +561,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     }
 
     const refreshBudgets = button(page, 'Actualiser les budgets');
-    await editBudget(page, '130', 'Brouillon sans conflit');
+    await editBudget(page, '130');
     await refreshBudgets.press('Space');
     await readBudget('120');
     await budget(page).waitFor({ state: 'detached' });
 
-    await editBudget(page, '140', 'Brouillon à conserver');
+    await editBudget(page, '140');
     await concurrent.goto(creditsUrl);
-    await editBudget(concurrent, '125', 'Répartition concurrente');
+    await editBudget(concurrent, '125');
     await save(concurrent).click();
     await concurrent.getByText('Budgets enregistrés', { exact: true }).waitFor();
     await page.bringToFront();
@@ -586,14 +586,13 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await link(page, 'Crédits').click();
         await page.waitForURL(creditsUrl);
         await revalidation;
-        await reasonField(page).waitFor();
-        if (await budget(page).inputValue() !== '140' || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
+        await budget(page).waitFor();
+        if (await budget(page).inputValue() !== '140') {
           throw Error('Le brouillon n’est pas immédiatement disponible pendant la relecture.');
         }
         release();
         await budgetRow.getByRole('cell').last().filter({ hasText: /^125$/ }).waitFor();
-        if (attempts() !== 1 || await budget(page).inputValue() !== '140'
-          || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
+        if (attempts() !== 1 || await budget(page).inputValue() !== '140') {
           throw Error('Le retour et la relecture des crédits ont perdu le brouillon.');
         }
       });
@@ -606,7 +605,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await conflict.waitFor();
     const assertDraft = async () => {
       await conflict.waitFor();
-      if (await budget(page).inputValue() !== '140' || await reasonField(page).inputValue() !== 'Brouillon à conserver') {
+      if (await budget(page).inputValue() !== '140') {
         throw Error('L’actualisation a remplacé un brouillon sans données confirmées.');
       }
     };
@@ -647,7 +646,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     });
 
     // A retry of a failed background read is not a request to discard the draft.
-    await editBudget(page, '130', 'Réessai de lecture ordinaire');
+    await editBudget(page, '130');
     await link(page, 'Journal').click();
     await delayed(page, creditsApi, { status: 502 }, async release => {
       const reading = page.waitForRequest(creditsApi);
@@ -667,7 +666,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await page.getByText(refreshError, { exact: true }).waitFor({ state: 'hidden' });
       await save(page).and(page.locator(':enabled')).waitFor();
-      if (await budget(page).inputValue() !== '130' || await reasonField(page).inputValue() !== 'Réessai de lecture ordinaire') {
+      if (await budget(page).inputValue() !== '130') {
         throw Error('Le réessai ordinaire a supprimé le brouillon.');
       }
       if (attempts() !== 1) throw Error('Le réessai ordinaire a envoyé plusieurs demandes.');
@@ -675,7 +674,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await button(page, 'Annuler').click();
 
     // A failed save can finish while Journal is selected; its error belongs to the retained draft.
-    await editBudget(page, '130', 'Échec hors du panneau');
+    await editBudget(page, '130');
     await delayed(page, `${creditsApi}/allocations`, { status: 409, json: { error: 'allocation_changed' } }, async release => {
       const saving = page.waitForRequest(`${creditsApi}/allocations`);
       await save(page).click();
@@ -685,7 +684,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       release();
       await link(page, 'Crédits').click();
       await conflict.waitFor();
-      if (await budget(page).inputValue() !== '130' || await reasonField(page).inputValue() !== 'Échec hors du panneau') {
+      if (await budget(page).inputValue() !== '130') {
         throw Error('La réponse d’enregistrement hors du panneau a perdu le brouillon.');
       }
       await refreshBudgets.click();
@@ -700,7 +699,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       const staleMember = oldSnapshot.members.find(member => member.email === email);
       staleMember.consumed += 1;
       const staleRemaining = String(staleMember.budget - staleMember.consumed);
-      await editBudget(page, amount, 'Enregistrement pendant la navigation');
+      await editBudget(page, amount);
       await delayed(page, `${creditsApi}/allocations`, null, async releaseSave => {
         const saving = page.waitForRequest(`${creditsApi}/allocations`);
         await save(page).click();
@@ -711,7 +710,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
           const reading = page.waitForRequest(creditsApi);
           await link(page, 'Crédits').click();
           await reading;
-          await reasonField(page).waitFor();
+          await budget(page).waitFor();
           if (staleFirst) {
             const response = page.waitForResponse(creditsApi);
             releaseRead();
@@ -720,7 +719,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
             await budgetRow.getByRole('cell').last().filter({ hasText: new RegExp(`^${staleRemaining}$`) }).waitFor();
           }
           releaseSave();
-          await reasonField(page).waitFor({ state: 'detached' });
+          await budget(page).waitFor({ state: 'detached' });
           await readBudget(amount);
           if (!staleFirst) {
             const response = page.waitForResponse(creditsApi);
@@ -741,9 +740,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await modify(concurrent).click();
     const previous = await otherBudget(concurrent).inputValue();
     const changed = String(Number(previous) + 1);
-    await editBudget(page, '130', 'Modification de deux membres');
+    await editBudget(page, '130');
     await otherBudget(concurrent).fill(changed);
-    await reasonField(concurrent).fill('Modification concurrente du second membre');
     await save(concurrent).click();
     await concurrent.getByText('Budgets enregistrés', { exact: true }).waitFor();
     await link(page, 'Journal').click();
@@ -757,59 +755,59 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       has: page.getByRole('rowheader', { name: 'direction@example.invalid', exact: true }),
     });
     await otherRow.getByRole('cell').first().filter({ hasText: new RegExp(`^${previous}$`) }).waitFor();
-    await editBudget(page, '125', 'Rétablissement du budget de recette');
+    await editBudget(page, '125');
     await save(page).click();
     await readBudget('125');
     for (const [status, message] of accessErrors) {
-      await editBudget(page, '130', 'Contrôle des droits');
+      await editBudget(page, '130');
       await delayed(page, `${creditsApi}/allocations`, { status }, async release => {
         await save(page).click();
         await button(page, 'Enregistrement…').waitFor();
         release();
         await page.getByText(message, { exact: true }).waitFor();
         await table.waitFor({ state: 'detached' });
-        await reasonField(page).waitFor({ state: 'detached' });
+        await budget(page).waitFor({ state: 'detached' });
         if (status === 401) await link(page, 'Se reconnecter').waitFor();
         await link(page, 'Journal').click();
         await page.getByText(message, { exact: true }).waitFor();
         await link(page, 'Crédits').click();
         await page.getByText(message, { exact: true }).waitFor();
-        await reasonField(page).waitFor({ state: 'detached' });
+        await budget(page).waitFor({ state: 'detached' });
       });
       await page.reload();
       await page.waitForURL(creditsUrl);
       await readBudget('125');
     }
     for (const [status, message] of accessErrors) {
-      await editBudget(page, '130', 'Brouillon après perte de droits');
+      await editBudget(page, '130');
       await delayed(page, `${origin}/api/admin/journal`, { status }, async release => {
         await link(page, 'Journal').click();
         release();
         await page.getByText(message, { exact: true }).waitFor();
         await link(page, 'Crédits').click();
         await page.getByText(message, { exact: true }).waitFor();
-        await reasonField(page).waitFor({ state: 'detached' });
+        await budget(page).waitFor({ state: 'detached' });
       });
       await page.reload();
       await readBudget('125');
     }
-    await editBudget(page, '131', 'Brouillon à abandonner en quittant Administration');
+    await editBudget(page, '131');
     await link(page, 'Espace de travail').click();
     await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
     await page.goBack();
     await page.waitForURL(creditsUrl);
     await readBudget('125');
-    await reasonField(page).waitFor({ state: 'detached' });
+    await budget(page).waitFor({ state: 'detached' });
 
-    await editBudget(page, '132', 'Brouillon limité à cet espace');
+    await editBudget(page, '132');
     await page.goto(otherOrigin);
     await link(page, 'Administration').click();
     await link(page, 'Crédits').click();
     await page.getByRole('heading', { name: 'Enveloppe de crédits IA', exact: true }).waitFor();
-    await reasonField(page).waitFor({ state: 'detached' });
+    await budget(page).waitFor({ state: 'detached' });
     await page.goto(creditsUrl);
     await readBudget('125');
-    await reasonField(page).waitFor({ state: 'detached' });
+    await budget(page).waitFor({ state: 'detached' });
     await link(page, 'Utilisateurs').click();
     await page.waitForURL(administrationUrl);
   }
