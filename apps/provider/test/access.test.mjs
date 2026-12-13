@@ -187,6 +187,7 @@ process.exitCode = 1;
     [correctEmailPath, { email: 'corrige@example.test' }],
     [`${createPath}/${workspace.slug}/branding`, { name: 'Nouvelle marque', logoUrl: '', color: '#24624d' }],
     [`${createPath}/${workspace.slug}/google-login`, { google: 'true', revision: '0' }],
+    [`${createPath}/${workspace.slug}/feedback`, { enabled: 'true' }],
     ['/api/logout', {}],
   ]) {
     await expectStatus(await post(path, { ...fields, csrf }), 401, `${path}: signed out`);

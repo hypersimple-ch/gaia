@@ -29,6 +29,8 @@ export type ProviderCredits = {
 };
 
 export type GoogleLoginSetting = { google: boolean; revision: number };
+// Whether an espace collects avis d’utilisateur (ticket #238), as the espace itself answers it.
+export type FeedbackSetting = { enabled: boolean };
 
 export type WorkspaceStore = {
   authenticateGoogleSpace(origin: string, authorization: string): Promise<boolean>;
@@ -45,6 +47,9 @@ export type WorkspaceStore = {
   updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
   updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting): Promise<GoogleLoginSetting>;
+  // « Recueillir les avis » (ticket #238): read in the espace, and confirmed against the state it applied.
+  readFeedbackSetting(slug: string): Promise<FeedbackSetting>;
+  updateFeedbackSetting(slug: string, change: FeedbackSetting): Promise<FeedbackSetting>;
   // The inference configuration of an espace (tickets #211/#212), read and pushed over the administration
   // channel. A connection push carries a write-only key; it is never returned by a read nor logged.
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
@@ -327,6 +332,22 @@ async function requestGoogleLoginSetting(target: Deployment, change?: GoogleLogi
     throw new InputError('Modification de la connexion Google non confirmée.');
   }
   return { google: data.google, revision: data.revision };
+}
+
+async function requestFeedbackSetting(target: Deployment, change?: FeedbackSetting): Promise<FeedbackSetting> {
+  const response = await fetch(`${target.origin}/api/feedback/setting`, {
+    method: change ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(change && { 'content-type': 'application/json' }) },
+    body: change && JSON.stringify(change),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new InputError('Impossible de vérifier le recueil des avis.');
+  }
+  const data = await readTenantJson(response) as Partial<FeedbackSetting> | null;
+  if (typeof data?.enabled !== 'boolean') throw new InputError('Réglage du recueil des avis inattendu.');
+  if (change && data.enabled !== change.enabled) throw new InputError('Modification du recueil des avis non confirmée.');
+  return { enabled: data.enabled };
 }
 
 function sameBranding(actual: Branding, expected: Branding) {
@@ -719,6 +740,18 @@ export function openWorkspaces(): WorkspaceStore {
         return await requestGoogleLoginSetting(target, change);
       } catch {
         throw new InputError('Modification de la connexion Google non confirmée. Actualisez avant de réessayer.');
+      }
+    },
+    async readFeedbackSetting(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      return requestFeedbackSetting(target);
+    },
+    async updateFeedbackSetting(slug: string, change: FeedbackSetting) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      try {
+        return await requestFeedbackSetting(target, change);
+      } catch {
+        throw new InputError('Modification du recueil des avis non confirmée. Actualisez avant de réessayer.');
       }
     },
     async readInferenceRoutes(slug: string) {
