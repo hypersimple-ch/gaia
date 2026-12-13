@@ -85,11 +85,18 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
   const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
-  assert.equal((await request('/api/admin/credits/allocations', { cycleId, reason: 'Budget fictif', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] }, 'PUT')).status, 200);
-  const { id } = await (await request('/api/chat/threads', {})).json();
-  const path = `/api/chat/threads/${id}`;
-  const send = (message, options = {}) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { message, requestId: randomUUID(), ...options });
-  const read = async () => (await request(path)).json();
+  assert.equal((await request('/api/admin/credits/allocations', { cycleId, reason: 'Budget fictif', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 90 }] }, 'PUT')).status, 200);
+  let id;
+  const path = () => `/api/chat/threads/${id}`;
+  const send = async (message, options = {}) => {
+    if (!id) {
+      const response = await request('/api/chat/threads', { message, requestId: randomUUID(), ...options });
+      if (response.status === 202) id = (await response.clone().json()).id;
+      return response;
+    }
+    return request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { message, requestId: randomUUID(), ...options });
+  };
+  const read = async () => (await request(path())).json();
   async function until(predicate) {
     for (let i = 0; i < 100; i++) { const snapshot = await read(); if (predicate(snapshot)) return snapshot; await delay(100); }
     assert.fail(`Expected chat transition: ${JSON.stringify(await read())}`);
@@ -99,22 +106,23 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
     assert.equal(result.status, 202, await result.clone().text());
     return until(snapshot => snapshot.status !== 'running');
   }
-  async function select(variantId) { assert.equal((await request(`${path}/variants/${variantId}/select`, {}, 'POST')).status, 204); return read(); }
+  async function select(variantId) { assert.equal((await request(`${path()}/variants/${variantId}/select`, {}, 'POST')).status, 204); return read(); }
   async function consumed() { return (await (await request('/api/admin/credits')).json()).cycle.consumed; }
-  return { id, path, prompts, request, send, read, until, complete, select, consumed, restart: async () => { await stop('SIGKILL'); await start(); }, get port() { return port; }, origin, cookie };
+  return { get id() { return id; }, get path() { return path(); }, prompts, request, send, read, until, complete, select, consumed, restart: async () => { await stop('SIGKILL'); await start(); }, get port() { return port; }, origin, cookie };
 }
 
 const texts = snapshot => snapshot.messages.map(message => message.text);
 
 test('private history supports title search, rename and durable deletion', { timeout: 60_000 }, async t => {
   const f = await fixture(t);
+  await f.complete('Première demande fictive');
   assert.equal((await f.request(f.path, { title: 'Projet Fictif' }, 'PATCH')).status, 204);
   const [titleMatch] = await (await f.request('/api/chat/threads?q=fictif')).json();
   assert.equal(titleMatch.id, f.id);
   assert.equal(titleMatch.title, 'Projet Fictif');
   assert.ok(Number.isFinite(Date.parse(titleMatch.updatedAt)));
   assert.equal(titleMatch.snippet, undefined);
-  assert.equal((await f.complete('Première demande fictive')).title, 'Projet Fictif');
+  assert.equal((await f.complete('Deuxième demande')).title, 'Projet Fictif');
   assert.equal((await f.request('/api/chat/threads?q=fictif', undefined, 'GET', { cookie: '' })).status, 401);
   assert.equal((await f.request(f.path, undefined, 'DELETE')).status, 204);
   assert.equal((await f.request(f.path)).status, 404);
@@ -154,7 +162,18 @@ test('history searches nonselected variants and deletion during generation canno
   assert.equal((await f.request(f.path, { title: 'intrusion' }, 'PATCH', headers)).status, 404);
   assert.equal((await f.request(f.path, undefined, 'DELETE', headers)).status, 404);
   assert.equal((await f.request(`/api/agent-controller/gaia-chat/sessions/${f.id}/messages`, { message: 'Autre membre' }, 'POST', headers)).status, 404);
-  const { id: otherId } = await (await f.request('/api/chat/threads', {}, 'POST', headers)).json();
+  const { members } = await (await f.request('/api/admin/users')).json();
+  const secondMember = members.find(member => member.email === secondEmail);
+  const credits = await (await f.request('/api/admin/credits')).json();
+  assert.equal((await f.request('/api/admin/credits/allocations', { cycleId: credits.cycle.id, reason: 'Budget second membre', allocations: [{ memberId: secondMember.id, previousBudget: 0, budget: 10 }] }, 'PUT')).status, 200);
+  const otherCreated = await f.request('/api/chat/threads', { message: 'Message autre membre' }, 'POST', headers);
+  assert.equal(otherCreated.status, 202, await otherCreated.clone().text());
+  const { id: otherId } = await otherCreated.json();
+  for (let i = 0; i < 100; i++) {
+    const view = await (await f.request(`/api/chat/threads/${otherId}`, undefined, 'GET', headers)).json();
+    if (view.status !== 'running') break;
+    await delay(100);
+  }
   assert.equal((await f.request(`/api/chat/threads/${otherId}`, { title: 'Secret autre membre' }, 'PATCH', headers)).status, 204);
   assert.deepEqual(await search('Secret autre membre'), []);
   const charged = await f.consumed();
@@ -165,14 +184,23 @@ test('history searches nonselected variants and deletion during generation canno
   assert.equal((await f.send('Ne pas ressusciter')).status, 404);
   assert.equal((await f.request(`${f.path}/variants/${original.variantId}/select`, {})).status, 404);
   assert.deepEqual(await search('Secret'), []);
-  await f.request('/api/chat/threads', {});
-  await f.request('/api/chat/threads', {});
+  await f.restart();
+  assert.equal(await f.consumed(), charged);
+  for (const text of ['À supprimer 1', 'À supprimer 2']) {
+    const extra = await f.request('/api/chat/threads', { message: text });
+    assert.equal(extra.status, 202, await extra.clone().text());
+    const { id: extraId } = await extra.json();
+    for (let i = 0; i < 100; i++) {
+      const view = await (await f.request(`/api/chat/threads/${extraId}`)).json();
+      if (view.status !== 'running') break;
+      await delay(100);
+    }
+  }
   assert.equal((await f.request('/api/chat/threads', undefined, 'DELETE')).status, 204);
   await f.restart();
   assert.deepEqual(await (await f.request('/api/chat/threads')).json(), []);
   assert.deepEqual(await search('Secret', headers), [otherId]);
   assert.equal((await f.request(f.path)).status, 404);
-  assert.equal(await f.consumed(), charged);
 });
 
 test('editing and regenerating preserve earlier paths; selection changes only canonical context', { timeout: 60_000 }, async t => {
