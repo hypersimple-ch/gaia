@@ -2,17 +2,14 @@
 // from another, and which findings a planted copy adds to those of the unmodified copy, and the drift it plants.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { labelOf, screenEntry } from '../../scripts/check-design/ratchet.mjs';
 
-// A finding as the test tells it: by its rule, its screen, its component (or, without one, its element) and
-// its apparence, with forced colours or not; a finding on a line of DESIGN.md by its rule, its line and its
-// component. Not by its state, its width, its message or its place in the output. The ids React and React
-// Aria generate change from one render to the next, and with the elements around them; the numbers an
-// element shows (a time, a date) change between two runs: neither tells it apart.
-export function keyOf({ rule, ecran, component, element, apparence, couleursForcees, file, line }) {
-  if (!ecran) return [rule, `${file}:${line}`, ...(component ? [component] : [])].join(' · ');
-  const what = component ?? element?.replace(/#[^\s.«]*(?:react-aria|_[rR]_)[^\s.«]*/g, '#(généré)').replace(/\d+/g, '0');
-  return [rule, ecran, what, couleursForcees ? `${apparence}, couleurs forcées` : apparence].join(' · ');
-}
+// A finding as the test tells it, the way the design ratchet does (scripts/check-design/ratchet.mjs): by its
+// rule, its screen, its component (or, without one, its element, without the ids React generates nor the
+// numbers it shows) and its apparence, with forced colours or not; a finding on a line of DESIGN.md by its
+// rule and its component, or the selector of its exception. Not by its state, its width, its message, its
+// line or its place in the output.
+export const keyOf = (finding) => labelOf(screenEntry(finding));
 
 // What the planted copy adds to the unmodified copy (`baseline`), against what was planted (`expected`): the
 // planted findings it does not add (`missing`), the findings it adds that were not planted (`extra`), and the

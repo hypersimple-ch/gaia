@@ -1,0 +1,346 @@
+// The design ratchet as a command: given the findings of the design checks (their --json), the list of known
+// findings of the branch and that of the base branch, in disposable folders, it fails on any finding the list
+// does not hold, on any entry the base branch does not hold, and on any entry no longer found. No browser, no
+// Docker.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const command = fileURLToPath(new URL('../../scripts/check-design-ratchet.mjs', import.meta.url));
+const listFile = 'design-ecarts-connus.json';
+
+const folder = (t) => {
+  const path = mkdtempSync(join(tmpdir(), 'gaia check-design-ratchet-'));
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  return path;
+};
+
+// A finding as `pnpm check:design --json` writes it.
+const inCode = (fields) => ({ rule: 'couleur', file: 'apps/web/app/page.tsx', line: 12, value: '#123456', message: 'couleur « #123456 » hors palette.', ...fields });
+
+// A finding as `pnpm check:design:screen --json` writes it.
+const onScreen = (fields) => ({
+  rule: 'rayon', ecran: 'connexion', etat: 'repos', variante: null, apparence: 'Jaune', couleursForcees: false, largeur: 390,
+  component: 'button-primary-large', element: null, selector: null, file: null, line: null, message: 'rayon : trouvé « 4px », attendu « 999px ».', ...fields,
+});
+
+// A list of known findings, as the repository keeps it.
+const listOf = ({ code = [], screen = [] } = {}) => JSON.stringify({ 'check:design': code, 'check:design:screen': screen });
+
+// Runs the ratchet on a disposable checkout that holds the list of the branch (`list`) and its DESIGN.md
+// (`design`), with the findings of each check it is given (`code`, `screen`), the part of the rendered check
+// they come from (`shard`) and the folder of the base branch (`base`: its list and its DESIGN.md). Returns
+// its exit status, the summary it wrote for the CI task, and the list as it left it.
+function ratchet(t, { list, design, code, screen, shard, base, prune = false, env = {} }) {
+  const root = folder(t);
+  if (list !== undefined) writeFileSync(join(root, listFile), list);
+  if (design !== undefined) writeFileSync(join(root, 'DESIGN.md'), design);
+  const options = [];
+  for (const [name, findings] of Object.entries({ code, screen })) {
+    if (findings === undefined) continue;
+    writeFileSync(join(root, `${name}.json`), JSON.stringify(findings));
+    options.push(`--${name}=${join(root, `${name}.json`)}`);
+  }
+  if (shard) options.push(`--shard=${shard}`);
+  if (base) {
+    const folderOfBase = folder(t);
+    if (base.list !== undefined) writeFileSync(join(folderOfBase, listFile), base.list);
+    if (base.design !== undefined) writeFileSync(join(folderOfBase, 'DESIGN.md'), base.design);
+    options.push(`--base=${folderOfBase}`);
+  }
+  if (prune) options.push('--prune');
+  const summaryFile = join(root, 'resume.md');
+  const { GITHUB_ACTIONS: _, GITHUB_STEP_SUMMARY: __, ...inherited } = process.env;
+  const result = spawnSync(process.execPath, [command, ...options, root],
+    { encoding: 'utf8', env: { ...inherited, GITHUB_STEP_SUMMARY: summaryFile, ...env } });
+  let summary = '';
+  try { summary = readFileSync(summaryFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  let left;
+  try { left = readFileSync(join(root, listFile), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return { status: result.status, summary, stdout: result.stdout, stderr: result.stderr, left };
+}
+
+const known = { rule: 'couleur', file: 'apps/web/app/page.tsx', value: '#123456' };
+
+test('a finding the list holds passes; a finding it does not hold fails, and the summary names it', (t) => {
+  const list = listOf({ code: [known] });
+
+  const same = ratchet(t, { list, code: [inCode()] });
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(same.summary, /aucun nouvel écart/);
+
+  const added = ratchet(t, { list, code: [inCode(), inCode({ rule: 'rayon', file: 'apps/provider/app/table.tsx', line: 3, value: '13px', message: 'rayon « 13px » hors de DESIGN.md.' })] });
+  assert.equal(added.status, 1);
+  assert.match(added.summary, /1 nouvel écart/);
+  // The whole finding: what tells it apart, where it is, and what the check says of it.
+  assert.match(added.summary, /rayon · apps\/provider\/app\/table\.tsx · 13px/);
+  assert.match(added.summary, /apps\/provider\/app\/table\.tsx:3/);
+  assert.match(added.summary, /rayon « 13px » hors de DESIGN\.md\./);
+  assert.doesNotMatch(added.summary, /#123456/);
+});
+
+test('a finding that moved to another line, or found on several, is the one the list holds: silent', (t) => {
+  const result = ratchet(t, { list: listOf({ code: [known] }), code: [inCode({ line: 40 }), inCode({ line: 97, message: 'autre formulation' })] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.summary, /aucun nouvel écart/);
+});
+
+test('an entry no longer found fails, and the summary names it as one to remove', (t) => {
+  const fixed = { rule: 'ombre', file: 'apps/web/app/card.css', value: '0 1px 2px #000' };
+  const result = ratchet(t, { list: listOf({ code: [known, fixed] }), code: [inCode()] });
+  assert.equal(result.status, 1);
+  assert.match(result.summary, /1 entrée à retirer/);
+  assert.match(result.summary, /ombre · apps\/web\/app\/card\.css · 0 1px 2px #000/);
+  assert.match(result.summary, /--prune/);
+  assert.doesNotMatch(result.summary, /#123456/);
+  // Nothing rewrites the list unless asked.
+  assert.equal(result.left, listOf({ code: [known, fixed] }));
+});
+
+test('--prune rewrites the list without the entries no longer found, and never adds a finding to it', (t) => {
+  const fixed = { rule: 'ombre', file: 'apps/web/app/card.css', value: '0 1px 2px #000' };
+  const added = inCode({ rule: 'rayon', file: 'apps/provider/app/table.tsx', line: 3, value: '13px' });
+  const screen = [{ rule: 'rayon', ecran: 'connexion', component: 'button-primary-large', apparence: 'Jaune', couleursForcees: false }];
+  const list = listOf({ code: [fixed, known], screen });
+
+  const pruned = ratchet(t, { list, code: [inCode()], prune: true });
+  assert.equal(pruned.status, 0, pruned.stderr);
+  assert.match(pruned.summary, /1 entrée retirée/);
+  assert.match(pruned.summary, /ombre · apps\/web\/app\/card\.css · 0 1px 2px #000/);
+  // The list of the other check is left as it was.
+  assert.deepEqual(JSON.parse(pruned.left), { 'check:design': [known], 'check:design:screen': screen });
+  // One entry per line, so that a pull request shows which entries it removes.
+  assert.equal(pruned.left, [
+    '{',
+    '  "check:design": [',
+    `    ${JSON.stringify(known)}`,
+    '  ],',
+    '  "check:design:screen": [',
+    `    ${JSON.stringify(screen[0])}`,
+    '  ]',
+    '}',
+    '',
+  ].join('\n'));
+
+  const stillNew = ratchet(t, { list, code: [inCode(), added], prune: true });
+  assert.equal(stillNew.status, 1);
+  assert.match(stillNew.summary, /1 nouvel écart/);
+  assert.deepEqual(JSON.parse(stillNew.left), { 'check:design': [known], 'check:design:screen': screen });
+
+  // Nothing to remove: the list is not rewritten, even written another way.
+  const untouched = ratchet(t, { list: listOf({ code: [known] }), code: [inCode()], prune: true });
+  assert.equal(untouched.status, 0, untouched.stderr);
+  assert.equal(untouched.left, listOf({ code: [known] }));
+});
+
+const radius = { rule: 'rayon', ecran: 'connexion', component: 'button-primary-large', apparence: 'Jaune', couleursForcees: false };
+
+test('a finding on a screen is told by its rule, screen, component entry and pass, whatever its state, width and message', (t) => {
+  const list = listOf({ screen: [radius] });
+
+  const same = ratchet(t, { list, screen: [onScreen(), onScreen({ etat: 'attente', variante: 'envoi', largeur: 1366, message: 'autre formulation' })] });
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(same.summary, /aucun nouvel écart/);
+
+  const others = ratchet(t, { list, screen: [onScreen(),
+    onScreen({ apparence: 'Rouge', etat: 'attente', largeur: 1366 }), onScreen({ apparence: 'Rouge' }),
+    onScreen({ ecran: 'invitation' }),
+    onScreen({ apparence: 'Gaia par défaut', couleursForcees: true, rule: 'couleurs-forcees' })] });
+  assert.equal(others.status, 1);
+  assert.match(others.summary, /3 nouveaux écarts/);
+  // Where it shows first, what the check says of it, and how many more times it shows.
+  assert.match(others.summary, /`rayon · connexion · button-primary-large · Rouge` — connexion \(attente, Rouge, 1366 px\) : rayon : trouvé « 4px », attendu « 999px »\. \(et 1 autre état ou largeur\)/);
+  assert.match(others.summary, /`rayon · invitation · button-primary-large · Jaune`/);
+  assert.match(others.summary, /`couleurs-forcees · connexion · button-primary-large · Gaia par défaut, couleurs forcées`/);
+});
+
+test('an element without a component entry is the same whatever the ids React gives it and the numbers it shows', (t) => {
+  const list = listOf({ screen: [
+    { rule: 'couleurs-forcees', ecran: 'connexion', element: 'button#(généré).gaia-button « Afficher : mot de passe »', apparence: 'Gaia par défaut', couleursForcees: true },
+    { rule: 'contraste-texte', ecran: 'administration journal', element: 'td « 0.0.0 0:0 »', apparence: 'Jaune', couleursForcees: false },
+  ] });
+  const field = (id) => onScreen({ rule: 'couleurs-forcees', apparence: 'Gaia par défaut', couleursForcees: true, component: null,
+    element: `button#${id}.gaia-button « Afficher : mot de passe »` });
+  const at = (time) => onScreen({ rule: 'contraste-texte', ecran: 'administration journal', component: null, element: `td « 08.12.2026 ${time} »` });
+
+  const result = ratchet(t, { list, screen: [field('react-aria6616837711-_r_c_'), field('_R_4uav5uivb_'), at('10:02'), at('10:31')] });
+  assert.equal(result.status, 0, result.summary);
+});
+
+test('a finding on a line of DESIGN.md is told by its component entry or the selector of its exception, whatever its line', (t) => {
+  const list = listOf({ screen: [{ rule: 'non-affichee', component: 'tooltip' }, { rule: 'exception', selector: '.google' }] });
+  const onDesign = (fields) => onScreen({ ecran: null, etat: null, apparence: null, couleursForcees: null, largeur: null, component: null, file: 'DESIGN.md', ...fields });
+
+  const moved = ratchet(t, { list, screen: [onDesign({ rule: 'non-affichee', component: 'tooltip', line: 301 }), onDesign({ rule: 'exception', selector: '.google', line: 12 })] });
+  assert.equal(moved.status, 0, moved.summary);
+
+  const other = ratchet(t, { list, screen: [onDesign({ rule: 'non-affichee', component: 'menu', line: 295, message: 'fiche « menu » : sur aucun écran.' }),
+    onDesign({ rule: 'exception', selector: '.google', line: 12 })] });
+  assert.equal(other.status, 1);
+  assert.match(other.summary, /`non-affichee · DESIGN\.md · menu` — DESIGN\.md:295 : fiche « menu » : sur aucun écran\./);
+  assert.match(other.summary, /1 entrée à retirer/);
+  assert.match(other.summary, /`non-affichee · DESIGN\.md · tooltip`/);
+});
+
+test('a part of the rendered check compares only the entries of its own passes; the first alone judges those on DESIGN.md', (t) => {
+  // Part 1 of 3 holds Gaia par défaut and Presque noir; part 2, Gaia par défaut with forced colours, and
+  // Rouge; part 3, Jaune and Gris.
+  const rouge = { ...radius, apparence: 'Rouge' };
+  const forced = { rule: 'couleurs-forcees', ecran: 'connexion', component: 'button-primary-large', apparence: 'Gaia par défaut', couleursForcees: true };
+  const gaia = { ...radius, apparence: 'Gaia par défaut' };
+  const unseen = { rule: 'non-affichee', component: 'tooltip' };
+  const gone = { ...radius, apparence: 'Apparence retirée' };
+  const list = listOf({ screen: [radius, rouge, forced, gaia, unseen, gone] });
+  const removed = (summary) => [...summary.matchAll(/^- `(.*)`$/gm)].map(([, label]) => label).sort();
+
+  // Part 2 found what it knows: the entries of the other parts are not its own.
+  const second = ratchet(t, { list, shard: '2/3', screen: [onScreen({ apparence: 'Rouge' }), onScreen({ rule: 'couleurs-forcees', apparence: 'Gaia par défaut', couleursForcees: true })] });
+  assert.equal(second.status, 0, second.summary);
+  assert.match(second.summary, /partie 2\/3/);
+
+  // Each part names only its own entries to remove; the first, those of DESIGN.md and of a pass that no longer exists.
+  const none = (shard) => ratchet(t, { list, shard, screen: [] });
+  assert.deepEqual(removed(none('2/3').summary), ['couleurs-forcees · connexion · button-primary-large · Gaia par défaut, couleurs forcées', 'rayon · connexion · button-primary-large · Rouge']);
+  assert.deepEqual(removed(none('3/3').summary), ['rayon · connexion · button-primary-large · Jaune']);
+  assert.deepEqual(removed(none('1/3').summary), ['non-affichee · DESIGN.md · tooltip', 'rayon · connexion · button-primary-large · Apparence retirée', 'rayon · connexion · button-primary-large · Gaia par défaut']);
+  assert.equal(removed(none(undefined).summary).length, 6);
+
+  // A finding of a part is new even when another part knows the same under its own pass.
+  const other = ratchet(t, { list: listOf({ screen: [radius] }), shard: '2/3', screen: [onScreen({ apparence: 'Rouge' })] });
+  assert.equal(other.status, 1);
+  assert.match(other.summary, /1 nouvel écart/);
+  assert.doesNotMatch(other.summary, /à retirer/);
+
+  // --prune removes only the entries of the part.
+  const pruned = ratchet(t, { list, shard: '3/3', screen: [], prune: true });
+  assert.equal(pruned.status, 0, pruned.summary);
+  assert.deepEqual(JSON.parse(pruned.left)['check:design:screen'].length, 5);
+  assert.ok(!pruned.left.includes('"Jaune"'));
+});
+
+test('the ratchet stops, in every mode, on what it cannot read: no findings, no list, an entry it would never find', (t) => {
+  const cases = {
+    'no findings given': { list: listOf() },
+    'no list': { code: [] },
+    'unreadable list': { list: '{', code: [] },
+    'a list missing': { list: JSON.stringify({ 'check:design': [] }), code: [] },
+    'an entry with a line': { list: listOf({ code: [{ ...known, line: 12 }] }), code: [] },
+    'an entry without its value': { list: listOf({ code: [{ rule: 'couleur', file: 'apps/web/app/page.tsx' }] }), code: [] },
+    'an entry twice': { list: listOf({ code: [known, known] }), code: [] },
+    'an element with the id React gave it': { list: listOf({ screen: [{ rule: 'sans-fiche', ecran: 'connexion', element: 'a#react-aria123-_r_c_', apparence: 'Jaune', couleursForcees: false }] }), screen: [] },
+    'a part without the rendered check': { list: listOf(), code: [], shard: '1/3' },
+    'a part that does not exist': { list: listOf(), screen: [], shard: '4/3' },
+    'a base branch without DESIGN.md': { list: listOf(), design: designOf(), base: { list: listOf() }, code: [] },
+    'a branch without DESIGN.md': { list: listOf(), base: { list: listOf(), design: designOf() }, code: [] },
+  };
+  for (const [name, options] of Object.entries(cases)) {
+    for (const prune of [false, true]) {
+      const result = ratchet(t, { ...options, prune });
+      assert.equal(result.status, 2, `${name} : ${result.stdout}`);
+      assert.match(result.stderr, /Cliquet du design impossible/, name);
+      assert.equal(result.left, options.list, name);
+    }
+  }
+});
+
+test('an entry the list of the base branch does not hold fails, found or not: the list never gets longer', (t) => {
+  const sneaked = { rule: 'rayon', file: 'apps/provider/app/table.tsx', value: '13px' };
+  const base = { list: listOf({ code: [known], screen: [radius] }), design: '' };
+
+  // The finding is in the list of the branch, so it is not new; but the list of the base branch does not hold it.
+  const longer = ratchet(t, { list: listOf({ code: [known, sneaked], screen: [radius] }), design: '', base,
+    code: [inCode(), inCode({ rule: 'rayon', file: 'apps/provider/app/table.tsx', line: 3, value: '13px' })] });
+  assert.equal(longer.status, 1);
+  assert.match(longer.summary, /1 entrée ajoutée/);
+  assert.match(longer.summary, /`rayon · apps\/provider\/app\/table\.tsx · 13px`/);
+  assert.match(longer.summary, /aucun nouvel écart/);
+
+  // Both lists are compared, whatever the check whose findings are given.
+  const other = ratchet(t, { list: listOf({ code: [known], screen: [radius, { ...radius, apparence: 'Rouge' }] }), design: '', base, code: [inCode()] });
+  assert.equal(other.status, 1);
+  assert.match(other.summary, /`rayon · connexion · button-primary-large · Rouge`/);
+
+  // A shorter list, or the same written another way, passes.
+  const shorter = ratchet(t, { list: listOf({ code: [known] }), design: '', base, code: [inCode()] });
+  assert.equal(shorter.status, 0, shorter.summary);
+  assert.match(shorter.summary, /Aucune entrée ajoutée/);
+});
+
+test('a base branch without a list yet has nothing to compare: the list is being created', (t) => {
+  const result = ratchet(t, { list: listOf({ code: [known] }), design: '', base: { design: '' }, code: [inCode()] });
+  assert.equal(result.status, 0, result.summary);
+  assert.match(result.summary, /pas encore de liste/);
+
+  // But a list the base branch holds and that cannot be read stops the ratchet.
+  const unreadable = ratchet(t, { list: listOf({ code: [known] }), design: '', base: { list: '{', design: '' }, code: [inCode()] });
+  assert.equal(unreadable.status, 2);
+});
+
+const designOf = ({ nuit = '#263E6C', exceptions = '', prose = 'Les boutons sont ronds.' } = {}) => `---
+name: Gaia — essai
+colors:
+  blanc: "#FFFFFF"
+  nuit: "${nuit}"
+${exceptions ? `exceptions:\n${exceptions}\n` : ''}rounded:
+  controle: "999px"
+---
+
+# Gaia — essai
+
+${prose}
+`;
+
+test('with the base branch, the summary lists every change of DESIGN.md, the exceptions first; a change alone does not fail', (t) => {
+  const google = '  - fichier: apps/web/app/logo.tsx\n    valeurs: ["#4285F4"]\n    raison: Couleurs de marque du logo Google.';
+  const base = { list: listOf(), design: designOf({ exceptions: `${google}\n  - selecteur: .ancien\n    raison: Ancien bandeau.` }) };
+  const design = designOf({
+    nuit: '#000000', prose: 'Les boutons sont *carrés*.',
+    exceptions: '  - fichier: apps/web/app/logo.tsx\n    valeurs: ["#4285F4", "#EA4335"]\n    raison: Couleurs de marque du logo Google.\n  - selecteur: .google\n    raison: Bouton de connexion Google.',
+  });
+
+  const result = ratchet(t, { list: listOf(), design, base, code: [] });
+
+  assert.equal(result.status, 0, result.summary);
+  const section = result.summary.slice(result.summary.indexOf('### Changements de `DESIGN.md`'));
+  assert.match(section, /2 exceptions ajoutées/);
+  assert.match(section, /- `apps\/web\/app\/logo\.tsx · #EA4335` — Couleurs de marque du logo Google\./);
+  assert.match(section, /- sélecteur `\.google` — Bouton de connexion Google\./);
+  assert.match(section, /1 exception retirée/);
+  assert.match(section, /- sélecteur `\.ancien` — Ancien bandeau\./);
+  // An exception left as it was is not a change.
+  assert.doesNotMatch(section.slice(0, section.indexOf('```diff')), /#4285F4/);
+  // Then every line changed, as a diff.
+  assert.match(section, /^-  nuit: "#263E6C"$/m);
+  assert.match(section, /^\+  nuit: "#000000"$/m);
+  assert.match(section, /^-Les boutons sont ronds\.$/m);
+  assert.match(section, /^\+Les boutons sont \*carrés\*\.$/m);
+  // The exceptions come first.
+  assert.ok(section.indexOf('exceptions ajoutées') < section.indexOf('```diff'));
+  assert.ok(section.indexOf('exception retirée') < section.indexOf('```diff'));
+});
+
+test('a DESIGN.md left as the base branch has it is said unchanged; without the base branch, nothing is said of it', (t) => {
+  const same = ratchet(t, { list: listOf(), design: designOf(), base: { list: listOf(), design: designOf() }, code: [] });
+  assert.equal(same.status, 0, same.summary);
+  assert.match(same.summary, /`DESIGN\.md` : aucun changement/);
+  assert.doesNotMatch(same.summary, /```diff/);
+
+  const alone = ratchet(t, { list: listOf(), design: designOf(), code: [] });
+  assert.equal(alone.status, 0, alone.summary);
+  assert.doesNotMatch(alone.summary, /DESIGN\.md/);
+});
+
+test('in GitHub Actions, a failure is also an error annotation that sends to the summary of the task', (t) => {
+  const env = { GITHUB_ACTIONS: 'true' };
+  const failed = ratchet(t, { list: listOf(), code: [inCode()], env });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /^::error title=Cliquet du design::.*résumé/m);
+
+  const passed = ratchet(t, { list: listOf({ code: [known] }), code: [inCode()], env });
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.doesNotMatch(passed.stdout, /::error/);
+});
