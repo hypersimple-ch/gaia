@@ -16,8 +16,9 @@
 // have a budget, and the two 80 % alerts the administrateur has not read (budget and envelope); a pending
 // invitation for ada@example.test, the one the invitation screen opens (`espace.invitation`); and the
 // answers of the administration interfaces for that espace (`espace.donnees`: users, credits, journal), from
-// which administration.mjs makes the answers the espace does not give by itself.
-// The private chat has no model and no conversation in it: what it shows comes from chat.mjs.
+// which administration.mjs makes the answers the espace does not give by itself; connexion.mjs makes the
+// refusal of a wrong password. The private chat has no model and no conversation in it: what it shows comes
+// from chat.mjs.
 import { readdirSync } from 'node:fs';
 import { sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -337,12 +338,17 @@ async function newConversation(page) {
   await modelChosen(page);
 }
 
-// The conversation open: its title, the question, Gaia's answer and its variants.
-async function openConversation(page) {
+// A conversation open: its title, the question and Gaia's answer, whole or begun.
+async function shownConversation(page) {
   await page.getByRole('heading', { name: chat.conversation.title, level: 1 }).waitFor();
   await page.getByRole('article', { name: 'Gaia' }).getByText(/^Voici les cinq points essentiels/).waitFor();
-  await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
   await modelChosen(page);
+}
+
+// The conversation open, finished, with its variants.
+async function openConversation(page) {
+  await shownConversation(page);
+  await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
 }
 
 // An action under a message of the open conversation: one of Gaia's (`Gaia`) or of the member's (`Vous`).
@@ -752,6 +758,9 @@ export const screens = [
         path: conversationPath, reponses: withConversation, survol: true,
         async reached(page) {
           await openConversation(page);
+          // React Aria opens a tooltip on hover only once the pointer has moved in the page, as a hand moves a
+          // mouse: on a page just opened, the pointer enters the button before its first move.
+          await page.mouse.move(1, 1);
           await messageAction(page, 'Gaia', 'Copier').hover();
           await page.getByRole('tooltip').filter({ hasText: 'Copier' }).waitFor();
         },
@@ -772,10 +781,8 @@ export const screens = [
         path: conversationPath,
         reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.stoppedConversation]]) },
         async reached(page) {
-          await page.getByRole('heading', { name: chat.conversation.title, level: 1 }).waitFor();
-          await page.getByRole('article', { name: 'Gaia' }).getByText(/^Voici les cinq points essentiels/).waitFor();
+          await shownConversation(page);
           await page.getByText('Génération arrêtée.', { exact: true }).waitFor();
-          await modelChosen(page);
         },
       },
       {

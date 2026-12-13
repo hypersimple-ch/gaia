@@ -17,7 +17,7 @@ export const kept = Object.freeze({ status: 204, kept: true });
 // unexpected error.
 export const answered = (status, body) => Object.freeze({ status, body });
 
-// The JSON body of an answer, for this prepared espace.
+// The body of an answer, for this prepared espace: JSON, or a text.
 export const bodyOf = (answer, espace) => (typeof answer.body === 'function' ? answer.body(espace) : answer.body);
 
 // An event stream answered with these events (`[type, data]`, the data as JSON), or with those this function
