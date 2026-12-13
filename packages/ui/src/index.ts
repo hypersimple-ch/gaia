@@ -7,6 +7,7 @@ export {
 } from "./controls";
 export { GaiaDateField } from "./date-field";
 export { GaiaDisclosure } from "./disclosure";
+export { TextField } from "./field-error";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaEmptyState } from "./empty-state";
 export { GaiaInfoButton } from "./info-popover";
@@ -21,6 +22,6 @@ export { TwoStepSignIn } from "./two-step-sign-in";
 export {
   Button, Cell, Checkbox, Column, Input, Label, ListBox, ListBoxItem,
   Menu, MenuItem, MenuTrigger, Popover, Radio, RadioGroup, Row, SearchField,
-  Select, SelectValue, Separator, TableBody, TableHeader, Text, TextArea, TextField,
+  Select, SelectValue, Separator, TableBody, TableHeader, Text, TextArea,
   Tooltip, TooltipTrigger, type CheckboxProps,
 } from "react-aria-components";

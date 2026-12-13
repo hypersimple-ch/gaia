@@ -3,6 +3,7 @@
 import { Button, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } from "react-aria-components";
 import type { ReactNode } from "react";
 import { FieldFeedback } from "./controls";
+import { useErrorMessageRef } from "./field-error";
 import { Pictogram } from "./notice";
 import { useScreenTheme } from "./screen-theme";
 
@@ -66,12 +67,12 @@ export function GaiaSelect<T extends GaiaSelectItem>({
       className={className ? `gaia-select ${className}` : "gaia-select"}
     >
       {label && <Label className="gaia-label">{label}</Label>}
-      <Button className={triggerClassName ? `gaia-button gaia-select-trigger ${triggerClassName}` : "gaia-button gaia-select-trigger"}>
+      <SelectTrigger className={triggerClassName ? `gaia-button gaia-select-trigger ${triggerClassName}` : "gaia-button gaia-select-trigger"}>
         <SelectValue className="gaia-select-value">
           {renderValue ? renderValue(selectedItem) : selectedItem ? renderItem(selectedItem) : placeholder}
         </SelectValue>
         <Pictogram name="chevron" />
-      </Button>
+      </SelectTrigger>
       <Popover className="gaia-select-popover" style={theme}>
         <ListBox items={items}>
           {(item) => (
@@ -84,4 +85,10 @@ export function GaiaSelect<T extends GaiaSelectItem>({
       <FieldFeedback reserveLine={reserveLine} description={description} error={error} />
     </Select>
   );
+}
+
+/** The button of the list, which a screen reader announces with the field's error. */
+function SelectTrigger({ className, children }: { className: string; children: ReactNode }) {
+  const ref = useErrorMessageRef<HTMLButtonElement>();
+  return <Button ref={ref} className={className}>{children}</Button>;
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, TextField } from "react-aria-components";
+import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea } from "react-aria-components";
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
 
 type FieldFeedbackProps = {
