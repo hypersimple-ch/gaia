@@ -11,7 +11,7 @@
 // that folder, without rendering anything. Without either, as on a Mac, the test renders both copies, one
 // after the other, and compares them.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -24,12 +24,17 @@ const copy = process.env.DESIGN_DRIFT_COPY || undefined;
 const findingsOut = process.env.DESIGN_DRIFT_FINDINGS || undefined;
 const compared = process.env.DESIGN_DRIFT_COMPARE || undefined;
 
-// The two copies, by the name of their findings file.
+// The two copies, by the name of their findings file: the unmodified one, then the planted one.
 const copies = ['intacte', 'plantee'];
+const [, planted] = copies;
+// The part a findings file was rendered for, written in it: a comparison of two different parts would
+// compare passes that are not the same.
+const part = shard ?? 'toutes';
 
 // A mode set by halves would render nothing, or write nowhere: the test stops before starting anything.
 if (copy !== undefined && !copies.includes(copy)) throw Error(`DESIGN_DRIFT_COPY=${copy} : attendu ${copies.join(' ou ')}.`);
 if (copy !== undefined && findingsOut === undefined) throw Error('DESIGN_DRIFT_COPY sans DESIGN_DRIFT_FINDINGS : les écarts de la copie ne seraient écrits nulle part.');
+if (copy === undefined && findingsOut !== undefined) throw Error('DESIGN_DRIFT_FINDINGS sans DESIGN_DRIFT_COPY : aucune copie seule ne serait rendue pour y écrire ses écarts.');
 if (copy !== undefined && compared !== undefined) throw Error('DESIGN_DRIFT_COPY et DESIGN_DRIFT_COMPARE ensemble : une copie se rend, ou deux se comparent.');
 
 // The end of what a command wrote, to say why it failed.
@@ -71,10 +76,10 @@ async function render(names) {
     for (const name of names) {
       const checkout = disposableCheckout(root, name);
       checkouts.push(checkout);
-      if (name === 'plantee') plantDrift(checkout);
+      if (name === planted) plantDrift(checkout);
     }
     const findings = {};
-    // One after the other: side by side, they would share the machine, and its states could time out.
+    // One after the other: side by side on one machine, they would share it, and its states could time out.
     for (const [index, name] of names.entries()) findings[name] = await check(checkouts[index], join(root, `${name}.json`), sessions);
     return findings;
   } finally {
@@ -100,13 +105,21 @@ function assertDrift({ intacte, plantee }) {
 }
 
 if (copy !== undefined) {
-  test(`the rendered design check runs on the ${copy} copy`, { timeout: 3_600_000 }, async () => {
+  // Under the 30 minutes of its CI job, so that the test says where it was stopped.
+  test(`the rendered design check runs on the ${copy} copy`, { timeout: 1_500_000 }, async () => {
     const findings = await render([copy]);
-    writeFileSync(findingsOut, JSON.stringify(findings[copy]));
+    writeFileSync(findingsOut, JSON.stringify({ partie: part, ecarts: findings[copy] }));
   });
 } else if (compared !== undefined) {
   test('the planted copy, rendered apart, adds exactly the planted drift', () => {
-    const read = (name) => JSON.parse(readFileSync(join(compared, `${name}.json`), 'utf8'));
+    const read = (name) => {
+      const file = join(compared, `${name}.json`);
+      // A copy whose render failed left no file: its own job already says why.
+      if (!existsSync(file)) assert.fail(`${file} manque : la copie ${name} n’a pas été rendue (partie ${part}).`);
+      const { partie, ecarts } = JSON.parse(readFileSync(file, 'utf8'));
+      assert.equal(partie, part, `${file} a été rendu pour la partie ${partie}, pas pour la partie ${part}.`);
+      return ecarts;
+    };
     assertDrift(Object.fromEntries(copies.map((name) => [name, read(name)])));
   });
 } else {

@@ -45,14 +45,14 @@ jobs:
   # by pnpm test (design-drift.test.mjs), which fails as soon as the drift
   # cannot be planted.
   render:
-    name: Dérive plantée (${{ matrix.shard }}/3, copie ${{ matrix.copie }})
+    name: Dérive plantée (${{ matrix.shard }}/3, copie ${{ matrix.copy }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-        copie: [intacte, plantee]
+        copy: [intacte, plantee]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -64,20 +64,23 @@ jobs:
       - run: pnpm test:design-drift
         env:
           DESIGN_DRIFT_SHARD: ${{ matrix.shard }}/3
-          DESIGN_DRIFT_COPY: ${{ matrix.copie }}
-          DESIGN_DRIFT_FINDINGS: ${{ runner.temp }}/${{ matrix.copie }}.json
+          DESIGN_DRIFT_COPY: ${{ matrix.copy }}
+          DESIGN_DRIFT_FINDINGS: ${{ runner.temp }}/${{ matrix.copy }}.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: derive-plantee-${{ matrix.shard }}-${{ matrix.copie }}
-          path: ${{ runner.temp }}/${{ matrix.copie }}.json
+          name: derive-plantee-${{ matrix.shard }}-${{ matrix.copy }}
+          path: ${{ runner.temp }}/${{ matrix.copy }}.json
           if-no-files-found: error
           retention-days: 1
 
   # Each part compares what its planted copy adds to its unmodified copy, once
-  # both have rendered.
+  # every copy has rendered. It runs even when a render failed: skipped, it
+  # would count as passed, should it ever become a required check; it then
+  # fails on the missing findings file, and the other parts still compare.
   compare:
     name: Dérive plantée (${{ matrix.shard }}/3)
     needs: render
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
