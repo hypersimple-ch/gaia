@@ -404,7 +404,7 @@ test('--inherit adds the inherited findings to the list, and only them: a findin
   assert.equal(none.left, list);
 });
 
-test('a finding is inherited from the same rule, component entry and pass only; without an entry, from the same element', (t) => {
+test('a finding is inherited from the same rule and component entry only; without an entry, from the same element', (t) => {
   const link = { rule: 'sans-fiche', ecran: 'console espaces', element: 'a.gaia-table-action « Atelier Léman »', apparence: 'Gaia par défaut', couleursForcees: false };
   const bare = { rule: 'sans-fiche', ecran: 'console espaces', element: 'button#(généré) « Dismiss »', apparence: 'Gaia par défaut', couleursForcees: false };
   const plain = { rule: 'sans-fiche', ecran: 'console espaces', element: 'button#(généré).react-aria-Button « Fermer »', apparence: 'Gaia par défaut', couleursForcees: false };
@@ -431,14 +431,33 @@ test('a finding is inherited from the same rule, component entry and pass only; 
     // A finding the check could not name is of no kind.
     elsewhere({ element: null }),
     elsewhere({ rule: 'contraste-controle', element: 'a.gaia-table-action « Cabinet des Alpes »' }),
-    onRow({ ecran: 'console avis', apparence: 'Jaune' }),
     onRow({ ecran: 'console avis', rule: 'couleurs-forcees', couleursForcees: true }),
     // A finding on a line of DESIGN.md is never inherited.
     onScreen({ rule: 'fiche-absente', ecran: null, apparence: null, component: 'menu', file: 'DESIGN.md', line: 235 })] });
   assert.equal(refused.status, 1);
-  assert.match(refused.summary, /8 nouveaux écarts/);
+  assert.match(refused.summary, /7 nouveaux écarts/);
   assert.doesNotMatch(refused.summary, /hérité/);
   assert.equal(refused.left, listOf({ screen: [row, link, bare, plain, onDesign] }));
+});
+
+test('a finding of shape is inherited under any apparence; a finding of colour, under the same apparence only', (t) => {
+  // The apparence de l’espace changes colours only: the corners, the type, the size and the padding of a
+  // component are the same under each.
+  const tint = { ...row, rule: 'fond' };
+  const onTint = (fields) => onRow({ rule: 'fond', message: 'fond : trouvé « #FFFFFF », attendu « #F6F7F9 ».', ...fields });
+  const list = listOf({ screen: [row, tint] });
+  const stillHeld = [onRow(), onTint()];
+
+  const shape = ratchet(t, { list, options: ['--inherit'], screen: [...stillHeld, onRow({ ecran: 'console avis', apparence: 'Jaune' })] });
+  assert.equal(shape.status, 0, shape.summary);
+  assert.match(shape.summary, /`hauteur · console avis · table-row · Jaune`.* Déjà connu sur « console espaces »\./);
+  assert.equal(shape.left, formatList({ code: [], screen: [row, tint, { ...row, ecran: 'console avis', apparence: 'Jaune' }] }));
+
+  const colour = ratchet(t, { list, options: ['--inherit'], screen: [...stillHeld, onTint({ ecran: 'console avis', apparence: 'Jaune' })] });
+  assert.equal(colour.status, 1);
+  assert.match(colour.summary, /1 nouvel écart/);
+  assert.doesNotMatch(colour.summary, /hérité/);
+  assert.equal(colour.left, list);
 });
 
 test('--inherit adds the findings of its own part only, never an entry the list already holds, and goes with --prune', (t) => {
@@ -487,10 +506,10 @@ test('with the base branch, an inherited entry added to the list passes and is n
   assert.match(inherited.summary, /\*\*1 entrée héritée ajoutée\*\* à la liste/);
   assert.match(inherited.summary, /`hauteur · console avis · table-row · Gaia par défaut` — déjà connu sur « console espaces »/);
 
-  const other = ratchet(t, { list: listOf({ code: [known], screen: [row, heir, { ...row, ecran: 'console avis', apparence: 'Rouge' }] }), design: '', base, code: [inCode()] });
+  const other = ratchet(t, { list: listOf({ code: [known], screen: [row, heir, { ...row, rule: 'fond', ecran: 'console avis' }] }), design: '', base, code: [inCode()] });
   assert.equal(other.status, 1);
   assert.match(other.summary, /\*\*1 entrée ajoutée\*\* à la liste, absente de celle de la branche de base/);
-  assert.match(other.summary, /`hauteur · console avis · table-row · Rouge`/);
+  assert.match(other.summary, /`fond · console avis · table-row · Gaia par défaut`/);
   assert.match(other.summary, /1 entrée héritée ajoutée/);
 });
 

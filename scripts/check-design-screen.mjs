@@ -312,15 +312,20 @@ try {
       if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
     }
     const espace = await prepare(admin, member, tenant);
-    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, screensFile: 'scripts/check-design/screens.mjs' };
+    // The page writes to its clipboard, as the member copies Gaia's answer and the fournisseur an invitation
+    // link.
+    const contextOptions = { permissions: ['clipboard-read', 'clipboard-write'] };
+    const site = {
+      origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, screensFile: 'scripts/check-design/screens.mjs',
+      contextOptions,
+    };
     // The console fournisseur, shown under Gaia's theme only: in the parts that hold a pass of Gaia par défaut.
     let consoles;
     if (shard.passes.some((pass) => pass.apparence === gaiaParDefaut)) {
       const started = await startDisposableConsoles(tenant);
-      // The page writes the invitation link to its clipboard, as the fournisseur copies it.
       const consoleSite = ({ origin, session }) => ({
         origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, failure: consoleFailure, screensFile: 'scripts/check-design/console-screens.mjs',
-        espacesFictifs: started.espaces, contextOptions: { permissions: ['clipboard-read', 'clipboard-write'] },
+        espacesFictifs: started.espaces, contextOptions,
       });
       consoles = { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };
     }

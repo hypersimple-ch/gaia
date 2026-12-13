@@ -89,10 +89,15 @@ export function elementKind(element) {
   return classes.some((className) => !className.startsWith('react-aria-')) ? name : element;
 }
 
+// The rules of a component's shape: its corners, its type, its size and its padding. The apparence de
+// l'espace changes colours only: a shape known under one apparence is the same under the others.
+const shapeRules = new Set(['rayon', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne']);
+
 // What an inherited finding shares with the entries it comes from: its rule, its component entry or its
-// element, and its pass. Null for a finding that has neither a component entry nor an element.
+// element, and its pass; for a rule of shape, forced colours or not only. Null for a finding that has
+// neither a component entry nor an element.
 const inheritanceKey = ({ rule, component, element, apparence, couleursForcees }) => (component ?? element) == null
-  ? null : keyOf([rule, component ?? elementKind(element), apparence, couleursForcees]);
+  ? null : keyOf([rule, component ?? elementKind(element), shapeRules.has(rule) ? null : apparence, couleursForcees]);
 
 // The entries of a list a finding on a screen is inherited from: those that hold the same finding on another
 // screen. A new screen, or a new state of a screen, shows the components of @gaia/ui with the findings they

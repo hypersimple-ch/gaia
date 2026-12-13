@@ -62,12 +62,22 @@ export const conversation = {
   unattachedContexts: [],
 };
 
+// The start of Gaia's answer, as long as it writes it.
+const answerStart = { id: '0c6e3b8f-a1d4-4f27-8e59-b2c7d0a4f913', role: 'assistant', text: 'Voici les cinq points essentiels du rapport annuel :' };
+
 // The same conversation while Gaia writes its answer: the start of the answer, the stream still open.
 export const runningConversation = {
   id: conversationId, title, status: 'running', preferredModel: 'modele-redaction', variantId: conversationId,
   variants: [{ id: conversationId, title }],
-  messages: [question, { id: '0c6e3b8f-a1d4-4f27-8e59-b2c7d0a4f913', role: 'assistant', text: 'Voici les cinq points essentiels du rapport annuel :' }],
+  messages: [question, answerStart],
   unattachedContexts: [],
+};
+
+// The same conversation once « Arrêter » stopped Gaia: the start of the answer, kept with the model that gave
+// it, as the espace keeps an answer it stopped.
+export const stoppedConversation = {
+  ...runningConversation, status: 'stopped',
+  messages: [question, { ...answerStart, model: answerModel }],
 };
 
 // A member whose budget is spent (GET /api/credits/me).
