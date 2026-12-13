@@ -517,8 +517,12 @@ body {
   font-size: 0.9375rem;
 }
 
+/* A field of several lines (DESIGN.md, field-multiline): the radius of a surface and its own padding. */
 .gaia-form textarea.gaia-input {
+  display: block;
+  padding: 0.625rem 0.875rem;
   border-radius: 16px;
+  resize: vertical;
 }
 
 @supports (corner-shape: squircle) {
@@ -900,10 +904,83 @@ body {
   .gaia-checkbox[data-selected] .gaia-checkbox-indicator { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .gaia-checkbox[data-disabled] .gaia-checkbox-indicator { border-color: GrayText; }
   .gaia-checkbox[data-focus-visible] .gaia-checkbox-indicator { outline-color: Highlight; }
-  .gaia-modal :is(button, input):focus-visible { outline-color: Highlight; }
+  .gaia-modal :is(button, input, textarea):focus-visible { outline-color: Highlight; }
 }
 
-.gaia-modal :is(button, input):focus-visible {
+/* An interrupteur, then its label (DESIGN.md, switch). The track is an arc of a circle, never a continuous
+   corner. Off, it is the grey of a field's border, which a control needs to be seen (3:1 on white). */
+.gaia-switch-field { display: flex; min-inline-size: 0; }
+.gaia-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.gaia-switch-indicator {
+  position: relative;
+  flex: none;
+  inline-size: 1.75rem;
+  block-size: 1rem;
+  border-radius: 999px;
+  background: var(--field-border);
+  transition: background-color 150ms ease;
+}
+.gaia-switch-thumb {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 50%;
+  background: var(--blanc);
+  transition: transform 150ms ease;
+}
+.gaia-switch[data-selected] .gaia-switch-indicator { background: var(--accent); }
+.gaia-switch[data-selected] .gaia-switch-thumb { background: var(--accent-foreground); transform: translateX(0.75rem); }
+@media (hover: hover) {
+  .gaia-switch[data-hovered] .gaia-switch-indicator { background: var(--muted); }
+  .gaia-switch[data-selected][data-hovered] .gaia-switch-indicator { background: var(--gaia-primary-hover, var(--accent)); }
+}
+.gaia-switch[data-focus-visible] .gaia-switch-indicator { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Pending, it stays in the confirmed state and remains the pointer's target; the spinner has its place after
+   the label, kept at all times, so that the label never moves. */
+.gaia-switch[data-pending] { cursor: wait; }
+.gaia-switch-progress {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  color: var(--muted);
+}
+.gaia-switch[data-disabled] { color: var(--muted); cursor: default; }
+.gaia-switch[data-disabled] .gaia-switch-indicator { opacity: 0.5; }
+/* On a touch screen, an invisible target of 44 px surrounds it, as it does the console's buttons. */
+@media (pointer: coarse) {
+  .gaia-switch::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2) 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaia-switch-indicator, .gaia-switch-thumb { transition: none; }
+}
+@media (forced-colors: active) {
+  .gaia-switch-indicator { border: 1px solid ButtonText; background: Canvas; }
+  .gaia-switch-thumb { background: ButtonText; }
+  .gaia-switch[data-selected] .gaia-switch-indicator { background: Highlight; border-color: Highlight; }
+  .gaia-switch[data-selected] .gaia-switch-thumb { background: HighlightText; }
+  .gaia-switch[data-focus-visible] .gaia-switch-indicator { outline-color: Highlight; }
+  .gaia-switch[data-disabled] .gaia-switch-indicator { border-color: GrayText; opacity: 1; }
+}
+
+.gaia-modal :is(button, input, textarea):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
