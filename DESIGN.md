@@ -504,6 +504,8 @@ est une action de tableau sous le tableau ; son échec s’écrit juste dessous,
 expliquée une fois sous le titre de la page ; un lecteur d’écran entend « non
 communiqué ». Un modèle disparu chez le service a une ligne d’alerte sous la
 sienne : pictogramme `alerte` en `rouge`, texte de 13 px en `gris-texte`.
+Une connexion ciblée par un lien a un filet vertical de 3 px en couleur principale
+à sa gauche ; son nom passe en couleur principale.
 
 Sur la fiche d’un espace, dans la console, une ligne discrète suit le fil
 d’Ariane, 4 px plus bas (`ligne-de-liste`) : l’identifiant de l’espace, en Geist
