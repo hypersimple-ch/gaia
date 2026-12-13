@@ -241,7 +241,8 @@ test('the chat responses the browser gives have the shapes the backend returns',
   for (const item of chat.catalogue.models) hasShape(item, model, 'modèle du catalogue');
   assert.equal(chat.catalogue.models.filter((item) => item.default).length, 1);
   // GET /api/credits/me (credits.ts, ownView).
-  assert.deepEqual(Object.keys(chat.exhaustedBudget).sort(), ['alerts', 'percentUsed']);
+  assert.deepEqual(Object.keys(chat.exhaustedCredits).sort(), ['alerts', 'exhausted', 'percentUsed']);
+  assert.equal(chat.exhaustedCredits.exhausted, true);
 });
 
 // What the console fournisseur reads from an espace d'entreprise, as it declares it.
