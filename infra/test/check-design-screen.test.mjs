@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
-import { apparences, gaiaParDefaut, logoOrigin, logoResponse } from '../../scripts/check-design/apparences.mjs';
+import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
+import { notReached } from '../../scripts/check-design/screens.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -674,6 +675,70 @@ test('an event stream is answered with its events and stays open, as a server th
 });
 const EventSourceOpen = 1;
 
+test('a state not reached says what its gesture looked for and the list of screens to update, on one line', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(200);
+  await page.setContent('<!doctype html><h1>Connexion</h1><button>Continuer</button><button>Continuer</button>');
+  const render = { ecran: 'connexion', etat: 'erreur sous un champ', variante: 'adresse' };
+  const failure = async (gesture, screensFile = 'scripts/check-design/screens.mjs') => {
+    const error = await gesture().then(() => assert.fail('le geste a réussi'), (thrown) => thrown);
+    return notReached(render, error, screensFile).message;
+  };
+  const start = 'l’état « erreur sous un champ, adresse » n’a pas été atteint : ';
+  const end = ' ; si l’écran a changé, mettre à jour cet état dans scripts/check-design/screens.mjs.';
+
+  assert.equal(await failure(() => page.getByText('Saisissez une adresse e-mail valide.').waitFor()),
+    `${start}locator.waitFor: Timeout 200ms exceeded ; texte cherché : getByText('Saisissez une adresse e-mail valide.')${end}`);
+  assert.equal(await failure(() => page.getByRole('region', { name: 'Budgets', exact: true }).getByRole('button', { name: 'Modifier' }).click()),
+    `${start}locator.click: Timeout 200ms exceeded ; texte cherché : getByRole('region', { name: 'Budgets', exact: true }).getByRole('button', { name: 'Modifier' })${end}`);
+  // Two elements where one was expected: Playwright names the text in its first line.
+  assert.match(await failure(() => page.getByRole('button', { name: 'Continuer' }).click()),
+    /^l’état « erreur sous un champ, adresse » n’a pas été atteint : locator\.click: Error: strict mode violation: .* ; texte cherché : getByRole\('button', \{ name: 'Continuer' \}\) ; si l’écran a changé, mettre à jour cet état dans scripts\/check-design\/screens\.mjs\.$/);
+  // An error of the check itself, which has no text to look for.
+  assert.equal(await failure(async () => { throw Error('la page n’a pas fait la requête GET /api/admin/users.'); }, 'scripts/check-design/console-screens.mjs'),
+    `${start}la page n’a pas fait la requête GET /api/admin/users ; si l’écran a changé, mettre à jour cet état dans scripts/check-design/console-screens.mjs.`);
+});
+
+// A screen as GaiaScreen draws it (packages/ui/src/surfaces.tsx): the theme passes the couleur primaire to the
+// page as the accent property, and the bar shows the logo, if any, and the company name.
+const brandedScreen = ({ name, logo, accent }) => `<!doctype html><main class="gaia-screen" style="--gaia-accent: ${accent}">
+  <header class="gaia-brand">${logo ? `<img src="${logo}" alt="">` : ''}<span>${name}</span></header></main>`;
+
+test('a screen that does not show the apparence of its pass fails, saying what it shows in its place', async (t) => {
+  // A page on which the logos are served as the command serves them, or, with `failing`, all fail: a logo
+  // the browser has loaded once stays loaded on its page.
+  const pageOf = async ({ failing = false } = {}) => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.route(`${logoOrigin}/**`, (route) => route.fulfill(logoResponse(route.request().url(), failing ? [] : apparences)));
+    return page;
+  };
+  const [served, failing] = [await pageOf(), await pageOf({ failing: true })];
+  const shown = async (screen, page = served) => {
+    await page.setContent(brandedScreen(screen));
+    return shownApparence(page);
+  };
+  const [gaia, presqueNoir, gris] = ['Gaia par défaut', 'Presque noir', 'Gris'].map((nom) => apparences.find((apparence) => apparence.nom === nom));
+  const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: apparence.couleurPrimaire });
+
+  // Each apparence shown as it is, the failing logo of Gris included, passes.
+  for (const apparence of apparences) assert.equal(apparenceFailure(await shown(as(apparence)), apparence), null, apparence.nom);
+  assert.equal(apparenceFailure(await shown(as(gaia)), jaune),
+    'l’écran n’affiche pas l’apparence « Jaune » : nom « Gaia », attendu « Boulangerie du Soleil », logo « absent », attendu « https://logos.invalid/banniere-large.svg », couleur primaire « #263E6C », attendu « #F2C94C ».');
+  assert.equal(apparenceFailure(await shown({ ...as(gaia), logo: presqueNoir.logo.url }), gaia),
+    'l’écran n’affiche pas l’apparence « Gaia par défaut » : logo « https://logos.invalid/carre.svg », attendu aucun.');
+  assert.equal(apparenceFailure(await shown({ ...as(gris), logo: presqueNoir.logo.url }), gris),
+    'l’écran n’affiche pas l’apparence « Gris » : logo « https://logos.invalid/carre.svg », attendu « https://logos.invalid/introuvable.png ».');
+  assert.equal(apparenceFailure(await shown(as(jaune), failing), jaune), 'l’écran n’affiche pas l’apparence « Jaune » : logo non chargé, attendu chargé.');
+  assert.equal(apparenceFailure(await shown({ ...as(jaune), name: 'Gaia', accent: '' }, failing), jaune),
+    'l’écran n’affiche pas l’apparence « Jaune » : nom « Gaia », attendu « Boulangerie du Soleil », logo non chargé, attendu chargé, couleur primaire « absente », attendu « #F2C94C ».');
+
+  // The console fournisseur shows Gaia's theme, whatever the pass.
+  assert.equal(consoleFailure(await shown(as(gaia))), null);
+  assert.equal(consoleFailure(await shown(as(jaune))), 'l’écran n’affiche pas le thème de Gaia : couleur primaire « #F2C94C », attendu « #263E6C ».');
+});
+
 // The rules of contrast and distinction, tested on their own; the tests above leave them out.
 const legibilityRules = ['contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
   'distinction-destructive', 'distinction-desactive'];
@@ -778,24 +843,49 @@ test('contraste-texte: under each apparence, a text in the couleur primaire on w
 
 // A control drawn with the given style, its label in obsidienne or white, whichever reads.
 const control = (style, text = 'Action') => `<button style="border: 0; color: #0F1115; ${style}">${text}</button>`;
+// A button that shows an icon only, named by its aria-label, drawn with the given style: only what draws its
+// boundary shows that it is a control.
+const iconControl = (style, name = 'Action', attributes = '') => `<button aria-label="${name}" ${attributes} style="border: 0; color: #0F1115; ${style}">`
+  + '<svg width="16" height="16" aria-hidden="true"><rect width="16" height="16" fill="currentColor"/></svg></button>';
+// A checkbox drawn as Gaia's: a visually hidden field, and a box drawn by the given border.
+const box = (border, text) => `<label><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox"></span>`
+  + `<span class="case" style="display: inline-block; width: 18px; height: 18px; border: 1px solid ${border}"></span> ${text}</label>`;
 
-test('contraste-controle: a control whose fill or border stays below 3:1 against the surface is reported', async (t) => {
-  await fourCases(t, 'contraste-controle', (colour) => control(`background: ${colour}`), steps.marque);
-  await fourCases(t, 'contraste-controle', (colour) => control(`background: #FFFFFF; border: 1px solid ${colour}`), steps.marque);
+test('contraste-controle: a control told only by its boundary, whose fill or border stays below 3:1 against the surface, is reported', async (t) => {
+  await fourCases(t, 'contraste-controle', (colour) => iconControl(`background: ${colour}`), steps.marque);
+  await fourCases(t, 'contraste-controle', (colour) => iconControl(`background: #FFFFFF; border: 1px solid ${colour}`), steps.marque);
 });
 
-test('contraste-controle: the clearer of fill, border and ring counts; a control that paints none is told by its text, even with a shadow', async (t) => {
+test('contraste-controle: a boundary below 3:1 is reported where it is the only cue of the control, not on a button or a link that shows a text; a drop-down list shows its value, not its name', async (t) => {
   assert.deepEqual(await legibility(t, `
-    ${control('background: #FFFFFF; border: 1px solid #8A92A0', 'Contour lisible')}
-    ${control('background: #263E6C; color: #FFFFFF; border: 1px solid #E2E7ED', 'Fond lisible')}
-    ${control('background: #F1F4F8', 'Fond pâle')}
-    ${control('background: #FFFFFF; border: 1px solid #C3CCD7', 'Contour pâle')}
-    ${control('background: transparent', 'Sans fond')}
-    <a href="/aide">Lien</a>
-    <section style="background: #0F1115; padding: 8px">${control('background: #263E6C; color: #FFFFFF', 'Sur obsidienne')}</section>
-    <section style="background: #0F1115; padding: 8px">${control('background: #FFFFFF', 'Blanc sur obsidienne')}</section>
-    ${control('background: #FFFFFF; box-shadow: 0 0 0 1px #8A92A0', 'Anneau lisible')}
-    ${control('background: #FFFFFF; box-shadow: 0 4px 12px #0F1115', 'Ombre portée')}`, { rules: ['contraste-controle'] }), [
+    ${iconControl('background: #FFFFFF; border: 1px solid #C3CCD7', 'Icône au contour pâle')}
+    ${control('background: #FFFFFF; border: 1px solid #C3CCD7', 'Texte au contour pâle')}
+    ${iconControl('background: #F1F4F8', 'Icône au fond pâle')}
+    ${control('background: #F1F4F8', 'Texte au fond pâle')}
+    <a href="/aide" style="display: inline-block; padding: 4px; border: 1px solid #C3CCD7; color: #0F1115">Lien au contour pâle</a>
+    <input aria-label="Champ au contour pâle" value="Valeur" style="border: 1px solid #C3CCD7; background: #FFFFFF; color: #0F1115">
+    ${box('#C3CCD7', 'Case au contour pâle')}
+    <button aria-haspopup="listbox" style="border: 1px solid #C3CCD7; background: #FFFFFF; color: #0F1115">Liste au contour pâle</button>
+    <button aria-haspopup="listbox" style="border: 1px solid #8A92A0; background: #FFFFFF; color: #0F1115">Liste au contour lisible</button>`, { rules: ['contraste-controle'] }), [
+    'contraste-controle button « Icône au contour pâle »',
+    'contraste-controle button « Icône au fond pâle »',
+    'contraste-controle button « Liste au contour pâle »',
+    'contraste-controle input « Champ au contour pâle »',
+    'contraste-controle label « Case au contour pâle »',
+  ]);
+});
+
+test('contraste-controle: the clearer of fill, border and ring counts; a control that paints none is told by what it shows, even with a shadow', async (t) => {
+  assert.deepEqual(await legibility(t, `
+    ${iconControl('background: #FFFFFF; border: 1px solid #8A92A0', 'Contour lisible')}
+    ${iconControl('background: #263E6C; color: #FFFFFF; border: 1px solid #E2E7ED', 'Fond lisible')}
+    ${iconControl('background: #F1F4F8', 'Fond pâle')}
+    ${iconControl('background: #FFFFFF; border: 1px solid #C3CCD7', 'Contour pâle')}
+    ${iconControl('background: transparent', 'Sans fond')}
+    <section style="background: #0F1115; padding: 8px">${iconControl('background: #263E6C; color: #FFFFFF', 'Sur obsidienne')}</section>
+    <section style="background: #0F1115; padding: 8px">${iconControl('background: #FFFFFF', 'Blanc sur obsidienne')}</section>
+    ${iconControl('background: #FFFFFF; box-shadow: 0 0 0 1px #8A92A0', 'Anneau lisible')}
+    ${iconControl('background: #FFFFFF; box-shadow: 0 4px 12px #0F1115', 'Ombre portée')}`, { rules: ['contraste-controle'] }), [
     'contraste-controle button « Fond pâle »',
     'contraste-controle button « Contour pâle »',
     'contraste-controle button « Sur obsidienne »',
@@ -803,25 +893,34 @@ test('contraste-controle: the clearer of fill, border and ring counts; a control
 });
 
 test('contraste-controle: a visually hidden control is drawn by its label', async (t) => {
-  const checkbox = (border, text) => `<label><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"><input type="checkbox"></span><span class="case" style="display: inline-block; width: 18px; height: 18px; border: 1px solid ${border}"></span> ${text}</label>`;
-  assert.deepEqual(await legibility(t, checkbox('#8A92A0', 'Lisible') + checkbox('#C3CCD7', 'Pâle'), { rules: ['contraste-controle'] }),
+  assert.deepEqual(await legibility(t, box('#8A92A0', 'Lisible') + box('#C3CCD7', 'Pâle'), { rules: ['contraste-controle'] }),
     ['contraste-controle label « Pâle »']);
 });
 
 test('contraste-controle: a hidden, disabled, exempted or selected control is silent', async (t) => {
   assert.deepEqual(await legibility(t, `
-    ${control('background: #F1F4F8; display: none', 'Absent')}
-    ${control('background: #F1F4F8; visibility: hidden', 'Invisible')}
-    <button disabled style="border: 0; background: #F1F4F8; color: #0F1115">Désactivé</button>
-    <button aria-disabled="true" style="border: 0; background: #F1F4F8; color: #0F1115">Indisponible</button>
-    <button class="google" style="border: 0; background: #F1F4F8; color: #0F1115">Google</button>
-    <button aria-pressed="true" style="border: 0; background: #263E6C; color: #FFFFFF">Activé</button>`,
+    ${iconControl('background: #F1F4F8; display: none', 'Absent')}
+    ${iconControl('background: #F1F4F8; visibility: hidden', 'Invisible')}
+    ${iconControl('background: #F1F4F8', 'Désactivé', 'disabled')}
+    ${iconControl('background: #F1F4F8', 'Indisponible', 'aria-disabled="true"')}
+    ${iconControl('background: #F1F4F8', 'Google', 'class="google"')}
+    ${iconControl('background: #F2C94C', 'Activé', 'aria-pressed="true"')}`,
   { rules: ['contraste-controle'], exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('contraste-controle, contraste-focus: a read-only field the keyboard reaches is a control; one out of its reach is not', async (t) => {
+  const readOnly = (name, attributes = '') => `<input aria-label="${name}" value="ada@example.test" readonly ${attributes} style="border: 0; background: #F1F4F8; color: #0F1115">`;
+  assert.deepEqual(await legibility(t, `<style>input:focus { outline: none }</style>
+    ${readOnly('Lecture seule au clavier')}
+    ${readOnly('Lecture seule hors du clavier', 'tabindex="-1"')}`, { rules: ['contraste-controle', 'contraste-focus'] }), [
+    'contraste-controle input « Lecture seule au clavier »',
+    'contraste-focus input « Lecture seule au clavier »',
+  ]);
 });
 
 test('contraste-controle: under each apparence, a control filled with the couleur primaire on white is reported below 3:1', async (t) => {
   for (const apparence of apparences) {
-    assert.deepEqual(await legibility(t, control(`background: ${apparence.couleurPrimaire}`), { apparence, rules: ['contraste-controle'] }),
+    assert.deepEqual(await legibility(t, iconControl(`background: ${apparence.couleurPrimaire}`), { apparence, rules: ['contraste-controle'] }),
       below.marque.includes(apparence.nom) ? ['contraste-controle button « Action »'] : [], apparence.nom);
   }
 });
@@ -1231,6 +1330,15 @@ test('couleurs-forcees: a hidden, disabled or exempted control is silent', async
     <button style="border: 0" disabled>Désactivé</button>
     <button class="google" style="border: 0">Google</button>`,
   { forcedColours: true, exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), []);
+});
+
+test('couleurs-forcees: a read-only field the keyboard reaches is a control; one out of its reach is not', async (t) => {
+  const readOnly = (name, attributes = '') => `<input aria-label="${name}" value="ada@example.test" readonly ${attributes} style="border: 0; background: #F1F4F8">`;
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', `
+    ${readOnly('Lecture seule au clavier')}
+    ${readOnly('Lecture seule hors du clavier', 'tabindex="-1"')}`, { forcedColours: true }), [
+    'couleurs-forcees input « Lecture seule au clavier »',
+  ]);
 });
 
 test('couleurs-forcees: under forced colours only this rule applies; otherwise it does not', async (t) => {

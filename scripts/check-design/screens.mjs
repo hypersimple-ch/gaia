@@ -15,10 +15,13 @@
 // lea@example.test, each signed in (`espace.sessions`); Google sign-in enabled; a credit cycle in which both
 // have a budget, and the two 80 % alerts the administrateur has not read (budget and envelope); a pending
 // invitation for ada@example.test, the one the invitation screen opens (`espace.invitation`); and the
-// answers of the administration interfaces for that espace (`espace.donnees`: users, credits, journal).
+// answers of the administration interfaces for that espace (`espace.donnees`: users, credits, journal), from
+// which administration.mjs makes the answers the espace does not give by itself.
 // The private chat has no model and no conversation in it: what it shows comes from chat.mjs.
 import { readdirSync } from 'node:fs';
 import { sep } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+import * as administration from './administration.mjs';
 import { answered, held, streamed } from './answers.mjs';
 import { apparences, gaiaParDefaut } from './apparences.mjs';
 import * as chat from './chat.mjs';
@@ -32,6 +35,18 @@ export const states = ['repos', 'chargement', 'attente', 'erreur sous un champ',
 
 // How a state is named, with its variant if it has one: « erreur sous un champ, adresse ».
 export const stateLabel = ({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat);
+
+// Why a state was not reached, on one line, from what its gestures threw: the first line of the error, the
+// text a gesture looked for, as Playwright's call log names it (« waiting for getByText('…') »), and the list
+// of screens to update, should the screen have changed (`screensFile`, from the root of the repository).
+export function notReached(render, error, screensFile) {
+  const [first, ...rest] = stripVTControlCharacters(String(error?.message ?? error)).split('\n');
+  const sought = [...new Set(rest.map((line) => /^\s*- waiting for ((?:getBy|locator\(|frameLocator\(|internal:).+?)(?: to be (?:visible|hidden|attached|detached))?\s*$/.exec(line)?.[1])
+    .filter(Boolean))];
+  return Error([`l’état « ${stateLabel(render)} » n’a pas été atteint : ${first.trim().replace(/[.:]$/, '')}`,
+    ...(sought.length ? [`texte cherché : ${sought.join(', ')}`] : []),
+    `si l’écran a changé, mettre à jour cet état dans ${screensFile}.`].join(' ; '));
+}
 
 // The passes over the screens: each apparence once, and Gaia par défaut a second time under forced-colours
 // emulation, as Windows shows it to those who need it: backgrounds disappear, and only the rule of forced
@@ -228,8 +243,6 @@ async function accessRemoved(page) {
   await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
   await page.getByText('Vous n’avez plus accès à l’administration.').waitFor();
 }
-// The answer of an administration interface to someone who is no longer administrateur d'entreprise.
-const forbidden = answered(403, { error: 'forbidden' });
 
 // The invitation dialog, open, with the address typed in.
 async function invitationDialog(page, address) {
@@ -514,7 +527,7 @@ export const screens = [
       },
       {
         etat: 'vide',
-        reponses: { 'GET /api/admin/users': answered(200, (espace) => ({ ...espace.donnees.users, invitations: [] })) },
+        reponses: { 'GET /api/admin/users': administration.noInvitation },
         async reached(page) {
           await usersTab(page);
           await page.getByText('Aucune invitation n’attend de réponse.').waitFor();
@@ -552,9 +565,7 @@ export const screens = [
       {
         // The invitation link the espace would give: that of the pending invitation.
         etat: 'réussite',
-        reponses: {
-          'POST /api/admin/invitations': answered(201, ({ invitation }) => ({ invitationUrl: invitation.url, expiresAt: invitation.expiresAt })),
-        },
+        reponses: { 'POST /api/admin/invitations': administration.invitationCreated },
         async reached(page) {
           const dialog = await invitationDialog(page, 'nouvelle.personne@example.test');
           await dialog.getByRole('heading', { name: 'Invitation créée.' }).waitFor();
@@ -563,7 +574,7 @@ export const screens = [
       },
       {
         etat: 'accès retiré',
-        reponses: { 'GET /api/admin/users': forbidden },
+        reponses: { 'GET /api/admin/users': administration.forbidden },
         reached: accessRemoved,
       },
       { etat: 'menu ouvert', reached: accountMenu(usersTab) },
@@ -590,7 +601,7 @@ export const screens = [
       {
         // No credit cycle under way, as in an espace whose envelope Gaia has not set yet.
         etat: 'vide',
-        reponses: { 'GET /api/admin/credits': answered(200, ({ donnees }) => ({ cycle: null, alerts: donnees.credits.alerts })) },
+        reponses: { 'GET /api/admin/credits': administration.noCycle },
         async reached(page) {
           await page.getByRole('heading', { name: 'Enveloppe de crédits IA' }).waitFor();
           await page.getByText(/^Aucun cycle de crédits n’est en cours\./).waitFor();
@@ -615,7 +626,7 @@ export const screens = [
           {
             // The budgets the espace gives back, as after a save.
             etat: 'réussite', variante: `cycle ${variante}`,
-            reponses: { [cycle.request]: answered(200, ({ donnees }) => donnees.credits) },
+            reponses: { [cycle.request]: administration.budgetsSaved },
             async reached(page) {
               await budgetSaved(page, cycle);
               await page.getByText(cycle.saved, { exact: true }).waitFor();
@@ -624,7 +635,7 @@ export const screens = [
       ]),
       {
         etat: 'accès retiré',
-        reponses: { 'GET /api/admin/credits': forbidden },
+        reponses: { 'GET /api/admin/credits': administration.forbidden },
         reached: accessRemoved,
       },
       { etat: 'menu ouvert', reached: accountMenu(creditsTab) },
@@ -653,7 +664,7 @@ export const screens = [
       {
         // An espace whose changes are all older than 90 days.
         etat: 'vide',
-        reponses: { 'GET /api/admin/journal': answered(200, ({ donnees }) => ({ ...donnees.journal, events: [] })) },
+        reponses: { 'GET /api/admin/journal': administration.noEvent },
         async reached(page) {
           await journalTab(page);
           await page.getByText('Aucun changement administratif n’a encore été enregistré.').waitFor();
@@ -661,7 +672,7 @@ export const screens = [
       },
       {
         etat: 'accès retiré',
-        reponses: { 'GET /api/admin/journal': forbidden },
+        reponses: { 'GET /api/admin/journal': administration.forbidden },
         reached: accessRemoved,
       },
       { etat: 'menu ouvert', reached: accountMenu(journalTab) },
