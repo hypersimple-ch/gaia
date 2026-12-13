@@ -122,12 +122,14 @@ jobs:
       - uses: ./.github/actions/tenant-image
       - uses: ./.github/actions/chromium
       # Annotates design drift (#177), without failing: the ratchet judges it.
-      - run: pnpm check:design:screen --shard=${{ matrix.shard }}/3 --json="$RUNNER_TEMP/ecarts-design-ecran.json"
+      # The findings go with the screenshots, in the artifact: the page of
+      # verification of DESIGN.md (#247) reads both, from the three parts.
+      - run: pnpm check:design:screen --shard=${{ matrix.shard }}/3 --json=captures/design-ecran/ecarts-design-ecran.json
       # The design ratchet (#241), over the entries of the passes of this part:
       # fails on a finding design-ecarts-connus.json does not hold, and on an
       # entry no longer found.
       - name: Cliquet du design
-        run: pnpm check:design:ratchet --screen="$RUNNER_TEMP/ecarts-design-ecran.json" --shard=${{ matrix.shard }}/3
+        run: pnpm check:design:ratchet --screen=captures/design-ecran/ecarts-design-ecran.json --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
