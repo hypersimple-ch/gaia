@@ -455,6 +455,23 @@ test('an interactive element without an entry or an exception is reported with i
   assert.ok(findings.every((finding) => finding.apparence === 'Gaia par défaut' && finding.component === undefined));
 });
 
+test('a visually hidden control is described by the entry of what draws it inside its label', async (t) => {
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)';
+  const drawn = (track, text) => `<label><span style="${tucked}"><input type="checkbox" role="switch"></span>`
+    + `<span ${track} style="display: inline-block; width: 28px; height: 16px; background: #263E6C"></span> ${text}</label>`;
+  const findings = await inspect(t, {
+    components: { piste: { backgroundColor: '{colors.nuit}' } },
+    selecteurs: { piste: ['.piste'] },
+    body: `${drawn('class="piste"', 'Décrit')}${drawn('', 'Sans fiche')}
+      <span class="piste" style="background: #263E6C">Ailleurs</span><input type="checkbox" role="switch" aria-label="Visible">`,
+  });
+
+  // The first is drawn by a described track. The second has no entry; the third is shown itself, and the
+  // entry of a box beside it does not describe it.
+  assert.deepEqual(findings.map(({ rule, found, element }) => `${rule} ${found} ${element}`).sort(),
+    ['sans-fiche switch input', 'sans-fiche switch input « Visible »']);
+});
+
 test('a selector exception exempts the elements it matches from every rule, and only them', async (t) => {
   const { findings, coverage } = await run(t, {
     ...known,

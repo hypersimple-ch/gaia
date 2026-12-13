@@ -12,7 +12,7 @@ import { WorkspaceSidebar } from './workspace-sidebar';
 type ContextStage = { id: string; summary: string; model: AnswerModel };
 type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string };
 
-export function PrivateChat({ email, admin, initialPercent, children }: { email: string; admin: boolean; initialPercent: number | null; children: ReactNode }) {
+export function PrivateChat({ email, admin, collectsFeedback, initialPercent, children }: { email: string; admin: boolean; collectsFeedback: boolean; initialPercent: number | null; children: ReactNode }) {
   const router = useRouter();
   const catalogue = useModelCatalogue();
   const restoreOnRead = useRef(false);
@@ -204,7 +204,7 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     </div>
   </form>;
   return <div className="private-chat">
-    <WorkspaceSidebar email={email} admin={admin} creditLabel={percent === null ? 'Aucun budget individuel' : `${percent} % de crédits consommés`}>
+    <WorkspaceSidebar email={email} admin={admin} collectsFeedback={collectsFeedback} creditLabel={percent === null ? 'Aucun budget individuel' : `${percent} % de crédits consommés`}>
       <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} disabled={historyAction?.kind === 'rename'} />
       <Button className="chat-new" onPress={createThread} isDisabled={!ready || pending || historyAction?.kind === 'rename'}><Pictogram name="plus" />Nouvelle conversation</Button>
       <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending || historyAction?.kind === 'rename'} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={handleHistoryAction}

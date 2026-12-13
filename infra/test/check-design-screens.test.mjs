@@ -44,7 +44,7 @@ test('the console fournisseur opens connexion, its espaces, a new espace, and th
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
     ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console accès', 'console capacités',
-      'console reprise', 'console catalogue', 'console crédits', 'console service ia']);
+      'console reprise', 'console catalogue', 'console crédits', 'console service ia', 'console avis']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -136,6 +136,67 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
   ]) {
     assert.ok(shown.includes(state), state);
   }
+});
+
+test('the private chat shows the fenêtre « Votre avis sur Gaia » open, sending, in its two errors and sent, as a member (#239)', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  const shown = chat.map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['dialogue ouvert, avis', 'attente, avis', 'erreur sous un champ, avis vide', 'erreur sous un champ, avis non parti',
+    'réussite, avis envoyé']) {
+    assert.ok(shown.includes(state), state);
+  }
+  // The espace of the robot is never changed: a sending is held or answered by the browser, never let through.
+  for (const { etat, variante, reponses } of chat) {
+    if (!['attente, avis', 'erreur sous un champ, avis non parti', 'réussite, avis envoyé'].includes(`${etat}, ${variante}`)) continue;
+    assert.ok(Object.hasOwn(reponses, 'POST /api/feedback'), `${etat}, ${variante}`);
+  }
+});
+
+test('the capacités of the console show « Recueillir les avis » on, off, pending and in error (#238)', () => {
+  const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console capacités')
+    .map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
+  for (const state of ['repos', 'repos, recueil des avis éteint', 'repos, provisionnement non confirmé', 'attente, recueil des avis',
+    'erreur sous un champ, état indisponible', 'erreur sous un champ, modification non confirmée', 'réussite, recueil des avis éteint']) {
+    assert.ok(shown.includes(state), state);
+  }
+});
+
+test('the page « Avis » of the console shows its list, no avis, and an espace that did not answer (#240)', () => {
+  const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console avis');
+  const names = shown.map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
+  for (const state of ['repos', 'vide', 'erreur sous un champ, espace sans réponse', 'chargement, actualisation']) assert.ok(names.includes(state), state);
+  // Only one espace is silent in that state: the avis of the others stay.
+  const silent = shown.find(({ variante }) => variante === 'espace sans réponse');
+  assert.deepEqual(Object.keys(silent.espaceFictif), ['GET /api/feedback/provider @carbone-architectes']);
+});
+
+test('the avis d’utilisateur the fictitious espaces answer are fictitious, in the shape an espace returns, newest first', () => {
+  const source = readFileSync(new URL('../../apps/backend/src/feedback.ts', import.meta.url), 'utf8');
+  const columns = /\.select\(\[([^\]]+)\]\)/.exec(source.slice(source.indexOf('list() {')))[1];
+  const keys = [...columns.matchAll(/'(?:\w+ as )?(\w+)'/g)].map(([, key]) => key);
+  assert.deepEqual(keys, ['id', 'createdAt', 'email', 'page', 'message']);
+  const pages = /export const feedbackPages = \[([^\]]+)\]/.exec(source)[1].split(',').map((page) => page.trim().slice(1, -1));
+  const confirmed = ['cabinet-alpes', 'carbone-architectes', 'rouge-conseil'];
+  let total = 0;
+  for (const { slug } of fournisseur.inventaire) {
+    const { feedback } = fournisseur.avisDe(slug);
+    if (!confirmed.includes(slug)) assert.deepEqual(feedback, [], slug);
+    total += feedback.length;
+    for (const entry of feedback) {
+      assert.deepEqual(Object.keys(entry), keys, slug);
+      assert.ok(pages.includes(entry.page), entry.page);
+      assert.match(entry.email, /\.example$/, 'une adresse fictive');
+      assert.ok(!Number.isNaN(Date.parse(entry.createdAt)));
+    }
+    assert.deepEqual(feedback.map(({ createdAt }) => createdAt), feedback.map(({ createdAt }) => createdAt).sort().reverse(), slug);
+  }
+  assert.ok(total >= 4);
+  // Each page of the closed list, a message of several lines, and an espace that answers without feedback.
+  const all = fournisseur.inventaire.flatMap(({ slug }) => fournisseur.avisDe(slug).feedback);
+  assert.deepEqual([...new Set(all.map(({ page }) => page))].sort(), [...pages].sort());
+  assert.ok(all.some(({ message }) => message.includes('\n')));
+  assert.deepEqual(fournisseur.avisDe('rouge-conseil'), fournisseur.aucunAvis);
+  assert.deepEqual(fournisseur.aucunAvis, { feedback: [] });
 });
 
 test('the Service IA of the console shows each state of its tables (#231), its disappeared model at rest', () => {
@@ -296,6 +357,10 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
   hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
   assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);
+  const feedback = declaredKeys(provider('workspaces.ts'), 'export type FeedbackSetting = {');
+  hasShape(fournisseur.recueilAvis, feedback, 'recueil des avis');
+  hasShape(fournisseur.recueilAvisEteint, feedback, 'recueil des avis éteint');
+  assert.deepEqual([fournisseur.recueilAvis.enabled, fournisseur.recueilAvisEteint.enabled], [true, false]);
 });
 
 test('the common registry of AI services the console shows answers in the shapes the registry declares, and holds no key', () => {

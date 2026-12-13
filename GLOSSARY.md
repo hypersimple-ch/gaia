@@ -68,6 +68,9 @@ _Avoid_ : Simple plafond sur une réserve commune non répartie.
 
 **Source de connaissances** : Document ou ressource que l’assistant peut consulter pour fonder une réponse et dont il peut tirer des informations à mémoriser. La source originale et les informations mémorisées restent distinctes.
 
+**Avis d’utilisateur** : Message libre qu’un utilisateur adresse au fournisseur Gaia depuis l’application pendant le pilote : un problème, une idée ou une remarque. Il n’est lu que par le fournisseur Gaia ; il est distinct d’une conversation et des avis de crédits.
+_Avoid_ : Retour, feedback.
+
 **Assistant généraliste** : Interlocuteur du chat capable de traiter des demandes variées sans spécialisation métier ni sélection d’un assistant dédié.
 
 **Assistant spécialisé** : Employé IA dédié à un périmètre particulier, avec lequel l’utilisateur peut converser et qui peut prendre des actions en autonomie dans son périmètre autorisé. Il ne se réduit pas à une configuration de prompt du chat.

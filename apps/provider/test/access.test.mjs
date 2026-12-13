@@ -173,6 +173,7 @@ process.exitCode = 1;
   await expectSignInRedirect(`/workspaces/${workspace.slug}/access`);
   await expectSignInRedirect(`/workspaces/${workspace.slug}/capabilities`);
   await expectSignInRedirect(`/workspaces/${workspace.slug}/credits`);
+  await expectSignInRedirect('/avis');
   await expectStatus(await post('/api/login', credentials, { Origin: foreignOrigin }), 403);
   await expectStatus(await post('/api/login', { ...credentials, password: 'incorrect' }), 401);
   const { cookie, csrf } = await signIn();
@@ -187,6 +188,7 @@ process.exitCode = 1;
     [correctEmailPath, { email: 'corrige@example.test' }],
     [`${createPath}/${workspace.slug}/branding`, { name: 'Nouvelle marque', logoUrl: '', color: '#24624d' }],
     [`${createPath}/${workspace.slug}/google-login`, { google: 'true', revision: '0' }],
+    [`${createPath}/${workspace.slug}/feedback`, { enabled: 'true' }],
     ['/api/logout', {}],
   ]) {
     await expectStatus(await post(path, { ...fields, csrf }), 401, `${path}: signed out`);
