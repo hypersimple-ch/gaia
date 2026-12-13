@@ -277,11 +277,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.get('/api/chat/models', async context => context.json(await catalogue.view()));
   app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
   app.post('/api/chat/threads', chatMessageLimit, async context => {
-    const input = await jsonBody(context);
-    if (input && typeof input === 'object' && !Array.isArray(input) && Object.keys(input).length === 0) {
-      return context.json(await chat!.create(context.get('chatUserId')), 201);
-    }
-    const parsed = parseChatMessageInput(input, ['requestId']);
+    const parsed = parseChatMessageInput(await jsonBody(context), ['requestId']);
     if (!parsed) return context.json({ error: 'invalid_request' }, 400);
     const result = await chat!.createAndSend(context.get('chatUserId'), parsed.message, parsed.options);
     if (result.status === 'accepted') return context.json({ id: result.id, status: 'running' }, 202);

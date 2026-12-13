@@ -1012,17 +1012,26 @@ test('month-end renewals catch up to the original calendar anchor after idle cyc
 });
 
 test('private chat history is visible only to its owner, including against a company administrator', { timeout: 45_000 }, async (t) => {
-  const { tenant, cookie, memberCookie } = await creditTeam(t, 'private-chat.test');
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse privée.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    res.end('data: [DONE]\n\n');
+  });
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'private-chat.test');
   assert.equal((await tenant.request('/api/chat/threads')).status, 401);
-  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} });
-  assert.equal(created.status, 201, await created.clone().text());
+  assert.equal((await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Données fictives' } })).status, 409);
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Données fictives' } });
+  assert.equal(created.status, 202, await created.clone().text());
   const { id } = await created.json();
   assert.equal((await tenant.request(`/api/chat/threads/${id}`, { cookie })).status, 404);
   const other = await (await tenant.request('/api/chat/threads', { cookie })).json();
   assert.equal(other.some((thread) => thread.id === id), false);
-  const own = await (await tenant.request(`/api/chat/threads/${id}`, { cookie: memberCookie })).json();
-  assert.deepEqual(own.messages, []);
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Données fictives' } })).status, 409);
+  const own = await readUntil(tenant, `/api/chat/threads/${id}`, memberCookie, result => result.status !== 'running');
+  assert.equal(own.status, 'complete');
+  assert.ok(own.messages.some((message) => message.role === 'user' && message.text === 'Données fictives'));
 });
 
 
@@ -1059,9 +1068,10 @@ test('private chat delivers a persisted result and caps charged inference at the
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-usage.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Traduis hello' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const path = `/api/chat/threads/${id}`;
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis hello' } })).status, 202);
   let result;
   for (let i = 0; i < 100; i++) {
     result = await (await tenant.request(path, { cookie: memberCookie })).json();
@@ -1093,9 +1103,10 @@ test('recipe: translate synthetic greeting using the approved OpenRouter develop
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-real-dev.test', { developmentInference: true });
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Traduis uniquement en français : Hello, fictional team.' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const path = `/api/chat/threads/${id}`;
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis uniquement en français : Hello, fictional team.' } })).status, 202);
   let result;
   for (let i = 0; i < 300; i++) {
     result = await (await tenant.request(path, { cookie: memberCookie })).json();
@@ -1123,10 +1134,11 @@ test('stopping one chat preserves its partial response and charges reported usag
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-stop.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Rédige une phrase fictive' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const path = `/api/chat/threads/${id}`;
   const command = `/api/agent-controller/gaia-chat/sessions/${id}`;
-  assert.equal((await tenant.request(`${command}/messages`, { cookie: memberCookie, body: { message: 'Rédige une phrase fictive' } })).status, 202);
   await readUntil(tenant, path, memberCookie, result => result.status === 'running' && result.messages.some(message => message.text === 'Début de réponse.'));
   assert.equal((await tenant.request(`${command}/abort`, { cookie, method: 'POST' })).status, 404);
   assert.equal((await tenant.request(`${command}/abort`, { cookie: memberCookie, method: 'POST' })).status, 204);
@@ -1200,12 +1212,15 @@ test('simultaneous private chats cannot exceed their budget and the first settle
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-concurrent.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 20 }] } })).status, 200);
-  const create = async () => (await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json()).id;
-  const [slow, fast] = await Promise.all([create(), create()]);
+  const createAndSend = async (message) => {
+    const res = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message } });
+    assert.equal(res.status, 202, await res.clone().text());
+    return (await res.json()).id;
+  };
   const send = (id, message) => tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message } });
-  assert.equal((await send(slow, 'Une réponse lente')).status, 202);
+  const slow = await createAndSend('Une réponse lente');
   await readUntil(tenant, `/api/chat/threads/${slow}`, memberCookie, result => result.status === 'running' && result.messages.some(message => message.text === 'Réponse partielle.'));
-  assert.equal((await send(fast, 'Une réponse rapide')).status, 202);
+  const fast = await createAndSend('Une réponse rapide');
   const first = await readUntil(tenant, `/api/chat/threads/${fast}`, memberCookie, result => result.status !== 'running');
   const other = await readUntil(tenant, `/api/chat/threads/${slow}`, memberCookie, result => result.status !== 'running');
   assert.equal(first.status, 'limited');
@@ -1228,8 +1243,9 @@ test('an incomplete technical failure does not debit the member', { timeout: 45_
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-failure.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Budget fictif', allocations: [{ memberId, previousBudget: 0, budget: 100 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Une demande fictive' } })).status, 202);
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Une demande fictive' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const result = await readUntil(tenant, `/api/chat/threads/${id}`, memberCookie, result => result.status !== 'running');
   assert.equal(result.status, 'error', JSON.stringify(result));
   assert.equal((await (await tenant.request('/api/credits/me', { cookie: memberCookie })).json()).percentUsed, 0);
@@ -1247,6 +1263,7 @@ test('POST /api/chat/threads validates input, enforces pre-admission without cre
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   const validId = '11111111-1111-4111-8111-111111111111';
   for (const body of [
+    {},
     { message: '   \n\t  ' },
     { message: 'Bonjour', editId: validId },
     { message: 'Bonjour', regenerateId: validId },
@@ -1257,6 +1274,10 @@ test('POST /api/chat/threads validates input, enforces pre-admission without cre
     assert.equal(res.status, 400, JSON.stringify(body));
     assert.deepEqual(await res.json(), { error: 'invalid_request' });
   }
+  const missingBody = await tenant.request('/api/chat/threads', { method: 'POST', cookie: memberCookie });
+  assert.equal(missingBody.status, 400);
+  assert.deepEqual(await missingBody.json(), { error: 'invalid_request' });
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie: memberCookie })).json(), []);
   const limited = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Sans budget' } });
   assert.equal(limited.status, 409);
   assert.deepEqual(await limited.json(), { error: 'limited' });

@@ -198,7 +198,6 @@ type SendOptions = { requestId?: string; variantId?: string; editId?: string; re
 type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'context_incompatible' | 'accepted' | 'invalid_request';
 export interface PrivateChat {
   list(userId: string, query?: string): Promise<{ id: string; title?: string }[]>;
-  create(userId: string): Promise<{ id: string }>;
   createAndSend(userId: string, content: string, options?: Pick<SendOptions, 'requestId' | 'model'>): Promise<{ status: 'accepted'; id: string } | { status: Exclude<SendResult, 'accepted'> }>;
   releaseRequest(userId: string, requestId: string): Promise<void>;
   rename(userId: string, id: string, title: string): Promise<'accepted' | 'not_found' | 'busy'>;
@@ -711,12 +710,6 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       await Promise.allSettled(work);
       await purge();
       return true;
-    },
-    async create(userId: string) {
-      await init();
-      const id = randomUUID();
-      await session(userId, id);
-      return { id };
     },
     async createAndSend(userId: string, content: string, options: Pick<SendOptions, 'requestId' | 'model'> = {}) {
       const execute = async (): ReturnType<PrivateChat['createAndSend']> => {
