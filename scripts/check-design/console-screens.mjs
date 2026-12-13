@@ -244,6 +244,16 @@ async function unconfirmed(page, section, reason) {
 // What the fiche says of the remote settings of an espace whose provisioning is not confirmed.
 const reglagesDistants = 'Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.';
 
+// The page « Avis »: its table, a message with its line breaks, the count and « Actualiser les avis », once
+// the page answers to a press.
+async function feedbackListed(page) {
+  await page.getByRole('heading', { name: 'Avis', level: 1 }).waitFor();
+  await page.locator('.feedback-table').getByRole('link', { name: espaceOuvert.nom }).first().waitFor();
+  await page.locator('.feedback-message').filter({ hasText: 'Le bouton « Copier » ne répond pas sur mon téléphone.' }).waitFor();
+  await page.getByText('4 avis.', { exact: true }).waitFor();
+  await hydrated(page, '.feedback-follow-up .gaia-refresh');
+}
+
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 const noList = 'aucune liste ne s’y affiche.';
@@ -1338,6 +1348,70 @@ export const consoleScreens = [
     exclus: {
       chargement: serverRendered,
       'accès retiré': sessionLapsed,
+    },
+  },
+  {
+    // The avis d'utilisateur of every espace whose provisioning is confirmed, read at each display: fictitious
+    // people and messages (console.mjs).
+    nom: 'console avis',
+    path: '/avis',
+    session: 'fournisseur',
+    etats: [
+      { etat: 'repos', reached: feedbackListed },
+      {
+        // « Actualiser les avis » reads the espaces again: the answer held, the list stays on screen.
+        etat: 'chargement', variante: 'actualisation',
+        reponses: { 'GET /avis?_rsc': held },
+        async reached(page) {
+          await feedbackListed(page);
+          await page.getByRole('button', { name: 'Actualiser les avis' }).click();
+          await refreshing(page, 'Actualiser les avis');
+          await page.getByText('4 avis.', { exact: true }).waitFor();
+        },
+      },
+      {
+        // One espace does not answer: a grey line names it, and the feedback of the others stays.
+        etat: 'erreur sous un champ', variante: 'espace sans réponse',
+        espaceFictif: { [`GET /api/feedback/provider @${transmis.slug}`]: answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByText(`${transmis.nom} n’a pas répondu : ses avis ne sont pas affichés.`, { exact: true }).waitFor();
+          await page.getByText('2 avis.', { exact: true }).waitFor();
+        },
+      },
+      {
+        // No espace answers: all are named, above the empty state.
+        etat: 'erreur sous un champ', variante: 'aucun espace ne répond',
+        espaceFictif: { 'GET /api/feedback/provider': answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByText(/^.+, .+ et .+ n’ont pas répondu : leurs avis ne sont pas affichés\.$/).waitFor();
+          await page.getByText('Aucun avis pour l’instant.', { exact: true }).waitFor();
+        },
+      },
+      {
+        etat: 'vide',
+        espaceFictif: { 'GET /api/feedback/provider': answered(200, fournisseur.aucunAvis) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Avis', level: 1 }).waitFor();
+          await page.getByText('Aucun avis pour l’instant.', { exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Actualiser les avis' }).waitFor();
+        },
+      },
+      {
+        // The ⓘ of the page, pinned open by a click: its explanation floats beside the title.
+        etat: 'menu ouvert', variante: 'informations',
+        async reached(page) {
+          await feedbackListed(page);
+          await hydrated(page, '.gaia-info-button');
+          await page.getByRole('button', { name: 'Informations sur Avis' }).click();
+          await page.locator('.gaia-info-popover').getByRole('note').waitFor();
+        },
+      },
+    ],
+    exclus: {
+      attente: 'rien ne s’y enregistre : les avis se lisent seulement.',
+      réussite: 'aucune action ne s’y fait.',
+      'accès retiré': sessionLapsed,
+      'dialogue ouvert': noDialog,
     },
   },
 ];

@@ -44,7 +44,7 @@ test('the console fournisseur opens connexion, its espaces, a new espace, and th
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
     ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console accès', 'console capacités',
-      'console reprise', 'console catalogue', 'console crédits', 'console service ia']);
+      'console reprise', 'console catalogue', 'console crédits', 'console service ia', 'console avis']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -142,6 +142,44 @@ test('the capacités of the console show « Recueillir les avis » on, off, pend
     'erreur sous un champ, état indisponible', 'erreur sous un champ, modification non confirmée', 'réussite, recueil des avis éteint']) {
     assert.ok(shown.includes(state), state);
   }
+});
+
+test('the page « Avis » of the console shows its list, no feedback, and an espace that did not answer (#240)', () => {
+  const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console avis');
+  const names = shown.map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
+  for (const state of ['repos', 'vide', 'erreur sous un champ, espace sans réponse', 'chargement, actualisation']) assert.ok(names.includes(state), state);
+  // Only one espace is silent in that state: the feedback of the others stays.
+  const silent = shown.find(({ variante }) => variante === 'espace sans réponse');
+  assert.deepEqual(Object.keys(silent.espaceFictif), ['GET /api/feedback/provider @carbone-architectes']);
+});
+
+test('the feedback the fictitious espaces answer is fictitious, in the shape an espace returns, newest first', () => {
+  const source = readFileSync(new URL('../../apps/backend/src/feedback.ts', import.meta.url), 'utf8');
+  const columns = /\.select\(\[([^\]]+)\]\)/.exec(source.slice(source.indexOf('list() {')))[1];
+  const keys = [...columns.matchAll(/'(?:\w+ as )?(\w+)'/g)].map(([, key]) => key);
+  assert.deepEqual(keys, ['id', 'createdAt', 'email', 'page', 'message']);
+  const pages = /export const feedbackPages = \[([^\]]+)\]/.exec(source)[1].split(',').map((page) => page.trim().slice(1, -1));
+  const confirmed = ['cabinet-alpes', 'carbone-architectes', 'rouge-conseil'];
+  let total = 0;
+  for (const { slug } of fournisseur.inventaire) {
+    const { feedback } = fournisseur.avisDe(slug);
+    if (!confirmed.includes(slug)) assert.deepEqual(feedback, [], slug);
+    total += feedback.length;
+    for (const entry of feedback) {
+      assert.deepEqual(Object.keys(entry), keys, slug);
+      assert.ok(pages.includes(entry.page), entry.page);
+      assert.match(entry.email, /\.example$/, 'une adresse fictive');
+      assert.ok(!Number.isNaN(Date.parse(entry.createdAt)));
+    }
+    assert.deepEqual(feedback.map(({ createdAt }) => createdAt), feedback.map(({ createdAt }) => createdAt).sort().reverse(), slug);
+  }
+  assert.ok(total >= 4);
+  // Each page of the closed list, a message of several lines, and an espace that answers without feedback.
+  const all = fournisseur.inventaire.flatMap(({ slug }) => fournisseur.avisDe(slug).feedback);
+  assert.deepEqual([...new Set(all.map(({ page }) => page))].sort(), [...pages].sort());
+  assert.ok(all.some(({ message }) => message.includes('\n')));
+  assert.deepEqual(fournisseur.avisDe('rouge-conseil'), fournisseur.aucunAvis);
+  assert.deepEqual(fournisseur.aucunAvis, { feedback: [] });
 });
 
 test('the Service IA of the console shows each state of its tables (#231), its disappeared model at rest', () => {
