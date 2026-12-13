@@ -32,12 +32,12 @@ type CreditStep = Readonly<{ cycleId: string; userId: string }>;
 type UsageEvent = Readonly<{ id: string; model: string; weightedMicrocredits: number }>;
 type Settlement = { charged: number; exhausted: boolean };
 
-// One credit is exactly 1e6 microcredits. Budgets and envelopes stay whole credits; every balance and
+// One credit is exactly 1e6 microcredits. Individual limits and envelopes stay whole credits; every balance and
 // cap comparison below runs in exact integer microcredits, so fractional debits never drift.
 export const MICRO_PER_CREDIT = 1_000_000;
 // Matches the legacy 2_147_483_647-credit ceiling in exact microcredits (< Number.MAX_SAFE_INTEGER, fits numeric(26,6)).
 const MAX_MICROCREDITS = 2_147_483_647 * MICRO_PER_CREDIT;
-const microBudget = (credits: number) => BigInt(credits) * BigInt(MICRO_PER_CREDIT);
+const toMicrocredits = (credits: number) => BigInt(credits) * BigInt(MICRO_PER_CREDIT);
 const toCredits = (micro: bigint) => Number(micro) / MICRO_PER_CREDIT;
 // Exact sum of debited microcredits, read as bigint so no float ever enters the ledger arithmetic.
 const chargedSum = sql<bigint | null>`sum(charged_microcredits)::bigint`;
@@ -72,7 +72,27 @@ async function individualBalance(database: Executor, cycleId: string, userId: st
     .select(['credit_limit', consumed.as('consumed')]).$narrowType<{ consumed: bigint }>()
     .executeTakeFirst();
   const limit = row?.credit_limit ?? null;
-  return { limit: limit === null ? null : microBudget(limit), consumed: row?.consumed ?? 0n };
+  return { limit: limit === null ? null : toMicrocredits(limit), consumed: row?.consumed ?? 0n };
+}
+
+function isBalanceExhausted(
+  companyConsumedMicro: bigint,
+  envelopeMicro: bigint,
+  userConsumedMicro: bigint,
+  limitMicro: bigint | null,
+) {
+  return companyConsumedMicro >= envelopeMicro || (limitMicro !== null && userConsumedMicro >= limitMicro);
+}
+
+async function cycleUsageState(database: Executor, cycle: { id: string; envelope: number }, userId: string) {
+  const [{ limit, consumed }, totalConsumed] = await Promise.all([
+    individualBalance(database, cycle.id, userId),
+    companyConsumed(database, cycle.id),
+  ]);
+  const envelopeMicro = toMicrocredits(cycle.envelope);
+  const isExhausted = (companyTotal = totalConsumed, userTotal = consumed) =>
+    isBalanceExhausted(companyTotal, envelopeMicro, userTotal, limit);
+  return { limit, consumed, totalConsumed, envelopeMicro, isExhausted };
 }
 
 function memberBalances(database: Executor, cycleId: string) {
@@ -126,23 +146,15 @@ async function renewalView(database: Executor, cycle: Cycle) {
   };
 }
 
-async function nextPlan(database: Executor, cycle: Cycle) {
-  const view = await renewalView(database, cycle);
-  if (!view) return null;
-  return { recurring: view.recurring, supplement: view.supplement, next: view.next };
-}
-
 export async function renewExpiredCycles(database: Executor) {
   if (await currentCreditCycle(database).select('id').executeTakeFirst()) return;
   let cycle = await database.selectFrom('gaia_credit_cycle').select(cycleColumns)
     .where('ends_on', '<=', today).orderBy('ends_on', 'desc').executeTakeFirst();
   if (!cycle) return;
   for (;;) {
-    const plan = await nextPlan(database, cycle);
-    if (!plan) return;
-    const { next } = plan;
-    const renewal = await database.selectFrom('gaia_credit_renewal').select('renewal_day')
-      .where('cycle_id', '=', cycle.id).executeTakeFirstOrThrow();
+    const view = await renewalView(database, cycle);
+    if (!view) return;
+    const { renewal, next } = view;
     const { id } = await database.insertInto('gaia_credit_cycle').values({
       starts_on: next.startsOn, ends_on: next.endsOn, envelope: next.envelope,
     }).returning('id').executeTakeFirstOrThrow();
@@ -160,13 +172,14 @@ async function snapshot(database: Executor, actorId: string, cycle: CycleInput &
     .orderBy('consumedMicro', 'desc').orderBy('model').$narrowType<{ consumedMicro: bigint }>().execute())
     .map(({ consumedMicro, ...entry }) => ({ ...entry, consumed: toCredits(consumedMicro) }));
   const consumedMicro = await companyConsumed(database, cycle.id);
-  const envelopeMicro = microBudget(cycle.envelope);
+  const envelopeMicro = toMicrocredits(cycle.envelope);
   const remainingMicro = envelopeMicro > consumedMicro ? envelopeMicro - consumedMicro : 0n;
   const members = (await memberBalances(database, cycle.id).orderBy('consumedMicro', 'desc').orderBy('user.email').execute())
     .map(({ consumedMicro: memberConsumed, ...member }) => ({ ...member, consumed: toCredits(memberConsumed) }));
+  const view = await renewalView(database, cycle);
   return {
     cycle: { ...cycle, consumed: toCredits(consumedMicro), remaining: toCredits(remainingMicro) },
-    ...await nextPlan(database, cycle),
+    ...(view ? { recurring: view.recurring, supplement: view.supplement, next: view.next } : undefined),
     members,
     byModel,
     alerts: await unreadAlerts(database, 'company', actorId),
@@ -267,15 +280,10 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
         const cycle = await currentCreditCycle(transaction).select(['id', 'envelope']).executeTakeFirst();
         const alerts = await unreadAlerts(transaction, 'individual', userId);
         if (!cycle) return { percentUsed: null, exhausted: true, alerts };
-        const [balance, totalConsumed] = await Promise.all([
-          individualBalance(transaction, cycle.id, userId),
-          companyConsumed(transaction, cycle.id),
-        ]);
-        const envelopeMicro = microBudget(cycle.envelope);
-        const exhausted = totalConsumed >= envelopeMicro || (balance.limit !== null && balance.consumed >= balance.limit);
+        const { limit, consumed, isExhausted } = await cycleUsageState(transaction, cycle, userId);
         return {
-          percentUsed: percentUsed(balance.consumed, balance.limit),
-          exhausted,
+          percentUsed: percentUsed(consumed, limit),
+          exhausted: isExhausted(),
           alerts,
         };
       });
@@ -316,8 +324,8 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
           changes.push({ memberId, limit });
           events.push({ actor_email: actor.email, action: 'member_limit_changed' as const,
             target_email: current.email });
-          const prevMicro = previousLimit === null ? null : microBudget(previousLimit);
-          const nextMicro = limit === null ? null : microBudget(limit);
+          const prevMicro = previousLimit === null ? null : toMicrocredits(previousLimit);
+          const nextMicro = limit === null ? null : toMicrocredits(limit);
           if (!reachesThreshold(current.consumedMicro, prevMicro) && reachesThreshold(current.consumedMicro, nextMicro)) {
             alerts.push({ cycle_id: cycle.id, scope: 'individual', subject: memberId });
           }
@@ -340,12 +348,8 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
         if (!await member(transaction, userId)) return;
         const cycle = await currentCreditCycle(transaction).select(['id', 'envelope']).executeTakeFirst();
         if (!cycle) return;
-        const [balance, totalConsumed] = await Promise.all([
-          individualBalance(transaction, cycle.id, userId),
-          companyConsumed(transaction, cycle.id),
-        ]);
-        if (totalConsumed >= microBudget(cycle.envelope)) return;
-        if (balance.limit !== null && balance.consumed >= balance.limit) return;
+        const { isExhausted } = await cycleUsageState(transaction, cycle, userId);
+        if (isExhausted()) return;
         return { cycleId: cycle.id, userId };
       });
     },
@@ -372,14 +376,9 @@ export function creditsStore(database: Kysely<TenantDatabase>) {
         if (!cycle || !await member(transaction, userId)) {
           return { charged: prior ? toCredits(prior.charged_microcredits) : 0, exhausted: true };
         }
-        const [{ limit, consumed }, totalConsumed] = await Promise.all([
-          individualBalance(transaction, cycleId, userId),
-          companyConsumed(transaction, cycleId),
-        ]);
-        const envelopeMicro = microBudget(cycle.envelope);
-        const isExhausted = (companyTotal: bigint, userTotal: bigint) =>
-          companyTotal >= envelopeMicro || (limit !== null && userTotal >= limit);
-        if (prior) return { charged: toCredits(prior.charged_microcredits), exhausted: isExhausted(totalConsumed, consumed) };
+        const { limit, consumed, totalConsumed, envelopeMicro, isExhausted } =
+          await cycleUsageState(transaction, { id: cycleId, envelope: cycle.envelope }, userId);
+        if (prior) return { charged: toCredits(prior.charged_microcredits), exhausted: isExhausted() };
         const companyRemaining = envelopeMicro > totalConsumed ? envelopeMicro - totalConsumed : 0n;
         const individualRemaining = limit === null ? null : (limit > consumed ? limit - consumed : 0n);
         const cap = individualRemaining === null ? companyRemaining

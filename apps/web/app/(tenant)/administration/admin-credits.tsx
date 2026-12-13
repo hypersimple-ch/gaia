@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
 import { CreditNotices } from "../credit-notice";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData } from "./admin-data";
-import { creditLimitChanges, MAX_CREDIT_LIMIT, parseCreditLimit, useCreditDraft } from "./admin-credit-draft";
+import { useCreditDraft } from "./admin-credit-draft";
+import { creditLimitChanges, MAX_CREDIT_LIMIT, parseCreditLimit } from "./credit-limit-draft";
 
 // Consumption is fractional (microcredit precision, ticket #216); limits and envelopes stay whole credits.
 const units = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 6 });
@@ -17,7 +18,7 @@ function cappedPercent(consumed: number, total: number) {
 
 type Cycle = {
   id: string; startsOn: string; endsOn: string; envelope: number;
-  consumed: number; remaining?: number;
+  consumed: number;
 };
 type CreditSnapshot = {
   cycle: Cycle;

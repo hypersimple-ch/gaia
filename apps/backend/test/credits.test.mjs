@@ -1,6 +1,6 @@
 // Fractional AI credits (ticket #216): debits are computed in exact sub-credit units (microcredits,
 // 1e-6 credit) from the per-assignment tariffs in credits per million tokens, with no per-call ceiling.
-// Caps, deduplication, 80% alerts, budget isolation and interrupted-call settlement keep working with
+// Caps, deduplication, 80% alerts, workspace isolation and interrupted-call settlement keep working with
 // fractional amounts. The recipe runs without real keys or paid inference: synthetic services only.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -62,7 +62,7 @@ async function tenant(t, { testOrigins = '' } = {}) {
   };
 }
 
-async function login(t, { envelope = 100, budget = envelope } = {}) {
+async function login(t, { envelope = 100, limit = envelope } = {}) {
   const email = 'credits@example.test', password = 'Credits-fiction-2026';
   const invite = await t.request('/api/provision', { auth: true, body: { email, name: 'Fiction', logoUrl: '', color: '#315c49' } });
   assert.equal(invite.status, 200);
@@ -71,7 +71,7 @@ async function login(t, { envelope = 100, budget = envelope } = {}) {
   const session = await t.request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
   const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-  const cycle = await fundFirstMember(t.request, cookie, { envelope, budget });
+  const cycle = await fundFirstMember(t.request, cookie, { envelope, limit });
   return { cookie, ...cycle };
 }
 
@@ -165,8 +165,8 @@ test('Alpes and Jura debit B/clé 1/flash-v4 fractionally at their own tariffs',
   const serviceB = await syntheticService(t);
   const alpes = await tenant(t, { testOrigins: serviceB.origin });
   const jura = await tenant(t, { testOrigins: serviceB.origin });
-  const alpesLogin = await login(alpes, { envelope: 3, budget: 3 });
-  const juraLogin = await login(jura, { envelope: 3, budget: 3 });
+  const alpesLogin = await login(alpes, { envelope: 3, limit: 3 });
+  const juraLogin = await login(jura, { envelope: 3, limit: 3 });
   for (const space of [alpes, jura]) {
     await pushConnection(space, 'connexion-b-cle-1', 'B/clé 1', `${serviceB.origin}/v1`, keys.b1);
   }
@@ -198,7 +198,7 @@ test('Alpes and Jura debit B/clé 1/flash-v4 fractionally at their own tariffs',
   assert.equal(juraSummary.byModel[0].consumed, 0.75);
   assert.equal((await own(jura, juraLogin.cookie)).percentUsed, 25);
 
-  // The Alpes debit did not leak into Jura's budget, nor the reverse.
+  // The Alpes debit did not leak into Jura's envelope, nor the reverse.
   assert.equal((await admin(alpes, alpesLogin.cookie)).cycle.consumed, 0.25);
   assert.equal(serviceB.received.length, 2);
   for (const received of serviceB.received) {
@@ -211,7 +211,7 @@ test('Alpes and Jura debit B/clé 1/flash-v4 fractionally at their own tariffs',
 // event deduplication, and the 80% threshold — all in exact sub-credit units.
 test('fractional usage is capped exactly, deduplicated, and crosses the 80% threshold', { timeout: 60_000, skip: !databaseUrl }, async t => {
   const space = await tenant(t);
-  const { cookie, memberId, cycleId } = await login(space, { envelope: 100, budget: 100 });
+  const { cookie, memberId, cycleId } = await login(space, { envelope: 100, limit: 100 });
   const limit = (limits) => space.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits } });
   await space.accounting(async accounting => {
     const step = await accounting.startStep(memberId);
@@ -232,11 +232,11 @@ test('fractional usage is capped exactly, deduplicated, and crosses the 80% thre
     assert.equal(personal.exhausted, false);
     assert.equal(personal.alerts.length, 1);
     assert.deepEqual((await admin(space, cookie)).alerts, [], 'the company envelope is not at its threshold yet');
-    // The remaining 0.1 caps a larger fractional event exactly: no leak beyond the budget.
+    // The remaining 0.1 caps a larger fractional event exactly: no leak beyond the individual limit.
     const capped = { id: randomUUID(), model: 'Modèle B', weightedMicrocredits: 750_000 };
     assert.deepEqual(await accounting.recordUsage(step, capped), { charged: 0.1, exhausted: true });
     assert.deepEqual(await accounting.recordUsage(step, capped), { charged: 0.1, exhausted: true });
-    assert.equal(await accounting.startStep(memberId), undefined, 'an exhausted budget authorizes no further step');
+    assert.equal(await accounting.startStep(memberId), undefined, 'an exhausted individual limit authorizes no further step');
   });
   const summary = await admin(space, cookie);
   assert.equal(summary.cycle.consumed, 80);
@@ -247,9 +247,9 @@ test('fractional usage is capped exactly, deduplicated, and crosses the 80% thre
 });
 
 // A fractional settlement after expiry debits the authorizing cycle's remaining balance, never the next.
-test('fractional usage completed after expiry settles once against the authorizing budget', { timeout: 60_000, skip: !databaseUrl }, async t => {
+test('fractional usage completed after expiry settles once against the authorizing individual limit', { timeout: 60_000, skip: !databaseUrl }, async t => {
   const space = await tenant(t);
-  const { cookie, memberId, cycleId, startsOn, endsOn } = await login(space, { envelope: 100, budget: 1 });
+  const { cookie, memberId, cycleId, startsOn, endsOn } = await login(space, { envelope: 100, limit: 1 });
   const nextId = randomUUID();
   await space.accounting(async accounting => {
     const step = await accounting.startStep(memberId);
@@ -270,7 +270,7 @@ test('fractional usage completed after expiry settles once against the authorizi
 
 test('shared envelope works without limits, and optional limits cap without reserving', { timeout: 60_000, skip: !databaseUrl }, async t => {
   const space = await tenant(t);
-  const { cookie, memberId, cycleId } = await login(space, { envelope: 10, budget: null });
+  const { cookie, memberId, cycleId } = await login(space, { envelope: 10, limit: null });
   // Removed allocation endpoints return 404.
   assert.equal((await space.request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, limits: [] } })).status, 404);
   assert.equal((await space.request('/api/admin/credits/next-allocations', { method: 'PUT', cookie, body: { cycleId, limits: [] } })).status, 404);

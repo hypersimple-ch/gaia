@@ -4,8 +4,6 @@ import { createContext, useContext, useEffect, useState, type Dispatch, type Rea
 import { flushSync } from "react-dom";
 import type { CreditDraft } from "./credit-limit-draft";
 
-export { creditLimitChanges, MAX_CREDIT_LIMIT, parseCreditLimit, type CreditDraft } from "./credit-limit-draft";
-
 const CreditDraftContext = createContext<[CreditDraft | null, Dispatch<SetStateAction<CreditDraft | null>>] | null>(null);
 
 export function CreditDraftProvider({ children }: { children: ReactNode }) {
