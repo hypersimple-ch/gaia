@@ -37,7 +37,7 @@ function RecoveryFields({ workspace, action, csrf, scope }: { workspace: Workspa
       <input type="hidden" name="vue" value={typeof scope.vue === 'string' ? scope.vue : ''} />
       <input type="hidden" name="q" value={typeof scope.q === 'string' ? scope.q : ''} />
       {secret && <>
-        <h3>{workspaceActionLabel(action, workspace).replace(/…$/, '')}</h3>
+        <h3>{workspaceActionLabel(action, workspace)}</h3>
         <p>{action === 'recover' ? 'Vérifiez l’état de l’instance dans l’outil d’exploitation avant de reprendre.' : 'Si le secret a changé, récupérez le secret de cette instance dans l’outil d’exploitation.'}</p>
         {askOrigin && <RecoveryInput name="origin" label="Origine HTTPS confirmée" type="url" help="Sans barre oblique finale." invalidMessage="Indiquez l’origine HTTPS confirmée." />}
         <RecoveryInput name="provisionSecret" label="Secret de provisionnement" type="password" invalidMessage="Indiquez le secret de provisionnement." initialError={scope.reprise === 'secret' ? 'Le secret de provisionnement est invalide. Vérifiez-le dans l’outil d’exploitation, puis réessayez.' : undefined} />

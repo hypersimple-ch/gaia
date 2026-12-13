@@ -9,6 +9,48 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { assertNoTouchZone, assertTouchZones, withTouchPage } from './recette-touch-zone.mjs';
+
+// Each row of the inventory reads at once (#230): the cells are aligned at the top, the first line of each
+// cell (name, origin, status, action, « … ») on the same line, and every action starts at the same edge of its
+// column with the same size, whether it is a link or a button. On a phone, where the cells of a row stack,
+// the actions keep their edge and their size.
+async function assertRowsReadAtOnce(page, { stacked = false } = {}) {
+  const rows = await page.locator('.inventory-table tbody tr').evaluateAll(rows => rows.map(row => {
+    const firstLine = (element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: node => node.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+      const text = walker.nextNode();
+      if (!text) return null;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const [rect] = range.getClientRects();
+      return { middle: rect.top + rect.height / 2, left: rect.left };
+    };
+    const cells = [...row.cells].map(cell => ({ verticalAlign: getComputedStyle(cell).verticalAlign, line: firstLine(cell) }));
+    const action = row.querySelector('.gaia-table-action');
+    const more = row.querySelector('.inventory-more')?.getBoundingClientRect();
+    const actionCell = row.cells[3].getBoundingClientRect();
+    return {
+      name: row.cells[0].innerText.split('\n')[0],
+      cells,
+      more: more && more.top + more.height / 2,
+      action: action && {
+        tag: action.tagName,
+        left: firstLine(action).left - actionCell.left - parseFloat(getComputedStyle(row.cells[3]).paddingInlineStart),
+        style: ['minBlockSize', 'fontSize', 'fontWeight', 'lineHeight'].map(property => getComputedStyle(action)[property]).join(' '),
+      },
+    };
+  }));
+  for (const { name, cells, more } of stacked ? [] : rows) {
+    assert.deepEqual(cells.map(cell => cell.verticalAlign), ['top', 'top', 'top', 'top'], `cellules de « ${name} » alignées en haut`);
+    const middles = [...cells.map(cell => cell.line?.middle), more].filter(value => value !== undefined && value !== null);
+    assert.ok(Math.max(...middles) - Math.min(...middles) <= 1.5, `premières lignes de « ${name} » sur la même ligne : ${middles.map(value => value.toFixed(1)).join(', ')}`);
+  }
+  const actions = rows.filter(row => row.action).map(row => row.action);
+  assert.deepEqual(new Set(actions.map(action => action.tag)), new Set(['A', 'BUTTON']), 'un lien et un bouton parmi les actions');
+  for (const action of actions) assert.ok(Math.abs(action.left) <= 0.5, `action au bord de sa colonne (${action.tag}, ${action.left.toFixed(1)} px)`);
+  assert.equal(new Set(actions.map(action => action.style)).size, 1, `actions de même taille : ${actions.map(action => action.style).join(' ; ')}`);
+}
 
 // Read-only acceptance against the real provider with a disposable SQLite inventory.
 // No operation against a tenant or existing provider inventory is performed.
@@ -72,12 +114,15 @@ try {
     await filter.click();
     await page.getByRole('option', { name: label, exact: true }).click();
   }
-  const companies = page.getByRole('row').filter({ hasText: /fixture-/ });
+  // A row of the inventory is told by the link to the fiche of its espace: its identifier is no longer shown
+  // under its name (#230).
+  const sheetLink = 'a[href^="/workspaces/fixture-"]';
+  const companies = page.getByRole('row').filter({ has: page.locator(sheetLink) });
   async function expectRows(...names) {
-    await page.waitForFunction(({ expected }) => {
-      const rows = [...document.querySelectorAll('[role="row"], tr')].filter(row => row.textContent.includes('fixture-'));
+    await page.waitForFunction(({ expected, sheetLink }) => {
+      const rows = [...document.querySelectorAll('[role="row"], tr')].filter(row => row.querySelector(sheetLink));
       return rows.length === expected.length && rows.every((row, i) => row.textContent.includes(expected[i]));
-    }, { expected: names });
+    }, { expected: names, sheetLink });
   }
   async function searchFor(query) {
     await search.fill(query);
@@ -86,10 +131,14 @@ try {
   await expectRows('Alpes', 'Jura', 'Léman');
   assert.match(await companies.filter({ hasText: 'Alpes' }).innerText(), /Invitation prête/);
   assert.match(await companies.filter({ hasText: 'Jura' }).innerText(), /Déploiement non confirmé/);
-  assert.match(await companies.filter({ hasText: 'Léman' }).innerText(), /Transmission confirmée/);
+  assert.match(await companies.filter({ hasText: 'Léman' }).innerText(), /Invitation transmise/);
   assert.equal(await companies.filter({ hasText: 'Alpes' }).getByRole('link', { name: 'https://alpes.localhost' }).getAttribute('href'), 'https://alpes.localhost');
   assert.equal(await companies.filter({ hasText: 'Jura' }).getByRole('link', { name: /non confirmée/i }).count(), 0);
   assert.match(await companies.filter({ hasText: 'Jura' }).innerText(), /Non confirmée/);
+  // The identifier is no longer under the name, but the search still finds an espace by it (#230).
+  assert.doesNotMatch(await page.locator('.inventory-table').innerText(), /fixture-/);
+  await assertRowsReadAtOnce(page);
+  console.log('OK : plus d’identifiant sous le nom ; premières lignes des cellules alignées en haut, actions au même bord et à la même taille.');
   for (const query of ['lEMAN SERVICES', 'fixture-a-leman', 'lac.localhost']) {
     await searchFor(query);
     await expectRows('Léman');
@@ -112,9 +161,26 @@ try {
   assert.equal(await search.inputValue(), '');
   assert.match(await filter.innerText(), /Tous les états/);
   await page.setViewportSize({ width: 390, height: 844 });
+  await assertRowsReadAtOnce(page, { stacked: true });
   await searchFor('jura');
   await expectRows('Jura');
-  console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro et recherche sur écran étroit.');
+  console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro, actions au même bord et recherche sur écran étroit.');
+  // On a touch screen, a touch just above or below a button of the console still reaches it, icon-only
+  // buttons included; with a mouse, there is no zone (#228).
+  await withTouchPage(page, `${origin}/`, async touchPage => {
+    const more = touchPage.getByRole('button', { name: /^Plus d’actions pour / }).first();
+    await assertTouchZones([
+      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 36],
+      [touchPage.getByRole('link', { name: 'Créer un espace', exact: true }), 36],
+      [more, 32],
+      [touchPage.getByRole('button', { name: 'Actualiser le suivi', exact: true }), 48],
+    ]);
+    const moreBox = await more.boundingBox();
+    await touchPage.touchscreen.tap(moreBox.x + moreBox.width / 2, moreBox.y - 4);
+    await touchPage.getByRole('menu').waitFor();
+  });
+  await assertNoTouchZone(page.getByRole('button', { name: /^Plus d’actions pour / }).first());
+  console.log('OK : zone de toucher de 44 px autour des boutons de la page Espaces sur écran tactile, « … » compris ; aucune avec une souris.');
   await selectFilter('Déploiement bloqué');
   await companies.getByRole('link', { name: 'Renseigner le déploiement vérifié', exact: true }).click();
   await page.waitForURL(url => url.hash === '#reprise');
@@ -148,18 +214,20 @@ try {
     await settings.getByRole('link', { name, exact: true }).click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Jura', exact: true }).waitFor();
-    await page.getByText('Déploiement non confirmé', { exact: true }).first().waitFor();
+    // The banner of the fiche: « Déploiement non confirmé. <instruction> ».
+    await page.getByText('Déploiement non confirmé.', { exact: true }).waitFor();
   }
-  await page.getByRole('link', { name: 'Assistance', exact: true }).click();
-  await page.getByRole('heading', { name: 'Assistance' }).waitFor();
+  // Assistance is hidden until it exists (#56, #205).
+  assert.equal(await settings.getByRole('link', { name: 'Assistance' }).count(), 0);
   assert.equal(new URL(page.url()).origin, origin);
-  await page.getByText('Console fournisseur', { exact: true }).waitFor();
-  await page.getByRole('link', { name: 'Retour aux espaces' }).click();
+  // Still the console's header: at 390 px, its name sits in the closed « Menu » drawer.
+  await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
+  await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await expectRows('Jura');
   assert.equal(await search.inputValue(), 'jura');
   assert.match(await filter.innerText(), /Déploiement bloqué/);
-  assert.deepEqual(writes, [], 'Consulter les réglages et Assistance ne déclenche aucune opération.');
-  console.log('OK : cinq sections, Assistance sous identité fournisseur et retour aux mêmes critères.');
+  assert.deepEqual(writes, [], 'Consulter les réglages ne déclenche aucune opération.');
+  console.log('OK : cinq sections, sans Assistance, et retour aux mêmes critères.');
 } finally {
   await browser?.close();
   if (provider && provider.exitCode === null && provider.signalCode === null) {

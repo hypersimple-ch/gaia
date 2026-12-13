@@ -130,51 +130,55 @@ try {
   });
 
   await page.goto(`${origin}/service-ia`);
+  await page.getByRole('button', { name: 'Déclarer un service IA' }).click();
   await page.getByLabel('Nom du service').fill('Orion');
   await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v1`);
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
-  await page.getByRole('heading', { name: 'Orion', level: 2 }).waitFor();
+  await page.getByRole('heading', { name: 'Orion', level: 3 }).waitFor();
 
-  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 2 }) });
+  const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 3 }) });
 
-  await orionSection.getByLabel('Nom de la connexion').fill('Production');
-  await orionSection.getByLabel('Clé').fill(prodInitialKey);
-  await orionSection.getByRole('button', { name: 'Enregistrer la connexion' }).click();
-  await orionSection.getByText('Production · aucun espace concerné').waitFor();
+  await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
+  await page.getByLabel('Nom de la connexion').fill('Production');
+  await page.getByLabel('Clé', { exact: true }).fill(prodInitialKey);
+  await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await orionSection.getByRole('heading', { name: 'Production · aucun espace', level: 4, exact: true }).waitFor();
 
-  await orionSection.getByLabel('Nom de la connexion').fill('Essais');
-  await orionSection.getByLabel('Clé').fill(essaisInitialKey);
-  await orionSection.getByRole('button', { name: 'Enregistrer la connexion' }).click();
-  await orionSection.getByText('Essais · aucun espace concerné').waitFor();
+  await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
+  await page.getByLabel('Nom de la connexion').fill('Essais');
+  await page.getByLabel('Clé', { exact: true }).fill(essaisInitialKey);
+  await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await orionSection.getByRole('heading', { name: 'Essais · aucun espace', level: 4, exact: true }).waitFor();
 
-  const prodDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Production ·' });
-  const essaisDetails = orionSection.locator('details.service-ia-connection', { hasText: 'Essais ·' });
-  const prodId = (await prodDetails.getAttribute('id')).replace(/^connexion-/, '');
+  const prodConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Production · /, level: 4 }) });
+  const essaisConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Essais · /, level: 4 }) });
+  const prodId = (await prodConnection.getAttribute('id')).replace(/^connexion-/, '');
 
-  await prodDetails.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
-  await prodDetails.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
-  await prodDetails.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
+  await prodConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
 
   for (const [slug, name, inputTariff, outputTariff] of [
     ['alpes', 'Rapide', '500', '800'],
     ['jura', 'Courant', '600', '900'],
   ]) {
     await page.goto(`${origin}/workspaces/${slug}/assignments`);
+    await page.getByRole('button', { name: 'Affecter un modèle' }).click();
     const form = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
     await form.getByRole('button', { name: /Modèle préenregistré/ }).click();
     await page.getByRole('option', { name: /Orion\/Production \/ atlas-v2/ }).click();
     await form.getByLabel('Nom de modèle affiché').fill(name);
     await form.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill(inputTariff);
     await form.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill(outputTariff);
-    await form.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
+    await page.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
     await page.getByText('Affectation poussée vers l’espace.').waitFor();
   }
 
   await page.goto(`${origin}/service-ia`);
-  await prodDetails.locator('summary', { hasText: 'Production · 2 espaces concernés' }).waitFor();
+  await prodConnection.getByRole('heading', { name: 'Production · 2 espaces', level: 4, exact: true }).waitFor();
 
   // A. Remplacer la clé on Orion / Production names Orion / Production, Alpes, and Jura before validation.
-  await prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await dialog.getByText('Orion / Production', { exact: true }).waitFor();
@@ -182,7 +186,7 @@ try {
   await dialog.getByText(/Alpes \(alpes\) — chat : atlas-v2/).waitFor();
   await dialog.getByText(/Jura \(jura\) — chat : atlas-v2/).waitFor();
 
-  const keyInput = dialog.getByLabel('Nouvelle clé');
+  const keyInput = dialog.getByLabel('Nouvelle clé', { exact: true });
   assert.equal(await keyInput.getAttribute('type'), 'password');
   assert.equal(await keyInput.getAttribute('autocomplete'), 'new-password');
 
@@ -193,21 +197,20 @@ try {
   assert.equal(rotateRequests, 0, 'Cancelling key replacement must send zero rotate requests');
 
   orionAuthLog.length = 0;
-  await prodDetails.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
-  await prodDetails.getByText('1 modèle découvert pour cette clé.').waitFor();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByText('1 modèle découvert pour cette clé.').waitFor();
   assert.deepEqual(orionAuthLog, [`Bearer ${prodInitialKey}`]);
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
   assert.equal(tenantState.jura.connections[prodId].key, prodInitialKey);
 
   // Reopening verifies rotationKey was cleared on cancel.
-  await prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
-  assert.equal(await dialog.getByLabel('Nouvelle clé').inputValue(), '');
+  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  assert.equal(await keyInput.inputValue(), '');
   await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
 
   // C. Remplacer la clé on Orion / Essais names Orion / Essais and states no space uses it.
-  await essaisDetails.locator('summary').click();
-  await essaisDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  await essaisConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   await dialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await dialog.getByText('Orion / Essais', { exact: true }).waitFor();
   await dialog.getByText('Connexion Orion / Essais : aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
@@ -215,8 +218,8 @@ try {
   await dialog.waitFor({ state: 'detached' });
 
   // D. Short invalid key ('trop-court'): 422 error under field, key unchanged.
-  await prodDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
-  await dialog.getByLabel('Nouvelle clé').fill('trop-court');
+  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  await keyInput.fill('trop-court');
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.getByText('La clé doit compter de 16 à 512 caractères imprimables, sans espace.').waitFor();
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
@@ -224,7 +227,7 @@ try {
 
   // E. Real replacement on Orion / Production (both Alpes & Jura ack): confirmation toast, both instances
   // received new key, subsequent discovery sends NEW Bearer token.
-  await dialog.getByLabel('Nouvelle clé').fill(prodNewKey);
+  await keyInput.fill(prodNewKey);
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('Rotation confirmée et acquittée par 2 instances.').waitFor();
@@ -234,20 +237,20 @@ try {
   assert.equal(tenantState.jura.pushedKeys[prodId].at(-1), prodNewKey);
 
   orionAuthLog.length = 0;
-  await prodDetails.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
-  await prodDetails.getByText('1 modèle découvert pour cette clé.').waitFor();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByText('1 modèle découvert pour cette clé.').waitFor();
   assert.deepEqual(orionAuthLog, [`Bearer ${prodNewKey}`]);
 
   // F. Real replacement on Orion / Essais (0 spaces): confirmation message and new key sent on discovery.
-  await essaisDetails.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
-  await dialog.getByLabel('Nouvelle clé').fill(essaisNewKey);
+  await essaisConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  await keyInput.fill(essaisNewKey);
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('Clé remplacée dans le registre (aucun espace concerné).').waitFor();
 
   orionAuthLog.length = 0;
-  await essaisDetails.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
-  await essaisDetails.getByText('1 modèle découvert pour cette clé.').waitFor();
+  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
+  await essaisConnection.getByText('1 modèle découvert pour cette clé.').waitFor();
   assert.deepEqual(orionAuthLog, [`Bearer ${essaisNewKey}`]);
 
   // G. Write-only verification: neither old nor new keys appear in DOM or SSR HTML of /service-ia or /workspaces/alpes/catalogue.

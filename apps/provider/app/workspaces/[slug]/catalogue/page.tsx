@@ -6,8 +6,6 @@ import { AssignmentsEditor } from '../assignments/assignments-editor';
 import { requireWorkspace } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 import '../assignments/assignments.css';
-import '../branding/branding.css';
-import './catalogue.css';
 
 export default async function CataloguePage({ params, searchParams }: {
   params: Promise<{ slug: string }>;
@@ -31,7 +29,7 @@ export default async function CataloguePage({ params, searchParams }: {
     } catch { /* Assignments cannot be pushed without reading the current state of the instance. */ }
   }
   return (
-    <WorkspaceSheet workspace={workspace} section="catalogue" csrf={auth.session.csrf} searchParams={await searchParams}>
+    <WorkspaceSheet workspace={workspace} section="catalogue" csrf={auth.session.csrf} email={auth.email} searchParams={await searchParams}>
       {editable ? (
         <AssignmentsEditor
           slug={slug}

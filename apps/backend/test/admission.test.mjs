@@ -252,6 +252,11 @@ test('supplier can correct the nominated address only before the first admin acc
   await assertAdmin(tenant, await sessionCookie(await signIn(tenant, alpinePassword)));
 });
 
+test('a workspace not yet provisioned shows Gaia in nuit', { timeout: 45_000 }, async (t) => {
+  const tenant = await tenantFixture(t)('default-branding.test');
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), { name: 'Gaia', logoUrl: '', color: '#263E6C' });
+});
+
 test('supplier can edit an existing workspace’s branding without replacing its invitation or session', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('branding.test');
   const original = { name: 'Alpine', logoUrl: '', color: '#315c49' };

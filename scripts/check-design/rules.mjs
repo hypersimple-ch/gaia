@@ -56,16 +56,27 @@ const accentFallback = new RegExp(`var\\(\\s*${accent.property}\\s*,\\s*$`);
 // `valuePrefix` is the text of the value that precedes the colour.
 const isLiteralAccent = (colour, valuePrefix) => colour?.name === accent.colour && !accentFallback.test(valuePrefix);
 
-// The finding for a literal colour, if any.
-function colourFinding(literal, valuePrefix, colours) {
+// The shared UI package may also name nuit beside its other colours, as `--nuit: <nuit>`, so that the fallback
+// reads var(--gaia-accent, var(--nuit)). A reference to that property anywhere else is nuit written in hard.
+const nuitProperty = `--${accent.colour}`;
+const nuitReference = new RegExp(`var\\(\\s*${nuitProperty}\\s*\\)`, 'g');
+const definesNuit = (shared, property, valuePrefix) => shared && property === nuitProperty && /^\s*$/.test(valuePrefix);
+
+const accentFinding = (text) => ({
+  rule: 'accent',
+  value: text,
+  message: `nuit écrit en dur « ${text} » : il resterait nuit pour chaque client ; autorisé : var(${accent.property}), la couleur de l’apparence de l’espace (nuit seulement comme sa valeur de secours), ou une exception dans DESIGN.md.`,
+});
+
+// The references to --nuit of a value that are not the direct fallback of the accent, with their offset.
+const nuitReferences = (value) => [...value.matchAll(nuitReference)]
+  .filter((match) => !accentFallback.test(value.slice(0, match.index)))
+  .map((match) => ({ offset: match.index, finding: accentFinding(match[0]) }));
+
+// The finding for a literal colour, if any. `nuitDefinition` is true where the shared UI package defines --nuit.
+function colourFinding(literal, valuePrefix, colours, nuitDefinition = false) {
   const match = colours.find((colour) => sameRgb(colour.rgb, literal.rgb));
-  if (isLiteralAccent(match, valuePrefix)) {
-    return {
-      rule: 'accent',
-      value: literal.text,
-      message: `nuit écrit en dur « ${literal.text} » : il resterait nuit pour chaque client ; autorisé : var(${accent.property}), la couleur de l’apparence de l’espace (nuit seulement comme sa valeur de secours), ou une exception dans DESIGN.md.`,
-    };
-  }
+  if (isLiteralAccent(match, valuePrefix) && !nuitDefinition) return accentFinding(literal.text);
   if (match) return null;
   const nearest = colours.toSorted((a, b) => distance(a.rgb, literal.rgb) - distance(b.rgb, literal.rgb))[0];
   const throughAccent = isLiteralAccent(nearest, valuePrefix) ? `, par var(${accent.property})` : '';
@@ -78,15 +89,17 @@ function colourFinding(literal, valuePrefix, colours) {
 }
 
 // Every literal colour of a stylesheet, or of a component's style, belongs to the DESIGN.md palette.
-function colourRule({ text, component, design: { colours } }) {
+function colourRule({ text, component, shared, design: { colours } }) {
   const findings = [];
   const declarations = component ? component.values : cssDeclarations(text);
   for (const { property, value, index } of declarations) {
     const names = namedColoursIn(property, value);
     for (const literal of colourLiterals(value, { names })) {
-      const finding = colourFinding(literal, value.slice(0, literal.offset), colours);
+      const prefix = value.slice(0, literal.offset);
+      const finding = colourFinding(literal, prefix, colours, definesNuit(shared, property, prefix));
       if (finding) findings.push({ line: lineAt(text, index + literal.offset), ...finding });
     }
+    for (const { offset, finding } of nuitReferences(value)) findings.push({ line: lineAt(text, index + offset), ...finding });
   }
   return findings;
 }
@@ -222,6 +235,7 @@ function tailwindRule({ text, component, shared, design: { colours, radii, fontS
       const push = (at, finding) => finding && findings.push({ line: lineAt(text, holder.index + offset + at), ...finding });
       const literalColours = [...colourLiterals(value)];
       for (const literal of literalColours) push(literal.offset, colourFinding(literal, value.slice(0, literal.offset), colours));
+      for (const { offset: at, finding } of nuitReferences(value)) push(at, finding);
       if (utility === 'rounded') {
         for (const literal of lengthLiterals(value)) push(literal.offset, radiusFinding(literal, radii));
       } else if (utility === 'text' && typeHint !== 'color' && literalColours.length === 0) {

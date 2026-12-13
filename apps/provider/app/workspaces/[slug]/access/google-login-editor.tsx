@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, ActionToast, GaiaModal, RefreshButton } from '@gaia/ui';
+import { ActionButton, ActionToast, GaiaModal, Notice, RefreshButton } from '@gaia/ui';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { GoogleLoginSetting } from '../../../../src/workspaces';
@@ -54,8 +54,12 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
   }
 
   return <section className="gaia-form" aria-label="Réglage de la connexion Google">
-    <p aria-live="polite">Connexion Google : <strong>{setting ? setting.google ? brokerConfigured ? 'Activée' : 'Indisponible' : 'Désactivée' : 'État indisponible'}</strong></p>
-    {!brokerConfigured && <p className="branding-note">La connexion Google n’est pas configurée chez le fournisseur.</p>}
+    {setting ? (
+      <p aria-live="polite">Connexion Google : <strong>{setting.google ? brokerConfigured ? 'Activée' : 'Indisponible' : 'Désactivée'}</strong></p>
+    ) : (
+      <Notice error>Connexion Google : <strong>État indisponible</strong></Notice>
+    )}
+    {!brokerConfigured && <p className="provider-muted">La connexion Google n’est pas configurée chez le fournisseur.</p>}
     {setting ? <div className="provider-form-actions">
       <ActionButton variant="primary" isPending={pending && !confirmDisable} isDisabled={refreshing || (!setting.google && !brokerConfigured)}
         onPress={() => setting.google ? setConfirmDisable(true) : void change(true)}>
@@ -72,7 +76,7 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
       onClose={() => setConfirmDisable(false)} isPending={pending}
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => setConfirmDisable(false) },
-        { id: 'disable', label: 'Désactiver', variant: 'primary', isPending: pending, pendingLabel: 'Désactivation…', onPress: () => void change(false) },
+        { id: 'disable', label: 'Désactiver', variant: 'destructive', isPending: pending, pendingLabel: 'Désactivation…', onPress: () => void change(false) },
       ]}>{null}</GaiaModal>}
   </section>;
 }

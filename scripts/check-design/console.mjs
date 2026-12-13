@@ -14,11 +14,11 @@ export const inventaire = [
   { slug: 'fiduciaire-leman', nom: 'Fiduciaire et Gérance du Léman SA', suivi: 'Invitation non confirmée' },
   { slug: 'menuiserie-jura', nom: 'Menuiserie du Jura', suivi: 'Échec du déploiement' },
   { slug: 'studio-rhone', nom: 'Studio Rhône', suivi: 'Déploiement en cours' },
-  { slug: 'carbone-architectes', nom: 'Carbone Architectes', suivi: 'Transmission confirmée' },
+  { slug: 'carbone-architectes', nom: 'Carbone Architectes', suivi: 'Invitation transmise' },
   { slug: 'rouge-conseil', nom: 'Rouge Conseil', suivi: 'Renouvellement refusé' },
 ];
 
-// The espace whose fiche — apparence, accès, capacités, routes IA, crédits IA, assistance — is opened.
+// The espace whose fiche — apparence, accès, capacités, routes IA, crédits IA — is opened.
 export const [espaceOuvert] = inventaire;
 
 // The address of the first administrateur of each espace.

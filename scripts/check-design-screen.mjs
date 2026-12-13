@@ -25,7 +25,7 @@ import { consoleReaders, consoleScreens, consoleSessions } from './check-design/
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
-import { coverageOf, planOf, ScreenListError, screens, shardOf, stateLabel } from './check-design/screens.mjs';
+import { coverageOf, planOf, ScreenListError, screens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
 import { startDisposableConsoles } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
@@ -45,9 +45,6 @@ const slug = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLo
 const captureOf = (render, pass, viewport) =>
   join(captures, `${[render.ecran, stateLabel(render), pass.apparence.nom, ...(pass.forcedColours ? ['couleurs forcées'] : [])]
     .map(slug).join('_')}_${viewport.width}px.png`);
-
-// A phone and a laptop.
-const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
 
 // Two image pixels per CSS pixel, as on the screens the captures are looked at: at one, they show blurred.
 // The rules measure in CSS pixels, whatever the density.
@@ -362,7 +359,7 @@ try {
     // Every state of a plan at each width, in one pass, each on the site `siteOf` gives for it.
     async function inspectPlan(list, siteOf, pass) {
       for (const render of list) {
-        for (const viewport of viewports) {
+        for (const viewport of viewports.filter(({ width }) => render.largeurs.includes(width))) {
           // An interruption stops the check here, instead of opening the screens that remain.
           tenant.signal.throwIfAborted();
           tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);

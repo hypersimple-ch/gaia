@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   connectionChoiceLabel,
-  connectionSummaryText,
+  connectionTitle,
+  discoveredGroup,
   firstParam,
-  initialOpenConnections,
   keyReplacementScopeText,
+  missingModelWarning,
+  modelColumns,
+  notCommunicatedLegend,
   selectedConnection,
   serviceIaHref,
 } from '../src/service-ia.ts';
@@ -50,16 +53,81 @@ test('selectedConnection resolves a matching service and connection or returns u
   );
 });
 
-test('connectionSummaryText formats the connection label with exact singular, plural, or zero space count', () => {
-  assert.equal(connectionSummaryText('Essais', 0), 'Essais · aucun espace concerné');
-  assert.equal(connectionSummaryText('Unique', 1), 'Unique · 1 espace concerné');
-  assert.equal(connectionSummaryText('Production', 2), 'Production · 2 espaces concernés');
+test('connectionTitle names the connection and how many espaces use it', () => {
+  assert.deepEqual(connectionTitle('clé 2', 0), { name: 'clé 2', scope: 'aucun espace' });
+  assert.deepEqual(connectionTitle('Unique', 1), { name: 'Unique', scope: '1 espace' });
+  assert.deepEqual(connectionTitle('clé 1', 2), { name: 'clé 1', scope: '2 espaces' });
 });
 
-test('initialOpenConnections opens only the selected connection when targeted, otherwise connections in use', () => {
-  assert.deepEqual([...initialOpenConnections(services)], ['conn-prod', 'conn-unique']);
-  assert.deepEqual([...initialOpenConnections(services, 'conn-essais')], ['conn-essais']);
-  assert.deepEqual([...initialOpenConnections(services, 'inconnu')], ['conn-prod', 'conn-unique']);
+const perMillion = (direction, amount) => ({ direction, amount, currency: 'CHF', unit: 'per_million_tokens' });
+
+test('modelColumns gives each column of a model what its service published', () => {
+  assert.deepEqual(modelColumns({
+    prices: [perMillion('input', '1.50'), perMillion('output', '6')],
+    capabilities: ['chat', 'tools'],
+    contextWindow: 262_144,
+    maxOutputTokens: 8_192,
+  }), {
+    price: { lines: ['1.50 CHF en entrée', '6 CHF en sortie'] },
+    capabilities: { lines: ['chat, tools'] },
+    contextWindow: { lines: ['262\u202f144 tokens'] },
+    maxOutputTokens: { lines: ['8\u202f192 tokens'] },
+  });
+});
+
+test('modelColumns shows « — » for each information the service does not communicate, and says it to a screen reader', () => {
+  assert.equal(notCommunicatedLegend, '« — » : information que le service ne communique pas.');
+  assert.deepEqual(modelColumns({ prices: [], capabilities: [], contextWindow: null, maxOutputTokens: null }), {
+    price: { lines: [{ shown: '—', spoken: 'non communiqué' }] },
+    capabilities: { lines: [{ shown: '—', spoken: 'non communiquées' }] },
+    contextWindow: { lines: [{ shown: '—', spoken: 'non communiquée' }] },
+    maxOutputTokens: { lines: [{ shown: '—', spoken: 'non communiquée' }] },
+  });
+});
+
+test('modelColumns gives a price per million tokens whatever the unit the service published it in', () => {
+  const price = (...prices) => modelColumns({ prices, capabilities: [], contextWindow: null, maxOutputTokens: null }).price;
+  assert.deepEqual(price({ direction: 'input', amount: '0.0000015', currency: 'CHF', unit: 'per_token' },
+    { direction: 'output', amount: '0.006', currency: 'CHF', unit: 'per_thousand_tokens' }),
+  { lines: ['1.5 CHF en entrée', '6 CHF en sortie'] });
+  assert.deepEqual(price({ direction: 'input', amount: '.5', currency: 'EUR', unit: 'per_token' }), {
+    lines: ['500000 EUR en entrée', { shown: '— en sortie', spoken: 'sortie non communiquée' }],
+  });
+  assert.deepEqual(price({ direction: 'output', amount: '3', currency: 'USD', unit: 'per_request' }), {
+    lines: [{ shown: '— en entrée', spoken: 'entrée non communiquée' }, '3 USD par per_request en sortie'],
+  });
+});
+
+const discovered = (count) => Array.from({ length: count }, (_, index) => ({ id: `modele-${index + 1}` }));
+
+test('discoveredGroup gathers the discovered models not pre-registered yet, under their count', () => {
+  const [alpha, beta, gamma] = [{ id: 'alpha-v2' }, { id: 'beta-v3' }, { id: 'gamma-v1' }];
+  assert.deepEqual(discoveredGroup([alpha, beta, gamma], [{ modelId: 'alpha-v2' }, { modelId: 'beta-v3' }]), {
+    title: 'Découverts, pas encore préenregistrés (1)',
+    filterable: false,
+    shown: [gamma],
+  });
+  assert.equal(discoveredGroup([alpha, beta], [{ modelId: 'alpha-v2' }, { modelId: 'beta-v3' }]), undefined);
+  assert.equal(discoveredGroup([], []), undefined);
+});
+
+test('discoveredGroup offers a filter beyond 8 discovered models, and only then filters', () => {
+  const eight = discoveredGroup(discovered(8), [], 'modele-1');
+  assert.equal(eight.filterable, false);
+  assert.equal(eight.shown.length, 8);
+
+  const nine = discoveredGroup(discovered(9), [], ' MODELE-9 ');
+  assert.equal(nine.filterable, true);
+  assert.equal(nine.title, 'Découverts, pas encore préenregistrés (9)');
+  assert.deepEqual(nine.shown, [{ id: 'modele-9' }]);
+  assert.equal(discoveredGroup(discovered(9), [], '').shown.length, 9);
+});
+
+test('missingModelWarning dates the disappearance of a model in Swiss time', () => {
+  assert.equal(missingModelWarning('flash-v4', '2026-12-01T23:30:00.000Z'),
+    'flash-v4 a disparu du service le 02.12.2026 : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
+  assert.equal(missingModelWarning('flash-v4', null),
+    'flash-v4 a disparu du service : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
 });
 
 test('connectionChoiceLabel clearly distinguishes service and named connection', () => {

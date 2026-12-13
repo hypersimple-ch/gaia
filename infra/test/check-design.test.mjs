@@ -351,6 +351,40 @@ test('reports a literal nuit outside the accent fallback', (t) => {
   ]);
 });
 
+test('lets the shared UI package name nuit as --nuit, for the accent fallback only', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': [
+      ':root {',
+      '  --nuit: #263E6C;',
+      '}',
+      '.screen {',
+      '  --accent: var(--gaia-accent, var(--nuit));',
+      '  --accent: var( --gaia-accent , var( --nuit ) );',
+      '  --link: var(--nuit);',
+      '  outline-color: var(--gaia-accent, color-mix(in srgb, var(--nuit) 50%, white));',
+      '  --nuit: #315c49;',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/web/app/page.css': ':root { --nuit: #263e6c; }\n.a { color: var(--gaia-accent, var(--nuit)); }\n',
+    'apps/web/app/mark.tsx': [
+      'export const Mark = () => <svg><path fill="var(--nuit)" d="M0 0" /></svg>;',
+      'export const Dot = () => <b className="bg-[var(--nuit)] text-[var(--gaia-accent,var(--nuit))]" />;',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(sorted(check(root).findings), [
+    { file: 'apps/web/app/mark.tsx', line: 1, rule: 'accent' },
+    { file: 'apps/web/app/mark.tsx', line: 2, rule: 'accent' },
+    // Only the shared UI package defines --nuit.
+    { file: 'apps/web/app/page.css', line: 1, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 7, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 8, rule: 'accent' },
+    { file: 'packages/ui/src/styles.css', line: 9, rule: 'couleur' },
+  ]);
+});
+
 test('reports an off-palette colour in an SVG paint attribute or a style value of a TSX component', (t) => {
   const root = fixture(t, {
     'apps/web/app/logo.tsx': [
