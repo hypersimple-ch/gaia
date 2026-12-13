@@ -6,24 +6,30 @@
 // With --shard=n/m, the findings of the rendered check are those of part n of m: only the entries of its own
 // passes are compared, and the first part alone judges the entries on lines of DESIGN.md.
 // With --base=<folder>, a checkout of the base branch of a pull request, it also fails on any entry the list
-// of the base branch does not hold: the list never gets longer. It then lists every change of DESIGN.md since
-// the base branch, the exceptions first, for whoever merges the pull request: a change alone does not fail.
-// With --prune, it rewrites the list without the entries the given findings no longer hold. It never adds one.
-// Usage: pnpm check:design:ratchet [--code=<file>] [--screen=<file>] [--shard=n/m] [--base=<folder>] [--prune] [root]
+// of the base branch does not hold, unless inherited: the list never gets longer otherwise. It then lists
+// every change of DESIGN.md since the base branch, the exceptions first, for whoever merges the pull request:
+// a change alone does not fail.
+// With --prune, it rewrites the list without the entries the given findings no longer hold.
+// With --inherit, it adds to the list the findings of the rendered check that are inherited: those the list
+// already holds on another screen (see inheritedFrom in check-design/ratchet.mjs). It never adds a finding of
+// a new kind, which still fails; nor does --base refuse an inherited entry, which it names to whoever merges.
+// Both together move the entries of a screen that changed name.
+// Usage: pnpm check:design:ratchet [--code=<file>] [--screen=<file>] [--shard=n/m] [--base=<folder>] [--prune] [--inherit] [root]
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DesignError, readHeader } from './check-design/design.mjs';
-import { addedEntries, checks, codeEntry, compare, exceptionChanges, formatList, labelOf, ListError, listName, passLabel, readList, screenEntry } from './check-design/ratchet.mjs';
+import { addedEntries, byInheritance, checks, codeEntry, compare, exceptionChanges, formatList, inheritedFrom, labelOf, ListError, listName, passLabel, readList, screenEntry, screensOf } from './check-design/ratchet.mjs';
 import { readOptions, stop } from './check-design/report.mjs';
 import { passes, ScreenListError, shardOf, stateLabel } from './check-design/screens.mjs';
 
 const name = 'Cliquet du design';
-const usage = 'pnpm check:design:ratchet [--code=<fichier>] [--screen=<fichier>] [--shard=n/m] [--base=<dossier>] [--prune] [racine]';
-const { values, given: { prune }, operands: roots } = readOptions(name, usage, process.argv.slice(2), ['code', 'screen', 'shard', 'base'], ['prune']);
+const usage = 'pnpm check:design:ratchet [--code=<fichier>] [--screen=<fichier>] [--shard=n/m] [--base=<dossier>] [--prune] [--inherit] [racine]';
+const { values, given: { prune, inherit }, operands: roots } = readOptions(name, usage, process.argv.slice(2), ['code', 'screen', 'shard', 'base'], ['prune', 'inherit']);
 if (values.code === undefined && values.screen === undefined && values.base === undefined) stop(name, `rien à juger. Usage : ${usage}`);
 if (values.shard !== undefined && values.screen === undefined) stop(name, `--shard ne va qu’avec --screen. Usage : ${usage}`);
+if (inherit && values.screen === undefined) stop(name, `--inherit ne va qu’avec --screen. Usage : ${usage}`);
 for (const option of ['code', 'screen']) if (values[option] === '') stop(name, `--${option} sans fichier. Usage : ${usage}`);
 if (values.base === '') stop(name, `--base sans dossier. Usage : ${usage}`);
 if (roots.length > 1) stop(name, `une seule racine, reçu ${roots.join(', ')}.`);
@@ -72,7 +78,7 @@ const count = (number, one, many) => `${number} ${number > 1 ? many : one}`;
 // The summary, in Markdown: printed, and shown on the page of the CI task.
 const summary = [`## ${name}`];
 let failed = false;
-let pruned = false;
+let rewritten = false;
 
 // The lines of DESIGN.md a checkout changes from another, as the hunks of a unified diff; none when it
 // changes nothing.
@@ -90,17 +96,24 @@ function changedLines(before, after) {
 if (values.base !== undefined) {
   const baseFolder = resolve(values.base);
 
-  // The entries the branch adds to the list fail.
+  // The entries the branch adds to the list fail, but for those the base branch already holds on another
+  // screen, which are named to whoever merges.
   const baseList = listOf(baseFolder);
   summary.push('', `### ${code(listName)} par rapport à la branche de base`, '');
-  const added = baseList ? addedEntries(known, baseList) : [];
+  const { inherited, refused } = baseList ? addedEntries(known, baseList) : { inherited: [], refused: [] };
   if (!baseList) summary.push('La branche de base n’a pas encore de liste des écarts connus : c’est sa création, rien à comparer.');
-  else if (!added.length) summary.push('Aucune entrée ajoutée à la liste.');
-  else {
+  else if (!inherited.length && !refused.length) summary.push('Aucune entrée ajoutée à la liste.');
+  if (refused.length) {
     failed = true;
-    summary.push(`**${count(added.length, 'entrée ajoutée', 'entrées ajoutées')}** à la liste, absente${added.length > 1 ? 's' : ''} de celle de la branche de base. `
-      + 'La liste ne s’allonge jamais : retirer ces entrées, et corriger les écarts.', '');
-    for (const entry of added) summary.push(`- ${code(labelOf(entry))}`);
+    summary.push(`**${count(refused.length, 'entrée ajoutée', 'entrées ajoutées')}** à la liste, absente${refused.length > 1 ? 's' : ''} de celle de la branche de base. `
+      + 'La liste ne s’allonge que d’écarts hérités : retirer ces entrées, et corriger les écarts.', '');
+    for (const entry of refused) summary.push(`- ${code(labelOf(entry))}`);
+  }
+  if (inherited.length) {
+    if (refused.length) summary.push('');
+    summary.push(`**${count(inherited.length, 'entrée héritée ajoutée', 'entrées héritées ajoutées')}** à la liste, pour la personne qui fusionne : `
+      + 'la branche de base connaît déjà chacun de ces écarts sur un autre écran.', '');
+    for (const { entry, from } of inherited) summary.push(`- ${code(labelOf(entry))} — déjà connu sur ${plain(screensOf(from))}`);
   }
 
   // Every change of DESIGN.md, the exceptions first. None fails: each is for a human to approve.
@@ -126,30 +139,43 @@ if (values.base !== undefined) {
 }
 
 // Judges the findings of one check against its list: the new findings and the entries to remove both fail.
-// With --prune, the entries to remove leave the list instead. `list` names the check, as its option does. Only
-// the entries `inScope` are compared: those the findings could hold, which `scope` names as an option of this
-// command. `label` names what was run, `whereOf` says where a finding is, and `others` how the findings that
-// share its entry are counted.
+// With --prune, the entries to remove leave the list instead. A new finding that the list already holds on
+// another screen is inherited: it fails like another, and with --inherit it enters the list instead. `list`
+// names the check, as its option does. Only the entries `inScope` are compared: those the findings could
+// hold, which `scope` names as an option of this command. `label` names what was run, `whereOf` says where a
+// finding is, and `others` how the findings that share its entry are counted.
 function judge({ list, label = '', scope = '', findings, entryOf, inScope = () => true, whereOf, others }) {
   const entries = known[list].filter(inScope);
-  const { added, stale } = compare(findings, entries, entryOf);
+  const { added: missing, stale } = compare(findings, entries, entryOf);
+  // A finding is inherited from the whole list, whatever the part that found it.
+  const { unknown: added, inherited } = byInheritance(missing.map((finding) => ({ ...finding, from: inheritedFrom(finding.entry, known[list]) })));
   summary.push('', `### ${code(`pnpm ${checks[list]}`)}${label}`, '');
-  if (!added.length && !stale.length) {
+  if (!missing.length && !stale.length) {
     summary.push(`Rien à signaler : aucun nouvel écart, aucune entrée à retirer (${count(entries.length, 'écart connu', 'écarts connus')}).`);
     return;
   }
+  const shown = ({ entry, findings: [first, ...rest], from }) => {
+    const more = rest.length ? ` (et ${count(rest.length, ...others)})` : '';
+    const source = from.length ? ` Déjà connu sur ${plain(screensOf(from))}.` : '';
+    return `- ${code(labelOf(entry))} — ${plain(whereOf(first))} : ${plain(first.message)}${more}${source}`;
+  };
   if (added.length) {
     failed = true;
-    summary.push(`**${count(added.length, 'nouvel écart', 'nouveaux écarts')}**, absent${added.length > 1 ? 's' : ''} de ${code(listName)} : à corriger avant la fusion.`, '');
-    for (const { entry, findings: [first, ...rest] } of added) {
-      const more = rest.length ? ` (et ${count(rest.length, ...others)})` : '';
-      summary.push(`- ${code(labelOf(entry))} — ${plain(whereOf(first))} : ${plain(first.message)}${more}`);
-    }
+    summary.push(`**${count(added.length, 'nouvel écart', 'nouveaux écarts')}**, absent${added.length > 1 ? 's' : ''} de ${code(listName)} : à corriger avant la fusion.`, '', ...added.map(shown));
   } else summary.push('Aucun nouvel écart.');
+  if (inherited.length && inherit) {
+    known[list] = [...known[list], ...inherited.map(({ entry }) => entry)];
+    rewritten = true;
+    summary.push('', `**${count(inherited.length, 'écart hérité ajouté', 'écarts hérités ajoutés')}** à ${code(listName)} : la liste le${inherited.length > 1 ? 's' : ''} tient déjà sur un autre écran.`, '', ...inherited.map(shown));
+  } else if (inherited.length) {
+    failed = true;
+    summary.push('', `**${count(inherited.length, 'écart hérité', 'écarts hérités')}**, que la liste tient déjà sur un autre écran : à corriger, ou à ajouter à la liste avec les mêmes écarts : `
+      + `${code(`pnpm check:design:ratchet --${list}=<fichier>${scope} --inherit`)}.`, '', ...inherited.map(shown));
+  }
   if (!stale.length) return;
   if (prune) {
     known[list] = known[list].filter((entry) => !stale.includes(entry));
-    pruned = true;
+    rewritten = true;
     summary.push('', `**${count(stale.length, 'entrée retirée', 'entrées retirées')}** de ${code(listName)} : l’écart n’est plus trouvé.`, '');
   } else {
     failed = true;
@@ -183,8 +209,8 @@ if (values.screen !== undefined) {
   });
 }
 
-// Only the entries removed change the file: a list nothing leaves stays as it is written.
-if (pruned) writeFileSync(join(root, listName), formatList(known));
+// Only the entries removed or inherited change the file: a list left as it was stays as it is written.
+if (rewritten) writeFileSync(join(root, listName), formatList(known));
 
 const text = `${summary.join('\n')}\n`;
 console.log(text);
