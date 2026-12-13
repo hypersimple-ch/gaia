@@ -32,24 +32,27 @@ permissions:
   contents: read
 
 # A new push to the pull request cancels the run it replaces: only the last
-# commit's result counts, and the design parts take up to 20 minutes each.
+# commit's result counts, and the design parts take up to 10 minutes each.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  drift:
-    name: Dérive plantée (${{ matrix.shard }}/3)
+  # The two copies of each part render side by side, each on a runner of its
+  # own: one after the other, a part took up to 20 minutes, its two renders
+  # end to end. Each part of a copy renders the same passes as the same part of
+  # « Design à l'écran » (about 10 minutes). The planted page itself is covered
+  # by pnpm test (design-drift.test.mjs), which fails as soon as the drift
+  # cannot be planted.
+  render:
+    name: Dérive plantée (${{ matrix.shard }}/3, copie ${{ matrix.copy }})
     runs-on: ubuntu-24.04
-    # Each part renders the same two passes as the same part of « Design à
-    # l'écran » (about 10 minutes), twice: on the unmodified copy, then on the
-    # planted copy. The planted page itself is covered by pnpm test
-    # (design-drift.test.mjs), which fails as soon as the drift cannot be planted.
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+        copy: [intacte, plantee]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -61,3 +64,40 @@ jobs:
       - run: pnpm test:design-drift
         env:
           DESIGN_DRIFT_SHARD: ${{ matrix.shard }}/3
+          DESIGN_DRIFT_COPY: ${{ matrix.copy }}
+          DESIGN_DRIFT_FINDINGS: ${{ runner.temp }}/${{ matrix.copy }}.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: derive-plantee-${{ matrix.shard }}-${{ matrix.copy }}
+          path: ${{ runner.temp }}/${{ matrix.copy }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each part compares what its planted copy adds to its unmodified copy, once
+  # every copy has rendered. It runs even when a render failed: skipped, it
+  # would count as passed, should it ever become a required check; it then
+  # fails on the missing findings file, and the other parts still compare.
+  compare:
+    name: Dérive plantée (${{ matrix.shard }}/3)
+    needs: render
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: derive-plantee-${{ matrix.shard }}-*
+          path: ${{ runner.temp }}/derive-plantee
+          merge-multiple: true
+      - run: pnpm test:design-drift
+        env:
+          DESIGN_DRIFT_SHARD: ${{ matrix.shard }}/3
+          DESIGN_DRIFT_COMPARE: ${{ runner.temp }}/derive-plantee

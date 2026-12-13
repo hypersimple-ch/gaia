@@ -86,7 +86,7 @@ else {
 // The fictitious espaces, served over HTTPS at https://<slug>.localhost:<port>, with a certificate made for
 // them that only the console trusts. Each answers its provisioning interfaces as console.mjs describes it;
 // `answer(answers)` replaces some of its answers, for the time of one state (« METHOD /path »: an answered
-// response of answers.mjs), and `answer()` restores them.
+// response of answers.mjs; « METHOD /path @slug » for one espace only), and `answer()` restores them.
 async function serveEspaces(directory) {
   const names = fournisseur.inventaire.map(({ slug }) => `DNS:${slug}.localhost`).join(',');
   const key = join(directory, 'espaces.key');
@@ -112,7 +112,8 @@ async function serveEspaces(directory) {
     let text = '';
     request.on('data', (chunk) => { text += chunk; });
     request.on('end', () => {
-      const replaced = answers[route];
+      // An answer replaced for every espace, or for this one only (« METHOD /path @slug »).
+      const replaced = answers[`${route} @${slug}`] ?? answers[route];
       if (replaced) return send(replaced.status, replaced.body);
       // The console pushes a connection then an AI route (ticket #212): the instance answers the applied
       // state, without the key it was given.
@@ -144,6 +145,8 @@ async function serveEspaces(directory) {
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
         case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
+        case 'GET /api/feedback/setting': return send(200, fournisseur.recueilAvis);
+        case 'GET /api/feedback/provider': return send(200, fournisseur.avisDe(slug));
         case 'GET /api/inference/routes':
           return send(200, {
             routes: fournisseur.affectationsDe(slug).map((item) => ({

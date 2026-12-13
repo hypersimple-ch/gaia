@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionButton, GaiaSkeleton, Notice, RefreshButton } from "@gaia/ui";
+import { ActionButton, ActionLink, GaiaSkeleton, Notice, RefreshButton } from "@gaia/ui";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -146,7 +146,7 @@ export function AdminLoadError({ status, retry, loading }: { status: number; ret
     <div className="tenant-admin-load-error">
       <Notice error>{status === 401 ? "Votre session a expiré." : status === 403
         ? "Vous n’avez plus accès à l’administration." : "Impossible de charger cette page."}</Notice>
-      {status === 401 ? <a href="/connexion">Se reconnecter</a> : status === 403 ? null
+      {status === 401 ? <ActionLink variant="secondary" size="md" href="/connexion">Se reconnecter</ActionLink> : status === 403 ? null
         : <ActionButton variant="secondary" size="md" type="button" onPress={retry}
           isPending={loading} pendingLabel="Nouvel essai…">Réessayer</ActionButton>}
     </div>

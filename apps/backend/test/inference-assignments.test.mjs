@@ -142,8 +142,9 @@ test('chat calls go through the pushed connection to the exact model, with no de
   const fast = models.find(model => model.name === 'Fast');
   assert.ok(good && fast, JSON.stringify(models));
 
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour', model: good.id } })).status, 202);
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour', model: good.id } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const view = await finished(request, cookie, id);
   assert.equal(view.status, 'complete', JSON.stringify(view));
   assert.equal(serviceA.received.length, 1);
@@ -180,8 +181,9 @@ test('a service that reports another model is refused, with no silent substituti
   await pushAssignment(request, 'route-good', { connectionId: 'connexion-a-cle-1', model: 'beta-v3', usage: 'chat', name: 'Good', inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500 });
   const { models } = await (await request('/api/chat/models', { cookie })).json();
   const good = models.find(model => model.name === 'Good');
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour', model: good.id } })).status, 202);
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour', model: good.id } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const view = await finished(request, cookie, id);
   assert.equal(view.status, 'error', JSON.stringify(view));
   assert.equal(substituted.received.length, 1, 'no second attempt after an unapproved reported model');
@@ -209,8 +211,9 @@ test('Alpes and Jura reuse B/clé 1/flash-v4 under different names and tariffs, 
     const { models } = await (await request('/api/chat/models', { cookie })).json();
     const chosen = models.find(model => model.name === name);
     assert.ok(chosen, `assignment ${name} present`);
-    const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-    assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour', model: chosen.id } })).status, 202);
+    const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour', model: chosen.id } });
+    assert.equal(created.status, 202, await created.clone().text());
+    const { id } = await created.json();
     const view = await finished(request, cookie, id);
     assert.equal(view.status, 'complete', JSON.stringify(view));
     return view.messages.at(-1).model;

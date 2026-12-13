@@ -184,10 +184,9 @@ test('chat falls back in the configured order to another connection when the pri
   await pushAssignment(request, 'route-eco', { connectionId: 'connexion-b-cle-1', model: 'flash-v4', usage: 'chat', name: 'Éco', inputCreditsPerMillion: 40, outputCreditsPerMillion: 80 });
   assert.equal((await chatSettings(request, { defaultRouteId: 'route-good', fallbackOrder: ['route-fast', 'route-eco'] })).status, 200);
 
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  // No model requested: the default assignment (Good) is the primary; it fails with a retryable provider
-  // error, so the answer comes from the next assignment in the fallback order, on another connection.
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour' } })).status, 202);
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const view = await finished(request, cookie, id);
   assert.equal(view.status, 'complete', JSON.stringify(view));
   assert.equal(serviceA.received.length, 1);
@@ -220,11 +219,12 @@ test('a provider error advances through the whole fallback order, and a substitu
   assert.equal((await chatSettings(request, { defaultRouteId: 'route-good', fallbackOrder: ['route-fast', 'route-eco'] })).status, 200);
   const { models } = await (await request('/api/chat/models', { cookie })).json();
   const good = models.find(model => model.name === 'Good');
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour', model: good.id } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const send = message => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message, model: good.id } });
 
   // Good fails (503), Fast fails (503), Éco answers: the order is followed to the next eligible assignment.
-  assert.equal((await send('Bonjour')).status, 202);
   const view = await finished(request, cookie, id);
   assert.equal(view.status, 'complete', JSON.stringify(view));
   assert.equal(serviceA.received.length, 1);
@@ -271,8 +271,9 @@ test('Alpes and Jura keep independent names, descriptions, defaults and fallback
 
   async function defaultChat(request, cookie) {
     const { models } = await (await request('/api/chat/models', { cookie })).json();
-    const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-    assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour' } })).status, 202);
+    const created = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+    assert.equal(created.status, 202, await created.clone().text());
+    const { id } = await created.json();
     const view = await finished(request, cookie, id);
     assert.equal(view.status, 'complete', JSON.stringify(view));
     return { models, answer: view.messages.at(-1).model };
@@ -307,4 +308,33 @@ test('Alpes and Jura keep independent names, descriptions, defaults and fallback
   assert.equal((await chatSettings(alpes, { defaultRouteId: 'route-fast', fallbackOrder: ['route-good'] })).status, 200);
   const juraAfter = await (await jura('/api/chat/models', { cookie: juraCookie })).json();
   assert.deepEqual(juraAfter.models.map(model => [model.name, model.default]), [['Éclair', true]]);
+});
+
+test('POST /api/chat/threads refuses unavailable, context_incompatible, and disabled-connection requests without creating a thread', { timeout: 60_000, skip: !databaseUrl }, async t => {
+  const service = await syntheticService(t);
+  const request = await tenant(t, { testOrigins: service.origin });
+  const cookie = await login(request);
+
+  // 1. No chat route configured -> 503 unavailable, no thread created.
+  const noRoute = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+  assert.equal(noRoute.status, 503);
+  assert.deepEqual(await noRoute.json(), { error: 'unavailable' });
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
+
+  // 2. Route with default contextBytes (128 KiB) -> 503 context_incompatible for oversized first message, no thread created.
+  await pushConnection(request, 'connexion-test-1', 'Service/clé', `${service.origin}/v1`, keys.a1);
+  await pushAssignment(request, 'route-small-ctx', { connectionId: 'connexion-test-1', model: 'flash-v4', usage: 'chat', name: 'Standard', inputCreditsPerMillion: 100, outputCreditsPerMillion: 200 });
+  assert.equal((await chatSettings(request, { defaultRouteId: 'route-small-ctx', fallbackOrder: [] })).status, 200);
+  const tooLong = await request('/api/chat/threads', { cookie, body: { message: 'é'.repeat(64_000) } });
+  assert.equal(tooLong.status, 503);
+  assert.deepEqual(await tooLong.json(), { error: 'context_incompatible' });
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
+
+  // 3. Disabled inference connection -> 503 unavailable, no outbound call, no thread created.
+  assert.equal((await request('/api/inference/connections/connexion-test-1/disable', { method: 'POST', auth: true })).status, 200);
+  const disabled = await request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+  assert.equal(disabled.status, 503);
+  assert.deepEqual(await disabled.json(), { error: 'unavailable' });
+  assert.equal(service.received.length, 0);
+  assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
 });

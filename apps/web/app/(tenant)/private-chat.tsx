@@ -3,7 +3,7 @@
 import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
-import { Button, GaiaSpinner, Label, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
+import { ActionButton, Button, GaiaSpinner, Label, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChatHistory, ChatSearch, HistoryActions, HistoryRename, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
@@ -11,9 +11,25 @@ import { formatCreditLabel } from '../../lib/credit-display';
 import { WorkspaceSidebar } from './workspace-sidebar';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
-type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string };
+type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
 
-export function PrivateChat({ email, admin, initialPercent, initialExhausted, children }: { email: string; admin: boolean; initialPercent: number | null; initialExhausted: boolean; children: ReactNode }) {
+function chatErrorMessage(status?: string, source: 'http' | 'sse' = 'http') {
+  if (status === 'limited') return 'Limites atteintes';
+  if (status === 'context_incompatible') return 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.';
+  if (source === 'sse') {
+    if (status === 'unavailable') return 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.';
+    if (status === 'stopped') return 'Génération arrêtée.';
+    if (status === 'error') return 'La génération a échoué.';
+  }
+  return 'Génération indisponible. Votre brouillon est conservé.';
+}
+
+function replaceUrl(url: string, syncRouter = false) {
+  if (!syncRouter && window.location.pathname + window.location.search === url) return;
+  window.history.replaceState(syncRouter ? null : window.history.state, '', url);
+}
+
+export function PrivateChat({ email, admin, collectsFeedback, initialPercent, initialExhausted, children }: { email: string; admin: boolean; collectsFeedback: boolean; initialPercent: number | null; initialExhausted: boolean; children: ReactNode }) {
   const router = useRouter();
   const catalogue = useModelCatalogue();
   const restoreOnRead = useRef(false);
@@ -49,29 +65,33 @@ export function PrivateChat({ email, admin, initialPercent, initialExhausted, ch
   }
   const selectionKey = `gaia-chat-selection:${email}`;
   useEffect(() => {
+    let disposed = false;
     const params = new URLSearchParams(window.location.search);
     setSearch(params.has('search'));
     void (async () => {
       const response = await fetch('/api/chat/threads');
       if (!response.ok) throw new Error();
       const history: Thread[] = await response.json();
+      if (disposed) return;
       setThreads(history);
       const remembered = params.has('new') ? null : params.get('thread') ?? localStorage.getItem(selectionKey);
+      if (params.has('new')) localStorage.removeItem(selectionKey);
       if (history.some(thread => thread.id === remembered)) {
         restoreOnRead.current = true;
         setSelected(remembered!);
         localStorage.setItem(selectionKey, remembered!);
       }
-    })().catch(() => setError('Historique indisponible.')).finally(() => setReady(true));
+    })().catch(() => { if (!disposed) setError('Historique indisponible.'); }).finally(() => { if (!disposed) setReady(true); });
+    return () => { disposed = true; };
   }, [selectionKey]);
   function openSearch() {
     if (search) return;
     setSearch(true);
-    window.history.replaceState(window.history.state, '', selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
+    replaceUrl(selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
   }
   function closeSearch() {
     setSearch(false); setQuery('');
-    window.history.replaceState(window.history.state, '', selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
+    replaceUrl(selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
   }
   function handleHistoryAction(action?: HistoryAction) {
     if (action?.kind === 'rename') navigate(action.thread.id);
@@ -79,7 +99,7 @@ export function PrivateChat({ email, admin, initialPercent, initialExhausted, ch
   }
   function navigate(id?: string) {
     setSearch(false); setQuery('');
-    window.history.replaceState(window.history.state, '', id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
+    replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
     if (id && id === selected) return;
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
@@ -87,17 +107,6 @@ export function PrivateChat({ email, admin, initialPercent, initialExhausted, ch
     else localStorage.removeItem(selectionKey);
     setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
     setError(''); setConnectionLost(false); request.current = undefined;
-  }
-  async function createThread() {
-    setPending(true);
-    try {
-      const response = await fetch('/api/chat/threads', { method: 'POST' });
-      if (!response.ok) throw new Error();
-      const { id } = await response.json() as Thread;
-      navigate(id);
-      await refreshThreads();
-    } catch { setError('Impossible de créer la conversation.'); }
-    finally { setPending(false); }
   }
   useEffect(() => {
     if (!selected) return;
@@ -107,6 +116,31 @@ export function PrivateChat({ email, admin, initialPercent, initialExhausted, ch
     source.addEventListener('snapshot', async event => {
       if (disposed) return;
       const next: Snapshot = JSON.parse(event.data);
+      if (next.discarded) {
+        source.close();
+        restoreOnRead.current = false;
+        localStorage.removeItem(selectionKey);
+        replaceUrl('/?new=1', true);
+        setSelected(undefined);
+        setSnapshot(undefined);
+        setEditingId(undefined);
+        setConnectionLost(false);
+        request.current = undefined;
+        if (next.draft) setDraft(current => current || next.draft || '');
+        setError(chatErrorMessage(next.status, 'sse'));
+        if (next.status === 'unavailable' || next.status === 'context_incompatible') void catalogue.resetDefault();
+        router.refresh();
+        void refreshThreads().catch(() => setError('Historique indisponible.'));
+        try {
+          const balance = await fetch('/api/credits/me');
+          if (!disposed && balance.ok) {
+            const me = await balance.json();
+            setPercent(me.percentUsed);
+            setExhausted(me.exhausted);
+          }
+        } catch { /* Keep the last known balance */ }
+        return;
+      }
       if (restoreOnRead.current) {
         catalogue.restorePreference(next.preferredModel);
         restoreOnRead.current = false;
@@ -138,32 +172,33 @@ export function PrivateChat({ email, admin, initialPercent, initialExhausted, ch
     if ((!content && !action.regenerateId) || pending || running || exhausted || selected && !snapshot || !catalogue.available || restoreOnRead.current) return;
     setPending(true); setError('');
     try {
-      let id = selected;
-      if (!id) {
-        const response = await fetch('/api/chat/threads', { method: 'POST' });
-        if (!response.ok) throw new Error();
-        id = (await response.json()).id as string;
-        localStorage.setItem(selectionKey, id);
-        window.history.replaceState(window.history.state, '', `/?thread=${encodeURIComponent(id)}`);
-        setSelected(id);
-        await refreshThreads();
-      }
-      const key = JSON.stringify([id, content, action, catalogue.selection]);
-      if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? id };
-      const response = await fetch(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
-      });
+      const key = JSON.stringify([selected ?? 'new', content, action, catalogue.selection]);
+      if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? selected ?? '' };
+      const response = selected
+        ? await fetch(`/api/agent-controller/gaia-chat/sessions/${selected}/messages`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
+          })
+        : await fetch('/api/chat/threads', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: content, requestId: request.current.id, ...(catalogue.selection ? { model: catalogue.selection } : {}) }),
+          });
       if (!response.ok) {
         const body = await response.json().catch(() => undefined);
         if (body?.error === 'unavailable' || body?.error === 'context_incompatible') { request.current = undefined; void catalogue.resetDefault(); }
-        setError(body?.error === 'limited' ? 'Limites atteintes' : body?.error === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.' : 'Génération indisponible. Votre brouillon est conservé.');
+        setError(chatErrorMessage(typeof body?.error === 'string' ? body.error : undefined, 'http'));
         return;
+      }
+      if (!selected) {
+        const { id } = await response.json() as { id: string };
+        localStorage.setItem(selectionKey, id);
+        replaceUrl(`/?thread=${encodeURIComponent(id)}`, true);
+        setSelected(id);
       }
       request.current = undefined;
       setDraft(''); setEditingId(undefined);
       void refreshThreads().catch(() => setError('Historique indisponible.'));
-    } catch { setError('Génération indisponible. Votre brouillon est conservé.'); }
+    } catch { setError(chatErrorMessage()); }
     finally { setPending(false); }
   }
   async function selectVariant(id: string) {
@@ -200,7 +235,7 @@ export function PrivateChat({ email, admin, initialPercent, initialExhausted, ch
   const composer = <form className="chat-composer" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
     <div className="chat-credit-notices">{children}</div>
     <div className="chat-composer-status" data-error={statusError || undefined} role="status">{composerStatus && <>{statusError && <Pictogram name="alerte" />}<span>{composerStatus === 'Limites atteintes' ? <><strong>{composerStatus}</strong><small>Les crédits IA disponibles sont épuisés.</small></> : composerStatus}</span></>}</div>
-    {editingId && <p className="chat-editing">Modification d’un message <Button type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</Button></p>}
+    {editingId && <p className="chat-editing">Modification d’un message <ActionButton variant="ghost" size="sm" type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</ActionButton></p>}
     <div className="chat-composer-box">
       <TextField isDisabled={!ready} isReadOnly={exhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); submitDraft(); } }} /></TextField>
       <div className="chat-actions">
@@ -210,9 +245,9 @@ export function PrivateChat({ email, admin, initialPercent, initialExhausted, ch
     </div>
   </form>;
   return <div className="private-chat">
-    <WorkspaceSidebar email={email} admin={admin} creditLabel={formatCreditLabel(percent)}>
+    <WorkspaceSidebar email={email} admin={admin} collectsFeedback={collectsFeedback} creditLabel={formatCreditLabel(percent)}>
       <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} disabled={historyAction?.kind === 'rename'} />
-      <Button className="chat-new" onPress={createThread} isDisabled={!ready || pending || historyAction?.kind === 'rename'}><Pictogram name="plus" />Nouvelle conversation</Button>
+      <Button className="chat-new" onPress={() => navigate()} isDisabled={!ready || pending || historyAction?.kind === 'rename'}><Pictogram name="plus" />Nouvelle conversation</Button>
       <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending || historyAction?.kind === 'rename'} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={handleHistoryAction}
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     </WorkspaceSidebar>

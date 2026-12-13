@@ -39,11 +39,20 @@ export function readHeader(root) {
   return { tokens, lineOf };
 }
 
+// The rules the rendered check applies to the elements of a page: those a selector exception can name.
+export const screenRules = [
+  'fond', 'texte', 'rayon', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne', 'contour',
+  'contour-epaisseur', 'apparence', 'sans-fiche', 'contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
+  'distinction-destructive', 'distinction-desactive', 'erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees',
+  'logo-contraste', 'logo-proportions', 'logo-place', 'logo-echec',
+];
+
 // Sanctioned deviations live in DESIGN.md only, so that each one passes through the design owner. A file
 // exception exempts its values in its file from every rule of the source check; a selector exception exempts
-// the elements it matches from every rule of the rendered check. No comment in the source silences a finding.
-// Both checks read the whole list, so that a malformed entry stops either of them.
-const shape = 'fichier et valeurs, ou selecteur, avec raison';
+// the elements it matches from every rule of the rendered check, or from the one rule it names (`regle`). No
+// comment in the source silences a finding. Both checks read the whole list, so that a malformed entry stops
+// either of them.
+const shape = 'fichier et valeurs, ou selecteur (et regle), avec raison';
 export function readExceptions({ tokens, lineOf }) {
   const list = tokens.exceptions ?? [];
   if (!Array.isArray(list)) fail(`exceptions, dans DESIGN.md, doit être une liste d’entrées (${shape}).`);
@@ -60,9 +69,13 @@ export function readExceptions({ tokens, lineOf }) {
     if (bySelector) {
       if (typeof entry.selecteur !== 'string' || !entry.selecteur.trim()) fail(`${where} : selecteur doit donner un sélecteur CSS.`);
       if (entry.valeurs !== undefined) fail(`${where} : valeurs ne s’emploie qu’avec fichier ; un selecteur exempte les éléments qu’il désigne de toutes les règles.`);
-      selectors.push({ selector: entry.selecteur.trim(), line: lineOf(['exceptions', position, 'selecteur']) });
+      if (entry.regle !== undefined && !screenRules.includes(entry.regle)) {
+        fail(`${where} : regle doit nommer une seule règle de la vérification à l’écran (${screenRules.join(', ')}), reçu « ${entry.regle} ».`);
+      }
+      selectors.push({ selector: entry.selecteur.trim(), rule: entry.regle ?? null, line: lineOf(['exceptions', position, 'selecteur']) });
       continue;
     }
+    if (entry.regle !== undefined) fail(`${where} : regle ne s’emploie qu’avec selecteur ; une exception par fichier exempte ses valeurs de toutes les règles.`);
     if (typeof entry.fichier !== 'string' || !entry.fichier.trim()) fail(`${where} : fichier doit donner le chemin d’un fichier.`);
     const { valeurs } = entry;
     if (!Array.isArray(valeurs) || valeurs.length === 0 || valeurs.some((value) => !['string', 'number'].includes(typeof value))) {
@@ -123,7 +136,39 @@ function lengthTokens(entries) {
   });
 }
 
-// The allowed values: the palette, the radii, the font sizes and the file exceptions.
+// The motion list, as @google/design.md 0.5.0 writes and validates it: a name for each movement, with its
+// duration, its delay (0ms when it has none) and its timing function. Durations are in ms only, and the
+// timing functions are those the Google checker knows. A malformed list stops the check, as an unreadable
+// header does: a movement nobody can read would otherwise pass unchecked.
+const motionProperties = ['duration', 'delay', 'timingFunction'];
+const duration = /^\d+(\.\d+)?ms$/;
+// A YAML table: keys and values, not a list nor a single value.
+export const isTable = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const timingFunction = /^(linear|ease|ease-in|ease-out|ease-in-out|steps\(.+\)|cubic-bezier\(.+\))$/;
+export function readMotion({ tokens }) {
+  const motion = tokens.motion ?? {};
+  if (!isTable(motion)) fail('motion, dans DESIGN.md, doit être une table nom : { duration, delay, timingFunction }.');
+  return Object.entries(motion).map(([name, entry]) => {
+    const at = `motion.${name}`;
+    if (!isTable(entry)) fail(`${at}, dans DESIGN.md, doit être une table { duration, delay, timingFunction }.`);
+    for (const property of Object.keys(entry)) {
+      if (!motionProperties.includes(property)) fail(`${at}.${property}, dans DESIGN.md, n’est pas une propriété de mouvement (${motionProperties.join(', ')}).`);
+    }
+    const time = (property, value) => {
+      if (value === undefined) fail(`${at}.${property} manque, dans DESIGN.md : une durée en ms est attendue (100ms, par exemple).`);
+      if (!duration.test(String(value))) fail(`${at}.${property}, dans DESIGN.md, doit être une durée en ms (100ms, par exemple), reçu « ${value} ».`);
+      return Number.parseFloat(value);
+    };
+    if (entry.timingFunction === undefined) fail(`${at}.timingFunction manque, dans DESIGN.md : une courbe CSS est attendue (ease-out, cubic-bezier(…)…).`);
+    const curve = String(entry.timingFunction).trim();
+    if (!timingFunction.test(curve)) {
+      fail(`${at}.timingFunction, dans DESIGN.md, doit être linear, ease, ease-in, ease-out, ease-in-out, steps(…) ou cubic-bezier(…), reçu « ${entry.timingFunction} ».`);
+    }
+    return { name, duration: time('duration', entry.duration), delay: time('delay', entry.delay ?? '0ms'), timingFunction: curve };
+  });
+}
+
+// The allowed values: the palette, the radii, the font sizes, the motion list and the file exceptions.
 export function readDesign(root) {
   const header = readHeader(root);
   const { tokens } = header;
@@ -132,6 +177,7 @@ export function readDesign(root) {
     colours: palette(tokens),
     radii: lengthTokens(Object.entries(tokens.rounded ?? {}).map(([name, value]) => [`rounded.${name}`, name, value])),
     fontSizes: lengthTokens(typography.map(([name, style]) => [`typography.${name}.fontSize`, name, style.fontSize])),
+    motion: readMotion(header),
     exceptions: readExceptions(header).files,
   };
 }

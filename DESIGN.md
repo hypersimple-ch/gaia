@@ -105,6 +105,7 @@ spacing:
   marge-de-page: "24px"
   dans-un-dialogue: "24px"
   dans-la-carte-de-connexion: "32px"
+# borderColor et borderWidth : le vérificateur @google/design.md (0.5.0) ne connaît pas ces deux propriétés et les signale. Ces avertissements sont connus : les ignorer. Le robot du design, lui, les compare à l'écran.
 components:
   button-primary:
     backgroundColor: "{colors.nuit}"
@@ -341,6 +342,16 @@ components:
   empty-state-description:
     textColor: "{colors.gris-texte}"
     typography: "{typography.body}"
+  switch:
+    backgroundColor: "#757D89"
+    rounded: "{rounded.cercle}"
+    width: "28px"
+    height: "16px"
+  switch-selected:
+    backgroundColor: "{colors.nuit}"
+    rounded: "{rounded.cercle}"
+    width: "28px"
+    height: "16px"
 selecteurs:
   button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"], .gaia-console *)']
   button-primary-console: ['.gaia-console .gaia-action-button[data-variant="primary"]:not([data-size="lg"], .auth-panel *)']
@@ -397,12 +408,16 @@ selecteurs:
   date-field: [".gaia-date-input"]
   empty-state: [".gaia-empty-state-title"]
   empty-state-description: [".gaia-empty-state-description"]
+  switch: [".gaia-switch:not([data-selected]) .gaia-switch-indicator"]
+  switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
     raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
   - selecteur: ".google-login-button"
     raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
+  - selecteur: ".chat-copy:hover, .chat-history-menu:hover, .chat-history-search > button:hover"
+    raison: "Survol des boutons à pictogramme du chat : son fond pâle (#E5E8ED), sous 3:1 et qui ne suit pas la couleur de l'espace, est gardé par décision du responsable du design (#245)."
 ---
 
 # Design System: Gaia

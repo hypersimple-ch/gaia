@@ -141,9 +141,13 @@ test('two calls of 1000 input tokens at 500 credits per million consume exactly 
   const { cookie } = await login(space);
   await pushConnection(space, 'connexion-a-cle-1', 'A/clé 1', `${service.origin}/v1`, keys.a1);
   await pushAssignment(space, 'route-flash', { connectionId: 'connexion-a-cle-1', model: 'flash-v4', usage: 'chat', name: 'Flash', inputCreditsPerMillion: 500, outputCreditsPerMillion: 0 });
-  const { id } = await (await space.request('/api/chat/threads', { cookie, body: {} })).json();
+  let id;
   for (let call = 1; call <= 2; call++) {
-    assert.equal((await space.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: `Appel ${call}` } })).status, 202);
+    const sent = id
+      ? await space.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: `Appel ${call}` } })
+      : await space.request('/api/chat/threads', { cookie, body: { message: `Appel ${call}` } });
+    assert.equal(sent.status, 202, await sent.clone().text());
+    if (!id) id = (await sent.json()).id;
     const view = await finished(space, cookie, id);
     assert.equal(view.status, 'complete', JSON.stringify(view));
     // After each call the debit is exactly half a credit: never rounded up to one.
@@ -174,8 +178,9 @@ test('Alpes and Jura debit B/clé 1/flash-v4 fractionally at their own tariffs',
   await pushAssignment(jura, 'route-flash', { connectionId: 'connexion-b-cle-1', model: 'flash-v4', usage: 'chat', name: 'Éclair du Jura', inputCreditsPerMillion: 750, outputCreditsPerMillion: 1500 });
 
   async function call(space, cookie) {
-    const { id } = await (await space.request('/api/chat/threads', { cookie, body: {} })).json();
-    assert.equal((await space.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Bonjour' } })).status, 202);
+    const created = await space.request('/api/chat/threads', { cookie, body: { message: 'Bonjour' } });
+    assert.equal(created.status, 202, await created.clone().text());
+    const { id } = await created.json();
     const view = await finished(space, cookie, id);
     assert.equal(view.status, 'complete', JSON.stringify(view));
     const answer = view.messages.at(-1).model;

@@ -104,8 +104,9 @@ test('a chat call is resolved from the stored route: its endpoint, its key and i
   const routed = await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId, model: 'alpha-v2', usage: 'chat', name: 'Alpha', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 } });
   assert.equal(routed.status, 200);
 
-  const { id } = await (await request('/api/chat/threads', { cookie, body: {} })).json();
-  assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: 'Premier texte fictif' } })).status, 202);
+  const created = await request('/api/chat/threads', { cookie, body: { message: 'Premier texte fictif' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const view = await finished(request, cookie, id);
   assert.equal(view.status, 'complete', JSON.stringify(view));
 

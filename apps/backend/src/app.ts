@@ -7,8 +7,9 @@ import { streamSSE } from 'hono/streaming';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
-import type { PrivateChat } from './chat.js';
+import type { PrivateChat, SendResult } from './chat.js';
 import { creditsStore } from './credits.js';
+import { feedbackInput, feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
 import { inferenceIdInput, inferenceStore } from './inference.js';
 import { modelCatalogue } from './model-catalogue.js';
@@ -45,6 +46,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   });
   const credits = creditsStore(database);
   const catalogue = modelCatalogue(database);
+  const feedback = feedbackStore(database);
   // The keys of the pushed inference connections are encrypted with a secret of this instance, which the
   // supplier console does not hold.
   const inference = inferenceStore(database, authSecret);
@@ -84,6 +86,16 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const input = googleLoginSettingInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     const setting = await store.updateGoogleLoginSetting(input.data);
+    return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
+  });
+
+  // Whether the espace collects avis d’utilisateur (ticket #238): the applied state is answered.
+  app.get('/api/feedback/setting', requireProvisionBearer, async (context) => context.json(await feedback.setting()));
+  app.get('/api/feedback/provider', requireProvisionBearer, async (context) => context.json({ feedback: await feedback.list() }));
+  app.put('/api/feedback/setting', requireProvisionBearer, limit, async (context) => {
+    const input = feedbackSettingInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const setting = await feedback.updateSetting(input.data);
     return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
   });
 
@@ -223,7 +235,21 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const session = await getSession(context);
     const member = session && await store.rightsFor(session.user.id);
     if (!session || !member) return context.json({ error: 'unauthorized' }, 401);
-    return context.json({ email: session.user.email, ...member });
+    // Whether the espace collects avis d’utilisateur: the application shows « Donner votre avis » or not.
+    return context.json({ email: session.user.email, ...member, feedbackEnabled: (await feedback.setting()).enabled });
+  });
+
+  // An avis d’utilisateur, from a member or an administrateur d’entreprise. Nobody reads one back here: the
+  // administration channel alone lists them (GET /api/feedback/provider).
+  app.post('/api/feedback', requireSameOrigin, limit, async (context) => {
+    const session = await getSession(context);
+    if (!session) return context.json({ error: 'unauthorized' }, 401);
+    const input = feedbackInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const result = await feedback.send(session.user.id, input.data);
+    if (result === 'unauthorized') return context.json({ error: result }, 401);
+    if (result === 'feedback_disabled') return context.json({ error: result }, 409);
+    return context.body(null, 204);
   });
 
   app.get('/api/credits/me', async (context) => {
@@ -251,11 +277,38 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     context.set('chatUserId', session.user.id);
     await next();
   });
+  const chatMessageLimit = bodyLimit({ maxSize: 128 * 1024 });
+  const chatOptionKeys = ['requestId', 'variantId', 'editId', 'regenerateId'] as const;
+  function parseChatMessageInput(input: unknown, allowedKeys: readonly (typeof chatOptionKeys)[number][]) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || !('message' in input) || typeof input.message !== 'string' ||
+      input.message.length > 100_000 || ('model' in input && (typeof input.model !== 'string' || input.model.length > 120 || !input.model))) return undefined;
+    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string } = {};
+    if ('model' in input) options.model = input.model as string;
+    for (const key of chatOptionKeys) {
+      if (key in input) {
+        if (!allowedKeys.includes(key)) return undefined;
+        const value = (input as Record<string, unknown>)[key];
+        if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(value)) return undefined;
+        options[key] = value;
+      }
+    }
+    if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return undefined;
+    return { message: input.message, options };
+  }
+  function chatErrorResponse(context: Context, result: Exclude<SendResult, 'accepted'>) {
+    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' || result === 'context_incompatible' ? 503 : result === 'invalid_request' ? 400 : 409);
+  }
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
   app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
   app.get('/api/chat/models', async context => context.json(await catalogue.view()));
   app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
-  app.post('/api/chat/threads', async context => context.json(await chat!.create(context.get('chatUserId')), 201));
+  app.post('/api/chat/threads', chatMessageLimit, async context => {
+    const parsed = parseChatMessageInput(await jsonBody(context), ['requestId']);
+    if (!parsed) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.createAndSend(context.get('chatUserId'), parsed.message, parsed.options);
+    if (result.status === 'accepted') return context.json({ id: result.id, status: 'running' }, 202);
+    return chatErrorResponse(context, result.status);
+  });
   app.delete('/api/chat/threads', async context => {
     await chat!.remove(context.get('chatUserId'));
     return context.body(null, 204);
@@ -281,7 +334,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   app.get('/api/chat/threads/:id/events', async context => {
     const userId = context.get('chatUserId');
     const id = context.req.param('id');
-    let view = await chat!.read(userId, id);
+    let view = await chat!.read(userId, id, { includeDiscarded: true });
     if (!view) return context.json({ error: 'not_found' }, 404);
     return streamSSE(context, async stream => {
       while (view && !stream.aborted) {
@@ -290,27 +343,16 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
         await stream.sleep(200);
         const session = await getSession(context);
         if (session?.user.id !== userId || !await store.rightsFor(userId)) break;
-        view = await chat!.read(userId, id);
+        view = await chat!.read(userId, id, { includeDiscarded: true });
       }
     });
   });
-  app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', bodyLimit({ maxSize: 128 * 1024 }), async context => {
-    const input = await jsonBody(context);
-    if (!input || typeof input !== 'object' || !('message' in input) || typeof input.message !== 'string' ||
-      input.message.length > 100_000 || ('model' in input && (typeof input.model !== 'string' || input.model.length > 120 || !input.model))) return context.json({ error: 'invalid_request' }, 400);
-    const options: { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string } = {};
-    if ('model' in input) options.model = input.model as string;
-    for (const key of ['requestId', 'variantId', 'editId', 'regenerateId'] as const) {
-      if (key in input) {
-        const value = (input as Record<string, unknown>)[key];
-        if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(value)) return context.json({ error: 'invalid_request' }, 400);
-        options[key] = value;
-      }
-    }
-    if (options.editId && options.regenerateId || !options.regenerateId && !input.message.trim()) return context.json({ error: 'invalid_request' }, 400);
-    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), input.message, options);
+  app.post('/api/agent-controller/gaia-chat/sessions/:id/messages', chatMessageLimit, async context => {
+    const parsed = parseChatMessageInput(await jsonBody(context), chatOptionKeys);
+    if (!parsed) return context.json({ error: 'invalid_request' }, 400);
+    const result = await chat!.send(context.get('chatUserId'), context.req.param('id'), parsed.message, parsed.options);
     if (result === 'accepted') return context.json({ status: 'running' }, 202);
-    return context.json({ error: result }, result === 'not_found' ? 404 : result === 'unavailable' || result === 'context_incompatible' ? 503 : result === 'invalid_request' ? 400 : 409);
+    return chatErrorResponse(context, result);
   });
   app.post('/api/agent-controller/gaia-chat/sessions/:id/abort', async context => {
     return await chat!.stop(context.get('chatUserId'), context.req.param('id'))

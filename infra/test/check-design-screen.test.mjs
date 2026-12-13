@@ -10,7 +10,7 @@ import { answered, answerRequests, held, kept, streamed } from '../../scripts/ch
 import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
-import { notReached } from '../../scripts/check-design/screens.mjs';
+import { holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -159,6 +159,43 @@ compares('width', {
 compares('padding', {
   entry: { padding: '32px 32px 28px' }, rule: 'marge-interne',
   violation: 'padding: 8px', pass: 'padding: 32px 32px 28px', exact: 'padding: 2rem 2rem 1.75rem 2rem', past: 'padding: 32px 32px 29px',
+});
+
+compares('borderColor', {
+  entry: { borderColor: '{colors.obsidienne}' }, rule: 'contour', base: 'border: 1px solid #0F1115',
+  violation: 'border-color: #D4574E', pass: 'border-color: #0F1115', exact: 'border-color: rgb(15 17 21)', past: 'border-color: #0F1116',
+});
+
+compares('borderWidth', {
+  entry: { borderWidth: '1px' }, rule: 'contour-epaisseur', base: 'border: 0 solid #0F1115',
+  violation: 'border-width: 3px', pass: 'border-width: 1px', exact: 'border-width: 0.0625rem', past: 'border-width: 2px',
+});
+
+test('borders: each side that paints has the colour of the entry, and each side the width it gives, one to four as CSS writes them', async (t) => {
+  const findings = async (entry, style, apparence = gaiaParDefaut) => (await run(t, {
+    components: { piece: entry }, selecteurs: { piece: ['.piece'] }, apparence,
+    pages: [`<div class="piece" style="${style}">Texte</div>`],
+  })).findings.filter((finding) => finding.component === 'piece').map(({ rule, found }) => `${rule} ${found}`);
+  const obsidienne = { borderColor: '{colors.obsidienne}' };
+
+  // One side of another colour, a translucent border, and no border at all.
+  assert.deepEqual(await findings(obsidienne, 'border: 1px solid #0F1115; border-left-color: #D4574E'),
+    ['contour #0F1115 #0F1115 #0F1115 #D4574E']);
+  assert.deepEqual(await findings(obsidienne, 'border: 1px solid rgb(15 17 21 / 50%)'), ['contour rgba(15, 17, 21, 0.5)']);
+  assert.deepEqual(await findings(obsidienne, 'border: none'), ['contour aucun contour']);
+  // Only the sides that paint are compared; a finding says which side paints what.
+  assert.deepEqual(await findings(obsidienne, 'border-bottom: 1px solid #0F1115'), []);
+  assert.deepEqual(await findings(obsidienne, 'border-bottom: 1px solid #D4574E'), ['contour aucun aucun #D4574E aucun']);
+  // A border on one side, written as four widths, top, right, bottom, left.
+  assert.deepEqual(await findings({ borderWidth: '0 1px 0 0' }, 'border-right: 1px solid #0F1115'), []);
+  assert.deepEqual(await findings({ borderWidth: '1px' }, 'border-right: 1px solid #0F1115'), ['contour-epaisseur 0px 1px 0px 0px']);
+  // A side without a style draws no border, whatever its width.
+  assert.deepEqual(await findings({ borderWidth: '1px' }, 'border-width: 1px; border-style: none'), ['contour-epaisseur 0px']);
+  assert.deepEqual(await findings({ borderWidth: '0' }, 'border: none'), []);
+  // nuit is the couleur primaire of the espace displayed.
+  const rouge = apparences.find((apparence) => apparence.nom === 'Rouge');
+  assert.deepEqual(await findings({ borderColor: '{colors.nuit}' }, 'border: 1px solid #D0453B', rouge), []);
+  assert.deepEqual(await findings({ borderColor: '{colors.nuit}' }, 'border: 1px solid #263E6C', rouge), ['contour #263E6C']);
 });
 
 // The five apparences, with their couleur primaire and the pale shade the apparence module derives from it
@@ -359,11 +396,28 @@ test('a finding names its component, selector, rule, value found and value DESIG
   const findings = await piece(t, { rounded: '{rounded.surface}', height: '44px' }, 'width: 300px; height: 44px; border-radius: 12px');
 
   assert.equal(findings.length, 1);
-  const [{ message, element, ...finding }] = findings;
-  assert.deepEqual(finding, { rule: 'rayon', component: 'piece', selector: '.piece', apparence: 'Gaia par défaut', found: '12px', expected: 'surface 26px' });
+  const [{ message, element, box, ...finding }] = findings;
+  assert.deepEqual(finding, { rule: 'rayon', property: 'rayon', component: 'piece', selector: '.piece', apparence: 'Gaia par défaut', found: '12px', expected: 'surface 26px' });
   assert.match(element, /^div\.piece/);
   assert.match(message, /12px/);
   assert.match(message, /surface 26px/);
+});
+
+// The page of verification of DESIGN.md (#247) shows each element where the screenshot shows it: its box,
+// in pixels of the page, from the top left corner of the document, whatever the scroll.
+test('a finding on an element gives its box in the page, scroll included', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  const check = screenCheck(readHeader(designRoot(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece'] } })));
+  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>
+    <div style="height: 2000px"></div>
+    <div class="piece" style="margin-left: 40px; width: 300px; height: 30px">Texte</div>
+    <button style="margin-left: 10px; width: 120px; height: 32px">Inconnu</button>`);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  const findings = await check.inspect(page, gaiaParDefaut);
+
+  assert.deepEqual(findings.find(({ rule }) => rule === 'hauteur').box, { x: 40, y: 2000, width: 300, height: 30 });
+  assert.deepEqual(findings.find(({ rule }) => rule === 'sans-fiche').box, { x: 10, y: 2030, width: 120, height: 32 });
 });
 
 test('every property an entry declares is compared, on every element its selectors match, once', async (t) => {
@@ -455,6 +509,23 @@ test('an interactive element without an entry or an exception is reported with i
   assert.ok(findings.every((finding) => finding.apparence === 'Gaia par défaut' && finding.component === undefined));
 });
 
+test('a visually hidden control is described by the entry of what draws it inside its label', async (t) => {
+  const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)';
+  const drawn = (track, text) => `<label><span style="${tucked}"><input type="checkbox" role="switch"></span>`
+    + `<span ${track} style="display: inline-block; width: 28px; height: 16px; background: #263E6C"></span> ${text}</label>`;
+  const findings = await inspect(t, {
+    components: { piste: { backgroundColor: '{colors.nuit}' } },
+    selecteurs: { piste: ['.piste'] },
+    body: `${drawn('class="piste"', 'Décrit')}${drawn('', 'Sans fiche')}
+      <span class="piste" style="background: #263E6C">Ailleurs</span><input type="checkbox" role="switch" aria-label="Visible">`,
+  });
+
+  // The first is drawn by a described track. The second has no entry; the third is shown itself, and the
+  // entry of a box beside it does not describe it.
+  assert.deepEqual(findings.map(({ rule, found, element }) => `${rule} ${found} ${element}`).sort(),
+    ['sans-fiche switch input', 'sans-fiche switch input « Visible »']);
+});
+
 test('a selector exception exempts the elements it matches from every rule, and only them', async (t) => {
   const { findings, coverage } = await run(t, {
     ...known,
@@ -471,6 +542,106 @@ test('a selector exception exempts the elements it matches from every rule, and 
     'texte button.piece « Continuer »',
   ]);
   assert.deepEqual(coverage, []);
+});
+
+test('a selector exception that names one rule silences only that rule, on the elements it matches', async (t) => {
+  const { findings, coverage } = await run(t, {
+    components: { piece: { textColor: '{colors.obsidienne}', height: '44px' } },
+    selecteurs: { piece: ['.piece'] },
+    exceptions: [
+      { selecteur: '.a-part', regle: 'texte', raison: 'Couleur de texte admise.' },
+      { selecteur: '.libre', regle: 'sans-fiche', raison: 'Sans fiche, admis.' },
+      { selecteur: '.pale', regle: 'contraste-texte', raison: 'Texte pâle admis.' },
+    ],
+    all: true,
+    pages: [`
+      <button class="piece a-part" style="color: #263E6C; height: 30px">Exempté du texte</button>
+      <button class="piece" style="color: #263E6C; height: 44px">Pas exempté</button>
+      <button class="libre" style="color: #0F1115">Libre</button>
+      <p class="pale" style="color: #DDDDDD">Pâle admis</p>
+      <p style="color: #DDDDDD">Pâle signalé</p>`],
+  });
+
+  // The exempted button keeps its other rule; the text colour of the other button, a control without an
+  // entry and a pale text that no exception names are still reported.
+  const named = ['texte', 'hauteur', 'sans-fiche', 'contraste-texte'];
+  assert.deepEqual(findings.filter(({ rule }) => named.includes(rule)).map(({ rule, element }) => `${rule} ${element}`).sort(), [
+    'contraste-texte p « Pâle signalé »',
+    'hauteur button.piece.a-part « Exempté du texte »',
+    'texte button.piece « Pas exempté »',
+  ]);
+  assert.deepEqual(coverage, []);
+});
+
+test('an exception naming one rule that matches nothing is reported; an unknown rule, or a rule with fichier, stops the inspection', async (t) => {
+  const { coverage } = await run(t, {
+    ...known,
+    exceptions: [{ selecteur: '.jamais', regle: 'texte', raison: 'Sur aucune page.' }],
+    pages: ['<p class="piece" style="color: #0F1115">Texte</p>'],
+  });
+  assert.deepEqual(coverage.map(({ rule, selector }) => [rule, selector]), [['exception', '.jamais']]);
+
+  for (const exception of [
+    { selecteur: '.piece', regle: 'couleur-du-texte', raison: 'Règle inconnue.' },
+    { selecteur: '.piece', regle: 'non-affichee', raison: 'Pas une règle d’un écran.' },
+    { selecteur: '.piece', regle: ['texte', 'fond'], raison: 'Plusieurs règles.' },
+    { fichier: 'apps/web/app/page.tsx', valeurs: ['#fff'], regle: 'texte', raison: 'Avec fichier.' },
+  ]) {
+    await unreadable(t, { ...known, exceptions: [exception] });
+  }
+});
+
+test('at 390 px, an entry <name>-telephone replaces <name> on the elements of its selectors; at 1366 px, <name> applies', async (t) => {
+  const design = { components: { carte: { width: '420px' }, 'carte-telephone': { width: '358px' } }, selecteurs: { carte: ['.carte'] } };
+  const found = async (width, size) => (await run(t, { ...design, width, pages: [`<div class="carte" style="width: ${size}">Carte</div>`] }))
+    .findings.map(({ rule, component, found: value }) => `${rule} ${component} ${value}`);
+
+  assert.deepEqual(await found(390, '358px'), []);
+  assert.deepEqual(await found(390, '420px'), ['largeur carte-telephone 420px']);
+  assert.deepEqual(await found(1366, '420px'), []);
+  assert.deepEqual(await found(1366, '358px'), ['largeur carte 358px']);
+});
+
+test('a state variant has selectors of its own, and its own -telephone variant', async (t) => {
+  const design = {
+    components: {
+      'button-primary': { backgroundColor: '{colors.nuit}' },
+      'button-primary-disabled': { backgroundColor: '{colors.nuit-doux}' },
+      'button-primary-disabled-telephone': { backgroundColor: '{colors.blanc}' },
+    },
+    selecteurs: { 'button-primary': ['.primaire:not(:disabled)'], 'button-primary-disabled': ['.primaire:disabled'] },
+  };
+  const found = async (width, disabled) => (await run(t, {
+    ...design, width,
+    pages: [`<button class="primaire" style="background: #263E6C; color: #FFFFFF">Envoyer</button>
+      <button class="primaire" disabled style="background: ${disabled}; color: #0F1115">Envoyer</button>`],
+  })).findings.map(({ rule, component, found: value }) => `${rule} ${component} ${value}`);
+
+  assert.deepEqual(await found(1366, '#E5E8ED'), []);
+  assert.deepEqual(await found(1366, '#263E6C'), ['fond button-primary-disabled #263E6C']);
+  assert.deepEqual(await found(390, '#FFFFFF'), []);
+  assert.deepEqual(await found(390, '#E5E8ED'), ['fond button-primary-disabled-telephone #E5E8ED']);
+});
+
+test('a -telephone entry that no page shows at 390 px is reported on its DESIGN.md line; one of a prevue entry is prevue', async (t) => {
+  const { coverage, planned, root } = await run(t, {
+    components: {
+      carte: { width: '420px' }, 'carte-telephone': { width: '358px' },
+      future: { width: '10px' }, 'future-telephone': { width: '10px' },
+    },
+    selecteurs: { carte: ['.carte'], future: 'prevue' },
+    pages: ['<div class="carte" style="width: 420px">Carte</div>'],
+  });
+
+  const lines = readFileSync(join(root, 'DESIGN.md'), 'utf8').split('\n');
+  assert.deepEqual(coverage.map(({ rule, component, line }) => [rule, component, lines[line - 1].trim()]),
+    [['non-affichee', 'carte-telephone', 'carte-telephone:']]);
+  assert.deepEqual(planned, ['future', 'future-telephone']);
+});
+
+test('a -telephone entry in selecteurs, or without the entry it varies, stops the inspection', async (t) => {
+  await unreadable(t, { components: { carte: { width: '1px' }, 'carte-telephone': { width: '1px' } }, selecteurs: { carte: ['.carte'], 'carte-telephone': ['.carte'] } });
+  await unreadable(t, { components: { 'carte-telephone': { width: '1px' } }, selecteurs: {} });
 });
 
 test('over a run, an entry and a selector exception shown on no page are reported on their DESIGN.md line; prevue entries are listed', async (t) => {
@@ -552,6 +723,12 @@ test('a component entry without selecteurs, a selector Chromium cannot read and 
   await unreadable(t, { components: { piece: { rounded: '{rounded.absent}' } }, selecteurs: { piece: ['.piece'] } });
 });
 
+test('a border colour or width DESIGN.md cannot read stops the inspection', async (t) => {
+  for (const entry of [{ borderColor: '{colors.absente}' }, { borderColor: 'rouge' }, { borderWidth: 'fin' }, { borderWidth: '1px 1px 1px 1px 1px' }]) {
+    await unreadable(t, { components: { piece: entry }, selecteurs: { piece: ['.piece'] } });
+  }
+});
+
 test('the browser holds or answers the requests a state names, lets the others through, and says which were not made', async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -575,6 +752,19 @@ test('the browser holds or answers the requests a state names, lets the others t
   });
   assert.deepEqual(results, { outcome: 'waiting', answered: [201, { from: 'préparé' }], through: { from: 'espace' } });
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
+});
+
+test('a request answered with a text is answered as text, as a server answers an unexpected error', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  await answerRequests(page, { 'GET /api/broken': answered(500, 'Internal Server Error') }, {});
+  await page.goto('https://espace.invalid/');
+  const result = await page.evaluate(async () => {
+    const response = await fetch('/api/broken');
+    return [response.status, response.headers.get('content-type'), await response.text()];
+  });
+  assert.deepEqual(result, [500, 'text/plain; charset=UTF-8', 'Internal Server Error']);
 });
 
 test('the requests a state names are awaited a while: a page may ask once it already shows the state', async (t) => {
@@ -657,6 +847,22 @@ test('an event stream is answered with its events and stays open, as a server th
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
 });
 const EventSourceOpen = 1;
+
+test('once its timers are held, a page never fires those of a second or more it starts, but still fires shorter ones', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent('<!doctype html><p>Page</p>');
+  await page.evaluate(() => { window.fired = []; setTimeout(() => window.fired.push('avant'), 1000); });
+  await holdTimers(page);
+  await page.evaluate(() => {
+    setTimeout(() => window.fired.push('court'), 50);
+    // As « Copié » leaves the chat.
+    clearTimeout(setTimeout(() => window.fired.push('long'), 2000));
+    setTimeout(() => window.fired.push('long'), 1000);
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 2500); });
+  assert.deepEqual(await page.evaluate(() => window.fired), ['court', 'avant']);
+});
 
 test('a state not reached says what its gesture looked for and the list of screens to update, on one line', async (t) => {
   const page = await browser.newPage();

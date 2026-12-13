@@ -25,7 +25,7 @@ import { consoleReaders, consoleScreens, consoleSessions } from './check-design/
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
-import { coverageOf, notReached, planOf, ScreenListError, screens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
+import { captureName, coverageOf, notReached, planOf, ScreenListError, screens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
 import { startDisposableConsoles } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
@@ -39,12 +39,8 @@ const captures = fileURLToPath(new URL('../captures/design-ecran/', import.meta.
 // A pass over the screens, as findings and screenshots name it: an apparence, with forced colours or not.
 const passLabel = ({ apparence, forcedColours }) => (forcedColours ? `${apparence.nom}, couleurs forcées` : apparence.nom);
 
-// A file name that reads as screen, state (and its variant), apparence (and forced colours) and width,
-// without accents, spaces or punctuation.
-const slug = (text) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const captureOf = (render, pass, viewport) =>
-  join(captures, `${[render.ecran, stateLabel(render), pass.apparence.nom, ...(pass.forcedColours ? ['couleurs forcées'] : [])]
-    .map(slug).join('_')}_${viewport.width}px.png`);
+  join(captures, captureName(render, { apparence: pass.apparence.nom, couleursForcees: pass.forcedColours }, viewport.width));
 
 // Two image pixels per CSS pixel, as on the screens the captures are looked at: at one, they show blurred.
 // The rules measure in CSS pixels, whatever the density.
@@ -90,6 +86,13 @@ async function enableGoogleLogin(page, tenant) {
   if (status !== 200) throw Error(`la connexion Google n’a pas pu être activée (/api/auth/google/setting : HTTP ${status}).`);
 }
 
+// Turns on « Recueillir les avis » in the disposable espace d'entreprise, through the setting the console
+// fournisseur changes: the application then shows « Donner votre avis ».
+async function collectFeedback(page, tenant) {
+  const { status, body } = await provisioning(page, tenant, 'PUT', '/api/feedback/setting', { enabled: true });
+  if (status !== 200 || body?.enabled !== true) throw Error(`le recueil des avis n’a pas pu être allumé (/api/feedback/setting : HTTP ${status}).`);
+}
+
 // The apparence as the espace stores it.
 const brandingOf = (apparence) => ({ name: apparence.entreprise, logoUrl: apparence.logo?.url ?? '', color: apparence.couleurPrimaire });
 
@@ -121,6 +124,7 @@ async function prepare(page, member, tenant) {
     call(page, 'POST', '/api/invitations/accept', { body: { token, password } }));
   await signIn(page, email, password);
   await enableGoogleLogin(page, tenant);
+  await collectFeedback(page, tenant);
 
   // A member, who uses the chat.
   const memberEmail = 'lea@example.test';
@@ -246,10 +250,10 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
     const findings = await check.inspect(page, apparence, { forcedColours });
     nothingLeft();
     // An element without an entry is named in the message.
-    return findings.map(({ component, element, rule, message }) => ({
+    return findings.map(({ component, element, rule, message, selector, property, found, expected, box }) => ({
       where: `${render.ecran} (${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px) ${component ?? 'sans fiche'}`, rule, message,
       ecran: render.ecran, etat: render.etat, variante: render.variante ?? null, apparence: apparence.nom, couleursForcees: forcedColours,
-      largeur: viewport.width, component: component ?? null, element: element ?? null,
+      largeur: viewport.width, component: component ?? null, element: element ?? null, selector, property, found, expected, box,
     }));
   } finally {
     site.espacesFictifs?.answer();
@@ -264,11 +268,13 @@ if (values.json === '') stop(name, `--json sans fichier. Usage : ${usage}`);
 
 // A finding as --json writes it: its rule; on a screen, the screen, its state and variant, the apparence,
 // whether colours are forced, the width, the component entry (null for an element without one) and the
-// element; on a line of DESIGN.md, the file, the line and the component entry or the selector of the
-// exception; and the message, in French. What does not apply is null.
+// element, with, when the rule gives them, the selector of the entry, what is compared (`property`), the
+// value found, the value expected and the box of the element in the screenshot, in pixels of the page (`box`:
+// x, y, width, height); on a line of DESIGN.md, the file, the line and the component entry or the selector
+// of the exception; and the message, in French. What does not apply is null.
 const record = ({ rule, ecran = null, etat = null, variante = null, apparence = null, couleursForcees = null, largeur = null,
-  component = null, element = null, selector = null, file = null, line = null, message }) =>
-  ({ rule, ecran, etat, variante, apparence, couleursForcees, largeur, component, element, selector, file, line, message });
+  component = null, element = null, selector = null, property = null, found = null, expected = null, box = null, file = null, line = null, message }) =>
+  ({ rule, ecran, etat, variante, apparence, couleursForcees, largeur, component, element, selector, property, found, expected, box, file, line, message });
 
 // An unreadable design or list of screens stops the check before anything is started.
 let check, plan, consolePlan, shard;
@@ -306,15 +312,20 @@ try {
       if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
     }
     const espace = await prepare(admin, member, tenant);
-    const site = { origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, screensFile: 'scripts/check-design/screens.mjs' };
+    // The page writes to its clipboard, as the member copies Gaia's answer and the fournisseur an invitation
+    // link.
+    const contextOptions = { permissions: ['clipboard-read', 'clipboard-write'] };
+    const site = {
+      origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, screensFile: 'scripts/check-design/screens.mjs',
+      contextOptions,
+    };
     // The console fournisseur, shown under Gaia's theme only: in the parts that hold a pass of Gaia par défaut.
     let consoles;
     if (shard.passes.some((pass) => pass.apparence === gaiaParDefaut)) {
       const started = await startDisposableConsoles(tenant);
-      // The page writes the invitation link to its clipboard, as the fournisseur copies it.
       const consoleSite = ({ origin, session }) => ({
         origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, failure: consoleFailure, screensFile: 'scripts/check-design/console-screens.mjs',
-        espacesFictifs: started.espaces, contextOptions: { permissions: ['clipboard-read', 'clipboard-write'] },
+        espacesFictifs: started.espaces, contextOptions,
       });
       consoles = { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };
     }
@@ -363,5 +374,6 @@ if (findings) {
     console.log(`\nÉcrans de la console fournisseur vérifiés${shard.label}, sous ${consolePasses.map(passLabel).join(' ; ')} :\n${coverageOf(consoleScreens).join('\n')}`);
   }
 }
-const saved = readdirSync(captures).length;
+// The findings may be written beside them, with --json.
+const saved = readdirSync(captures).filter((name) => name.endsWith('.png')).length;
 if (saved) console.log(`Captures d’écran (${saved}) : ${captures}`);

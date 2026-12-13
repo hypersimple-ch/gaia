@@ -8,6 +8,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import * as administration from '../../../scripts/check-design/administration.mjs';
 import { bodyOf } from '../../../scripts/check-design/answers.mjs';
+import * as connexion from '../../../scripts/check-design/connexion.mjs';
 
 const { Pool } = pg;
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -136,7 +137,7 @@ async function sessionCookie(response) {
 async function assertAdmin(tenant, cookie) {
   const response = await tenant.request('/api/me', { cookie });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { email, role: 'admin', designer: false });
+  assert.deepEqual(await response.json(), { email, role: 'admin', designer: false, feedbackEnabled: false });
 }
 
 function tenantFixture(t) {
@@ -353,7 +354,7 @@ test('company invitations bind one normalized address, rotate links, and activat
   assert.equal((await signIn(tenant, loser, address)).status, 401);
   const memberCookie = await sessionCookie(await signIn(tenant, winner, address));
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: memberCookie })).json(),
-    { email: address, role: 'member', designer: true });
+    { email: address, role: 'member', designer: true, feedbackEnabled: false });
   assert.equal((await tenant.request('/api/admin/users', { cookie: memberCookie })).status, 403);
   assert.equal((await tenant.request(path, { cookie: memberCookie, body })).status, 403);
   assert.equal((await tenant.request(`${path}/${id}/resend`, { cookie, method: 'POST' })).status, 404);
@@ -405,7 +406,7 @@ test('administrator changes take effect on existing sessions without permitting 
   assert.deepEqual(changes.map(({ status }) => status), [204, 204]);
   assert.equal((await change(initialCookie, newId, { designer: false })).status, 204);
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: newCookie })).json(),
-    { email: newAddress, role: 'admin', designer: false });
+    { email: newAddress, role: 'admin', designer: false, feedbackEnabled: false });
 
   const [initial, promoted] = await Promise.all([
     change(initialCookie, newId, { role: 'member', designer: true }),
@@ -421,7 +422,7 @@ test('administrator changes take effect on existing sessions without permitting 
   const state = await (await tenant.request('/api/admin/users', { cookie: remainingCookie })).json();
   assert.deepEqual(state.members.map(({ role }) => role).sort(), ['admin', 'member']);
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: demotedCookie })).json(), {
-    email: initial.status === 204 ? newAddress : email, role: 'member', designer: true,
+    email: initial.status === 204 ? newAddress : email, role: 'member', designer: true, feedbackEnabled: false,
   });
   const { events } = await (await tenant.request('/api/admin/journal', { cookie: remainingCookie })).json();
   assert.deepEqual(events.filter(({ action }) => action === 'member_rights_changed').map(({ actorEmail, targetEmail }) =>
@@ -849,7 +850,7 @@ test('provider adjustments are authorized, preserve individual limits, and expos
     next: { startsOn: initial.endsOn, endsOn: (await admin()).next.endsOn, envelope: 120 },
   }, 'the provider receives envelope details, not private individual data');
   assert.deepEqual(await (await tenant.request('/api/me', { cookie: memberCookie })).json(), {
-    email: 'colleague@example.test', role: 'member', designer: false,
+    email: 'colleague@example.test', role: 'member', designer: false, feedbackEnabled: false,
   });
   assert.equal((await tenant.request('/api/admin/credits', { cookie: memberCookie })).status, 403);
   const { events } = await (await tenant.request('/api/admin/journal', { cookie })).json();
@@ -942,7 +943,7 @@ function assertShape(made, real, where) {
 // A response of the espace as an answer: its status and its body.
 const answerOf = async (response) => ({ status: response.status, body: await response.json() });
 
-test('the administration answers the rendered design check makes up have the status and the shape of the real ones', { timeout: 45_000 }, async (t) => {
+test('the administration and sign-in answers the rendered design check makes up have the status and the shape of the real ones', { timeout: 45_000 }, async (t) => {
   const { tenant, cookie, memberCookie, adminId, memberId, initial } = await creditTeam(t, 'design-check.test');
   const admin = (path, options) => tenant.request(path, { cookie, ...options }).then(answerOf);
 
@@ -952,6 +953,10 @@ test('the administration answers the rendered design check makes up have the sta
   const withoutCycle = await admin('/api/admin/credits');
   const refused = await Promise.all(['users', 'credits', 'journal'].map((section) =>
     tenant.request(`/api/admin/${section}`, { cookie: memberCookie }).then(answerOf)));
+  // What it answers once the session has lapsed: as to someone signed out; and to a wrong password.
+  const signedOut = await Promise.all(['users', 'credits', 'journal'].map((section) =>
+    tenant.request(`/api/admin/${section}`).then(answerOf)));
+  const wrongPassword = await answerOf(await signIn(tenant, 'mot-de-passe-fictif'));
 
   // An espace prepared as the check prepares its own (scripts/check-design-screen.mjs: a pending invitation, a
   // credit cycle in which both have a budget), with other amounts and without the 80 % alerts, which the
@@ -978,6 +983,8 @@ test('the administration answers the rendered design check makes up have the sta
   compare('aucun cycle de crédits', administration.noCycle, withoutCycle);
   compare('journal vide', administration.noEvent, await admin('/api/admin/journal'));
   for (const real of refused) compare('accès retiré', administration.forbidden, real);
+  for (const real of signedOut) compare('session expirée', administration.sessionExpired, real);
+  compare('mot de passe incorrect', connexion.wrongPassword, wrongPassword);
   compare('invitation créée', administration.invitationCreated, created);
   compare('limites enregistrées', administration.limitsSaved, saved);
 });
@@ -1011,17 +1018,25 @@ test('month-end renewals catch up to the original calendar anchor after idle cyc
 });
 
 test('private chat history is visible only to its owner, including against a company administrator', { timeout: 45_000 }, async (t) => {
-  const { tenant, cookie, memberCookie } = await creditTeam(t, 'private-chat.test');
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse privée.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    res.end('data: [DONE]\n\n');
+  });
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'private-chat.test');
   assert.equal((await tenant.request('/api/chat/threads')).status, 401);
-  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} });
-  assert.equal(created.status, 201, await created.clone().text());
+  assert.equal((await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Données fictives' } })).status, 409);
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Données fictives' } });
+  assert.equal(created.status, 202, await created.clone().text());
   const { id } = await created.json();
   assert.equal((await tenant.request(`/api/chat/threads/${id}`, { cookie })).status, 404);
   const other = await (await tenant.request('/api/chat/threads', { cookie })).json();
   assert.equal(other.some((thread) => thread.id === id), false);
-  const own = await (await tenant.request(`/api/chat/threads/${id}`, { cookie: memberCookie })).json();
-  assert.deepEqual(own.messages, []);
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Données fictives' } })).status, 409);
+  const own = await readUntil(tenant, `/api/chat/threads/${id}`, memberCookie, result => result.status !== 'running');
+  assert.equal(own.status, 'complete');
+  assert.ok(own.messages.some((message) => message.role === 'user' && message.text === 'Données fictives'));
 });
 
 
@@ -1058,9 +1073,10 @@ test('private chat delivers a persisted result and caps charged inference at the
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-usage.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 20 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Traduis hello' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const path = `/api/chat/threads/${id}`;
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis hello' } })).status, 202);
   let result;
   for (let i = 0; i < 100; i++) {
     result = await (await tenant.request(path, { cookie: memberCookie })).json();
@@ -1092,9 +1108,10 @@ test('recipe: translate synthetic greeting using the approved OpenRouter develop
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-real-dev.test', { developmentInference: true });
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 100 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Traduis uniquement en français : Hello, fictional team.' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const path = `/api/chat/threads/${id}`;
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Traduis uniquement en français : Hello, fictional team.' } })).status, 202);
   let result;
   for (let i = 0; i < 300; i++) {
     result = await (await tenant.request(path, { cookie: memberCookie })).json();
@@ -1122,10 +1139,11 @@ test('stopping one chat preserves its partial response and charges reported usag
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-stop.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 100 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Rédige une phrase fictive' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const path = `/api/chat/threads/${id}`;
   const command = `/api/agent-controller/gaia-chat/sessions/${id}`;
-  assert.equal((await tenant.request(`${command}/messages`, { cookie: memberCookie, body: { message: 'Rédige une phrase fictive' } })).status, 202);
   await readUntil(tenant, path, memberCookie, result => result.status === 'running' && result.messages.some(message => message.text === 'Début de réponse.'));
   assert.equal((await tenant.request(`${command}/abort`, { cookie, method: 'POST' })).status, 404);
   assert.equal((await tenant.request(`${command}/abort`, { cookie: memberCookie, method: 'POST' })).status, 204);
@@ -1199,12 +1217,15 @@ test('simultaneous private chats cannot exceed their budget and the first settle
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-concurrent.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 20 }] } })).status, 200);
-  const create = async () => (await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json()).id;
-  const [slow, fast] = await Promise.all([create(), create()]);
+  const createAndSend = async (message) => {
+    const res = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message } });
+    assert.equal(res.status, 202, await res.clone().text());
+    return (await res.json()).id;
+  };
   const send = (id, message) => tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message } });
-  assert.equal((await send(slow, 'Une réponse lente')).status, 202);
+  const slow = await createAndSend('Une réponse lente');
   await readUntil(tenant, `/api/chat/threads/${slow}`, memberCookie, result => result.status === 'running' && result.messages.some(message => message.text === 'Réponse partielle.'));
-  assert.equal((await send(fast, 'Une réponse rapide')).status, 202);
+  const fast = await createAndSend('Une réponse rapide');
   const first = await readUntil(tenant, `/api/chat/threads/${fast}`, memberCookie, result => result.status !== 'running');
   const other = await readUntil(tenant, `/api/chat/threads/${slow}`, memberCookie, result => result.status !== 'running');
   assert.equal(first.status, 'limited');
@@ -1227,10 +1248,306 @@ test('an incomplete technical failure does not debit the member', { timeout: 45_
   const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-failure.test');
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 100 }] } })).status, 200);
-  const { id } = await (await tenant.request('/api/chat/threads', { cookie: memberCookie, body: {} })).json();
-  assert.equal((await tenant.request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie: memberCookie, body: { message: 'Une demande fictive' } })).status, 202);
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Une demande fictive' } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const { id } = await created.json();
   const result = await readUntil(tenant, `/api/chat/threads/${id}`, memberCookie, result => result.status !== 'running');
   assert.equal(result.status, 'error', JSON.stringify(result));
   assert.equal((await (await tenant.request('/api/credits/me', { cookie: memberCookie })).json()).percentUsed, 0);
   assert.equal(calls, 1);
+});
+
+test('POST /api/chat/threads validates input, enforces pre-admission without creating empty threads, and creates atomically on 202', { timeout: 60_000 }, async (t) => {
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse atomique.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 });
+    res.end('data: [DONE]\n\n');
+  });
+  const { tenant, cookie, memberCookie, initial } = await creditTeam(t, 'chat-atomic-create.test');
+  const validId = '11111111-1111-4111-8111-111111111111';
+  for (const body of [
+    {},
+    { message: '   \n\t  ' },
+    { message: 'Bonjour', editId: validId },
+    { message: 'Bonjour', regenerateId: validId },
+    { message: 'Bonjour', variantId: validId },
+    { editId: validId },
+  ]) {
+    const res = await tenant.request('/api/chat/threads', { cookie: memberCookie, body });
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.deepEqual(await res.json(), { error: 'invalid_request' });
+  }
+  const missingBody = await tenant.request('/api/chat/threads', { method: 'POST', cookie: memberCookie });
+  assert.equal(missingBody.status, 400);
+  assert.deepEqual(await missingBody.json(), { error: 'invalid_request' });
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie: memberCookie })).json(), []);
+  const limited = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Sans budget' } });
+  assert.equal(limited.status, 409);
+  assert.deepEqual(await limited.json(), { error: 'limited' });
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie: memberCookie })).json(), []);
+
+  await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` });
+  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: '  Bonjour   Gaia  ', requestId: validId } });
+  assert.equal(created.status, 202, await created.clone().text());
+  const payload = await created.json();
+  assert.equal(payload.status, 'running');
+  assert.match(payload.id, /^[0-9a-f-]{36}$/i);
+
+  const settled = await readUntil(tenant, `/api/chat/threads/${payload.id}`, memberCookie, result => result.status !== 'running');
+  assert.equal(settled.status, 'complete');
+  assert.equal(settled.title, 'Bonjour Gaia');
+  assert.ok(settled.messages.some(m => m.text === 'Réponse atomique.'));
+
+  const list = await (await tenant.request('/api/chat/threads', { cookie: memberCookie })).json();
+  assert.deepEqual(list.map(item => ({ id: item.id, title: item.title })), [{ id: payload.id, title: 'Bonjour Gaia' }]);
+  assert.equal((await tenant.request(`/api/chat/threads/${payload.id}`, { cookie })).status, 404);
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+});
+
+test('POST /api/chat/threads deduplicates concurrent and replayed requestId per user, isolates across users, and releases on deletion', { timeout: 60_000 }, async (t) => {
+  let inferenceCalls = 0;
+  await syntheticInference(t, async (_input, res, chunk) => {
+    inferenceCalls++;
+    chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse ${inferenceCalls}.` }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    res.end('data: [DONE]\n\n');
+  });
+  const { tenant, cookie, memberCookie, initial } = await creditTeam(t, 'chat-idempotence.test');
+  await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` });
+
+  const sharedRequestId = randomUUID();
+  const [first, second] = await Promise.all([
+    tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Bonjour concurrent', requestId: sharedRequestId } }),
+    tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Bonjour concurrent', requestId: sharedRequestId } }),
+  ]);
+  assert.equal(first.status, 202, await first.clone().text());
+  assert.equal(second.status, 202, await second.clone().text());
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  assert.equal(firstBody.status, 'running');
+  assert.equal(secondBody.status, 'running');
+  assert.equal(firstBody.id, secondBody.id);
+
+  await readUntil(tenant, `/api/chat/threads/${firstBody.id}`, memberCookie, result => result.status !== 'running');
+  assert.equal(inferenceCalls, 1);
+
+  const replayed = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Bonjour concurrent', requestId: sharedRequestId } });
+  assert.equal(replayed.status, 202);
+  assert.deepEqual(await replayed.json(), { id: firstBody.id, status: 'running' });
+  assert.equal(inferenceCalls, 1);
+  assert.equal((await (await tenant.request('/api/chat/threads', { cookie: memberCookie })).json()).length, 1);
+
+  const otherUser = await tenant.request('/api/chat/threads', { cookie, body: { message: 'Autre utilisateur', requestId: sharedRequestId } });
+  assert.equal(otherUser.status, 202, await otherUser.clone().text());
+  const otherBody = await otherUser.json();
+  assert.notEqual(otherBody.id, firstBody.id);
+  await readUntil(tenant, `/api/chat/threads/${otherBody.id}`, cookie, result => result.status !== 'running');
+  assert.equal(inferenceCalls, 2);
+  assert.equal((await tenant.request(`/api/chat/threads/${otherBody.id}`, { cookie: memberCookie })).status, 404);
+  assert.equal((await tenant.request(`/api/chat/threads/${firstBody.id}`, { cookie })).status, 404);
+
+  assert.equal((await tenant.request(`/api/chat/threads/${firstBody.id}`, { method: 'DELETE', cookie: memberCookie })).status, 204);
+  const retried = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Après suppression', requestId: sharedRequestId } });
+  assert.equal(retried.status, 202);
+  const retriedBody = await retried.json();
+  assert.notEqual(retriedBody.id, firstBody.id);
+  await readUntil(tenant, `/api/chat/threads/${retriedBody.id}`, memberCookie, result => result.status !== 'running');
+  assert.equal(inferenceCalls, 3);
+});
+
+test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is atomic across refusals and success', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  await syntheticInference(t, async (_input, res, chunk) => {
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse atomique web.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+    res.end('data: [DONE]\n\n');
+  });
+  const portProbe = createServer();
+  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
+  const webPort = portProbe.address().port;
+  await new Promise(resolve => portProbe.close(resolve));
+  const origin = `http://localhost:${webPort}`;
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin);
+  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
+  const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
+  t.after(() => { try { process.kill(-web.pid, 'SIGTERM'); } catch {} });
+  for (let i = 0; i < 300; i++) {
+    if ((await fetch(origin).catch(() => undefined))?.ok) break;
+    if (web.exitCode !== null) assert.fail(logs);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addCookies(cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  let threadCreates = 0;
+  let sessionMessages = 0;
+  const createRequestIds = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/chat/threads') {
+      threadCreates++;
+      const payload = req.postDataJSON();
+      if (payload?.requestId) createRequestIds.push(payload.requestId);
+    }
+    if (req.method() === 'POST' && /^\/api\/agent-controller\/gaia-chat\/sessions\/.+\/messages$/.test(new URL(req.url()).pathname)) sessionMessages++;
+  });
+
+  // 1. Clicking « Nouvelle conversation » repeatedly and from administration opens /?new=1 without POST /api/chat/threads.
+  await page.goto(origin);
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  const textbox = page.getByRole('textbox', { name: 'Votre message' });
+  await textbox.fill('Brouillon à effacer');
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).click();
+  await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), '');
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  assert.equal(threadCreates, 0);
+  await page.reload();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(threadCreates, 0);
+
+  // 2. Network error on first send keeps user on /?new=1 with draft intact and zero threads created.
+  await textbox.fill('Premier message résilient');
+  await page.route('**/api/chat/threads', route => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Génération indisponible. Votre brouillon est conservé.').waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), 'Premier message résilient');
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+  await page.unroute('**/api/chat/threads');
+
+  // 3. Pre-admission 409 limited on first send keeps user on /?new=1 with draft intact and zero threads created.
+  const adminMemberId = (await (await tenant.request('/api/admin/users', { cookie })).json()).members.find(m => m.role === 'admin').id;
+  assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId: adminMemberId, previousLimit: null, limit: 0 }] } })).status, 200);
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Limites atteintes', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), 'Premier message résilient');
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+
+  // 4. Valid first send creates thread atomically in a single POST /api/chat/threads round-trip.
+  assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId: adminMemberId, previousLimit: 0, limit: null }] } })).status, 200);
+  const beforeCreates = threadCreates;
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Réponse atomique web.', { exact: true }).waitFor();
+  assert.equal(threadCreates - beforeCreates, 1);
+  assert.equal(sessionMessages, 0);
+  assert.match(new URL(page.url()).search, /^\?thread=/);
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Premier message résilient', exact: true }).waitFor();
+
+  // 5. Clicking « Nouvelle conversation » from the active thread resets to /?new=1 without POST /api/chat/threads,
+  // and renews requestId on the next new conversation send (while retries 2-4 reused the same requestId).
+  assert.equal(createRequestIds.length, 3);
+  assert.equal(createRequestIds[1], createRequestIds[0]);
+  assert.equal(createRequestIds[2], createRequestIds[0]);
+  const afterCreate = threadCreates;
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(threadCreates, afterCreate);
+  await textbox.fill('Deuxième conversation');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Deuxième conversation', exact: true }).waitFor();
+  assert.equal(createRequestIds.length, 4);
+  assert.notEqual(createRequestIds[3], createRequestIds[0]);
+});
+
+test('web recipe: async refusal on first message returns to /?new=1 with draft, error, default model and empty history', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  let calls = 0;
+  const inference = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    calls++;
+    if (calls === 1) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 404, message: `No endpoints found for ${input.model}.` } }));
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: 'synthetic-retry', object: 'chat.completion.chunk', created: 1, model: input.model, choices, ...(usage ? { usage } : {}) })}\n\n`);
+    chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse après refus.' }, finish_reason: null }]);
+    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    chunk([], { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 });
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
+  process.env.GAIA_TEST_INFERENCE_URL = `http://127.0.0.1:${inference.address().port}/v1`;
+  t.after(() => { delete process.env.GAIA_TEST_INFERENCE_URL; inference.close(); });
+
+  const portProbe = createServer();
+  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
+  const webPort = portProbe.address().port;
+  await new Promise(resolve => portProbe.close(resolve));
+  const origin = `http://localhost:${webPort}`;
+  const { tenant, cookie, initial } = await creditTeam(t, origin);
+  await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` });
+
+  const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  web.stdout.on('data', chunk => { logs += chunk; }); web.stderr.on('data', chunk => { logs += chunk; });
+  t.after(() => { try { process.kill(-web.pid, 'SIGTERM'); } catch {} });
+  for (let i = 0; i < 300; i++) {
+    if ((await fetch(origin).catch(() => undefined))?.ok) break;
+    if (web.exitCode !== null) assert.fail(logs);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addCookies(cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000);
+  await page.goto(origin);
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+
+  const picker = page.getByRole('button', { name: /Modèle/ });
+  await page.getByRole('button', { name: /Gaia Flash/ }).waitFor();
+  const defaultLabel = await picker.textContent();
+  await picker.click();
+  const options = page.getByRole('option');
+  const count = await options.count();
+  if (count > 1) {
+    await options.nth(1).click();
+    assert.notEqual(await picker.textContent(), defaultLabel);
+  } else {
+    await page.keyboard.press('Escape');
+  }
+
+  const textbox = page.getByRole('textbox', { name: 'Votre message' });
+  await textbox.fill('Brouillon refusé asynchrone');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+
+  await page.getByText('Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await textbox.inputValue(), 'Brouillon refusé asynchrone');
+  assert.equal(await picker.textContent(), defaultLabel);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('gaia-chat-selection:'))), false);
+  const privateHistory = page.getByRole('navigation', { name: 'Historique privé' });
+  assert.equal(await privateHistory.getByRole('button', { name: 'Brouillon refusé asynchrone', exact: true }).count(), 0);
+  assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
+
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Réponse après refus.', { exact: true }).waitFor();
+  assert.match(new URL(page.url()).search, /^\?thread=/);
+  await privateHistory.getByRole('button', { name: 'Brouillon refusé asynchrone', exact: true }).waitFor();
 });

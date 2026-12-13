@@ -13,7 +13,7 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
+import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
 
 const reach = async () => {};
 
@@ -53,7 +53,7 @@ test('the console fournisseur opens connexion, its espaces, a new espace, and th
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
     ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console accès', 'console capacités',
-      'console reprise', 'console catalogue', 'console crédits', 'console service ia']);
+      'console reprise', 'console catalogue', 'console crédits', 'console service ia', 'console avis']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -108,10 +108,10 @@ test('every loading and pending state holds a server response in the browser, ke
   }
 });
 
-test('a state is inspected with the pointer away from its controls, but for the success toasts of the console, which the pointer keeps open', () => {
+test('a state is inspected with the pointer away from its controls, but for the tooltip of the chat and the success toasts of the console, which the pointer keeps open', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
+    ['chat privé, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
       'console service ia, réussite', 'console service ia, réussite', 'console service ia, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
@@ -128,6 +128,84 @@ test('the private chat shows each state the ticket lists, signed in as a member,
   for (const { etat, variante, session } of chat) {
     assert.equal(session, variante?.includes('avis de crédits') ? 'administrateur' : 'membre', `${etat}, ${variante}`);
   }
+});
+
+test('the nine states that escaped the check (#245) are shown: tooltip, sign-in refusals, lapsed session, server error, pending Google button, and the edit, stop and copy of the chat', () => {
+  const shown = planOf(screens).map(({ ecran, etat, variante }) => `${ecran} : ${etat}, ${variante}`);
+  for (const state of [
+    'chat privé : repos, infobulle',
+    'connexion : erreur sous un champ, connexion Google refusée',
+    'connexion : erreur sous un champ, mot de passe incorrect',
+    'administration utilisateurs : accès retiré, session expirée',
+    'administration utilisateurs : erreur sous un champ, erreur serveur',
+    'connexion : attente, connexion Google',
+    'chat privé : repos, modification d’un message',
+    'chat privé : repos, réponse arrêtée',
+    'chat privé : réussite, copié',
+  ]) {
+    assert.ok(shown.includes(state), state);
+  }
+});
+
+test('the private chat shows the fenêtre « Votre avis sur Gaia » open, sending, in its two errors and sent, as a member (#239)', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  const shown = chat.map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['dialogue ouvert, avis', 'attente, avis', 'erreur sous un champ, avis vide', 'erreur sous un champ, avis non parti',
+    'réussite, avis envoyé']) {
+    assert.ok(shown.includes(state), state);
+  }
+  // The espace of the robot is never changed: a sending is held or answered by the browser, never let through.
+  for (const { etat, variante, reponses } of chat) {
+    if (!['attente, avis', 'erreur sous un champ, avis non parti', 'réussite, avis envoyé'].includes(`${etat}, ${variante}`)) continue;
+    assert.ok(Object.hasOwn(reponses, 'POST /api/feedback'), `${etat}, ${variante}`);
+  }
+});
+
+test('the capacités of the console show « Recueillir les avis » on, off, pending and in error (#238)', () => {
+  const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console capacités')
+    .map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
+  for (const state of ['repos', 'repos, recueil des avis éteint', 'repos, provisionnement non confirmé', 'attente, recueil des avis',
+    'erreur sous un champ, état indisponible', 'erreur sous un champ, modification non confirmée', 'réussite, recueil des avis éteint']) {
+    assert.ok(shown.includes(state), state);
+  }
+});
+
+test('the page « Avis » of the console shows its list, no avis, and an espace that did not answer (#240)', () => {
+  const shown = planOf(consoleScreens, { sessions: consoleSessions }).filter(({ ecran }) => ecran === 'console avis');
+  const names = shown.map(({ etat, variante }) => (variante ? `${etat}, ${variante}` : etat));
+  for (const state of ['repos', 'vide', 'erreur sous un champ, espace sans réponse', 'chargement, actualisation']) assert.ok(names.includes(state), state);
+  // Only one espace is silent in that state: the avis of the others stay.
+  const silent = shown.find(({ variante }) => variante === 'espace sans réponse');
+  assert.deepEqual(Object.keys(silent.espaceFictif), ['GET /api/feedback/provider @carbone-architectes']);
+});
+
+test('the avis d’utilisateur the fictitious espaces answer are fictitious, in the shape an espace returns, newest first', () => {
+  const source = readFileSync(new URL('../../apps/backend/src/feedback.ts', import.meta.url), 'utf8');
+  const columns = /\.select\(\[([^\]]+)\]\)/.exec(source.slice(source.indexOf('list() {')))[1];
+  const keys = [...columns.matchAll(/'(?:\w+ as )?(\w+)'/g)].map(([, key]) => key);
+  assert.deepEqual(keys, ['id', 'createdAt', 'email', 'page', 'message']);
+  const pages = /export const feedbackPages = \[([^\]]+)\]/.exec(source)[1].split(',').map((page) => page.trim().slice(1, -1));
+  const confirmed = ['cabinet-alpes', 'carbone-architectes', 'rouge-conseil'];
+  let total = 0;
+  for (const { slug } of fournisseur.inventaire) {
+    const { feedback } = fournisseur.avisDe(slug);
+    if (!confirmed.includes(slug)) assert.deepEqual(feedback, [], slug);
+    total += feedback.length;
+    for (const entry of feedback) {
+      assert.deepEqual(Object.keys(entry), keys, slug);
+      assert.ok(pages.includes(entry.page), entry.page);
+      assert.match(entry.email, /\.example$/, 'une adresse fictive');
+      assert.ok(!Number.isNaN(Date.parse(entry.createdAt)));
+    }
+    assert.deepEqual(feedback.map(({ createdAt }) => createdAt), feedback.map(({ createdAt }) => createdAt).sort().reverse(), slug);
+  }
+  assert.ok(total >= 4);
+  // Each page of the closed list, a message of several lines, and an espace that answers without feedback.
+  const all = fournisseur.inventaire.flatMap(({ slug }) => fournisseur.avisDe(slug).feedback);
+  assert.deepEqual([...new Set(all.map(({ page }) => page))].sort(), [...pages].sort());
+  assert.ok(all.some(({ message }) => message.includes('\n')));
+  assert.deepEqual(fournisseur.avisDe('rouge-conseil'), fournisseur.aucunAvis);
+  assert.deepEqual(fournisseur.aucunAvis, { feedback: [] });
 });
 
 test('the Service IA of the console shows each state of its tables (#231), its disappeared model at rest', () => {
@@ -225,7 +303,7 @@ function hasShape(value, keys, what) {
 
 test('the chat responses the browser gives have the shapes the backend returns', () => {
   const thread = declaredKeys('apps/backend/src/chat.ts', 'const result: {');
-  const snapshot = declaredKeys('apps/backend/src/chat.ts', 'read(userId: string, id: string): Promise<{');
+  const snapshot = declaredKeys('apps/backend/src/chat.ts', 'read(userId: string, id: string, options?: { includeDiscarded?: boolean }): Promise<{');
   const message = declaredKeys('apps/backend/src/chat.ts', 'type ChatMessage = {');
   const variant = declaredKeys('apps/backend/src/chat.ts', 'type Variant = {');
   const answerModel = declaredKeys('apps/backend/src/model-catalogue.ts', 'export type ModelTrace = {');
@@ -235,7 +313,7 @@ test('the chat responses the browser gives have the shapes the backend returns',
   const now = Date.parse('2026-12-07T10:00:00Z');
   for (const item of [...chat.threads(now), ...chat.searchResults(now)]) hasShape(item, thread, 'conversation de l’historique');
   assert.ok(chat.searchResults(now).every((item) => `${item.title} ${item.snippet}`.includes(chat.searchQuery)));
-  for (const [name, view] of Object.entries({ terminée: chat.conversation, 'en cours': chat.runningConversation })) {
+  for (const [name, view] of Object.entries({ terminée: chat.conversation, 'en cours': chat.runningConversation, arrêtée: chat.stoppedConversation })) {
     hasShape(view, snapshot, `conversation ${name}`);
     for (const item of view.messages) {
       hasShape(item, message, `message de la conversation ${name}`);
@@ -244,6 +322,7 @@ test('the chat responses the browser gives have the shapes the backend returns',
     for (const item of view.variants) hasShape(item, variant, `variante de la conversation ${name}`);
   }
   assert.equal(chat.runningConversation.status, 'running');
+  assert.equal(chat.stoppedConversation.status, 'stopped');
   assert.ok(chat.conversation.variants.length > 1);
   assert.deepEqual(Object.keys(chat.catalogue), ['models']);
   assert.ok(chat.catalogue.models.length > 1);
@@ -288,6 +367,10 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
   hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
   assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);
+  const feedback = declaredKeys(provider('workspaces.ts'), 'export type FeedbackSetting = {');
+  hasShape(fournisseur.recueilAvis, feedback, 'recueil des avis');
+  hasShape(fournisseur.recueilAvisEteint, feedback, 'recueil des avis éteint');
+  assert.deepEqual([fournisseur.recueilAvis.enabled, fournisseur.recueilAvisEteint.enabled], [true, false]);
 });
 
 test('the common registry of AI services the console shows answers in the shapes the registry declares, and holds no key', () => {
@@ -473,4 +556,14 @@ test('every page of the application and of the console fournisseur is opened by 
       `Voir le README, « Vérification du design à l’écran ». Pour vérifier : node --test infra/test/check-design-screens.test.mjs`,
     ].join('\n')));
   assert.deepEqual(help, [], `\n${help.join('\n\n')}\n`);
+});
+
+// The README names the screenshots so; the page of verification of DESIGN.md finds them by these names.
+test('a screenshot is named screen, state and variant, apparence, forced colours and width, without accents', () => {
+  assert.equal(captureName({ ecran: 'connexion', etat: 'repos' }, { apparence: 'Gaia par défaut', couleursForcees: false }, 390),
+    'connexion_repos_gaia-par-defaut_390px.png');
+  assert.equal(captureName({ ecran: 'administration crédits', etat: 'attente', variante: 'cycle courant' }, { apparence: 'Jaune', couleursForcees: false }, 1366),
+    'administration-credits_attente-cycle-courant_jaune_1366px.png');
+  assert.equal(captureName({ ecran: 'invitation', etat: 'repos' }, { apparence: 'Gaia par défaut', couleursForcees: true }, 1366),
+    'invitation_repos_gaia-par-defaut_couleurs-forcees_1366px.png');
 });

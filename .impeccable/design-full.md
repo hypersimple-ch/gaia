@@ -421,8 +421,8 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 - **Gris texte** (`gris-texte`) : texte secondaire (6,12:1 sur blanc, calculé), pictogrammes
   discrets, bordure des boutons secondaires, remplissage des jauges.
 - **Gris champ** (`gris-champ`) : bordure des champs et de la saisie (3,13:1 sur blanc, calculé).
-- **Gris clair** (`gris-clair`) : interrupteur éteint, bouton d'envoi d'une saisie figée,
-  bordure des étiquettes de droit.
+- **Gris clair** (`gris-clair`) : bouton d'envoi d'une saisie figée, bordure des étiquettes
+  de droit.
 - **Gris contour** (`gris-contour`) : bordure du groupe adresse e-mail et « Modifier », des
   suggestions de l’écran vide et des initiales ; curseur de défilement.
 - **Gris filet** (`gris-filet`) : filets de séparation, bordure des encadrés et des sources,
@@ -808,7 +808,8 @@ le reste.
   Quand « Modifier » reçoit le focus au clavier, le contour nuit de 2 px entoure l’ensemble.
   Sélectionner l’adresse pour la copier ne change pas le contour.
 - **Case et bouton radio :** 18 px, bordure gris texte ; cochés, ils passent en nuit.
-- **Interrupteur :** 28 × 16 px, nuit allumé, gris clair éteint.
+- **Interrupteur :** 28 × 16 px, nuit allumé ; éteint, le gris de la bordure des contrôles
+  (`#757D89`, 4,16:1 sur blanc, calculé). Fiches `switch-selected` et `switch`.
 - **Contrôle à segments :** un cadre au rayon de contrôle, le segment choisi en nuit plein.
 
 ### Navigation

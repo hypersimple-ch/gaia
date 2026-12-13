@@ -195,19 +195,43 @@ type Status = 'running' | 'complete' | 'stopped' | 'error' | 'limited' | 'unavai
 type Variant = { id: string; title?: string };
 type ConversationState = { variantId: string; variantIds: string[]; acceptedIds: string[] };
 type SendOptions = { requestId?: string; variantId?: string; editId?: string; regenerateId?: string; model?: string };
-type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'context_incompatible' | 'accepted' | 'invalid_request';
+export type SendResult = 'not_found' | 'busy' | 'limited' | 'unavailable' | 'context_incompatible' | 'accepted' | 'invalid_request';
 export interface PrivateChat {
   list(userId: string, query?: string): Promise<{ id: string; title?: string }[]>;
-  create(userId: string): Promise<{ id: string }>;
+  createAndSend(userId: string, content: string, options?: Pick<SendOptions, 'requestId' | 'model'>): Promise<{ status: 'accepted'; id: string } | { status: Exclude<SendResult, 'accepted'> }>;
   rename(userId: string, id: string, title: string): Promise<'accepted' | 'not_found' | 'busy'>;
   remove(userId: string, id?: string): Promise<boolean>;
-  read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; draft?: string } | undefined>;
+  read(userId: string, id: string, options?: { includeDiscarded?: boolean }): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; draft?: string; discarded?: boolean } | undefined>;
   send(userId: string, id: string, content: string, options?: SendOptions): Promise<SendResult>;
   selectVariant(userId: string, id: string, variantId: string): Promise<'not_found' | 'busy' | 'accepted'>;
   stop(userId: string, id: string): Promise<boolean>;
   abortConnection(connectionId: string): number;
   start(): Promise<void>;
   close(): Promise<void>;
+}
+
+function createKeyedMap<V>() {
+  const outer = new Map<string, Map<string, V>>();
+  return {
+    get(k1: string, k2: string): V | undefined { return outer.get(k1)?.get(k2); },
+    set(k1: string, k2: string, value: V) {
+      let inner = outer.get(k1);
+      if (!inner) { inner = new Map(); outer.set(k1, inner); }
+      inner.set(k2, value);
+    },
+    delete(k1: string, k2: string) {
+      const inner = outer.get(k1);
+      if (!inner) return;
+      inner.delete(k2);
+      if (inner.size === 0) outer.delete(k1);
+    },
+    prune(shouldDelete: (value: V) => boolean) {
+      for (const [k1, inner] of outer) {
+        for (const [k2, value] of inner) if (shouldDelete(value)) inner.delete(k2);
+        if (inner.size === 0) outer.delete(k1);
+      }
+    },
+  };
 }
 
 function requiredInstanceSecret() {
@@ -283,7 +307,18 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   }
   // Serialize admission and variant selection before the first asynchronous operation.
   const admitting = new Set<string>();
+  const inflightCreates = createKeyedMap<ReturnType<PrivateChat['createAndSend']>>();
   const deleted = new Set<string>();
+  type ThreadView = NonNullable<Awaited<ReturnType<PrivateChat['read']>>>;
+  const discardedSnapshots = createKeyedMap<{ expiresAt: number; view: ThreadView }>();
+  function recordDiscardedSnapshot(userId: string, id: string, status: Status, draft: string) {
+    const now = Date.now();
+    discardedSnapshots.prune(entry => entry.expiresAt <= now);
+    discardedSnapshots.set(userId, id, {
+      expiresAt: now + 60_000,
+      view: { id, status, messages: [], variantId: id, variants: [], unattachedContexts: [], draft, discarded: true },
+    });
+  }
   const readers = new Map<string, number>();
   const purging = new Set<string>();
   let activeLists = 0;
@@ -324,6 +359,12 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     return initialized ??= (async () => {
       await controller.init();
       await sql`create table if not exists gaia_chat.gaia_pending_deletion (id text primary key, user_id text not null)`.execute(database);
+      await sql`create table if not exists gaia_chat.gaia_thread_request (
+        user_id text not null,
+        request_id text not null,
+        thread_id text not null,
+        primary key (user_id, request_id)
+      )`.execute(database);
       const pending = await sql<{ id: string }>`select id from gaia_chat.gaia_pending_deletion`.execute(database);
       for (const row of pending.rows) deleted.add(row.id);
       await purge();
@@ -350,6 +391,14 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   async function session(userId: string, id: string) {
     return controller.createSession({ id, resourceId: userId, ownerId: userId, threadId: id });
   }
+  async function resetPreferredModel(thread: Awaited<ReturnType<typeof session>>['thread']) {
+    await thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
+  }
+  async function findThreadByRequest(userId: string, requestId: string): Promise<string | undefined> {
+    const existing = await sql<{ thread_id: string }>`select thread_id from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${requestId}`.execute(database);
+    const existingId = existing.rows[0]?.thread_id;
+    return existingId && !deleted.has(existingId) ? existingId : undefined;
+  }
   async function selected(userId: string, id: string) {
     const root = await session(userId, id);
     const state = await root.thread.getSetting({ key: 'gaiaConversationState' }) as ConversationState | undefined;
@@ -358,6 +407,294 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   async function variants(userId: string, state: ConversationState): Promise<Variant[]> {
     const { threads } = await memory.listThreads({ filter: { resourceId: userId }, page: 0, perPage: false });
     return state.variantIds.flatMap(id => threads.filter(thread => thread.id === id).map(({ id, title }) => ({ id, title })));
+  }
+  type Admission = {
+    step: NonNullable<Awaited<ReturnType<typeof credits.startStep>>>;
+    primary: SelectedModel | undefined;
+    knownPreference: { id: string; routeId: string } | undefined;
+    selection: SelectedModel;
+    stored: ResolvedRoute | undefined;
+    auxiliary: SelectedModel | undefined;
+    auxiliaryStored: ResolvedRoute | undefined;
+    requiredBytes: number;
+    recentCount: number;
+    prefixCount: number;
+    history: MastraDBMessage[];
+  };
+  async function admitTurn(userId: string, content: string, requestedModel: string | undefined, messages: MastraDBMessage[]): Promise<{ ok: true; admission: Admission } | { ok: false; status: 'limited' | 'unavailable' | 'context_incompatible'; resetPreference: boolean }> {
+    const step = await credits.startStep(userId);
+    if (!step) return { ok: false, status: 'limited', resetPreference: false };
+    const selectedModel = await catalogue.select(requestedModel);
+    const knownPreference = selectedModel ? { id: selectedModel.trace.id, routeId: selectedModel.route.id } : await catalogue.knownPreference(requestedModel);
+    const history = messages.filter(visibleMessage);
+    const historyBytes = history.map(message => Buffer.byteLength(project(message).text));
+    // Replace the native 20-message recall boundary with an explicit, paid
+    // condensation before reaching it. Also anticipate the text-size limit.
+    const contextLimit = selectedModel?.route.contextBytes ?? developmentRoute.contextBytes;
+    const needsCondensation = history.length >= 20 || historyBytes.reduce((sum, bytes) => sum + bytes, Buffer.byteLength(content) + 4096) > contextLimit;
+    let recentCount = history.length;
+    let requiredBytes = historyBytes.reduce((sum, bytes) => sum + bytes, Buffer.byteLength(content) + 4096);
+    if (needsCondensation) {
+      recentCount = 0;
+      requiredBytes = Buffer.byteLength(content) + 4096;
+      for (let i = historyBytes.length - 1; i >= 0 && recentCount < 9 && requiredBytes + historyBytes[i] <= contextLimit; i--) {
+        requiredBytes += historyBytes[i];
+        recentCount++;
+      }
+    }
+    const prefixCount = history.length - recentCount;
+    const primary = selectedModel && requiredBytes <= selectedModel.route.contextBytes ? selectedModel : undefined;
+    const approved = primary ?? (knownPreference ? await catalogue.fallback(knownPreference.routeId, requiredBytes) : undefined);
+    let auxiliary = prefixCount ? await catalogue.condensation() : undefined;
+    if (!approved || needsCondensation && (!auxiliary || historyBytes.slice(0, prefixCount).reduce((sum, bytes) => sum + bytes, 4096) > auxiliary.route.contextBytes)) {
+      return { ok: false, status: needsCondensation || selectedModel && !approved ? 'context_incompatible' : 'unavailable', resetPreference: true };
+    }
+    // Endpoint, key and model id are read from the stored configuration of the route; a route with no
+    // stored configuration keeps the development gateway. The condensation call resolves its own stored
+    // route and connection (ticket #214): its trace carries the connection and tariffs it actually used.
+    let selection: SelectedModel, stored: ResolvedRoute | undefined, auxiliaryStored: ResolvedRoute | undefined;
+    try {
+      ({ selection, stored } = await fromStored(approved));
+      const auxiliaryResolved = auxiliary ? await fromStored(auxiliary) : undefined;
+      auxiliaryStored = auxiliaryResolved?.stored;
+      if (auxiliaryResolved) auxiliary = auxiliaryResolved.selection;
+    } catch (error) {
+      if (error instanceof InferenceError && error.kind === 'connection_disabled') {
+        return { ok: false, status: 'unavailable', resetPreference: false };
+      }
+      throw error;
+    }
+    return { ok: true, admission: { step, primary, knownPreference, selection, stored, auxiliary, auxiliaryStored, requiredBytes, recentCount, prefixCount, history } };
+  }
+  type SessionHandle = Awaited<ReturnType<typeof session>>;
+  async function startRun(params: { id: string; userId: string; content: string; options: Pick<SendOptions, 'requestId'>; root: SessionHandle; current: SessionHandle; state: ConversationState; pinCheckThreadId: string; admission: Admission; firstTurn: boolean }) {
+    const { id, userId, content, options, root, current, state, pinCheckThreadId, admission, firstTurn } = params;
+    const { step, primary, knownPreference, selection, stored, auxiliary, auxiliaryStored, requiredBytes, recentCount, prefixCount, history } = admission;
+    const abort = new AbortController();
+    const unattachedContexts = (await current.thread.getSetting({ key: 'gaiaUnattachedContexts' }) as ContextStage[] | undefined) ?? [];
+    const run: Run = { userId, connectionId: stored?.connectionId, limited: false, stopRequested: false, status: 'running', messages: history.map(project), unattachedContexts, fallbackModel: primary ? undefined : publicModel(selection.trace), stop: () => { run.stopRequested = true; abort.abort(); current.abort(); } };
+    if (!run.messages.some(message => message.role === 'user') && !(await memory.getThreadById({ threadId: pinCheckThreadId }))?.metadata?.titlePinned) {
+      const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
+      await current.thread.rename({ title, pin: false });
+    }
+    await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'running' });
+    // Record admission durably before inference, so a replay after process death never starts another run.
+    if (options.requestId) state.acceptedIds = [...state.acceptedIds, options.requestId];
+    await root.thread.setSetting({ key: 'gaiaPreferredModel', value: knownPreference?.id ?? selection.trace.id });
+    await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
+    await current.thread.setSetting({ key: 'gaiaFallbackModel', value: run.fallbackModel ?? null });
+    await root.thread.setSetting({ key: 'gaiaConversationState', value: state });
+    runs.set(id, run);
+    if (deleted.has(id)) run.stop();
+    let weighted = 0;
+    const outcome: { reason: Status; technicalFailure: boolean } = { reason: 'error', technicalFailure: false };
+    const originalIds = new Set(run.messages.map(message => message.id));
+    let inputSaved = false;
+    let resolveInput!: (saved: boolean) => void;
+    const inputReady = new Promise<boolean>(resolve => { resolveInput = resolve; });
+    let authorizedStep: typeof step | undefined;
+    const receipt: InferenceReceipt = { selection, stored, eventId: randomUUID(), fallback: !primary, requiredBytes, recentCount, triedRouteIds: [], record: () => recordModelAttempt(database, receipt.eventId, receipt.selection.trace), inputReady };
+    if (primary) receipt.retry = async () => {
+      // A certified refusal, a preflight incompatibility or a retryable provider error releases the
+      // old authorization before the replacement step is admitted. The reserves are tried in the
+      // configured order; an assignment already tried is never tried again.
+      run.cycleId = undefined;
+      let alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
+      let resolved;
+      while (alternative && !abort.signal.aborted && !deleted.has(id)) {
+        try {
+          resolved = await fromStored(alternative);
+          break;
+        } catch (error) {
+          if (error instanceof InferenceError && error.kind === 'connection_disabled') {
+            receipt.triedRouteIds.push(alternative.route.id);
+            alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
+            continue;
+          }
+          throw error;
+        }
+      }
+      if (!resolved || abort.signal.aborted || deleted.has(id)) return false;
+      const step = await credits.startStep(userId);
+      if (!step || abort.signal.aborted) return false;
+      authorizedStep = step;
+      run.cycleId = step.cycleId;
+      receipt.selection = resolved.selection;
+      receipt.stored = resolved.stored;
+      run.connectionId = resolved.stored?.connectionId;
+      receipt.eventId = randomUUID();
+      receipt.fallback = true;
+      run.fallbackModel = publicModel(resolved.selection.trace);
+      await current.thread.setSetting({ key: 'gaiaFallbackModel', value: run.fallbackModel });
+      return !abort.signal.aborted;
+    };
+    const unsubscribe = current.subscribe(event => {
+      if (event.type === 'message_start' && visibleMessage(event.message)) {
+        const message = project(event.message);
+        if (message.role === 'assistant') { message.model = publicModel(receipt.selection.trace); message.fallback = receipt.fallback; message.context = run.context; }
+        if (!run.messages.some(prior => prior.id === message.id)) run.messages.push(message);
+        if (!inputSaved && isUserMessage(event.message) && !originalIds.has(message.id)) {
+          inputSaved = true;
+          void memory.saveMessages({ messages: [{ ...event.message, threadId: state.variantId, resourceId: userId }] })
+            .then(() => resolveInput(true), () => resolveInput(false));
+        }
+      }
+      if (event.type === 'message_update' && event.event.type === 'text-delta') {
+        const message = run.messages.find(m => m.id === event.id);
+        if (message) message.text += event.event.delta;
+      }
+      if (event.type === 'error' && !run.stopRequested) outcome.technicalFailure = true;
+      if (event.type === 'usage_update') weighted = weightedUsage(event.usage.promptTokens, event.usage.completionTokens, receipt.selection.trace);
+      if (event.type === 'agent_end') outcome.reason = event.reason === 'complete' ? 'complete' : event.reason === 'aborted' ? 'stopped' : 'error';
+    });
+    run.done = (async () => {
+      try {
+        if (auxiliary) {
+          const step = await credits.startStep(userId);
+          if (!step) { outcome.reason = 'limited'; return; }
+          if (abort.signal.aborted) { outcome.reason = 'stopped'; return; }
+          run.cycleId = step.cycleId;
+          run.connectionId = auxiliaryStored?.connectionId;
+          const aux: InferenceReceipt = { selection: auxiliary, stored: auxiliaryStored, eventId: randomUUID(), record: () => recordModelAttempt(database, aux.eventId, auxiliary.trace), inputReady: Promise.resolve(true), auxiliary: true, requiredBytes: 0, triedRouteIds: [] };
+          let usage = 0;
+          try {
+            const result = await inferenceReceipt.run(aux, () => summarizeConversation({
+              model: [{ model, maxRetries: 0 }],
+              messages: history.slice(0, prefixCount).map(message => message.role === 'signal' ? {
+                ...message, role: 'user' as const, content: { format: 2 as const, parts: [{ type: 'text' as const, text: project(message).text }] },
+              } : message),
+              instructions: 'Condense les échanges antérieurs en français, en conservant les faits, demandes et contraintes explicites.', abortSignal: abort.signal,
+            }));
+            if (aux.substituted || !result.summary || abort.signal.aborted) { outcome.reason = abort.signal.aborted ? 'stopped' : 'error'; return; }
+            run.context = { id: aux.eventId, summary: result.summary, model: publicModel({ ...auxiliary.trace, generationId: aux.generationId }) };
+            receipt.summary = result.summary;
+            // Completed auxiliary results are user-visible even if there is
+            // no conversational answer. Never reuse these artifacts as memory.
+            run.unattachedContexts = [...run.unattachedContexts, run.context];
+            await current.thread.setSetting({ key: 'gaiaUnattachedContexts', value: run.unattachedContexts });
+            usage = aux.weighted ?? weightedUsage(result.usage?.inputTokens, result.usage?.outputTokens, auxiliary.trace);
+            if (!usage) { outcome.reason = 'error'; return; }
+          } catch (error) {
+            if (!abort.signal.aborted) throw error;
+            outcome.reason = 'stopped';
+            return;
+          } finally {
+            if (!aux.substituted) {
+              if (abort.signal.aborted && !usage) usage = await cancelledUsage(aux, testUrl ? undefined : key);
+              if (usage > 0) {
+                const settlement = await credits.recordUsage(step, { id: aux.eventId, model: `${auxiliary.trace.gateway}/${auxiliary.trace.model}@${auxiliary.trace.provider}`, weightedMicrocredits: usage });
+                if (settlement.exhausted) {
+                  outcome.reason = 'limited';
+                  limitOtherRuns(run, step.cycleId);
+                }
+              }
+            }
+            run.cycleId = undefined;
+            run.connectionId = stored?.connectionId;
+            if (aux.generationId || aux.reportedModel) await recordModelReceipt(database, aux.eventId, aux);
+            if (aux.incompatible && !abort.signal.aborted) {
+              outcome.reason = 'context_incompatible';
+              await resetPreferredModel(root.thread);
+            }
+          }
+        }
+        if (outcome.reason === 'limited') return;
+        authorizedStep = await credits.startStep(userId);
+        if (!authorizedStep) { outcome.reason = 'limited'; return; }
+        run.cycleId = authorizedStep.cycleId;
+        if (run.stopRequested) { outcome.reason = 'stopped'; return; }
+        try { await inferenceReceipt.run(receipt, () => current.sendMessage({ content, untilIdle: true })); }
+        catch { if (!run.stopRequested) outcome.reason = 'error'; }
+        if (receipt.refused) {
+          if (run.stopRequested) { outcome.reason = 'stopped'; return; }
+          await current.abortSettled({ untilIdle: true, timeoutMs: 10_000 });
+          const store = (await storage.getStore('memory'))!;
+          const deadline = Date.now() + 10_000;
+          let rejected: MastraDBMessage[];
+          for (;;) {
+            rejected = (await current.thread.listActiveMessages()).filter(message => visibleMessage(message) && !originalIds.has(message.id));
+            if (rejected.some(message => message.role === 'assistant') && !await store.getSignalRun({ threadId: state.variantId }) && current.run.getRunId() === null && !current.stream.isActive()) break;
+            if (Date.now() >= deadline) throw new Error('Rejected request has not settled');
+            await delay(25);
+          }
+          const ids = rejected.map(message => message.id);
+          await store.cancelPendingSignals({ threadId: state.variantId, ids });
+          await memory.deleteMessages(ids);
+          outcome.reason = receipt.incompatible ? 'context_incompatible' : 'unavailable';
+          await resetPreferredModel(root.thread);
+          await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
+          return;
+        }
+        if (receipt.substituted) { outcome.reason = 'error'; return; }
+        const stopped = run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete';
+        if (stopped && !weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
+        let exhausted = false;
+        async function settleConfirmedUsage() {
+          if (!weighted || !authorizedStep) return;
+          const { gateway, provider, model: version } = receipt.selection.trace;
+          const settlement = await credits.recordUsage(authorizedStep, { id: receipt.eventId, model: `${gateway}/${version}@${provider}`, weightedMicrocredits: weighted });
+          exhausted = settlement.exhausted;
+          if (exhausted) limitOtherRuns(run, authorizedStep.cycleId);
+        }
+        if (stopped) {
+          outcome.reason = 'stopped';
+          await settleConfirmedUsage();
+          run.cycleId = undefined;
+          // abort() can release sendMessage before Mastra flushes the partial.
+          // Stream IDs differ from storage IDs: do not manufacture a second message.
+          const partial = run.messages.find(message => message.role === 'assistant' && !originalIds.has(message.id))?.text;
+          if (partial) {
+            const deadline = Date.now() + 10_000;
+            for (let pause = 10; ; pause = Math.min(pause * 2, 250)) {
+              const history = await current.thread.listActiveMessages();
+              if (history.some(message => message.role === 'assistant' && !originalIds.has(message.id) &&
+                project(message).text.startsWith(partial))) break;
+              if (Date.now() >= deadline) throw new Error('Interrupted response was not persisted');
+              await delay(pause);
+            }
+          }
+        }
+        const persisted = await current.thread.listActiveMessages();
+        const answers = persisted.filter(message => message.role === 'assistant' && !originalIds.has(message.id));
+        if (outcome.reason === 'complete' && !answers.length) outcome.reason = 'error';
+        if (receipt.attempted && answers.length) await memory.updateMessages({ messages: answers.map(message => ({
+          id: message.id, content: { ...message.content, metadata: { ...message.content.metadata, gaiaModel: { ...receipt.selection.trace, generationId: receipt.generationId }, gaiaFallback: receipt.fallback, gaiaContext: run.context } },
+        })) });
+        if (answers.length && run.context) {
+          run.unattachedContexts = run.unattachedContexts.filter(stage => stage.id !== run.context?.id);
+          await current.thread.setSetting({ key: 'gaiaUnattachedContexts', value: run.unattachedContexts });
+        }
+        if (receipt.generationId) await current.thread.setSetting({ key: 'gaiaLastGenerationId', value: receipt.generationId });
+        if (outcome.reason === 'complete') await settleConfirmedUsage();
+        run.cycleId = undefined;
+        if (exhausted && (outcome.reason === 'complete' || outcome.reason === 'stopped')) outcome.reason = 'limited';
+      } catch { if (outcome.reason !== 'context_incompatible' && outcome.reason !== 'limited') outcome.reason = 'error'; }
+      finally {
+        try {
+          const inputPersisted = inputSaved && await receipt.inputReady;
+          const status = run.limited && outcome.reason !== 'error' ? 'limited' : outcome.reason;
+          const hasVisibleMessages = (await current.thread.listActiveMessages()).some(visibleMessage);
+          if (firstTurn && !hasVisibleMessages) {
+            deleted.add(id);
+            recordDiscardedSnapshot(userId, id, status, content);
+            await database.transaction().execute(async trx => {
+              await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${id}, ${userId}) on conflict do nothing`.execute(trx);
+              await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and thread_id = ${id}`.execute(trx);
+            });
+          } else {
+            if (inputPersisted && outcome.reason !== 'unavailable' && outcome.reason !== 'context_incompatible') await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: null });
+            await current.thread.setSetting({ key: 'gaiaRunStatus', value: status });
+          }
+          if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
+          run.status = status;
+        } finally {
+          unsubscribe();
+          if (runs.get(id) === run) runs.delete(id);
+          if (deleted.has(id)) schedulePurge();
+        }
+      }
+    })().catch(() => { /* The run's terminal state is already set; no unhandled rejection. */ });
+    return 'accepted' as const;
   }
   return {
     start: init,
@@ -411,7 +748,10 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       for (const target of targets) deleted.add(target);
       try {
         await database.transaction().execute(async trx => {
-          for (const target of targets) await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${target}, ${userId}) on conflict do nothing`.execute(trx);
+          for (const target of targets) {
+            await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${target}, ${userId}) on conflict do nothing`.execute(trx);
+            await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and thread_id = ${target}`.execute(trx);
+          }
         });
       } catch (error) {
         for (const target of targets) deleted.delete(target);
@@ -422,15 +762,57 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       await purge();
       return true;
     },
-    async create(userId: string) {
-      await init();
-      const id = randomUUID();
-      await session(userId, id);
-      return { id };
+    async createAndSend(userId: string, content: string, options: Pick<SendOptions, 'requestId' | 'model'> = {}) {
+      const execute = async (): ReturnType<PrivateChat['createAndSend']> => {
+        await init();
+        if (options.requestId) {
+          const existingId = await findThreadByRequest(userId, options.requestId);
+          if (existingId) return { status: 'accepted', id: existingId };
+        }
+        const decision = await admitTurn(userId, content, options.model, []);
+        if (!decision.ok) return { status: decision.status };
+        const id = randomUUID();
+        if (options.requestId) {
+          const inserted = await sql<{ thread_id: string }>`insert into gaia_chat.gaia_thread_request (user_id, request_id, thread_id) values (${userId}, ${options.requestId}, ${id}) on conflict (user_id, request_id) do nothing returning thread_id`.execute(database);
+          if (!inserted.rows.length) {
+            const existingId = await findThreadByRequest(userId, options.requestId);
+            if (existingId) return { status: 'accepted', id: existingId };
+            await sql`update gaia_chat.gaia_thread_request set thread_id = ${id} where user_id = ${userId} and request_id = ${options.requestId}`.execute(database);
+          }
+        }
+        admitting.add(id);
+        try {
+          const root = await session(userId, id);
+          const state: ConversationState = { variantId: id, variantIds: [id], acceptedIds: [] };
+          await startRun({ id, userId, content, options, root, current: root, state, pinCheckThreadId: id, admission: decision.admission, firstTurn: true });
+          return { status: 'accepted', id };
+        } catch (error) {
+          if (options.requestId) {
+            await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${options.requestId} and thread_id = ${id}`.execute(database).catch(() => {});
+          }
+          throw error;
+        } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
+      };
+      if (!options.requestId) return execute();
+      const requestId = options.requestId;
+      const inflight = inflightCreates.get(userId, requestId);
+      if (inflight) return inflight;
+      const work = execute().finally(() => { if (inflightCreates.get(userId, requestId) === work) inflightCreates.delete(userId, requestId); });
+      inflightCreates.set(userId, requestId, work);
+      return work;
     },
-    async read(userId: string, id: string) {
+    async read(userId: string, id: string, options?: { includeDiscarded?: boolean }) {
       const thread = await own(userId, id);
-      if (!thread || deleted.has(id)) return;
+      if (!thread || deleted.has(id)) {
+        if (options?.includeDiscarded) {
+          const entry = discardedSnapshots.get(userId, id);
+          if (entry) {
+            if (entry.expiresAt > Date.now()) return entry.view;
+            discardedSnapshots.delete(userId, id);
+          }
+        }
+        return;
+      }
       readers.set(id, (readers.get(id) ?? 0) + 1);
       try {
         const { root, state } = await selected(userId, id);
@@ -470,307 +852,54 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       if (admitting.has(id)) return 'busy';
       admitting.add(id);
       try {
-      const { root, state } = await selected(userId, id);
-      const { variantId, acceptedIds } = state;
-      if (options.requestId && acceptedIds.includes(options.requestId)) return 'accepted';
-      if (options.variantId && options.variantId !== variantId) return 'busy';
-      if (runs.get(id)?.status === 'running') return 'busy';
-      const step = await credits.startStep(userId);
-      if (!step) return 'limited';
-      const preferred = await root.thread.getSetting({ key: 'gaiaPreferredModel' });
-      const requested = options.model ?? (typeof preferred === 'string' && preferred ? preferred : undefined);
-      const selectedModel = await catalogue.select(requested);
-      const knownPreference = selectedModel ? { id: selectedModel.trace.id, routeId: selectedModel.route.id } : await catalogue.knownPreference(requested);
-      let current = await session(userId, variantId);
-      let messages = await current.thread.listActiveMessages();
-      let prefix: string[] | undefined;
-      if (options.editId || options.regenerateId) {
-        const target = messages.findIndex(message => message.id === (options.editId ?? options.regenerateId));
-        if (target < 0 || (options.editId ? !isUserMessage(messages[target]) : messages[target].role !== 'assistant')) return 'invalid_request';
-        let prefixEnd = target;
-        if (options.regenerateId) {
-          while (prefixEnd >= 0 && !isUserMessage(messages[prefixEnd])) prefixEnd--;
-          if (prefixEnd < 0) return 'invalid_request';
-          content = project(messages[prefixEnd]).text;
-        }
-        messages = messages.slice(0, prefixEnd);
-        prefix = messages.map(message => message.id);
-      }
-      let history = messages.filter(visibleMessage);
-      const historyBytes = history.map(message => Buffer.byteLength(project(message).text));
-      // Replace the native 20-message recall boundary with an explicit, paid
-      // condensation before reaching it. Also anticipate the text-size limit.
-      const contextLimit = selectedModel?.route.contextBytes ?? developmentRoute.contextBytes;
-      const needsCondensation = history.length >= 20 || historyBytes.reduce((sum, bytes) => sum + bytes, Buffer.byteLength(content) + 4096) > contextLimit;
-      let recentCount = history.length;
-      let requiredBytes = historyBytes.reduce((sum, bytes) => sum + bytes, Buffer.byteLength(content) + 4096);
-      if (needsCondensation) {
-        recentCount = 0;
-        requiredBytes = Buffer.byteLength(content) + 4096;
-        for (let i = historyBytes.length - 1; i >= 0 && recentCount < 9 && requiredBytes + historyBytes[i] <= contextLimit; i--) {
-          requiredBytes += historyBytes[i];
-          recentCount++;
-        }
-      }
-      const prefixCount = history.length - recentCount;
-      const primary = selectedModel && requiredBytes <= selectedModel.route.contextBytes ? selectedModel : undefined;
-      const approved = primary ?? (knownPreference ? await catalogue.fallback(knownPreference.routeId, requiredBytes) : undefined);
-      let auxiliary = prefixCount ? await catalogue.condensation() : undefined;
-      if (!approved || needsCondensation && (!auxiliary || historyBytes.slice(0, prefixCount).reduce((sum, bytes) => sum + bytes, 4096) > auxiliary.route.contextBytes)) {
-        await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
-        const refusal = needsCondensation || selectedModel && !approved ? 'context_incompatible' : 'unavailable';
-        await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
-        await current.thread.setSetting({ key: 'gaiaFallbackModel', value: null });
-        await current.thread.setSetting({ key: 'gaiaRunStatus', value: refusal });
-        return refusal;
-      }
-      // Endpoint, key and model id are read from the stored configuration of the route; a route with no
-      // stored configuration keeps the development gateway. The condensation call resolves its own stored
-      // route and connection (ticket #214): its trace carries the connection and tariffs it actually used.
-      let selection: SelectedModel, stored: ResolvedRoute | undefined, auxiliaryStored: ResolvedRoute | undefined;
-      try {
-        ({ selection, stored } = await fromStored(approved));
-        const auxiliaryResolved = auxiliary ? await fromStored(auxiliary) : undefined;
-        auxiliaryStored = auxiliaryResolved?.stored;
-        if (auxiliaryResolved) auxiliary = auxiliaryResolved.selection;
-      } catch (error) {
-        if (error instanceof InferenceError && error.kind === 'connection_disabled') {
-          await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
-          await current.thread.setSetting({ key: 'gaiaFallbackModel', value: null });
-          await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'unavailable' });
-          return 'unavailable';
-        }
-        throw error;
-      }
-      if (prefix) {
-        // Mastra copies only the canonical prefix; do not create variants for
-        // requests that fail compatibility or catalogue admission.
-        const branchId = randomUUID();
-        const branch = await memory.cloneThread({
-          sourceThreadId: variantId, newThreadId: branchId, resourceId: userId,
-          metadata: { gaiaConversationId: id, gaiaRunStatus: 'running' },
-          options: { messageFilter: { messageIds: prefix.length ? prefix : [branchId] } },
-        });
-        current = await session(userId, branch.thread.id);
-        state.variantId = branch.thread.id;
-        state.variantIds = [...state.variantIds, branch.thread.id];
-        history = (await current.thread.listActiveMessages()).filter(visibleMessage);
-      }
-      const abort = new AbortController();
-      const unattachedContexts = (await current.thread.getSetting({ key: 'gaiaUnattachedContexts' }) as ContextStage[] | undefined) ?? [];
-      const run: Run = { userId, connectionId: stored?.connectionId, limited: false, stopRequested: false, status: 'running', messages: history.map(project), unattachedContexts, fallbackModel: primary ? undefined : publicModel(selection.trace), stop: () => { run.stopRequested = true; abort.abort(); current.abort(); } };
-      if (!run.messages.some(message => message.role === 'user') && !(await memory.getThreadById({ threadId: variantId }))?.metadata?.titlePinned) {
-        const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
-        await current.thread.rename({ title, pin: false });
-      }
-      await current.thread.setSetting({ key: 'gaiaRunStatus', value: 'running' });
-      // Record admission durably before inference, so a replay after process death never starts another run.
-      if (options.requestId) state.acceptedIds = [...acceptedIds, options.requestId];
-      await root.thread.setSetting({ key: 'gaiaPreferredModel', value: knownPreference?.id ?? selection.trace.id });
-      await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
-      await current.thread.setSetting({ key: 'gaiaFallbackModel', value: run.fallbackModel ?? null });
-      await root.thread.setSetting({ key: 'gaiaConversationState', value: state });
-      runs.set(id, run);
-      if (deleted.has(id)) run.stop();
-      let weighted = 0;
-      const outcome: { reason: Status; technicalFailure: boolean } = { reason: 'error', technicalFailure: false };
-      const originalIds = new Set(run.messages.map(message => message.id));
-      let inputSaved = false;
-      let resolveInput!: (saved: boolean) => void;
-      const inputReady = new Promise<boolean>(resolve => { resolveInput = resolve; });
-      let authorizedStep: typeof step | undefined;
-      const receipt: InferenceReceipt = { selection, stored, eventId: randomUUID(), fallback: !primary, requiredBytes, recentCount, triedRouteIds: [], record: () => recordModelAttempt(database, receipt.eventId, receipt.selection.trace), inputReady };
-      if (primary) receipt.retry = async () => {
-        // A certified refusal, a preflight incompatibility or a retryable provider error releases the
-        // old authorization before the replacement step is admitted. The reserves are tried in the
-        // configured order; an assignment already tried is never tried again.
-        run.cycleId = undefined;
-        let alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
-        let resolved;
-        while (alternative && !abort.signal.aborted && !deleted.has(id)) {
-          try {
-            resolved = await fromStored(alternative);
-            break;
-          } catch (error) {
-            if (error instanceof InferenceError && error.kind === 'connection_disabled') {
-              receipt.triedRouteIds.push(alternative.route.id);
-              alternative = await catalogue.fallback(receipt.triedRouteIds, receipt.requiredBytes);
-              continue;
-            }
-            throw error;
+        const { root, state } = await selected(userId, id);
+        const { variantId, acceptedIds } = state;
+        if (options.requestId && acceptedIds.includes(options.requestId)) return 'accepted';
+        if (options.variantId && options.variantId !== variantId) return 'busy';
+        if (runs.get(id)?.status === 'running') return 'busy';
+        const preferred = await root.thread.getSetting({ key: 'gaiaPreferredModel' });
+        const requested = options.model ?? (typeof preferred === 'string' && preferred ? preferred : undefined);
+        let current = await session(userId, variantId);
+        let messages = await current.thread.listActiveMessages();
+        let prefix: string[] | undefined;
+        if (options.editId || options.regenerateId) {
+          const target = messages.findIndex(message => message.id === (options.editId ?? options.regenerateId));
+          if (target < 0 || (options.editId ? !isUserMessage(messages[target]) : messages[target].role !== 'assistant')) return 'invalid_request';
+          let prefixEnd = target;
+          if (options.regenerateId) {
+            while (prefixEnd >= 0 && !isUserMessage(messages[prefixEnd])) prefixEnd--;
+            if (prefixEnd < 0) return 'invalid_request';
+            content = project(messages[prefixEnd]).text;
           }
+          messages = messages.slice(0, prefixEnd);
+          prefix = messages.map(message => message.id);
         }
-        if (!resolved || abort.signal.aborted || deleted.has(id)) return false;
-        const step = await credits.startStep(userId);
-        if (!step || abort.signal.aborted) return false;
-        authorizedStep = step;
-        run.cycleId = step.cycleId;
-        receipt.selection = resolved.selection;
-        receipt.stored = resolved.stored;
-        run.connectionId = resolved.stored?.connectionId;
-        receipt.eventId = randomUUID();
-        receipt.fallback = true;
-        run.fallbackModel = publicModel(resolved.selection.trace);
-        await current.thread.setSetting({ key: 'gaiaFallbackModel', value: run.fallbackModel });
-        return !abort.signal.aborted;
-      };
-      const unsubscribe = current.subscribe(event => {
-        if (event.type === 'message_start' && visibleMessage(event.message)) {
-          const message = project(event.message);
-          if (message.role === 'assistant') { message.model = publicModel(receipt.selection.trace); message.fallback = receipt.fallback; message.context = run.context; }
-          if (!run.messages.some(prior => prior.id === message.id)) run.messages.push(message);
-          if (!inputSaved && isUserMessage(event.message) && !originalIds.has(message.id)) {
-            inputSaved = true;
-            void memory.saveMessages({ messages: [{ ...event.message, threadId: state.variantId, resourceId: userId }] })
-              .then(() => resolveInput(true), () => resolveInput(false));
-          }
-        }
-        if (event.type === 'message_update' && event.event.type === 'text-delta') {
-          const message = run.messages.find(m => m.id === event.id);
-          if (message) message.text += event.event.delta;
-        }
-        if (event.type === 'error' && !run.stopRequested) outcome.technicalFailure = true;
-        if (event.type === 'usage_update') weighted = weightedUsage(event.usage.promptTokens, event.usage.completionTokens, receipt.selection.trace);
-        if (event.type === 'agent_end') outcome.reason = event.reason === 'complete' ? 'complete' : event.reason === 'aborted' ? 'stopped' : 'error';
-      });
-      run.done = (async () => {
-        try {
-          if (auxiliary) {
-            const step = await credits.startStep(userId);
-            if (!step) { outcome.reason = 'limited'; return; }
-            if (abort.signal.aborted) { outcome.reason = 'stopped'; return; }
-            run.cycleId = step.cycleId;
-            run.connectionId = auxiliaryStored?.connectionId;
-            const aux: InferenceReceipt = { selection: auxiliary, stored: auxiliaryStored, eventId: randomUUID(), record: () => recordModelAttempt(database, aux.eventId, auxiliary.trace), inputReady: Promise.resolve(true), auxiliary: true, requiredBytes: 0, triedRouteIds: [] };
-            let usage = 0;
-            try {
-              const result = await inferenceReceipt.run(aux, () => summarizeConversation({
-                model: [{ model, maxRetries: 0 }],
-                messages: history.slice(0, prefixCount).map(message => message.role === 'signal' ? {
-                  ...message, role: 'user' as const, content: { format: 2 as const, parts: [{ type: 'text' as const, text: project(message).text }] },
-                } : message),
-                instructions: 'Condense les échanges antérieurs en français, en conservant les faits, demandes et contraintes explicites.', abortSignal: abort.signal,
-              }));
-              if (aux.substituted || !result.summary || abort.signal.aborted) { outcome.reason = abort.signal.aborted ? 'stopped' : 'error'; return; }
-              run.context = { id: aux.eventId, summary: result.summary, model: publicModel({ ...auxiliary.trace, generationId: aux.generationId }) };
-              receipt.summary = result.summary;
-              // Completed auxiliary results are user-visible even if there is
-              // no conversational answer. Never reuse these artifacts as memory.
-              run.unattachedContexts = [...run.unattachedContexts, run.context];
-              await current.thread.setSetting({ key: 'gaiaUnattachedContexts', value: run.unattachedContexts });
-              usage = aux.weighted ?? weightedUsage(result.usage?.inputTokens, result.usage?.outputTokens, auxiliary.trace);
-              if (!usage) { outcome.reason = 'error'; return; }
-            } catch (error) {
-              if (!abort.signal.aborted) throw error;
-              outcome.reason = 'stopped';
-              return;
-            } finally {
-              if (!aux.substituted) {
-                if (abort.signal.aborted && !usage) usage = await cancelledUsage(aux, testUrl ? undefined : key);
-                if (usage > 0) {
-                  const settlement = await credits.recordUsage(step, { id: aux.eventId, model: `${auxiliary.trace.gateway}/${auxiliary.trace.model}@${auxiliary.trace.provider}`, weightedMicrocredits: usage });
-                  if (settlement.exhausted) {
-                    outcome.reason = 'limited';
-                    limitOtherRuns(run, step.cycleId);
-                  }
-                }
-              }
-              run.cycleId = undefined;
-              run.connectionId = stored?.connectionId;
-              if (aux.generationId || aux.reportedModel) await recordModelReceipt(database, aux.eventId, aux);
-              if (aux.incompatible && !abort.signal.aborted) {
-                outcome.reason = 'context_incompatible';
-                await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
-              }
-            }
-          }
-          if (outcome.reason === 'limited') return;
-          authorizedStep = await credits.startStep(userId);
-          if (!authorizedStep) { outcome.reason = 'limited'; return; }
-          run.cycleId = authorizedStep.cycleId;
-          if (run.stopRequested) { outcome.reason = 'stopped'; return; }
-          try { await inferenceReceipt.run(receipt, () => current.sendMessage({ content, untilIdle: true })); }
-          catch { if (!run.stopRequested) outcome.reason = 'error'; }
-          if (receipt.refused) {
-            if (run.stopRequested) { outcome.reason = 'stopped'; return; }
-            await current.abortSettled({ untilIdle: true, timeoutMs: 10_000 });
-            const store = (await storage.getStore('memory'))!;
-            const deadline = Date.now() + 10_000;
-            let rejected: MastraDBMessage[];
-            for (;;) {
-              rejected = (await current.thread.listActiveMessages()).filter(message => visibleMessage(message) && !originalIds.has(message.id));
-              if (rejected.some(message => message.role === 'assistant') && !await store.getSignalRun({ threadId: state.variantId }) && current.run.getRunId() === null && !current.stream.isActive()) break;
-              if (Date.now() >= deadline) throw new Error('Rejected request has not settled');
-              await delay(25);
-            }
-            const ids = rejected.map(message => message.id);
-            await store.cancelPendingSignals({ threadId: state.variantId, ids });
-            await memory.deleteMessages(ids);
-            outcome.reason = receipt.incompatible ? 'context_incompatible' : 'unavailable';
-            await root.thread.setSetting({ key: 'gaiaPreferredModel', value: (await catalogue.select())?.trace.id ?? '' });
+        const decision = await admitTurn(userId, content, requested, messages);
+        if (!decision.ok) {
+          if (decision.status !== 'limited') {
+            if (decision.resetPreference) await resetPreferredModel(root.thread);
             await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: content });
-            return;
+            await current.thread.setSetting({ key: 'gaiaFallbackModel', value: null });
+            await current.thread.setSetting({ key: 'gaiaRunStatus', value: decision.status });
           }
-          if (receipt.substituted) { outcome.reason = 'error'; return; }
-          const stopped = run.stopRequested && !outcome.technicalFailure && outcome.reason !== 'complete';
-          if (stopped && !weighted) weighted = await cancelledUsage(receipt, testUrl ? undefined : key);
-          let exhausted = false;
-          async function settleConfirmedUsage() {
-            if (!weighted || !authorizedStep) return;
-            const { gateway, provider, model: version } = receipt.selection.trace;
-            const settlement = await credits.recordUsage(authorizedStep, { id: receipt.eventId, model: `${gateway}/${version}@${provider}`, weightedMicrocredits: weighted });
-            exhausted = settlement.exhausted;
-            if (exhausted) limitOtherRuns(run, authorizedStep.cycleId);
-          }
-          if (stopped) {
-            outcome.reason = 'stopped';
-            await settleConfirmedUsage();
-            run.cycleId = undefined;
-            // abort() can release sendMessage before Mastra flushes the partial.
-            // Stream IDs differ from storage IDs: do not manufacture a second message.
-            const partial = run.messages.find(message => message.role === 'assistant' && !originalIds.has(message.id))?.text;
-            if (partial) {
-              const deadline = Date.now() + 10_000;
-              for (let pause = 10; ; pause = Math.min(pause * 2, 250)) {
-                const history = await current.thread.listActiveMessages();
-                if (history.some(message => message.role === 'assistant' && !originalIds.has(message.id) &&
-                  project(message).text.startsWith(partial))) break;
-                if (Date.now() >= deadline) throw new Error('Interrupted response was not persisted');
-                await delay(pause);
-              }
-            }
-          }
-          const persisted = await current.thread.listActiveMessages();
-          const answers = persisted.filter(message => message.role === 'assistant' && !originalIds.has(message.id));
-          if (outcome.reason === 'complete' && !answers.length) outcome.reason = 'error';
-          if (receipt.attempted && answers.length) await memory.updateMessages({ messages: answers.map(message => ({
-            id: message.id, content: { ...message.content, metadata: { ...message.content.metadata, gaiaModel: { ...receipt.selection.trace, generationId: receipt.generationId }, gaiaFallback: receipt.fallback, gaiaContext: run.context } },
-          })) });
-          if (answers.length && run.context) {
-            run.unattachedContexts = run.unattachedContexts.filter(stage => stage.id !== run.context?.id);
-            await current.thread.setSetting({ key: 'gaiaUnattachedContexts', value: run.unattachedContexts });
-          }
-          if (receipt.generationId) await current.thread.setSetting({ key: 'gaiaLastGenerationId', value: receipt.generationId });
-          if (outcome.reason === 'complete') await settleConfirmedUsage();
-          run.cycleId = undefined;
-          if (exhausted && (outcome.reason === 'complete' || outcome.reason === 'stopped')) outcome.reason = 'limited';
-        } catch { if (outcome.reason !== 'context_incompatible' && outcome.reason !== 'limited') outcome.reason = 'error'; }
-        finally {
-          try {
-            const inputPersisted = inputSaved && await receipt.inputReady;
-            if (inputPersisted && outcome.reason !== 'unavailable' && outcome.reason !== 'context_incompatible') await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: null });
-            if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
-            const status = run.limited && outcome.reason !== 'error' ? 'limited' : outcome.reason;
-            await current.thread.setSetting({ key: 'gaiaRunStatus', value: status });
-            run.status = status;
-          } finally {
-            unsubscribe();
-            if (runs.get(id) === run) runs.delete(id);
-            if (deleted.has(id)) schedulePurge();
-          }
+          return decision.status;
         }
-      })().catch(() => { /* The run's terminal state is already set; no unhandled rejection. */ });
-      return 'accepted';
+        let { admission } = decision;
+        if (prefix) {
+          // Mastra copies only the canonical prefix; do not create variants for
+          // requests that fail compatibility or catalogue admission.
+          const branchId = randomUUID();
+          const branch = await memory.cloneThread({
+            sourceThreadId: variantId, newThreadId: branchId, resourceId: userId,
+            metadata: { gaiaConversationId: id, gaiaRunStatus: 'running' },
+            options: { messageFilter: { messageIds: prefix.length ? prefix : [branchId] } },
+          });
+          current = await session(userId, branch.thread.id);
+          state.variantId = branch.thread.id;
+          state.variantIds = [...state.variantIds, branch.thread.id];
+          admission = { ...admission, history: (await current.thread.listActiveMessages()).filter(visibleMessage) };
+        }
+        return await startRun({ id, userId, content, options, root, current, state, pinCheckThreadId: variantId, admission, firstTurn: false });
       } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
     },
     async close() {
