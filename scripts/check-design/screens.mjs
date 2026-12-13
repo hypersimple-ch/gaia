@@ -373,7 +373,7 @@ async function openNavigation(page) {
 // of a new conversation.
 async function creditNotice(page) {
   await newConversation(page);
-  await page.getByText('Vous avez atteint 80 % de votre budget de crédits IA.').waitFor();
+  await page.getByText('Vous avez atteint 80 % de votre limite de crédits IA.').waitFor();
   await page.getByText('L’entreprise a atteint 80 % de son enveloppe de crédits IA.').waitFor();
 }
 
@@ -746,12 +746,12 @@ export const screens = [
         },
       },
       {
-        etat: 'erreur sous un champ', variante: 'budget épuisé',
+        etat: 'erreur sous un champ', variante: 'crédits épuisés',
         path: conversationPath,
-        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedBudget) },
+        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedCredits) },
         async reached(page) {
           await openConversation(page);
-          await page.getByText('Votre budget de crédits IA est épuisé.').waitFor();
+          await page.getByText('Les crédits IA disponibles sont épuisés.').waitFor();
         },
       },
       {
