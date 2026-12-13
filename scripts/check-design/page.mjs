@@ -6,6 +6,7 @@
 // apparence (logo.mjs). Under forced colours, it only measures the borders of buttons and fields. Over the
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
+import { writeFileSync } from 'node:fs';
 import { shadesOf } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
@@ -811,52 +812,71 @@ export async function atRest(page, { survol = false } = {}) {
 // The height of the document, as far as it scrolls.
 const documentHeight = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
 
+// Runs in the page, which it leaves as it is. One PNG image, in base64, `height` pixels of the page tall,
+// made of screenshots (`slices`, in base64) `screen` pixels of the page tall, put one below the other.
+async function stitched({ slices, width, height, screen }) {
+  const images = await Promise.all(slices.map((slice) => createImageBitmap(new Blob([Uint8Array.fromBase64(slice)], { type: 'image/png' }))));
+  // Image pixels per pixel of the page.
+  const density = images[0].width / width;
+  const canvas = new OffscreenCanvas(images[0].width, Math.round(height * density));
+  const context = canvas.getContext('2d');
+  images.forEach((image, index) => context.drawImage(image, 0, Math.round(index * screen * density)));
+  return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()).toBase64();
+}
+
 // Saves a screenshot of the whole page at `path`, what lies below the screen included, as the page stands.
-// Under forced colours, it never captures beyond the screen, as Playwright does for a page taller or wider than
-// it: Chromium then drops their emulation, from the capture and from everything measured after it, though
-// the page still matches (forced-colors: active). The screen is made as tall as the page instead, for the time
-// of the capture, then put back, and the page scrolled back where it was. So what is fixed to the screen (a
-// dialog, say) is placed on the whole page, and what sticks out on the right is cut.
+// Under forced colours, it never captures beyond the screen, unlike Playwright's fullPage for a page that
+// does not fit: Chromium then drops their emulation, from the capture and from everything measured after
+// it, though the page still matches (forced-colors: active). A taller page is captured one screen at a time
+// instead, moved up under the screen by a transform of its root element, which neither scrolls it nor lays
+// it out again, and the screens are put one below the other. In this capture, what is fixed to the screen
+// (a dialog, say) is placed on the whole page, and what sticks out on the right is cut.
 export async function capturePage(page, path, { forcedColours = false } = {}) {
   if (!forcedColours) {
     await page.screenshot({ path, fullPage: true });
     return;
   }
-  const screen = page.viewportSize();
-  if (await page.evaluate(documentHeight) <= screen.height) {
+  const viewport = page.viewportSize();
+  const height = await page.evaluate(documentHeight);
+  if (height <= viewport.height) {
     await page.screenshot({ path });
     return;
   }
-  const scrolled = await page.evaluate(() => ({ left: window.scrollX, top: window.scrollY }));
+  // The transform is a style sheet of the capture's own, taken away after it.
+  const sheet = await page.evaluateHandle(() => {
+    const own = new CSSStyleSheet();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, own];
+    return own;
+  });
+  const slices = [];
   try {
-    // A page can grow with the screen, by a height in vh: it is measured again, a few times at most.
-    for (let times = 0; times < 3; times += 1) {
-      const height = await page.evaluate(documentHeight);
-      if (height <= page.viewportSize().height) break;
-      await page.setViewportSize({ width: screen.width, height });
+    for (let top = 0; top < height; top += viewport.height) {
+      await sheet.evaluate((own, top) => own.replaceSync(`:root { transform: translateY(${window.scrollY - top}px) !important; }`), top);
+      slices.push((await page.screenshot()).toString('base64'));
     }
-    await page.screenshot({ path });
   } finally {
-    await page.setViewportSize(screen);
-    await page.evaluate((position) => window.scrollTo({ ...position, behavior: 'instant' }), scrolled);
+    await sheet.evaluate((own) => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((other) => other !== own); });
+    await sheet.dispose();
   }
+  writeFileSync(path, Buffer.from(await page.evaluate(stitched, { slices, width: viewport.width, height, screen: viewport.height }), 'base64'));
 }
 
 // Runs in the page. Whether it matches (forced-colors: active), and whether it paints forced colours: a
-// colour of its own that they replace, on a probe it holds for a moment, shows it.
+// colour of its own that they replace, on a probe it holds for a moment, shows it. The probe's style wins
+// over any rule of the page.
 function forcedColoursShown() {
   const probe = document.createElement('div');
-  probe.style.cssText = 'display: none; forced-color-adjust: auto; background-color: rgb(1, 2, 3)';
+  probe.style.cssText = 'display: none !important; forced-color-adjust: auto !important; background-color: rgb(1, 2, 3) !important';
   document.documentElement.append(probe);
   const painted = getComputedStyle(probe).backgroundColor !== 'rgb(1, 2, 3)';
   probe.remove();
   return { matched: matchMedia('(forced-colors: active)').matches, painted };
 }
 
-// Stops the inspection of a page that is not under forced colours in their pass, or is under them in
-// another: its measures would pass for those of its pass. Chromium can drop them and leave the page matching
-// (forced-colors: active): only a page that also paints them is under them.
-async function requireForcedColours(page, forcedColours) {
+// Stops the inspection of a page whose forced colours are not those of its pass: not under them in their
+// pass, or under them in another. Its measures would pass for those of its pass. Chromium can drop them and
+// leave the page matching (forced-colors: active): only a page that also paints them is under them.
+async function requirePassColours(page, { forcedColours }) {
   const { matched, painted } = await page.evaluate(forcedColoursShown);
   if (forcedColours && !(matched && painted)) {
     const still = matched ? ' : elle répond encore à (forced-colors: active), mais ne les applique plus' : '';
@@ -898,7 +918,7 @@ export function screenCheck(header) {
   const usedExceptions = new Set();
 
   async function inspect(page, apparence, { forcedColours = false } = {}) {
-    await requireForcedColours(page, forcedColours);
+    await requirePassColours(page, { forcedColours });
     const espace = espaceColours(colors, apparence);
     const nuitTokens = stayingNuit(colors, espace);
     // Roles are those Playwright computes, as `getByRole` finds them.

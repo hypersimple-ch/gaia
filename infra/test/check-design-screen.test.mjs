@@ -1225,43 +1225,41 @@ test('couleurs-forcees: under forced colours only this rule applies; otherwise i
   for (const rule of ['fond', 'sans-fiche', 'contraste-texte', 'erreur-sans-phrase', 'debordement']) assert.ok(usual.includes(rule), rule);
 });
 
-// A page `height` px tall, on nuit, with a button that shows a border under forced colours only: a transparent
-// one, which they draw. Open on a phone, as the command opens it, under forced colours or not.
+// A page `height` px tall, on nuit, with a button at the bottom that shows a border under forced colours only:
+// a transparent one, which they draw. Open on a phone, as the command opens it, under forced colours or not.
 async function nuitPage(t, height, { forcedColours = true } = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   t.after(() => page.close());
   if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
   await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>
-    <div style="height: ${height}px; padding: 24px; background: #263E6C">
-      <button style="background: #FFFFFF; color: #0F1115; border: 1px solid transparent">Envoyer</button>
-    </div>`);
+    <div style="display: flex; align-items: end; height: ${height}px; padding: 24px; background: #263E6C">${forcedButton('border: 1px solid transparent')}</div>`);
   return page;
 }
 
-// The size of a capture, and how many of its pixels are exactly the given colour, read in Chromium.
-async function pixelsOf(t, file, hex) {
+// The size of a capture, and how many of its pixels are exactly the given colour, from the given row of the
+// image on, read in Chromium.
+async function pixelsOf(t, file, hex, { from = 0 } = {}) {
   const page = await browser.newPage();
   t.after(() => page.close());
-  return page.evaluate(async ({ data, rgb }) => {
-    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (character) => character.charCodeAt(0))], { type: 'image/png' }));
+  return page.evaluate(async ({ data, rgb, from }) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.fromBase64(data)], { type: 'image/png' }));
     const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
     context.drawImage(bitmap, 0, 0);
-    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    const pixels = context.getImageData(0, from, bitmap.width, bitmap.height - from).data;
     let count = 0;
     for (let index = 0; index < pixels.length; index += 4) {
       if (pixels[index] === rgb[0] && pixels[index + 1] === rgb[1] && pixels[index + 2] === rgb[2]) count += 1;
     }
     return { width: bitmap.width, height: bitmap.height, count };
-  }, { data: readFileSync(file).toString('base64'), rgb: [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16)) });
+  }, { data: readFileSync(file).toString('base64'), rgb: [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16)), from });
 }
 
-// A screen 844 px tall at 390 px, captured at two image pixels per page pixel: a page that fits shows on the
-// whole screen, one taller than it whole.
+// A screen 844 px tall at 390 px, captured at two image pixels per page pixel: a page exactly as tall fits it.
 test('couleurs-forcees: a page taller than the screen is captured and inspected under forced colours, before and after its capture, as one that fits', async (t) => {
   const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
   const folder = mkdtempSync(join(tmpdir(), 'gaia check-design-screen-capture-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
-  for (const [height, shown] of [[600, 844], [2000, 2000]]) {
+  for (const [height, shown] of [[844, 844], [2000, 2000]]) {
     const page = await nuitPage(t, height);
     const found = async () => (await check.inspect(page, gaiaParDefaut, { forcedColours: true })).map((finding) => `${finding.rule} ${finding.element}`);
     assert.deepEqual(await found(), [], `${height} px, avant la capture`);
@@ -1269,6 +1267,8 @@ test('couleurs-forcees: a page taller than the screen is captured and inspected 
     await capturePage(page, file, { forcedColours: true });
     assert.deepEqual(await found(), [], `${height} px, après la capture`);
     assert.deepEqual(await pixelsOf(t, file, '#263E6C'), { width: 780, height: shown * 2, count: 0 }, `${height} px, capture`);
+    // The button, at the bottom of the page, is drawn on the capture in the text colour of forced colours.
+    assert.ok((await pixelsOf(t, file, '#000000', { from: (shown - 100) * 2 })).count > 0, `${height} px, bas de la capture`);
   }
 });
 
