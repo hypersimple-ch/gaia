@@ -13,6 +13,8 @@ export const slugPattern = '[a-z][a-z0-9]{0,29}(-[a-z0-9]+)*';
 const slugRE = new RegExp(`^${slugPattern}$`);
 const secretRE = /^[\x21-\x7e]{16,512}$/;
 const maxOutput = 16 * 1024;
+// The avis d’utilisateur of an espace are read whole, without pages: several hundred of the longest size.
+const maxFeedbackOutput = 2 * 1024 * 1024;
 
 type Status = 'deploying' | 'deployment_uncertain' | 'subnet_exhausted' | 'provision_failed' | 'issuing' | 'invitation_pending' | 'invitation_blocked'
   | 'ready' | 'complete' | 'expired' | 'reissuing' | 'reissue_uncertain' | 'invitation_closed';
@@ -32,6 +34,12 @@ export type GoogleLoginSetting = { google: boolean; revision: number };
 // Whether an espace collects avis d’utilisateur (ticket #238), as the espace itself answers it.
 export type FeedbackSetting = { enabled: boolean };
 
+// An avis d’utilisateur as the page « Avis » shows it (ticket #240): what the espace answers, and the espace
+// it comes from. `silent`: the espaces that did not answer, whose feedback is not shown. Neither the text of
+// a feedback nor an address is ever logged.
+export type ProviderFeedback = { id: string; createdAt: string; email: string; page: string; message: string; slug: string; workspace: string };
+export type FeedbackReading = { feedback: ProviderFeedback[]; silent: { slug: string; name: string }[] };
+
 export type WorkspaceStore = {
   authenticateGoogleSpace(origin: string, authorization: string): Promise<boolean>;
   list(): Workspace[];
@@ -50,6 +58,8 @@ export type WorkspaceStore = {
   // « Recueillir les avis » (ticket #238): read in the espace, and confirmed against the state it applied.
   readFeedbackSetting(slug: string): Promise<FeedbackSetting>;
   updateFeedbackSetting(slug: string, change: FeedbackSetting): Promise<FeedbackSetting>;
+  // The feedback of every espace whose provisioning is confirmed, whether it still collects any, newest first.
+  readFeedback(): Promise<FeedbackReading>;
   // The inference configuration of an espace (tickets #211/#212), read and pushed over the administration
   // channel. A connection push carries a write-only key; it is never returned by a read nor logged.
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
@@ -205,7 +215,7 @@ function tenantOriginPolicy() {
   };
 }
 
-async function readTenantJson(response: Response): Promise<unknown> {
+async function readTenantJson(response: Response, limit = maxOutput): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Réponse de l’instance vide.');
   const chunks: Uint8Array[] = [];
@@ -215,7 +225,7 @@ async function readTenantJson(response: Response): Promise<unknown> {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > maxOutput) throw new Error('Réponse de l’instance trop grande.');
+      if (size > limit) throw new Error('Réponse de l’instance trop grande.');
       chunks.push(value);
     }
   } finally {
@@ -348,6 +358,29 @@ async function requestFeedbackSetting(target: Deployment, change?: FeedbackSetti
   if (typeof data?.enabled !== 'boolean') throw new InputError('Réglage du recueil des avis inattendu.');
   if (change && data.enabled !== change.enabled) throw new InputError('Modification du recueil des avis non confirmée.');
   return { enabled: data.enabled };
+}
+
+// The feedback an espace received, as it answers them. An answer that is not exactly a list of feedback is
+// rejected whole; the page is kept as the espace names it.
+async function requestFeedback(target: Deployment) {
+  const response = await fetch(`${target.origin}/api/feedback/provider`, {
+    redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}` },
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('Avis de l’espace indisponibles.');
+  }
+  const data = await readTenantJson(response, maxFeedbackOutput) as { feedback?: unknown } | null;
+  if (!Array.isArray(data?.feedback)) throw new Error('Avis de l’espace inattendus.');
+  return data.feedback.map((entry: Record<string, unknown> | null) => {
+    const { id, createdAt, email, page, message } = entry ?? {};
+    if (typeof id !== 'string' || typeof createdAt !== 'string' || Number.isNaN(Date.parse(createdAt)) ||
+        typeof email !== 'string' || typeof page !== 'string' || typeof message !== 'string') {
+      throw new Error('Avis de l’espace inattendus.');
+    }
+    return { id, createdAt, email, page, message };
+  });
 }
 
 function sameBranding(actual: Branding, expected: Branding) {
@@ -753,6 +786,26 @@ export function openWorkspaces(): WorkspaceStore {
       } catch {
         throw new InputError('Modification du recueil des avis non confirmée. Actualisez avant de réessayer.');
       }
+    },
+    async readFeedback() {
+      expire();
+      const confirmed = (database.prepare(workspaceSelection).all() as Workspace[]).filter(canEditWorkspaceSettings);
+      const feedback: ProviderFeedback[] = [];
+      const silent: FeedbackReading['silent'] = [];
+      await Promise.all(confirmed.map(async ({ slug, name }) => {
+        try {
+          const target = await inspect(slug, editableWorkspaceOrigin(slug));
+          for (const entry of await requestFeedback(target)) feedback.push({ ...entry, slug, workspace: name });
+        } catch {
+          // Whatever the reason, nothing of the answer is kept nor logged: the espace is named instead.
+          silent.push({ slug, name });
+        }
+      }));
+      return {
+        feedback: feedback.sort((a, b) =>
+          Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.workspace.localeCompare(b.workspace, 'fr') || a.id.localeCompare(b.id)),
+        silent: silent.sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+      };
     },
     async readInferenceRoutes(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
