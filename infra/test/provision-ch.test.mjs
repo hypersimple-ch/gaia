@@ -203,9 +203,9 @@ test('ch-common generates backup identity and cloudConfig includes backup agent 
   assert.equal(state.backupBucket, `gaia-backup-${resource}`);
 
   const cfg = cloudConfig(state);
-  assert.match(cfg, /\/opt\/gaia\/backup-agent\.py/);
-  assert.match(cfg, /\/opt\/gaia\/export-tenant-backup\.sh/);
-  assert.match(cfg, /\/opt\/gaia\/backup-agent\.env/);
+  assert.match(cfg, /- path: \/opt\/gaia\/backup-agent\.py\n    permissions: '0700'/);
+  assert.match(cfg, /- path: \/opt\/gaia\/export-tenant-backup\.sh\n    permissions: '0700'/);
+  assert.match(cfg, /- path: \/opt\/gaia\/backup-agent\.env\n    permissions: '0600'/);
   assert.match(cfg, /\/etc\/systemd\/system\/gaia-backup-agent\.service/);
   assert.match(cfg, /\/run\/gaia-backup/);
   assert.doesNotMatch(cfg, new RegExp(state.backupAgeIdentity));
@@ -218,8 +218,8 @@ test('ch-common generates backup identity and cloudConfig includes backup agent 
       ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
     },
   });
-  assert.match(restoreCfg, /\/opt\/gaia\/restore\.env/);
-  assert.match(restoreCfg, /\/opt\/gaia\/restore\.sh/);
+  assert.match(restoreCfg, /- path: \/opt\/gaia\/restore\.env\n    permissions: '0600'/);
+  assert.match(restoreCfg, /- path: \/opt\/gaia\/restore\.sh\n    permissions: '0700'/);
   assert.match(restoreCfg, /GAIA_RESTORE_READY/);
   assert.match(restoreCfg, /GAIA_RESTORE_FAILED/);
 });

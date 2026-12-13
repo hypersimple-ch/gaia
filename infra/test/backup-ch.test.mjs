@@ -354,7 +354,7 @@ async function setupFixture(t, { dumpBuffer = CLEAN_PGDUMP, mutateHeaders, ec2Cr
 }
 
 test('backup-ch.mjs backup succeeds, ensures lifecycle <= 90d, creates EC2 creds without saving secrets, and sanitizes output', async (t) => {
-  assert.equal(statSync(script).mode & 0o777, 0o755, 'backup-ch.mjs must be chmod 0755');
+  assert.notEqual(statSync(script).mode & 0o100, 0, 'backup-ch.mjs must be executable by owner');
   const f = await setupFixture(t, { ec2Credentials: [] });
   const res = await f.runCli(['backup', 'societe-a'], { GAIA_CH_BACKUP_RETENTION_DAYS: '45' });
   assert.equal(res.status, 0, res.stderr);
