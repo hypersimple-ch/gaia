@@ -1272,6 +1272,21 @@ test('couleurs-forcees: a page taller than the screen is captured and inspected 
   }
 });
 
+test('couleurs-forcees: a page not under forced colours in their pass, or under them in another, stops the inspection', async (t) => {
+  const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
+  const off = await nuitPage(t, 600, { forcedColours: false });
+  await assert.rejects(check.inspect(off, gaiaParDefaut, { forcedColours: true }), /^Error: la page n’est pas en couleurs forcées, alors que ce passage l’est ; /);
+  const on = await nuitPage(t, 600);
+  await assert.rejects(check.inspect(on, gaiaParDefaut), /^Error: la page est en couleurs forcées, alors que ce passage ne l’est pas ; /);
+  // A capture beyond the screen leaves a page that still matches (forced-colors: active), but no longer
+  // paints them.
+  const dropped = await nuitPage(t, 2000);
+  await dropped.screenshot({ fullPage: true });
+  await assert.rejects(check.inspect(dropped, gaiaParDefaut, { forcedColours: true }),
+    /^Error: la page n’est pas en couleurs forcées, alors que ce passage l’est : elle répond encore à \(forced-colors: active\), mais ne les applique plus ; /,
+    'Chromium garde peut-être maintenant les couleurs forcées après une capture au-delà de l’écran : ce cas ne se reproduit plus ainsi');
+});
+
 // The rules of the logo, tested on their own; the tests above leave them out.
 const logoRules = ['logo-contraste', 'logo-proportions', 'logo-place', 'logo-echec'];
 

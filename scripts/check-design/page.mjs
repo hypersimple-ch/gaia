@@ -842,6 +842,31 @@ export async function capturePage(page, path, { forcedColours = false } = {}) {
   }
 }
 
+// Runs in the page. Whether it matches (forced-colors: active), and whether it paints forced colours: a
+// colour of its own that they replace, on a probe it holds for a moment, shows it.
+function forcedColoursShown() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'display: none; forced-color-adjust: auto; background-color: rgb(1, 2, 3)';
+  document.documentElement.append(probe);
+  const painted = getComputedStyle(probe).backgroundColor !== 'rgb(1, 2, 3)';
+  probe.remove();
+  return { matched: matchMedia('(forced-colors: active)').matches, painted };
+}
+
+// Stops the inspection of a page that is not under forced colours in their pass, or is under them in
+// another: its measures would pass for those of its pass. Chromium can drop them and leave the page matching
+// (forced-colors: active): only a page that also paints them is under them.
+async function requireForcedColours(page, forcedColours) {
+  const { matched, painted } = await page.evaluate(forcedColoursShown);
+  if (forcedColours && !(matched && painted)) {
+    const still = matched ? ' : elle répond encore à (forced-colors: active), mais ne les applique plus' : '';
+    throw Error(`la page n’est pas en couleurs forcées, alors que ce passage l’est${still} ; ses relevés seraient faits sans elles.`);
+  }
+  if (!forcedColours && (matched || painted)) {
+    throw Error('la page est en couleurs forcées, alors que ce passage ne l’est pas ; ses relevés seraient faits avec elles.');
+  }
+}
+
 // The width of a phone, at which the document must not scroll horizontally and no text may be clipped.
 const phoneWidth = 390;
 
@@ -851,8 +876,9 @@ const phoneWidth = 390;
 //
 // `inspect(page, apparence, { forcedColours })` returns the findings of one page open in Chromium, rendered
 // with the given apparence de l'espace; with `forcedColours`, the page is rendered under forced-colours
-// emulation and only the rule of forced colours applies. The rules of overflow apply when the page is at most
-// 390 px wide. Each finding names its rule, the element, the value found and what is expected; a
+// emulation and only the rule of forced colours applies. A page that is not under forced colours with
+// `forcedColours`, or is under them without, stops the inspection. The rules of overflow apply when the page
+// is at most 390 px wide. Each finding names its rule, the element, the value found and what is expected; a
 // component finding also names its component and selector. Height, width and size are those of the element's
 // border box as it is drawn: a transform still running would change them, so a page is inspected at rest
 // (`atRest`). A selector Chromium cannot read is a DesignError, not a finding.
@@ -872,6 +898,7 @@ export function screenCheck(header) {
   const usedExceptions = new Set();
 
   async function inspect(page, apparence, { forcedColours = false } = {}) {
+    await requireForcedColours(page, forcedColours);
     const espace = espaceColours(colors, apparence);
     const nuitTokens = stayingNuit(colors, espace);
     // Roles are those Playwright computes, as `getByRole` finds them.
