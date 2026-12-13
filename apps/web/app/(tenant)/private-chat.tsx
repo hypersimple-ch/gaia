@@ -10,7 +10,16 @@ import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } fr
 import { WorkspaceSidebar } from './workspace-sidebar';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
-type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string };
+type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
+
+function discardedError(status: Snapshot['status']) {
+  return status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.'
+    : status === 'context_incompatible' ? 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.'
+    : status === 'limited' ? 'Limites atteintes'
+    : status === 'stopped' ? 'Génération arrêtée.'
+    : status === 'error' ? 'La génération a échoué.'
+    : 'Génération indisponible. Votre brouillon est conservé.';
+}
 
 export function PrivateChat({ email, admin, initialPercent, children }: { email: string; admin: boolean; initialPercent: number | null; children: ReactNode }) {
   const router = useRouter();
@@ -95,6 +104,27 @@ export function PrivateChat({ email, admin, initialPercent, children }: { email:
     source.addEventListener('snapshot', async event => {
       if (disposed) return;
       const next: Snapshot = JSON.parse(event.data);
+      if (next.discarded) {
+        source.close();
+        restoreOnRead.current = false;
+        localStorage.removeItem(selectionKey);
+        window.history.replaceState(null, '', '/?new=1');
+        setSelected(undefined);
+        setSnapshot(undefined);
+        setEditingId(undefined);
+        setConnectionLost(false);
+        request.current = undefined;
+        if (next.draft) setDraft(current => current || next.draft || '');
+        setError(discardedError(next.status));
+        if (next.status === 'unavailable' || next.status === 'context_incompatible') void catalogue.resetDefault();
+        router.refresh();
+        void refreshThreads().catch(() => setError('Historique indisponible.'));
+        try {
+          const balance = await fetch('/api/credits/me');
+          if (!disposed && balance.ok) setPercent((await balance.json()).percentUsed);
+        } catch { /* Keep the last known balance */ }
+        return;
+      }
       if (restoreOnRead.current) {
         catalogue.restorePreference(next.preferredModel);
         restoreOnRead.current = false;

@@ -202,7 +202,7 @@ export interface PrivateChat {
   releaseRequest(userId: string, requestId: string): Promise<void>;
   rename(userId: string, id: string, title: string): Promise<'accepted' | 'not_found' | 'busy'>;
   remove(userId: string, id?: string): Promise<boolean>;
-  read(userId: string, id: string): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; draft?: string } | undefined>;
+  read(userId: string, id: string, options?: { includeDiscarded?: boolean }): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; draft?: string; discarded?: boolean } | undefined>;
   send(userId: string, id: string, content: string, options?: SendOptions): Promise<SendResult>;
   selectVariant(userId: string, id: string, variantId: string): Promise<'not_found' | 'busy' | 'accepted'>;
   stop(userId: string, id: string): Promise<boolean>;
@@ -286,6 +286,17 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
   const admitting = new Set<string>();
   const inflightCreates = new Map<string, ReturnType<PrivateChat['createAndSend']>>();
   const deleted = new Set<string>();
+  type ThreadView = NonNullable<Awaited<ReturnType<PrivateChat['read']>>>;
+  const discardedSnapshots = new Map<string, { userId: string; expiresAt: number; view: ThreadView }>();
+  function recordDiscardedSnapshot(userId: string, id: string, status: Status, draft: string) {
+    const now = Date.now();
+    for (const [key, entry] of discardedSnapshots) if (entry.expiresAt <= now) discardedSnapshots.delete(key);
+    discardedSnapshots.set(`${userId}\0${id}`, {
+      userId,
+      expiresAt: now + 60_000,
+      view: { id, status, messages: [], variantId: id, variants: [], unattachedContexts: [], draft, discarded: true },
+    });
+  }
   const readers = new Map<string, number>();
   const purging = new Set<string>();
   let activeLists = 0;
@@ -426,8 +437,8 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
     return { ok: true, admission: { step, primary, knownPreference, selection, stored, auxiliary, auxiliaryStored, requiredBytes, recentCount, prefixCount, history } };
   }
   type SessionHandle = Awaited<ReturnType<typeof session>>;
-  async function startRun(params: { id: string; userId: string; content: string; options: Pick<SendOptions, 'requestId'>; root: SessionHandle; current: SessionHandle; state: ConversationState; pinCheckThreadId: string; admission: Admission }) {
-    const { id, userId, content, options, root, current, state, pinCheckThreadId, admission } = params;
+  async function startRun(params: { id: string; userId: string; content: string; options: Pick<SendOptions, 'requestId'>; root: SessionHandle; current: SessionHandle; state: ConversationState; pinCheckThreadId: string; admission: Admission; firstTurn: boolean }) {
+    const { id, userId, content, options, root, current, state, pinCheckThreadId, admission, firstTurn } = params;
     const { step, primary, knownPreference, selection, stored, auxiliary, auxiliaryStored, requiredBytes, recentCount, prefixCount, history } = admission;
     const abort = new AbortController();
     const unattachedContexts = (await current.thread.getSetting({ key: 'gaiaUnattachedContexts' }) as ContextStage[] | undefined) ?? [];
@@ -631,11 +642,23 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       finally {
         try {
           const inputPersisted = inputSaved && await receipt.inputReady;
-          if (inputPersisted && outcome.reason !== 'unavailable' && outcome.reason !== 'context_incompatible') await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: null });
-          if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
           const status = run.limited && outcome.reason !== 'error' ? 'limited' : outcome.reason;
-          await current.thread.setSetting({ key: 'gaiaRunStatus', value: status });
-          run.status = status;
+          const hasVisibleMessages = (await current.thread.listActiveMessages()).some(visibleMessage);
+          if (firstTurn && !hasVisibleMessages) {
+            deleted.add(id);
+            recordDiscardedSnapshot(userId, id, status, content);
+            await database.transaction().execute(async trx => {
+              await sql`insert into gaia_chat.gaia_pending_deletion (id, user_id) values (${id}, ${userId}) on conflict do nothing`.execute(trx);
+              await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and thread_id = ${id}`.execute(trx);
+            });
+            if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
+            run.status = status;
+          } else {
+            if (inputPersisted && outcome.reason !== 'unavailable' && outcome.reason !== 'context_incompatible') await current.thread.setSetting({ key: 'gaiaRejectedDraft', value: null });
+            if (receipt.generationId || receipt.reportedModel) await recordModelReceipt(database, receipt.eventId, receipt).catch(() => {});
+            await current.thread.setSetting({ key: 'gaiaRunStatus', value: status });
+            run.status = status;
+          }
         } finally {
           unsubscribe();
           if (runs.get(id) === run) runs.delete(id);
@@ -735,7 +758,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
         try {
           const root = await session(userId, id);
           const state: ConversationState = { variantId: id, variantIds: [id], acceptedIds: [] };
-          await startRun({ id, userId, content, options, root, current: root, state, pinCheckThreadId: id, admission: decision.admission });
+          await startRun({ id, userId, content, options, root, current: root, state, pinCheckThreadId: id, admission: decision.admission, firstTurn: true });
           return { status: 'accepted', id };
         } catch (error) {
           if (options.requestId) {
@@ -756,9 +779,18 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
       await init();
       await sql`delete from gaia_chat.gaia_thread_request where user_id = ${userId} and request_id = ${requestId}`.execute(database);
     },
-    async read(userId: string, id: string) {
+    async read(userId: string, id: string, options?: { includeDiscarded?: boolean }) {
       const thread = await own(userId, id);
-      if (!thread || deleted.has(id)) return;
+      if (!thread || deleted.has(id)) {
+        if (options?.includeDiscarded) {
+          const entry = discardedSnapshots.get(`${userId}\0${id}`);
+          if (entry && entry.userId === userId) {
+            if (entry.expiresAt > Date.now()) return entry.view;
+            discardedSnapshots.delete(`${userId}\0${id}`);
+          }
+        }
+        return;
+      }
       readers.set(id, (readers.get(id) ?? 0) + 1);
       try {
         const { root, state } = await selected(userId, id);
@@ -845,7 +877,7 @@ export function privateChat(database: Kysely<TenantDatabase>, databaseUrl: strin
           state.variantIds = [...state.variantIds, branch.thread.id];
           admission = { ...admission, history: (await current.thread.listActiveMessages()).filter(visibleMessage) };
         }
-        return await startRun({ id, userId, content, options, root, current, state, pinCheckThreadId: variantId, admission });
+        return await startRun({ id, userId, content, options, root, current, state, pinCheckThreadId: variantId, admission, firstTurn: false });
       } finally { admitting.delete(id); if (deleted.has(id)) schedulePurge(); }
     },
     async close() {
