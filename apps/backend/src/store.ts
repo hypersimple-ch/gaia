@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { type Kysely, type Selectable, type Generated, type Transaction, sql } from 'kysely';
 import { createGoogleSession, createInvitedGoogleUser, createInvitedUser } from './auth.js';
 import { adminJournalCutoff } from './journal-retention.js';
-import { currentCreditCycle, renewExpiredCycles, type CreditTables } from './credits.js';
+import { type CreditTables } from './credits.js';
 import { lockWorkspace } from './workspace-lock.js';
 import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
 
@@ -29,12 +29,12 @@ type InvitationRow = Invitation & {
   expires_at: Date;
 };
 type AdminAction = 'invitation_created' | 'invitation_resent' | 'invitation_cancelled' |
-  'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed' | 'member_budget_changed' |
-  'credit_envelope_changed' | 'next_budget_changed';
+  'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed' | 'member_limit_changed' |
+  'credit_envelope_changed';
 
 export type TenantDatabase = CreditTables & {
   gaia_workspace: Workspace;
-  gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; google_subject: string | null };
+  gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; google_subject: string | null; credit_limit: Generated<number | null> };
   gaia_invitation: InvitationRow;
   'gaia_journal.gaia_admin_event': {
     id: Generated<string>;
@@ -263,19 +263,12 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
     },
 
     users(actorId: string) {
-      return withAdmin(actorId, true, async (transaction) => {
-        await renewExpiredCycles(transaction);
-        return {
-          members: await members(transaction)
-            .leftJoin('gaia_credit_allocation as allocation', (join) => join
-              .onRef('allocation.user_id', '=', 'member.user_id')
-              .on('allocation.cycle_id', '=', currentCreditCycle(transaction).select('id')))
-            .select(['user.id', 'user.email', 'member.role', 'member.designer',
-              sql<number>`coalesce(allocation.budget, 0)`.as('budget')])
-            .orderBy('user.email').execute(),
-          invitations: await transaction.selectFrom('gaia_invitation').select(invitationColumns).orderBy('email').execute(),
-        };
-      });
+      return withAdmin(actorId, true, async (transaction) => ({
+        members: await members(transaction)
+          .select(['user.id', 'user.email', 'member.role', 'member.designer'])
+          .orderBy('user.email').execute(),
+        invitations: await transaction.selectFrom('gaia_invitation').select(invitationColumns).orderBy('email').execute(),
+      }));
     },
 
     createInvitation(actorId: string, input: Invitation) {

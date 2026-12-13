@@ -22,6 +22,6 @@ export const forbidden = answered(403, { error: 'forbidden' });
 // invitation.
 export const invitationCreated = answered(201, ({ invitation }) => ({ invitationUrl: invitation.url, expiresAt: invitation.expiresAt }));
 
-// The budgets of the current cycle or of the next one, saved (PUT /api/admin/credits/allocations,
-// /api/admin/credits/next-allocations): the credits the espace gives back.
-export const budgetsSaved = answered(200, ({ donnees }) => donnees.credits);
+// The individual limits of the current cycle, saved (PUT /api/admin/credits/limits): the credits the espace
+// gives back.
+export const limitsSaved = answered(200, ({ donnees }) => donnees.credits);
