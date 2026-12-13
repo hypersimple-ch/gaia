@@ -39,11 +39,20 @@ export function readHeader(root) {
   return { tokens, lineOf };
 }
 
+// The rules the rendered check applies to the elements of a page: those a selector exception can name.
+export const screenRules = [
+  'fond', 'texte', 'rayon', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne', 'contour',
+  'contour-epaisseur', 'apparence', 'sans-fiche', 'contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
+  'distinction-destructive', 'distinction-desactive', 'erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees',
+  'logo-contraste', 'logo-proportions', 'logo-place', 'logo-echec',
+];
+
 // Sanctioned deviations live in DESIGN.md only, so that each one passes through the design owner. A file
 // exception exempts its values in its file from every rule of the source check; a selector exception exempts
-// the elements it matches from every rule of the rendered check. No comment in the source silences a finding.
-// Both checks read the whole list, so that a malformed entry stops either of them.
-const shape = 'fichier et valeurs, ou selecteur, avec raison';
+// the elements it matches from every rule of the rendered check, or from the one rule it names (`regle`). No
+// comment in the source silences a finding. Both checks read the whole list, so that a malformed entry stops
+// either of them.
+const shape = 'fichier et valeurs, ou selecteur (et regle), avec raison';
 export function readExceptions({ tokens, lineOf }) {
   const list = tokens.exceptions ?? [];
   if (!Array.isArray(list)) fail(`exceptions, dans DESIGN.md, doit être une liste d’entrées (${shape}).`);
@@ -60,9 +69,13 @@ export function readExceptions({ tokens, lineOf }) {
     if (bySelector) {
       if (typeof entry.selecteur !== 'string' || !entry.selecteur.trim()) fail(`${where} : selecteur doit donner un sélecteur CSS.`);
       if (entry.valeurs !== undefined) fail(`${where} : valeurs ne s’emploie qu’avec fichier ; un selecteur exempte les éléments qu’il désigne de toutes les règles.`);
-      selectors.push({ selector: entry.selecteur.trim(), line: lineOf(['exceptions', position, 'selecteur']) });
+      if (entry.regle !== undefined && !screenRules.includes(entry.regle)) {
+        fail(`${where} : regle doit nommer une seule règle de la vérification à l’écran (${screenRules.join(', ')}), reçu « ${entry.regle} ».`);
+      }
+      selectors.push({ selector: entry.selecteur.trim(), rule: entry.regle ?? null, line: lineOf(['exceptions', position, 'selecteur']) });
       continue;
     }
+    if (entry.regle !== undefined) fail(`${where} : regle ne s’emploie qu’avec selecteur ; une exception par fichier exempte ses valeurs de toutes les règles.`);
     if (typeof entry.fichier !== 'string' || !entry.fichier.trim()) fail(`${where} : fichier doit donner le chemin d’un fichier.`);
     const { valeurs } = entry;
     if (!Array.isArray(valeurs) || valeurs.length === 0 || valeurs.some((value) => !['string', 'number'].includes(typeof value))) {

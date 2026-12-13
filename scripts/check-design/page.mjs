@@ -11,13 +11,14 @@ import { shadesOf } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
-import { DesignError, readExceptions } from './design.mjs';
+import { DesignError, readExceptions, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 
 // The computed properties the comparison reads.
 const properties = ['background-color', 'color', 'border-top-left-radius', 'border-top-right-radius',
   'border-bottom-right-radius', 'border-bottom-left-radius', 'font-family', 'font-size', 'font-weight', 'line-height',
-  'letter-spacing', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left'];
+  'letter-spacing', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  ...['top', 'right', 'bottom', 'left'].flatMap((side) => ['color', 'width', 'style'].map((part) => `border-${side}-${part}`))];
 
 // The accessible roles of the elements a user acts on. An element with one of them must be described by a
 // component entry, or exempted.
@@ -768,7 +769,7 @@ function otherBackground(style, through, expected) {
 // `through` is what the element shows where it paints no background (see shownThrough).
 function* mismatches(expected, { style, width, height, through }, espace) {
   const { rounded, typography, minHeight, size, padding } = expected;
-  const [backgroundColor, textColor] = [expected.backgroundColor, expected.textColor]
+  const [backgroundColor, textColor, borderColor] = [expected.backgroundColor, expected.textColor, expected.borderColor]
     .map((colour) => (colour && espace[colour.token]) ?? colour);
   const background = backgroundColor && otherBackground(style, through, backgroundColor);
   if (background) yield { rule: 'fond', what: 'fond', found: background, expected: backgroundColor.label };
@@ -821,6 +822,23 @@ function* mismatches(expected, { style, width, height, through }, espace) {
     if (!sides.every((side, index) => near(pixelLength(side), padding.sides[index]))) {
       yield { rule: 'marge-interne', what: 'marge intérieure', found: sides.join(' '), expected: padding.label };
     }
+  }
+  // A side without a style draws no border, whatever its width: Chromium computes it as 0px.
+  const borders = ['top', 'right', 'bottom', 'left'].map((side) => ({
+    colour: style[`border-${side}-color`], width: pixelLength(style[`border-${side}-width`]),
+  }));
+  const four = (values) => (values.every((value) => value === values[0]) ? values[0] : values.join(' '));
+  if (borderColor) {
+    const painted = borders.filter(({ width }) => width > 0);
+    if (!painted.length) yield { rule: 'contour', what: 'couleur du contour', found: 'aucun contour', expected: borderColor.label };
+    else if (!painted.every(({ colour }) => sameColour(colour, borderColor))) {
+      yield { rule: 'contour', what: 'couleur du contour', found: four(painted.map(({ colour }) => showColour(colour))), expected: borderColor.label };
+    }
+  }
+  if (expected.borderWidth && !borders.every(({ width }, index) => near(width, expected.borderWidth.sides[index]))) {
+    yield {
+      rule: 'contour-epaisseur', what: 'épaisseur du contour', found: four(borders.map(({ width }) => showPixels(width))), expected: expected.borderWidth.label,
+    };
   }
 }
 
@@ -919,8 +937,10 @@ async function requirePassColours(page, { forcedColours }) {
   }
 }
 
-// The width of a phone, at which the document must not scroll horizontally and no text may be clipped.
+// The width of a phone, at which the document must not scroll horizontally and no text may be clipped, and
+// the phone variants of the component entries apply.
 const phoneWidth = 390;
+const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidth;
 
 // The rendered design check of a DESIGN.md header (as `readHeader` returns it), for one run over several
 // pages. Reading the header checks it: an unreadable component entry, `selecteurs` key or exception is a
@@ -940,6 +960,9 @@ const phoneWidth = 390;
 export function screenCheck(header) {
   const components = readComponents(header);
   const exceptions = readExceptions(header).selectors;
+  // The exceptions of every rule, and those of one rule, by the rule they name.
+  const everyRule = exceptions.filter(({ rule }) => !rule);
+  const oneRule = Map.groupBy(exceptions.filter(({ rule }) => rule), ({ rule }) => rule);
   const compared = components.filter((component) => !component.planned);
   const colors = header.tokens.colors ?? {};
   // The primary actions, which must stay apart from the destructive action, by the background of its entry:
@@ -956,86 +979,110 @@ export function screenCheck(header) {
     // Roles are those Playwright computes, as `getByRole` finds them.
     const interactive = (await Promise.all(interactiveRoles.map(async (role) => (await page.getByRole(role).elementHandles())
       .map((element) => ({ element, role }))))).flat();
-    let collected;
-    try {
-      collected = await page.evaluate(collect, {
+    const narrow = isNarrow(page);
+    // One survey of the page, in which the given selector exceptions exempt the elements they match.
+    async function survey(exempting) {
+      const collected = await page.evaluate(collect, {
         components: compared.map(({ selectors }) => ({ selectors })),
-        exceptions: exceptions.map(({ selector }) => ({ selector })),
+        exceptions: exempting.map(({ selector }) => ({ selector })),
         interactive,
         properties,
         surveyPaint: nuitTokens.length > 0,
         primaries: primarySelectors,
-        narrow: (page.viewportSize()?.width ?? Infinity) <= phoneWidth,
+        narrow,
         forcedColours,
         logo: apparence.logo?.url ?? null,
       });
+      for (const [index, exception] of exempting.entries()) {
+        const { unreadable, matched } = collected.exceptions[index];
+        if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
+        if (matched) usedExceptions.add(exception);
+      }
+      return collected;
+    }
+    try {
+      let findings = judge(await survey(everyRule));
+      // The findings of a rule that exceptions name come from a survey in which they exempt their elements,
+      // as an exception of every rule would; those of the other rules, from the survey without them.
+      for (const [rule, own] of oneRule) {
+        const exempted = judge(await survey([...everyRule, ...own])).filter((finding) => finding.rule === rule);
+        findings = [...findings.filter((finding) => finding.rule !== rule), ...exempted];
+      }
+      // A rule an exception could not name would be a rule no exception can silence.
+      const unnamed = findings.find((finding) => !screenRules.includes(finding.rule));
+      if (unnamed) throw Error(`règle « ${unnamed.rule} » absente de screenRules (scripts/check-design/design.mjs).`);
+      return findings;
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
     }
-    const findings = [];
-    for (const [index, exception] of exceptions.entries()) {
-      const { unreadable, matched } = collected.exceptions[index];
-      if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
-      if (matched) usedExceptions.add(exception);
-    }
-    if (forcedColours) return forcedColoursFindings(collected.forced, { apparence });
-    const surfaces = withFills(collected.surfaces);
-    for (const [index, component] of compared.entries()) {
-      if (collected.components[index].matched) shownComponents.add(component);
-      for (const { selector, unreadable, elements } of collected.components[index].selectors) {
-        if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
-        for (const element of elements) {
-          const through = shownThrough(surfaces, element.node);
-          for (const { rule, what, found, expected } of mismatches(component.expected, { ...element, through }, espace)) {
+
+    // The findings of one survey of the page.
+    function judge(collected) {
+      if (forcedColours) return forcedColoursFindings(collected.forced, { apparence });
+      const findings = [];
+      const surfaces = withFills(collected.surfaces);
+      for (const [index, component] of compared.entries()) {
+        // At a phone's width, the phone variant of an entry takes its place.
+        const applied = (narrow && component.phone) || component;
+        if (collected.components[index].matched) {
+          shownComponents.add(component);
+          shownComponents.add(applied);
+        }
+        for (const { selector, unreadable, elements } of collected.components[index].selectors) {
+          if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
+          for (const element of elements) {
+            const through = shownThrough(surfaces, element.node);
+            for (const { rule, what, found, expected } of mismatches(applied.expected, { ...element, through }, espace)) {
+              findings.push({
+                rule, component: applied.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
+                message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
+              });
+            }
+          }
+        }
+      }
+      for (const { role, label } of collected.unknown) {
+        findings.push({
+          rule: 'sans-fiche', element: label, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
+          message: `élément interactif (rôle ${role}) sans fiche ni exception : ${label} ; à relier à une fiche dans selecteurs, ou à inscrire dans exceptions.`,
+        });
+      }
+      // An element is reported once for each property it paints nuit or nuit-doux, whichever it shows first.
+      const primary = `couleur primaire de l’espace ${apparence.couleurPrimaire.toUpperCase()}, ou une couleur hors de nuit et nuit-doux`;
+      for (const { label, paint } of collected.painted) {
+        const reported = new Set();
+        for (const { property, value } of paint) {
+          for (const { token, hex } of tokensIn(value, nuitTokens)) {
+            if (reported.has(property)) continue;
+            reported.add(property);
             findings.push({
-              rule, component: component.name, selector, element: element.label, apparence: apparence.nom, found, expected: String(expected),
-              message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
+              rule: 'apparence', element: label, property, apparence: apparence.nom, found: `${token} ${hex}`, expected: primary,
+              message: `${property} en ${token} ${hex} sous l’apparence « ${apparence.nom} » : ${label} ; attendu ${primary}.`,
             });
           }
         }
       }
-    }
-    for (const { role, label } of collected.unknown) {
-      findings.push({
-        rule: 'sans-fiche', element: label, apparence: apparence.nom, found: role, expected: 'une fiche ou une exception',
-        message: `élément interactif (rôle ${role}) sans fiche ni exception : ${label} ; à relier à une fiche dans selecteurs, ou à inscrire dans exceptions.`,
-      });
-    }
-    // An element is reported once for each property it paints nuit or nuit-doux, whichever it shows first.
-    const primary = `couleur primaire de l’espace ${apparence.couleurPrimaire.toUpperCase()}, ou une couleur hors de nuit et nuit-doux`;
-    for (const { label, paint } of collected.painted) {
-      const reported = new Set();
-      for (const { property, value } of paint) {
-        for (const { token, hex } of tokensIn(value, nuitTokens)) {
-          if (reported.has(property)) continue;
-          reported.add(property);
-          findings.push({
-            rule: 'apparence', element: label, property, apparence: apparence.nom, found: `${token} ${hex}`, expected: primary,
-            message: `${property} en ${token} ${hex} sous l’apparence « ${apparence.nom} » : ${label} ; attendu ${primary}.`,
-          });
-        }
+      findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
+      findings.push(...logoFindings(collected.logos, { apparence }));
+      const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
+      const { overflow } = collected;
+      const culprits = overflow?.culprits.filter((culprit) => !culprit.exempt) ?? [];
+      // A document that only exempted elements make scroll is silent.
+      if (overflow?.scroll > 0 && (culprits.length || !overflow.culprits.length)) {
+        const label = culprits.map((culprit) => culprit.label).join(', ') || 'document';
+        add('debordement', label, `${overflow.scroll}px`, '0px',
+          `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`);
       }
+      for (const { label } of collected.clipped) {
+        add('texte-coupe', label, 'texte coupé', 'texte entier',
+          `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
+      }
+      for (const { label } of collected.errors) {
+        add('erreur-sans-phrase', label, 'aucune phrase d’erreur', 'une phrase d’erreur reliée au champ',
+          `champ marqué invalide sans phrase d’erreur visible qui lui soit reliée (aria-describedby ou aria-errormessage) : ${label} ; une erreur signalée par la couleur seule ne se lit pas.`);
+      }
+      return findings;
     }
-    findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
-    findings.push(...logoFindings(collected.logos, { apparence }));
-    const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
-    const { overflow } = collected;
-    const culprits = overflow?.culprits.filter((culprit) => !culprit.exempt) ?? [];
-    // A document that only exempted elements make scroll is silent.
-    if (overflow?.scroll > 0 && (culprits.length || !overflow.culprits.length)) {
-      const label = culprits.map((culprit) => culprit.label).join(', ') || 'document';
-      add('debordement', label, `${overflow.scroll}px`, '0px',
-        `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`);
-    }
-    for (const { label } of collected.clipped) {
-      add('texte-coupe', label, 'texte coupé', 'texte entier',
-        `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
-    }
-    for (const { label } of collected.errors) {
-      add('erreur-sans-phrase', label, 'aucune phrase d’erreur', 'une phrase d’erreur reliée au champ',
-        `champ marqué invalide sans phrase d’erreur visible qui lui soit reliée (aria-describedby ou aria-errormessage) : ${label} ; une erreur signalée par la couleur seule ne se lit pas.`);
-    }
-    return findings;
   }
 
   function finish() {
@@ -1046,13 +1093,22 @@ export function screenCheck(header) {
         message: `fiche « ${component.name} » : ses sélecteurs ne désignent aucun élément des écrans ouverts ; à corriger, ou à marquer prevue.`,
       });
     }
+    // A phone variant is shown when the selectors of its entry match at a phone's width.
+    for (const { name, phone } of compared.filter((entry) => entry.phone && !shownComponents.has(entry.phone))) {
+      findings.push({
+        rule: 'non-affichee', component: phone.name, file: 'DESIGN.md', line: header.lineOf(['components', phone.name]),
+        message: `fiche « ${phone.name} » : les sélecteurs de « ${name} » ne désignent aucun élément des écrans ouverts à ${phoneWidth} px ; à corriger, ou à retirer.`,
+      });
+    }
     for (const exception of exceptions.filter((entry) => !usedExceptions.has(entry))) {
       findings.push({
         rule: 'exception', selector: exception.selector, file: 'DESIGN.md', line: exception.line,
         message: `exception sans effet : « ${exception.selector} » ne désigne aucun élément des écrans ouverts ; à retirer de DESIGN.md, ou à corriger.`,
       });
     }
-    return { findings, planned: components.filter((component) => component.planned).map((component) => component.name) };
+    const planned = components.filter((component) => component.planned)
+      .flatMap((component) => [component.name, ...(component.phone ? [component.phone.name] : [])]);
+    return { findings, planned };
   }
 
   return { inspect, finish };

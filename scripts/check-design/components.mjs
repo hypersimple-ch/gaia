@@ -43,8 +43,8 @@ function radius(tokens, value, where) {
 
 const dimension = (value, where) => ({ px: length(value, where), label: String(value) });
 
-// A padding as CSS writes it, from one to four lengths: top, right, bottom, left.
-function padding(value, where) {
+// A padding or a border width as CSS writes it, from one to four lengths: top, right, bottom, left.
+function fourSides(value, where) {
   const parts = String(value).trim().split(/\s+/);
   if (parts.length > 4) fail(`${where}, dans DESIGN.md, doit donner une à quatre longueurs, reçu « ${value} ».`);
   const [top, right = top, bottom = top, left = right] = parts.map((part) => length(part, where));
@@ -86,7 +86,10 @@ const readers = {
   minHeight: (_tokens, value, where) => dimension(value, where),
   size: (_tokens, value, where) => dimension(value, where),
   width: (_tokens, value, where) => dimension(value, where),
-  padding: (_tokens, value, where) => padding(value, where),
+  padding: (_tokens, value, where) => fourSides(value, where),
+  // Unknown to @google/design.md 0.5.0, which warns about them: DESIGN.md says so beside its entries.
+  borderColor: colour,
+  borderWidth: (_tokens, value, where) => fourSides(value, where),
 };
 
 function selectorsOf(name, value) {
@@ -96,26 +99,54 @@ function selectorsOf(name, value) {
   return value.map((selector) => selector.trim());
 }
 
-// The component entries of a DESIGN.md header: for each, what it expects and where it shows. A `selecteurs`
-// key that does not cover exactly the component entries stops the check: an entry nobody linked to the
-// screen would otherwise pass unseen.
+// What an entry expects, property by property.
+function expectedOf(tokens, name, entry) {
+  if (!isTable(entry)) fail(`components.${name}, dans DESIGN.md, doit être une table de propriétés.`);
+  const expected = {};
+  for (const [property, read] of Object.entries(readers)) {
+    if (entry[property] !== undefined) expected[property] = read(tokens, entry[property], `components.${name}.${property}`);
+  }
+  return expected;
+}
+
+// The suffix of the variant of an entry for a phone's width: `login-card-telephone` takes the place of
+// `login-card` there, on the elements of its selectors.
+const phone = '-telephone';
+
+// The component entries of a DESIGN.md header: for each, what it expects and where it shows, and its variant
+// for a phone (`phone`: its name and what it expects), if it has one. A `selecteurs` key that does not cover
+// exactly the component entries but their phone variants, which take the selectors of their entry, stops
+// the check: an entry nobody linked to the screen would otherwise pass unseen.
 export function readComponents({ tokens }) {
   const components = tokens.components ?? {};
   if (!isTable(components)) fail('components, dans DESIGN.md, doit être une table de fiches de composants.');
   const selecteurs = tokens.selecteurs ?? {};
   if (!isTable(selecteurs)) fail(`selecteurs, dans DESIGN.md, doit être une table fiche : liste de sélecteurs CSS, ou ${planned}.`);
+  const variants = new Map();
+  for (const name of Object.keys(components).filter((key) => key.endsWith(phone))) {
+    const base = name.slice(0, -phone.length);
+    if (base.endsWith(phone)) fail(`la fiche « ${name} » de DESIGN.md : une variante pour téléphone n’a pas elle-même de variante.`);
+    if (!Object.hasOwn(components, base)) {
+      fail(`la fiche « ${name} » de DESIGN.md est la variante pour téléphone de « ${base} », qui n’est pas une fiche de components.`);
+    }
+    if (Object.hasOwn(selecteurs, name)) {
+      fail(`selecteurs, dans DESIGN.md, nomme « ${name} » : une variante pour téléphone prend les sélecteurs de sa fiche, « ${base} ».`);
+    }
+    variants.set(base, name);
+  }
   for (const name of Object.keys(selecteurs)) {
     if (!Object.hasOwn(components, name)) fail(`selecteurs, dans DESIGN.md, nomme « ${name} », qui n’est pas une fiche de components.`);
   }
-  return Object.entries(components).map(([name, entry]) => {
-    if (!isTable(entry)) fail(`components.${name}, dans DESIGN.md, doit être une table de propriétés.`);
+  const variantNames = new Set(variants.values());
+  return Object.entries(components).filter(([name]) => !variantNames.has(name)).map(([name, entry]) => {
+    const expected = expectedOf(tokens, name, entry);
     if (!Object.hasOwn(selecteurs, name)) {
       fail(`la fiche « ${name} » de DESIGN.md manque à selecteurs : y donner sa liste de sélecteurs CSS, ou ${planned}.`);
     }
-    const expected = {};
-    for (const [property, read] of Object.entries(readers)) {
-      if (entry[property] !== undefined) expected[property] = read(tokens, entry[property], `components.${name}.${property}`);
-    }
-    return { name, planned: selecteurs[name] === planned, selectors: selectorsOf(name, selecteurs[name]), expected };
+    const variant = variants.get(name);
+    return {
+      name, planned: selecteurs[name] === planned, selectors: selectorsOf(name, selecteurs[name]), expected,
+      phone: variant ? { name: variant, expected: expectedOf(tokens, variant, components[variant]) } : null,
+    };
   });
 }

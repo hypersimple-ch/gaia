@@ -744,6 +744,9 @@ test('fails in every mode on a malformed exception', (t) => {
     'selecteur without raison': '  - selecteur: .google',
     'empty selecteur': '  - selecteur: ""\n    raison: Essai.',
     'selecteur with valeurs': '  - selecteur: .google\n    valeurs: ["#fff"]\n    raison: Essai.',
+    'regle with fichier': '  - fichier: apps/web/app/page.tsx\n    valeurs: ["#fff"]\n    regle: texte\n    raison: Essai.',
+    'unknown regle': '  - selecteur: .google\n    regle: couleur-du-texte\n    raison: Essai.',
+    'several regles': '  - selecteur: .google\n    regle: [texte, fond]\n    raison: Essai.',
   };
 
   for (const [name, exceptions] of Object.entries(broken)) {
