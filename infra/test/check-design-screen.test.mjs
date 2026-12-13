@@ -502,6 +502,8 @@ test('over a run, an entry and a selector exception shown on no page are reporte
     ['exception', undefined, 'DESIGN.md', '- selecteur: .jamais'],
     ['exception', undefined, 'DESIGN.md', '- selecteur: .invisible'],
   ]);
+  // An exception is told by its selector, whatever its line: the ratchet knows it by it.
+  assert.deepEqual(coverage.map(({ selector }) => selector), [undefined, undefined, '.jamais', '.invisible']);
   assert.deepEqual(planned, ['future']);
 });
 

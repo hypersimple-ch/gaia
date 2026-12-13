@@ -904,7 +904,7 @@ const phoneWidth = 390;
 // (`atRest`). A selector Chromium cannot read is a DesignError, not a finding.
 //
 // `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed
-// and the selector exceptions that matched nothing. It also lists the entries marked prevue, for information.
+// and the selector exceptions that matched nothing, each with its selector. It also lists the entries marked prevue, for information.
 export function screenCheck(header) {
   const components = readComponents(header);
   const exceptions = readExceptions(header).selectors;
@@ -1016,7 +1016,7 @@ export function screenCheck(header) {
     }
     for (const exception of exceptions.filter((entry) => !usedExceptions.has(entry))) {
       findings.push({
-        rule: 'exception', file: 'DESIGN.md', line: exception.line,
+        rule: 'exception', selector: exception.selector, file: 'DESIGN.md', line: exception.line,
         message: `exception sans effet : « ${exception.selector} » ne désigne aucun élément des écrans ouverts ; à retirer de DESIGN.md, ou à corriger.`,
       });
     }
