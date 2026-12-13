@@ -1368,8 +1368,8 @@ async function fourLimits(t, rule, pages, options) {
   }
 }
 
-// A field marked invalid, labelled « Adresse e-mail », described by the given sentences.
-const invalidField = (sentences = '', attributes = 'aria-describedby="erreur"') => `<label for="champ">Adresse e-mail</label>
+// A field marked invalid, labelled « Adresse e-mail », whose error message is the given sentence.
+const invalidField = (sentences = '', attributes = 'aria-errormessage="erreur"') => `<label for="champ">Adresse e-mail</label>
   <input id="champ" aria-invalid="true" ${attributes}>${sentences}`;
 
 test('erreur-sans-phrase: a field marked invalid without a non-empty error sentence associated with it is reported', async (t) => {
@@ -1381,6 +1381,15 @@ test('erreur-sans-phrase: a field marked invalid without a non-empty error sente
   });
 });
 
+test('erreur-sans-phrase: a sentence linked by aria-describedby only does not explain an error; by aria-errormessage, it does', async (t) => {
+  const sentence = '<p id="erreur">Saisissez une adresse e-mail valide.</p>';
+  assert.deepEqual(await screenRule(t, 'erreur-sans-phrase', invalidField(sentence, 'aria-describedby="erreur"')),
+    ['erreur-sans-phrase input#champ « Adresse e-mail »']);
+  assert.deepEqual(await screenRule(t, 'erreur-sans-phrase', invalidField(sentence, 'aria-errormessage="erreur"')), []);
+  assert.deepEqual(await screenRule(t, 'erreur-sans-phrase',
+    invalidField(`${sentence}<p id="aide">Celle de votre entreprise.</p>`, 'aria-describedby="aide erreur" aria-errormessage="erreur"')), []);
+});
+
 test('erreur-sans-phrase: a hidden, disabled or exempted field is silent; a sentence hidden or missing does not explain an error', async (t) => {
   const tucked = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)';
   assert.deepEqual(await screenRule(t, 'erreur-sans-phrase', `
@@ -1389,9 +1398,9 @@ test('erreur-sans-phrase: a hidden, disabled or exempted field is silent; a sent
     <input aria-label="Google" class="google" aria-invalid="true">
     <input aria-label="Valide" aria-invalid="false">
     <input aria-label="Message d’erreur" aria-invalid="true" aria-errormessage="message"><p id="message">Trop court.</p>
-    <input aria-label="Phrase masquée" aria-invalid="true" aria-describedby="masquee"><p id="masquee" style="display: none">Trop court.</p>
-    <input aria-label="Phrase pour lecteur d’écran" aria-invalid="true" aria-describedby="lecteur"><p id="lecteur" style="${tucked}">Trop court.</p>
-    <input aria-label="Phrase introuvable" aria-invalid="true" aria-describedby="introuvable">
+    <input aria-label="Phrase masquée" aria-invalid="true" aria-errormessage="masquee"><p id="masquee" style="display: none">Trop court.</p>
+    <input aria-label="Phrase pour lecteur d’écran" aria-invalid="true" aria-errormessage="lecteur"><p id="lecteur" style="${tucked}">Trop court.</p>
+    <input aria-label="Phrase introuvable" aria-invalid="true" aria-errormessage="introuvable">
     <label><span style="${tucked}"><input type="checkbox" aria-invalid="true"></span> Accepter les conditions</label>`,
   { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), [
     'erreur-sans-phrase input « Phrase masquée »',
