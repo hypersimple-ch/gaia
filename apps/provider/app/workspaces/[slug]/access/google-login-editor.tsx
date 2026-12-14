@@ -53,7 +53,7 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
     }
   }
 
-  return <section className="gaia-form" aria-label="Réglage de la connexion Google">
+  return <section className="gaia-form provider-prose" aria-label="Réglage de la connexion Google">
     {setting ? (
       <p aria-live="polite">Connexion Google : <strong>{setting.google ? brokerConfigured ? 'Activée' : 'Indisponible' : 'Désactivée'}</strong></p>
     ) : (

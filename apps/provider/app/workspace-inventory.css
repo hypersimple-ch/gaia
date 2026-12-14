@@ -27,8 +27,10 @@
 
 .provider-content > :is(.inventory-tools, .inventory-follow-up, .inventory-table-area, .inventory-empty) {
   inline-size: 100%;
-  max-inline-size: 65rem;
 }
+
+/* The empty state of the list takes the place of the table, as wide: not the reading width @gaia/ui gives it. */
+.provider-content > .inventory-empty { max-inline-size: none; }
 
 .inventory-table { overflow-wrap: anywhere; }
 

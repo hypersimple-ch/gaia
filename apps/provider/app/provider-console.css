@@ -174,10 +174,11 @@
   gap: 0.5rem;
 }
 
+/* DESIGN.md: the content of a page takes the whole width beside the sidebar, without a ceiling; only
+   paragraphs, forms, fields and error boxes keep a width of their own. */
 .provider-content {
   display: grid;
   gap: 1.25rem;
-  max-inline-size: 65rem;
   padding: 1.5rem clamp(1rem, 3vw, 2rem) 2.5rem;
 }
 
@@ -205,6 +206,7 @@
   font-size: 0.875rem;
 }
 
+/* The reading width of a paragraph, and the width of a small form. */
 .provider-prose {
   max-inline-size: 38rem;
   text-wrap: pretty;

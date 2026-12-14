@@ -54,7 +54,7 @@ export function FeedbackSettingEditor({ slug, csrf, initialSetting }: { slug: st
     }
   }
 
-  return <section className="gaia-form" aria-label="Réglage du recueil des avis">
+  return <section className="gaia-form provider-prose" aria-label="Réglage du recueil des avis">
     {setting ? (
       <GaiaSwitch autoFocus={retried} isSelected={setting.enabled} isPending={pending} onChange={enabled => void change(enabled)}>
         Recueillir les avis

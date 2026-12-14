@@ -509,6 +509,10 @@ aussitôt la valeur si le champ reçoit le focus ou un appui). Si le presse-papi
 échoue, la valeur reste visible, est sélectionnée et un message de repli s’affiche
 sous le champ via `FieldFeedback`.
 
+Dans la console et dans l’administration, le contenu d’une page occupe toute la
+largeur à côté de la barre latérale, sans plafond ; seuls les paragraphes, les
+formulaires, les champs et les encadrés d’erreur gardent leur propre largeur.
+
 Pour un tableau de consultation adoptant le modèle « Membres », utiliser
 `GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données
 et les commandes sont propres à la page. Le repli suit la largeur disponible
@@ -519,8 +523,8 @@ les marges internes et les commandes, plutôt que la densité générique de 52 
 Les lignes et les en-têtes partagent le même arrondi aux extrémités. Les lignes
 de consultation ne changent pas de fond au survol ; seules leurs commandes
 conservent leurs états interactifs.
-Dans « Espaces », le tableau et les commandes s’alignent sur une largeur de
-1040 px au plus ; les actions directes de ligne sont du texte souligné, sans
+Dans « Espaces », le tableau et les commandes occupent toute la largeur du
+contenu ; les actions directes de ligne sont du texte souligné, sans
 contour au repos, et les commandes secondaires restent dans le menu à droite.
 Les cellules d’une ligne s’alignent en haut, leurs premières lignes à la même
 hauteur ; un lien ou une action plus haut qu’une ligne de texte garde sa cible,
@@ -553,7 +557,7 @@ d’Ariane, 4 px plus bas (`ligne-de-liste`) : l’identifiant de l’espace, en
 14 px `gris-texte`. Tant que le lien d’invitation transmis est valide, elle
 commence par « Invitation transmise » en `obsidienne` 500, après la coche de
 16 px, puis un point médian. Pour un statut à faire, en cours ou en problème, un
-bandeau se place entre cette ligne et les onglets, large de 1040 px au plus : le
+bandeau se place entre cette ligne et les onglets, sur toute la largeur du contenu : le
 libellé du statut en gras suivi d’un point, puis sa consigne ; son pictogramme
 de 18 px s’aligne sur la première ligne du texte. À faire ou en cours, c’est un encadré
 d’information (`alert-info`), pictogramme `info` en `gris-texte` ; en problème,

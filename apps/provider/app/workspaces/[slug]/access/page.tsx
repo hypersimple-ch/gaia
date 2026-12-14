@@ -18,17 +18,17 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
   }
   return (
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} email={auth.email} section="access" searchParams={await searchParams}>
-      <section className="gaia-form provider-prose" aria-labelledby="invitation-title">
+      <section className="gaia-form" aria-labelledby="invitation-title">
         <div className="provider-section-head">
           <h3 id="invitation-title">Première invitation</h3>
           <InvitationRefresh />
         </div>
         {/* A status the fiche shows in its banner is not explained twice. */}
-        {workspaceSheetStatus(workspace, Date.now()).kind !== 'banner' && <p>{workspaceStatuses[workspace.status].detail}</p>}
+        {workspaceSheetStatus(workspace, Date.now()).kind !== 'banner' && <p className="provider-prose">{workspaceStatuses[workspace.status].detail}</p>}
         {(workspace.status === 'ready' || reissuable) && <AccessInvitationActions slug={slug} name={workspace.name} csrf={auth.session.csrf}
           canHandoff={workspace.status === 'ready'} canReissue={reissuable} />}
       </section>
-      <section className="gaia-form provider-prose" aria-labelledby="methods-title">
+      <section className="gaia-form" aria-labelledby="methods-title">
         <div className="gaia-heading-info">
           <h3 id="methods-title">Méthodes de connexion à Gaia</h3>
           {editable && (
@@ -40,7 +40,7 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
         {editable ? (
           <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
             initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
-        ) : <p className="provider-muted">Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>}
+        ) : <p className="provider-muted provider-prose">Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>}
       </section>
     </WorkspaceSheet>
   );

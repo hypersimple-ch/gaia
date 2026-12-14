@@ -44,10 +44,6 @@
   scrollbar-width: thin;
 }
 
-.tenant-admin-panel > * {
-  max-inline-size: 65rem;
-}
-
 @media (width <= 1100px) {
   .tenant-admin-panel { padding-inline: 1.5rem; }
 }
