@@ -440,7 +440,7 @@ export function cloudConfig(state, { restore } = {}) {
   - [ systemctl, daemon-reload ]
   - [ systemctl, enable, --now, gaia-backup-agent.service ]`;
 
-  // Ubuntu 24.04 LTS cloud image; do not pass cloud, S3, or registry credentials to the VM.
+  // Ubuntu 26.04 LTS cloud image; do not pass cloud, S3, or registry credentials to the VM.
   return `#cloud-config
 ssh_pwauth: false
 disable_root: true
