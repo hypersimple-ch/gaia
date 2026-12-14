@@ -16,7 +16,7 @@ const authorization = 'Bearer assignment-fixture-provision-secret';
 const origin = 'https://assignment.example.test';
 const keys = { a1: 'cle-de-test-A-1-0123456789', b1: 'cle-de-test-B-1-0123456789' };
 
-async function tenant(t, { testOrigins, inferenceUrl = '', devKey = '' }) {
+async function tenant(t, { testOrigins }) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   const database = `gaia_assign_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${database}`);
@@ -25,7 +25,7 @@ async function tenant(t, { testOrigins, inferenceUrl = '', devKey = '' }) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'assignment-fixture-auth-secret-long',
-      PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: inferenceUrl, GAIA_DEV_OPENROUTER_KEY: devKey,
+      PROVISION_SECRET: authorization.slice(7),
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -128,7 +128,7 @@ test('a pushed chat assignment is stored with its usage, local name and two inde
 test('chat calls go through the pushed connection to the exact model, with no development inference configured', { timeout: 90_000, skip: !databaseUrl }, async t => {
   const serviceA = await syntheticService(t);
   const serviceB = await syntheticService(t);
-  // No GAIA_TEST_INFERENCE_URL and no GAIA_DEV_OPENROUTER_KEY: only the stored assignments drive inference.
+  // Only the stored assignments drive inference.
   const request = await tenant(t, { testOrigins: [serviceA, serviceB].map(({ origin }) => origin).join(',') });
   const cookie = await login(request);
   await pushConnection(request, 'connexion-a-cle-1', 'A/clé 1', `${serviceA.origin}/v1`, keys.a1);

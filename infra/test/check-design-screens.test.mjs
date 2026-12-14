@@ -357,7 +357,7 @@ test('the chat responses the browser gives have the shapes the backend returns',
   const variant = declaredKeys('apps/backend/src/chat.ts', 'type Variant = {');
   const answerModel = declaredKeys('apps/backend/src/model-catalogue.ts', 'export type ModelTrace = {');
   answerModel.delete('maxPrice');
-  const model = declaredKeys('apps/backend/src/model-catalogue.ts', 'return route ? [{');
+  const model = declaredKeys('apps/backend/src/model-catalogue.ts', 'stored.map(assignment => ({');
 
   const now = Date.parse('2026-12-07T10:00:00Z');
   for (const item of [...chat.threads(now), ...chat.searchResults(now)]) hasShape(item, thread, 'conversation de l’historique');
@@ -406,23 +406,7 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   hasShape(fournisseur.credits.cycle, cycle, 'cycle de crédits');
   hasShape(fournisseur.credits.next, next, 'prochain cycle');
   hasShape(fournisseur.sansCycle, credits, 'crédits sans cycle');
-  assert.equal(fournisseur.sansCycle.cycle, null);
-
-  const catalogue = declaredKeys(provider('model-catalogue.ts'), 'export type ProviderCatalogue = {');
-  const entry = declaredKeys(provider('model-catalogue.ts'), 'export type CatalogueEntry = {');
-  const route = declaredKeys(provider('model-catalogue.ts'), 'export type CatalogueRoute = {');
-  for (const [name, view] of Object.entries({ complet: fournisseur.catalogue, vide: fournisseur.catalogueVide })) {
-    hasShape(view, catalogue, `catalogue ${name}`);
-    for (const item of view.models) hasShape(item, entry, `modèle du catalogue ${name}`);
-    for (const item of [...view.routes, ...(view.condensationRoute ? [view.condensationRoute] : [])]) hasShape(item, route, `route du catalogue ${name}`);
-  }
-  // Each model is on a route of the catalogue, by its id and its fingerprint, as the console requires.
-  const { models, routes, defaultName, fallbackNames } = fournisseur.catalogue;
-  assert.ok(models.length > 1 && routes.length > 1);
-  for (const model of models) assert.ok(routes.some((item) => item.id === model.routeId && item.fingerprint === model.fingerprint), model.name);
-  assert.ok(models.some((model) => model.name === defaultName));
-  assert.ok(fallbackNames.every((name) => models.some((model) => model.name === name)));
-  assert.deepEqual([fournisseur.catalogueVide.models, fournisseur.catalogueVide.routes], [[], []]);
+  assert.deepEqual([fournisseur.sansCycle.cycle], [null]);
 
   for (const espace of fournisseur.inventaire) assert.deepEqual(brandingInput.parse(fournisseur.branding(espace)), fournisseur.branding(espace));
   const google = declaredKeys(provider('workspaces.ts'), 'export type GoogleLoginSetting = {');

@@ -19,7 +19,7 @@ const alpinePassword = 'Alpine-passphrase-one';
 const racingPassword = 'Racing-passphrase-two';
 const lemanPassword = 'Le7!mQ2z';
 
-async function launchTenant(cleanup, admin, host, { developmentInference = false } = {}) {
+async function launchTenant(cleanup, admin, host, { testOrigins = '' } = {}) {
   const databaseName = `gaia_test_${randomUUID().replaceAll('-', '')}`;
   await admin.query(`CREATE DATABASE ${databaseName}`);
   const connection = new URL(databaseUrl);
@@ -30,11 +30,12 @@ async function launchTenant(cleanup, admin, host, { developmentInference = false
     env: {
       ...process.env,
       PORT: '0',
-      NODE_ENV: developmentInference ? 'development' : 'test',
+      NODE_ENV: 'test',
       PUBLIC_ORIGIN: origin,
       DATABASE_URL: connection.href,
       BETTER_AUTH_SECRET: authSecret,
       PROVISION_SECRET: provisionSecret,
+      GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
   const closed = new Promise((resolve) => child.once('close', resolve));
@@ -1018,13 +1019,14 @@ test('month-end renewals catch up to the original calendar anchor after idle cyc
 });
 
 test('private chat history is visible only to its owner, including against a company administrator', { timeout: 45_000 }, async (t) => {
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse privée.' }, finish_reason: null }]);
     chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
     chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
     res.end('data: [DONE]\n\n');
   });
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'private-chat.test');
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'private-chat.test', { testOrigins: inference.origin });
+  await inference.configure(tenant);
   assert.equal((await tenant.request('/api/chat/threads')).status, 401);
   assert.equal((await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Données fictives' } })).status, 409);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
@@ -1046,12 +1048,31 @@ async function syntheticInference(t, behavior) {
     for await (const chunk of req) body += chunk;
     const input = JSON.parse(body);
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: 'synthetic', object: 'chat.completion.chunk', created: 1, model: 'deepseek/deepseek-v4.1-flash-20260910', choices, ...(usage ? { usage } : {}) })}\n\n`);
+    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: 'synthetic', object: 'chat.completion.chunk', created: 1, model: input.model, choices, ...(usage ? { usage } : {}) })}\n\n`);
     await behavior(input, res, chunk);
   });
   await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
-  process.env.GAIA_TEST_INFERENCE_URL = `http://127.0.0.1:${inference.address().port}/v1`;
-  t.after(() => { delete process.env.GAIA_TEST_INFERENCE_URL; inference.close(); });
+  t.after(() => inference.close());
+  const inferenceOrigin = `http://127.0.0.1:${inference.address().port}`;
+  return {
+    origin: inferenceOrigin,
+    async configure(tenant, { routes = [{ id: 'route-flash', name: 'Gaia Flash', model: 'fixture/chat-20261204' }] } = {}) {
+      const auth = `Bearer ${provisionSecret}`;
+      assert.equal((await tenant.request('/api/inference/connections/conn-fixture', {
+        method: 'PUT', authorization: auth, body: { label: 'Fixture', endpoint: `${inferenceOrigin}/v1`, key: 'cle-admission-test-0123456789' },
+      })).status, 200);
+      for (const route of routes) {
+        assert.equal((await tenant.request(`/api/inference/routes/${route.id}`, {
+          method: 'PUT', authorization: auth,
+          body: { connectionId: 'conn-fixture', model: route.model, usage: 'chat', name: route.name, inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 },
+        })).status, 200);
+      }
+      assert.equal((await tenant.request('/api/inference/chat-catalogue', {
+        method: 'PUT', authorization: auth,
+        body: { descriptions: Object.fromEntries(routes.map(r => [r.id, r.name])), defaultRouteId: routes[0].id, fallbackOrder: [] },
+      })).status, 200);
+    },
+  };
 }
 
 async function readUntil(tenant, path, cookie, predicate) {
@@ -1064,13 +1085,14 @@ async function readUntil(tenant, path, cookie, predicate) {
 }
 
 test('private chat delivers a persisted result and caps charged inference at the individual limit', { timeout: 60_000 }, async (t) => {
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Traduction fictive : bonjour.' }, finish_reason: null }]);
     chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
     chunk([], { prompt_tokens: 15, completion_tokens: 10, total_tokens: 25 });
     res.end('data: [DONE]\n\n');
   });
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-usage.test');
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-usage.test', { testOrigins: inference.origin });
+  await inference.configure(tenant);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 20 }] } })).status, 200);
   const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Traduis hello' } });
@@ -1090,53 +1112,17 @@ test('private chat delivers a persisted result and caps charged inference at the
 });
 
 
-test('recipe: translate synthetic greeting using the approved OpenRouter development route', { timeout: 90_000, skip: process.env.GAIA_REAL_DEV_RECIPE !== 'yes' }, async (t) => {
-  const key = process.env.GAIA_DEV_OPENROUTER_KEY;
-  assert.ok(key, 'The dedicated development credential is required');
-  const headers = { authorization: `Bearer ${key}` };
-  const budgetResponse = await fetch('https://openrouter.ai/api/v1/key', { headers, signal: AbortSignal.timeout(10_000) });
-  assert.equal(budgetResponse.status, 200);
-  const { data: budget } = await budgetResponse.json();
-  assert.equal(budget.limit, 20);
-  assert.equal(budget.limit_reset, 'daily');
-  assert.ok(budget.limit_remaining > 0);
-  const routeResponse = await fetch('https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-20260910/endpoints', { headers, signal: AbortSignal.timeout(10_000) });
-  assert.equal(routeResponse.status, 200);
-  const { data: route } = await routeResponse.json();
-  const endpoint = route.endpoints.find(item => item.tag === 'deepinfra/fp8');
-  assert.ok(endpoint && Number(endpoint.pricing.prompt) <= 0.000001 && Number(endpoint.pricing.completion) <= 0.000002);
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-real-dev.test', { developmentInference: true });
-  const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
-  assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 100 }] } })).status, 200);
-  const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Traduis uniquement en français : Hello, fictional team.' } });
-  assert.equal(created.status, 202, await created.clone().text());
-  const { id } = await created.json();
-  const path = `/api/chat/threads/${id}`;
-  let result;
-  for (let i = 0; i < 300; i++) {
-    result = await (await tenant.request(path, { cookie: memberCookie })).json();
-    if (result.status !== 'running') break;
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  assert.ok(['complete', 'limited'].includes(result.status), JSON.stringify(result));
-  const answer = result.messages.find(message => message.role === 'assistant');
-  assert.match(answer?.text ?? '', /bonjour|salut/i);
-  const summary = await (await tenant.request('/api/admin/credits', { cookie })).json();
-  assert.ok(summary.cycle.consumed > 0 && summary.cycle.consumed <= 100);
-  console.log('Synthetic real route receipt:', JSON.stringify({ answer: answer.text, status: result.status, consumed: summary.cycle.consumed, byModel: summary.byModel }));
-});
-
-
 test('stopping one chat preserves its partial response and charges reported usage without a second inference', { timeout: 45_000 }, async t => {
   let calls = 0;
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     calls++;
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Début de réponse.' }, finish_reason: null }]);
     chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
     const timer = setTimeout(() => { chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]); res.end('data: [DONE]\n\n'); }, 15_000);
     res.once('close', () => clearTimeout(timer));
   });
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-stop.test');
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-stop.test', { testOrigins: inference.origin });
+  await inference.configure(tenant);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 100 }] } })).status, 200);
   const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Rédige une phrase fictive' } });
@@ -1156,7 +1142,7 @@ test('stopping one chat preserves its partial response and charges reported usag
 
 
 test('web recipe: a private chat submits free text, streams, stops and copies its result', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Résumé fictif.' }, finish_reason: null }]);
     chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
     const timer = setTimeout(() => { chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]); res.end('data: [DONE]\n\n'); }, 15_000);
@@ -1167,7 +1153,8 @@ test('web recipe: a private chat submits free text, streams, stops and copies it
   const webPort = portProbe.address().port;
   await new Promise(resolve => portProbe.close(resolve));
   const origin = `http://localhost:${webPort}`;
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin);
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin, { testOrigins: inference.origin });
+  await inference.configure(tenant);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 100 }] } })).status, 200);
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -1204,7 +1191,7 @@ test('web recipe: a private chat submits free text, streams, stops and copies it
 
 test('simultaneous private chats cannot exceed their budget and the first settlement stops the other call', { timeout: 45_000 }, async t => {
   let calls = 0;
-  await syntheticInference(t, async (input, res, chunk) => {
+  const inference = await syntheticInference(t, async (input, res, chunk) => {
     calls++;
     const slow = JSON.stringify(input.messages).includes('lente');
     chunk([{ index: 0, delta: { role: 'assistant', content: slow ? 'Réponse partielle.' : 'Réponse rapide.' }, finish_reason: null }]);
@@ -1214,7 +1201,8 @@ test('simultaneous private chats cannot exceed their budget and the first settle
     const timer = setTimeout(finish, 15_000);
     res.once('close', () => clearTimeout(timer));
   });
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-concurrent.test');
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-concurrent.test', { testOrigins: inference.origin });
+  await inference.configure(tenant);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 20 }] } })).status, 200);
   const createAndSend = async (message) => {
@@ -1239,13 +1227,14 @@ test('simultaneous private chats cannot exceed their budget and the first settle
 
 test('an incomplete technical failure does not debit the member', { timeout: 45_000 }, async t => {
   let calls = 0;
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     calls++;
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Fragment fictif.' }, finish_reason: null }]);
     chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
     setTimeout(() => res.destroy(), 100);
   });
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-failure.test');
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, 'chat-failure.test', { testOrigins: inference.origin });
+  await inference.configure(tenant);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   assert.equal((await tenant.request('/api/admin/credits/limits', { method: 'PUT', cookie, body: { cycleId, limits: [{ memberId, previousLimit: null, limit: 100 }] } })).status, 200);
   const created = await tenant.request('/api/chat/threads', { cookie: memberCookie, body: { message: 'Une demande fictive' } });
@@ -1258,13 +1247,14 @@ test('an incomplete technical failure does not debit the member', { timeout: 45_
 });
 
 test('POST /api/chat/threads validates input, enforces pre-admission without creating empty threads, and creates atomically on 202', { timeout: 60_000 }, async (t) => {
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse atomique.' }, finish_reason: null }]);
     chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
     chunk([], { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 });
     res.end('data: [DONE]\n\n');
   });
-  const { tenant, cookie, memberCookie, initial } = await creditTeam(t, 'chat-atomic-create.test');
+  const { tenant, cookie, memberCookie, initial } = await creditTeam(t, 'chat-atomic-create.test', { testOrigins: inference.origin });
+  await inference.configure(tenant);
   const validId = '11111111-1111-4111-8111-111111111111';
   for (const body of [
     {},
@@ -1307,14 +1297,15 @@ test('POST /api/chat/threads validates input, enforces pre-admission without cre
 
 test('POST /api/chat/threads deduplicates concurrent and replayed requestId per user, isolates across users, and releases on deletion', { timeout: 60_000 }, async (t) => {
   let inferenceCalls = 0;
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     inferenceCalls++;
     chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse ${inferenceCalls}.` }, finish_reason: null }]);
     chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
     chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
     res.end('data: [DONE]\n\n');
   });
-  const { tenant, cookie, memberCookie, initial } = await creditTeam(t, 'chat-idempotence.test');
+  const { tenant, cookie, memberCookie, initial } = await creditTeam(t, 'chat-idempotence.test', { testOrigins: inference.origin });
+  await inference.configure(tenant);
   await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` });
 
   const sharedRequestId = randomUUID();
@@ -1358,7 +1349,7 @@ test('POST /api/chat/threads deduplicates concurrent and replayed requestId per 
 });
 
 test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is atomic across refusals and success', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
-  await syntheticInference(t, async (_input, res, chunk) => {
+  const inference = await syntheticInference(t, async (_input, res, chunk) => {
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Réponse atomique web.' }, finish_reason: null }]);
     chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
     chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
@@ -1369,7 +1360,8 @@ test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is a
   const webPort = portProbe.address().port;
   await new Promise(resolve => portProbe.close(resolve));
   const origin = `http://localhost:${webPort}`;
-  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin);
+  const { tenant, cookie, memberCookie, memberId, initial } = await creditTeam(t, origin, { testOrigins: inference.origin });
+  await inference.configure(tenant);
   const { cycleId } = await (await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` })).json();
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '';
@@ -1488,15 +1480,31 @@ test('web recipe: async refusal on first message returns to /?new=1 with draft, 
     res.end('data: [DONE]\n\n');
   });
   await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
-  process.env.GAIA_TEST_INFERENCE_URL = `http://127.0.0.1:${inference.address().port}/v1`;
-  t.after(() => { delete process.env.GAIA_TEST_INFERENCE_URL; inference.close(); });
+  t.after(() => inference.close());
+  const inferenceOrigin = `http://127.0.0.1:${inference.address().port}`;
 
   const portProbe = createServer();
   await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
   const webPort = portProbe.address().port;
   await new Promise(resolve => portProbe.close(resolve));
   const origin = `http://localhost:${webPort}`;
-  const { tenant, cookie, initial } = await creditTeam(t, origin);
+  const { tenant, cookie, initial } = await creditTeam(t, origin, { testOrigins: inferenceOrigin });
+  const auth = `Bearer ${provisionSecret}`;
+  assert.equal((await tenant.request('/api/inference/connections/conn-fixture', {
+    method: 'PUT', authorization: auth, body: { label: 'Fixture', endpoint: `${inferenceOrigin}/v1`, key: 'cle-admission-test-0123456789' },
+  })).status, 200);
+  assert.equal((await tenant.request('/api/inference/routes/route-flash', {
+    method: 'PUT', authorization: auth,
+    body: { connectionId: 'conn-fixture', model: 'fixture/flash-20261204', usage: 'chat', name: 'Gaia Flash', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 },
+  })).status, 200);
+  assert.equal((await tenant.request('/api/inference/routes/route-analyse', {
+    method: 'PUT', authorization: auth,
+    body: { connectionId: 'conn-fixture', model: 'fixture/analyse-20261204', usage: 'chat', name: 'Gaia Analyse', inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000 },
+  })).status, 200);
+  assert.equal((await tenant.request('/api/inference/chat-catalogue', {
+    method: 'PUT', authorization: auth,
+    body: { descriptions: { 'route-flash': 'Rapide', 'route-analyse': 'Analyse' }, defaultRouteId: 'route-flash', fallbackOrder: [] },
+  })).status, 200);
   await tenant.request('/api/credits/initialize', { body: initial, authorization: `Bearer ${provisionSecret}` });
 
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(webPort)], { cwd: fileURLToPath(new URL('../../../', import.meta.url)), env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${tenant.port}` }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -123,13 +123,6 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     return adminResponse(context, result);
   });
 
-  app.get('/api/models/catalogue', requireProvisionBearer, async context => context.json(await catalogue.providerView()));
-  app.put('/api/models/catalogue', requireProvisionBearer, limit, async context => {
-    const result = await catalogue.approve(await jsonBody(context));
-    if (result === 'invalid_request') return context.json({ error: result }, 400);
-    return adminResponse(context, result);
-  });
-
   app.get('/api/credits/provider', requireProvisionBearer, async (context) =>
     context.json(await credits.providerView()));
 

@@ -29,7 +29,7 @@ async function tenant(t, { testOrigins }) {
     env: {
       ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'approval-fixture-auth-secret-long',
-      PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: '', GAIA_DEV_OPENROUTER_KEY: '',
+      PROVISION_SECRET: authorization.slice(7),
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });

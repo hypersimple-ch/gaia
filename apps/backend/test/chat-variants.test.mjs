@@ -28,7 +28,7 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
     const text = JSON.stringify(message);
     if (text.includes('refuser-toujours') || text.includes('refuser-une-fois') && prompts.length === 1) {
       res.writeHead(404, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ error: { code: 404, message: 'No endpoints found for deepseek/deepseek-v4.1-flash-20260910.' } }));
+      return res.end(JSON.stringify({ error: { code: 404, message: `No endpoints found for ${input.model}.` } }));
     }
     if (text.includes('erreur-technique')) {
       res.writeHead(500, { 'content-type': 'application/json' });
@@ -36,7 +36,7 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
     }
     const interrupted = text.includes('interrompre');
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `synthetic-${prompts.length}`, object: 'chat.completion.chunk', created: 1, model: 'deepseek/deepseek-v4.1-flash-20260910', choices, ...(usage ? { usage } : {}) })}\n\n`);
+    const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `synthetic-${prompts.length}`, object: 'chat.completion.chunk', created: 1, model: input.model, choices, ...(usage ? { usage } : {}) })}\n\n`);
     chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse fictive ${prompts.length}` }, finish_reason: null }]);
     if (interrupted) return;
     chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
@@ -44,13 +44,14 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
     res.end('data: [DONE]\n\n');
   });
   await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
+  const inferenceOrigin = `http://127.0.0.1:${inference.address().port}`;
   let child, port, closed;
   async function start() {
     child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
       stdio: ['ignore', 'pipe', 'pipe'], env: {
         ...process.env, PORT: '0', NODE_ENV: 'test', PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href,
         BETTER_AUTH_SECRET: 'regression-only-auth-secret-shared-deliberately', PROVISION_SECRET: secret,
-        GAIA_TEST_INFERENCE_URL: `http://127.0.0.1:${inference.address().port}/v1`,
+        GAIA_INFERENCE_TEST_ORIGINS: inferenceOrigin,
       },
     });
     closed = new Promise(resolve => child.once('close', resolve));
@@ -94,6 +95,12 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
   const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
+  assert.equal((await request('/api/inference/connections/conn-variants', { label: 'Fixture', endpoint: `${inferenceOrigin}/v1`, key: 'cle-variants-test-0123456789' }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
+  assert.equal((await request('/api/inference/routes/route-variants', {
+    connectionId: 'conn-variants', model: 'fixture/chat-20261204', usage: 'chat', name: 'Gaia Flash',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000,
+  }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
+  assert.equal((await request('/api/inference/chat-catalogue', { descriptions: { 'route-variants': 'Chat' }, defaultRouteId: 'route-variants', fallbackOrder: [] }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
   let id;
   const path = () => `/api/chat/threads/${id}`;
   const send = async (message, options = {}) => {

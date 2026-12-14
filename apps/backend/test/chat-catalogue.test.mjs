@@ -26,7 +26,7 @@ async function tenant(t, { testOrigins }) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'catalogue-fixture-auth-secret-long',
-      PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: '', GAIA_DEV_OPENROUTER_KEY: '',
+      PROVISION_SECRET: authorization.slice(7),
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -42,10 +42,16 @@ async function tenant(t, { testOrigins }) {
     });
     child.once('close', code => reject(new Error(`${code}: ${stderr || stdout}`)));
   });
-  return (path, { body, auth, cookie, method = body ? 'POST' : 'GET' } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
+  const request = (path, { body, auth, cookie, method = body ? 'POST' : 'GET' } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
     method, signal: AbortSignal.timeout(10_000), headers: { origin, ...(auth ? { authorization } : {}), ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+  request.query = async (sqlText) => {
+    const tenantPool = new pg.Pool({ connectionString: connection.href });
+    try { return (await tenantPool.query(sqlText)).rows; }
+    finally { await tenantPool.end(); }
+  };
+  return request;
 }
 
 async function login(request) {
@@ -337,4 +343,12 @@ test('POST /api/chat/threads refuses unavailable, context_incompatible, and disa
   assert.deepEqual(await disabled.json(), { error: 'unavailable' });
   assert.equal(service.received.length, 0);
   assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
+});
+
+test('legacy /api/models/catalogue endpoints and tables are removed', { timeout: 45_000, skip: !databaseUrl }, async t => {
+  const request = await tenant(t, { testOrigins: '' });
+  assert.equal((await request('/api/models/catalogue', { auth: true })).status, 404);
+  assert.equal((await request('/api/models/catalogue', { auth: true, method: 'PUT', body: { approve: true } })).status, 404);
+  const tables = await request.query("select to_regclass('gaia_model_catalogue') as cat, to_regclass('gaia_model_catalogue_approval') as approval");
+  assert.deepEqual(tables, [{ cat: null, approval: null }]);
 });
