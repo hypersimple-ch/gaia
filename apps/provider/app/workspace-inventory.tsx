@@ -46,7 +46,7 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
           <span className="inventory-status" data-tone={tone}>
             {tone === 'progress'
               ? <GaiaSpinner />
-              : <Pictogram name={statusIcons[tone]} />}
+              : <Pictogram name={statusIcons[tone]} className="gaia-text-pictogram" />}
             {label}
           </span>
           <p className="inventory-secondary">{detail}</p>

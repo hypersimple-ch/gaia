@@ -196,6 +196,10 @@
   overflow-wrap: anywhere;
 }
 
+/* The line of these headings, for the ⓘ button that follows one (.gaia-heading-info of @gaia/ui). */
+.provider-content .gaia-heading-info:has(> h3) { --gaia-heading-line: calc(1.1875rem * 1.3); }
+.provider-content .gaia-heading-info:has(> h4) { --gaia-heading-line: calc(0.9375rem * 1.4); }
+
 .provider-muted {
   color: var(--muted);
   font-size: 0.875rem;

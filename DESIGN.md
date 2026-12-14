@@ -460,6 +460,9 @@ si elle ouvre un dialogue.
 En couleurs forcées, les boutons ⓘ, ⟳ et « … » ont un contour.
 En couleurs forcées, un pictogramme prend la couleur du texte à côté ; la coche d’un
 choix sélectionné prend la couleur de sélection du système (Highlight).
+Un pictogramme placé devant un texte garde sa taille quand le texte passe à la ligne,
+et son milieu s’aligne sur celui de la première ligne ; le bouton ⓘ qui suit un titre
+s’aligne de même sur la première ligne du titre.
 
 Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
 elles sont toutes `sm` (dans la console, à la taille commune de ses boutons).
@@ -552,7 +555,7 @@ commence par « Invitation transmise » en `obsidienne` 500, après la coche de
 16 px, puis un point médian. Pour un statut à faire, en cours ou en problème, un
 bandeau se place entre cette ligne et les onglets, large de 1040 px au plus : le
 libellé du statut en gras suivi d’un point, puis sa consigne ; son pictogramme
-de 18 px reste centré sur le texte. À faire ou en cours, c’est un encadré
+de 18 px s’aligne sur la première ligne du texte. À faire ou en cours, c’est un encadré
 d’information (`alert-info`), pictogramme `info` en `gris-texte` ; en problème,
 l’encadré d’erreur (`alert-grave`), cadre et pictogramme `alerte` rouges.
 Libellés, consignes et familles de statuts sont ceux de la liste « Espaces ».

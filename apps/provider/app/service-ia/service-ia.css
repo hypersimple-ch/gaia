@@ -140,11 +140,11 @@
   font-weight: 400;
 }
 
+/* A pictogram of 16 px, on the first line of the text as @gaia/ui places a .notice-icon. */
 .service-ia-flag svg {
-  flex: none;
+  --gaia-pictogram-size: 1rem;
   inline-size: 1rem;
   block-size: 1rem;
-  margin-block-start: 0.125rem;
   color: var(--rouge);
 }
 
