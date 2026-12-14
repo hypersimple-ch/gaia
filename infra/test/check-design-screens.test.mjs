@@ -333,6 +333,19 @@ test('the chat responses the browser gives have the shapes the backend returns',
   assert.equal(chat.exhaustedCredits.exhausted, true);
 });
 
+test('the private chat fixture answer exercises representative GFM Markdown for the rendered design check (#296)', () => {
+  const answer = chat.conversation.messages.find((item) => item.role === 'assistant')?.text ?? '';
+  assert.match(answer, /^Voici les cinq points essentiels/);
+  assert.match(answer, /^##\s+/m);
+  assert.match(answer, /\*\*[^*]+\*\*/);
+  assert.match(answer, /(^|[^*])\*[^*\n]+\*([^*]|$)/);
+  assert.match(answer, /^- /m);
+  assert.match(answer, /^\|.+\|\n\|[\s:-]+\|/m);
+  assert.match(answer, /\[[^\]]+\]\(https:\/\/[^)]+\)/);
+  assert.match(answer, /`[^`\n]+`/);
+  assert.match(answer, /```text\n[\s\S]+?\n```/);
+});
+
 // What the console fournisseur reads from an espace d'entreprise, as it declares it.
 const provider = (file) => `apps/provider/src/${file}`;
 

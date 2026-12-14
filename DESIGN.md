@@ -352,6 +352,8 @@ components:
     rounded: "{rounded.cercle}"
     width: "28px"
     height: "16px"
+  text-link:
+    typography: "{typography.body}"
 selecteurs:
   button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"], .gaia-console *)']
   button-primary-console: ['.gaia-console .gaia-action-button[data-variant="primary"]:not([data-size="lg"], .auth-panel *)']
@@ -410,6 +412,7 @@ selecteurs:
   empty-state-description: [".gaia-empty-state-description"]
   switch: [".gaia-switch:not([data-selected]) .gaia-switch-indicator"]
   switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
+  text-link: [".gaia-markdown a"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
