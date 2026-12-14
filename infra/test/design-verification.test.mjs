@@ -61,7 +61,7 @@ const consoleScreens = new Set(['console espaces', 'console connexion']);
 const code = [
   { rule: 'accent', file: 'apps/web/app/(tenant)/private-chat.css', line: 12, value: '#263e6c', message: 'accent en dur' },
   { rule: 'accent', file: 'apps/web/app/(tenant)/model-picker.css', line: 4, value: '#263e6c', message: 'accent en dur' },
-  { rule: 'couleur', file: 'packages/ui/src/styles.css', line: 900, value: '#5b6270', message: 'couleur absente' },
+  { rule: 'couleur', file: 'packages/ui/src/styles.css', line: 900, value: '#5a6170', message: 'couleur hors palette « #5a6170 » ; autorisé : une couleur de colors (la plus proche : gris-texte #5B6270).' },
   { rule: 'exception', file: 'DESIGN.md', line: 420, value: '12px', message: 'exception sans effet' },
   { rule: 'couleur', file: 'apps/provider/app/provider-console.css', line: 3, value: '#123456', message: 'couleur absente' },
 ];
@@ -108,7 +108,7 @@ test('the page has its parts, the rule of decision at the top, and a verdict on 
   const [entries, unknown, values, measures, borders, phone] = model.parts.map(({ lines }) => lines.map(({ title }) => title));
   assert.deepEqual(entries.sort(), ['button-primary · fond', 'button-primary · hauteur', 'button-primary · typographie', 'button-primary-telephone · hauteur', 'exception « .ancien » · exception', 'tooltip · non-affichee']);
   assert.deepEqual(unknown.sort(), ['button#(généré) « Dismiss »', 'input#(généré).gaia-input']);
-  assert.deepEqual(values.sort(), ['#263e6c · accent', '#5b6270 · couleur', '12px · exception']);
+  assert.deepEqual(values.sort(), ['#263e6c · accent', '#5a6170 · couleur', '12px · exception']);
   assert.deepEqual([measures.length, borders.length, phone.length], [1, 1, 3]);
   // The border of the fields offers to keep each value the page finds.
   assert.deepEqual(model.parts[4].lines[0].choices, [['757D89', 'Garder #757D89 partout'], ['8A92A0', 'Garder #8A92A0 partout (gris-champ)']]);
@@ -220,15 +220,40 @@ test('the compact page holds every line to decide once, in cards: by entry, kind
   assert.deepEqual(titles.telephone.sort(), ['chat privé (1)', 'connexion (1)', 'invitation (1)']);
 });
 
-test('a card of an entry draws the element as its entry says and as the screen shows it, every property of the card together', () => {
-  const [card] = cardsOf(sample().parts[0]).filter(({ title }) => title === 'button-primary');
+// The choice of a line as the compact page draws it: its label, and the element drawn in it.
+function optionsOf(html, id) {
+  const line = html.split(`data-id="${id}"`)[1].split('class="more"')[0];
+  return [...line.matchAll(/<label class="option[^"]*"[^>]*>([\s\S]*?)<\/label>/g)].map(([, inner]) => ({
+    text: inner.replace(/<span class="pic"[\s\S]*?<\/span><\/span>/, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
+    style: /style="([^"]*)"/.exec(inner)?.[1].replaceAll('&#58;', ':') ?? null,
+  }));
+}
 
-  assert.equal(card.specimens.fiche.height, '36px');
-  assert.equal(card.specimens.fiche['font-weight'], '500');
-  // The height of one line and the weight of another, both drawn: neither puts back the value of the entry.
-  assert.equal(card.specimens.ecran.height, '40px');
-  assert.equal(card.specimens.ecran['font-weight'], '600');
-  assert.equal(card.image.capture, 'connexion_repos_gaia-par-defaut_1366px.png');
+test('a difference of 2 px or less is said invisible', () => {
+  const html = compactPage(sample({ screen: [onScreen({ rule: 'hauteur', component: 'button-primary', element: primary, selector: '.gaia-button-primary', property: 'hauteur', found: '38px', expected: '36px' }),
+    onScreen({ rule: 'rayon', component: 'button-primary', element: primary, selector: '.gaia-button-primary', property: 'rayon', found: '16px', expected: 'controle 10px' })] }));
+  const said = (id) => /invisible/.test(html.split(`data-id="${id}"`)[1].split('class="choices"')[0]);
+
+  assert.equal(said('desaccord:button-primary:hauteur'), true);
+  assert.equal(said('desaccord:button-primary:rayon'), false);
+});
+
+test('each choice of a line shows what the screen will be after it: as today, or as the entry or the design token draws it', () => {
+  const html = compactPage(sample());
+
+  // Keep what the screen shows: today's 40 px. Follow the entry: its 36 px.
+  const [keep, follow, variant] = optionsOf(html, 'desaccord:button-primary:hauteur');
+  assert.match(keep.text, /^Garder 40px \(la fiche change\)/);
+  assert.match(keep.style, /height: 40px/);
+  assert.match(follow.text, /^Passer à 36px \(le code change\)/);
+  assert.match(follow.style, /height: 36px/);
+  assert.equal(variant.style, null);
+  // A value of the code: kept as it is, or replaced by the closest value of DESIGN.md.
+  const [enter, replace] = optionsOf(html, 'code:couleur:#5a6170');
+  assert.match(enter.style, /background: #5a6170/);
+  assert.match(enter.text, /^Garder #5a6170/);
+  assert.match(replace.text, /^Remplacer par gris-texte #5B6270/);
+  assert.match(replace.style, /background: #5B6270/);
 });
 
 test('the compact page reads nothing outside its folder: images, the detailed page and the recommendations next to it', () => {
@@ -264,7 +289,7 @@ test('« D’accord » on a card gives each of its lines its recommendation; the
   await assert.doesNotReject(card.getByText('décidé le 12.12').waitFor());
   await card.getByRole('button', { name: 'D’accord' }).click();
   const radio = (id, name) => page.locator(`.line[data-id="${id}"]`).getByRole('radio', { name });
-  assert.equal(await radio('desaccord:button-primary:hauteur', 'Fiche en retard').isChecked(), true);
+  assert.equal(await radio('desaccord:button-primary:hauteur', 'Garder 40px').isChecked(), true);
   assert.equal(await radio('desaccord:button-primary:fond', 'Variante').isChecked(), true);
   // A line without a recommendation stays to decide.
   assert.equal(await page.locator('.line[data-id="desaccord:button-primary:typographie"] input:checked').count(), 0);

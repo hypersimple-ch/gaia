@@ -14,15 +14,22 @@ export const recommendationsFile = 'recommandations.js';
 
 // The verdicts as a card shows them, short; the label keeps the full text in its title, for the exports.
 const shortChoices = {
-  desaccord: { ecran: 'Corriger l’écran', fiche: 'Fiche en retard', variante: 'Variante' },
+  desaccord: { fiche: 'Garder ce qu’on voit (la fiche change)', ecran: 'Suivre la fiche (le code change)', variante: 'Variante (téléphone, état ou apparence)' },
   'non-affichee': { montrer: 'Montrer à l’écran', prevue: 'Marquer « prevue »', retirer: 'Retirer la fiche' },
   exception: { retirer: 'Retirer', corriger: 'Corriger le sélecteur' },
   'sans-fiche': { rattacher: 'Rattacher', creer: 'Créer une fiche', defaut: 'Défaut du code' },
-  code: { entrer: 'Entrer dans DESIGN.md', sortir: 'Sortir du code' },
-  mesure: { confirmer: 'Confirmer le retrait', annuler: 'Annuler le retrait' },
+  code: { entrer: 'Garder la valeur (elle entre dans DESIGN.md)', sortir: 'La remplacer par une valeur de DESIGN.md (le code change)' },
+  mesure: { confirmer: 'Laisser comme aujourd’hui', annuler: 'Remettre la mesure' },
   telephone: { juste: 'Juste', corriger: 'À corriger' },
 };
 const shortOf = (kind, key, text) => shortChoices[kind]?.[key] ?? text.replace(/ partout.*$/, '');
+// The choices of a line in the order a card shows them: for a disagreement, what is seen today comes first.
+const order = { desaccord: ['fiche', 'ecran', 'variante'] };
+const choicesOf = (line) => {
+  const choices = line.choices ?? verdicts[line.kind] ?? [];
+  const keys = order[line.kind];
+  return keys ? [...choices].sort(([a], [b]) => keys.indexOf(a) - keys.indexOf(b)) : choices;
+};
 
 // The kind of an element without an entry, as a card gathers them: its tag and its classes, without the id
 // React generates nor the text it shows.
@@ -39,16 +46,6 @@ function cardOf(line) {
   }
 }
 
-// The element of a card as its entry draws it and as the screen shows it: every property any of its lines
-// finds different, together.
-function specimensOf(lines) {
-  const drawn = lines.map(({ specimens }) => specimens).filter(Boolean);
-  if (!drawn.length) return null;
-  const [{ fiche, text }] = drawn;
-  const differs = drawn.flatMap(({ ecran }) => Object.entries(ecran ?? {}).filter(([property, value]) => fiche[property] !== value));
-  return { text, fiche, ecran: differs.length ? { ...fiche, ...Object.fromEntries(differs) } : null };
-}
-
 // The cards of a part of the page, in the order their first line comes.
 export function cardsOf(part) {
   const cards = new Map();
@@ -60,7 +57,6 @@ export function cardsOf(part) {
   return [...cards.values()].map((card) => ({
     ...card,
     image: card.lines.map(({ image }) => image).find((image) => image?.box) ?? card.lines.find(({ image }) => image)?.image ?? null,
-    specimens: specimensOf(card.lines),
   }));
 }
 
@@ -70,7 +66,7 @@ function summaryOf(line) {
     case 'desaccord': {
       const [first, ...more] = line.values;
       if (!first) return line.difference[0] ?? '';
-      return `${first.property ?? line.rule} : ${first.found} → ${first.expected}${more.length ? ` (et ${plural(more.length, 'autre valeur', 'autres valeurs')})` : ''}`;
+      return `${first.property ?? line.rule} : ${first.found} à l’écran, ${first.expected} selon la fiche${more.length ? ` (et ${plural(more.length, 'autre valeur', 'autres valeurs')})` : ''}`;
     }
     case 'non-affichee': case 'exception': return line.difference[0] ?? '';
     case 'sans-fiche': {
@@ -83,36 +79,84 @@ function summaryOf(line) {
   }
 }
 
-// A value of the code, drawn: a colour, a radius, a shadow or a size.
-function sampleOf(line) {
-  if (line.kind !== 'code') return '';
-  const value = String(line.value);
-  const sample = line.colour ? { background: value }
-    : line.rule === 'ombre' ? { 'box-shadow': value, background: 'white' }
-      : line.rule === 'rayon' ? { 'border-radius': value, border: '2px solid #5B6270' }
-        : line.rule === 'taille' ? { 'font-size': value } : null;
-  if (!sample || /[;{}<>]/.test(value)) return '';
-  return `<span class="sample${line.rule === 'taille' ? ' text' : ''}" style="${escape(styleOf(sample))}">${line.rule === 'taille' ? 'Aa' : ''}</span>`;
+// A value of the code, drawn as its rule uses it: a colour, a radius, a shadow or a size.
+function valueSample(rule, value) {
+  const text = String(value);
+  if (/[;{}<>]/.test(text)) return '';
+  const colour = /^#[0-9a-f]{3,8}$/i.test(text) || /^[a-z]+$/i.test(text) && ['accent', 'couleur'].includes(rule);
+  const sample = colour ? { background: text }
+    : rule === 'ombre' ? { 'box-shadow': text, background: 'white' }
+      : rule === 'rayon' ? { 'border-radius': text, border: '2px solid #5B6270' }
+        : rule === 'taille' ? { 'font-size': text } : null;
+  if (!sample) return '';
+  return `<span class="sample${rule === 'taille' ? ' text' : ''}" style="${escape(styleOf(sample))}">${rule === 'taille' ? 'Aa' : ''}</span>`;
+}
+const sampleOf = (line) => (line.kind === 'code' ? valueSample(line.rule, line.value) : '');
+
+// The value of DESIGN.md closest to a value of the code, as pnpm check:design names it (« la plus proche :
+// gris-texte #5B6270 »): its name and its value.
+function closestOf(line) {
+  const closest = /\((?:la|le) plus proche : ([^)]+)\)/.exec(line.occurrences?.[0]?.message ?? '')?.[1];
+  if (!closest) return null;
+  const words = closest.trim().split(/\s+/);
+  return { name: closest.trim(), value: words.at(-1) };
 }
 
-function specimensView(specimens, [before, after] = ['Aujourd’hui à l’écran', 'Selon la fiche']) {
-  if (!specimens) return '';
-  const drawn = (css, caption) => `<figure><div class="specimen" style="${escape(styleOf(css))}">${escape(specimens.text)}</div><figcaption>${escape(caption)}</figcaption></figure>`;
-  return `<div class="specimens">${specimens.ecran ? drawn(specimens.ecran, before) : ''}${drawn(specimens.fiche, after)}</div>`;
+const specimen = (css, text) => `<span class="specimen" style="${escape(styleOf(css))}">${escape(text)}</span>`;
+
+// What the screen will be after a choice, drawn in it: as today, or as the entry, the value of DESIGN.md or
+// the measure draws it. Hidden from screen readers: the label says it.
+function pictureOf(line, key) {
+  let drawn = '';
+  if (line.kind === 'desaccord' && line.specimens?.ecran) {
+    if (key === 'fiche') drawn = specimen(line.specimens.ecran, line.specimens.text);
+    if (key === 'ecran') drawn = specimen(line.specimens.fiche, line.specimens.text);
+  }
+  if (line.kind === 'code') {
+    if (key === 'entrer') drawn = valueSample(line.rule, line.value);
+    if (key === 'sortir') drawn = closestOf(line) ? valueSample(line.rule, closestOf(line).value) : '';
+  }
+  if (line.kind === 'mesure' && line.specimens) {
+    if (key === 'confirmer') drawn = specimen(line.specimens.sans, line.specimens.text);
+    if (key === 'annuler') drawn = specimen(line.specimens.avec, line.specimens.text);
+  }
+  if (line.kind === 'bord') {
+    const value = line.values.find(({ value: candidate }) => candidate.replace('#', '') === key)?.value;
+    if (value) drawn = `<span class="field" style="border-color: ${escape(value)}">Adresse e-mail</span>`;
+  }
+  return drawn ? `<span class="pic" aria-hidden="true">${drawn}</span>` : '';
+}
+
+// The label of a choice: the value it keeps or puts in, and what changes.
+function choiceText(line, key, text) {
+  const [first] = line.values ?? [];
+  if (line.kind === 'desaccord' && first?.found && first?.expected) {
+    if (key === 'fiche') return `Garder ${first.found} (la fiche change)`;
+    if (key === 'ecran') return `Passer à ${String(first.expected).replace(/^(\S+) 999px$/, 'une pilule ($1 999px)')} (le code change)`;
+  }
+  if (line.kind === 'code') {
+    if (key === 'entrer') return `Garder ${line.value} (il entre dans DESIGN.md)`;
+    if (key === 'sortir' && closestOf(line)) return `Remplacer par ${closestOf(line).name} (le code change)`;
+  }
+  return shortOf(line.kind, key, text);
+}
+
+// Whether the screen and the entry differ by 2 px at most on every length of the most frequent value: a
+// difference the eye does not see.
+function invisible(line) {
+  const [first] = line.values ?? [];
+  const lengths = (text) => [...String(text ?? '').matchAll(/(-?[\d.]+)px/g)].map(([, number]) => Number(number));
+  const [found, expected] = [lengths(first?.found), lengths(first?.expected)];
+  return found.length > 0 && found.length === expected.length && found.every((value, index) => Math.abs(value - expected[index]) <= 2);
 }
 
 // What a card shows above its lines.
 function picturesOf(card) {
   switch (card.kind) {
     case 'desaccord': case 'sans-fiche':
-      return `<div class="pictures">${imageView(card.image, { width: 340, height: 200 })}${specimensView(card.specimens)}</div>`;
-    case 'mesure': {
-      const [line] = card.lines;
-      const drawn = line.specimens ? specimensView({ text: line.specimens.text, ecran: line.specimens.sans, fiche: line.specimens.avec }, ['Aujourd’hui', 'Avec la mesure']) : '';
-      return `${drawn}<pre>${escape(line.removed.join('\n'))}</pre>`;
-    }
-    case 'bord': return `<div class="borders">${card.lines[0].values.map(({ value, where }) => `<figure><div class="field" style="border-color: ${escape(value)}">Adresse e-mail</div>
-      <figcaption><code>${escape(value)}</code> : ${escape(where.join(' ; '))}</figcaption></figure>`).join('')}</div>`;
+      return `<div class="pictures">${imageView(card.image, { width: 360, height: 200 })}</div>`;
+    case 'mesure': return `<pre>${escape(card.lines[0].removed.join('\n'))}</pre>`;
+    case 'bord': return `<p class="quiet">${card.lines[0].values.map(({ value, where }) => `${escape(value)} : ${escape(where.join(' ; '))}`).join('<br>')}</p>`;
     default: return '';
   }
 }
@@ -126,15 +170,17 @@ function thumbnailOf(line) {
 }
 
 function lineView(line, card, part, number) {
-  const choices = line.choices ?? verdicts[line.kind] ?? [];
+  const choices = choicesOf(line);
   const name = `verdict-${number}`;
   const detail = line.kind === 'sans-fiche'
     ? `<input type="text" name="detail" list="fiches" autocomplete="off" placeholder="Fiche" aria-label="Fiche à rattacher ou à créer : ${escape(line.title)}">` : '';
   return `<div class="line${line.kind === 'telephone' ? ' phone' : ''}" data-id="${escape(line.id)}" data-part="${escape(part.title)}" data-title="${escape(line.title)}">
       ${line.kind === 'telephone' ? thumbnailOf(line) : ''}
-      <p class="what">${sampleOf(line)}${escape(summaryOf(line))}</p>
-      <div class="choices" role="radiogroup" aria-label="Verdict : ${escape(line.title)}">${choices.map(([key, text]) =>
-    `<label title="${escape(text)}"><input type="radio" name="${name}" value="${escape(key)}"> ${escape(shortOf(line.kind, key, text))}</label>`).join('')}</div>
+      <p class="what">${sampleOf(line)}${escape(summaryOf(line))}${line.kind === 'desaccord' && invisible(line) ? ' <strong class="invisible">Différence invisible à l’œil (2 px au plus)</strong>' : ''}</p>
+      <div class="choices" role="radiogroup" aria-label="Verdict : ${escape(line.title)}">${choices.map(([key, text]) => {
+    const picture = pictureOf(line, key);
+    return `<label class="option${picture ? ' drawn' : ''}" title="${escape(text)}">${picture}<span><input type="radio" name="${name}" value="${escape(key)}"> ${escape(choiceText(line, key, text))}</span></label>`;
+  }).join('')}</div>
       ${detail}
       <p class="reco" hidden></p>
       <a class="more" href="index.html#ligne-${number}">Détails</a>
@@ -143,7 +189,7 @@ function lineView(line, card, part, number) {
 }
 
 function cardView(card, part, numbers) {
-  const choices = card.lines[0].choices ?? verdicts[card.kind] ?? [];
+  const choices = choicesOf(card.lines[0]);
   const all = card.lines.length > 1 ? `<span class="quiet">Toute la carte :</span>${choices.map(([key, text]) =>
     `<button type="button" data-all="${escape(key)}">${escape(shortOf(card.kind, key, text))}</button>`).join('')}` : '';
   return `<article class="card${card.kind === 'telephone' ? ' wide' : ''}" data-card>
@@ -164,8 +210,6 @@ main { max-width: 1440px; }
 body.hide-decided .card[data-decided] { display: none; }
 .card > header { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
 .card .pictures { gap: 12px; }
-.card .specimens { padding: 10px; gap: 12px; flex-wrap: wrap; }
-.card .specimen { max-width: 300px; }
 .card pre { margin: 0; font-size: 12px; }
 .lines { display: grid; gap: 6px; }
 .card.wide .lines { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
@@ -173,9 +217,18 @@ body.hide-decided .card[data-decided] { display: none; }
 .card .line.phone { border-top: 0; padding: 0; align-content: start; }
 .card .line[data-decided] .what { color: var(--gris); }
 .what { margin: 0; font-size: 13px; display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
-.choices { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; }
-.choices label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.option { display: inline-grid; gap: 6px; align-content: start; cursor: pointer; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; }
+.option.drawn { flex: 1 1 150px; border-color: var(--filet); padding: 8px; }
+.option:has(input:checked) { border-color: var(--nuit); background: #EEF2F8; }
+.option > span:last-child { display: inline-flex; gap: 4px; align-items: start; }
+.option input { margin: 2px 0 0; }
+.pic { display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 8px; background: var(--fond); border-radius: 6px; overflow: hidden; }
+.pic .specimen { max-width: 100%; }
+.pic .sample:not(.text) { width: 72px; height: 44px; }
+.pic .field { width: 100%; max-width: 220px; height: 36px; }
 .line input[name="detail"] { font: inherit; font-size: 13px; padding: 2px 6px; border: 1px solid #757D89; border-radius: 6px; max-width: 220px; }
+.invisible { font-weight: 600; color: var(--gris); }
 .reco { margin: 0; font-size: 12px; color: var(--nuit); }
 .more { font-size: 12px; color: var(--gris); justify-self: start; }
 .thumbnail { display: block; height: 420px; overflow: hidden; border: 1px solid var(--filet); border-radius: 6px; }

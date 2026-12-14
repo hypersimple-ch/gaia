@@ -232,7 +232,7 @@ export const script = (storage, generated) => `
 
   // A verdict in full: a compact line writes it in its label's title.
   const label = (line, verdict) => {
-    const holder = line.querySelector('input[type="radio"][value="' + CSS.escape(verdict) + '"]')?.parentElement;
+    const holder = line.querySelector('input[type="radio"][value="' + CSS.escape(verdict) + '"]')?.closest('label');
     return holder ? holder.title || holder.textContent.trim() : verdict;
   };
   const entries = () => lines.filter((line) => kept[line.dataset.id]).map((line) => ({
