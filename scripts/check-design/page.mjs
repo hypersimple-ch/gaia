@@ -3,8 +3,8 @@
 // the interactive elements no entry describes, and measures what the rules of contrast and distinction need
 // (contrast.mjs); it reports the fields marked invalid that no error sentence explains and, at a phone's
 // width, a document that scrolls horizontally and the texts a box clips; and it measures the logo of the
-// apparence (logo.mjs). Under forced colours, it only measures the borders of buttons and fields. Over the
-// whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
+// apparence (logo.mjs). Under forced colours, it only measures the borders of buttons and fields, and the
+// colours of the pictograms. Over the whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
 import { writeFileSync } from 'node:fs';
 import { shadesOf } from './apparences.mjs';
@@ -31,7 +31,8 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
 // fields marked invalid without an error sentence; when `narrow` is set, the overflow of the document and the
 // clipped texts; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only
-// the exceptions and the borders of buttons and fields. A hidden element is not on screen: it is left out.
+// the exceptions, the borders of buttons and fields, and the pictograms that are not in the colour of the
+// text beside them. A hidden element is not on screen: it is left out.
 // An exempted element is only counted.
 async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo }) {
   const shown = (element) => {
@@ -95,8 +96,8 @@ async function collect({ components, exceptions, interactive, properties, survey
     return { matched: elements.length > 0 };
   });
 
-  // Under forced colours, only the borders of buttons and fields are measured.
-  if (forcedColours) return { exceptions: exceptionsFound, forced: forcedBorders() };
+  // Under forced colours, only the borders of buttons and fields, and the colours of the pictograms, are measured.
+  if (forcedColours) return { exceptions: exceptionsFound, forced: { ...forcedBorders(), pictograms: forcedPictograms() } };
 
   const described = new Set();
   const surfaces = recorder();
@@ -360,6 +361,38 @@ async function collect({ components, exceptions, interactive, properties, survey
       controls.push({ label: describe(subject), marks: marksAround(boxes, borderKinds).map(record.mark) });
     }
     return { nodes: record.nodes, controls };
+  }
+
+  // Each pictogram (an svg) that forced colours leave in a colour of its own: its text colour, in which its
+  // shapes are drawn (currentColor), or the fill or the stroke of one of its shapes, is neither the colour of
+  // the text beside it, that of the element that holds it, nor the selection colour of the system
+  // (Highlight), which says that a choice is the one selected. Chromium keeps the colour a style sheet gives
+  // an svg (forced-color-adjust: preserve-parent-color, its default, only replaces an inherited colour). A
+  // pictogram that keeps its colours on purpose (forced-color-adjust: none, its own or the one it lies under),
+  // a hidden one and an exempted one are left out.
+  function forcedPictograms() {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'display: none !important; color: Highlight !important';
+    document.documentElement.append(probe);
+    const highlight = getComputedStyle(probe).color;
+    probe.remove();
+    const kept = (node) => getComputedStyle(node).forcedColorAdjust === 'none';
+    const found = [];
+    for (const pictogram of document.querySelectorAll('svg')) {
+      const holder = pictogram.parentElement;
+      if (!holder || holder.closest('svg') || !shown(pictogram) || insideExempt(pictogram) || kept(pictogram) || kept(holder)) continue;
+      const text = getComputedStyle(holder).color;
+      const colours = new Set([getComputedStyle(pictogram).color]);
+      for (const shape of pictogram.querySelectorAll('*')) {
+        if (!(shape instanceof SVGGeometryElement || shape instanceof SVGTextContentElement) || !shown(shape) || kept(shape)) continue;
+        const { fill, stroke, strokeWidth } = getComputedStyle(shape);
+        if (fill !== 'none') colours.add(fill);
+        if (stroke !== 'none' && Number.parseFloat(strokeWidth) > 0) colours.add(stroke);
+      }
+      const own = [...colours].filter((colour) => colour !== text && colour !== highlight);
+      if (own.length) found.push({ label: describe(pictogram), box: boxOf(pictogram), colours: own, text });
+    }
+    return found;
   }
 
   // Each field marked invalid that no error sentence explains: none is associated with it (aria-describedby,
@@ -957,7 +990,8 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 //
 // `inspect(page, apparence, { forcedColours })` returns the findings of one page open in Chromium, rendered
 // with the given apparence de l'espace; with `forcedColours`, the page is rendered under forced-colours
-// emulation and only the rule of forced colours applies. A page that is not under forced colours with
+// emulation and only the rule of forced colours applies, to the borders of buttons and fields and to the
+// colours of pictograms. A page that is not under forced colours with
 // `forcedColours`, or is under them without, stops the inspection. The rules of overflow, and the phone
 // variants of the component entries, apply when the page is at most 390 px wide. A selector exception that
 // names one rule exempts its elements from that rule only: the page is gathered once more for each rule

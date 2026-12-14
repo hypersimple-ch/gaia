@@ -637,6 +637,15 @@ body {
   flex: none;
 }
 
+/* DESIGN.md: under forced colours, a pictogram takes the colour of the text beside it, the one its reader
+   chose. Chromium keeps the colour a rule gives an svg (forced-color-adjust: preserve-parent-color, its
+   default, only replaces an inherited colour): this rule takes it back from every rule, here and in the
+   applications. The tick of a selected choice alone takes the selection colour of the system (Highlight),
+   with a rule of its own that is !important too. */
+@media (forced-colors: active) {
+  svg { color: inherit !important; }
+}
+
 .gaia-visually-hidden {
   position: absolute;
   inline-size: 1px;

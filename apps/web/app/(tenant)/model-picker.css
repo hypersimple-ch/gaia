@@ -16,6 +16,8 @@
 .chat-model-popover .react-aria-ListBoxItem[data-selected], .chat-model-popover .react-aria-ListBoxItem[data-hovered] { background: #f1f4f8; }
 .chat-model-popover > p { border-top: 1px solid var(--border, #e2e7ed); color: var(--muted, #5b6270); margin-top: 6px; padding: 9px 10px 6px; line-height: 1.45; font-size: 13px; }
 .chat-model-popover .react-aria-ListBoxItem[data-selected] .chat-model-check { opacity: 1; }
+/* DESIGN.md: under forced colours, the tick of the model chosen takes the selection colour of the system. */
+@media (forced-colors: active) { .chat-model-check { color: Highlight !important; } }
 .chat-answer-model { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: 13.5px; }
 .chat-model-picker > [role="status"] { font-size: 13px; color: var(--muted); }
 @supports (corner-shape: squircle) {

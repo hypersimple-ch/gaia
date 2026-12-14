@@ -39,16 +39,16 @@ function designRoot(t, header) {
 // One run of the check over static pages, one after the other, given the component entries, the selectors
 // and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
 // pages are 1366 px wide unless `width` is given, and rendered under forced-colours emulation with
-// `forcedColours`. The findings of the rules that have tests of their own (contrast, distinction, errors,
+// `forcedColours`, in the dark theme of the system with `colorScheme: 'dark'`. The findings of the rules that have tests of their own (contrast, distinction, errors,
 // overflow, forced colours, logo) are left out, unless `all` is set.
-async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false }) {
+async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false, colorScheme = 'light' }) {
   const root = designRoot(t, { components, selecteurs, exceptions });
   const check = screenCheck(readHeader(root));
   const found = [];
   for (const body of pages) {
     const page = await browser.newPage({ viewport: { width, height: 768 } });
     t.after(() => page.close());
-    if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+    if (forcedColours) await page.emulateMedia({ forcedColors: 'active', colorScheme });
     // The logo of the apparence is served at its fictitious address, as the command serves it.
     await page.route(`${logoOrigin}/**`, (route) => route.fulfill(logoResponse(route.request().url(), [apparence])));
     await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
@@ -1528,6 +1528,46 @@ test('couleurs-forcees: a read-only field the keyboard reaches is a control; one
     ${readOnly('Lecture seule hors du clavier', 'tabindex="-1"')}`, { forcedColours: true }), [
     'couleurs-forcees input « Lecture seule au clavier »',
   ]);
+});
+
+// A pictogram of 18 px, drawn in the colour of its text as those of @gaia/ui are, with the given class and style.
+const pictogram = (name, style = '', shape = 'fill="none" stroke="currentColor"') => `<svg class="${name}" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="${style}">
+  <path d="M5 12.5l4.5 4.5L19 7.5" ${shape} stroke-width="1.5"/></svg>`;
+
+test('couleurs-forcees: a pictogram in a colour of its own is reported; in the colour of the text beside it, in Highlight or under forced-color-adjust: none, it is silent', async (t) => {
+  const page = `<div style="color: #0F1115">
+    <p>${pictogram('rouge', 'color: #D4574E')} Erreur</p>
+    <p>${pictogram('trait-nuit', '', 'fill="#263E6C" stroke="#263E6C"')} Invitation prête</p>
+    <p>${pictogram('texte')} Information</p>
+    <p>${pictogram('herite', 'color: inherit')} Information</p>
+    <a href="/espaces" style="color: #263E6C">${pictogram('lien')} Espaces</a>
+    <button style="border: 1px solid; color: #5B6270">${pictogram('bouton')} Actualiser</button>
+    <p>${pictogram('selection', 'color: Highlight')} Modèle choisi</p>
+    <p style="forced-color-adjust: none">${pictogram('garde', 'color: #D4574E')} Aperçu de couleur</p>
+    <p>${pictogram('garde-lui-meme', 'color: #D4574E; forced-color-adjust: none')} Logo</p>
+    <p>${pictogram('absent', 'color: #D4574E; display: none')} Absent</p>
+    <p class="google">${pictogram('exempte', 'color: #D4574E')} Google</p>
+  </div>`;
+  const exceptions = [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }];
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', page, { forcedColours: true, exceptions }),
+    ['couleurs-forcees svg.rouge', 'couleurs-forcees svg.trait-nuit']);
+  // In the dark theme of the system, the text is white on black. The borders are measured against a white
+  // page, as the command renders it: only the pictograms are compared here.
+  const dark = await screenRule(t, 'couleurs-forcees', page, { forcedColours: true, colorScheme: 'dark', exceptions });
+  assert.deepEqual(dark.filter((finding) => finding.includes(' svg.')), ['couleurs-forcees svg.rouge', 'couleurs-forcees svg.trait-nuit']);
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', page, { exceptions }), [], 'hors couleurs forcées');
+});
+
+test('couleurs-forcees: a finding on a pictogram names the colour found and the colour of the text beside it', async (t) => {
+  const { findings } = await run(t, {
+    components: {}, selecteurs: {}, all: true, forcedColours: true,
+    pages: [`<p style="color: #0F1115">${pictogram('rouge', 'color: #D4574E')} Erreur</p>`],
+  });
+  assert.equal(findings.length, 1, JSON.stringify(findings));
+  const [{ rule, element, found, expected, message, box }] = findings;
+  assert.deepEqual({ rule, element, found, expected }, { rule: 'couleurs-forcees', element: 'svg.rouge', found: '#D4574E', expected: '#000000' });
+  assert.deepEqual({ width: box.width, height: box.height }, { width: 18, height: 18 });
+  assert.match(message, /pictogramme en #D4574E.*couleur du texte à côté \(#000000\).*Highlight/);
 });
 
 test('couleurs-forcees: under forced colours only this rule applies; otherwise it does not', async (t) => {

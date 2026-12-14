@@ -458,6 +458,8 @@ les précèdent ; `GaiaDropdown` les y place. « … » en fin de libellé dit s
 qu’une action est en cours (« Suppression… ») : une commande n’en porte jamais, même
 si elle ouvre un dialogue.
 En couleurs forcées, les boutons ⓘ, ⟳ et « … » ont un contour.
+En couleurs forcées, un pictogramme prend la couleur du texte à côté ; la coche d’un
+choix sélectionné prend la couleur de sélection du système (Highlight).
 
 Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
 elles sont toutes `sm` (dans la console, à la taille commune de ses boutons).
