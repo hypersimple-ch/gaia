@@ -154,6 +154,9 @@ components:
     textColor: "{colors.gris-texte}"
     rounded: "{rounded.controle}"
     size: "32px"
+  # Bouton caché, seulement pour les lecteurs d’écran.
+  button-close-hidden:
+    size: "1px"
   field:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -365,6 +368,7 @@ selecteurs:
   button-destructive-console: ['.gaia-console .gaia-action-button[data-variant="destructive"]:not([data-size="lg"], .auth-panel *)']
   button-send: [".chat-send"]
   button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
+  button-close-hidden: [".gaia-hidden-close"]
   field: ["input.gaia-input:not([readonly], .gaia-search-input)"]
   field-multiline: ["textarea.gaia-input"]
   field-readonly: [".locked-email .gaia-input"]
@@ -474,6 +478,11 @@ et une cible carrée. Conserver les dimensions et les états de
 survol, de focus et d’appui natifs, y compris à la souris et au clavier ; respecter
 le mouvement réduit. Ne pas recréer de composant enveloppe. Le déclencheur de
 menu à trois points reste un composant de menu.
+Chaque dialogue et chaque menu porte à ses bords un bouton « Fermer » caché : la
+plupart des personnes ne le voient jamais (1 px, fiche `button-close-hidden`). Il ne
+sert qu’aux personnes aveugles ou malvoyantes qui utilisent un lecteur d’écran sur
+téléphone, sans touche Échap pour fermer. React Aria l’ajoute ; `@gaia/ui` lui donne
+ce nom en français.
 
 Dans l’application et la console fournisseur, toute actualisation manuelle
 utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible.
