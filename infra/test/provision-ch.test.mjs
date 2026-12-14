@@ -243,7 +243,7 @@ test('ch-common generates backup identity and cloudConfig includes backup agent 
 
   const restoreCfg = cloudConfig(state, {
     restore: {
-      url: 'https://s3.pub1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
+      url: 'https://s3.gva1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
       cipherSha256: 'c'.repeat(64),
       plainSha256: 'd'.repeat(64),
       ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
@@ -257,7 +257,7 @@ test('ch-common generates backup identity and cloudConfig includes backup agent 
 
 test('restore.env quotes values so bash source preserves presigned URLs containing &', async (t) => {
   const { state, cloudConfig } = await sampleBackupState();
-  const presignedUrl = 'https://s3.pub1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=foo/bar&X-Amz-Signature=deadbeef';
+  const presignedUrl = 'https://s3.gva1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=foo/bar&X-Amz-Signature=deadbeef';
   const restoreCfg = cloudConfig(state, {
     restore: {
       url: presignedUrl,
@@ -283,7 +283,7 @@ test('restore bootstrap guards /dev/console writes so a console error cannot fai
   const { state, cloudConfig } = await sampleBackupState();
   const restoreCfg = cloudConfig(state, {
     restore: {
-      url: 'https://s3.pub1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
+      url: 'https://s3.gva1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
       cipherSha256: 'c'.repeat(64),
       plainSha256: 'd'.repeat(64),
       ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',

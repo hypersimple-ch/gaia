@@ -1,8 +1,8 @@
 import { createHash, createHmac } from 'node:crypto';
 
 const S3_ENDPOINTS = {
-  'dc3-a': 'https://s3.pub1.infomaniak.cloud',
-  'dc4-a': 'https://s3.pub2.infomaniak.cloud',
+  'dc3-a': 'https://s3.gva1.infomaniak.cloud',
+  'dc4-a': 'https://s3.gva2.infomaniak.cloud',
 };
 
 const DEFAULT_RETENTION_DAYS = 30;

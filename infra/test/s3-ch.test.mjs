@@ -302,8 +302,8 @@ async function startMockS3(t, options = {}) {
 }
 
 test('s3EndpointForRegion maps supported Swiss regions and rejects others', () => {
-  assert.equal(s3EndpointForRegion('dc3-a'), 'https://s3.pub1.infomaniak.cloud');
-  assert.equal(s3EndpointForRegion('dc4-a'), 'https://s3.pub2.infomaniak.cloud');
+  assert.equal(s3EndpointForRegion('dc3-a'), 'https://s3.gva1.infomaniak.cloud');
+  assert.equal(s3EndpointForRegion('dc4-a'), 'https://s3.gva2.infomaniak.cloud');
   assert.throws(() => s3EndpointForRegion('us-east-1'), /region/i);
   assert.throws(() => s3EndpointForRegion(''), /region/i);
   assert.throws(() => s3EndpointForRegion(undefined), /region/i);
