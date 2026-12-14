@@ -278,12 +278,12 @@ Requires=docker.service
 
 [Service]
 Type=simple
+ExecStartPre=/bin/mkdir -p /run/gaia-backup
+ExecStartPre=/bin/chmod 0700 /run/gaia-backup
 ExecStart=/usr/bin/python3 /opt/gaia/backup-agent.py
 EnvironmentFile=/opt/gaia/backup-agent.env
 Restart=always
 RestartSec=5
-RuntimeDirectory=gaia-backup
-RuntimeDirectoryMode=0700
 
 [Install]
 WantedBy=multi-user.target
@@ -298,12 +298,14 @@ function backupAgentEnv(state) {
   ].join('\n');
 }
 
+const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+
 function restoreEnv(restore) {
   return [
-    `GAIA_RESTORE_URL=${restore.url}`,
-    `GAIA_RESTORE_CIPHER_SHA256=${restore.cipherSha256}`,
-    `GAIA_RESTORE_PLAIN_SHA256=${restore.plainSha256}`,
-    `GAIA_RESTORE_AGE_KEY=${restore.ageIdentity}`,
+    `GAIA_RESTORE_URL=${shellQuote(restore.url)}`,
+    `GAIA_RESTORE_CIPHER_SHA256=${shellQuote(restore.cipherSha256)}`,
+    `GAIA_RESTORE_PLAIN_SHA256=${shellQuote(restore.plainSha256)}`,
+    `GAIA_RESTORE_AGE_KEY=${shellQuote(restore.ageIdentity)}`,
     '',
   ].join('\n');
 }
@@ -384,7 +386,7 @@ compose exec -T -e PGPASSWORD="$POSTGRES_PASSWORD" postgres \\
 `;
 
 const restoreBootstrapCommand = `set -euo pipefail
-trap 'echo GAIA_RESTORE_FAILED | tee /dev/console' ERR
+trap 'echo GAIA_RESTORE_FAILED; echo GAIA_RESTORE_FAILED > /dev/console 2>/dev/null || true' ERR
 mkdir -p /run/gaia-backup && chmod 0700 /run/gaia-backup
 systemctl enable --now docker
 ${composeBase} up -d postgres
@@ -401,10 +403,10 @@ for i in $(seq 1 90); do
   sleep 2
 done
 if [ "$ready" -ne 1 ]; then
-  echo GAIA_RESTORE_FAILED | tee /dev/console
+  echo GAIA_RESTORE_FAILED; echo GAIA_RESTORE_FAILED > /dev/console 2>/dev/null || true
   exit 1
 fi
-echo GAIA_RESTORE_READY | tee /dev/console`;
+echo GAIA_RESTORE_READY; echo GAIA_RESTORE_READY > /dev/console 2>/dev/null || true`;
 
 export function cloudConfig(state, { restore } = {}) {
   const entries = [
@@ -417,6 +419,7 @@ export function cloudConfig(state, { restore } = {}) {
     { path: '/opt/gaia/backup-agent.py', permissions: '0700', content: template('backup-agent.py') },
     { path: '/opt/gaia/backup-agent.env', permissions: '0600', content: backupAgentEnv(state) },
     { path: '/etc/systemd/system/gaia-backup-agent.service', permissions: '0644', content: backupAgentUnit },
+    { path: '/etc/tmpfiles.d/gaia-backup.conf', permissions: '0644', content: 'd /run/gaia-backup 0700 root root -\n' },
   ];
   if (restore) {
     entries.push(
