@@ -7,7 +7,7 @@
 // The recommendations of a line come from a file next to the page, written after the page is produced
 // (`recommandations.js`, `window.gaiaRecommandations = { <id>: { verdict, raison, detail } }`): a card shows
 // them, and « D'accord » gives each of its lines its recommendation. Nothing is decided until then.
-import { tagOf, plural, verdicts } from './verification.mjs';
+import { shownText, tagOf, plural, verdicts } from './verification.mjs';
 import { escape, facesOf, imagePath, imageView, inScript, lineNumbers, script, storageKey, style, styleOf, toolbar } from './verification-page.mjs';
 
 export const recommendationsFile = 'recommandations.js';
@@ -73,7 +73,10 @@ function summaryOf(line) {
       return `${first.property ?? line.rule} : ${first.found} → ${first.expected}${more.length ? ` (et ${plural(more.length, 'autre valeur', 'autres valeurs')})` : ''}`;
     }
     case 'non-affichee': case 'exception': return line.difference[0] ?? '';
-    case 'sans-fiche': return `${line.labels[0] ?? line.title} · ${line.screens.slice(0, 3).join(', ')}${line.screens.length > 3 ? '…' : ''}`;
+    case 'sans-fiche': {
+      const text = shownText(line.labels[0] ?? line.title);
+      return `${text ? `« ${text} »` : line.role ?? line.title} · ${line.screens.slice(0, 3).join(', ')}${line.screens.length > 3 ? '…' : ''}`;
+    }
     case 'code': return `${line.value} · ${line.files.join(', ')}`;
     case 'telephone': return line.title.split(' · ').slice(1).join(' · ');
     default: return '';
@@ -166,7 +169,7 @@ body.hide-decided .card[data-decided] { display: none; }
 .card pre { margin: 0; font-size: 12px; }
 .lines { display: grid; gap: 6px; }
 .card.wide .lines { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
-.card .line, body.hide-decided .card .line[data-decided] { display: grid; gap: 2px; padding: 6px 0 0; border-top: 1px solid var(--filet); }
+.card .line, body.hide-decided .card .line[data-decided] { display: grid; gap: 2px; margin: 0; padding: 6px 0 0; background: none; border: 0; border-top: 1px solid var(--filet); border-radius: 0; }
 .card .line.phone { border-top: 0; padding: 0; align-content: start; }
 .card .line[data-decided] .what { color: var(--gris); }
 .what { margin: 0; font-size: 13px; display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
@@ -175,7 +178,7 @@ body.hide-decided .card[data-decided] { display: none; }
 .line input[name="detail"] { font: inherit; font-size: 13px; padding: 2px 6px; border: 1px solid #757D89; border-radius: 6px; max-width: 220px; }
 .reco { margin: 0; font-size: 12px; color: var(--nuit); }
 .more { font-size: 12px; color: var(--gris); justify-self: start; }
-.thumbnail { display: block; height: 300px; overflow: hidden; border: 1px solid var(--filet); border-radius: 6px; }
+.thumbnail { display: block; height: 420px; overflow: hidden; border: 1px solid var(--filet); border-radius: 6px; }
 .thumbnail img { display: block; width: 100%; }
 .sample { display: inline-block; flex: none; width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--filet); }
 .sample.text { width: auto; height: auto; border: 0; line-height: 1; }

@@ -122,7 +122,7 @@ const removedMeasures = [
     specimens: { text: 'Continuer', avec: { 'font-family': 'Geist', 'font-weight': '500', 'font-size': '14px', padding: '0 16px', height: '36px' },
       sans: { 'font-family': 'Geist', 'font-weight': '500', 'font-size': '14px', padding: '0 16px', height: '36px' } } },
   { id: 'pictogramme-32', title: 'Bouton à pictogramme seul de 32 px, gris texte', commit: '4026750', file: '.impeccable/design-full.md', pattern: /pictogramme seul/,
-    specimens: { text: '⋯', avec: { width: '32px', height: '32px', color: '#5B6270', 'border-radius': '999px', 'font-size': '18px' },
+    specimens: { text: '⋯', avec: { width: '32px', height: '32px', color: '#5B6270', 'border-radius': '10px', 'font-size': '18px' },
       sans: { width: '36px', height: '36px', color: '#0F1115', 'border-radius': '999px', 'font-size': '18px' } } },
 ];
 // The item of a list a commit removed from a file that holds `pattern`: its first line and those that
