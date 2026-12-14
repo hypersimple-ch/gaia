@@ -5,9 +5,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { createServer as createProbe } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -391,4 +392,49 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
   await prepareInventory(remplie, inProgress);
   await followed(remplie, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
   return { remplie, vide, espaces };
+}
+
+// Lightweight disposable lifecycle when no Docker espace is started: provides a private work directory,
+// abort signal on SIGINT/SIGTERM, failure stage tracking and LIFO cleanup, matching withDisposableTenant's
+// exit status contract (1 on error, 130 on SIGINT, 143 on SIGTERM).
+export async function withDisposableRun(use, { signals = process } = {}) {
+  const work = mkdtempSync(join(tmpdir(), 'gaia-run-'));
+  let stage = 'démarrage', signal;
+  const closers = [];
+  const controller = new AbortController();
+  const stop = (name) => { signal ??= name; controller.abort(); };
+  signals.on('SIGINT', stop);
+  signals.on('SIGTERM', stop);
+
+  try {
+    const result = await use({
+      work,
+      signal: controller.signal,
+      stage: (name) => { stage = name; },
+      onCleanup: (label, action) => { closers.push([label, action]); },
+    });
+    if (signal) return;
+    return result;
+  } catch (error) {
+    if (!signal) {
+      console.error(`Échec (${stage}) : ${error.message}`);
+      process.exitCode = 1;
+    }
+  } finally {
+    let cleanupFailed = false;
+    async function cleanup(label, action) {
+      try { await action(); }
+      catch (error) { cleanupFailed = true; console.error(`Échec (nettoyage ${label}) : ${error.message}`); }
+    }
+    for (const [label, action] of closers.toReversed()) await cleanup(label, action);
+    if (!cleanupFailed) await cleanup('état', () => rmSync(work, { recursive: true, force: true }));
+    if (cleanupFailed) {
+      console.error(`État conservé pour diagnostic : ${work}`);
+      process.exitCode = 1;
+    } else if (signal && !process.exitCode) {
+      process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    }
+    signals.off('SIGINT', stop);
+    signals.off('SIGTERM', stop);
+  }
 }
