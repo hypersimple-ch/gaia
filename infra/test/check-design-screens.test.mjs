@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -15,6 +15,7 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
+import { concurrencyOf, defaultConcurrency } from '../../scripts/check-design/runner.mjs';
 import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
 import { withDisposableRun } from '../../scripts/disposable-console.mjs';
 
@@ -582,6 +583,39 @@ test('a screenshot is named screen, state and variant, apparence, forced colours
     'administration-credits_attente-cycle-courant_jaune_1366px.png');
   assert.equal(captureName({ ecran: 'invitation', etat: 'repos' }, { apparence: 'Gaia par défaut', couleursForcees: true }, 1366),
     'invitation_repos_gaia-par-defaut_couleurs-forcees_1366px.png');
+});
+
+test('concurrency defaults to a bounded parallelism and accepts positive integers while rejecting invalid values', () => {
+  assert.equal(defaultConcurrency(), Math.min(4, Math.max(1, availableParallelism())));
+  assert.equal(concurrencyOf(undefined), defaultConcurrency());
+  for (const [text, expected] of [['1', 1], ['2', 2], ['4', 4]]) {
+    assert.equal(concurrencyOf(text), expected);
+  }
+  for (const bad of ['', '0', '-1', '1.5', 'abc', ' 2', '2px']) {
+    assert.throws(() => concurrencyOf(bad), ScreenListError, String(bad));
+  }
+});
+
+test('the CLI of check-design-screen rejects invalid --concurrency with exit code 2 before starting Docker or Chromium, and accepts valid values', () => {
+  const command = fileURLToPath(new URL('../../scripts/check-design-screen.mjs', import.meta.url));
+  const runCli = (...args) => spawnSync(process.execPath, [command, ...args], { encoding: 'utf8' });
+
+  for (const bad of ['--concurrency=', '--concurrency=0', '--concurrency=-1', '--concurrency=1.5', '--concurrency=abc']) {
+    const result = runCli(bad);
+    assert.equal(result.status, 2, `${bad} (stderr: ${result.stderr})`);
+    assert.match(result.stderr, /concurrence/i, bad);
+  }
+  const bare = runCli('--concurrency');
+  assert.equal(bare.status, 2, bare.stderr);
+  assert.match(bare.stderr, /option inconnue/);
+
+  for (const good of ['--concurrency=1', '--concurrency=2', '--concurrency=4']) {
+    // Pass an out-of-range shard so preflight stops cleanly at shardOf after accepting --concurrency,
+    // without touching captures or starting Docker/Chromium.
+    const result = runCli(good, '--shard=99/99');
+    assert.equal(result.status, 2, `${good} (stderr: ${result.stderr})`);
+    assert.match(result.stderr, /partie « 99\/99 »/, good);
+  }
 });
 
 test('selectScreens without filters returns all screens, passes, and needsTenant/needsConsole true', () => {

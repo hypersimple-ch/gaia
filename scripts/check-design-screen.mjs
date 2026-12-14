@@ -11,9 +11,10 @@
 // Gaia's theme only, which is the console's: with and without forced colours, in the passes of Gaia par
 // défaut. It saves a screenshot of every screen it renders, in captures/design-ecran/.
 // With --shard=n/m, it renders only part n of m of the passes (see shardOf in check-design/screens.mjs).
+// With --concurrency=<n>, it inspects up to n independent screens in parallel in the same browser.
 // With --json=<file>, it also writes its findings to that file, one object per finding, for a program to
 // read: see `record`.
-// Usage: pnpm check:design:screen [--strict] [--shard=n/m] [--json=<file>] [--console] [--ecran=<name>]
+// Usage: pnpm check:design:screen [--strict] [--shard=n/m] [--concurrency=<n>] [--json=<file>] [--console] [--ecran=<name>]
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,6 +26,7 @@ import { consoleReaders, consoleScreens, consoleSessions } from './check-design/
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
+import { concurrencyOf, runTasks } from './check-design/runner.mjs';
 import { captureName, coverageOf, notReached, planOf, ScreenListError, screens, selectScreens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
 import { startDisposableConsoles, withDisposableRun } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
@@ -208,14 +210,18 @@ async function isolatedContext(browser, { origin }, options, { readOnly = false,
 // state not reached names). A screen or a state that cannot be reached, a screen that does not show its apparence, that
 // requests something outside the machine or that tries to change the application is an error: it must never
 // pass as « no finding ».
-async function inspectScreen(browser, site, check, render, pass, viewport) {
+async function inspectScreen(browser, site, check, render, pass, viewport, { signal } = {}) {
+  signal?.throwIfAborted();
   const { origin, donnees } = site;
   const { apparence, forcedColours } = pass;
   const { context, escaped, writes } = await isolatedContext(browser, site,
     { viewport, deviceScaleFactor, storageState: render.session ? site.sessions[render.session] : undefined, ...site.contextOptions },
     { readOnly: true, readers: site.readers });
-  site.espacesFictifs?.answer(render.espaceFictif);
+  const closeOnAbort = () => { void context.close().catch(() => {}); };
+  signal?.addEventListener('abort', closeOnAbort, { once: true });
   try {
+    signal?.throwIfAborted();
+    site.espacesFictifs?.answer(render.espaceFictif);
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
@@ -231,6 +237,7 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
       const notMade = await answers.notMade();
       if (notMade.length) throw Error(`la page n’a pas fait la requête ${notMade.join(', ')}.`);
     } catch (error) {
+      signal?.throwIfAborted();
       // A page that cannot even be captured must not hide why the state was not reached.
       await capture().catch(() => {});
       throw notReached(render, error, site.screensFile);
@@ -256,17 +263,18 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
       largeur: viewport.width, component: component ?? null, element: element ?? null, selector, property, found, expected, box,
     }));
   } finally {
+    signal?.removeEventListener('abort', closeOnAbort);
     site.espacesFictifs?.answer();
-    await context.close();
+    await context.close().catch((error) => { if (!signal?.aborted) throw error; });
   }
 }
 
-const usage = 'pnpm check:design:screen [--strict] [--shard=n/m] [--json=<fichier>] [--console] [--ecran=<nom>]';
+const usage = 'pnpm check:design:screen [--strict] [--shard=n/m] [--concurrency=<n>] [--json=<fichier>] [--console] [--ecran=<nom>]';
 const { strict, given, values, repeated, operands } = readOptions(
   name,
   usage,
   process.argv.slice(2),
-  ['shard', 'json'],
+  ['shard', 'concurrency', 'json'],
   ['strict', 'console'],
   ['ecran'],
 );
@@ -284,8 +292,9 @@ const record = ({ rule, ecran = null, etat = null, variante = null, apparence = 
   ({ rule, ecran, etat, variante, apparence, couleursForcees, largeur, component, element, selector, property, found, expected, box, file, line, message });
 
 // An unreadable design or list of screens stops the check before anything is started.
-let check, plan, consolePlan, shard, selection;
+let check, plan, consolePlan, shard, selection, concurrency;
 try {
+  concurrency = concurrencyOf(values.concurrency);
   check = screenCheck(readHeader(fileURLToPath(new URL('../', import.meta.url))));
   plan = planOf(screens);
   consolePlan = planOf(consoleScreens, { sessions: consoleSessions });
@@ -325,16 +334,19 @@ async function startConsoles(run) {
 
 // Every state of a plan at each width, in one pass, each on the site `siteOf` gives for it.
 async function inspectPlan(browser, run, list, siteOf, pass) {
-  const found = [];
-  for (const render of list) {
-    for (const viewport of viewports.filter(({ width }) => render.largeurs.includes(width))) {
-      // An interruption stops the check here, instead of opening the screens that remain.
-      run.signal.throwIfAborted();
-      run.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
-      found.push(...await inspectScreen(browser, siteOf(render), check, render, pass, viewport));
-    }
-  }
-  return found;
+  const tasks = list.flatMap((render) =>
+    viewports
+      .filter(({ width }) => render.largeurs.includes(width))
+      .map((viewport) => ({
+        render,
+        viewport,
+        serial: Object.keys(render.espaceFictif ?? {}).length > 0,
+        label: `écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`,
+      })));
+  run.stage(passLabel(pass));
+  return runTasks(tasks, (task, signal) =>
+    inspectScreen(browser, siteOf(task.render), check, task.render, pass, task.viewport, { signal }),
+  { concurrency, signal: run.signal });
 }
 
 let findings;
