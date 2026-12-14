@@ -29,9 +29,9 @@ export type InferenceConnection = { id: string; label: string; endpoint: string;
 // memory is configuration only (no Hindsight here).
 export type InferenceUsage = 'chat' | 'condensation' | 'memory';
 export const singletonUsages: readonly InferenceUsage[] = ['condensation', 'memory'];
-export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; revision: string; approvedBy?: string; approvedAt?: string; createdAt: string; updatedAt: string };
+export type InferenceRoute = { id: string; connectionId: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; revision: string; approvedBy?: string; approvedAt?: string; createdAt: string; updatedAt: string };
 // What one authorized request needs, and nothing else: the key exists only for the call that sends it.
-export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number };
+export type ResolvedRoute = { id: string; connectionId: string; connectionLabel: string; endpoint: string; key: string; model: string; usage: InferenceUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number };
 // The conversational settings of the chat assignments of an espace (ticket #213): a description per
 // assignment, the default chat assignment and the order of the conversational reserves, all by route id.
 // « Good » and « Fast » are free operator-chosen names, never automatic routing roles.
@@ -120,10 +120,13 @@ const modelInput = z.string().trim().min(1).max(200).refine(model => !/[\u0000-\
 const nameInput = z.string().trim().min(1).max(120).refine(name => !/[\u0000-\u001f\u007f]/.test(name));
 // Two independent tariffs in AI credits per million tokens, set by the operator, never deduced from a price.
 const tariffInput = z.number().int().min(0).max(2_147_483_647);
+const tokenLimitInput = z.number().int().min(1).max(2_147_483_647);
 export const inferenceConnectionInput = z.object({ label: labelInput, endpoint: z.string().trim().min(1).max(2048), key: keyInput }).strict();
 export const inferenceRouteInput = z.object({
   connectionId: idInput, model: modelInput, usage: z.enum(['chat', 'condensation', 'memory']), name: nameInput,
   inputCreditsPerMillion: tariffInput, outputCreditsPerMillion: tariffInput,
+  contextWindow: tokenLimitInput.optional(),
+  maxOutputTokens: tokenLimitInput.optional(),
   approve: z.literal(true).optional(),
   approvedBy: z.string().trim().email().max(254).optional(),
   expectedRevision: z.string().min(1).max(128).optional(),
@@ -265,15 +268,17 @@ export function inferenceStore(
   }
 
   const connectionColumns = sql`id, label, endpoint, disabled_at, created_at, updated_at`;
-  const routeColumns = sql`id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, revision, approved_by, approved_at, created_at, updated_at`;
+  const routeColumns = sql`id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, context_window, max_output_tokens, revision, approved_by, approved_at, created_at, updated_at`;
   type ConnectionRow = { id: string; label: string; endpoint: string; disabled_at: Date | null; created_at: Date; updated_at: Date };
-  type RouteRow = { id: string; connection_id: string; model: string; usage: InferenceUsage; name: string; input_credits_per_million: number; output_credits_per_million: number; revision: string; approved_by: string | null; approved_at: Date | null; created_at: Date; updated_at: Date };
+  type RouteRow = { id: string; connection_id: string; model: string; usage: InferenceUsage; name: string; input_credits_per_million: number; output_credits_per_million: number; context_window: number | null; max_output_tokens: number | null; revision: string; approved_by: string | null; approved_at: Date | null; created_at: Date; updated_at: Date };
   const connection = (row: ConnectionRow): InferenceConnection =>
     ({ id: row.id, label: row.label, endpoint: row.endpoint, ...(row.disabled_at ? { disabledAt: row.disabled_at.toISOString() } : {}), createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
   const route = (row: RouteRow): InferenceRoute =>
     ({
       id: row.id, connectionId: row.connection_id, model: row.model, usage: row.usage, name: row.name,
       inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million,
+      ...(row.context_window !== null ? { contextWindow: row.context_window } : {}),
+      ...(row.max_output_tokens !== null ? { maxOutputTokens: row.max_output_tokens } : {}),
       revision: row.revision,
       ...(row.approved_by ? { approvedBy: row.approved_by } : {}),
       ...(row.approved_at ? { approvedAt: row.approved_at.toISOString() } : {}),
@@ -284,7 +289,7 @@ export function inferenceStore(
   async function resolve(routeId: string): Promise<ResolvedRoute> {
     const rows = await sql<RouteRow & { label: string; endpoint: string; disabled_at: Date | null; secret: Buffer }>`
       select route.id, route.connection_id, route.model, route.usage, route.name, route.input_credits_per_million, route.output_credits_per_million,
-        connection.label, connection.endpoint, connection.disabled_at, connection.secret
+        route.context_window, route.max_output_tokens, connection.label, connection.endpoint, connection.disabled_at, connection.secret
       from gaia_inference_route route join gaia_inference_connection connection on connection.id = route.connection_id
       where route.id = ${routeId}`.execute(database);
     const row = rows.rows[0];
@@ -296,7 +301,13 @@ export function inferenceStore(
     } catch {
       throw new InferenceError('La clé de cette connexion est illisible. Vérifiez le secret de l’instance.', 'key_unreadable');
     }
-    return { id: row.id, connectionId: row.connection_id, connectionLabel: row.label, endpoint: row.endpoint, key: secret, model: row.model, usage: row.usage, name: row.name, inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million };
+    return {
+      id: row.id, connectionId: row.connection_id, connectionLabel: row.label, endpoint: row.endpoint, key: secret,
+      model: row.model, usage: row.usage, name: row.name,
+      inputCreditsPerMillion: row.input_credits_per_million, outputCreditsPerMillion: row.output_credits_per_million,
+      ...(row.context_window !== null ? { contextWindow: row.context_window } : {}),
+      ...(row.max_output_tokens !== null ? { maxOutputTokens: row.max_output_tokens } : {}),
+    };
   }
   type ActiveCall = { controller: AbortController; onDisable?: () => void };
   const activeRequests = new Map<string, Set<ActiveCall>>();
@@ -436,10 +447,13 @@ export function inferenceStore(
         const nextRevision = randomUUID();
         const approvedBy = parsed.data.approve === true ? (parsed.data.approvedBy ?? null) : null;
         const approvedAt = parsed.data.approve === true ? new Date() : null;
-        const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, revision, approved_by, approved_at)
-          values (${id}, ${parsed.data.connectionId}, ${parsed.data.model}, ${parsed.data.usage}, ${parsed.data.name}, ${parsed.data.inputCreditsPerMillion}, ${parsed.data.outputCreditsPerMillion}, ${nextRevision}, ${approvedBy}, ${approvedAt})
+        const contextWindow = parsed.data.contextWindow ?? null;
+        const maxOutputTokens = parsed.data.maxOutputTokens ?? null;
+        const rows = await sql<RouteRow>`insert into gaia_inference_route (id, connection_id, model, usage, name, input_credits_per_million, output_credits_per_million, context_window, max_output_tokens, revision, approved_by, approved_at)
+          values (${id}, ${parsed.data.connectionId}, ${parsed.data.model}, ${parsed.data.usage}, ${parsed.data.name}, ${parsed.data.inputCreditsPerMillion}, ${parsed.data.outputCreditsPerMillion}, ${contextWindow}, ${maxOutputTokens}, ${nextRevision}, ${approvedBy}, ${approvedAt})
           on conflict (id) do update set connection_id = excluded.connection_id, model = excluded.model, usage = excluded.usage, name = excluded.name,
             input_credits_per_million = excluded.input_credits_per_million, output_credits_per_million = excluded.output_credits_per_million,
+            context_window = excluded.context_window, max_output_tokens = excluded.max_output_tokens,
             revision = excluded.revision, approved_by = excluded.approved_by, approved_at = excluded.approved_at, updated_at = clock_timestamp()
           returning ${routeColumns}`.execute(transaction);
         return route(rows.rows[0]);
@@ -933,4 +947,15 @@ export async function migrateInferenceConnectionDisable(transaction: Transaction
     values ('inference-connection-disable') on conflict do nothing returning name`.execute(transaction);
   if (!installed.rows.length) return;
   await sql`alter table gaia_inference_connection add column if not exists disabled_at timestamptz`.execute(transaction);
+}
+
+// Context window and max output tokens propagated from the pre-registered model (ticket #302).
+export async function migrateInferenceRouteLimits(transaction: Transaction<TenantDatabase>) {
+  await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('inference-route-limits') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`alter table gaia_inference_route
+    add column if not exists context_window integer check (context_window > 0),
+    add column if not exists max_output_tokens integer check (max_output_tokens > 0)`.execute(transaction);
 }

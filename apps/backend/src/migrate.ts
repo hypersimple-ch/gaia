@@ -6,7 +6,7 @@ import type { TenantDatabase } from './store.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
 import { migrateCreditLimits } from './credit-limits-migration.js';
 import { migrateFractionalCreditUsage } from './credit-usage-migration.js';
-import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceSingletonUsages, migrateModelAttempts } from './inference.js';
+import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceRouteLimits, migrateInferenceSingletonUsages, migrateModelAttempts } from './inference.js';
 
 const adminEventActionCheck = sql`check (action in (
   'invitation_created', 'invitation_resent', 'invitation_cancelled',
@@ -147,6 +147,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateInferenceSingletonUsages(transaction);
     await migrateInferenceRouteApprovals(transaction);
     await migrateInferenceConnectionDisable(transaction);
+    await migrateInferenceRouteLimits(transaction);
     await migrateFractionalCreditUsage(transaction);
     await migrateFeedback(transaction);
     await migrateFeedbackMessages(transaction);

@@ -436,3 +436,71 @@ test('in-process tenantApp + privateChat with in-memory transport bills by displ
   assert.equal(stopped.status, 'stopped');
   assert.match(stopped.messages.at(-1).text, /Texte partiel conservé\./);
 });
+
+test('resolve exposes stored contextWindow and maxOutputTokens, pushRoute rejects non-finite/non-positive limits, and migrateInferenceRouteLimits is idempotent', { skip: !databaseUrl }, async t => {
+  const { db, inference } = await setupSpace(t, { async send() { throw new Error('unused'); } });
+
+  assert.equal(typeof await inference.pushConnection('conn-limits', {
+    label: 'Limits', endpoint: 'https://service-a.example.test/v1', key: 'cle-de-test-A-1-0123456789',
+  }), 'object');
+
+  // Non-finite, non-integer, <= 0, and overflow values are refused directly by pushRoute.
+  for (const bad of [
+    { contextWindow: 0 },
+    { contextWindow: -1 },
+    { contextWindow: 1.5 },
+    { contextWindow: Number.NaN },
+    { contextWindow: Number.POSITIVE_INFINITY },
+    { maxOutputTokens: 0 },
+    { maxOutputTokens: -10 },
+    { maxOutputTokens: Number.NEGATIVE_INFINITY },
+    { maxOutputTokens: 2_147_483_648 },
+  ]) {
+    const res = await inference.pushRoute('route-bad', {
+      connectionId: 'conn-limits', model: 'alpha-v2', usage: 'chat', name: 'Bad',
+      inputCreditsPerMillion: 100, outputCreditsPerMillion: 200, ...bad,
+    });
+    assert.equal(res, 'invalid_request', JSON.stringify(bad));
+  }
+
+  const withLimits = await inference.pushRoute('route-with-limits', {
+    connectionId: 'conn-limits', model: 'alpha-v2', usage: 'chat', name: 'Alpha',
+    inputCreditsPerMillion: 100, outputCreditsPerMillion: 200,
+    contextWindow: 262_144, maxOutputTokens: 8_192,
+  });
+  assert.equal(typeof withLimits, 'object');
+  const resolvedWith = await inference.resolve('route-with-limits');
+  assert.equal(resolvedWith.contextWindow, 262_144);
+  assert.equal(resolvedWith.maxOutputTokens, 8_192);
+
+  const withoutLimits = await inference.pushRoute('route-no-limits', {
+    connectionId: 'conn-limits', model: 'beta-v3', usage: 'chat', name: 'Beta',
+    inputCreditsPerMillion: 100, outputCreditsPerMillion: 200,
+  });
+  assert.equal(typeof withoutLimits, 'object');
+  const resolvedWithout = await inference.resolve('route-no-limits');
+  assert.equal(Object.hasOwn(resolvedWithout, 'contextWindow'), false);
+  assert.equal(Object.hasOwn(resolvedWithout, 'maxOutputTokens'), false);
+
+  // Idempotent on fresh DB (already migrated): running migrate() again succeeds and keeps limits.
+  await migrate(db, origin, instanceSecret);
+  assert.equal((await inference.resolve('route-with-limits')).contextWindow, 262_144);
+
+  // Idempotent on a pre-existing database lacking 'inference-route-limits' and its columns.
+  await sql`alter table gaia_inference_route drop column context_window, drop column max_output_tokens`.execute(db);
+  await sql`delete from gaia_schema_feature_migration where name = 'inference-route-limits'`.execute(db);
+  await migrate(db, origin, instanceSecret);
+  await migrate(db, origin, instanceSecret);
+  const migratedRoute = await inference.route('route-no-limits');
+  assert.ok(migratedRoute);
+  assert.equal(Object.hasOwn(migratedRoute, 'contextWindow'), false);
+  assert.equal(Object.hasOwn(migratedRoute, 'maxOutputTokens'), false);
+  await assert.rejects(
+    sql`insert into gaia_inference_route (id, connection_id, model, usage, name, context_window)
+      values ('route-db-check', 'conn-limits', 'beta-v3', 'chat', 'Check', 0)`.execute(db),
+  );
+  await assert.rejects(
+    sql`insert into gaia_inference_route (id, connection_id, model, usage, name, max_output_tokens)
+      values ('route-db-check-2', 'conn-limits', 'beta-v3', 'chat', 'Check2', -5)`.execute(db),
+  );
+});

@@ -26,6 +26,7 @@ export {
 export type StoredAssignment = {
   id: string; connectionId: string; model: string; usage: AiUsage; name: string;
   inputCreditsPerMillion: number; outputCreditsPerMillion: number;
+  contextWindow?: number; maxOutputTokens?: number;
   revision?: string; approvedBy?: string; approvedAt?: string;
 };
 
@@ -36,7 +37,7 @@ export type StoredChatSettings = { descriptions: Record<string, string>; default
 
 // What the console shows for one assignment: the exact pre-registered model it names, resolved to
 // service / connection label / model id, with its usage, local name and two tariffs.
-export type AiAssignment = StoredAssignment & {
+export type AiAssignment = Omit<StoredAssignment, 'contextWindow' | 'maxOutputTokens'> & {
   modelId: string; modelRegistryId: string; serviceId: string; serviceLabel: string; connectionName: string; connectionLabel: string; available: boolean;
   capabilities: string[]; contextWindow: number | null; maxOutputTokens: number | null; priceLabel: string;
 };
@@ -103,8 +104,8 @@ export function assignmentView(registry: AiServiceRegistry, stored: StoredAssign
     connectionLabel: connection ? `${service!.label}/${connection.label}` : stored.connectionId,
     available: model?.available ?? false,
     capabilities: model?.capabilities ?? [],
-    contextWindow: model?.contextWindow ?? null,
-    maxOutputTokens: model?.maxOutputTokens ?? null,
+    contextWindow: model?.contextWindow ?? stored.contextWindow ?? null,
+    maxOutputTokens: model?.maxOutputTokens ?? stored.maxOutputTokens ?? null,
     priceLabel: model?.priceLabel ?? 'non communiqué',
   };
 }

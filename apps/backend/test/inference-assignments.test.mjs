@@ -123,6 +123,55 @@ test('a pushed chat assignment is stored with its usage, local name and two inde
   assert.equal(read.name, 'Good');
   assert.equal(read.inputCreditsPerMillion, 500);
   assert.equal(Object.hasOwn(read, 'key'), false);
+  assert.equal(Object.hasOwn(read, 'contextWindow'), false);
+  assert.equal(Object.hasOwn(read, 'maxOutputTokens'), false);
+
+  // Pushing with contextWindow and maxOutputTokens persists, returns, lists, and can later omit them.
+  const limited = await pushAssignment(request, 'route-limited', {
+    connectionId: 'connexion-a-cle-1', model: 'alpha-v2', usage: 'chat', name: 'Limited',
+    inputCreditsPerMillion: 200, outputCreditsPerMillion: 600,
+    contextWindow: 131_072, maxOutputTokens: 8_192,
+  });
+  assert.equal(limited.contextWindow, 131_072);
+  assert.equal(limited.maxOutputTokens, 8_192);
+  const readLimited = await (await request('/api/inference/routes/route-limited', { auth: true })).json();
+  assert.equal(readLimited.contextWindow, 131_072);
+  assert.equal(readLimited.maxOutputTokens, 8_192);
+  const listed = (await (await request('/api/inference/routes', { auth: true })).json()).routes;
+  assert.equal(listed.find(route => route.id === 'route-limited')?.contextWindow, 131_072);
+  assert.equal(listed.find(route => route.id === 'route-limited')?.maxOutputTokens, 8_192);
+  assert.equal(Object.hasOwn(listed.find(route => route.id === 'route-good'), 'contextWindow'), false);
+
+  // Updating without limits clears them cleanly (omitted when null).
+  const cleared = await pushAssignment(request, 'route-limited', {
+    connectionId: 'connexion-a-cle-1', model: 'alpha-v2', usage: 'chat', name: 'Limited',
+    inputCreditsPerMillion: 200, outputCreditsPerMillion: 600,
+  });
+  assert.equal(Object.hasOwn(cleared, 'contextWindow'), false);
+  assert.equal(Object.hasOwn(cleared, 'maxOutputTokens'), false);
+
+  // Invalid limits (zero, negative, non-integer, null, string) are rejected with 400 invalid_request.
+  for (const invalid of [
+    { contextWindow: 0 },
+    { contextWindow: -1 },
+    { contextWindow: 1.5 },
+    { contextWindow: null },
+    { contextWindow: '128000' },
+    { maxOutputTokens: 0 },
+    { maxOutputTokens: -100 },
+    { maxOutputTokens: 4096.5 },
+    { maxOutputTokens: null },
+  ]) {
+    const bad = await request('/api/inference/routes/route-invalid-limit', {
+      auth: true, method: 'PUT',
+      body: {
+        connectionId: 'connexion-a-cle-1', model: 'alpha-v2', usage: 'chat', name: 'Invalid',
+        inputCreditsPerMillion: 100, outputCreditsPerMillion: 200, ...invalid,
+      },
+    });
+    assert.equal(bad.status, 400, JSON.stringify(invalid));
+    assert.equal((await bad.json()).error, 'invalid_request');
+  }
 });
 
 test('chat calls go through the pushed connection to the exact model, with no development inference configured', { timeout: 90_000, skip: !databaseUrl }, async t => {

@@ -62,7 +62,7 @@ export type WorkspaceStore = {
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
   disableInferenceConnection(slug: string, connectionId: string): Promise<{ id: string; disabledAt: string; aborted: number }>;
-  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
+  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
   // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
   // order, pushed by route id and confirmed against the applied state.
   readChatSettings(slug: string): Promise<StoredChatSettings>;
@@ -819,7 +819,7 @@ export function openWorkspaces(): WorkspaceStore {
       }
       return { id: applied.id, disabledAt: applied.disabledAt, aborted: applied.aborted };
     },
-    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
+    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
       const applied = await requestInference(target, `routes/${routeId}`, route,
@@ -828,7 +828,8 @@ export function openWorkspaces(): WorkspaceStore {
           : 'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
       if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
         applied.usage !== route.usage || applied.name !== route.name ||
-        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
+        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion ||
+        applied.contextWindow !== route.contextWindow || applied.maxOutputTokens !== route.maxOutputTokens) {
         throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
       }
       recordAssignments(slug, [{ routeId: applied.id, connectionId: applied.connectionId, model: applied.model, usage: applied.usage }], false);
