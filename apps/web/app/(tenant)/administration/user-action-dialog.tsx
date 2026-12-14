@@ -249,6 +249,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
               <Label className="gaia-label">Adresse e-mail</Label>
               <Input className="gaia-input" autoComplete="off" maxLength={254} spellCheck={false} autoCapitalize="none"
                 aria-describedby={error?.email ? `${id}-email-error` : undefined}
+                aria-errormessage={error?.email ? `${id}-email-error` : undefined}
                 onInvalid={event => {
                   event.preventDefault();
                   const { validity } = event.currentTarget;

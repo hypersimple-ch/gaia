@@ -73,7 +73,8 @@ test('the button that closes a notification is named « Fermer la notification �
 
 // The names of the buttons React Aria hides at the edges of an open dialog or popover, for screen readers on a
 // phone, which have no Escape key: it names them in the browser's language, « Dismiss » in this Chromium.
-const hiddenCloseButtons = (page) => page.getByRole('button', { name: /^(Fermer|Dismiss|Rejeter)$/ })
+const hiddenCloseName = /^(Fermer|Dismiss|Rejeter)$/;
+const hiddenCloseButtons = (page) => page.getByRole('button', { name: hiddenCloseName })
   .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
 
 test('the hidden button that closes a dialog is named « Fermer », also once a pending action is over', async (t) => {
@@ -84,7 +85,7 @@ test('the hidden button that closes a dialog is named « Fermer », also once a 
   // While the action waits, React Aria takes the button away, and puts it back once it is over.
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await page.waitForFunction(() => !document.querySelector('[data-pending]'));
-  await page.getByRole('button', { name: /^(Fermer|Dismiss|Rejeter)$/ }).waitFor({ state: 'attached' });
+  await page.getByRole('button', { name: hiddenCloseName }).waitFor({ state: 'attached' });
   assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
 });
 

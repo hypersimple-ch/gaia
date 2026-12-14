@@ -9,8 +9,8 @@ import { Popover as AriaPopover, type PopoverProps } from "react-aria-components
  * its entry in DESIGN.md (button-close-hidden), again each time React Aria puts it back: a dialog takes it away
  * while an action waits.
  */
-export function nameHiddenCloseButtons(overlay: HTMLElement | null) {
-  if (!overlay) return;
+export function nameHiddenCloseButtons(overlay: HTMLElement | null): (() => void) | undefined {
+  if (!overlay) return undefined;
   const name = () => {
     for (const button of overlay.querySelectorAll(':scope > div > button[tabindex="-1"]:only-child')) {
       button.setAttribute("aria-label", "Fermer");
@@ -18,7 +18,9 @@ export function nameHiddenCloseButtons(overlay: HTMLElement | null) {
     }
   };
   name();
-  new MutationObserver(name).observe(overlay, { childList: true });
+  const observer = new MutationObserver(name);
+  observer.observe(overlay, { childList: true });
+  return () => observer.disconnect();
 }
 
 /** React Aria's Popover, whose hidden buttons that close it are named « Fermer ». */
