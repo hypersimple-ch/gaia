@@ -15,7 +15,11 @@
     "@gaia/provisioning": "workspace:*",
     "@internationalized/date": "3.12.4",
     "react-aria-components": "1.22.1",
-    "tailwindcss": "^4.3.0"
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "11.0.0",
+    "tailwindcss": "^4.3.0",
+    "unified": "11.0.5"
   },
   "peerDependencies": {
     "next": "^16.4.6",
@@ -23,6 +27,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@types/mdast": "4.0.4",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0"
   }

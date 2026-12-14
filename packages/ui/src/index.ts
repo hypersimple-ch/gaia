@@ -10,6 +10,8 @@ export { GaiaDisclosure } from "./disclosure";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaEmptyState } from "./empty-state";
 export { GaiaInfoButton } from "./info-popover";
+export { GaiaMarkdown, type GaiaMarkdownProps } from "./markdown";
+export { markdownToPlainText } from "./markdown-plain-text";
 export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";
