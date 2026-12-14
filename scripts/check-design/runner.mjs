@@ -1,6 +1,8 @@
 // Bounded parallel task runner for the rendered design check: validates --concurrency and runs
 // independent screen inspections in parallel while keeping serial tasks isolated and output ordered.
+import { mkdirSync, rmSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { resolve } from 'node:path';
 import { ScreenListError } from './screens.mjs';
 
 /**
@@ -27,6 +29,42 @@ export function concurrencyOf(value) {
     throw new ScreenListError(`concurrence « ${value} » : attendu un entier positif (au moins 1).`);
   }
   return parsed;
+}
+
+/**
+ * Resolves and validates screenshot capture options (`--captures=<dossier>` and `--no-captures`).
+ * Rejects empty `--captures=` and contradictory `--no-captures` + `--captures=<dossier>`.
+ *
+ * @param {{ captures?: string, noCaptures?: boolean, defaultDir: string }} options
+ * @returns {{ enabled: boolean, dir: string | null }}
+ */
+export function capturesConfig({ captures, noCaptures = false, defaultDir }) {
+  if (noCaptures && captures !== undefined) {
+    throw new ScreenListError('--no-captures ne peut pas être combiné avec --captures.');
+  }
+  if (noCaptures) {
+    return { enabled: false, dir: null };
+  }
+  if (captures !== undefined) {
+    if (typeof captures !== 'string' || !captures.trim()) {
+      throw new ScreenListError('--captures sans dossier.');
+    }
+    return { enabled: true, dir: resolve(captures) };
+  }
+  return { enabled: true, dir: resolve(defaultDir) };
+}
+
+/**
+ * Prepares the configured captures directory by removing previous screenshots and recreating it.
+ * Does nothing when captures are disabled (`--no-captures`), preserving any existing directory.
+ *
+ * @param {{ enabled: boolean, dir: string | null }} config
+ */
+export function prepareCapturesDir(config) {
+  if (!config.enabled) return;
+  // Screenshots of an earlier run would pass for this one's.
+  rmSync(config.dir, { recursive: true, force: true });
+  mkdirSync(config.dir, { recursive: true });
 }
 
 function failureError({ task, error }) {

@@ -7,7 +7,7 @@
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
 import { writeFileSync } from 'node:fs';
-import { shadesOf } from './apparences.mjs';
+import { shadesOf, shownApparence } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
@@ -1125,4 +1125,61 @@ export function screenCheck(header) {
   }
 
   return { inspect, finish };
+}
+
+/**
+ * Reaches a state on an already-navigated page, brings it to rest, checks its apparence and
+ * request isolation, optionally saves a screenshot to `capturePath` (skipped when null), and runs
+ * `check.inspect`. Preserves `atRest`, `shownApparence`, `nothingLeft`, apparence checks, and
+ * forced-colours inspection identically whether captures are written or skipped.
+ *
+ * @param {import('playwright').Page} page
+ * @param {ReturnType<typeof screenCheck>} check
+ * @param {{
+ *   apparence: object,
+ *   forcedColours?: boolean,
+ *   survol?: boolean,
+ *   capturePath?: string | null,
+ *   reached?: (page: import('playwright').Page) => Promise<void>,
+ *   notReachedError?: (error: unknown) => Error,
+ *   failure?: (shown: object, apparence: object) => string | null,
+ *   nothingLeft?: () => void,
+ *   signal?: AbortSignal,
+ * }} options
+ * @returns {Promise<Array<object>>}
+ */
+export async function inspectRenderedPage(page, check, {
+  apparence,
+  forcedColours = false,
+  survol = false,
+  capturePath = null,
+  reached,
+  notReachedError = (error) => (error instanceof Error ? error : Error(String(error))),
+  failure = () => null,
+  nothingLeft = () => {},
+  signal,
+}) {
+  // The whole page, as it is inspected or as it stands when it fails, so that it shows what went wrong.
+  const capture = () => (capturePath ? capturePage(page, capturePath, { forcedColours }) : Promise.resolve());
+  if (reached) {
+    try {
+      await reached(page);
+    } catch (error) {
+      signal?.throwIfAborted();
+      // A page that cannot even be captured must not hide why the state was not reached.
+      await capture().catch(() => {});
+      throw notReachedError(error);
+    }
+  }
+  await atRest(page, { survol });
+  const shown = await shownApparence(page);
+  // Fonts and logo loaded, before the apparence can fail the screen.
+  await capture();
+  // A refused request can explain an apparence not shown: it is said first.
+  nothingLeft();
+  const problem = failure(shown, apparence);
+  if (problem) throw Error(problem);
+  const findings = await check.inspect(page, apparence, { forcedColours });
+  nothingLeft();
+  return findings;
 }
