@@ -80,11 +80,15 @@ function composeInvocation(path, project, args, { development, image } = {}) {
     'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES',
     'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED',
     'GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET', 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN',
-    'GOOGLE_TOOLS_CLIENT_ID', 'GOOGLE_TOOLS_CLIENT_SECRET']) delete env[key];
+    'GOOGLE_TOOLS_CLIENT_ID', 'GOOGLE_TOOLS_CLIENT_SECRET',
+    'GAIA_DEV_GOOGLE_BROKER_ORIGIN', 'GAIA_DEV_GOOGLE_BROKER_RELAY']) delete env[key];
   if (image) env.GAIA_TENANT_IMAGE = image;
   const files = ['-f', join(path, 'compose.yaml'), '-f', join(path, 'local.yaml')];
   if (development) {
     env.GAIA_DEV_TENANT_SESSION = development;
+    const persistedBrokerOrigin = readState(join(path, 'state.json'))?.googleLoginBrokerOrigin ?? '';
+    env.GAIA_DEV_GOOGLE_BROKER_ORIGIN = process.env.GAIA_DEV_GOOGLE_BROKER_ORIGIN || persistedBrokerOrigin;
+    env.GAIA_DEV_GOOGLE_BROKER_RELAY = process.env.GAIA_DEV_GOOGLE_BROKER_RELAY ?? '';
     files.push('-f', join(checkout, 'infra', 'tenant-dev.compose.yaml'));
   }
   return { env, args: ['compose', '--project-name', project, '--project-directory', path,
@@ -421,7 +425,9 @@ async function launchManagedDev() {
     const viewer = await selectDevViewer();
     if (controller.signal.aborted) return;
     if (!viewer || !(await runDevDashboard(localRoot, { viewer, context, ...lifecycle }))) {
-      if (!controller.signal.aborted) await devAll(localRoot, { tenantSuffix: localTenantSuffix, ...lifecycle });
+      if (!controller.signal.aborted) {
+        await devAll(localRoot, { tenantSuffix: localTenantSuffix, providerOrigin: context.origin, ...lifecycle });
+      }
     }
   } catch (error) {
     if (error.message) console.error(`${context.checkout} · ${error.message}`);
@@ -436,7 +442,12 @@ async function launchManagedDev() {
 }
 if (dashboardRuntime) {
   delete process.env.GAIA_DEV_DASHBOARD_DIR;
-  await devAll(localRoot, { dashboardDir: dashboardRuntime, tenantSuffix: localTenantSuffix });
+  const dashboardContext = readState(join(dashboardRuntime, 'context.json'));
+  await devAll(localRoot, {
+    dashboardDir: dashboardRuntime,
+    tenantSuffix: localTenantSuffix,
+    providerOrigin: dashboardContext?.origin,
+  });
 } else if (devAllRequested) {
   await launchManagedDev();
 } else await run(import.meta.url, localRoot, {
