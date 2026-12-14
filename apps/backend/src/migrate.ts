@@ -3,6 +3,7 @@ import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import { migrateFeedback, migrateFeedbackMessages } from './feedback.js';
 import type { TenantDatabase } from './store.js';
+import { migrateChatState } from './chat-store.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
 import { migrateCreditLimits } from './credit-limits-migration.js';
 import { migrateFractionalCreditUsage } from './credit-usage-migration.js';
@@ -141,6 +142,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
       await transaction.insertInto('gaia_schema_migration').values({ version: 8 }).execute();
     }
     await migrateModelAttempts(transaction);
+    await migrateChatState(transaction);
     await migrateInferenceConnections(transaction);
     await migrateInferenceAssignments(transaction);
     await migrateChatCatalogue(transaction);

@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { type Kysely, type Selectable, type Generated, type Transaction, sql } from 'kysely';
 import { createGoogleSession, createInvitedGoogleUser, createInvitedUser } from './auth.js';
 import { adminJournalCutoff } from './journal-retention.js';
+import { type ChatTables } from './chat-store.js';
 import { type CreditTables } from './credits.js';
 import { lockWorkspace } from './workspace-lock.js';
 import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
@@ -33,7 +34,7 @@ type AdminAction = 'invitation_created' | 'invitation_resent' | 'invitation_canc
   'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed' | 'member_limit_changed' |
   'credit_envelope_changed';
 
-export type TenantDatabase = CreditTables & {
+export type TenantDatabase = CreditTables & ChatTables & {
   gaia_workspace: Workspace;
   gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; google_subject: string | null; credit_limit: Generated<number | null> };
   gaia_invitation: InvitationRow;
