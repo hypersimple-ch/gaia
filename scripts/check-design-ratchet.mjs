@@ -5,6 +5,9 @@
 // check-design/ratchet.mjs).
 // With --shard=n/m, the findings of the rendered check are those of part n of m: only the entries of its own
 // passes are compared, and the first part alone judges the entries on lines of DESIGN.md.
+// With --ecran=<name> (repeatable), the findings of the rendered check come from those screens only: only
+// their entries are compared, DESIGN.md lines are excluded, inheritance still reads the whole list, and
+// --base and --prune are refused.
 // With --base=<folder>, a checkout of the base branch of a pull request, it also fails on any entry the list
 // of the base branch does not hold, unless inherited: the list never gets longer otherwise. It then lists
 // every change of DESIGN.md since the base branch, the exceptions first, for whoever merges the pull request:
@@ -14,26 +17,48 @@
 // already holds on another screen (see inheritedFrom in check-design/ratchet.mjs). It never adds a finding of
 // a new kind, which still fails; nor does --base refuse an inherited entry, which it names to whoever merges.
 // Both together move the entries of a screen that changed name.
-// Usage: pnpm check:design:ratchet [--code=<file>] [--screen=<file>] [--shard=n/m] [--base=<folder>] [--prune] [--inherit] [root]
+// Usage: pnpm check:design:ratchet [--code=<file>] [--screen=<file>] [--shard=n/m] [--ecran=<name>] [--base=<folder>] [--prune] [--inherit] [root]
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { consoleScreens } from './check-design/console-screens.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { addedEntries, byInheritance, checks, codeEntry, compare, exceptionChanges, formatList, inheritedFrom, labelOf, ListError, listName, passLabel, readList, screenEntry, screensOf } from './check-design/ratchet.mjs';
 import { readOptions, stop } from './check-design/report.mjs';
-import { passes, ScreenListError, shardOf, stateLabel } from './check-design/screens.mjs';
+import { passes, ScreenListError, screens, selectScreens, shardOf, stateLabel } from './check-design/screens.mjs';
 
 const name = 'Cliquet du design';
-const usage = 'pnpm check:design:ratchet [--code=<fichier>] [--screen=<fichier>] [--shard=n/m] [--base=<dossier>] [--prune] [--inherit] [racine]';
-const { values, given: { prune, inherit }, operands: roots } = readOptions(name, usage, process.argv.slice(2), ['code', 'screen', 'shard', 'base'], ['prune', 'inherit']);
+const usage = 'pnpm check:design:ratchet [--code=<fichier>] [--screen=<fichier>] [--shard=n/m] [--ecran=<nom>] [--base=<dossier>] [--prune] [--inherit] [racine]';
+const { values, given: { prune, inherit }, repeated, operands: roots } = readOptions(
+  name,
+  usage,
+  process.argv.slice(2),
+  ['code', 'screen', 'shard', 'base'],
+  ['prune', 'inherit'],
+  ['ecran'],
+);
 if (values.code === undefined && values.screen === undefined && values.base === undefined) stop(name, `rien à juger. Usage : ${usage}`);
 if (values.shard !== undefined && values.screen === undefined) stop(name, `--shard ne va qu’avec --screen. Usage : ${usage}`);
 if (inherit && values.screen === undefined) stop(name, `--inherit ne va qu’avec --screen. Usage : ${usage}`);
+if (repeated.ecran.length && values.screen === undefined) stop(name, `--ecran ne va qu’avec --screen. Usage : ${usage}`);
+if (repeated.ecran.length && values.base !== undefined) stop(name, `--ecran ne peut pas être combiné avec --base. Usage : ${usage}`);
+if (repeated.ecran.length && prune) stop(name, `--ecran ne peut pas être combiné avec --prune. Usage : ${usage}`);
 for (const option of ['code', 'screen']) if (values[option] === '') stop(name, `--${option} sans fichier. Usage : ${usage}`);
 if (values.base === '') stop(name, `--base sans dossier. Usage : ${usage}`);
 if (roots.length > 1) stop(name, `une seule racine, reçu ${roots.join(', ')}.`);
 const root = resolve(roots[0] ?? fileURLToPath(new URL('../', import.meta.url)));
+
+let shard, selection;
+if (values.screen !== undefined) {
+  try {
+    shard = shardOf(values.shard);
+    if (repeated.ecran.length) selection = selectScreens({ screens, consoleScreens, ecran: repeated.ecran, shard });
+  } catch (error) {
+    if (error instanceof ScreenListError) stop(name, error.message);
+    throw error;
+  }
+}
 
 // The text of a file the ratchet cannot do without.
 function read(path, what) {
@@ -144,7 +169,7 @@ if (values.base !== undefined) {
 // names the check, as its option does. Only the entries `inScope` are compared: those the findings could
 // hold, which `scope` names as an option of this command. `label` names what was run, `whereOf` says where a
 // finding is, and `others` how the findings that share its entry are counted.
-function judge({ list, label = '', scope = '', findings, entryOf, inScope = () => true, whereOf, others }) {
+function judge({ list, label = '', scope = '', pruneScope = scope, canPrune = true, findings, entryOf, inScope = () => true, whereOf, others }) {
   const entries = known[list].filter(inScope);
   const { added: missing, stale } = compare(findings, entries, entryOf);
   // A finding is inherited from the whole list, whatever the part that found it.
@@ -179,8 +204,11 @@ function judge({ list, label = '', scope = '', findings, entryOf, inScope = () =
     summary.push('', `**${count(stale.length, 'entrée retirée', 'entrées retirées')}** de ${code(listName)} : l’écart n’est plus trouvé.`, '');
   } else {
     failed = true;
+    const how = canPrune
+      ? `avec les mêmes écarts : ${code(`pnpm check:design:ratchet --${list}=<fichier>${pruneScope} --prune`)}`
+      : `après un passage complet sans ${code('--ecran')} : ${code(`pnpm check:design:ratchet --${list}=<fichier>${pruneScope} --prune`)}`;
     summary.push('', `**${count(stale.length, 'entrée à retirer', 'entrées à retirer')}** de ${code(listName)} : l’écart n’est plus trouvé. `
-      + `Retirer ces lignes de la liste, ou, avec les mêmes écarts : ${code(`pnpm check:design:ratchet --${list}=<fichier>${scope} --prune`)}.`, '');
+      + `Retirer ces lignes de la liste, ou, ${how}.`, '');
   }
   for (const entry of stale) summary.push(`- ${code(labelOf(entry))}`);
 }
@@ -193,15 +221,20 @@ if (values.code !== undefined) {
 }
 
 if (values.screen !== undefined) {
-  let shard;
-  try { shard = shardOf(values.shard); }
-  catch (error) { if (error instanceof ScreenListError) stop(name, error.message); throw error; }
   const among = (list, { apparence, couleursForcees }) => list.some((pass) => pass.apparence.nom === apparence && pass.forcedColours === couleursForcees);
+  const selectedScreens = selection ? new Set([...selection.appScreens, ...selection.consoleScreens].map(({ nom }) => nom)) : null;
+  const inPass = (entry) => among(shard.passes, entry) || (shard.first && !among(passes, entry));
+  const shardScope = values.shard === undefined ? '' : ` --shard=${values.shard}`;
+  const scope = `${shardScope}${selection ? ` ${selection.filterSummary}` : ''}`;
+  const label = selection ? `${shard.label} (${selection.filterSummary})` : shard.label;
   judge({
-    list: 'screen', label: shard.label, scope: values.shard === undefined ? '' : ` --shard=${values.shard}`, findings: readFindings(values.screen, checks.screen), entryOf: screenEntry,
-    // A part holds the entries of its own passes. The first also holds those on lines of DESIGN.md, which it
-    // alone reports, and those of a pass that no longer exists, which no part would ever find.
-    inScope: (entry) => (entry.ecran === undefined ? shard.first : among(shard.passes, entry) || (shard.first && !among(passes, entry))),
+    list: 'screen', label, scope, pruneScope: shardScope, canPrune: !selectedScreens,
+    findings: readFindings(values.screen, checks.screen), entryOf: screenEntry,
+    // A part holds the entries of its own passes. When unfiltered, the first also holds those on lines of
+    // DESIGN.md, which it alone reports, and those of a pass that no longer exists, which no part would ever find.
+    inScope: (entry) => (entry.ecran === undefined
+      ? shard.first && !selectedScreens
+      : (!selectedScreens || selectedScreens.has(entry.ecran)) && inPass(entry)),
     whereOf: ({ ecran, etat, variante, apparence, couleursForcees, largeur, file, line }) => (ecran
       ? `${ecran} (${stateLabel({ etat, variante })}, ${passLabel({ apparence, couleursForcees })}, ${largeur} px)`
       : `${file}:${line}`),
