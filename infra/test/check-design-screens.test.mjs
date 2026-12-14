@@ -355,9 +355,9 @@ test('the chat responses the browser gives have the shapes the backend returns',
   const snapshot = declaredKeys('apps/backend/src/chat.ts', 'read(userId: string, id: string, options?: { includeDiscarded?: boolean }): Promise<{');
   const message = declaredKeys('apps/backend/src/chat.ts', 'type ChatMessage = {');
   const variant = declaredKeys('apps/backend/src/chat.ts', 'type Variant = {');
-  const answerModel = declaredKeys('apps/backend/src/model-catalogue.ts', 'export type ModelTrace = {');
+  const answerModel = declaredKeys('apps/backend/src/inference.ts', 'export type ModelTrace = {');
   answerModel.delete('maxPrice');
-  const model = declaredKeys('apps/backend/src/model-catalogue.ts', 'stored.map(assignment => ({');
+  const model = declaredKeys('apps/backend/src/inference.ts', 'return { models: stored.map(assignment => ({');
 
   const now = Date.parse('2026-12-07T10:00:00Z');
   for (const item of [...chat.threads(now), ...chat.searchResults(now)]) hasShape(item, thread, 'conversation de l’historique');

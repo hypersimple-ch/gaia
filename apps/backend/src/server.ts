@@ -3,7 +3,9 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { privateChat } from './chat.js';
 import { tenantApp } from './app.js';
+import { creditsStore } from './credits.js';
 import { googleLoginBroker } from './google-login.js';
+import { inferenceStore } from './inference.js';
 import { purgeExpiredAdminEvents } from './journal-retention.js';
 import { migrate } from './migrate.js';
 import type { TenantDatabase } from './store.js';
@@ -45,9 +47,11 @@ try {
   throw error;
 }
 
-const chat = privateChat(database, required('DATABASE_URL'));
+const credits = creditsStore(database);
+const inference = inferenceStore(database, authSecret, { credits });
+const chat = privateChat(database, required('DATABASE_URL'), { credits, inference });
 await chat.start();
-const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat);
+const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat, { credits, inference });
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) => {
   console.log(`Gaia backend listening on port ${address.port}`);
 });

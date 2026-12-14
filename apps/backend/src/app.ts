@@ -8,11 +8,10 @@ import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
 import type { PrivateChat, SendResult } from './chat.js';
-import { creditsStore } from './credits.js';
+import { creditsStore, type CreditsStore } from './credits.js';
 import { feedbackInput, feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
-import { inferenceIdInput, inferenceStore } from './inference.js';
-import { modelCatalogue } from './model-catalogue.js';
+import { inferenceIdInput, inferenceStore, type InferenceStore } from './inference.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
   creditAlertIdInput, creditAlertInput, creditLimitsInput, creditCycleInput, creditAdjustmentInput,
@@ -38,18 +37,25 @@ function adminResponse(context: Context, result: object | string | undefined, st
   return context.json(result, status);
 }
 
-export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string, google?: GoogleLogin, chat?: PrivateChat) {
+export function tenantApp(
+  database: Kysely<TenantDatabase>,
+  origin: string,
+  authSecret: string,
+  provisionSecret: string,
+  google?: GoogleLogin,
+  chat?: PrivateChat,
+  deps?: { credits?: CreditsStore; inference?: InferenceStore },
+) {
   const store = tenantStore(database, origin, authSecret);
   const auth = betterAuth({
     ...authOptions(database, origin, authSecret),
     plugins: google ? [googleLoginPlugin(store, origin, authSecret, google)] : [],
   });
-  const credits = creditsStore(database);
-  const catalogue = modelCatalogue(database);
+  const credits = deps?.credits ?? creditsStore(database);
   const feedback = feedbackStore(database);
   // The keys of the pushed inference connections are encrypted with a secret of this instance, which the
   // supplier console does not hold.
-  const inference = inferenceStore(database, authSecret);
+  const inference = deps?.inference ?? inferenceStore(database, authSecret, { credits });
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
   const app = new Hono<{ Variables: { adminId: string; chatUserId: string } }>();
@@ -147,8 +153,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (!id.success) return context.json({ error: 'invalid_request' }, 400);
     const result = await inference.disableConnection(id.data);
     if (result === 'not_found') return context.json({ error: 'not_found' }, 404);
-    const aborted = chat?.abortConnection(id.data) ?? 0;
-    return context.json({ ...result, aborted });
+    return context.json(result);
   });
   app.get('/api/inference/routes', requireProvisionBearer, async (context) =>
     context.json({ routes: await inference.routes() }));
@@ -293,7 +298,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   }
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
   app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
-  app.get('/api/chat/models', async context => context.json(await catalogue.view()));
+  app.get('/api/chat/models', async context => context.json(await inference.chatModels()));
   app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
   app.post('/api/chat/threads', chatMessageLimit, async context => {
     const parsed = parseChatMessageInput(await jsonBody(context), ['requestId']);

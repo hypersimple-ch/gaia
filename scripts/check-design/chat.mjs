@@ -1,5 +1,5 @@
 // The private chat as the rendered design check shows it: the answers the browser gives in place of the
-// espace d'entreprise, in the shapes its backend returns (apps/backend/src/chat.ts, model-catalogue.ts and
+// espace d'entreprise, in the shapes its backend returns (apps/backend/src/chat.ts, inference.ts and
 // credits.ts; check-design-screens.test.mjs compares them). The check judges how the chat looks, it never
 // exercises inference. Every made-up answer of the chat lives here.
 

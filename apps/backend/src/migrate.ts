@@ -3,11 +3,10 @@ import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import { migrateFeedback, migrateFeedbackMessages } from './feedback.js';
 import type { TenantDatabase } from './store.js';
-import { migrateModelCatalogue } from './model-catalogue.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
 import { migrateCreditLimits } from './credit-limits-migration.js';
 import { migrateFractionalCreditUsage } from './credit-usage-migration.js';
-import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceSingletonUsages } from './inference.js';
+import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceSingletonUsages, migrateModelAttempts } from './inference.js';
 
 const adminEventActionCheck = sql`check (action in (
   'invitation_created', 'invitation_resent', 'invitation_cancelled',
@@ -141,7 +140,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         add column google_login_revision integer not null default 0 check (google_login_revision >= 0)`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 8 }).execute();
     }
-    await migrateModelCatalogue(transaction);
+    await migrateModelAttempts(transaction);
     await migrateInferenceConnections(transaction);
     await migrateInferenceAssignments(transaction);
     await migrateChatCatalogue(transaction);

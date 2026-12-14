@@ -27,10 +27,11 @@ type Executor = Transaction<TenantDatabase>;
 type CycleInput = z.infer<typeof creditCycleInput>;
 type LimitsInput = z.infer<typeof creditLimitsInput>;
 type AdjustmentInput = z.infer<typeof creditAdjustmentInput>;
-type CreditStep = Readonly<{ cycleId: string; userId: string }>;
+export type CreditStep = Readonly<{ cycleId: string; userId: string }>;
 // The caller weights a call in exact microcredits; no per-call rounding ever happens here (ticket #216).
-type UsageEvent = Readonly<{ id: string; model: string; weightedMicrocredits: number }>;
-type Settlement = { charged: number; exhausted: boolean };
+export type UsageEvent = Readonly<{ id: string; model: string; weightedMicrocredits: number }>;
+export type Settlement = { charged: number; exhausted: boolean };
+export type CreditsStore = ReturnType<typeof creditsStore>;
 
 // One credit is exactly 1e6 microcredits. Individual limits and envelopes stay whole credits; every balance and
 // cap comparison below runs in exact integer microcredits, so fractional debits never drift.
