@@ -1127,27 +1127,10 @@ export function screenCheck(header) {
   return { inspect, finish };
 }
 
-/**
- * Reaches a state on an already-navigated page, brings it to rest, checks its apparence and
- * request isolation, optionally saves a screenshot to `capturePath` (skipped when null), and runs
- * `check.inspect`. Preserves `atRest`, `shownApparence`, `nothingLeft`, apparence checks, and
- * forced-colours inspection identically whether captures are written or skipped.
- *
- * @param {import('playwright').Page} page
- * @param {ReturnType<typeof screenCheck>} check
- * @param {{
- *   apparence: object,
- *   forcedColours?: boolean,
- *   survol?: boolean,
- *   capturePath?: string | null,
- *   reached?: (page: import('playwright').Page) => Promise<void>,
- *   notReachedError?: (error: unknown) => Error,
- *   failure?: (shown: object, apparence: object) => string | null,
- *   nothingLeft?: () => void,
- *   signal?: AbortSignal,
- * }} options
- * @returns {Promise<Array<object>>}
- */
+// Reaches a state on an already-navigated page, brings it to rest, checks its apparence and request
+// isolation, optionally saves a screenshot to `capturePath` (skipped when null), and runs `check.inspect`.
+// Preserves `atRest`, `shownApparence`, `nothingLeft`, apparence checks, and forced-colours inspection
+// identically whether captures are written or skipped.
 export async function inspectRenderedPage(page, check, {
   apparence,
   forcedColours = false,
