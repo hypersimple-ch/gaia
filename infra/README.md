@@ -172,7 +172,7 @@ node scripts/qualify-network-lifecycle.mjs assert-complete
 1. Préparer dans le projet Infomaniak autorisé des [identifiants OpenStack](https://docs.infomaniak.cloud/getting_started/first_project/connect_project/) (`OS_CLOUD` et `clouds.yaml` privé, ou OpenRC). Le contrôleur doit avoir Node.js 22.18+ ou 24, `flock`, le client `python-openstackclient` et son plugin `python-designateclient`. Garder le profil OpenStack côté contrôleur ; il n’est pas transmis à la VM. Le programme force le point d’accès Keystone Infomaniak et la région choisie.
 2. Préparer un [réseau privé IPv4 et son sous-réseau](https://docs.infomaniak.cloud/network/create_networks_and_subnets/), DHCP/DNS activés, avec un [routeur vers `ext-floating1`](https://docs.infomaniak.cloud/network/create_and_assign_a_floating_ip/) pour le SNAT Internet et les IP flottantes. Conserver l’isolation entre ports privés et ne pas autoriser d’entrée PostgreSQL. Préparer un groupe de sécurité avec egress fonctionnel (dépôts Ubuntu, registre OCI, DNS, ACME) et ingress IPv4 TCP 80/443 depuis Internet uniquement ; aucun accès SSH public n’est requis. Une IP supplémentaire peut déjà être facturée pour la passerelle du routeur et chaque IP flottante d’espace est facturable même lorsque sa VM est arrêtée. Voir [les tarifs Infomaniak](https://www.infomaniak.com/en/hosting/public-cloud/prices).
 3. Préparer une zone publique dédiée de [Designate Infomaniak](https://docs.infomaniak.cloud/dns_service/reverse_dns/) sous un domaine contrôlé (par exemple `espaces.example.ch`), puis déléguer depuis le parent aux NS affichés par `openstack recordset list <zone-id>`. Attendre `ACTIVE` et vérifier la délégation depuis Internet. Réserver les noms de cette zone aux espaces ; ne pas ajouter de wildcard vers un service tiers et, si des CAA existent, autoriser l’autorité ACME utilisée par Caddy. Le provisionneur ajoute et supprime uniquement son propre enregistrement A. Designate est annoncé en bêta par Infomaniak ; vérifier sa disponibilité et sa tarification pour la région avant activation.
-4. Sélectionner une image Ubuntu 24.04 LTS amd64 avec cloud-init et les dépôts `noble`/`universe` actifs ; choisir un flavor amd64 qui dispose des ressources nécessaires (au moins 2 vCPU, 4 Gio RAM et 20 Gio de disque pour la recette). Construire l’image Gaia avec `infra/Dockerfile`, puis la publier dans un registre approuvé et renseigner sa référence **par digest**. L’image Gaia doit être accessible en lecture anonyme depuis la VM ou avoir été préchargée avec le même digest dans l’image de démarrage ; ce provisionneur ne transporte pas de jeton de registre. PostgreSQL et Caddy utilisent les images standard indiquées dans `tenant.compose.yaml`. La VM doit atteindre leurs registres et ceux des mises à jour Ubuntu.
+4. Sélectionner une image Ubuntu 26.04 LTS amd64 avec cloud-init et les dépôts `resolute`/`universe` actifs ; choisir un flavor amd64 qui dispose des ressources nécessaires (au moins 2 vCPU, 4 Gio RAM et 20 Gio de disque pour la recette). Construire l’image Gaia avec `infra/Dockerfile`, puis la publier dans un registre approuvé et renseigner sa référence **par digest**. L’image Gaia doit être accessible en lecture anonyme depuis la VM ou avoir été préchargée avec le même digest dans l’image de démarrage ; ce provisionneur ne transporte pas de jeton de registre. PostgreSQL et Caddy utilisent les images standard indiquées dans `tenant.compose.yaml`. La VM doit atteindre leurs registres et ceux des mises à jour Ubuntu.
 
 Configurer le processus fournisseur avec :
 
@@ -204,7 +204,89 @@ La régression du CLI se joue hors ligne depuis la racine : `node --test infra/t
 
 ### Preuve avant ouverture
 
-Avec autorisation, provisionner deux espaces fictifs depuis la console fournisseur. Conserver, sans secrets, la région, les deux ID Nova, les deux ports/IP et noms DNS, le certificat valide de chaque origine et le résultat du parcours rejouable (même adresse invitée, mots de passe/sessions indépendants). Puis supprimer les deux espaces fictifs et vérifier dans le projet que les deux VM et les deux IP flottantes ont disparu. La sauvegarde quotidienne et la restauration isolée en Suisse relèvent de [#32](https://github.com/hypersimple-ch/gaia/issues/32) ; ce provisionnement ne configure ni stockage de sauvegarde ni haute disponibilité.
+Avec autorisation, provisionner deux espaces fictifs depuis la console fournisseur. Conserver, sans secrets, la région, les deux ID Nova, les deux ports/IP et noms DNS, le certificat valide de chaque origine et le résultat du parcours rejouable (même adresse invitée, mots de passe/sessions indépendants). Puis supprimer les deux espaces fictifs et vérifier dans le projet que les deux VM et les deux IP flottantes ont disparu. Le provisionnement configure sur chaque VM l’agent de sauvegarde chiffrée ; la planification quotidienne, le stockage objet suisse et la restauration isolée sont décrits dans [Sauvegardes quotidiennes et restauration isolée en Suisse (#32)](#sauvegardes-quotidiennes-et-restauration-isolée-en-suisse-32), sans haute disponibilité active-active.
+
+## Sauvegardes quotidiennes et restauration isolée en Suisse (#32)
+
+### Architecture et garanties
+
+- **Export logique sélectif :** sur la VM de l’espace, `infra/export-tenant-backup.sh` vérifie d’abord que la base est migrée (`gaia_journal.gaia_admin_event` présente et `public.gaia_admin_event` absente), puis exécute `pg_dump --format=custom --no-owner --no-privileges --schema=public --exclude-table-data=public.session` et inclut `--schema=gaia_chat` lorsque ce schéma existe. Le schéma `gaia_journal` et les données de `public.session` sont strictement exclus. Ne pas utiliser `pg_dumpall`, de snapshot de VM ou de volume, de sauvegarde physique PostgreSQL ni d’archivage WAL/PITR.
+- **Chiffrement asymétrique côté VM :** l’agent `infra/backup-agent.py` (unité `gaia-backup-agent.service`) tourne localement sur la VM, écoute exclusivement sur le socket Unix `/run/gaia-backup/agent.sock` (permissions `0600`, répertoire `/run/gaia-backup` en `0700`) derrière Caddy (`POST /_gaia/backup`), et vérifie un jeton Bearer (`backupSecret` dans `/opt/gaia/backup-agent.env`, mode `0600`) par comparaison à temps constant (`hmac.compare_digest` sur empreinte SHA-256). Les requêtes concurrentes reçoivent `409`. L’agent chiffre l’export dans un répertoire temporaire `0700` avec `age -r <backupAgeRecipient>` avant l’envoi HTTPS, renvoie les empreintes et métadonnées dans les en-têtes `X-Gaia-Backup-*`, puis supprime immédiatement ses fichiers temporaires. Seule la clé publique `backupAgeRecipient` est présente sur la VM ; la clé privée `backupAgeIdentity` ne quitte jamais l’état privé du contrôleur (`GAIA_CH_STATE_DIR/<slug>.json`).
+- **Zéro identifiant cloud sur la VM :** aucune VM d’espace ne reçoit d’identifiant OpenStack, Swift ou S3 (ni pour la sauvegarde quotidienne ni pour les restaurations).
+- **Contrôle avant dépôt S3 :** le contrôleur (`infra/backup-ch.mjs`) contrôle l’empreinte SHA-256 chiffrée, déchiffre localement dans un répertoire temporaire `0700` avec `backupAgeIdentity`, vérifie l’empreinte SHA-256 et la taille en clair, puis inspecte `pg_restore --list` pour refuser tout dump contenant `gaia_journal`, `gaia_admin_event` ou `TABLE DATA public session`. En cas d’écart, rien n’est téléversé sur S3.
+- **Stockage objet S3 suisse et rétention bornée :** chaque espace utilise son compartiment dédié `gaia-backup-<resource>` dans Infomaniak Public Cloud Object Storage de la même région suisse (`dc3-a` → `https://s3.gva1.infomaniak.cloud`, `dc4-a` → `https://s3.gva2.infomaniak.cloud`), via `infra/s3-ch.mjs`. À chaque sauvegarde, le contrôleur configure et vérifie par lecture (`PUT ?lifecycle` avec `Content-MD5` puis `GET ?lifecycle`) les règles de cycle de vie du compartiment :
+  - `expire-gaia-backups` sur `backups/` : expiration entre `1` et `90` jours (`30` par défaut) ;
+  - `expire-gaia-restore-staging` sur `restore/` : expiration à `1` jour ;
+  - `abort-incomplete-multipart` : annulation des envois fragmentés incomplets à `1` jour.
+
+### Prérequis et variables du contrôleur
+
+En plus des prérequis OpenStack de `infra/provision-ch.mjs`, le contrôleur doit disposer de `age`, `age-keygen` et `pg_restore` (`postgresql-client`).
+
+| Variable | Rôle |
+| --- | --- |
+| `GAIA_CH_BACKUP_RETENTION_DAYS` | Durée de conservation S3 des archives `backups/`, en jours entiers de `1` à `90` (défaut `30`). |
+| `GAIA_CH_S3_ACCESS_KEY`, `GAIA_CH_S3_SECRET_KEY` | Identifiants S3 explicites du contrôleur (à définir ensemble). S’ils sont absents, `infra/backup-ch.mjs` utilise les identifiants EC2 OpenStack du projet (`openstack ec2 credentials list`, créés automatiquement lors de `backup` si aucun n’existe), sans jamais persister la clé secrète S3 dans l’état JSON de l’espace. |
+| `GAIA_CH_S3_SIGNING_REGION` | Région de signature AWS SigV4 (défaut `us-east-1`). |
+| `GAIA_CH_ALLOW_SPEND` | Doit valoir `yes` pour `restore` (création d’une VM de remplacement). `backup`, `backup-all`, `list`, `verify` et `purge` n’allouent aucune VM ni IP flottante. |
+
+### Planification quotidienne sur le contrôleur
+
+Installer les unités systemd fournies (`infra/systemd/gaia-backup-ch.service` et `infra/systemd/gaia-backup-ch.timer`), en adaptant `WorkingDirectory`, `ExecStart` et `EnvironmentFile=` (contenant `GAIA_CH_PROJECT_ID`, `GAIA_CH_REGION`, `GAIA_CH_STATE_DIR` et les variables OpenStack / S3) dans un fichier privé sur le contrôleur :
+
+```sh
+sudo cp infra/systemd/gaia-backup-ch.service infra/systemd/gaia-backup-ch.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gaia-backup-ch.timer
+```
+
+Le timer `gaia-backup-ch.timer` déclenche `infra/backup-ch.mjs backup-all` chaque jour à `02:30:00 UTC` (`RandomizedDelaySec=15m`, `Persistent=true`). `backup-all` traite chaque espace prêt et hors suppression sous verrou par slug (`flock`), journalise le bilan JSON sur stdout/journald et quitte avec le code `1` si au moins un espace échoue.
+
+### Procédures opérateur (`infra/backup-ch.mjs`)
+
+Toutes les commandes ci-dessous s’exécutent depuis le contrôleur avec le même `GAIA_CH_STATE_DIR`, `GAIA_CH_PROJECT_ID`, `GAIA_CH_REGION` et les identifiants OpenStack (ou S3) du projet ; elles ne doivent jamais être journalisées avec des secrets :
+
+```sh
+# Sauvegarder immédiatement un espace précis ou tous les espaces prêts
+node infra/backup-ch.mjs backup <slug>
+node infra/backup-ch.mjs backup-all
+
+# Lister les sauvegardes S3 d’un espace (avec âge et indicateur withinRpo24h)
+node infra/backup-ch.mjs list <slug>
+
+# Vérifier l’intégrité, le déchiffrement, l’exclusion gaia_journal/public.session et le RPO <= 24h
+node infra/backup-ch.mjs verify <slug> [backup-key]
+
+# Restaurer sur une nouvelle VM isolée, sans SSH, sans impact sur les autres espaces
+GAIA_CH_ALLOW_SPEND=yes node infra/backup-ch.mjs restore <slug> [backup-key]
+
+# Purger irréversiblement toutes les sauvegardes et le compartiment S3 d’un espace
+node infra/backup-ch.mjs purge <slug> --confirm-purge
+```
+
+Déroulement de `restore <slug> [backup-key]` :
+
+1. Vérification complète de la sauvegarde ciblée (ou de la plus récente), y compris le contrôle RPO `<= 24 h` (`86400` s), le déchiffrement côté contrôleur et `pg_restore --list`.
+2. Rechiffrement de l’export vérifié avec une paire de clés `age` éphémère à usage unique, dépôt temporaire sous `restore/<aléa>.pgdump.age` et génération d’une URL pré-signée en lecture seule valable `1800` secondes.
+3. Création d’une nouvelle VM Nova isolée (`<resource>-restore-<suffix>`) configurée par cloud-init sans accès SSH et avec un nouveau `backupSecret` : la VM télécharge l’archive pré-signée, vérifie les empreintes SHA-256 chiffrée puis en clair, déchiffre et détruit immédiatement `/opt/gaia/restore.env` et la clé éphémère, réinitialise les schémas puis exécute `pg_restore`, démarre la pile Docker Compose et `gaia-backup-agent.service`, vérifie `/api/branding` en local puis écrit `GAIA_RESTORE_READY` (ou `GAIA_RESTORE_FAILED`) sur la console.
+4. Ce n’est qu’après observation de `GAIA_RESTORE_READY` que le contrôleur bascule l’IP flottante de l’espace vers le port de la nouvelle VM, vérifie la disponibilité HTTPS (`waitForTenant`), supprime l’objet de staging `restore/…` puis détruit l’ancienne VM. Les espaces voisins et leurs données ne sont jamais touchés.
+5. En cas d’échec avant la bascule, le contrôleur détruit la VM de remplacement et l’objet de staging tout en conservant intactes l’ancienne VM, son IP flottante, l’enregistrement DNS et les sauvegardes S3.
+
+### Périmètre explicite et qualification
+
+- **Périmètre couvert :** sauvegarde et restauration d’un **espace d’entreprise unique** (base PostgreSQL : schéma `public` sans les lignes `public.session`, et schéma `gaia_chat` lorsqu’il existe). Ne sont inclus ni `gaia_journal`, ni les fichiers externes Google Drive, ni les messages Gmail.
+- **Suppressions métier :** la vérification de bout en bout garantissant que les suppressions de données métier (par exemple les conversations privées `#35`) ne réapparaissent pas après restauration sur les versions applicatives finales relève de la recette d’acceptation intégrée (`#58`), conformément à `#32`.
+- **Preuve automatisée hors ligne / locale :** `node --test infra/test/s3-ch.test.mjs infra/test/provision-ch.test.mjs infra/test/backup-agent.test.mjs infra/test/backup-ch.test.mjs` et les tests d’intégration Docker/Caddy/PostgreSQL (`infra/test/backup-export.integration.mjs`, `infra/test/backup-restore.integration.mjs`).
+- **Qualification réelle sur Infomaniak Public Cloud (`dc3-a`, `PCP-NSARKAC`) — 2026-12-14 :** exécutée avec autorisation explicite de dépense sur données fictives uniquement (aucun secret consigné, image OCI `ghcr.io/hypersimple-ch/gaia@sha256:64e0414307979ea4fd1bcb0e2ce97e4d3eb8b2375fe21d78262ec31ea5250f41`, zone Designate `espaces.agaia.ch.`).
+  - **Deux espaces fictifs provisionnés :**
+    - `societe-e` (`https://societe-e.espaces.agaia.ch`) : VM Nova initiale `6e0b69a9-7f32-4151-8e49-9315e6e616cc`, IP flottante `179.237.94.8` (`e74a4126-7acc-4874-8771-d2a7ca34c28a`), DNS `A` `b76e6d96-b5e9-4b10-b4d1-20afef060612`, TLS Let's Encrypt (`CN=YE1`), compartiment S3 `gaia-backup-gaia-485c157535ad12018449cabd` sur `https://s3.gva1.infomaniak.cloud`. Données initiales : `Société Echo (recette sauvegarde)` (`#1e4d7b`), invitation `membre-avant@example.test`, cycle de crédits (`envelope: 1000`), avis fictif et `2` événements dans `gaia_journal`.
+    - `societe-f` (témoin, `https://societe-f.espaces.agaia.ch`) : VM Nova `bc6f7376-64fa-4338-b2bf-645069811fcb`, IP flottante `179.237.93.174` (`79a016d2-eaed-4826-9dd0-8cee516c84e6`), DNS `A` `71530c9a-6dc3-43fa-9e72-c31140cf1a8a`, TLS Let's Encrypt (`CN=YE2`), apparence `Société Foxtrot (témoin)` (`#2e6b4f`) et session administrateur ouverte.
+  - **Sauvegarde et vérification (`societe-e` seul) :** `infra/backup-ch.mjs backup societe-e` a produit `backups/2026-12-14T13-03-02-000Z.pgdump.age` (`50082` o en clair, `50282` o chiffrés `age`, rétention S3 vérifiée à `30` j `<= 90` j) ; `list` (`1` entrée) et `verify` (`ok: true`, `ageSeconds: 6`, `withinRpo24h: true`, `gaia_journal` et `public.session` exclus) ont réussi.
+  - **Mutation post-sauvegarde puis restauration isolée (`societe-e` seul) :** apparence modifiée en `Société Echo (MUTATION POST-SAUVEGARDE)` (`#7b1e1e`) et invitation `membre-apres@example.test` ajoutée (`3` événements dans `gaia_journal`). `infra/backup-ch.mjs restore societe-e` a provisionné la VM de remplacement `bc3b90bf-c80f-4408-9964-d9714d8d8f6d` (`rpoSeconds: 8`, `withinRpo24h: true`), stoppé et supprimé l’ancienne VM `6e0b69a9-7f32-4151-8e49-9315e6e616cc`, et revalidé HTTPS/TLS Let's Encrypt (`CN=YE2`).
+  - **Contrôles après restauration :**
+    - `societe-e` : apparence revenue à `Société Echo (recette sauvegarde)` (`#1e4d7b`), `membre-avant@example.test`, enveloppe `1000` et avis fictif récupérés ; `membre-apres@example.test` absent ; ancien cookie de session rejeté (`HTTP 401`, `public.session` exclue) et reconnexion par mot de passe réussie (`HTTP 200`) ; `GET /api/admin/journal` vide (`0` événement, `gaia_journal` exclu).
+    - `societe-f` (témoin) : VM `bc6f7376-64fa-4338-b2bf-645069811fcb` et IP flottante `79a016d2-eaed-4826-9dd0-8cee516c84e6` inchangées, apparence `Société Foxtrot (témoin)` intacte, session préexistante toujours active (`HTTP 200`).
+  - **Nettoyage complet :** `purge --confirm-purge`, `reset societe-e`, `reset societe-f` et suppression de l’identifiant EC2 temporaire ont laissé **0 VM**, **0 IP flottante**, **0 enregistrement `A`** dans `espaces.agaia.ch.`, **0 compartiment S3 `gaia-backup-*`** et **0 identifiant EC2** ; `GAIA_CH_ALLOW_SPEND` reste à `no`.
 
 ## Conservation du journal d’administration
 
@@ -219,7 +301,7 @@ Ne pas utiliser de dump global, de snapshot de VM ou de volume, de sauvegarde ph
 Une suppression durable rend immédiatement indisponibles la conversation et toutes ses variantes, y compris si une génération est en cours. Le backend arrête la génération, attend que les écritures en cours se terminent, puis supprime les sessions et les fils Mastra canoniques, leurs messages et métadonnées. En cas d’échec, la demande de purge persiste et le backend réessaie chaque minute et au démarrage suivant. La limite contractuelle de purge active est de 30 jours ; un service arrêté ou défaillant doit être remis en service avant cette échéance. Les écritures comptables sans contenu, la mémoire personnelle et les fichiers externes restent inchangés. Les futurs dérivés et pièces jointes propres à une conversation devront participer à cette même purge.
 Le stockage composite Mastra ne rend durable que le domaine mémoire du chat. Les domaines indépendants de notifications, scores, observabilité et tâches ne sont pas activés sur ce parcours ; les suppressions passent uniquement par les API publiques de session et de mémoire. Toute activation future d’un domaine contenant des données privées exige au préalable une suppression ciblée prise en charge.
 
-Le seul export local pris en charge sélectionne `public` : il exclut intégralement `gaia_chat`, qui contient les conversations, les variantes et les demandes de purge. Les nouvelles archives locales ne contiennent donc aucune copie privée à conserver jusqu’à l’échéance de 90 jours. Ne pas conserver d’anciennes archives locales contenant `gaia_chat`, ni utiliser de snapshots ou dumps globaux. La politique de sauvegarde hébergée (expiration au plus tard à 90 jours et prévention de la réapparition après restauration) reste à mettre en œuvre et à vérifier dans [#32](https://github.com/hypersimple-ch/gaia/issues/32).
+Le seul export local pris en charge sélectionne `public` : il exclut intégralement `gaia_chat`, qui contient les conversations, les variantes et les demandes de purge. Les nouvelles archives locales ne contiennent donc aucune copie privée à conserver jusqu’à l’échéance de 90 jours. Ne pas conserver d’anciennes archives locales contenant `gaia_chat`, ni utiliser de snapshots ou dumps globaux. Pour les déploiements suisses sur Infomaniak, la sauvegarde logique hébergée applique une expiration S3 configurée et vérifiée à au plus 90 jours (30 jours par défaut) selon [Sauvegardes quotidiennes et restauration isolée en Suisse (#32)](#sauvegardes-quotidiennes-et-restauration-isolée-en-suisse-32) ; la vérification de non-réapparition des suppressions de données métier après restauration sur les versions finales reste couverte par la recette d’acceptation intégrée (`#58`).
 
 ### Preuve locale, données fictives
 

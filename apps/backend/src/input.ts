@@ -37,19 +37,19 @@ export const creditAdjustmentInput = z.object({
   kind: z.enum(['recurring', 'supplement']),
   amount: creditsAmount,
   actor: z.string().trim().toLowerCase().max(254).regex(/^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+\.[^\s@\p{Cc}]+$/u),
-  reason: z.string().max(160).trim().min(1).refine((reason) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(reason)),
 }).strict().refine(({ kind, amount }) => kind !== 'supplement' || amount > 0);
 
-export const creditAllocationsInput = z.object({
+const optionalCreditLimit = creditsAmount.nullable();
+
+export const creditLimitsInput = z.object({
   cycleId: z.uuid(),
-  reason: z.string().max(160).trim().min(1).refine((reason) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(reason)),
-  allocations: z.array(z.object({
+  limits: z.array(z.object({
     memberId: z.string().min(1).max(128),
-    previousBudget: creditsAmount,
-    budget: creditsAmount,
+    previousLimit: optionalCreditLimit,
+    limit: optionalCreditLimit,
   }).strict()).min(1),
-}).strict().refine(({ allocations }) =>
-  new Set(allocations.map(({ memberId }) => memberId)).size === allocations.length);
+}).strict().refine(({ limits }) =>
+  new Set(limits.map(({ memberId }) => memberId)).size === limits.length);
 
 export const creditAlertInput = z.object({ scope: z.enum(['company', 'individual']) }).strict();
 export const creditAlertIdInput = z.uuid();

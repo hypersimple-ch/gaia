@@ -38,7 +38,7 @@ export async function getMember(cookie: string): Promise<Member | null> {
 }
 
 export type CreditAlert = { id: string; startsOn: string; endsOn: string };
-type PersonalCredits = { percentUsed: number | null; alerts: CreditAlert[] };
+type PersonalCredits = { percentUsed: number | null; exhausted: boolean; alerts: CreditAlert[] };
 
 export async function getCreditStatus(cookie: string, admin: boolean) {
   async function load<T>(path: string): Promise<T | null> {

@@ -752,7 +752,7 @@ export function openWorkspaces(): WorkspaceStore {
         } else {
           await requestCredits(target, 'adjust', { cycleId: field(form, 'cycleId'), kind, amount,
             expectedEnvelope: Number(field(form, 'expectedEnvelope')), expectedNextEnvelope: Number(field(form, 'expectedNextEnvelope')),
-            reason: field(form, 'reason'), actor });
+            actor });
         }
       } catch (error) {
         if (error instanceof InputError) throw error;

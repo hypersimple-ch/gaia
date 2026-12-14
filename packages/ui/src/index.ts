@@ -2,8 +2,8 @@ export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export {
-  ActionButton, ActionLink, EmailField, FieldFeedback, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea,
-  PasswordField, ReadOnlyEmail, RefreshButton, SubmitButton,
+  ActionButton, ActionLink, CopyableField, EmailField, FieldFeedback, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea,
+  PasswordField, ReadOnlyEmail, ReadOnlyField, RefreshButton, SubmitButton,
 } from "./controls";
 export { GaiaDateField } from "./date-field";
 export { GaiaDisclosure } from "./disclosure";
@@ -12,6 +12,8 @@ export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaEmptyState } from "./empty-state";
 export { Popover } from "./hidden-close";
 export { GaiaInfoButton } from "./info-popover";
+export { GaiaMarkdown, type GaiaMarkdownProps } from "./markdown";
+export { markdownToPlainText } from "./markdown-plain-text";
 export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";

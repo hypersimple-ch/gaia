@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { held, kept } from '../../scripts/check-design/answers.mjs';
 import { gaiaParDefaut } from '../../scripts/check-design/apparences.mjs';
+import * as administration from '../../scripts/check-design/administration.mjs';
 import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
+import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
 
 const reach = async () => {};
 
@@ -38,6 +39,14 @@ test('the check opens connexion, invitation, the three administration tabs and t
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
     for (const [etat, raison] of Object.entries(exclus)) assert.ok(raison.trim(), `${nom}, ${etat}`);
   }
+  const adminCredits = screens.find(({ nom }) => nom === 'administration crédits');
+  assert.ok(adminCredits);
+  assert.equal(adminCredits.etats.some(({ variante }) => variante?.includes('prochain')), false);
+  for (const etat of ['attente', 'réussite']) {
+    const entry = adminCredits.etats.find((candidate) => candidate.etat === etat);
+    assert.ok(entry?.reponses?.['PUT /api/admin/credits/limits'], `administration crédits ${etat} should mock PUT /api/admin/credits/limits`);
+  }
+  assert.ok(administration.limitsSaved);
 });
 
 test('the console fournisseur opens connexion, its espaces, a new espace, and the fiche of an espace, each accounting for every state', () => {
@@ -320,7 +329,21 @@ test('the chat responses the browser gives have the shapes the backend returns',
   for (const item of chat.catalogue.models) hasShape(item, model, 'modèle du catalogue');
   assert.equal(chat.catalogue.models.filter((item) => item.default).length, 1);
   // GET /api/credits/me (credits.ts, ownView).
-  assert.deepEqual(Object.keys(chat.exhaustedBudget).sort(), ['alerts', 'percentUsed']);
+  assert.deepEqual(Object.keys(chat.exhaustedCredits).sort(), ['alerts', 'exhausted', 'percentUsed']);
+  assert.equal(chat.exhaustedCredits.exhausted, true);
+});
+
+test('the private chat fixture answer exercises representative GFM Markdown for the rendered design check (#296)', () => {
+  const answer = chat.conversation.messages.find((item) => item.role === 'assistant')?.text ?? '';
+  assert.match(answer, /^Voici les cinq points essentiels/);
+  assert.match(answer, /^##\s+/m);
+  assert.match(answer, /\*\*[^*]+\*\*/);
+  assert.match(answer, /(^|[^*])\*[^*\n]+\*([^*]|$)/);
+  assert.match(answer, /^- /m);
+  assert.match(answer, /^\|.+\|\n\|[\s:-]+\|/m);
+  assert.match(answer, /\[[^\]]+\]\(https:\/\/[^)]+\)/);
+  assert.match(answer, /`[^`\n]+`/);
+  assert.match(answer, /```text\n[\s\S]+?\n```/);
 });
 
 // What the console fournisseur reads from an espace d'entreprise, as it declares it.
@@ -546,4 +569,14 @@ test('every page of the application and of the console fournisseur is opened by 
       `Voir le README, « Vérification du design à l’écran ». Pour vérifier : node --test infra/test/check-design-screens.test.mjs`,
     ].join('\n')));
   assert.deepEqual(help, [], `\n${help.join('\n\n')}\n`);
+});
+
+// The README names the screenshots so; the page of verification of DESIGN.md finds them by these names.
+test('a screenshot is named screen, state and variant, apparence, forced colours and width, without accents', () => {
+  assert.equal(captureName({ ecran: 'connexion', etat: 'repos' }, { apparence: 'Gaia par défaut', couleursForcees: false }, 390),
+    'connexion_repos_gaia-par-defaut_390px.png');
+  assert.equal(captureName({ ecran: 'administration crédits', etat: 'attente', variante: 'cycle courant' }, { apparence: 'Jaune', couleursForcees: false }, 1366),
+    'administration-credits_attente-cycle-courant_jaune_1366px.png');
+  assert.equal(captureName({ ecran: 'invitation', etat: 'repos' }, { apparence: 'Gaia par défaut', couleursForcees: true }, 1366),
+    'invitation_repos_gaia-par-defaut_couleurs-forcees_1366px.png');
 });

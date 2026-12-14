@@ -46,7 +46,7 @@ jobs:
   # cannot be planted.
   render:
     name: Dérive plantée (${{ matrix.shard }}/3, copie ${{ matrix.copy }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -81,7 +81,7 @@ jobs:
     name: Dérive plantée (${{ matrix.shard }}/3)
     needs: render
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
       fail-fast: false

@@ -111,7 +111,7 @@
   .provider-console input.gaia-input { border-radius: 999px; corner-shape: squircle; }
 }
 
-.provider-console .gaia-form .gaia-input:not(.gaia-search-input) { padding-inline: var(--provider-field-padding, 0.875rem); }
+.provider-console .gaia-form :not(.gaia-readonly-control) > .gaia-input:not(.gaia-search-input) { padding-inline: var(--provider-field-padding, 0.875rem); }
 .provider-console input.gaia-input { border-radius: 12px; }
 
 .provider-console .gaia-form .gaia-description {

@@ -55,9 +55,30 @@ export const conversation = {
   variants: [{ id: conversationId, title }, { id: variantId, title }],
   messages: [question, {
     id: '0c6e3b8f-a1d4-4f27-8e59-b2c7d0a4f913', role: 'assistant', model: answerModel,
-    text: 'Voici les cinq points essentiels du rapport annuel : le chiffre d’affaires progresse de 4 %, trois nouveaux mandats '
-      + 'ont été signés, le budget de formation augmente de 12 %, l’équipe compte deux collaborateurs de plus, et la migration '
-      + 'informatique s’achèvera au printemps.',
+    text: [
+      'Voici les cinq points essentiels du rapport annuel :',
+      '',
+      '## Synthèse exécutive',
+      '',
+      '- **Chiffre d’affaires** : progression de 4 % grâce à *trois nouveaux mandats*.',
+      '- **Formation** : hausse de 12 % du budget consacré aux compétences internes.',
+      '- **Équipe** : arrivée de deux collaborateurs au second semestre.',
+      '- **Informatique** : achèvement de la migration prévu au printemps.',
+      '',
+      '| Indicateur | Variation | Suivi |',
+      '| --- | --- | --- |',
+      '| Chiffre d’affaires | +4 % | Objectif annuel dépassé |',
+      '| Budget formation | +12 % | Plan validé en comité |',
+      '| Budget informatique | Stable | Migration via `cloud-2026` |',
+      '',
+      'Les annexes financières sont publiées sur [le portail du conseil](https://intranet.exemple.ch/rapport-annuel) avec la référence `RA-2026`.',
+      '',
+      '```text',
+      'Mandats signés : 3 nouveaux comptes entreprise',
+      'Budget formation : +12 % | Informatique : stable',
+      'Prochaine étape : clôture de la migration au printemps',
+      '```',
+    ].join('\n'),
   }],
   unattachedContexts: [],
 };
@@ -80,8 +101,8 @@ export const stoppedConversation = {
   messages: [question, { ...answerStart, model: answerModel }],
 };
 
-// A member whose budget is spent (GET /api/credits/me).
-export const exhaustedBudget = { percentUsed: 100, alerts: [] };
+// A member whose credits are exhausted (GET /api/credits/me).
+export const exhaustedCredits = { percentUsed: 100, exhausted: true, alerts: [] };
 
 // The 80 % credit alerts the administrateur d'entreprise has not read yet: that of their own budget, and
 // that of the company's envelope. They are not made-up answers: the server renders the page with them, so they are

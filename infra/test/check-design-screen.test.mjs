@@ -396,11 +396,28 @@ test('a finding names its component, selector, rule, value found and value DESIG
   const findings = await piece(t, { rounded: '{rounded.surface}', height: '44px' }, 'width: 300px; height: 44px; border-radius: 12px');
 
   assert.equal(findings.length, 1);
-  const [{ message, element, ...finding }] = findings;
-  assert.deepEqual(finding, { rule: 'rayon', component: 'piece', selector: '.piece', apparence: 'Gaia par défaut', found: '12px', expected: 'surface 26px' });
+  const [{ message, element, box, ...finding }] = findings;
+  assert.deepEqual(finding, { rule: 'rayon', property: 'rayon', component: 'piece', selector: '.piece', apparence: 'Gaia par défaut', found: '12px', expected: 'surface 26px' });
   assert.match(element, /^div\.piece/);
   assert.match(message, /12px/);
   assert.match(message, /surface 26px/);
+});
+
+// The page of verification of DESIGN.md (#247) shows each element where the screenshot shows it: its box,
+// in pixels of the page, from the top left corner of the document, whatever the scroll.
+test('a finding on an element gives its box in the page, scroll included', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  const check = screenCheck(readHeader(designRoot(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece'] } })));
+  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>
+    <div style="height: 2000px"></div>
+    <div class="piece" style="margin-left: 40px; width: 300px; height: 30px">Texte</div>
+    <button style="margin-left: 10px; width: 120px; height: 32px">Inconnu</button>`);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  const findings = await check.inspect(page, gaiaParDefaut);
+
+  assert.deepEqual(findings.find(({ rule }) => rule === 'hauteur').box, { x: 40, y: 2000, width: 300, height: 30 });
+  assert.deepEqual(findings.find(({ rule }) => rule === 'sans-fiche').box, { x: 10, y: 2030, width: 120, height: 32 });
 });
 
 test('every property an entry declares is compared, on every element its selectors match, once', async (t) => {
