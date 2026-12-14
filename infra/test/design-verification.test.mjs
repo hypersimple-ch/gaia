@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { readComponents } from '../../scripts/check-design/components.mjs';
 import { classify, imagesOf, mockupValuesOf, verificationOf } from '../../scripts/check-design/verification.mjs';
 import { verificationPage } from '../../scripts/check-design/verification-page.mjs';
+import { cardsOf, compactPage, recommendationsFile } from '../../scripts/check-design/verification-compact.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 // A DESIGN.md header with two component entries.
@@ -200,4 +201,81 @@ test('a verdict given on the page stays when it is closed and opened again, and 
   const [download] = await Promise.all([again.waitForEvent('download'), again.getByRole('button', { name: 'Exporter la liste de travail (Markdown)' }).click()]);
   const text = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString('utf8'));
   assert.match(text, /## Désaccords entre une fiche et l’écran\n\n- \[ \] \*\*button-primary · hauteur\*\* : La fiche est en retard : la mettre à jour\. Note : 36 px sur ordinateur, décidé le 12\.12/);
+});
+
+// --- Compact mode: the same lines, in cards, each with what the design owner needs to decide at a glance. ---
+
+test('the compact page holds every line to decide once, in cards: by entry, kind of element, rule of the code, or screen', () => {
+  const model = sample();
+  const html = compactPage(model);
+  const toDecide = model.parts.flatMap(({ lines }) => lines.map(({ id }) => id));
+  const onPage = [...html.matchAll(/<div class="line[^"]*" data-id="([^"]*)"/g)].map(([, id]) => id);
+
+  assert.deepEqual(onPage.sort(), toDecide.sort());
+  const titles = Object.fromEntries(model.parts.map((part) => [part.id, cardsOf(part).map(({ title, lines }) => `${title} (${lines.length})`)]));
+  assert.deepEqual(titles.desaccords.sort(), ['button-primary (3)', 'button-primary-telephone (1)', 'exception « .ancien » · exception (1)', 'tooltip · non-affichee (1)']);
+  // The two « Dismiss » are one line already; a field is another kind of element.
+  assert.deepEqual(titles['sans-fiche'].sort(), ['button (1)', 'input.gaia-input (1)']);
+  assert.deepEqual(titles.code.sort(), ['Règle « accent » (1)', 'Règle « couleur » (1)', 'Règle « exception » (1)']);
+  assert.deepEqual(titles.telephone.sort(), ['chat privé (1)', 'connexion (1)', 'invitation (1)']);
+});
+
+test('a card of an entry draws the element as its entry says and as the screen shows it, every property of the card together', () => {
+  const [card] = cardsOf(sample().parts[0]).filter(({ title }) => title === 'button-primary');
+
+  assert.equal(card.specimens.fiche.height, '36px');
+  assert.equal(card.specimens.fiche['font-weight'], '500');
+  // The height of one line and the weight of another, both drawn: neither puts back the value of the entry.
+  assert.equal(card.specimens.ecran.height, '40px');
+  assert.equal(card.specimens.ecran['font-weight'], '600');
+  assert.equal(card.image.capture, 'connexion_repos_gaia-par-defaut_1366px.png');
+});
+
+test('the compact page reads nothing outside its folder: images, the detailed page and the recommendations next to it', () => {
+  const html = compactPage(sample(), { fonts: [{ family: 'Geist', weight: '100 900', data: 'AAAA' }] });
+  const addresses = [...html.matchAll(/(?:src|href)="([^"]*)"|url\(['"]?([^'")]*)/g)].map(([, attribute, url]) => attribute ?? url);
+
+  assert.ok(addresses.includes(recommendationsFile));
+  assert.ok(addresses.some((address) => /^index\.html#ligne-\d+$/.test(address)));
+  for (const address of addresses) {
+    assert.ok(address.startsWith('#') || address.startsWith('data:') || address === recommendationsFile || /^index\.html#ligne-\d+$/.test(address) || /^images\/[^/]+$/.test(address),
+      `adresse hors du dossier : ${address}`);
+  }
+});
+
+test('« D’accord » on a card gives each of its lines its recommendation; the detailed page shows the same verdicts', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'gaia verification-compacte-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const model = sample();
+  writeFileSync(join(folder, 'index.html'), verificationPage(model));
+  writeFileSync(join(folder, 'compact.html'), compactPage(model));
+  writeFileSync(join(folder, recommendationsFile), `window.gaiaRecommandations = ${JSON.stringify({
+    'desaccord:button-primary:hauteur': { verdict: 'fiche', raison: 'décidé le 12.12' },
+    'desaccord:button-primary:fond': { verdict: 'variante', raison: 'apparence Jaune' },
+  })};\n`);
+  const browser = await launchPreviewBrowser();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ acceptDownloads: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(pathToFileURL(join(folder, 'compact.html')).href);
+
+  const card = page.locator('.card', { has: page.locator('h3', { hasText: /^button-primary$/ }) });
+  await assert.doesNotReject(card.getByText('décidé le 12.12').waitFor());
+  await card.getByRole('button', { name: 'D’accord' }).click();
+  const radio = (id, name) => page.locator(`.line[data-id="${id}"]`).getByRole('radio', { name });
+  assert.equal(await radio('desaccord:button-primary:hauteur', 'Fiche en retard').isChecked(), true);
+  assert.equal(await radio('desaccord:button-primary:fond', 'Variante').isChecked(), true);
+  // A line without a recommendation stays to decide.
+  assert.equal(await page.locator('.line[data-id="desaccord:button-primary:typographie"] input:checked').count(), 0);
+  assert.match(await page.locator('.decided').textContent(), /^2 lignes tranchées sur \d+$/);
+
+  const detailed = await context.newPage();
+  await detailed.goto(pathToFileURL(join(folder, 'index.html')).href);
+  assert.equal(await detailed.locator('.line[data-id="desaccord:button-primary:hauteur"]').getByLabel('La fiche est en retard : la mettre à jour').isChecked(), true);
+
+  // The work list names the verdict in full, as the detailed page does.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter la liste de travail (Markdown)' }).click()]);
+  const text = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString('utf8'));
+  assert.match(text, /\*\*button-primary · hauteur\*\* : La fiche est en retard : la mettre à jour/);
 });

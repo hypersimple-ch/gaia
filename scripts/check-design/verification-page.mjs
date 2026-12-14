@@ -8,14 +8,14 @@ import { placeOf, plural, verdicts } from './verification.mjs';
 // The folder of the screenshots, next to the page.
 export const imagesFolder = 'images';
 
-const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+export const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 // Escaped for an attribute and for url(…) alike.
-const imagePath = (capture) => `${imagesFolder}/${encodeURIComponent(capture).replace(/['()]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`;
-const styleOf = (style) => Object.entries(style).map(([property, value]) => `${property}: ${value}`).join('; ');
+export const imagePath = (capture) => `${imagesFolder}/${encodeURIComponent(capture).replace(/['()]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+export const styleOf = (style) => Object.entries(style).map(([property, value]) => `${property}: ${value}`).join('; ');
 
 // A screenshot, or the part of it that shows the element of a finding, with the element outlined. It opens
 // the whole screenshot.
-function imageView(image, { width = 520, height = 300, caption = 'Aujourd’hui' } = {}) {
+export function imageView(image, { width = 520, height = 300, caption = 'Aujourd’hui' } = {}) {
   if (!image) return '';
   if (image.missing) return `<p class="missing">Capture absente du passage : ${escape(image.missing)}</p>`;
   const path = imagePath(image.capture);
@@ -126,7 +126,7 @@ function lineView(line, number, part) {
   </article>`;
 }
 
-const style = `
+export const style = `
 :root { color-scheme: light; --texte: #0F1115; --gris: #5B6270; --filet: #D9DEE5; --fond: #F7F8FA; --nuit: #263E6C; }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 -apple-system, system-ui, sans-serif; color: var(--texte); background: var(--fond); }
@@ -176,11 +176,11 @@ th, td { text-align: left; padding: 2px 8px 2px 0; vertical-align: top; }
 `;
 
 // A value written into the script as JSON: no « </script> » in a text can close it.
-const inScript = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
+export const inScript = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
 // The script of the page: it keeps each verdict as it is given, puts the kept ones back on opening, counts the
 // lines decided, and exports or takes back the verdicts. `storage` is the key the verdicts are kept under.
-const script = (storage, generated) => `
+export const script = (storage, generated) => `
 (() => {
   const key = ${inScript(storage)};
   const generated = ${inScript(generated)};
@@ -226,11 +226,15 @@ const script = (storage, generated) => `
     show(line, kept[line.dataset.id]);
     line.addEventListener('change', () => changed(line));
     line.addEventListener('input', () => changed(line));
-    line.querySelector('.clear').addEventListener('click', () => { show(line); changed(line); });
+    line.querySelector('.clear')?.addEventListener('click', () => { show(line); changed(line); });
   }
   count();
 
-  const label = (line, verdict) => line.querySelector('input[type="radio"][value="' + CSS.escape(verdict) + '"]')?.parentElement.textContent.trim() ?? verdict;
+  // A verdict in full: a compact line writes it in its label's title.
+  const label = (line, verdict) => {
+    const holder = line.querySelector('input[type="radio"][value="' + CSS.escape(verdict) + '"]')?.parentElement;
+    return holder ? holder.title || holder.textContent.trim() : verdict;
+  };
   const entries = () => lines.filter((line) => kept[line.dataset.id]).map((line) => ({
     id: line.dataset.id, partie: line.dataset.part, ligne: line.dataset.title, ...kept[line.dataset.id],
     choix: kept[line.dataset.id].verdict ? label(line, kept[line.dataset.id].verdict) : '',
@@ -284,6 +288,13 @@ const script = (storage, generated) => `
   });
   document.querySelector('.take-back').addEventListener('click', () => document.querySelector('.import').click());
   document.querySelector('.hide').addEventListener('change', (event) => document.body.classList.toggle('hide-decided', event.target.checked));
+  // For the compact page: give a line a verdict, as a click on it would.
+  window.gaiaVerdicts = { lines, choose: (line, verdict, detail) => {
+    const given = { ...read(line), verdict };
+    if (detail !== undefined) given.detail = detail;
+    show(line, given);
+    changed(line);
+  } };
 })();
 `;
 
@@ -291,17 +302,34 @@ const script = (storage, generated) => `
 // produced again from a new run finds the verdicts given on the last one, line by line.
 export const storageKey = 'gaia-verification-design';
 
-// The page, as one HTML text. `fonts` are the faces the specimens use, each { family, weight, style, data }
-// with the WOFF2 file in base64.
+// The number of each line on the detailed page, by its id: its anchor is #ligne-<number>.
+export function lineNumbers(model) {
+  let number = 0;
+  return new Map([...model.parts, model.others].flatMap(({ lines }) => lines.map(({ id }) => [id, ++number])));
+}
+
+// The faces the specimens use, each { family, weight, style, data } with the WOFF2 file in base64, as CSS.
+export const facesOf = (fonts) => fonts.map(({ family, weight, style: fontStyle = 'normal', data }) =>
+  `@font-face { font-family: ${JSON.stringify(family)}; font-weight: ${weight}; font-style: ${fontStyle}; src: url(data:font/woff2;base64,${data}) format("woff2"); }`).join('\n');
+
+// The bar that stays at the top of a page: the count of lines decided, the exports, and a filter.
+export const toolbar = (hide = 'Masquer les lignes tranchées') => `<div class="toolbar">
+  <strong class="decided"></strong>
+  <button type="button" class="export-markdown">Exporter la liste de travail (Markdown)</button>
+  <button type="button" class="export-json">Enregistrer les verdicts (JSON)</button>
+  <button type="button" class="take-back">Reprendre des verdicts (JSON)</button><input type="file" class="import" accept="application/json,.json" hidden>
+  <label><input type="checkbox" class="hide"> ${escape(hide)}</label>
+  <span class="status" role="status"></span>
+</div>`;
+
+// The page, as one HTML text. `fonts` are the faces the specimens use (see facesOf).
 export function verificationPage(model, { fonts = [], fiches = [] } = {}) {
   const parts = [...model.parts, model.others];
-  let number = 0;
+  const numbers = lineNumbers(model);
   const sections = parts.map((part) => `<section class="part" id="${escape(part.id)}">
     <h2>${escape(part.title)}</h2><p class="quiet">${escape(part.intro)}</p>
-    ${part.lines.length ? part.lines.map((line) => lineView(line, ++number, part)).join('\n') : '<p>Aucune ligne.</p>'}
+    ${part.lines.length ? part.lines.map((line) => lineView(line, numbers.get(line.id), part)).join('\n') : '<p>Aucune ligne.</p>'}
   </section>`).join('\n');
-  const faces = fonts.map(({ family, weight, style: fontStyle = 'normal', data }) =>
-    `@font-face { font-family: ${JSON.stringify(family)}; font-weight: ${weight}; font-style: ${fontStyle}; src: url(data:font/woff2;base64,${data}) format("woff2"); }`).join('\n');
   const { generated, leftOut, counts } = model;
   return `<!doctype html>
 <html lang="fr">
@@ -309,22 +337,15 @@ export function verificationPage(model, { fonts = [], fiches = [] } = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vérification de DESIGN.md</title>
-<style>${faces}${style}</style>
+<style>${facesOf(fonts)}${style}</style>
 </head>
 <body>
 <main>
 <h1>Vérification de DESIGN.md</h1>
-<p class="quiet">Produite le ${escape(generated.date)}, sur le commit <code>${escape(generated.commit)}</code>, à partir du passage du robot lu dans <code>${escape(generated.run)}</code> (${plural(counts.screen, 'écart')} à l’écran, ${plural(counts.code, 'écart')} de <code>pnpm check:design</code>), des maquettes livrées et de l’historique Git.</p>
+<p class="quiet">Produite le ${escape(generated.date)}, sur le commit <code>${escape(generated.commit)}</code>, à partir du passage du robot lu dans <code>${escape(generated.run)}</code> (${plural(counts.screen, 'écart')} à l’écran, ${plural(counts.code, 'écart')} de <code>pnpm check:design</code>), des maquettes livrées et de l’historique Git. Version compacte : <code>compact.html</code>, à côté.</p>
 <p class="rule"><strong>Règle de décision.</strong> ${escape(model.rule)}</p>
 <p class="quiet">Hors de cette page (console fournisseur, #226) : ${plural(leftOut.screen, 'écart')} sur ses écrans, ${plural(leftOut.code, 'écart')} dans son code.</p>
-<div class="toolbar">
-  <strong class="decided"></strong>
-  <button type="button" class="export-markdown">Exporter la liste de travail (Markdown)</button>
-  <button type="button" class="export-json">Enregistrer les verdicts (JSON)</button>
-  <button type="button" class="take-back">Reprendre des verdicts (JSON)</button><input type="file" class="import" accept="application/json,.json" hidden>
-  <label><input type="checkbox" class="hide"> Masquer les lignes tranchées</label>
-  <span class="status" role="status"></span>
-</div>
+${toolbar()}
 <nav><ul>${parts.map((part) => `<li><a href="#${escape(part.id)}">${escape(part.title)}</a> : ${verdicts[part.lines[0]?.kind]
   ? `<span data-part-count="${escape(part.title)}"></span> tranchées` : plural(part.lines.length, 'ligne')}</li>`).join('')}</ul></nav>
 ${sections}
