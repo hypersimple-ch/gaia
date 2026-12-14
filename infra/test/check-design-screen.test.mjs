@@ -1,7 +1,7 @@
 // The page inspection of the rendered design check, and the requests it answers in the browser, on small
 // static pages loaded in Chromium with a minimal DESIGN.md: no backend, no Docker.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -9,9 +9,9 @@ import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
 import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
-import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
-import { runTasks } from '../../scripts/check-design/runner.mjs';
-import { holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
+import { atRest, capturePage, inspectRenderedPage, screenCheck } from '../../scripts/check-design/page.mjs';
+import { capturesConfig, prepareCapturesDir, runTasks } from '../../scripts/check-design/runner.mjs';
+import { captureName, holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 const tokens = {
@@ -1936,4 +1936,166 @@ test('runTasks stops when an external AbortSignal aborts', async () => {
     /interrompu/,
   );
   assert.deepEqual(started, ['écran a, repos, Gaia par défaut, 390 px']);
+});
+
+test('--captures=<dir> writes PNGs only into <dir> and leaves the default captures directory untouched in Chromium', async (t) => {
+  const root = designRoot(t, {
+    components: { carte: { backgroundColor: '{colors.blanc}' } },
+    selecteurs: { carte: ['.carte'] },
+  });
+  const header = readHeader(root);
+  const dirs = mkdtempSync(join(tmpdir(), 'gaia-captures-dir-'));
+  t.after(() => rmSync(dirs, { recursive: true, force: true }));
+  const defaultDir = join(dirs, 'default');
+  const customDir = join(dirs, 'custom');
+  mkdirSync(defaultDir, { recursive: true });
+  mkdirSync(customDir, { recursive: true });
+  writeFileSync(join(defaultDir, 'existing-default.png'), 'keep-default');
+  writeFileSync(join(customDir, 'stale.png'), 'remove-stale');
+
+  const config = capturesConfig({ captures: customDir, defaultDir });
+  prepareCapturesDir(config);
+
+  const check = screenCheck(header);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>:root { --gaia-accent: #263E6C; } * { box-sizing: border-box; margin: 0; }</style>
+    <div class="gaia-screen"><header class="gaia-brand"><span>Gaia</span></header>
+    <div class="carte" style="background: #D4574E">Carte</div></div>`);
+
+  const file = join(config.dir, captureName({ ecran: 'connexion', etat: 'repos' }, { apparence: gaiaParDefaut.nom, couleursForcees: false }, 390));
+  const findings = await inspectRenderedPage(page, check, {
+    apparence: gaiaParDefaut,
+    forcedColours: false,
+    capturePath: file,
+    failure: apparenceFailure,
+  });
+
+  assert.equal(findings.some((finding) => finding.rule === 'fond'), true);
+  assert.deepEqual(readdirSync(defaultDir), ['existing-default.png']);
+  assert.equal(readFileSync(join(defaultDir, 'existing-default.png'), 'utf8'), 'keep-default');
+  assert.deepEqual(readdirSync(customDir), ['connexion_repos_gaia-par-defaut_390px.png']);
+});
+
+test('--no-captures writes no PNGs, preserves the default captures directory, and produces identical findings as captures enabled', async (t) => {
+  const root = designRoot(t, {
+    components: {
+      carte: { backgroundColor: '{colors.blanc}' },
+      absent: { backgroundColor: '{colors.blanc}' },
+    },
+    selecteurs: {
+      carte: ['.carte'],
+      absent: ['.absent'],
+    },
+  });
+  const header = readHeader(root);
+  const dirs = mkdtempSync(join(tmpdir(), 'gaia-no-captures-'));
+  t.after(() => rmSync(dirs, { recursive: true, force: true }));
+  const defaultDir = join(dirs, 'default');
+  const customDir = join(dirs, 'custom');
+  mkdirSync(defaultDir, { recursive: true });
+  writeFileSync(join(defaultDir, 'existing-default.png'), 'keep-default');
+
+  const scenarios = [
+    {
+      name: 'atRest-and-apparence',
+      forcedColours: false,
+      height: 844,
+      html: `<!doctype html><style>
+        :root { --gaia-accent: #263E6C; }
+        * { box-sizing: border-box; margin: 0; }
+        .carte { background: #FFFFFF; transition: background-color 40ms linear; }
+        .carte:hover { background: #D4574E; }
+      </style>
+      <div class="gaia-screen"><header class="gaia-brand"><span>Gaia</span></header>
+      <button class="carte" type="button">Action</button><a href="/ok">Sans fiche</a></div>`,
+      prepare: async (page) => {
+        await page.locator('.carte').hover();
+      },
+    },
+    {
+      name: 'tall-forced-colours',
+      forcedColours: true,
+      height: 2000,
+      html: `<!doctype html><style>:root { --gaia-accent: #263E6C; } * { box-sizing: border-box; margin: 0; }</style>
+        <div class="gaia-screen" style="display: flex; flex-direction: column; justify-content: space-between; height: 2000px">
+          <header class="gaia-brand"><span>Gaia</span></header>
+          <button style="border: 0; background: #FFFFFF">Sans contour</button>
+        </div>`,
+    },
+  ];
+
+  async function runScenarioSet(config) {
+    prepareCapturesDir(config);
+    const check = screenCheck(header);
+    const allFindings = [];
+    for (const scenario of scenarios) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+      t.after(() => page.close());
+      if (scenario.forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+      await page.setContent(scenario.html);
+      if (scenario.prepare) await scenario.prepare(page);
+      const capturePath = config.enabled
+        ? join(config.dir, captureName({ ecran: scenario.name, etat: 'repos' }, { apparence: gaiaParDefaut.nom, couleursForcees: scenario.forcedColours }, 390))
+        : null;
+      const found = await inspectRenderedPage(page, check, {
+        apparence: gaiaParDefaut,
+        forcedColours: scenario.forcedColours,
+        capturePath,
+        failure: apparenceFailure,
+      });
+      allFindings.push(...found);
+    }
+    return { findings: allFindings, finish: check.finish() };
+  }
+
+  const withCaptures = await runScenarioSet(capturesConfig({ captures: customDir, defaultDir }));
+  assert.equal(readdirSync(customDir).length, 2);
+
+  const withoutCaptures = await runScenarioSet(capturesConfig({ noCaptures: true, defaultDir }));
+  assert.deepEqual(readdirSync(defaultDir), ['existing-default.png']);
+  assert.equal(readFileSync(join(defaultDir, 'existing-default.png'), 'utf8'), 'keep-default');
+  assert.deepEqual(withoutCaptures.findings, withCaptures.findings);
+  assert.deepEqual(withoutCaptures.finish, withCaptures.finish);
+  // Ensure atRest settled hover (no fond violation from .carte:hover) and forcedColours ran on tall page.
+  assert.equal(withoutCaptures.findings.some((finding) => finding.rule === 'fond'), false);
+  assert.equal(withoutCaptures.findings.some((finding) => finding.rule === 'couleurs-forcees'), true);
+
+  // Also verify apparenceFailure and reached-error behavior with capturePath: null vs set.
+  const failPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  t.after(() => failPage.close());
+  await failPage.setContent('<!doctype html><div class="gaia-screen"><header class="gaia-brand"><span>Autre</span></header></div>');
+  await assert.rejects(
+    inspectRenderedPage(failPage, screenCheck(header), {
+      apparence: gaiaParDefaut,
+      capturePath: null,
+      failure: apparenceFailure,
+    }),
+    /n’affiche pas l’apparence/,
+  );
+
+  const reachDir = join(dirs, 'reach');
+  mkdirSync(reachDir, { recursive: true });
+  await assert.rejects(
+    inspectRenderedPage(failPage, screenCheck(header), {
+      apparence: gaiaParDefaut,
+      capturePath: null,
+      reached: async () => { throw new Error('introuvable'); },
+      notReachedError: (error) => notReached({ ecran: 'connexion', etat: 'repos' }, error, 'scripts/check-design/screens.mjs'),
+    }),
+    /l’état « repos » n’a pas été atteint/,
+  );
+  assert.deepEqual(readdirSync(reachDir), []);
+
+  const reachFile = join(reachDir, 'failed.png');
+  await assert.rejects(
+    inspectRenderedPage(failPage, screenCheck(header), {
+      apparence: gaiaParDefaut,
+      capturePath: reachFile,
+      reached: async () => { throw new Error('introuvable'); },
+      notReachedError: (error) => notReached({ ecran: 'connexion', etat: 'repos' }, error, 'scripts/check-design/screens.mjs'),
+    }),
+    /l’état « repos » n’a pas été atteint/,
+  );
+  assert.equal(existsSync(reachFile), true);
 });

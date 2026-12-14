@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { held, kept } from '../../scripts/check-design/answers.mjs';
@@ -15,7 +15,7 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { concurrencyOf, defaultConcurrency } from '../../scripts/check-design/runner.mjs';
+import { capturesConfig, concurrencyOf, defaultConcurrency, prepareCapturesDir } from '../../scripts/check-design/runner.mjs';
 import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
 import { withDisposableRun } from '../../scripts/disposable-console.mjs';
 
@@ -800,4 +800,64 @@ test('check-design-screen CLI rejects invalid --ecran, --console, and zero-rende
     assert.equal(result.status, 2, `${args.join(' ')}\nstderr: ${result.stderr}`);
     assert.match(result.stderr, pattern, args.join(' '));
   }
+});
+
+test('capturesConfig resolves default or custom captures directory, supports --no-captures, and rejects empty or contradictory options', () => {
+  const defaultDir = join(tmpdir(), 'gaia-default-captures');
+  assert.deepEqual(capturesConfig({ defaultDir }), { enabled: true, dir: resolve(defaultDir) });
+  assert.deepEqual(capturesConfig({ captures: './custom-captures/shard-1', defaultDir }), {
+    enabled: true,
+    dir: resolve('./custom-captures/shard-1'),
+  });
+  assert.deepEqual(capturesConfig({ noCaptures: true, defaultDir }), { enabled: false, dir: null });
+
+  assert.throws(() => capturesConfig({ captures: '', defaultDir }), ScreenListError);
+  assert.throws(() => capturesConfig({ captures: '   ', defaultDir }), ScreenListError);
+  assert.throws(() => capturesConfig({ captures: './custom', noCaptures: true, defaultDir }), ScreenListError);
+  assert.throws(() => capturesConfig({ captures: '', noCaptures: true, defaultDir }), ScreenListError);
+});
+
+test('prepareCapturesDir cleans only the active directory when enabled and preserves existing files when disabled', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'gaia-captures-prep-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const defaultDir = join(root, 'default');
+  const customDir = join(root, 'custom');
+  mkdirSync(defaultDir, { recursive: true });
+  mkdirSync(customDir, { recursive: true });
+  writeFileSync(join(defaultDir, 'old-default.png'), 'keep-default');
+  writeFileSync(join(customDir, 'old-custom.png'), 'stale-custom');
+
+  prepareCapturesDir(capturesConfig({ captures: customDir, defaultDir }));
+  assert.equal(existsSync(join(defaultDir, 'old-default.png')), true);
+  assert.equal(existsSync(join(customDir, 'old-custom.png')), false);
+  assert.equal(existsSync(customDir), true);
+
+  prepareCapturesDir(capturesConfig({ noCaptures: true, defaultDir }));
+  assert.equal(existsSync(join(defaultDir, 'old-default.png')), true);
+});
+
+test('check-design-screen CLI validates --captures and --no-captures before Docker, Chromium, or touching directories', (t) => {
+  const command = fileURLToPath(new URL('../../scripts/check-design-screen.mjs', import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), 'gaia-cli-captures-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const customDir = join(root, 'custom');
+
+  const cases = [
+    [['--captures'], /option inconnue --captures/],
+    [['--captures='], /--captures sans dossier/],
+    [['--captures=   '], /--captures sans dossier/],
+    [[`--captures=${customDir}`, '--no-captures'], /--no-captures ne peut pas être combiné avec --captures/],
+    [['--captures=', '--no-captures'], /--no-captures ne peut pas être combiné avec --captures/],
+    [[`--captures=${customDir}`, '--shard=99/99'], /partie « 99\/99 »/],
+    [['--no-captures', '--shard=99/99'], /partie « 99\/99 »/],
+  ];
+  for (const [args, pattern] of cases) {
+    const result = spawnSync(process.execPath, [command, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: '' },
+    });
+    assert.equal(result.status, 2, `${args.join(' ')}\nstderr: ${result.stderr}`);
+    assert.match(result.stderr, pattern, args.join(' '));
+  }
+  assert.equal(existsSync(customDir), false);
 });
