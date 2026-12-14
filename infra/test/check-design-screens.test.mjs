@@ -2,7 +2,8 @@
 // and how it reaches loading and pending states. No browser, no backend.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,8 @@ import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
 import { concurrencyOf, defaultConcurrency } from '../../scripts/check-design/runner.mjs';
-import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
+import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
+import { withDisposableRun } from '../../scripts/disposable-console.mjs';
 
 const reach = async () => {};
 
@@ -613,5 +615,189 @@ test('the CLI of check-design-screen rejects invalid --concurrency with exit cod
     const result = runCli(good, '--shard=99/99');
     assert.equal(result.status, 2, `${good} (stderr: ${result.stderr})`);
     assert.match(result.stderr, /partie « 99\/99 »/, good);
+  }
+});
+
+test('selectScreens without filters returns all screens, passes, and needsTenant/needsConsole true', () => {
+  const selection = selectScreens({ screens, consoleScreens, shard: shardOf(undefined) });
+  assert.deepEqual(selection.appScreens, screens);
+  assert.deepEqual(selection.consoleScreens, consoleScreens);
+  assert.deepEqual(selection.appPasses, passes);
+  assert.deepEqual(selection.consolePasses, passes.filter((pass) => pass.apparence === gaiaParDefaut));
+  assert.equal(selection.needsTenant, true);
+  assert.equal(selection.needsConsole, true);
+  assert.equal(selection.filtered, false);
+  assert.equal(selection.filterSummary, '');
+});
+
+test('selectScreens with consoleOnly selects only console screens and fails on shards without Gaia par défaut', () => {
+  const full = selectScreens({ screens, consoleScreens, consoleOnly: true, shard: shardOf(undefined) });
+  assert.deepEqual(full.appScreens, []);
+  assert.deepEqual(full.consoleScreens, consoleScreens);
+  assert.deepEqual(full.appPasses, []);
+  assert.deepEqual(full.consolePasses, passes.filter((pass) => pass.apparence === gaiaParDefaut));
+  assert.equal(full.needsTenant, false);
+  assert.equal(full.needsConsole, true);
+  assert.equal(full.filtered, true);
+  assert.equal(full.filterSummary, '--console');
+
+  const part1 = selectScreens({ screens, consoleScreens, consoleOnly: true, shard: shardOf('1/3') });
+  assert.equal(part1.needsTenant, false);
+  assert.equal(part1.needsConsole, true);
+  assert.equal(part1.consolePasses.length, 1);
+  assert.equal(part1.consolePasses[0].apparence, gaiaParDefaut);
+
+  assert.throws(() => selectScreens({ screens, consoleScreens, consoleOnly: true, shard: shardOf('3/3') }), ScreenListError);
+  assert.throws(() => selectScreens({ screens, consoleScreens, consoleOnly: true, shard: shardOf('3/6') }), ScreenListError);
+});
+
+test('selectScreens with ecran filters app and console screens in canonical order, deduplicates, and derives startup flags', () => {
+  const appOnly = selectScreens({ screens, consoleScreens, ecran: ['connexion'], shard: shardOf(undefined) });
+  assert.deepEqual(appOnly.appScreens.map(({ nom }) => nom), ['connexion']);
+  assert.deepEqual(appOnly.consoleScreens, []);
+  assert.deepEqual(appOnly.appPasses, passes);
+  assert.deepEqual(appOnly.consolePasses, []);
+  assert.equal(appOnly.needsTenant, true);
+  assert.equal(appOnly.needsConsole, false);
+  assert.equal(appOnly.filtered, true);
+  assert.equal(appOnly.filterSummary, '--ecran=connexion');
+
+  const consoleOnlyScreen = selectScreens({ screens, consoleScreens, ecran: ['console connexion'], shard: shardOf('1/6') });
+  assert.deepEqual(consoleOnlyScreen.appScreens, []);
+  assert.deepEqual(consoleOnlyScreen.consoleScreens.map(({ nom }) => nom), ['console connexion']);
+  assert.deepEqual(consoleOnlyScreen.appPasses, []);
+  assert.equal(consoleOnlyScreen.consolePasses.length, 1);
+  assert.equal(consoleOnlyScreen.needsTenant, false);
+  assert.equal(consoleOnlyScreen.needsConsole, true);
+  assert.equal(consoleOnlyScreen.filtered, true);
+  assert.equal(consoleOnlyScreen.filterSummary, '--ecran=console connexion');
+
+  const mixed = selectScreens({
+    screens,
+    consoleScreens,
+    ecran: ['console espaces', 'chat privé', 'console connexion', 'chat privé', 'connexion'],
+    shard: shardOf('1/3'),
+  });
+  assert.deepEqual(mixed.appScreens.map(({ nom }) => nom), ['connexion', 'chat privé']);
+  assert.deepEqual(mixed.consoleScreens.map(({ nom }) => nom), ['console connexion', 'console espaces']);
+  assert.equal(mixed.needsTenant, true);
+  assert.equal(mixed.needsConsole, true);
+  assert.equal(mixed.filtered, true);
+  assert.equal(mixed.filterSummary, '--ecran=console espaces --ecran=chat privé --ecran=console connexion --ecran=connexion');
+
+  const consoleCombined = selectScreens({
+    screens,
+    consoleScreens,
+    ecran: ['console espaces'],
+    consoleOnly: true,
+    shard: shardOf(undefined),
+  });
+  assert.deepEqual(consoleCombined.appScreens, []);
+  assert.deepEqual(consoleCombined.consoleScreens.map(({ nom }) => nom), ['console espaces']);
+  assert.equal(consoleCombined.needsTenant, false);
+  assert.equal(consoleCombined.needsConsole, true);
+  assert.equal(consoleCombined.filtered, true);
+  assert.equal(consoleCombined.filterSummary, '--console --ecran=console espaces');
+});
+
+test('selectScreens rejects empty, unknown, incompatible (--console + app screen), and zero-render combinations', () => {
+  for (const ecran of [[''], ['   '], ['écran inconnu'], ['connexion', 'inconnu']]) {
+    assert.throws(() => selectScreens({ screens, consoleScreens, ecran, shard: shardOf(undefined) }), ScreenListError, String(ecran));
+  }
+  assert.throws(
+    () => selectScreens({ screens, consoleScreens, ecran: ['connexion'], consoleOnly: true, shard: shardOf(undefined) }),
+    ScreenListError,
+  );
+  assert.throws(
+    () => selectScreens({ screens, consoleScreens, ecran: ['console connexion'], shard: shardOf('3/6') }),
+    ScreenListError,
+  );
+});
+
+test('withDisposableRun cleans up in LIFO order, removes temp dir, and sets exit codes on error and signals', async (t) => {
+  const originalExitCode = process.exitCode;
+  t.after(() => { process.exitCode = originalExitCode; });
+
+  // Normal completion: LIFO cleanup and temp dir removal.
+  const order = [];
+  let workDir;
+  const result = await withDisposableRun(async (run) => {
+    workDir = run.work;
+    assert.ok(existsSync(workDir));
+    run.stage('étape 1');
+    run.onCleanup('premier', () => order.push('premier'));
+    run.onCleanup('deuxième', () => order.push('deuxième'));
+    return 'ok';
+  });
+  assert.equal(result, 'ok');
+  assert.deepEqual(order, ['deuxième', 'premier']);
+  assert.equal(existsSync(workDir), false);
+
+  // Error inside use: sets exitCode 1, runs LIFO cleanup, removes temp dir.
+  const errorOrder = [];
+  let errorWorkDir;
+  process.exitCode = undefined;
+  const failed = await withDisposableRun(async (run) => {
+    errorWorkDir = run.work;
+    run.stage('navigation');
+    run.onCleanup('navigateur', () => errorOrder.push('navigateur'));
+    run.onCleanup('console', () => errorOrder.push('console'));
+    throw Error('boom');
+  });
+  assert.equal(failed, undefined);
+  assert.equal(process.exitCode, 1);
+  assert.deepEqual(errorOrder, ['console', 'navigateur']);
+  assert.equal(existsSync(errorWorkDir), false);
+
+  // Signals: SIGINT -> 130, SIGTERM -> 143, aborts signal and cleans up.
+  for (const [sig, expectedCode] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+    const emitter = new EventEmitter();
+    const sigOrder = [];
+    let sigWorkDir;
+    process.exitCode = undefined;
+    const aborted = await withDisposableRun(async (run) => {
+      sigWorkDir = run.work;
+      run.onCleanup('navigateur', () => sigOrder.push('navigateur'));
+      run.onCleanup('console', () => sigOrder.push('console'));
+      emitter.emit(sig, sig);
+      assert.equal(run.signal.aborted, true);
+      run.signal.throwIfAborted();
+    }, { signals: emitter });
+    assert.equal(aborted, undefined);
+    assert.equal(process.exitCode, expectedCode, sig);
+    assert.deepEqual(sigOrder, ['console', 'navigateur']);
+    assert.equal(existsSync(sigWorkDir), false);
+    assert.equal(emitter.listenerCount(sig), 0);
+  }
+
+  // Cleanup failure preserves temp dir for diagnostics and sets exitCode 1.
+  let keptDir;
+  process.exitCode = undefined;
+  await withDisposableRun(async (run) => {
+    keptDir = run.work;
+    t.after(() => rmSync(keptDir, { recursive: true, force: true }));
+    run.onCleanup('fautif', () => { throw Error('cleanup boom'); });
+  });
+  assert.equal(process.exitCode, 1);
+  assert.equal(existsSync(keptDir), true);
+});
+
+test('check-design-screen CLI rejects invalid --ecran, --console, and zero-render shard options before Docker or Chromium', () => {
+  const command = fileURLToPath(new URL('../../scripts/check-design-screen.mjs', import.meta.url));
+  const cases = [
+    [['--ecran'], /option inconnue --ecran/],
+    [['--ecran='], /--ecran/],
+    [['--ecran=inconnu'], /inconnu/],
+    [['--console', '--ecran=connexion'], /--console/],
+    [['--console', '--shard=3/3'], /aucun rendu/],
+    [['--ecran=console connexion', '--shard=3/6'], /aucun rendu/],
+  ];
+  for (const [args, pattern] of cases) {
+    const result = spawnSync(process.execPath, [command, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: '' },
+    });
+    assert.equal(result.status, 2, `${args.join(' ')}\nstderr: ${result.stderr}`);
+    assert.match(result.stderr, pattern, args.join(' '));
   }
 });

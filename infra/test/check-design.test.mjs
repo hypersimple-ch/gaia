@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readDesign } from '../../scripts/check-design/design.mjs';
+import { readOptions } from '../../scripts/check-design/report.mjs';
 
 const command = fileURLToPath(new URL('../../scripts/check-design.mjs', import.meta.url));
 
@@ -870,5 +871,44 @@ test('fails in every mode on a malformed motion list, naming the entry', (t) => 
       assert.notEqual(result.status, 0, `${name}, strict: ${strict}`);
       assert.match(result.stderr, message, `${name}, strict: ${strict}`);
     }
+  }
+});
+
+test('readOptions collects repeatable --key=val options while preserving existing fields and rejecting bare or unknown flags', () => {
+  const usage = 'check [--strict] [--console] [--shard=n/m] [--ecran=<nom>] [racine]';
+  const parsed = readOptions(
+    'Essai',
+    usage,
+    ['--strict', '--console', '--shard=1/3', '--ecran=connexion', '--ecran=chat privé', '--ecran=', 'racine'],
+    ['shard'],
+    ['strict', 'console'],
+    ['ecran'],
+  );
+  assert.deepEqual(parsed, {
+    strict: true,
+    given: { strict: true, console: true },
+    values: { shard: '1/3' },
+    repeated: { ecran: ['connexion', 'chat privé', ''] },
+    operands: ['racine'],
+  });
+
+  const omitted = readOptions('Essai', usage, [], ['shard'], ['strict', 'console'], ['ecran']);
+  assert.deepEqual(omitted, {
+    strict: false,
+    given: { strict: false, console: false },
+    values: {},
+    repeated: { ecran: [] },
+    operands: [],
+  });
+
+  const reportUrl = new URL('../../scripts/check-design/report.mjs', import.meta.url).href;
+  for (const badArg of ['--ecran', '--inconnu']) {
+    const res = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `import { readOptions } from ${JSON.stringify(reportUrl)}; readOptions('Essai', 'u', [${JSON.stringify(badArg)}], ['shard'], ['strict', 'console'], ['ecran']);`],
+      { encoding: 'utf8' },
+    );
+    assert.equal(res.status, 2, badArg);
+    assert.match(res.stderr, new RegExp(`option inconnue ${badArg}`), badArg);
   }
 });
