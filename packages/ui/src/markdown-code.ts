@@ -4,7 +4,8 @@ function collectNodeText(node: ReactNode): string {
   if (typeof node === "string") return node;
   if (typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(collectNodeText).join("");
-  if (isValidElement<{ children?: ReactNode }>(node)) {
+  if (isValidElement<{ children?: ReactNode; "data-gaia-cursor"?: unknown }>(node)) {
+    if ("data-gaia-cursor" in node.props) return "";
     return collectNodeText(node.props.children);
   }
   return "";

@@ -251,11 +251,27 @@ test('web: assistant responses render live GFM Markdown safely while keeping use
   const markdownRoot = assistantArticle.locator('.chat-message-markdown');
   await markdownRoot.locator('h2', { hasText: 'Synthèse' }).waitFor();
   await markdownRoot.locator('strong', { hasText: 'En direct' }).waitFor();
+  await markdownRoot.locator('strong', { hasText: 'gras incomplet' }).waitFor();
   await markdownRoot.locator('code', { hasText: 'code' }).waitFor();
-  await assistantArticle.locator('.chat-writing-cursor').waitFor();
+  await markdownRoot.locator('.gaia-markdown > p .chat-writing-cursor').waitFor();
+  assert.equal(await markdownRoot.locator('.gaia-markdown + .chat-writing-cursor').count(), 0);
 
-  // Streaming renders heading/bold without leaking raw ## markers.
-  assert.equal((await markdownRoot.innerText()).includes('## Synthèse'), false);
+  // Streaming renders heading and unclosed bold without leaking raw ## or ** markers, with cursor inline.
+  const midStreamText = await markdownRoot.innerText();
+  assert.equal(midStreamText.includes('## Synthèse'), false);
+  assert.equal(midStreamText.includes('**'), false);
+  const cursorInline = await markdownRoot.evaluate(root => {
+    const strong = Array.from(root.querySelectorAll('strong')).find(el => el.textContent === 'gras incomplet');
+    const cursor = root.querySelector('.chat-writing-cursor');
+    if (!strong || !cursor) return null;
+    const strongRect = strong.getBoundingClientRect();
+    const cursorRect = cursor.getBoundingClientRect();
+    return {
+      sameLine: Math.abs(cursorRect.top - strongRect.top) < strongRect.height,
+      cursorAfterText: cursorRect.left >= strongRect.right - 1,
+    };
+  });
+  assert.deepEqual(cursorInline, { sameLine: true, cursorAfterText: true });
 
   f.continueFirstStream();
   await assistantArticle.locator('.chat-writing-cursor').waitFor({ state: 'detached' });
@@ -409,7 +425,8 @@ test('web: assistant responses render live GFM Markdown safely while keeping use
   await f.codeStreamOpened;
   const streamingCodeBlock = markdownRoot.locator('.gaia-markdown-code-block');
   await streamingCodeBlock.locator('pre.gaia-markdown-pre code', { hasText: 'const streamingLine = 1;' }).waitFor();
-  await assistantArticle.locator('.chat-writing-cursor').waitFor();
+  await streamingCodeBlock.locator('pre.gaia-markdown-pre code .chat-writing-cursor').waitFor();
+  assert.equal(await markdownRoot.locator('.gaia-markdown + .chat-writing-cursor').count(), 0);
   assert.equal((await streamingCodeBlock.locator('pre.gaia-markdown-pre code').innerText()).includes('```'), false);
 
   f.continueCodeStream();
