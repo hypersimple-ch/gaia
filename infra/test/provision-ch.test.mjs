@@ -202,7 +202,7 @@ test('reset tolerates transient Nova server list lag after server delete --wait'
   assert.equal(existsSync(f.stateFile), false);
 });
 
-test('ch-common generates backup identity and cloudConfig includes backup agent and restore bootstrap without cloud secrets', async () => {
+async function sampleBackupState() {
   const { ensureBackupIdentity, cloudConfig } = await import('../ch-common.mjs');
   const state = await ensureBackupIdentity({
     region: 'dc3-a',
@@ -216,6 +216,18 @@ test('ch-common generates backup identity and cloudConfig includes backup agent 
     authSecret: 'auth-sec',
     provisionSecret: 'prov-sec',
   });
+  return { state, cloudConfig };
+}
+
+function extractWriteFile(cfg, targetPath) {
+  const escaped = targetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = cfg.match(new RegExp(`- path: ${escaped}\\n    permissions: '[^']+'\\n    encoding: b64\\n    content: ([A-Za-z0-9+/=]+)`));
+  assert.ok(match, `expected write_files entry for ${targetPath}`);
+  return Buffer.from(match[1], 'base64').toString('utf8');
+}
+
+test('ch-common generates backup identity and cloudConfig includes backup agent and restore bootstrap without cloud secrets', async () => {
+  const { state, cloudConfig } = await sampleBackupState();
   assert.match(state.backupSecret, /^[a-f0-9]{64}$/);
   assert.match(state.backupAgeRecipient, /^age1[0-9a-z]+$/);
   assert.match(state.backupAgeIdentity, /^AGE-SECRET-KEY-1[0-9A-Z]+$/);
@@ -241,6 +253,63 @@ test('ch-common generates backup identity and cloudConfig includes backup agent 
   assert.match(restoreCfg, /- path: \/opt\/gaia\/restore\.sh\n    permissions: '0700'/);
   assert.match(restoreCfg, /GAIA_RESTORE_READY/);
   assert.match(restoreCfg, /GAIA_RESTORE_FAILED/);
+});
+
+test('restore.env quotes values so bash source preserves presigned URLs containing &', async (t) => {
+  const { state, cloudConfig } = await sampleBackupState();
+  const presignedUrl = 'https://s3.pub1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=foo/bar&X-Amz-Signature=deadbeef';
+  const restoreCfg = cloudConfig(state, {
+    restore: {
+      url: presignedUrl,
+      cipherSha256: 'c'.repeat(64),
+      plainSha256: 'd'.repeat(64),
+      ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
+    },
+  });
+  const restoreEnvContent = extractWriteFile(restoreCfg, '/opt/gaia/restore.env');
+  const dir = mkdtempSync(join(tmpdir(), 'gaia-restore-env-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const envFile = join(dir, 'restore.env');
+  writeFileSync(envFile, restoreEnvContent);
+
+  const res = spawnSync('bash', ['-c', 'set -a; source "$1"; printf "%s" "$GAIA_RESTORE_URL"', 'bash', envFile], {
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, presignedUrl);
+});
+
+test('restore bootstrap guards /dev/console writes so a console error cannot fail the restore or ERR trap', async () => {
+  const { state, cloudConfig } = await sampleBackupState();
+  const restoreCfg = cloudConfig(state, {
+    restore: {
+      url: 'https://s3.pub1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
+      cipherSha256: 'c'.repeat(64),
+      plainSha256: 'd'.repeat(64),
+      ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
+    },
+  });
+  const cmdMatch = restoreCfg.match(/  - \[ bash, -c, (".+") \]/);
+  assert.ok(cmdMatch, 'expected bash runcmd in restore cloudConfig');
+  const bootstrap = JSON.parse(cmdMatch[1]);
+  assert.doesNotMatch(bootstrap, /tee \/dev\/console/);
+  assert.match(bootstrap, /trap 'echo GAIA_RESTORE_FAILED; echo GAIA_RESTORE_FAILED > \/dev\/console 2>\/dev\/null \|\| true' ERR/);
+  assert.match(bootstrap, /if \[ "\$ready" -ne 1 \]; then\n  echo GAIA_RESTORE_FAILED; echo GAIA_RESTORE_FAILED > \/dev\/console 2>\/dev\/null \|\| true/);
+  assert.match(bootstrap, /echo GAIA_RESTORE_READY; echo GAIA_RESTORE_READY > \/dev\/console 2>\/dev\/null \|\| true/);
+});
+
+test('gaia-backup-agent.service preserves /run/gaia-backup across restarts and configures tmpfiles.d', async () => {
+  const { state, cloudConfig } = await sampleBackupState();
+  const cfg = cloudConfig(state);
+  const unit = extractWriteFile(cfg, '/etc/systemd/system/gaia-backup-agent.service');
+  assert.doesNotMatch(unit, /RuntimeDirectory=/);
+  assert.doesNotMatch(unit, /RuntimeDirectoryMode=/);
+  assert.match(unit, /^ExecStartPre=\/bin\/mkdir -p \/run\/gaia-backup$/m);
+  assert.match(unit, /^ExecStartPre=\/bin\/chmod 0700 \/run\/gaia-backup$/m);
+
+  assert.match(cfg, /- path: \/etc\/tmpfiles\.d\/gaia-backup\.conf\n    permissions: '0644'/);
+  const tmpfiles = extractWriteFile(cfg, '/etc/tmpfiles.d/gaia-backup.conf');
+  assert.equal(tmpfiles, 'd /run/gaia-backup 0700 root root -\n');
 });
 
 test('provision generates backup metadata in state and cloud-init user-data without OpenStack/S3 secrets', (t) => {
