@@ -10,6 +10,7 @@ import { answered, answerRequests, held, kept, streamed } from '../../scripts/ch
 import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from '../../scripts/check-design/page.mjs';
+import { runTasks } from '../../scripts/check-design/runner.mjs';
 import { holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
@@ -1766,4 +1767,173 @@ test('logo-contraste: a logo whose pixels the browser refuses to read stops the 
   const apparence = withLogo(filled('#0F1115'));
   await page.setContent(bar(apparence));
   await assert.rejects(check.inspect(page, apparence), /pixels du logo .* n’ont pas pu être lus/);
+});
+
+test('runTasks with concurrency > 1 produces identical findings in identical order and identical finish() coverage as concurrency = 1 in Chromium', async (t) => {
+  const root = designRoot(t, {
+    components: {
+      carte: { backgroundColor: '{colors.blanc}' },
+      'carte-telephone': { backgroundColor: '{colors.blanc}' },
+      absent: { backgroundColor: '{colors.blanc}' },
+      futur: { prevue: true, backgroundColor: '{colors.blanc}' },
+    },
+    selecteurs: {
+      carte: ['.carte'],
+      absent: ['.absent'],
+      futur: ['.futur'],
+    },
+    exceptions: [
+      { selecteur: '.exempt', raison: 'Essai.' },
+      { selecteur: '.inutilisee', raison: 'Jamais présente.' },
+    ],
+  });
+  const header = readHeader(root);
+  const pages = [
+    { label: 'écran a, repos, Gaia par défaut, 1366 px', width: 1366, delayMs: 80, body: '<div class="carte" style="background: #D4574E">A</div><button class="exempt">Ignoré</button>' },
+    { label: 'écran b, repos, Gaia par défaut, 390 px', width: 390, delayMs: 10, body: '<div class="carte" style="background: #FFFFFF">B</div><button>Sans fiche</button>' },
+    { label: 'écran c, repos, Gaia par défaut, 1366 px', width: 1366, delayMs: 40, body: '<div class="carte" style="background: #0F1115">C</div>' },
+    { label: 'écran d, repos, Gaia par défaut, 1366 px', width: 1366, delayMs: 0, body: '<a href="/ok">Lien sans fiche</a>' },
+  ];
+
+  async function runWith(concurrency) {
+    const check = screenCheck(header);
+    const findings = await runTasks(pages, async (task, signal) => {
+      signal?.throwIfAborted();
+      const context = await browser.newContext({ viewport: { width: task.width, height: 768 } });
+      try {
+        if (task.delayMs) await new Promise((resolve) => setTimeout(resolve, task.delayMs));
+        const page = await context.newPage();
+        await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${task.body}`);
+        const found = await check.inspect(page, gaiaParDefaut);
+        return found.map((finding) => ({ task: task.label, ...finding }));
+      } finally {
+        await context.close();
+      }
+    }, { concurrency });
+    return { findings, finish: check.finish() };
+  }
+
+  const sequential = await runWith(1);
+  const parallel = await runWith(3);
+
+  assert.ok(sequential.findings.length > 0);
+  assert.deepEqual(parallel.findings, sequential.findings);
+  assert.deepEqual(parallel.finish, sequential.finish);
+});
+
+test('runTasks runs independent tasks concurrently and serializes espaceFictif tasks strictly after them while preserving order', async () => {
+  let active = 0;
+  let maxIndependentActive = 0;
+  let overlapDuringSerial = false;
+  let espaceFictifState = null;
+
+  const tasks = [
+    { label: 'écran a, repos, Gaia par défaut, 390 px', serial: false, delayMs: 40, finding: 'a' },
+    { label: 'écran console avis, vide, Gaia par défaut, 390 px', serial: true, delayMs: 25, finding: 's1', mock: 'vide' },
+    { label: 'écran b, repos, Gaia par défaut, 1366 px', serial: false, delayMs: 40, finding: 'b' },
+    { label: 'écran console crédits, vide, Gaia par défaut, 1366 px', serial: true, delayMs: 15, finding: 's2', mock: 'sansCycle' },
+    { label: 'écran c, repos, Gaia par défaut, 390 px', serial: false, delayMs: 40, finding: 'c' },
+  ];
+
+  const results = await runTasks(tasks, async (task) => {
+    active += 1;
+    try {
+      if (task.serial) {
+        if (active > 1 || espaceFictifState !== null) overlapDuringSerial = true;
+        espaceFictifState = task.mock;
+        await new Promise((resolve) => setTimeout(resolve, task.delayMs));
+        if (active > 1 || espaceFictifState !== task.mock) overlapDuringSerial = true;
+      } else {
+        maxIndependentActive = Math.max(maxIndependentActive, active);
+        if (espaceFictifState !== null) overlapDuringSerial = true;
+        await new Promise((resolve) => setTimeout(resolve, task.delayMs));
+      }
+      return [task.finding];
+    } finally {
+      if (task.serial) espaceFictifState = null;
+      active -= 1;
+    }
+  }, { concurrency: 3 });
+
+  assert.equal(maxIndependentActive > 1, true, `expected concurrent independent execution, got max ${maxIndependentActive}`);
+  assert.equal(overlapDuringSerial, false, 'serial espaceFictif task overlapped with another task');
+  assert.equal(espaceFictifState, null, 'espaceFictif state should be reset after serial tasks');
+  assert.deepEqual(results, ['a', 's1', 'b', 's2', 'c']);
+});
+
+test('runTasks aborts remaining tasks on first fatal error, awaits in-flight cleanup, and names the failing screen, state, pass, and width', async () => {
+  const started = [];
+  const settled = [];
+  let inFlightSawAbort = false;
+
+  const tasks = [
+    { label: 'écran connexion, repos, Gaia par défaut, 390 px', mode: 'slow-in-flight' },
+    { label: 'écran invitation, attente, Gaia par défaut, 1366 px', mode: 'fail' },
+    { label: 'écran chat privé, repos, Gaia par défaut, 390 px', mode: 'queued' },
+    { label: 'écran console avis, vide, Gaia par défaut, 390 px', serial: true, mode: 'queued-serial' },
+  ];
+
+  await assert.rejects(
+    runTasks(tasks, async (task, signal) => {
+      started.push(task.label);
+      if (task.mode === 'fail') {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        throw new Error('l’état « attente » n’a pas été atteint');
+      }
+      const context = await browser.newContext();
+      try {
+        if (signal.aborted) {
+          inFlightSawAbort = true;
+          return [];
+        }
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 5000);
+          signal.addEventListener('abort', () => {
+            inFlightSawAbort = true;
+            clearTimeout(timer);
+            resolve();
+          }, { once: true });
+        });
+        return [];
+      } finally {
+        await context.close();
+        settled.push(task.label);
+      }
+    }, { concurrency: 2 }),
+    (error) => {
+      assert.match(error.message, /écran invitation, attente, Gaia par défaut, 1366 px/);
+      assert.match(error.message, /l’état « attente » n’a pas été atteint/);
+      return true;
+    },
+  );
+
+  assert.equal(inFlightSawAbort, true, 'in-flight task should observe batch abort signal');
+  assert.deepEqual(settled, ['écran connexion, repos, Gaia par défaut, 390 px'], 'in-flight task must settle before runTasks rejects');
+  assert.equal(started.includes('écran chat privé, repos, Gaia par défaut, 390 px'), false, 'queued independent task must not start');
+  assert.equal(started.includes('écran console avis, vide, Gaia par défaut, 390 px'), false, 'queued serial task must not start');
+});
+
+test('runTasks stops when an external AbortSignal aborts', async () => {
+  const external = new AbortController();
+  const started = [];
+  const tasks = [
+    { label: 'écran a, repos, Gaia par défaut, 390 px' },
+    { label: 'écran b, repos, Gaia par défaut, 390 px' },
+    { label: 'écran c, repos, Gaia par défaut, 390 px' },
+  ];
+
+  await assert.rejects(
+    runTasks(tasks, async (task, signal) => {
+      started.push(task.label);
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 5000);
+        signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+        setTimeout(() => external.abort(new Error('interrompu')), 15);
+      });
+      signal.throwIfAborted();
+      return [];
+    }, { concurrency: 1, signal: external.signal }),
+    /interrompu/,
+  );
+  assert.deepEqual(started, ['écran a, repos, Gaia par défaut, 390 px']);
 });
