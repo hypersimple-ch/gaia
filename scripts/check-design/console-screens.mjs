@@ -593,6 +593,9 @@ export const consoleScreens = [
     nom: 'console apparence',
     path: pageOf('branding'),
     session: 'fournisseur',
+    // POST /api/workspaces/alpe-conseil/branding/verify (`readBranding`) holds the per-slug `inspecting`
+    // lock in the console process and must not run concurrently with other console renders.
+    serie: true,
     etats: [
       {
         etat: 'chargement',

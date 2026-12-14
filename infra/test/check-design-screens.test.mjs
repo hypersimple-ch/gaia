@@ -121,6 +121,51 @@ test('a state is inspected with the pointer away from its controls, but for the 
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
 });
 
+test('planOf defaults serie to false, inherits screen-level serie, allows state-level override, and rejects non-boolean serie', () => {
+  assert.equal(planOf([screen('premier', ['repos'])])[0].serie, false);
+  const inherited = planOf([
+    screen('premier', ['repos', 'vide'], {
+      serie: true,
+      etats: [
+        { etat: 'repos', reached: reach },
+        { etat: 'vide', serie: false, reached: reach },
+      ],
+    }),
+  ]);
+  assert.deepEqual(inherited.map(({ etat, serie }) => [etat, serie]), [
+    ['repos', true],
+    ['vide', false],
+  ]);
+  const stateOptIn = planOf([
+    screen('second', ['repos', 'vide'], {
+      etats: [
+        { etat: 'repos', reached: reach },
+        { etat: 'vide', serie: true, reached: reach },
+      ],
+    }),
+  ]);
+  assert.deepEqual(stateOptIn.map(({ etat, serie }) => [etat, serie]), [
+    ['repos', false],
+    ['vide', true],
+  ]);
+  for (const bad of ['oui', 1, null]) {
+    assert.throws(() => planOf([screen('premier', ['repos'], { serie: bad })]), ScreenListError);
+    assert.throws(
+      () => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', serie: bad, reached: reach }] })]),
+      ScreenListError,
+    );
+  }
+});
+
+test('every console apparence render in consoleScreens is marked serie: true', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const apparenceRenders = plan.filter(({ ecran }) => ecran === 'console apparence');
+  assert.ok(apparenceRenders.length > 0);
+  for (const render of apparenceRenders) {
+    assert.equal(render.serie, true, `${render.ecran}, ${render.etat}, ${render.variante}`);
+  }
+});
+
 test('the private chat shows each state the ticket lists, signed in as a member, and its credit notice as the administrateur', () => {
   const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
   const shown = chat.map(({ etat, variante }) => `${etat}, ${variante}`);
