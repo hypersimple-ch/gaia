@@ -13,7 +13,7 @@
 // With --shard=n/m, it renders only part n of m of the passes (see shardOf in check-design/screens.mjs).
 // With --json=<file>, it also writes its findings to that file, one object per finding, for a program to
 // read: see `record`.
-// Usage: pnpm check:design:screen [--strict] [--shard=n/m] [--json=<file>]
+// Usage: pnpm check:design:screen [--strict] [--shard=n/m] [--json=<file>] [--console] [--ecran=<name>]
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,8 +25,8 @@ import { consoleReaders, consoleScreens, consoleSessions } from './check-design/
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { atRest, capturePage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
-import { captureName, coverageOf, notReached, planOf, ScreenListError, screens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
-import { startDisposableConsoles } from './disposable-console.mjs';
+import { captureName, coverageOf, notReached, planOf, ScreenListError, screens, selectScreens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
+import { startDisposableConsoles, withDisposableRun } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
 import { parseInvitation } from './preview-fixtures/invitation.mjs';
@@ -261,8 +261,15 @@ async function inspectScreen(browser, site, check, render, pass, viewport) {
   }
 }
 
-const usage = 'pnpm check:design:screen [--strict] [--shard=n/m] [--json=<fichier>]';
-const { strict, values, operands } = readOptions(name, usage, process.argv.slice(2), ['shard', 'json']);
+const usage = 'pnpm check:design:screen [--strict] [--shard=n/m] [--json=<fichier>] [--console] [--ecran=<nom>]';
+const { strict, given, values, repeated, operands } = readOptions(
+  name,
+  usage,
+  process.argv.slice(2),
+  ['shard', 'json'],
+  ['strict', 'console'],
+  ['ecran'],
+);
 if (operands.length) stop(name, `argument inattendu ${operands.join(', ')}. Usage : ${usage}`);
 if (values.json === '') stop(name, `--json sans fichier. Usage : ${usage}`);
 
@@ -277,101 +284,137 @@ const record = ({ rule, ecran = null, etat = null, variante = null, apparence = 
   ({ rule, ecran, etat, variante, apparence, couleursForcees, largeur, component, element, selector, property, found, expected, box, file, line, message });
 
 // An unreadable design or list of screens stops the check before anything is started.
-let check, plan, consolePlan, shard;
+let check, plan, consolePlan, shard, selection;
 try {
   check = screenCheck(readHeader(fileURLToPath(new URL('../', import.meta.url))));
   plan = planOf(screens);
   consolePlan = planOf(consoleScreens, { sessions: consoleSessions });
   shard = shardOf(values.shard);
+  selection = selectScreens({
+    screens,
+    consoleScreens,
+    ecran: repeated.ecran,
+    consoleOnly: given.console,
+    shard,
+  });
 } catch (error) {
   if (error instanceof DesignError || error instanceof ScreenListError) stop(name, error.message);
   throw error;
 }
 
+const selectedAppNames = new Set(selection.appScreens.map(({ nom }) => nom));
+const selectedConsoleNames = new Set(selection.consoleScreens.map(({ nom }) => nom));
+const appPlan = plan.filter(({ ecran }) => selectedAppNames.has(ecran));
+const selectedConsolePlan = consolePlan.filter(({ ecran }) => selectedConsoleNames.has(ecran));
+
 // Screenshots of an earlier run would pass for this one's.
 rmSync(captures, { recursive: true, force: true });
 mkdirSync(captures, { recursive: true });
 
+// The page writes to its clipboard, as the member copies Gaia's answer and the fournisseur an invitation link.
+const contextOptions = { permissions: ['clipboard-read', 'clipboard-write'] };
+
+async function startConsoles(run) {
+  const started = await startDisposableConsoles(run);
+  const consoleSite = ({ origin, session }) => ({
+    origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, failure: consoleFailure,
+    screensFile: 'scripts/check-design/console-screens.mjs', espacesFictifs: started.espaces, contextOptions,
+  });
+  return { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };
+}
+
+// Every state of a plan at each width, in one pass, each on the site `siteOf` gives for it.
+async function inspectPlan(browser, run, list, siteOf, pass) {
+  const found = [];
+  for (const render of list) {
+    for (const viewport of viewports.filter(({ width }) => render.largeurs.includes(width))) {
+      // An interruption stops the check here, instead of opening the screens that remain.
+      run.signal.throwIfAborted();
+      run.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
+      found.push(...await inspectScreen(browser, siteOf(render), check, render, pass, viewport));
+    }
+  }
+  return found;
+}
+
 let findings;
-try {
-  findings = await withDisposableTenant(async (tenant) => {
-    tenant.stage('navigateur');
-    const browser = await launchPreviewBrowser({ args: tenant.browserArgs, signal: tenant.signal });
-    tenant.onCleanup('navigateur', () => browser.close());
-    // The page that talks to the espace's interfaces, from its own origin, as the console fournisseur does,
-    // and as the administrateur d'entreprise.
-    const { context } = await isolatedContext(browser, tenant);
-    tenant.onCleanup('page d’administration', () => context.close());
-    const admin = await context.newPage();
-    // The member's, in a context of its own: a session is a cookie of the context.
-    const { context: memberContext } = await isolatedContext(browser, tenant);
-    tenant.onCleanup('page du membre', () => memberContext.close());
-    const member = await memberContext.newPage();
-    tenant.stage('préparation de l’espace');
-    for (const page of [admin, member]) {
-      if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
-    }
-    const espace = await prepare(admin, member, tenant);
-    // The page writes to its clipboard, as the member copies Gaia's answer and the fournisseur an invitation
-    // link.
-    const contextOptions = { permissions: ['clipboard-read', 'clipboard-write'] };
-    const site = {
-      origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure, screensFile: 'scripts/check-design/screens.mjs',
-      contextOptions,
-    };
-    // The console fournisseur, shown under Gaia's theme only: in the parts that hold a pass of Gaia par défaut.
-    let consoles;
-    if (shard.passes.some((pass) => pass.apparence === gaiaParDefaut)) {
-      const started = await startDisposableConsoles(tenant);
-      const consoleSite = ({ origin, session }) => ({
-        origin, sessions: { fournisseur: session }, donnees: {}, readers: consoleReaders, failure: consoleFailure, screensFile: 'scripts/check-design/console-screens.mjs',
-        espacesFictifs: started.espaces, contextOptions,
-      });
-      consoles = { remplie: consoleSite(started.remplie), vide: consoleSite(started.vide) };
-    }
-    const found = [];
-    // Every state of a plan at each width, in one pass, each on the site `siteOf` gives for it.
-    async function inspectPlan(list, siteOf, pass) {
-      for (const render of list) {
-        for (const viewport of viewports.filter(({ width }) => render.largeurs.includes(width))) {
-          // An interruption stops the check here, instead of opening the screens that remain.
-          tenant.signal.throwIfAborted();
-          tenant.stage(`écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`);
-          found.push(...await inspectScreen(browser, siteOf(render), check, render, pass, viewport));
+if (selection.needsTenant) {
+  try {
+    findings = await withDisposableTenant(async (tenant) => {
+      tenant.stage('navigateur');
+      const browser = await launchPreviewBrowser({ args: tenant.browserArgs, signal: tenant.signal });
+      tenant.onCleanup('navigateur', () => browser.close());
+      // The page that talks to the espace's interfaces, from its own origin, as the console fournisseur does,
+      // and as the administrateur d'entreprise.
+      const { context } = await isolatedContext(browser, tenant);
+      tenant.onCleanup('page d’administration', () => context.close());
+      const admin = await context.newPage();
+      // The member's, in a context of its own: a session is a cookie of the context.
+      const { context: memberContext } = await isolatedContext(browser, tenant);
+      tenant.onCleanup('page du membre', () => memberContext.close());
+      const member = await memberContext.newPage();
+      tenant.stage('préparation de l’espace');
+      for (const page of [admin, member]) {
+        if (!(await page.goto(`${tenant.origin}/connexion`))?.ok()) throw Error('l’application ne répond pas.');
+      }
+      const espace = await prepare(admin, member, tenant);
+      const site = {
+        origin: tenant.origin, sessions: espace.sessions, donnees: espace, readers, failure: apparenceFailure,
+        screensFile: 'scripts/check-design/screens.mjs', contextOptions,
+      };
+      // The console fournisseur, only when selected console screens run under Gaia par défaut.
+      const consoles = selection.needsConsole ? await startConsoles(tenant) : undefined;
+      const found = [];
+      for (const apparence of apparences) {
+        const own = shard.passes.filter((pass) => pass.apparence === apparence);
+        if (!own.length) continue;
+        const appOwn = own.filter((pass) => selection.appPasses.includes(pass));
+        const consoleOwn = own.filter((pass) => selection.consolePasses.includes(pass));
+        if (!appOwn.length && !consoleOwn.length) continue;
+        tenant.signal.throwIfAborted();
+        tenant.stage(`apparence ${apparence.nom}`);
+        await setApparence(admin, tenant, apparence);
+        for (const pass of own) {
+          if (appOwn.includes(pass)) found.push(...await inspectPlan(browser, tenant, appPlan, () => site, pass));
+          if (consoleOwn.includes(pass)) found.push(...await inspectPlan(browser, tenant, selectedConsolePlan, (render) => consoles[render.inventaire ?? 'remplie'], pass));
         }
       }
-    }
-    for (const apparence of apparences) {
-      const own = shard.passes.filter((pass) => pass.apparence === apparence);
-      if (!own.length) continue;
-      tenant.signal.throwIfAborted();
-      tenant.stage(`apparence ${apparence.nom}`);
-      await setApparence(admin, tenant, apparence);
-      for (const pass of own) {
-        await inspectPlan(plan, () => site, pass);
-        if (apparence === gaiaParDefaut) await inspectPlan(consolePlan, (render) => consoles[render.inventaire ?? 'remplie'], pass);
-      }
+      return found;
+    }, { googleLoginBrokerOrigin });
+  } catch (error) {
+    // Nothing was started: Docker is missing, or is not local.
+    console.error(`${name} impossible : l’espace jetable n’a pas pu démarrer (${error.message}). Docker est nécessaire, comme pour les aperçus isolés.`);
+    process.exitCode = 1;
+  }
+} else {
+  findings = await withDisposableRun(async (run) => {
+    run.stage('navigateur');
+    const browser = await launchPreviewBrowser({ signal: run.signal });
+    run.onCleanup('navigateur', () => browser.close());
+    const consoles = await startConsoles(run);
+    const found = [];
+    for (const pass of selection.consolePasses) {
+      found.push(...await inspectPlan(browser, run, selectedConsolePlan, (render) => consoles[render.inventaire ?? 'remplie'], pass));
     }
     return found;
-  }, { googleLoginBrokerOrigin });
-} catch (error) {
-  // Nothing was started: Docker is missing, or is not local.
-  console.error(`${name} impossible : l’espace jetable n’a pas pu démarrer (${error.message}). Docker est nécessaire, comme pour les aperçus isolés.`);
-  process.exitCode = 1;
+  });
 }
 // After a failure or an interruption, the exit status is already set and nothing is reported.
 if (findings) {
   // What no screen showed concerns DESIGN.md, on the line that names it. Only the first part sees every
-  // screen under Gaia par défaut: it alone says it, once.
-  const { findings: coverage, planned } = shard.first ? check.finish() : { findings: [], planned: [] };
+  // screen under Gaia par défaut: it alone says it, once, and never on a filtered run.
+  const { findings: coverage, planned } = shard.first && !selection.filtered ? check.finish() : { findings: [], planned: [] };
   const unseen = coverage.map((finding) => ({ where: `${finding.file}:${finding.line}`, ...finding }));
-  report(`${name}${shard.label}`, [...findings, ...unseen], { strict, title: 'Design à l’écran' });
+  const scopeLabel = selection.filtered ? `${shard.label} (${selection.filterSummary})` : shard.label;
+  report(`${name}${scopeLabel}`, [...findings, ...unseen], { strict, title: 'Design à l’écran' });
   if (values.json) writeFileSync(values.json, `${JSON.stringify([...findings, ...unseen].map(record), null, 2)}\n`);
+  if (selection.filtered) console.log(`Filtre actif : ${selection.filterSummary} (couverture globale de DESIGN.md désactivée).`);
   if (planned.length) console.log(`Fiches prévues, sur aucun écran (pour information) : ${planned.join(', ')}.`);
-  console.log(`\nÉcrans et états vérifiés${shard.label}, sous ${shard.passes.map(passLabel).join(' ; ')} :\n${coverageOf(screens).join('\n')}`);
-  const consolePasses = shard.passes.filter((pass) => pass.apparence === gaiaParDefaut);
-  if (consolePasses.length) {
-    console.log(`\nÉcrans de la console fournisseur vérifiés${shard.label}, sous ${consolePasses.map(passLabel).join(' ; ')} :\n${coverageOf(consoleScreens).join('\n')}`);
+  if (selection.appScreens.length && selection.appPasses.length) {
+    console.log(`\nÉcrans et états vérifiés${shard.label}, sous ${selection.appPasses.map(passLabel).join(' ; ')} :\n${coverageOf(selection.appScreens).join('\n')}`);
+  }
+  if (selection.consoleScreens.length && selection.consolePasses.length) {
+    console.log(`\nÉcrans de la console fournisseur vérifiés${shard.label}, sous ${selection.consolePasses.map(passLabel).join(' ; ')} :\n${coverageOf(selection.consoleScreens).join('\n')}`);
   }
 }
 // The findings may be written beside them, with --json.
