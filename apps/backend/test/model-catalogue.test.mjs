@@ -346,10 +346,10 @@ test('native condensation uses a separate approved and billed route without eras
   assert.equal(calls.length, 12);
   assert.equal(calls[10].model, 'qwen/qwen3.8-flash-20260826');
   assert.equal(Object.hasOwn(calls[10], 'provider'), false);
-  assert.equal(calls[10].max_tokens, 256);
+  assert.equal(calls[10].max_tokens, 4096);
   assert.match(JSON.stringify(calls[10].messages), /Échange fictif 1 BLEU-42/);
   assert.equal(calls[11].model, 'deepseek/deepseek-v4.1-flash-20260910');
-  assert.equal(calls[11].max_tokens, 512);
+  assert.equal(calls[11].max_tokens, 4096);
   assert.match(JSON.stringify(calls[11].messages), /Synthèse fictive : dossier BLEU-42/);
   assert.doesNotMatch(JSON.stringify(calls[11].messages), /Échange fictif 1 BLEU-42/);
   assert.match(JSON.stringify(calls[11].messages), /Échange fictif 10/);
@@ -375,23 +375,49 @@ test('native condensation uses a separate approved and billed route without eras
   const { id: independent } = await independentCreated.json();
   assert.equal((await finished(request, cookie, independent)).status, 'complete');
   assert.doesNotMatch(JSON.stringify(calls[13].messages), /BLEU-42/);
+  // Turn 12 on the condensed conversation reuses the variant's checkpoint without re-running condensation.
+  assert.equal((await send('Suite sans re-condensation')).status, 202);
+  const reused = await finished(request, cookie, id);
+  assert.equal(reused.status, 'limited');
+  assert.equal(calls.length, 15, 'turn 12 reuses the condensation checkpoint and calls chat directly');
+  assert.equal(calls[14].model, 'deepseek/deepseek-v4.1-flash-20260910');
+  assert.match(JSON.stringify(calls[14].messages), /Synthèse fictive : dossier BLEU-42/);
+  assert.doesNotMatch(JSON.stringify(calls[14].messages), /Échange fictif 1 BLEU-42/);
+});
+
+test('condensation refusal and deletion during condensation never invoke conversational fallback', { timeout: 120_000, skip: !databaseUrl }, async t => {
+  const controls = {};
+  const { calls, origin: serviceOrigin } = await fakeInference(t, undefined, controls);
+  const request = await tenant(t, 'test', serviceOrigin);
+  const cookie = await login(request);
+  await configureFlash(request, serviceOrigin, { condensation: true });
+  let id;
+  const send = message => id
+    ? request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } })
+    : request('/api/chat/threads', { cookie, body: { message } });
+  for (let turn = 1; turn <= 10; turn++) {
+    const sent = await send(`Échange fictif ${turn}${turn === 1 ? ' BLEU-42' : ''}`);
+    assert.equal(sent.status, 202, await sent.clone().text());
+    if (!id) id = (await sent.json()).id;
+    assert.equal((await finished(request, cookie, id)).status, 'complete');
+  }
   controls.auxiliaryMode = 'refuse';
   assert.equal((await send('Condensation refusée')).status, 202);
   const refused = await finished(request, cookie, id);
   assert.equal(refused.status, 'error');
   assert.equal(refused.draft, 'Condensation refusée');
-  assert.equal(calls.length, 15, 'no fallback or conversational call after auxiliary refusal');
-  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 98);
+  assert.equal(calls.length, 11, 'no fallback or conversational call after auxiliary refusal');
+  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 70);
   controls.auxiliaryMode = 'hold';
   assert.equal((await send('Suppression pendant condensation')).status, 202);
-  for (let i = 0; calls.length < 16 && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal(calls.length, 16);
+  for (let i = 0; calls.length < 12 && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(calls.length, 12);
   assert.equal((await request(`/api/chat/threads/${id}`, { cookie, method: 'DELETE' })).status, 204);
   assert.equal((await request(`/api/chat/threads/${id}`, { cookie })).status, 404);
   await request.restart();
   assert.equal((await request(`/api/chat/threads/${id}`, { cookie })).status, 404);
-  assert.equal(calls.length, 16, 'deletion aborts and joins auxiliary generation without a conversational call');
-  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 98);
+  assert.equal(calls.length, 12, 'deletion aborts and joins auxiliary generation without a conversational call');
+  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 70);
 });
 
 test('condensation stop, receipt refusal and renewal settle the authorizing step only', { timeout: 90_000, skip: !databaseUrl }, async t => {

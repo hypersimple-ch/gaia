@@ -14,10 +14,11 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
+import { estimateOpenAIMessagesTokens, estimateTextTokens, resolveContextBudget } from './conversation-context.js';
 import type { CreditsStore } from './credits.js';
 import type { TenantDatabase } from './store.js';
 
-// Conservative Gaia text-context limit until #302 propagates route limits.
+// Legacy byte constant retained only as an export; route budgeting uses contextWindow and maxOutputTokens.
 export const defaultContextBytes = 128 * 1024;
 
 export type InferenceConnection = { id: string; label: string; endpoint: string; disabledAt?: string; createdAt: string; updatedAt: string };
@@ -233,7 +234,7 @@ export interface InferenceStore {
   selectCondensationRoute(): Promise<InferenceRoute | undefined>;
   selectMemoryRoute(): Promise<InferenceRoute | undefined>;
   knownPreference(id?: string): Promise<{ id: string; routeId: string } | undefined>;
-  fallbackRoutes(excludedRouteIds: string | string[], requiredBytes: number): Promise<InferenceRoute[]>;
+  fallbackRoutes(excludedRouteIds: string | string[], requiredBytes?: number): Promise<InferenceRoute[]>;
   // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
   // deployment constant.
   resolve(routeId: string): Promise<ResolvedRoute>;
@@ -508,10 +509,10 @@ export function inferenceStore(
       const attempted = await sql<{ id: string }>`select trace->>'id' as id from gaia_chat.model_attempt where trace->>'id' = ${id} limit 1`.execute(database);
       return attempted.rows[0] ? { id, routeId: id } : undefined;
     },
-    async fallbackRoutes(excludedRouteIds: string | string[], requiredBytes: number): Promise<InferenceRoute[]> {
+    async fallbackRoutes(excludedRouteIds: string | string[], _requiredBytes?: number): Promise<InferenceRoute[]> {
       const excluded = new Set(Array.isArray(excludedRouteIds) ? excludedRouteIds : [excludedRouteIds]);
       const stored = await storedChatRoutes();
-      if (!stored.length || requiredBytes > defaultContextBytes) return [];
+      if (!stored.length) return [];
       const settings = await readChatSettings();
       const eligible: InferenceRoute[] = [];
       for (const id of settings.fallbackOrder) {
@@ -602,8 +603,14 @@ export function inferenceStore(
           ? stepOptions.buildBody(resolved, fallback)
           : { ...stepOptions.body, model: resolved.model };
         const encodedBody = JSON.stringify(outgoingBody);
-        const requiredBytes = Buffer.byteLength(encodedBody);
-        if (requiredBytes > defaultContextBytes) {
+        const routeBudget = resolveContextBudget({
+          contextWindow: resolved.contextWindow,
+          maxOutputTokens: resolved.maxOutputTokens,
+        });
+        const requiredTokens = Array.isArray(outgoingBody.messages)
+          ? estimateOpenAIMessagesTokens(outgoingBody.messages)
+          : estimateTextTokens(encodedBody);
+        if (routeBudget.inputBudget <= 0 || requiredTokens > routeBudget.inputBudget) {
           if (canFallback && !fallback && hasMore) continue;
           throw new InferenceError('Le contexte dépasse la capacité de la route autorisée.', 'context_incompatible');
         }
