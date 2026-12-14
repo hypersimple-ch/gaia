@@ -141,13 +141,17 @@ function choiceText(line, key, text) {
   return shortOf(line.kind, key, text);
 }
 
-// Whether the screen and the entry differ by 2 px at most on every length of the most frequent value: a
-// difference the eye does not see.
-function invisible(line) {
+// Whether the eye barely sees the difference between the screen and the entry, on the most frequent value:
+// every length off by a pixel or two, or two colours whose channels differ by a few steps. Only a hint: the
+// card says so, and the simplest choice is enough.
+function barelyVisible(line) {
   const [first] = line.values ?? [];
   const lengths = (text) => [...String(text ?? '').matchAll(/(-?[\d.]+)px/g)].map(([, number]) => Number(number));
   const [found, expected] = [lengths(first?.found), lengths(first?.expected)];
-  return found.length > 0 && found.length === expected.length && found.every((value, index) => Math.abs(value - expected[index]) <= 2);
+  if (found.length > 0 && found.length === expected.length) return found.every((value, index) => Math.abs(value - expected[index]) <= 2);
+  const colour = (text) => /#([0-9a-f]{6})\b/i.exec(String(text ?? ''))?.[1].match(/../g).map((pair) => parseInt(pair, 16));
+  const [a, b] = [colour(first?.found), colour(first?.expected)];
+  return Boolean(a && b) && a.every((channel, index) => Math.abs(channel - b[index]) <= 10);
 }
 
 // What a card shows above its lines.
@@ -176,7 +180,7 @@ function lineView(line, card, part, number) {
     ? `<input type="text" name="detail" list="fiches" autocomplete="off" placeholder="Fiche" aria-label="Fiche à rattacher ou à créer : ${escape(line.title)}">` : '';
   return `<div class="line${line.kind === 'telephone' ? ' phone' : ''}" data-id="${escape(line.id)}" data-part="${escape(part.title)}" data-title="${escape(line.title)}">
       ${line.kind === 'telephone' ? thumbnailOf(line) : ''}
-      <p class="what">${sampleOf(line)}${escape(summaryOf(line))}${line.kind === 'desaccord' && invisible(line) ? ' <strong class="invisible">Différence invisible à l’œil (2 px au plus)</strong>' : ''}</p>
+      <p class="what">${sampleOf(line)}${escape(summaryOf(line))}${line.kind === 'desaccord' && barelyVisible(line) ? ' <strong class="invisible">Différence à peine visible : le choix le plus simple suffit</strong>' : ''}</p>
       <div class="choices" role="radiogroup" aria-label="Verdict : ${escape(line.title)}">${choices.map(([key, text]) => {
     const picture = pictureOf(line, key);
     return `<label class="option${picture ? ' drawn' : ''}" title="${escape(text)}">${picture}<span><input type="radio" name="${name}" value="${escape(key)}"> ${escape(choiceText(line, key, text))}</span></label>`;

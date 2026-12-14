@@ -229,13 +229,16 @@ function optionsOf(html, id) {
   }));
 }
 
-test('a difference of 2 px or less is said invisible', () => {
-  const html = compactPage(sample({ screen: [onScreen({ rule: 'hauteur', component: 'button-primary', element: primary, selector: '.gaia-button-primary', property: 'hauteur', found: '38px', expected: '36px' }),
-    onScreen({ rule: 'rayon', component: 'button-primary', element: primary, selector: '.gaia-button-primary', property: 'rayon', found: '16px', expected: 'controle 10px' })] }));
-  const said = (id) => /invisible/.test(html.split(`data-id="${id}"`)[1].split('class="choices"')[0]);
+test('a difference the eye barely sees is said so: a length off by a pixel or two, two colours almost alike', () => {
+  const on = (rule, property, found, expected) => onScreen({ rule, component: 'button-primary', element: primary, selector: '.gaia-button-primary', property, found, expected });
+  const html = compactPage(sample({ screen: [on('hauteur', 'hauteur', '38px', '36px'), on('rayon', 'rayon', '16px', 'controle 10px'),
+    on('fond', 'fond', '#E5E8ED', 'bulle-utilisateur #DDE4EC'), on('texte', 'couleur du texte', '#5B6270', 'obsidienne #0F1115')] }));
+  const said = (id) => /à peine visible/.test(html.split(`data-id="${id}"`)[1].split('class="choices"')[0]);
 
   assert.equal(said('desaccord:button-primary:hauteur'), true);
+  assert.equal(said('desaccord:button-primary:fond'), true);
   assert.equal(said('desaccord:button-primary:rayon'), false);
+  assert.equal(said('desaccord:button-primary:texte'), false);
 });
 
 test('each choice of a line shows what the screen will be after it: as today, or as the entry or the design token draws it', () => {
