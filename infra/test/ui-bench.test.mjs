@@ -77,6 +77,13 @@ const hiddenCloseName = /^(Fermer|Dismiss|Rejeter)$/;
 const hiddenCloseButtons = (page) => page.getByRole('button', { name: hiddenCloseName })
   .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
 
+test('a list of @gaia/ui in error inside a dialog points to its message', async (t) => {
+  const page = await openBench(browser, '/dialogue');
+  t.after(() => page.close());
+  await page.getByRole('dialog', { name: 'Renommer la conversation' }).waitFor();
+  assert.deepEqual(await invalidFields(page), ['Choisir un rôle Rôle → Choisissez un rôle.']);
+});
+
 test('the hidden button that closes a dialog is named « Fermer », also once a pending action is over', async (t) => {
   const page = await openBench(browser, '/dialogue');
   t.after(() => page.close());

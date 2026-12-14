@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  FieldErrorContext, InputContext, Provider, TextAreaContext, TextContext, TextField as AriaTextField, useSlottedContext,
+  FieldErrorContext, InputContext, Provider, TextAreaContext, TextContext, TextField as AriaTextField,
   type TextFieldProps,
 } from "react-aria-components";
 import { useContext, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -14,8 +14,11 @@ import { useContext, useLayoutEffect, useRef, type ReactNode } from "react";
  */
 export function useErrorMessageId(): string | undefined {
   const validation = useContext(FieldErrorContext);
-  const errorMessage = useSlottedContext(TextContext, "errorMessage");
-  return validation?.isInvalid ? errorMessage?.id : undefined;
+  // Read without useSlottedContext, which throws on a context without that slot: React Aria renders the
+  // children of a Select a second time, hidden, to build its collection, outside the Select's own contexts,
+  // where a Dialog's text context has a description slot only.
+  const text = useContext(TextContext) as { slots?: Record<string, { id?: string } | undefined> } | null;
+  return validation?.isInvalid ? text?.slots?.errorMessage?.id : undefined;
 }
 
 /** React Aria's TextField, whose input or text area in error points to its message by `aria-errormessage`. */
