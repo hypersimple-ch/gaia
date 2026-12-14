@@ -14,7 +14,7 @@ concurrency:
 jobs:
   checks:
     name: Types, infrastructure et journal
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       # Two commits: the merge commit of the pull request and, as its first
@@ -34,8 +34,10 @@ jobs:
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/backend' -r --if-present run test
       # The page inspection of the rendered design check (#179) loads static pages in Chromium.
       - uses: ./.github/actions/chromium
+      - run: pnpm exec playwright install chromium
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
       - run: node --test infra/test/*.test.mjs
-      - run: docker pull postgres:17-alpine && node --test infra/test/journal-retention.integration.mjs
+      - run: docker pull postgres:17-alpine && docker pull caddy:2.11.4-alpine && node --test infra/test/journal-retention.integration.mjs infra/test/backup-export.integration.mjs infra/test/backup-restore.integration.mjs
       # The design ratchet (#241): fails on a finding design-ecarts-connus.json
       # does not hold, on an entry no longer found, and on an entry the list of
       # the base branch does not hold, unless that list already holds the same
@@ -50,7 +52,7 @@ jobs:
 
   backend:
     name: Backend et lanceur PostgreSQL
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - &checkout
@@ -63,7 +65,7 @@ jobs:
 
   chat:
     name: Chat privé sur données fictives
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - *checkout
@@ -74,7 +76,7 @@ jobs:
 
   replay:
     name: Recette navigateur
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - *checkout
@@ -106,7 +108,7 @@ jobs:
 
   design-screen:
     name: Design à l'écran (${{ matrix.shard }}/3)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Each part renders every screen under two of the six passes (#191): the
     # whole no longer fits in 20 minutes on one runner. The console fournisseur
     # is built and rendered in parts 1 and 2, which hold Gaia par défaut (#192).
@@ -139,7 +141,7 @@ jobs:
 
   preview:
     name: Aperçus isolés (${{ matrix.shard }}/4)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
