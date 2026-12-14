@@ -201,7 +201,7 @@ async function feedbackShown(page, { enabled = true } = {}) {
 // The interrupteur pressed: the console asks the espace for the other state.
 async function feedbackChanged(page) {
   await feedbackShown(page);
-  await page.locator('.gaia-switch').click();
+  await page.locator('.gaia-switch').filter({ hasText: 'Recueillir les avis' }).click();
 }
 
 // The espace does not answer: the console cannot tell whether it collects avis.
@@ -210,6 +210,13 @@ async function feedbackUnavailable(page) {
   await capabilitiesShown(page);
   await page.getByText('Recueillir les avis : État indisponible').waitFor();
   await hydrated(page, '.provider-form-actions button');
+}
+
+const googleToolsUnread = { 'GET /api/google-tools/capabilities': answered(503, { error: 'unavailable' }) };
+async function googleToolsShown(page) {
+  await feedbackShown(page);
+  await page.getByRole('switch', { name: 'Google Drive (lecture)' }).and(page.locator(':checked')).waitFor({ state: 'attached' });
+  await page.getByRole('switch', { name: 'Google Docs' }).and(page.locator(':not(:checked)')).waitFor({ state: 'attached' });
 }
 
 // The routes IA of the espace, its current assignments shown and the section hydrated.
@@ -249,7 +256,7 @@ async function feedbackListed(page) {
   await page.getByRole('heading', { name: 'Avis', level: 1 }).waitFor();
   await page.locator('.feedback-table').getByRole('link', { name: espaceOuvert.nom }).first().waitFor();
   await page.locator('.feedback-message').filter({ hasText: 'Le bouton « Copier » ne répond pas sur mon téléphone.' }).waitFor();
-  await page.getByText('4 avis.', { exact: true }).waitFor();
+  await page.getByText('5 avis.', { exact: true }).waitFor();
   await hydrated(page, '.feedback-follow-up .gaia-refresh');
 }
 
@@ -812,8 +819,8 @@ export const consoleScreens = [
     path: pageOf('capabilities'),
     session: 'fournisseur',
     etats: [
-      // « Recueillir les avis » on, as the espace answers it.
-      { etat: 'repos', reached: feedbackShown },
+      // « Recueillir les avis » and Google tools at rest, as the espace answers them.
+      { etat: 'repos', reached: googleToolsShown },
       {
         etat: 'repos', variante: 'recueil des avis éteint',
         espaceFictif: { 'GET /api/feedback/setting': answered(200, fournisseur.recueilAvisEteint) },
@@ -826,6 +833,7 @@ export const consoleScreens = [
         async reached(page) {
           await unconfirmed(page, 'Capacités', reglagesDistants);
           await page.getByText('Recueil des avis indisponible : le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
+          await page.getByText('Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
         },
       },
       {
@@ -858,6 +866,15 @@ export const consoleScreens = [
         },
       },
       {
+        etat: 'erreur sous un champ', variante: 'outils Google indisponibles',
+        espaceFictif: googleToolsUnread,
+        async reached(page) {
+          await feedbackShown(page);
+          await page.getByText('Outils métier Google : État indisponible').waitFor();
+          await hydrated(page, '.provider-form-actions button');
+        },
+      },
+      {
         etat: 'erreur sous un champ', variante: 'modification non confirmée',
         reponses: { [`POST ${api}/feedback`]: answered(503, {}) },
         async reached(page) {
@@ -873,7 +890,17 @@ export const consoleScreens = [
         async reached(page) {
           await feedbackChanged(page);
           await feedbackSwitch(page).and(page.locator(':not(:checked)')).waitFor({ state: 'attached' });
-          await page.locator('.gaia-switch:not([data-pending])').waitFor();
+          await page.locator('.gaia-switch:not([data-pending])').filter({ hasText: 'Recueillir les avis' }).waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'désactiver un outil Google',
+        async reached(page) {
+          await googleToolsShown(page);
+          await page.locator('.gaia-switch').filter({ hasText: 'Google Drive (lecture)' }).click();
+          const dialog = page.getByRole('dialog');
+          await dialog.getByRole('heading', { name: 'Désactiver Google Drive (lecture) ?' }).waitFor();
+          await dialog.getByRole('button', { name: 'Annuler' }).and(page.locator(':focus')).waitFor();
         },
       },
       {
@@ -890,7 +917,6 @@ export const consoleScreens = [
     exclus: {
       vide: noList,
       'accès retiré': sessionLapsed,
-      'dialogue ouvert': noDialog,
     },
   },
   {
@@ -1369,7 +1395,7 @@ export const consoleScreens = [
           await feedbackListed(page);
           await page.getByRole('button', { name: 'Actualiser les avis' }).click();
           await refreshing(page, 'Actualiser les avis');
-          await page.getByText('4 avis.', { exact: true }).waitFor();
+          await page.getByText('5 avis.', { exact: true }).waitFor();
         },
       },
       {

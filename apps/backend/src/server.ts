@@ -5,6 +5,7 @@ import { privateChat } from './chat.js';
 import { tenantApp } from './app.js';
 import { creditsStore } from './credits.js';
 import { googleLoginBroker } from './google-login.js';
+import { googleToolsBrokerClient } from './google-tools.js';
 import { inferenceStore } from './inference.js';
 import { purgeExpiredAdminEvents } from './journal-retention.js';
 import { migrate } from './migrate.js';
@@ -27,6 +28,8 @@ if (authSecret.length < 32) throw new Error('BETTER_AUTH_SECRET must contain at 
 const provisionSecret = required('PROVISION_SECRET');
 const brokerOrigin = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
 const google = brokerOrigin ? googleLoginBroker(brokerOrigin, origin, provisionSecret) : undefined;
+const toolsBrokerOrigin = process.env.GAIA_GOOGLE_TOOLS_BROKER_ORIGIN ?? brokerOrigin;
+const googleToolsBroker = toolsBrokerOrigin ? googleToolsBrokerClient(toolsBrokerOrigin, origin, provisionSecret) : undefined;
 const rawPort = process.env.PORT ?? '3001';
 const port = Number(rawPort);
 if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 0 || port > 65535) {
@@ -55,7 +58,7 @@ const credits = creditsStore(database);
 const inference = inferenceStore(database, authSecret, { credits });
 const chat = privateChat(database, required('DATABASE_URL'), { credits, inference });
 await chat.start();
-const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat, { credits, inference });
+const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat, { credits, inference, googleToolsBroker });
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) => {
   console.log(`Gaia backend listening on port ${address.port}`);
 });

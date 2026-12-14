@@ -79,7 +79,8 @@ function composeInvocation(path, project, args, { development, image } = {}) {
   for (const key of ['GAIA_TENANT_IMAGE', 'TENANT_HOST', 'PUBLIC_ORIGIN', 'POSTGRES_PASSWORD',
     'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES',
     'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED',
-    'GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET', 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN']) delete env[key];
+    'GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET', 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN',
+    'GOOGLE_TOOLS_CLIENT_ID', 'GOOGLE_TOOLS_CLIENT_SECRET']) delete env[key];
   if (image) env.GAIA_TENANT_IMAGE = image;
   const files = ['-f', join(path, 'compose.yaml'), '-f', join(path, 'local.yaml')];
   if (development) {

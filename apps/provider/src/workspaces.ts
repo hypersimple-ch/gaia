@@ -3,7 +3,14 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEq
 import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
+import {
+  brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput,
+} from '@gaia/provisioning';
+import {
+  googleToolsCapabilitiesResponseSchema,
+  type GoogleToolCapability,
+  type GoogleToolsCapabilitiesSetting,
+} from '@gaia/provisioning/google-tools';
 import { providerLog } from './log.ts';
 import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
 import type { AiUsage } from './ai-usages.ts';
@@ -30,6 +37,8 @@ export type ProviderCredits = {
 };
 
 export type GoogleLoginSetting = { google: boolean; revision: number };
+export type GoogleToolsSetting = GoogleToolsCapabilitiesSetting;
+export type GoogleToolsCapabilityChange = { capability: GoogleToolCapability; enabled: boolean; revision: number };
 // Whether an espace collects avis d’utilisateur (ticket #238), as the espace itself answers it.
 export type FeedbackSetting = { enabled: boolean };
 
@@ -52,6 +61,8 @@ export type WorkspaceStore = {
   updateCredits(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
   updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting): Promise<GoogleLoginSetting>;
+  readGoogleToolsCapabilities(slug: string): Promise<GoogleToolsSetting>;
+  updateGoogleToolsCapabilities(slug: string, change: GoogleToolsCapabilityChange): Promise<GoogleToolsSetting>;
   // « Recueillir les avis » (ticket #238): read in the espace, and confirmed against the state it applied.
   readFeedbackSetting(slug: string): Promise<FeedbackSetting>;
   updateFeedbackSetting(slug: string, change: FeedbackSetting): Promise<FeedbackSetting>;
@@ -138,6 +149,8 @@ function deploymentCommand() {
   const env = { ...process.env };
   delete env.GOOGLE_LOGIN_CLIENT_ID;
   delete env.GOOGLE_LOGIN_CLIENT_SECRET;
+  delete env.GOOGLE_TOOLS_CLIENT_ID;
+  delete env.GOOGLE_TOOLS_CLIENT_SECRET;
   const providerOrigin = process.env.GAIA_PROVIDER_ORIGIN;
   if (!env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN && providerOrigin?.startsWith('https://')) env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN = providerOrigin;
   for (const key of Object.keys(env)) if (key.startsWith('GAIA_PROVIDER_')) delete env[key];
@@ -326,6 +339,30 @@ async function requestGoogleLoginSetting(target: Deployment, change?: GoogleLogi
     throw new InputError('Modification de la connexion Google non confirmée.');
   }
   return { google: data.google, revision: data.revision };
+}
+
+async function requestGoogleToolsCapabilities(target: Deployment, change?: GoogleToolsCapabilityChange): Promise<GoogleToolsSetting> {
+  const response = await fetch(`${target.origin}/api/google-tools/capabilities`, {
+    method: change ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(change && { 'content-type': 'application/json' }) },
+    body: change && JSON.stringify(change),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new InputError('Impossible de vérifier les outils métier Google.');
+  }
+  const raw = await readTenantJson(response);
+  // Tolerate optional `aborted` count returned on capability deactivation.
+  const payload = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? { capabilities: (raw as Record<string, unknown>).capabilities, revision: (raw as Record<string, unknown>).revision }
+    : raw;
+  const parsed = googleToolsCapabilitiesResponseSchema.safeParse(payload);
+  if (!parsed.success) throw new InputError('Réglage des outils métier Google inattendu.');
+  const { data } = parsed;
+  if (change && (data.capabilities[change.capability] !== change.enabled || data.revision !== change.revision + 1)) {
+    throw new InputError('Modification des outils métier Google non confirmée.');
+  }
+  return data;
 }
 
 async function requestFeedbackSetting(target: Deployment, change?: FeedbackSetting): Promise<FeedbackSetting> {
@@ -753,6 +790,18 @@ export function openWorkspaces(): WorkspaceStore {
         return await requestGoogleLoginSetting(target, change);
       } catch {
         throw new InputError('Modification de la connexion Google non confirmée. Actualisez avant de réessayer.');
+      }
+    },
+    async readGoogleToolsCapabilities(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      return requestGoogleToolsCapabilities(target);
+    },
+    async updateGoogleToolsCapabilities(slug: string, change: GoogleToolsCapabilityChange) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      try {
+        return await requestGoogleToolsCapabilities(target, change);
+      } catch {
+        throw new InputError('Modification des outils métier Google non confirmée. Actualisez avant de réessayer.');
       }
     },
     async readFeedbackSetting(slug: string) {

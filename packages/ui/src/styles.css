@@ -1119,6 +1119,7 @@ body {
   border: 1px solid var(--field-border);
   border-radius: 12px;
   padding: 0.625rem 0.875rem;
+  color: var(--foreground);
   font-size: 0.875rem;
 }
 
@@ -2036,5 +2037,77 @@ body:has(.auth-panel) .gaia-action-toast-close {
   .gaia-markdown a:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+}
+
+.gaia-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 16px 0;
+  color: var(--foreground);
+  border-block-end: 1px solid var(--border);
+}
+
+h2 + .gaia-settings-row {
+  border-block-start: 1px solid var(--border);
+}
+
+.gaia-settings-row-icon {
+  flex: none;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 999px;
+  border: 1px solid #c3ccd7;
+  background: var(--surface);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+
+.gaia-settings-row-body {
+  flex: 1 1 15rem;
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.gaia-settings-row-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.gaia-settings-row-content {
+  display: grid;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  max-inline-size: 66ch;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.gaia-settings-row-content > p {
+  margin: 0;
+}
+
+.gaia-settings-row-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+@media (forced-colors: active) {
+  .gaia-settings-row {
+    border-color: CanvasText;
+  }
+  .gaia-settings-row-icon {
+    border-color: ButtonText;
+    color: ButtonText;
+    background: Canvas;
   }
 }

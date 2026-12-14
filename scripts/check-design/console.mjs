@@ -49,6 +49,16 @@ export const connexionGoogleDesactivee = { google: false, revision: 3 };
 export const recueilAvis = { enabled: true };
 export const recueilAvisEteint = { enabled: false };
 
+// Google tools capabilities of an espace (GET /api/google-tools/capabilities, ticket #40).
+export const outilsGoogle = {
+  capabilities: { drive_read: true, docs: false, gmail: true, sheets: false },
+  revision: 2,
+};
+export const outilsGoogleEteints = {
+  capabilities: { drive_read: false, docs: false, gmail: false, sheets: false },
+  revision: 0,
+};
+
 // The avis d'utilisateur each espace answers (GET /api/feedback/provider), newest first: fictitious people
 // and messages, each page of the closed list, a message of several lines and a long address. An espace of the
 // inventory that is not named here answers that it has none.
@@ -63,6 +73,8 @@ const avisParEspace = {
   'carbone-architectes': [
     avis('9c3e5f7a-4d16-4b92-8e0f-1a2b3c4d5e68', '2026-12-12T08:05:00.000Z', 'l.favre@carbone-architectes.example', 'administration-credits',
       'Je ne comprends pas la différence entre l’enveloppe et le budget individuel.\n\nEst-ce que les crédits non utilisés reviennent à l’entreprise à la fin du mois ?'),
+    avis('3f5b7d9e-1c24-4e68-b0d2-4a6c8e0f2b37', '2026-12-11T10:15:00.000Z', 'claire.dubois@carbone-architectes.example', 'reglages',
+      'Connexion Google facile à trouver dans les réglages.'),
     avis('2e4a6c8e-0b13-4d57-a9c1-3f5b7d9e1a26', '2026-12-10T16:48:00.000Z', 'jean-baptiste.de-montmollin@carbone-architectes.example', 'administration-utilisateurs',
       'Très pratique pour inviter mes collègues, merci.'),
   ],
