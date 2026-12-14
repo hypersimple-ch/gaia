@@ -232,7 +232,6 @@ test('Google-login user must connect the same Google subject, while password-log
     status: 'disconnected',
     accountEmail: null,
     loginEmail: email,
-    usesGoogleLogin: true,
   });
 
   // Wrong Google account for Google-login user -> rejected, nothing stored.
@@ -264,7 +263,6 @@ test('Google-login user must connect the same Google subject, while password-log
     status: 'connected',
     accountEmail: 'renamed@example.test',
     loginEmail: email,
-    usesGoogleLogin: true,
   });
 
   // Tokens are encrypted at rest in PostgreSQL.
@@ -276,7 +274,6 @@ test('Google-login user must connect the same Google subject, while password-log
   // Password-login colleague on same space is still disconnected (per-user isolation) and can connect another Google account.
   const colleagueBefore = await (await alpine.request('/api/settings/google-tools', undefined, colleagueSession)).json();
   assert.equal(colleagueBefore.status, 'disconnected');
-  assert.equal(colleagueBefore.usesGoogleLogin, false);
 
   const colleagueStart = await alpine.request('/api/google-tools/start', {}, colleagueSession);
   const colleagueCb = await brokerToolsCallback(alpine.toolsBroker, alpine, colleagueStart, colleagueSession, 'other-account');

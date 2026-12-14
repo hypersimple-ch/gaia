@@ -276,7 +276,6 @@ export function tenantApp(
     proof: toolsOpaque,
     userId: z.string().min(1),
     revision: z.number().int().min(0),
-    isReauth: z.boolean(),
     expiresAt: z.number(),
   });
   const toolsCookieName = `${origin.startsWith('https:') ? '__Secure-' : ''}gaia-${createHash('sha256').update(origin).digest('hex').slice(0, 16)}-google-tools-challenge`;
@@ -334,7 +333,6 @@ export function tenantApp(
       proof,
       userId: session.user.id,
       revision: check.revision,
-      isReauth: check.isReauth,
       expiresAt: Date.now() + toolsCookieOptions.maxAge * 1000,
     });
     setCookie(context, toolsCookieName, cookieValue, toolsCookieOptions);

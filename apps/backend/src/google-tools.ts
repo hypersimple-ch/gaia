@@ -47,7 +47,6 @@ export type GoogleToolsSettingsView = {
   status: GoogleToolsSettingsStatus;
   accountEmail: string | null;
   loginEmail: string;
-  usesGoogleLogin: boolean;
 };
 
 export type AcquireTokenResult =
@@ -323,7 +322,6 @@ export function googleToolsStore(
       status: computeStatus(capabilities, connection, userId),
       accountEmail: connection?.google_email ?? null,
       loginEmail: member.email,
-      usesGoogleLogin: member.google_subject !== null,
     };
   }
 
@@ -360,7 +358,7 @@ export function googleToolsStore(
     settingsView,
 
     async startAuthCheck(userId: string): Promise<
-      { ok: true; scopes: string[]; revision: number; loginHint?: string; isReauth: boolean }
+      { ok: true; scopes: string[]; revision: number; loginHint?: string }
       | { ok: false; reason: 'unauthorized' | 'disabled' }
     > {
       const member = await database.selectFrom('gaia_member as member')
@@ -381,7 +379,6 @@ export function googleToolsStore(
         scopes: requiredGoogleToolsScopes(capabilities),
         revision,
         ...(loginHint ? { loginHint } : {}),
-        isReauth: Boolean(existing),
       };
     },
 
@@ -479,30 +476,23 @@ export function googleToolsStore(
         return { ok: false, reason: 'reauthorize_required' };
       }
 
-      const tokens = decryptTokens(userId, connection.google_subject, connection.tokens_ciphertext);
-      if (!tokens) {
+      async function markNeedsReauth(): Promise<AcquireTokenResult> {
         await database.updateTable('gaia_google_tools_connection').set({ needs_reauth: true })
           .where('user_id', '=', userId).execute();
         return { ok: false, reason: 'reauthorize_required' };
       }
 
+      const tokens = decryptTokens(userId, connection.google_subject, connection.tokens_ciphertext);
+      if (!tokens) return markNeedsReauth();
+
       let accessToken = tokens.accessToken;
       const expired = connection.expires_at !== null && connection.expires_at.getTime() <= Date.now() + 30_000;
       if (expired) {
-        if (!tokens.refreshToken) {
-          await database.updateTable('gaia_google_tools_connection').set({ needs_reauth: true })
-            .where('user_id', '=', userId).execute();
-          return { ok: false, reason: 'reauthorize_required' };
-        }
+        if (!tokens.refreshToken) return markNeedsReauth();
         if (!broker) return { ok: false, reason: 'unavailable' };
         const refreshed = await broker.refresh(tokens.refreshToken);
         if (!refreshed.ok) {
-          if (refreshed.reason === 'revoked') {
-            await database.updateTable('gaia_google_tools_connection').set({ needs_reauth: true })
-              .where('user_id', '=', userId).execute();
-            return { ok: false, reason: 'reauthorize_required' };
-          }
-          return { ok: false, reason: 'unavailable' };
+          return refreshed.reason === 'revoked' ? markNeedsReauth() : { ok: false, reason: 'unavailable' };
         }
         accessToken = refreshed.data.accessToken;
         const nextRefresh = refreshed.data.refreshToken ?? tokens.refreshToken;

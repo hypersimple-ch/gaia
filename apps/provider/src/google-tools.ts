@@ -9,8 +9,8 @@ function isInvalidGrant(error: unknown): boolean {
   return typeof candidate.message === 'string' && candidate.message.includes('invalid_grant');
 }
 
-function parseScopes(raw: string | undefined, fallback: string[] = []): string[] {
-  if (!raw) return fallback;
+function parseScopes(raw: string | undefined): string[] {
+  if (!raw) return [];
   return raw.split(/\s+/).map((scope) => normalizeGoogleScope(scope.trim())).filter(Boolean);
 }
 

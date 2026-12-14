@@ -492,35 +492,30 @@ const googleToolsDisconnected = {
   status: 'disconnected',
   accountEmail: null,
   loginEmail: 'lea@example.test',
-  usesGoogleLogin: false,
 };
 const googleToolsConnected = {
   capabilities: ['drive_read', 'gmail'],
   status: 'connected',
   accountEmail: 'lea.personnelle@example.test',
   loginEmail: 'lea@example.test',
-  usesGoogleLogin: false,
 };
 const googleToolsReauth = {
   capabilities: ['drive_read', 'docs', 'gmail'],
   status: 'reauthorize_required',
   accountEmail: 'lea.personnelle@example.test',
   loginEmail: 'lea@example.test',
-  usesGoogleLogin: false,
 };
 const googleToolsDisabled = {
   capabilities: [],
   status: 'disabled',
   accountEmail: null,
   loginEmail: 'lea@example.test',
-  usesGoogleLogin: false,
 };
 const googleToolsWrongAccount = {
   capabilities: ['drive_read', 'gmail'],
   status: 'disconnected',
   accountEmail: null,
   loginEmail: 'lea@example.test',
-  usesGoogleLogin: true,
 };
 
 async function settingsShown(page, text) {

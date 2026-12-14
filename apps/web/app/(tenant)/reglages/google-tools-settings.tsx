@@ -16,7 +16,6 @@ type GoogleToolsSettingsData = {
   status: GoogleToolsStatus;
   accountEmail: string | null;
   loginEmail: string;
-  usesGoogleLogin: boolean;
 };
 
 type OAuthOutcome = "connected" | "reauthorized" | "wrong_account" | "failed";
