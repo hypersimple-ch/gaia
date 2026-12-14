@@ -27,7 +27,7 @@ import { consoleReaders, consoleScreens, consoleSessions } from './check-design/
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { inspectRenderedPage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
-import { capturesConfig, concurrencyOf, prepareCapturesDir, runTasks } from './check-design/runner.mjs';
+import { capturesConfig, concurrencyOf, prepareCapturesDir, RunnerOptionError, runTasks } from './check-design/runner.mjs';
 import { captureName, coverageOf, notReached, planOf, ScreenListError, screens, selectScreens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
 import { startDisposableConsoles, withDisposableRun } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
@@ -307,7 +307,7 @@ try {
     shard,
   });
 } catch (error) {
-  if (error instanceof DesignError || error instanceof ScreenListError) stop(name, error.message);
+  if (error instanceof DesignError || error instanceof ScreenListError || error instanceof RunnerOptionError) stop(name, error.message);
   throw error;
 }
 
@@ -375,18 +375,17 @@ if (selection.needsTenant) {
       // The console fournisseur, only when selected console screens run under Gaia par défaut.
       const consoles = selection.needsConsole ? await startConsoles(tenant) : undefined;
       const found = [];
+      const appPasses = new Set(selection.appPasses);
+      const consolePasses = new Set(selection.consolePasses);
       for (const apparence of apparences) {
-        const own = shard.passes.filter((pass) => pass.apparence === apparence);
+        const own = shard.passes.filter((pass) => pass.apparence === apparence && (appPasses.has(pass) || consolePasses.has(pass)));
         if (!own.length) continue;
-        const appOwn = own.filter((pass) => selection.appPasses.includes(pass));
-        const consoleOwn = own.filter((pass) => selection.consolePasses.includes(pass));
-        if (!appOwn.length && !consoleOwn.length) continue;
         tenant.signal.throwIfAborted();
         tenant.stage(`apparence ${apparence.nom}`);
         await setApparence(admin, tenant, apparence);
         for (const pass of own) {
-          if (appOwn.includes(pass)) found.push(...await inspectPlan(browser, tenant, appPlan, () => site, pass));
-          if (consoleOwn.includes(pass)) found.push(...await inspectPlan(browser, tenant, selectedConsolePlan, (render) => consoles[render.inventaire ?? 'remplie'], pass));
+          if (appPasses.has(pass)) found.push(...await inspectPlan(browser, tenant, appPlan, () => site, pass));
+          if (consolePasses.has(pass)) found.push(...await inspectPlan(browser, tenant, selectedConsolePlan, (render) => consoles[render.inventaire ?? 'remplie'], pass));
         }
       }
       return found;

@@ -15,7 +15,7 @@ import * as chat from '../../scripts/check-design/chat.mjs';
 import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
-import { capturesConfig, concurrencyOf, defaultConcurrency, prepareCapturesDir } from '../../scripts/check-design/runner.mjs';
+import { capturesConfig, concurrencyOf, defaultConcurrency, prepareCapturesDir, RunnerOptionError, runTasks } from '../../scripts/check-design/runner.mjs';
 import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
 import { withDisposableRun } from '../../scripts/disposable-console.mjs';
 
@@ -630,15 +630,16 @@ test('a screenshot is named screen, state and variant, apparence, forced colours
     'invitation_repos_gaia-par-defaut_couleurs-forcees_1366px.png');
 });
 
-test('concurrency defaults to a bounded parallelism and accepts positive integers while rejecting invalid values', () => {
+test('concurrency defaults to a bounded parallelism and accepts positive integers while rejecting invalid values', async () => {
   assert.equal(defaultConcurrency(), Math.min(4, Math.max(1, availableParallelism())));
   assert.equal(concurrencyOf(undefined), defaultConcurrency());
   for (const [text, expected] of [['1', 1], ['2', 2], ['4', 4]]) {
     assert.equal(concurrencyOf(text), expected);
   }
   for (const bad of ['', '0', '-1', '1.5', 'abc', ' 2', '2px']) {
-    assert.throws(() => concurrencyOf(bad), ScreenListError, String(bad));
+    assert.throws(() => concurrencyOf(bad), RunnerOptionError, String(bad));
   }
+  await assert.rejects(() => runTasks([], async () => [], { concurrency: 0 }), RunnerOptionError);
 });
 
 test('the CLI of check-design-screen rejects invalid --concurrency with exit code 2 before starting Docker or Chromium, and accepts valid values', () => {
@@ -825,6 +826,17 @@ test('withDisposableRun cleans up in LIFO order, removes temp dir, and sets exit
   });
   assert.equal(process.exitCode, 1);
   assert.equal(existsSync(keptDir), true);
+
+  // Custom prefix and initialStage are respected when provided.
+  let customWorkDir;
+  process.exitCode = undefined;
+  await withDisposableRun(async (run) => {
+    customWorkDir = run.work;
+    assert.match(customWorkDir, /gaia-preview-/);
+    throw Error('early');
+  }, { prefix: 'gaia-preview-', initialStage: 'construction' });
+  assert.equal(process.exitCode, 1);
+  assert.equal(existsSync(customWorkDir), false);
 });
 
 test('check-design-screen CLI rejects invalid --ecran, --console, and zero-render shard options before Docker or Chromium', () => {
@@ -856,10 +868,10 @@ test('capturesConfig resolves default or custom captures directory, supports --n
   });
   assert.deepEqual(capturesConfig({ noCaptures: true, defaultDir }), { enabled: false, dir: null });
 
-  assert.throws(() => capturesConfig({ captures: '', defaultDir }), ScreenListError);
-  assert.throws(() => capturesConfig({ captures: '   ', defaultDir }), ScreenListError);
-  assert.throws(() => capturesConfig({ captures: './custom', noCaptures: true, defaultDir }), ScreenListError);
-  assert.throws(() => capturesConfig({ captures: '', noCaptures: true, defaultDir }), ScreenListError);
+  assert.throws(() => capturesConfig({ captures: '', defaultDir }), RunnerOptionError);
+  assert.throws(() => capturesConfig({ captures: '   ', defaultDir }), RunnerOptionError);
+  assert.throws(() => capturesConfig({ captures: './custom', noCaptures: true, defaultDir }), RunnerOptionError);
+  assert.throws(() => capturesConfig({ captures: '', noCaptures: true, defaultDir }), RunnerOptionError);
 });
 
 test('prepareCapturesDir cleans only the active directory when enabled and preserves existing files when disabled', (t) => {
