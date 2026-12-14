@@ -338,7 +338,7 @@ async function inspectPlan(browser, run, list, siteOf, pass) {
       .map((viewport) => ({
         render,
         viewport,
-        serial: Object.keys(render.espaceFictif ?? {}).length > 0,
+        serial: render.serie || Object.keys(render.espaceFictif ?? {}).length > 0,
         label: `écran ${render.ecran}, ${stateLabel(render)}, ${passLabel(pass)}, ${viewport.width} px`,
       })));
   run.stage(passLabel(pass));
