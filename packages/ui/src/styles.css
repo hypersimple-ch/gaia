@@ -795,8 +795,7 @@ body {
   }
 }
 
-.gaia-tooltip,
-.chat-tooltip {
+.gaia-tooltip {
   z-index: 120;
   max-inline-size: min(260px, calc(100vw - 24px));
   padding: 6px 10px;
@@ -812,8 +811,7 @@ body {
   .gaia-readonly-control[data-layout="overlay"] > .gaia-input,
   .gaia-readonly-control[data-layout="inline"],
   .gaia-button.gaia-copy-button { border-radius: 999px; corner-shape: squircle; }
-  .gaia-tooltip,
-  .chat-tooltip { border-radius: 16px; corner-shape: squircle; }
+  .gaia-tooltip { border-radius: 16px; corner-shape: squircle; }
 }
 
 .auth-panel .gaia-button { font-weight: 500; }
@@ -1913,12 +1911,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   display: none;
 }
 
-.gaia-icon-button.gaia-markdown-code-copy {
-  display: inline-flex;
-  position: relative;
-  align-items: center;
-  justify-content: center;
-  flex: none;
+.gaia-button.gaia-icon-button.gaia-markdown-code-copy {
   inline-size: 2rem;
   block-size: 2rem;
   height: 2rem;
@@ -1928,28 +1921,16 @@ body:has(.auth-panel) .gaia-action-toast-close {
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
-  cursor: pointer;
-}
-
-.gaia-icon-button.gaia-markdown-code-copy > svg {
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
   flex: none;
-  pointer-events: none;
 }
 
-.gaia-icon-button.gaia-markdown-code-copy:is([data-hovered]:not([data-pending]), :hover) {
+.gaia-button.gaia-icon-button.gaia-markdown-code-copy:is([data-hovered]:not([data-pending]), :hover) {
   background: var(--border);
   color: var(--foreground);
 }
 
-.gaia-icon-button.gaia-markdown-code-copy:is(:focus-visible, [data-focus-visible]) {
-  outline: 2px solid var(--focus, currentColor);
-  outline-offset: 2px;
-}
-
 @media (pointer: coarse) {
-  .gaia-icon-button.gaia-markdown-code-copy::before {
+  .gaia-button.gaia-icon-button.gaia-markdown-code-copy::before {
     content: "";
     position: absolute;
     inset: min(0px, (100% - 2.75rem) / 2);
@@ -1957,7 +1938,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 @supports (corner-shape: squircle) {
-  .gaia-icon-button.gaia-markdown-code-copy {
+  .gaia-button.gaia-icon-button.gaia-markdown-code-copy {
     border-radius: 999px;
     corner-shape: squircle;
   }
@@ -2046,12 +2027,8 @@ body:has(.auth-panel) .gaia-action-toast-close {
   .gaia-markdown hr {
     border-color: CanvasText;
   }
-  .gaia-icon-button.gaia-markdown-code-copy {
+  .gaia-button.gaia-icon-button.gaia-markdown-code-copy {
     border: 1px solid ButtonText;
-  }
-  .gaia-icon-button.gaia-markdown-code-copy:is(:focus-visible, [data-focus-visible]) {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
   }
   .gaia-markdown a {
     color: LinkText;
