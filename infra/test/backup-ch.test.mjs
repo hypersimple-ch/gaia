@@ -457,7 +457,9 @@ test('backup-ch.mjs restore replaces VM cleanly, cleans staging & old VM, and le
   assert.equal(keys.some((k) => k.startsWith('restore/')), false);
   assert.equal(keys.filter((k) => k.startsWith('backups/') && k.endsWith('.pgdump.age')).length, 1);
 
-  // Old VM deleted, replacement + sibling VM remain
+  // Old VM stopped before cutover check and deleted afterwards; replacement + sibling VM remain
+  const calls = f.readCloud().calls.map(({ args }) => args.slice(0, 2).join(' '));
+  assert.ok(calls.includes('server stop'), 'old VM must be stopped before HTTPS readiness check');
   const remainingServers = f.readCloud().servers.map((s) => s.ID);
   assert.equal(remainingServers.includes(f.vm), false);
   assert.equal(remainingServers.includes(summary.server), true);

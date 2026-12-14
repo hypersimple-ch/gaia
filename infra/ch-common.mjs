@@ -391,9 +391,7 @@ mkdir -p /run/gaia-backup && chmod 0700 /run/gaia-backup
 systemctl enable --now docker
 ${composeBase} up -d postgres
 /opt/gaia/restore.sh
-${composeBase} up -d
-systemctl daemon-reload
-systemctl enable --now gaia-backup-agent.service
+${composeBase} up -d backend web
 ready=0
 for i in $(seq 1 90); do
   if ${composeBase} exec -T backend node -e "fetch('http://127.0.0.1:4000/api/branding').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
@@ -406,6 +404,9 @@ if [ "$ready" -ne 1 ]; then
   echo GAIA_RESTORE_FAILED; echo GAIA_RESTORE_FAILED > /dev/console 2>/dev/null || true
   exit 1
 fi
+${composeBase} up -d gateway
+systemctl daemon-reload
+systemctl enable --now gaia-backup-agent.service
 echo GAIA_RESTORE_READY; echo GAIA_RESTORE_READY > /dev/console 2>/dev/null || true`;
 
 export function cloudConfig(state, { restore } = {}) {

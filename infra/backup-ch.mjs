@@ -426,6 +426,14 @@ async function restoreTenant(root, slug, backupKey) {
     delete state.pendingRestoreServer;
     saveState(file, state);
 
+    // Stop the old VM before polling HTTPS so Neutron cutover lag cannot let it answer for the new VM.
+    if (previousServer && previousServer !== newServer) {
+      const prev = await os.json('server', 'show', previousServer, '-c', 'status').catch(() => null);
+      if (prev?.status === 'ACTIVE') {
+        await os.runCli('server', 'stop', previousServer).catch(() => {});
+      }
+    }
+
     await waitForTenant(state.origin, 720_000);
     await s3.deleteObject(state.backupBucket, stagingKey);
     if (previousServer && previousServer !== newServer) {

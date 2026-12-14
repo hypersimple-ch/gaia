@@ -94,6 +94,13 @@ switch (operation) {
     output({ id: server.ID, status: server.status || 'ACTIVE', properties: { gaia_slug: server.slug } });
     break;
   }
+  case 'server stop': {
+    const target = cloud.servers.find(({ ID }) => ID === arg);
+    if (!target) output(undefined, 1);
+    target.status = 'SHUTOFF';
+    output();
+    break;
+  }
   case 'server delete': {
     const id = arg === '--wait' ? args[3] : arg;
     const target = cloud.servers.find(({ ID }) => ID === id);
