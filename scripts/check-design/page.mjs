@@ -183,18 +183,18 @@ async function collect({ components, exceptions, interactive, properties, survey
   };
 
   // Each pictogram (an svg) placed before a text, outside a control, and each ⓘ button of @gaia/ui that
-  // follows a heading: how far its middle lies below the middle of the first line of that text (`offset`, in
-  // pixels, negative above), its box as it is drawn (`drawn`) and, when a flex box can shrink it, as it is
-  // when nothing shrinks it (`whole`). A pictogram inside a button, a link or another control goes with its
+  // follows a heading (`subject` says which): how far its middle lies below the middle of the first line of
+  // that text (`offset`, in pixels, negative above), its box as it is drawn (`drawn`) and, when a flex box
+  // can shrink it, as it is when nothing shrinks it (`whole`). A pictogram inside a button, a link or another control goes with its
   // label, which its entry describes: it is left out, and so is a hidden or exempted one, and one whose text
   // does not start beside it, as under it.
   function pictogramsBesideTexts() {
     const found = [];
     const middle = ({ top, height }) => top + height / 2;
-    const measured = (element, line) => {
+    const measured = (subject, element, line) => {
       const box = element.getBoundingClientRect();
       found.push({
-        label: describe(element), box: boxOf(element), text: line.text, offset: middle(box) - middle(line.box),
+        subject, label: describe(element), box: boxOf(element), text: line.text, offset: middle(box) - middle(line.box),
         drawn: { width: box.width, height: box.height }, whole: unshrunk(element),
       });
     };
@@ -203,13 +203,13 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (!holder || holder.closest('svg') || !shown(pictogram) || insideExempt(pictogram) || tuckedAway(pictogram)
         || ancestry(holder).some((node) => controlElements.has(node))) continue;
       const line = firstLineAfter(pictogram);
-      if (line && line.box.left >= pictogram.getBoundingClientRect().right - 0.5) measured(pictogram, line);
+      if (line && line.box.left >= pictogram.getBoundingClientRect().right - 0.5) measured('pictogramme', pictogram, line);
     }
     for (const button of document.querySelectorAll('.gaia-info-button')) {
       const heading = button.previousElementSibling;
       if (!heading?.matches('h1, h2, h3, h4, h5, h6') || !shown(button) || insideExempt(button)) continue;
       const line = firstLineOf(heading);
-      if (line) measured(button, line);
+      if (line) measured('bouton ⓘ', button, line);
     }
     return found;
   }
@@ -1077,15 +1077,15 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 // `inspect(page, apparence, { forcedColours })` returns the findings of one page open in Chromium, rendered
 // with the given apparence de l'espace; with `forcedColours`, the page is rendered under forced-colours
 // emulation and only the rule of forced colours applies, to the borders of buttons and fields and to the
-// colours of pictograms. A page that is not under forced colours with
-// `forcedColours`, or is under them without, stops the inspection. The rules of overflow, and the phone
-// variants of the component entries, apply when the page is at most 390 px wide. A selector exception that
-// names one rule exempts its elements from that rule only: the page is gathered once more for each rule
-// such exceptions name. Each finding names its rule, the element, the value found and what is expected; a
-// component finding also names its component, its selector and what it compares (`property`). A finding on
-// an element with or without an entry gives its box (`box`, see boxOf in collect). Height, width and size are those of the element's
-// border box as it is drawn: a transform still running would change them, so a page is inspected at rest
-// (`atRest`). A selector Chromium cannot read is a DesignError, not a finding.
+// colours of pictograms. A page that is not under forced colours with `forcedColours`, or is under them
+// without, stops the inspection. The rules of overflow, and the phone variants of the component entries,
+// apply when the page is at most 390 px wide. A selector exception that names one rule exempts its elements
+// from that rule only: the page is gathered once more for each rule such exceptions name. Each finding names
+// its rule, the element, the value found and what is expected; a component finding also names its component,
+// its selector and what it compares (`property`). A finding on an element with or without an entry gives its
+// box (`box`, see boxOf in collect). Height, width and size are those of the element's border box as it is
+// drawn: a transform still running would change them, so a page is inspected at rest (`atRest`). A selector
+// Chromium cannot read is a DesignError, not a finding.
 //
 // `finish()` returns the findings of the whole run, on DESIGN.md lines: the component entries no page showed,
 // the phone variants no page showed at 390 px, and the selector exceptions that matched nothing, each with
@@ -1197,7 +1197,7 @@ export function screenCheck(header) {
       }
       findings.push(...legibilityFindings(collected.legibility, { apparence, destructive: destructive && (espace[destructive.token] ?? destructive) }));
       findings.push(...logoFindings(collected.logos, { apparence }));
-      const add = (rule, element, found, expected, message) => findings.push({ rule, element, apparence: apparence.nom, found, expected, message });
+      const add = (rule, element, found, expected, message, box) => findings.push({ rule, element, ...(box && { box }), apparence: apparence.nom, found, expected, message });
       const { overflow } = collected;
       const culprits = overflow?.culprits.filter((culprit) => !culprit.exempt) ?? [];
       // A document that only exempted elements make scroll is silent.
@@ -1210,17 +1210,16 @@ export function screenCheck(header) {
         add('texte-coupe', label, 'texte coupé', 'texte entier',
           `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
       }
-      for (const { label, box, text, offset, drawn, whole } of collected.pictograms) {
-        const pictogram = (rule, found, expected, message) => findings.push({ rule, element: label, box, apparence: apparence.nom, found, expected, message });
+      for (const { subject, label, box, text, offset, drawn, whole } of collected.pictograms) {
         if (Math.abs(offset) > pictogramTolerance + layoutTolerance) {
           const found = `${showPixels(Math.abs(offset))} trop ${offset < 0 ? 'haut' : 'bas'}`;
-          pictogram('pictogramme-ligne', found, `${pictogramTolerance}px au plus`,
-            `pictogramme ${found} : son milieu s’écarte de plus de ${pictogramTolerance} px du milieu de la première ligne du texte « ${text} » ; élément ${label}.`);
+          add('pictogramme-ligne', label, found, `${pictogramTolerance}px au plus`,
+            `${subject} ${found} : son milieu s’écarte de plus de ${pictogramTolerance} px du milieu de la première ligne du texte « ${text} » ; élément ${label}.`, box);
         }
         if (whole && (whole.width - drawn.width > layoutTolerance || whole.height - drawn.height > layoutTolerance)) {
           const [found, expected] = [drawn, whole].map(({ width, height }) => `${showPixels(width)} × ${showPixels(height)}`);
-          pictogram('pictogramme-taille', found, expected,
-            `pictogramme rétréci devant le texte « ${text} » : dessiné à ${found}, attendu ${expected}, sa taille quand rien ne le rétrécit (flex: none) ; élément ${label}.`);
+          add('pictogramme-taille', label, found, expected,
+            `${subject} rétréci devant le texte « ${text} » : dessiné à ${found}, attendu ${expected}, sa taille quand rien ne le rétrécit (flex: none) ; élément ${label}.`, box);
         }
       }
       for (const { label } of collected.errors) {

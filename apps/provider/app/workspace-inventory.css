@@ -67,7 +67,7 @@
 }
 
 /* The wheel of a status in progress, 16 px, sits on the first line of the label as a pictogram does. */
-.inventory-status > .gaia-spinner { margin-block-start: calc((1lh - 1rem) / 2); }
+.inventory-status > .gaia-spinner { --gaia-pictogram-size: 1rem; }
 .inventory-status svg { color: var(--muted); }
 .inventory-status[data-tone="problem"] svg { color: var(--rouge); }
 .inventory-status[data-tone="todo"] svg { color: var(--accent); }

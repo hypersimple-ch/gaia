@@ -6,10 +6,11 @@
 // database, for the one thing none prepares: an unread credit alert), and opens every screen of
 // check-design/screens.mjs in each of its states, under five fictitious apparences de
 // l'espace, and under Gaia par défaut a second time with forced colours, where it only checks the borders of
-// buttons and fields and the colours of pictograms. It also opens the console fournisseur of this checkout, started with a disposable state
-// (disposable-console.mjs), on every screen of check-design/console-screens.mjs in each of its states, under
-// Gaia's theme only, which is the console's: with and without forced colours, in the passes of Gaia par
-// défaut. It saves a screenshot of every screen it renders, in captures/design-ecran/.
+// buttons and fields and the colours of pictograms. It also opens the console fournisseur of this checkout,
+// started with a disposable state (disposable-console.mjs), on every screen of
+// check-design/console-screens.mjs in each of its states, under Gaia's theme only, which is the console's:
+// with and without forced colours, in the passes of Gaia par défaut. It saves a screenshot of every screen
+// it renders, in captures/design-ecran/.
 // With --shard=n/m, it renders only part n of m of the passes (see shardOf in check-design/screens.mjs).
 // With --json=<file>, it also writes its findings to that file, one object per finding, for a program to
 // read: see `record`.

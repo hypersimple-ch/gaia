@@ -70,11 +70,11 @@
 .chat-composer { margin: 0 auto; width: min(calc(var(--chat-width) + 48px), 100%); padding: 0 24px 26px; }
 .chat-credit-notices { display: grid; gap: 8px; margin-bottom: 10px; }
 .chat-credit-notices:empty { display: none; }
-.chat-credit-notices .credit-notice-content { border-color: #d4574e; background: var(--surface); }
-.chat-credit-notices .credit-notice-content svg { color: #d4574e; }
+.chat-credit-notices .credit-notice-content { border-color: var(--rouge); background: var(--surface); }
+.chat-credit-notices .credit-notice-content p > svg { color: var(--rouge); }
 .chat-composer-status { display: flex; align-items: flex-start; gap: 10px; color: var(--foreground); font-size: 14px; border: 1px solid var(--field-border); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }
-.chat-composer-status[data-error] { border: 2px solid #d4574e; background: #fdf5f4; }
-.chat-composer-status[data-error] svg { color: #d4574e; }
+.chat-composer-status[data-error] { border: 2px solid var(--rouge); background: var(--rouge-fond); }
+.chat-composer-status[data-error] svg { color: var(--rouge); }
 .chat-composer-status strong { font-weight: 600; }
 .chat-composer-status small { display: block; font-size: 13.5px; }
 .chat-composer-status:empty { display: none; }

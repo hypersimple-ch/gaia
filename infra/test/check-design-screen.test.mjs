@@ -39,8 +39,9 @@ function designRoot(t, header) {
 // One run of the check over static pages, one after the other, given the component entries, the selectors
 // and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
 // pages are 1366 px wide unless `width` is given, and rendered under forced-colours emulation with
-// `forcedColours`, in the dark theme of the system with `colorScheme: 'dark'`. The findings of the rules that have tests of their own (contrast, distinction, errors,
-// overflow, forced colours, logo) are left out, unless `all` is set.
+// `forcedColours`, in the dark theme of the system with `colorScheme: 'dark'`. The findings of the rules
+// that have tests of their own (contrast, distinction, errors, overflow, forced colours, pictograms, logo)
+// are left out, unless `all` is set.
 async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false, colorScheme = 'light' }) {
   const root = designRoot(t, { components, selecteurs, exceptions });
   const check = screenCheck(readHeader(root));
@@ -1581,7 +1582,7 @@ test('couleurs-forcees: under forced colours only this rule applies; otherwise i
   for (const rule of ['fond', 'sans-fiche', 'contraste-texte', 'erreur-sans-phrase', 'debordement']) assert.ok(usual.includes(rule), rule);
 });
 
-// A text of one to three lines, each as long as the others.
+// A text of one to three lines.
 const linesOf = (count) => ['Impossible d’actualiser.', 'Les dernières données', 'sont affichées.'].slice(0, count).join('<br>');
 
 // An encadré as @gaia/ui draws it: a pictogram of 18 px, then its text of `lines` lines. With `delta`, the
