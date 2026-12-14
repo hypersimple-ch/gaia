@@ -34,6 +34,7 @@ jobs:
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/backend' -r --if-present run test
       # The page inspection of the rendered design check (#179) loads static pages in Chromium.
       - uses: ./.github/actions/chromium
+      - run: pnpm exec playwright install chromium
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
       - run: node --test infra/test/*.test.mjs
       - run: docker pull postgres:17-alpine && docker pull caddy:2.11.4-alpine && node --test infra/test/journal-retention.integration.mjs infra/test/backup-export.integration.mjs infra/test/backup-restore.integration.mjs
