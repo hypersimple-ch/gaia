@@ -256,7 +256,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
             <Label className="gaia-label">Lien d’invitation</Label>
             <Input className="gaia-input" ref={link} autoComplete="off" spellCheck={false} />
           </TextField>
-          <Feedback message={copyStatus} reserve={[selectedLink]} />
+          <Feedback message={copyStatus} reserve={["\u00a0"]} />
         </div>
       ) : (
         <form id={id} className="gaia-form" onSubmit={submit}>
