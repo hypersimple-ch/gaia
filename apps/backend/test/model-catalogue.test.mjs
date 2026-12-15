@@ -762,6 +762,23 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await feedback.getByRole('button', { name: 'Envoyer', exact: true }).click();
   await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
   await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.', { exact: true }).waitFor();
+
+  // The same from the history, signed in again: the stream of the conversation it opens is refused without a word
+  // (an EventSource does not give the status), so the page asks once for the session, and goes to the connexion
+  // screen instead of « Connexion à la conversation interrompue. ».
+  const third = await request('/api/auth/sign-in/email', { body: { email, password } });
+  assert.equal(third.status, 200);
+  const latest = sessionOf(third);
+  await signIn(latest);
+  await page.goto(`${publicOrigin}/?new=1`);
+  await input.fill('Prêt');
+  await page.waitForFunction(() => document.querySelector('button.chat-send[aria-label="Envoyer"]')?.disabled === false);
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  const earlier = page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Choix avant retrait', exact: true });
+  await earlier.waitFor();
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie: latest })).status, 200);
+  await earlier.click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
 });
 
 test('web: supplier catalogue and envelope forms validate, confirm and retry against the tenant', { timeout: 120_000, skip: process.env.GAIA_CATALOGUE_WEB_RECIPE !== 'yes' }, async t => {

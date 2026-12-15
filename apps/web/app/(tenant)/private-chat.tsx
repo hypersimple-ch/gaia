@@ -223,7 +223,13 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         setDraft(current => current || delta.draft || '');
       }
     });
-    source.onerror = () => { if (!disposed) setConnectionLost(true); };
+    source.onerror = () => {
+      if (disposed) return;
+      setConnectionLost(true);
+      // A stream the interface refused (401 when the session ended) closes for good without giving its status:
+      // the page asks once for the session, and goes to the connexion screen if it is no longer valid.
+      if (source.readyState === EventSource.CLOSED) void sessionFetch('/api/credits/me').catch(() => {});
+    };
     return () => { disposed = true; source.close(); };
   }, [selected, streamGeneration, router]);
   useEffect(() => { if (running) end.current?.scrollIntoView({ block: 'end' }); }, [snapshot, running]);
