@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Popover, type PopoverProps } from "react-aria-components";
+import { Button, type PopoverProps } from "react-aria-components";
+import { Popover } from "./hidden-close";
 import { Pictogram } from "./notice";
 import { useScreenTheme } from "./screen-theme";
 

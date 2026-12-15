@@ -1,7 +1,8 @@
 "use client";
 
-import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, TextField, Tooltip, TooltipTrigger } from "react-aria-components";
+import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger } from "react-aria-components";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
 import { createCopyController, type CopyState } from "./copy-controller";
 
