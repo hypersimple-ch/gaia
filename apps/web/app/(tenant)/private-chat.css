@@ -78,7 +78,7 @@
 /* A state of the conversation (« Génération arrêtée. », « Gaia rédige… ») is a line of text, without a frame;
    only an error keeps its frame. */
 .chat-composer-status:not([data-error]) { border: 0; padding-block: 0; }
-.chat-composer-status[data-error] { border-color: var(--rouge-texte); background: #fdf5f4; }
+.chat-composer-status[data-error] { border-color: var(--rouge-texte); background: var(--rouge-fond); }
 .chat-composer-status[data-error] svg { flex: none; color: var(--rouge-texte); margin-top: 2px; }
 .chat-composer-status strong { font-weight: 600; }
 .chat-composer-status small { display: block; font-size: 13.5px; }

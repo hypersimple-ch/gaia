@@ -1,20 +1,7 @@
 {
   "check:design": [
-    {"rule":"accent","file":"apps/web/app/(tenant)/model-picker.css","value":"#263e6c"},
-    {"rule":"accent","file":"apps/web/app/(tenant)/private-chat.css","value":"#263e6c"},
-    {"rule":"accent","file":"apps/web/app/(tenant)/workspace-sidebar.css","value":"#263e6c"},
-    {"rule":"couleur","file":"apps/web/app/(tenant)/workspace-sidebar.css","value":"#cbd3dd"},
-    {"rule":"couleur","file":"packages/ui/src/styles.css","value":"#757d89"},
-    {"rule":"couleur","file":"packages/ui/src/styles.css","value":"black"},
     {"rule":"ombre","file":"apps/web/app/(tenant)/model-picker.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"},
-    {"rule":"ombre","file":"apps/web/app/(tenant)/private-chat.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"},
-    {"rule":"ombre","file":"apps/web/app/(tenant)/private-chat.css","value":"0 1px 2px #0f111514"},
-    {"rule":"ombre","file":"apps/web/app/(tenant)/workspace-sidebar.css","value":"0 0 0 1px var(--border) inset"},
-    {"rule":"rayon","file":"apps/web/app/(tenant)/private-chat.css","value":"8px"},
-    {"rule":"rayon","file":"packages/ui/src/styles.css","value":"1.5rem"},
-    {"rule":"taille","file":"apps/web/app/(tenant)/administration/administration.css","value":"0.78125rem"},
-    {"rule":"taille","file":"apps/web/app/(tenant)/model-picker.css","value":"12px"},
-    {"rule":"taille","file":"packages/ui/src/styles.css","value":"1.5rem"}
+    {"rule":"ombre","file":"apps/web/app/(tenant)/private-chat.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"}
   ],
   "check:design:screen": [
     {"rule":"apparence","ecran":"administration crédits","element":"span.workspace-avatar « A »","apparence":"Gris","couleursForcees":false},

@@ -173,7 +173,7 @@ function thumbnailOf(line) {
   return `<a class="thumbnail" href="${path}" target="_blank" title="Ouvrir la capture entière"><img src="${path}" alt="${escape(line.title)}" loading="lazy"></a>`;
 }
 
-function lineView(line, card, part, number) {
+function lineView(line, part, number) {
   const choices = choicesOf(line);
   const name = `verdict-${number}`;
   const detail = line.kind === 'sans-fiche'
@@ -199,7 +199,7 @@ function cardView(card, part, numbers) {
   return `<article class="card${card.kind === 'telephone' ? ' wide' : ''}" data-card>
     <header><h3>${escape(card.title)}</h3><span class="count">${plural(card.lines.length, 'ligne')}</span></header>
     ${picturesOf(card)}
-    <div class="lines">${card.lines.map((line) => lineView(line, card, part, numbers.get(line.id))).join('')}</div>
+    <div class="lines">${card.lines.map((line) => lineView(line, part, numbers.get(line.id))).join('')}</div>
     <div class="card-actions"><button type="button" class="agree" hidden>D’accord</button>${all}</div>
     <label class="card-note">Note <textarea rows="1"></textarea></label>
   </article>`;

@@ -48,7 +48,7 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
   useEffect(() => { if (!failed && retried.current) { retried.current = false; trigger.current?.focus(); } }, [failed]);
   // The list of models did not load: one line takes the place of the menu, until it comes back (DESIGN.md).
   if (loaded && failed) return <div className="chat-model-picker">
-    <span className="chat-model-failure" role="status">Modèles indisponibles. <ActionButton variant="ghost" size="sm" isPending={refreshing} isDisabled={disabled} onPress={() => { retried.current = true; onRefresh(); }}>Réessayer</ActionButton></span>
+    <span className="chat-model-failure" role="status">Modèles indisponibles. <ActionButton className="gaia-inline-action" variant="ghost" size="sm" isPending={refreshing} isDisabled={disabled} onPress={() => { retried.current = true; onRefresh(); }}>Réessayer</ActionButton></span>
   </div>;
   return <div className="chat-model-picker">
     <Select value={active?.id ?? null} onChange={id => { if (id != null) onSelection(String(id)); }} isDisabled={disabled || refreshing || !models.length || failed} placeholder="Choisir un modèle">

@@ -22,13 +22,12 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
 .workspace-destinations nav .workspace-nav-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-nav-link[aria-current] { background: white; border-color: var(--border); }
 @media (forced-colors: active) { .workspace-nav-link[aria-current] { border: 2px solid Highlight; } }
-.workspace-account { border-top: 1px solid #c3ccd7; margin-top: .25rem; }
-.workspace-account { padding-top: .25rem; }
+.workspace-account { border-top: 1px solid #c3ccd7; margin-top: .25rem; padding-top: .25rem; }
 /* The avatar is centred on the pictograms of the links above it (18 px, 15 px from the edge of the link), and the
    address starts where their labels do. */
 .workspace-account summary { display: flex; align-items: center; gap: 5px; min-height: 3rem; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: .875rem; cursor: pointer; list-style: none; }
 .workspace-account summary::-webkit-details-marker { display: none; }
-.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: #dde4ec; color: #0f1115; font-weight: 600; }
+.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: #dde4ec; color: var(--foreground); font-weight: 600; }
 .workspace-identity { flex: 1; min-width: 0; display: grid; gap: .1rem; }
 .workspace-identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-identity small, .workspace-history-heading { color: var(--muted); font-size: .8125rem; }
