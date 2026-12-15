@@ -5,10 +5,11 @@ import {
   type GoogleToolCapability,
 } from "@gaia/provisioning/google-tools";
 import {
-  ActionButton, ActionLink, ActionToast, GaiaModal, GaiaSettingsRow, GaiaSkeleton, Notice, Pictogram,
+  ActionButton, ActionToast, GaiaModal, GaiaSettingsRow, GaiaSkeleton, Notice, Pictogram,
   restoreTriggerFocus,
 } from "@gaia/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sessionFetch } from "../../../lib/session-fetch";
 
 type GoogleToolsStatus = "disabled" | "disconnected" | "connected" | "reauthorize_required";
 type GoogleToolsSettingsData = {
@@ -45,7 +46,7 @@ function clearOutcomeFromLocation() {
 export function GoogleToolsSettings() {
   const [data, setData] = useState<GoogleToolsSettingsData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<401 | "error" | null>(null);
+  const [loadError, setLoadError] = useState<"error" | null>(null);
   const [authPending, setAuthPending] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [disconnectPending, setDisconnectPending] = useState(false);
@@ -73,12 +74,8 @@ export function GoogleToolsSettings() {
     setLoading(true);
     setLoadError(null);
     try {
-      const response = await fetch("/api/settings/google-tools", { cache: "no-store", signal });
-      if (response.status === 401) {
-        setLoadError(401);
-        setData(null);
-        return;
-      }
+      // A session that has lapsed sends the page to the connexion screen (sessionFetch).
+      const response = await sessionFetch("/api/settings/google-tools", { cache: "no-store", signal });
       if (!response.ok) {
         setLoadError("error");
         return;
@@ -111,18 +108,12 @@ export function GoogleToolsSettings() {
     setOauthError(undefined);
     setToast(undefined);
     try {
-      const response = await fetch("/api/google-tools/start", {
+      const response = await sessionFetch("/api/google-tools/start", {
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
-      if (response.status === 401) {
-        setLoadError(401);
-        setData(null);
-        setAuthPending(false);
-        return;
-      }
       if (response.ok) {
         const { url } = await response.json() as { url: string };
         window.location.assign(url);
@@ -144,16 +135,10 @@ export function GoogleToolsSettings() {
     setDisconnectPending(true);
     setToast(undefined);
     try {
-      const response = await fetch("/api/settings/google-tools", {
+      const response = await sessionFetch("/api/settings/google-tools", {
         method: "DELETE",
         cache: "no-store",
       });
-      if (response.status === 401) {
-        setConfirmDisconnect(false);
-        setLoadError(401);
-        setData(null);
-        return;
-      }
       if (!response.ok) throw new Error("disconnect_failed");
       const next: GoogleToolsSettingsData = await response.json();
       setConfirmDisconnect(false);
@@ -171,15 +156,6 @@ export function GoogleToolsSettings() {
     } finally {
       setDisconnectPending(false);
     }
-  }
-
-  if (loadError === 401) {
-    return (
-      <div className="tenant-settings-load-error">
-        <Notice error>Votre session a expiré.</Notice>
-        <ActionLink variant="secondary" size="md" href="/connexion">Se reconnecter</ActionLink>
-      </div>
-    );
   }
 
   if (loadError === "error" && !data) {

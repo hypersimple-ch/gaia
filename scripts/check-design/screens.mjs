@@ -1204,14 +1204,6 @@ export const screens = [
         },
       },
       {
-        etat: 'accès retiré',
-        reponses: { [googleToolsRequest]: answered(401, { error: 'unauthorized' }) },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
-          await page.getByText('Votre session a expiré.').waitFor();
-        },
-      },
-      {
         etat: 'dialogue ouvert', variante: 'déconnecter',
         reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
         async reached(page) {
@@ -1226,6 +1218,8 @@ export const screens = [
     exclus: {
       vide: 'Une ligne fixe de connexion Google, aucune liste.',
       'menu ouvert': 'Aucun menu ne s’y ouvre.',
+      // Like the chat's, the interfaces of the réglages send a lapsed session to /connexion?session=expiree (#249).
+      'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
     },
   },
 ];
