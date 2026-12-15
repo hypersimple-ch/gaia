@@ -173,7 +173,8 @@ try {
       [touchPage.getByRole('button', { name: 'Menu', exact: true }), 36],
       [touchPage.getByRole('link', { name: 'Créer un espace', exact: true }), 36],
       [more, 32],
-      [touchPage.getByRole('button', { name: 'Actualiser le suivi', exact: true }), 48],
+      // An icon-only button is 32 px on a touch screen too, in its zone of 44 px (DESIGN.md, button-icon, #249).
+      [touchPage.getByRole('button', { name: 'Actualiser le suivi', exact: true }), 32],
     ]);
     const moreBox = await more.boundingBox();
     await touchPage.touchscreen.tap(moreBox.x + moreBox.width / 2, moreBox.y - 4);
