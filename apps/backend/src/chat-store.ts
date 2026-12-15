@@ -19,6 +19,9 @@ export type ChatTables = {
   'gaia_chat.gaia_pending_deletion': {
     id: string;
     user_id: string;
+    discarded_status: ChatRunStatus | null;
+    discarded_draft: string | null;
+    discarded_at: Date | null;
   };
   'gaia_chat.gaia_thread_request': {
     user_id: string;
@@ -142,48 +145,58 @@ export async function migrateChatState(transaction: Transaction<TenantDatabase>)
   await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
   const installed = await sql`insert into gaia_schema_feature_migration (name)
     values ('chat-state-tables') on conflict do nothing returning name`.execute(transaction);
-  if (!installed.rows.length) return;
+  if (installed.rows.length) {
+    await sql`create schema if not exists gaia_chat`.execute(transaction);
+    await sql`create table if not exists gaia_chat.gaia_pending_deletion (
+      id text primary key,
+      user_id text not null
+    )`.execute(transaction);
+    await sql`create table if not exists gaia_chat.gaia_thread_request (
+      user_id text not null,
+      request_id text not null,
+      thread_id text not null,
+      primary key (user_id, request_id)
+    )`.execute(transaction);
+    await sql`create table if not exists gaia_chat.gaia_conversation (
+      id text primary key,
+      user_id text not null,
+      active_variant_id text not null,
+      variant_ids text[] not null,
+      preferred_model text,
+      accepted_request_ids text[] not null default '{}',
+      user_memory_enabled boolean not null default true,
+      created_at timestamptz not null default clock_timestamp(),
+      updated_at timestamptz not null default clock_timestamp()
+    )`.execute(transaction);
+    await sql`create index if not exists gaia_conversation_user_id_idx
+      on gaia_chat.gaia_conversation (user_id)`.execute(transaction);
+    await sql`create table if not exists gaia_chat.gaia_variant (
+      id text primary key,
+      conversation_id text not null references gaia_chat.gaia_conversation (id) on delete cascade,
+      run_status text not null default 'complete'
+        check (run_status in ('running', 'complete', 'stopped', 'error', 'limited', 'unavailable', 'context_incompatible')),
+      rejected_draft text,
+      fallback_model jsonb,
+      unattached_contexts jsonb not null default '[]'::jsonb,
+      last_generation_id text,
+      condensation_summary text,
+      condensation_cursor_message_id text,
+      created_at timestamptz not null default clock_timestamp(),
+      updated_at timestamptz not null default clock_timestamp()
+    )`.execute(transaction);
+    await sql`create index if not exists gaia_variant_conversation_id_idx
+      on gaia_chat.gaia_variant (conversation_id)`.execute(transaction);
+  }
 
-  await sql`create schema if not exists gaia_chat`.execute(transaction);
-  await sql`create table if not exists gaia_chat.gaia_pending_deletion (
-    id text primary key,
-    user_id text not null
-  )`.execute(transaction);
-  await sql`create table if not exists gaia_chat.gaia_thread_request (
-    user_id text not null,
-    request_id text not null,
-    thread_id text not null,
-    primary key (user_id, request_id)
-  )`.execute(transaction);
-  await sql`create table if not exists gaia_chat.gaia_conversation (
-    id text primary key,
-    user_id text not null,
-    active_variant_id text not null,
-    variant_ids text[] not null,
-    preferred_model text,
-    accepted_request_ids text[] not null default '{}',
-    user_memory_enabled boolean not null default true,
-    created_at timestamptz not null default clock_timestamp(),
-    updated_at timestamptz not null default clock_timestamp()
-  )`.execute(transaction);
-  await sql`create index if not exists gaia_conversation_user_id_idx
-    on gaia_chat.gaia_conversation (user_id)`.execute(transaction);
-  await sql`create table if not exists gaia_chat.gaia_variant (
-    id text primary key,
-    conversation_id text not null references gaia_chat.gaia_conversation (id) on delete cascade,
-    run_status text not null default 'complete'
-      check (run_status in ('running', 'complete', 'stopped', 'error', 'limited', 'unavailable', 'context_incompatible')),
-    rejected_draft text,
-    fallback_model jsonb,
-    unattached_contexts jsonb not null default '[]'::jsonb,
-    last_generation_id text,
-    condensation_summary text,
-    condensation_cursor_message_id text,
-    created_at timestamptz not null default clock_timestamp(),
-    updated_at timestamptz not null default clock_timestamp()
-  )`.execute(transaction);
-  await sql`create index if not exists gaia_variant_conversation_id_idx
-    on gaia_chat.gaia_variant (conversation_id)`.execute(transaction);
+  const tombstonesInstalled = await sql`insert into gaia_schema_feature_migration (name)
+    values ('chat-discarded-tombstones') on conflict do nothing returning name`.execute(transaction);
+  if (tombstonesInstalled.rows.length) {
+    await sql`alter table gaia_chat.gaia_pending_deletion
+      add column if not exists discarded_status text
+        check (discarded_status in ('running', 'complete', 'stopped', 'error', 'limited', 'unavailable', 'context_incompatible')),
+      add column if not exists discarded_draft text,
+      add column if not exists discarded_at timestamptz`.execute(transaction);
+  }
 }
 
 /**
@@ -192,22 +205,43 @@ export async function migrateChatState(transaction: Transaction<TenantDatabase>)
  */
 export function chatStore(database: Kysely<TenantDatabase>) {
   return {
-    async listPendingDeletions(): Promise<{ id: string; userId: string }[]> {
+    async listPendingDeletions(): Promise<{ id: string; userId: string; discardedStatus: ChatRunStatus | null; discardedAt: Date | null }[]> {
       const rows = await database
         .selectFrom('gaia_chat.gaia_pending_deletion')
-        .select(['id', 'user_id as userId'])
+        .select([
+          'id',
+          'user_id as userId',
+          'discarded_status as discardedStatus',
+          'discarded_at as discardedAt',
+        ])
         .execute();
       return rows;
     },
 
-    async markPendingDeletion(userId: string, ids: string[]): Promise<void> {
+    async markPendingDeletion(
+      userId: string,
+      ids: string[],
+      options?: { discarded?: { status: ChatRunStatus; draft: string } },
+    ): Promise<void> {
       if (!ids.length) return;
       await database.transaction().execute(async (trx) => {
         for (const id of ids) {
           await trx
             .insertInto('gaia_chat.gaia_pending_deletion')
-            .values({ id, user_id: userId })
-            .onConflict((oc) => oc.doNothing())
+            .values({
+              id,
+              user_id: userId,
+              discarded_status: options?.discarded?.status ?? null,
+              discarded_draft: options?.discarded?.draft ?? null,
+              discarded_at: options?.discarded ? sql`clock_timestamp()` : null,
+            })
+            .onConflict((oc) =>
+              oc.column('id').doUpdateSet({
+                discarded_status: options?.discarded?.status ?? null,
+                discarded_draft: options?.discarded?.draft ?? null,
+                discarded_at: options?.discarded ? sql`clock_timestamp()` : null,
+              }),
+            )
             .execute();
           await trx
             .deleteFrom('gaia_chat.gaia_thread_request')
@@ -216,6 +250,35 @@ export function chatStore(database: Kysely<TenantDatabase>) {
             .execute();
         }
       });
+    },
+
+    async getDiscarded(userId: string, id: string): Promise<{ status: ChatRunStatus; draft: string } | undefined> {
+      const row = await database
+        .selectFrom('gaia_chat.gaia_pending_deletion')
+        .select(['discarded_status', 'discarded_draft'])
+        .where('id', '=', id)
+        .where('user_id', '=', userId)
+        .where('discarded_status', 'is not', null)
+        .executeTakeFirst();
+      if (!row?.discarded_status) return undefined;
+      return { status: row.discarded_status, draft: row.discarded_draft ?? '' };
+    },
+
+    async consumeDiscarded(userId: string, id: string): Promise<void> {
+      await database
+        .updateTable('gaia_chat.gaia_pending_deletion')
+        .set({ discarded_status: null, discarded_draft: null, discarded_at: null })
+        .where('id', '=', id)
+        .where('user_id', '=', userId)
+        .where('discarded_status', 'is not', null)
+        .execute();
+    },
+
+    async purgeConversation(conversationId: string): Promise<void> {
+      await database
+        .deleteFrom('gaia_chat.gaia_conversation')
+        .where('id', '=', conversationId)
+        .execute();
     },
 
     async completePurge(conversationId: string): Promise<void> {

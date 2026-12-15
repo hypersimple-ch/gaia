@@ -145,7 +145,10 @@ async function fakeInference(t, badCall, controls = {}) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const model = calls.length === badCall || auxiliary && controls.auxiliaryMode === 'foreign' ? 'unapproved-version' : input.model;
     const event = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `fixture-${callNumber}`, object: 'chat.completion.chunk', created: 1, model, choices, usage })}\n\n`);
-    event([{ index: 0, delta: { role: 'assistant', content: auxiliary ? '<observations>\n- Synthèse fictive : dossier BLEU-42.\n</observations>' : `Fiction ${calls.length}` }, finish_reason: null }]);
+    const reply = auxiliary
+      ? '<observations>\n- Synthèse fictive : dossier BLEU-42.\n</observations>'
+      : controls.replyForCall?.(callNumber) ?? `Fiction ${calls.length}`;
+    event([{ index: 0, delta: { role: 'assistant', content: reply }, finish_reason: null }]);
     if (auxiliary && controls.auxiliaryMode === 'hold-after-usage') {
       event([], { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 });
       return;
@@ -583,7 +586,10 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
   const publicOrigin = `http://localhost:${port}`;
-  const controls = { refuseCalls: new Set([12, 15, 16]) };
+  const controls = {
+    refuseCalls: new Set([12, 15, 16]),
+    replyForCall: call => (call === 13 ? `Fiction 13 — ${'mot '.repeat(270)}` : `Fiction ${call}`),
+  };
   const { calls, origin: serviceOrigin } = await fakeInference(t, undefined, controls);
   const request = await tenant(t, 'test', serviceOrigin, publicOrigin);
   const cookie = await login(request);
@@ -591,11 +597,13 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await pushConnection(request, 'conn-fixture', 'Service/clé 1', `${serviceOrigin}/v1`);
   await pushRoute(request, 'route-flash', {
     connectionId: 'conn-fixture', model: 'deepseek/deepseek-v4.1-flash-20260910', usage: 'chat', name: 'Gaia Flash',
-    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000, approve: true, approvedBy: 'supplier@example.test',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000, contextWindow: 560, maxOutputTokens: 128,
+    approve: true, approvedBy: 'supplier@example.test',
   });
   await pushRoute(request, 'route-long', {
     connectionId: 'conn-fixture', model: 'fixture/alternate-20261204', usage: 'chat', name: longName,
-    inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000, approve: true, approvedBy: 'supplier@example.test',
+    inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000, contextWindow: 560, maxOutputTokens: 128,
+    approve: true, approvedBy: 'supplier@example.test',
   });
   await pushChatCatalogue(request, {
     descriptions: { 'route-flash': 'Rédaction, traduction et synthèse rapide.', 'route-long': 'Analyse fictive' },
@@ -603,7 +611,7 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   });
   await pushRoute(request, 'route-condensation', {
     connectionId: 'conn-fixture', model: 'qwen/qwen3.8-flash-20260826', usage: 'condensation', name: 'Condensation du contexte',
-    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000,
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000, contextWindow: 65_536, maxOutputTokens: 64,
   });
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(port)], {
     cwd: fileURLToPath(new URL('../../../', import.meta.url)), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -672,9 +680,11 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.match(await picker.innerText(), /Gaia Flash/);
   assert.equal(calls.length, 16);
   assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 2, 'the completed auxiliary result remains accessible after conversational refusal');
+  const extendedDraft = `Brouillon fictif à garder — ${'suite '.repeat(75)}`.trim();
+  await input.fill(extendedDraft);
   await send.click();
   await page.getByText('Limites atteintes', { exact: true }).waitFor();
-  assert.equal(await input.inputValue(), 'Brouillon fictif à garder');
+  assert.equal(await input.inputValue(), extendedDraft);
   assert.equal(calls.length, 17, 'auxiliary usage exhausted the individual limit before another conversational call');
   assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 3);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 100);

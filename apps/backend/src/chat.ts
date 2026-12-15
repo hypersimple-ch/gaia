@@ -71,6 +71,57 @@ export type TurnCompleteEvent = {
   assistantMessage?: { id: string; text: string };
 };
 
+export type ChatDelta =
+  | { type: 'message_added'; message: ChatMessage }
+  | { type: 'text_delta'; messageId: string; delta: string }
+  | { type: 'status'; status: Status; draft?: string }
+  | { type: 'fallback_model'; fallbackModel: AnswerTrace }
+  | { type: 'context_stage'; context: ContextStage }
+  | { type: 'title'; title: string }
+  | {
+      type: 'tool_progress';
+      toolCallId: string;
+      toolName?: string;
+      phase: 'input_start' | 'input_delta' | 'input_end' | 'start' | 'update' | 'end';
+      title?: string;
+      data?: unknown;
+      isError?: boolean;
+    }
+  | {
+      type: 'tool_approval';
+      toolCallId: string;
+      toolName: string;
+      phase: 'required' | 'suspended' | 'cancelled';
+      args?: unknown;
+      suspendPayload?: unknown;
+      reason?: string;
+    };
+
+export type ThreadView = {
+  id: string;
+  title?: string;
+  status: Status;
+  preferredModel?: string;
+  messages: ChatMessage[];
+  variantId: string;
+  variants: Variant[];
+  context?: ContextStage;
+  unattachedContexts: ContextStage[];
+  fallbackModel?: AnswerTrace;
+  draft?: string;
+  discarded?: boolean;
+};
+
+export type ChatStreamEvent =
+  | { event: 'snapshot'; data: ThreadView }
+  | { event: 'delta'; data: ChatDelta };
+
+export type ChatSubscription = {
+  initial: ThreadView;
+  unsubscribe: () => void;
+  acknowledgeDiscarded?: () => Promise<void>;
+};
+
 export interface PrivateChat {
   list(userId: string, query?: string): Promise<{ id: string; title?: string }[]>;
   createAndSend(
@@ -81,6 +132,12 @@ export interface PrivateChat {
   rename(userId: string, id: string, title: string): Promise<'accepted' | 'not_found' | 'busy'>;
   remove(userId: string, id?: string): Promise<boolean>;
   read(userId: string, id: string, options?: { includeDiscarded?: boolean }): Promise<{ id: string; title?: string; status: Status; preferredModel?: string; messages: ChatMessage[]; variantId: string; variants: Variant[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerTrace; draft?: string; discarded?: boolean } | undefined>;
+  subscribe(
+    userId: string,
+    id: string,
+    onEvent: (event: ChatStreamEvent) => void,
+    onClose?: () => void,
+  ): Promise<ChatSubscription | undefined>;
   send(userId: string, id: string, content: string, options?: SendOptions): Promise<SendResult>;
   selectVariant(userId: string, id: string, variantId: string): Promise<'not_found' | 'busy' | 'accepted'>;
   stop(userId: string, id: string): Promise<boolean>;
@@ -120,12 +177,6 @@ function createKeyedMap<V>() {
       if (!inner) return;
       inner.delete(k2);
       if (inner.size === 0) outer.delete(k1);
-    },
-    prune(shouldDelete: (value: V) => boolean) {
-      for (const [k1, inner] of outer) {
-        for (const [k2, value] of inner) if (shouldDelete(value)) inner.delete(k2);
-        if (inner.size === 0) outer.delete(k1);
-      }
     },
   };
 }
@@ -219,8 +270,13 @@ export function privateChat(
   }
 
   let initialized: Promise<void> | undefined;
+  type RunSubscriber = {
+    onEvent: (event: ChatStreamEvent) => void;
+    onClose?: () => void;
+  };
   type Run = {
     userId: string;
+    title?: string;
     cycleId?: string;
     status: Status;
     messages: ChatMessage[];
@@ -231,9 +287,14 @@ export function privateChat(
     limited: boolean;
     stopRequested: boolean;
     stop: () => void;
+    subscribers: Set<RunSubscriber>;
   };
   const runs = new Map<string, Run>();
   const turnCompleteListeners = new Set<(event: TurnCompleteEvent) => void | Promise<void>>();
+
+  function emitDelta(run: Run, delta: ChatDelta) {
+    for (const sub of run.subscribers) sub.onEvent({ event: 'delta', data: delta });
+  }
 
   function limitOtherRuns(run: Run, cycleId: string) {
     for (const other of runs.values()) {
@@ -248,27 +309,19 @@ export function privateChat(
   const admitting = new Set<string>();
   const inflightCreates = createKeyedMap<ReturnType<PrivateChat['createAndSend']>>();
   const deleted = new Set<string>();
-  type ThreadView = NonNullable<Awaited<ReturnType<PrivateChat['read']>>>;
-  const discardedSnapshots = createKeyedMap<{ expiresAt: number; view: ThreadView }>();
-
-  function recordDiscardedSnapshot(userId: string, id: string, status: Status, draft: string) {
-    const now = Date.now();
-    discardedSnapshots.prune((entry) => entry.expiresAt <= now);
-    discardedSnapshots.set(userId, id, {
-      expiresAt: now + 60_000,
-      view: { id, status, messages: [], variantId: id, variants: [], unattachedContexts: [], draft, discarded: true },
-    });
-  }
 
   const readers = new Map<string, number>();
   const purging = new Set<string>();
+  const activePurges = new Set<Promise<void>>();
+  let closing = false;
   let activeLists = 0;
   let retentionTimer: ReturnType<typeof setInterval> | undefined;
 
   async function purge() {
+    if (closing) return;
     // Only purge after all in-flight readers/admissions and the generation have released the root.
     const pending = await store.listPendingDeletions();
-    for (const { id, userId } of pending) {
+    for (const { id, userId, discardedStatus, discardedAt } of pending) {
       if (activeLists || purging.has(id) || admitting.has(id) || readers.has(id)) continue;
       const run = runs.get(id);
       if (run) {
@@ -282,8 +335,17 @@ export function privateChat(
         const threadIds = [...new Set([id, ...(conv?.variantIds ?? []), ...variantIds])];
         const existingThreads = new Set((await adapter.listThreads(userId)).map((t) => t.id));
         await adapter.purgeThreads(threadIds.filter((tid) => existingThreads.has(tid)));
-        await store.completePurge(id);
-        deleted.delete(id);
+        if (discardedStatus) {
+          await store.purgeConversation(id);
+          const expired = !discardedAt || Date.now() - discardedAt.getTime() >= 60_000;
+          if (expired) {
+            await store.completePurge(id);
+            deleted.delete(id);
+          }
+        } else {
+          await store.completePurge(id);
+          deleted.delete(id);
+        }
       } catch {
         console.error('Private conversation purge will retry');
       } finally {
@@ -293,9 +355,15 @@ export function privateChat(
   }
 
   function schedulePurge() {
-    void purge().catch(() => {
-      console.error('Private conversation purge will retry');
-    });
+    if (closing) return;
+    const job = purge()
+      .catch(() => {
+        console.error('Private conversation purge will retry');
+      })
+      .finally(() => {
+        activePurges.delete(job);
+      });
+    activePurges.add(job);
   }
 
   function init() {
@@ -526,11 +594,15 @@ export function privateChat(
         abort.abort();
         currentSession.abort();
       },
+      subscribers: new Set(),
     };
-    if (!run.messages.some((message) => message.role === 'user') && !(await adapter.getThread(pinCheckThreadId))?.titlePinned) {
-      const title = content.trim().replace(/\s+/g, ' ').slice(0, 72);
-      await currentSession.rename(title, false);
+    const rootThread = await adapter.getThread(pinCheckThreadId);
+    let initialTitle = rootThread?.title;
+    if (!run.messages.some((message) => message.role === 'user') && !rootThread?.titlePinned) {
+      initialTitle = content.trim().replace(/\s+/g, ' ').slice(0, 72);
+      await currentSession.rename(initialTitle, false);
     }
+    run.title = initialTitle;
 
     // Record admission durably before inference, so a replay after process death never starts another run.
     const acceptedRequestIds = options.requestId
@@ -568,11 +640,44 @@ export function privateChat(
           message.fallback = activeAttempt ? activeAttempt.fallback : !primary;
           message.context = run.context;
         }
-        if (!run.messages.some((prior) => prior.id === message.id)) run.messages.push(message);
+        if (!run.messages.some((prior) => prior.id === message.id)) {
+          run.messages.push(message);
+          emitDelta(run, { type: 'message_added', message: { ...message } });
+        }
       }
       if (event.type === 'text_delta') {
         const message = run.messages.find((m) => m.id === event.messageId);
-        if (message) message.text += event.delta;
+        if (message) {
+          message.text += event.delta;
+          emitDelta(run, { type: 'text_delta', messageId: event.messageId, delta: event.delta });
+        }
+      }
+      if (event.type === 'tool_input_start') {
+        emitDelta(run, { type: 'tool_progress', toolCallId: event.toolCallId, toolName: event.toolName, phase: 'input_start', ...(event.title ? { title: event.title } : {}) });
+      }
+      if (event.type === 'tool_input_delta') {
+        emitDelta(run, { type: 'tool_progress', toolCallId: event.toolCallId, ...(event.toolName ? { toolName: event.toolName } : {}), phase: 'input_delta', data: event.argsTextDelta });
+      }
+      if (event.type === 'tool_input_end') {
+        emitDelta(run, { type: 'tool_progress', toolCallId: event.toolCallId, phase: 'input_end' });
+      }
+      if (event.type === 'tool_start') {
+        emitDelta(run, { type: 'tool_progress', toolCallId: event.toolCallId, toolName: event.toolName, phase: 'start', ...(event.title ? { title: event.title } : {}), data: event.args });
+      }
+      if (event.type === 'tool_update') {
+        emitDelta(run, { type: 'tool_progress', toolCallId: event.toolCallId, phase: 'update', data: event.partialResult });
+      }
+      if (event.type === 'tool_end') {
+        emitDelta(run, { type: 'tool_progress', toolCallId: event.toolCallId, phase: 'end', data: event.result, isError: event.isError });
+      }
+      if (event.type === 'tool_approval_required') {
+        emitDelta(run, { type: 'tool_approval', toolCallId: event.toolCallId, toolName: event.toolName, phase: 'required', args: event.args });
+      }
+      if (event.type === 'tool_suspended') {
+        emitDelta(run, { type: 'tool_approval', toolCallId: event.toolCallId, toolName: event.toolName, phase: 'suspended', args: event.args, suspendPayload: event.suspendPayload });
+      }
+      if (event.type === 'tool_suspension_cancelled') {
+        emitDelta(run, { type: 'tool_approval', toolCallId: event.toolCallId, toolName: event.toolName, phase: 'cancelled', reason: event.reason });
       }
       if (event.type === 'error' && !run.stopRequested) outcome.technicalFailure = true;
       if (event.type === 'agent_end') {
@@ -673,6 +778,7 @@ export function privateChat(
             // Completed auxiliary results are user-visible even if there is
             // no conversational answer. Never reuse these artifacts as memory.
             run.unattachedContexts = [...run.unattachedContexts, run.context];
+            emitDelta(run, { type: 'context_stage', context: run.context });
             await store.updateVariant(variantId, {
               unattachedContexts: run.unattachedContexts,
               checkpoint: {
@@ -748,6 +854,7 @@ export function privateChat(
             run.cycleId = attempt.cycleId;
             if (attempt.fallback) {
               run.fallbackModel = attempt.trace;
+              emitDelta(run, { type: 'fallback_model', fallbackModel: attempt.trace });
               await store.updateVariant(variantId, { fallbackModel: run.fallbackModel });
             }
           },
@@ -856,15 +963,29 @@ export function privateChat(
         if (outcome.reason !== 'context_incompatible' && outcome.reason !== 'limited') outcome.reason = 'error';
       } finally {
         try {
+          const alreadyDeleted = deleted.has(id);
           const status = run.limited && outcome.reason !== 'error' ? 'limited' : outcome.reason;
           const visible = (await currentSession.listActiveMessages()).filter((m) => m.isVisible);
           const hasVisibleMessages = visible.length > 0;
           let wasDiscarded = false;
-          if (firstTurn && !hasVisibleMessages) {
-            deleted.add(id);
+          let terminalView: ThreadView | undefined;
+          if (alreadyDeleted) {
+            for (const sub of run.subscribers) sub.onClose?.();
+            run.subscribers.clear();
+          } else if (firstTurn && !hasVisibleMessages) {
             wasDiscarded = true;
-            recordDiscardedSnapshot(userId, id, status, content);
-            await store.markPendingDeletion(userId, [id]);
+            await store.markPendingDeletion(userId, [id], { discarded: { status, draft: content } });
+            deleted.add(id);
+            terminalView = {
+              id,
+              status,
+              messages: [],
+              variantId: id,
+              variants: [],
+              unattachedContexts: [],
+              draft: content,
+              discarded: true,
+            };
           } else {
             await store.updateVariant(variantId, {
               runStatus: status,
@@ -872,6 +993,22 @@ export function privateChat(
                 ? { rejectedDraft: null }
                 : {}),
             });
+            const persistedConv = await store.getConversation(userId, id);
+            const persistedVariant = await store.getVariant(variantId);
+            const persistedRoot = await adapter.getThread(id);
+            const availableVariants = persistedConv ? await variants(userId, persistedConv.variantIds) : [];
+            terminalView = {
+              id,
+              title: persistedRoot?.title ?? run.title,
+              preferredModel: persistedConv?.preferredModel,
+              status,
+              variantId,
+              variants: availableVariants,
+              messages: visible.map(toChatMessage),
+              unattachedContexts: persistedVariant?.unattachedContexts ?? [],
+              draft: persistedVariant?.rejectedDraft,
+              fallbackModel: persistedVariant?.fallbackModel,
+            };
           }
 
           if (turnCompleteListeners.size > 0) {
@@ -898,6 +1035,10 @@ export function privateChat(
           }
 
           run.status = status;
+          if (terminalView) {
+            for (const sub of run.subscribers) sub.onEvent({ event: 'snapshot', data: terminalView });
+            run.subscribers.clear();
+          }
         } finally {
           unsubscribe();
           if (runs.get(id) === run) runs.delete(id);
@@ -908,6 +1049,107 @@ export function privateChat(
       /* The run's terminal state is already set; no unhandled rejection. */
     });
     return 'accepted' as const;
+  }
+
+  async function readDiscardedView(userId: string, id: string): Promise<ThreadView | undefined> {
+    const discarded = await store.getDiscarded(userId, id);
+    if (!discarded) return undefined;
+    return {
+      id,
+      status: discarded.status,
+      messages: [],
+      variantId: id,
+      variants: [],
+      unattachedContexts: [],
+      draft: discarded.draft,
+      discarded: true,
+    };
+  }
+
+  function resolveStoredStatus(priorStatus: Status | undefined): Status {
+    if (priorStatus === 'running') return 'error';
+    if (
+      priorStatus === 'stopped' ||
+      priorStatus === 'limited' ||
+      priorStatus === 'error' ||
+      priorStatus === 'unavailable' ||
+      priorStatus === 'context_incompatible'
+    ) {
+      return priorStatus;
+    }
+    return 'complete';
+  }
+
+  function snapshotLiveRun(
+    id: string,
+    title: string | undefined,
+    conversation: ConversationRecord,
+    availableVariants: Variant[],
+    live: Run,
+  ): ThreadView {
+    return {
+      id,
+      title: live.title ?? title,
+      preferredModel: conversation.preferredModel,
+      status: live.status,
+      variantId: conversation.activeVariantId,
+      variants: availableVariants,
+      messages: live.messages.map((m) => ({ ...m })),
+      context: live.context,
+      unattachedContexts: [...live.unattachedContexts],
+      fallbackModel: live.fallbackModel,
+    };
+  }
+
+  async function inspectThread(
+    userId: string,
+    id: string,
+    includeDiscarded: boolean,
+    subscribeToLive?: RunSubscriber,
+  ): Promise<{ view: ThreadView; liveRun?: Run } | undefined> {
+    const fallbackDiscarded = async (): Promise<{ view: ThreadView } | undefined> => {
+      if (!includeDiscarded) return undefined;
+      const view = await readDiscardedView(userId, id);
+      return view ? { view } : undefined;
+    };
+    const owned = await own(userId, id);
+    if (!owned || deleted.has(id)) return fallbackDiscarded();
+    readers.set(id, (readers.get(id) ?? 0) + 1);
+    try {
+      const conversation = await store.getConversation(userId, id);
+      if (!conversation || deleted.has(id)) return await fallbackDiscarded();
+      const variantId = conversation.activeVariantId;
+      const currentSession = await adapter.openSession(userId, variantId);
+      const availableVariants = await variants(userId, conversation.variantIds);
+      const live = runs.get(id);
+      if (live?.status === 'running') {
+        if (deleted.has(id)) return await fallbackDiscarded();
+        const view = snapshotLiveRun(id, owned.thread.title, conversation, availableVariants, live);
+        if (subscribeToLive) live.subscribers.add(subscribeToLive);
+        return { view, liveRun: live };
+      }
+      // A terminal status is published after Mastra persists the response. Read in
+      // that order so a settlement cannot pair a terminal state with older messages.
+      const variant = await store.getVariant(variantId);
+      const messages = (await currentSession.listActiveMessages()).filter((m) => m.isVisible).map(toChatMessage);
+      if (deleted.has(id)) return await fallbackDiscarded();
+      return {
+        view: {
+          id,
+          title: owned.thread.title,
+          preferredModel: conversation.preferredModel,
+          status: resolveStoredStatus(variant?.runStatus),
+          variantId,
+          variants: availableVariants,
+          messages,
+          unattachedContexts: variant?.unattachedContexts ?? [],
+          draft: variant?.rejectedDraft,
+          fallbackModel: variant?.fallbackModel,
+        },
+      };
+    } finally {
+      releaseReader(id);
+    }
   }
 
   return {
@@ -1083,77 +1325,29 @@ export function privateChat(
     },
 
     async read(userId: string, id: string, options?: { includeDiscarded?: boolean }) {
-      const owned = await own(userId, id);
-      if (!owned || deleted.has(id)) {
-        if (options?.includeDiscarded) {
-          const entry = discardedSnapshots.get(userId, id);
-          if (entry) {
-            if (entry.expiresAt > Date.now()) return entry.view;
-            discardedSnapshots.delete(userId, id);
-          }
-        }
-        return;
-      }
-      readers.set(id, (readers.get(id) ?? 0) + 1);
-      try {
-        const conversation = await store.getConversation(userId, id);
-        if (!conversation || deleted.has(id)) return undefined;
-        const preferredModel = conversation.preferredModel;
-        const variantId = conversation.activeVariantId;
-        const currentSession = await adapter.openSession(userId, variantId);
-        const availableVariants = await variants(userId, conversation.variantIds);
-        const live = runs.get(id);
-        if (live?.status === 'running') {
-          return deleted.has(id)
-            ? undefined
-            : {
-                id,
-                title: owned.thread.title,
-                preferredModel,
-                status: live.status,
-                variantId,
-                variants: availableVariants,
-                messages: live.messages,
-                context: live.context,
-                unattachedContexts: live.unattachedContexts,
-                fallbackModel: live.fallbackModel,
-              };
-        }
-        // A terminal status is published after Mastra persists the response. Read in
-        // that order so a settlement cannot pair a terminal state with older messages.
-        const variant = await store.getVariant(variantId);
-        const priorStatus = variant?.runStatus;
-        const storedStatus: Status =
-          priorStatus === 'running'
-            ? 'error'
-            : priorStatus === 'stopped' ||
-                priorStatus === 'limited' ||
-                priorStatus === 'error' ||
-                priorStatus === 'unavailable' ||
-                priorStatus === 'context_incompatible'
-              ? priorStatus
-              : 'complete';
-        const messages = (await currentSession.listActiveMessages()).filter((m) => m.isVisible).map(toChatMessage);
-        const unattachedContexts = variant?.unattachedContexts ?? [];
-        const draft = variant?.rejectedDraft;
-        const fallbackModel = variant?.fallbackModel;
-        return deleted.has(id)
-          ? undefined
-          : {
-              id,
-              title: owned.thread.title,
-              preferredModel,
-              status: storedStatus,
-              variantId,
-              variants: availableVariants,
-              messages,
-              unattachedContexts,
-              draft,
-              fallbackModel,
-            };
-      } finally {
-        releaseReader(id);
-      }
+      const result = await inspectThread(userId, id, Boolean(options?.includeDiscarded));
+      return result?.view;
+    },
+
+    async subscribe(
+      userId: string,
+      id: string,
+      onEvent: (event: ChatStreamEvent) => void,
+      onClose?: () => void,
+    ): Promise<ChatSubscription | undefined> {
+      const subscriber: RunSubscriber = { onEvent, onClose };
+      const result = await inspectThread(userId, id, true, subscriber);
+      if (!result) return undefined;
+      return {
+        initial: result.view,
+        unsubscribe: () => {
+          result.liveRun?.subscribers.delete(subscriber);
+        },
+        acknowledgeDiscarded: async () => {
+          await store.consumeDiscarded(userId, id);
+          schedulePurge();
+        },
+      };
     },
 
     async selectVariant(userId, id, variantId) {
@@ -1290,9 +1484,11 @@ export function privateChat(
     },
 
     async close() {
+      closing = true;
       clearInterval(retentionTimer);
       for (const run of runs.values()) run.stop();
       await Promise.allSettled([...runs.values()].flatMap((run) => (run.done ? [run.done] : [])));
+      await Promise.allSettled([...activePurges]);
       await adapter.close();
     },
 

@@ -422,8 +422,10 @@ async function collectSnapshots(response) {
       if (boundary < 0) break;
       const frame = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
-      const dataLine = frame.split('\n').find(line => line.startsWith('data: '));
-      if (dataLine) snapshots.push(JSON.parse(dataLine.slice(6)));
+      const lines = frame.split('\n');
+      const eventLine = lines.find(line => line.startsWith('event: '));
+      const dataLine = lines.find(line => line.startsWith('data: '));
+      if (dataLine && (!eventLine || eventLine === 'event: snapshot')) snapshots.push(JSON.parse(dataLine.slice(6)));
     }
   }
   return snapshots;
