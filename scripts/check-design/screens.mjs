@@ -85,9 +85,57 @@ export const sessions = ['administrateur', 'membre'];
 // A list of screens that cannot be followed: the check stops in every mode rather than leave a gap.
 export class ScreenListError extends Error {}
 
+// Selects the application and console screens and passes matching --ecran, --console and --shard, deriving
+// whether the disposable espace d'entreprise and console fournisseur need to start.
+export function selectScreens({ screens: appList, consoleScreens: consoleList, ecran = [], consoleOnly = false, shard = shardOf(undefined) }) {
+  const appNames = new Set(appList.map(({ nom }) => nom));
+  const consoleNames = new Set(consoleList.map(({ nom }) => nom));
+  const requested = [];
+  const wanted = new Set();
+  for (const name of ecran) {
+    if (typeof name !== 'string' || !name.trim()) throw new ScreenListError('--ecran sans nom d’écran.');
+    if (!appNames.has(name) && !consoleNames.has(name)) {
+      const known = [...appList, ...consoleList].map(({ nom }) => nom).join(', ');
+      throw new ScreenListError(`écran « ${name} » inconnu. Connus : ${known}.`);
+    }
+    if (consoleOnly && appNames.has(name)) {
+      throw new ScreenListError(`--console ne peut pas être combiné avec un écran de l’espace d’entreprise (« ${name} »).`);
+    }
+    if (!wanted.has(name)) {
+      wanted.add(name);
+      requested.push(name);
+    }
+  }
+  const appScreens = consoleOnly ? [] : (wanted.size ? appList.filter(({ nom }) => wanted.has(nom)) : appList);
+  const selectedConsoleScreens = wanted.size ? consoleList.filter(({ nom }) => wanted.has(nom)) : consoleList;
+  const appPasses = appScreens.length ? shard.passes : [];
+  const consolePasses = selectedConsoleScreens.length ? shard.passes.filter((pass) => pass.apparence === gaiaParDefaut) : [];
+  const needsTenant = appScreens.length > 0 && appPasses.length > 0;
+  const needsConsole = selectedConsoleScreens.length > 0 && consolePasses.length > 0;
+  const filtered = consoleOnly || requested.length > 0;
+  const filterSummary = [
+    ...(consoleOnly ? ['--console'] : []),
+    ...requested.map((name) => `--ecran=${name}`),
+  ].join(' ');
+  if (!needsTenant && !needsConsole) {
+    throw new ScreenListError(`aucun rendu sélectionné${filterSummary ? ` (${filterSummary})` : ''}${shard.label}.`);
+  }
+  return {
+    appScreens,
+    consoleScreens: selectedConsoleScreens,
+    appPasses,
+    consolePasses,
+    needsTenant,
+    needsConsole,
+    filtered,
+    filterSummary,
+  };
+}
+
 // The renders of a list of screens, one per state and variant, each with its screen's name, its address
 // and its session (the state's own, if it has one), among `sessions` (by default, the espace's), whether
-// the pointer holds it (`survol`, which it does not unless the state says so), and the widths it is shown at
+// the pointer holds it (`survol`, which it does not unless the state says so), whether it must run serially
+// (`serie`, which defaults to false and may be set at screen or state level), and the widths it is shown at
 // (`largeurs`, among those of `viewports`; by default, all of them). A screen must account for
 // each of the nine states once: shown in it, or left out with a reason. The console fournisseur's states may
 // also name their inventory and what its fictitious espaces answer (console-screens.mjs).
@@ -95,26 +143,28 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
   const known = (session) => session === undefined || allowed.includes(session);
-  return list.flatMap(({ nom, path, session, etats, exclus }) => {
+  return list.flatMap(({ nom, path, session, serie = false, etats, exclus }) => {
     if (typeof nom !== 'string' || !nom) fail('un écran n’a pas de nom.');
     if (names.has(nom)) fail(`l’écran « ${nom} » figure deux fois.`);
     names.add(nom);
     if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
     if (!known(session)) fail(`l’écran « ${nom} » est montré à une session inconnue « ${session} ».`);
+    if (typeof serie !== 'boolean') fail(`l’écran « ${nom} » donne à serie une valeur qui n’est ni true ni false.`);
     const shown = new Set();
     const widths = viewports.map(({ width }) => width);
-    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
+    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, serie: serial = serie, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
       const label = `« ${stateLabel({ etat, variante })} »`;
       if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
       if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
       if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
       if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
       if (typeof survol !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} un survol qui n’est ni true ni false.`);
+      if (typeof serial !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} une valeur de serie qui n’est ni true ni false.`);
       if (!Array.isArray(largeurs) || !largeurs.length || largeurs.some((width) => !widths.includes(width))) {
         fail(`l’écran « ${nom} » montre l’état ${label} à des largeurs inconnues ; connues : ${widths.join(' et ')} px.`);
       }
       shown.add(label);
-      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, reponses, espaceFictif, inventaire, largeurs };
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, serie: serial, reponses, espaceFictif, inventaire, largeurs };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
     for (const [etat, raison] of Object.entries(exclus)) {

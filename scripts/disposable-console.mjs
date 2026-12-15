@@ -392,3 +392,5 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
   await followed(remplie, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
   return { remplie, vide, espaces };
 }
+
+export { withDisposableRun } from './disposable-run.mjs';

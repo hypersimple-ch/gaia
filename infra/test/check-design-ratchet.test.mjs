@@ -518,3 +518,112 @@ test('the list the repository keeps reads, and is written as --prune would write
   // Otherwise the first entry removed would rewrite lines no fix touched.
   assert.equal(formatList(readList(text)), text);
 });
+
+test('--ecran stops immediately (code 2) without --screen, with empty or unknown names, with --base or --prune, or on a shard with no render', (t) => {
+  const list = listOf({ screen: [radius] });
+  const cases = {
+    'without --screen (code)': [{ list, design: '', code: [], options: ['--ecran=connexion'] }, /--ecran ne va qu’avec --screen/],
+    'without --screen (alone)': [{ list, options: ['--ecran=connexion'] }, /rien à juger/],
+    'empty screen name': [{ list, screen: [], options: ['--ecran='] }, /--ecran sans nom/],
+    'blank screen name': [{ list, screen: [], options: ['--ecran=   '] }, /--ecran sans nom/],
+    'second empty screen name': [{ list, screen: [], options: ['--ecran=connexion', '--ecran='] }, /--ecran sans nom/],
+    'unknown screen name': [{ list, screen: [], options: ['--ecran=écran inconnu'] }, /écran « écran inconnu » inconnu/],
+    'combined with --base': [{ list, design: '', base: { list, design: '' }, screen: [], options: ['--ecran=connexion'] }, /--ecran.*--base/],
+    'combined with --prune': [{ list, screen: [], prune: true, options: ['--ecran=connexion'] }, /--ecran.*--prune/],
+    'console screen on shard without Gaia par défaut': [{ list, screen: [], shard: '3/6', options: ['--ecran=console connexion'] }, /aucun rendu/],
+    'missing =value': [{ list, screen: [], options: ['--ecran'] }, /option inconnue --ecran/],
+  };
+  for (const [label, [opts, pattern]] of Object.entries(cases)) {
+    const result = ratchet(t, opts);
+    assert.equal(result.status, 2, `${label} : ${result.stdout}\n${result.stderr}`);
+    assert.match(result.stderr, /Cliquet du design impossible/, label);
+    assert.match(result.stderr, pattern, label);
+    assert.equal(result.left, list, label);
+  }
+});
+
+test('--ecran restricts comparison to the selected screens and excludes DESIGN.md lines and obsolete entries outside them', (t) => {
+  const other = { ...radius, ecran: 'invitation' };
+  const consoleEntry = { ...row, ecran: 'console espaces' };
+  const unseen = { rule: 'non-affichee', component: 'tooltip' };
+  const obsoleteOther = { ...radius, ecran: 'invitation', apparence: 'Apparence retirée' };
+  const list = listOf({ screen: [radius, other, consoleEntry, unseen, obsoleteOther] });
+
+  // Single --ecran: only connexion is judged; invitation, console espaces, DESIGN.md, and obsolete invitation are ignored.
+  const single = ratchet(t, { list, screen: [onScreen()], options: ['--ecran=connexion'] });
+  assert.equal(single.status, 0, single.summary);
+  assert.match(single.summary, /`pnpm check:design:screen` \(--ecran=connexion\)/);
+  assert.match(single.summary, /1 écart connu/);
+
+  // Multiple --ecran (app + console, with duplicate): both selected screens are judged, label deduplicates.
+  const multi = ratchet(t, {
+    list,
+    screen: [onScreen(), onRow()],
+    options: ['--ecran=connexion', '--ecran=console espaces', '--ecran=connexion'],
+  });
+  assert.equal(multi.status, 0, multi.summary);
+  assert.match(multi.summary, /`pnpm check:design:screen` \(--ecran=connexion --ecran=console espaces\)/);
+  assert.match(multi.summary, /2 écarts connus/);
+
+  // Stale entry on selected screen fails without flagging other screens, and never suggests --ecran with --prune.
+  const stale = ratchet(t, { list, screen: [], options: ['--ecran=connexion'] });
+  assert.equal(stale.status, 1);
+  assert.match(stale.summary, /1 entrée à retirer/);
+  assert.match(stale.summary, /`rayon · connexion · button-primary-large · Jaune`/);
+  assert.doesNotMatch(stale.summary, /invitation|console espaces|DESIGN\.md/);
+  assert.doesNotMatch(stale.summary, /--ecran=connexion --prune/);
+
+  // New finding on selected screen fails normally.
+  const added = ratchet(t, { list, screen: [onScreen(), onScreen({ component: 'badge', apparence: 'Rouge' })], options: ['--ecran=connexion'] });
+  assert.equal(added.status, 1);
+  assert.match(added.summary, /1 nouvel écart/);
+  assert.match(added.summary, /`rayon · connexion · badge · Rouge`/);
+});
+
+test('--ecran combines with --shard to scope by both selected screens and shard passes', (t) => {
+  const rouge = { ...radius, apparence: 'Rouge' };
+  const otherJaune = { ...radius, ecran: 'invitation' };
+  const unseen = { rule: 'non-affichee', component: 'tooltip' };
+  const obsoleteConnexion = { ...radius, apparence: 'Apparence retirée' };
+  const obsoleteOther = { ...radius, ecran: 'invitation', apparence: 'Apparence retirée' };
+  const list = listOf({ screen: [radius, rouge, otherJaune, unseen, obsoleteConnexion, obsoleteOther] });
+
+  // Shard 3/3 holds Jaune; --ecran=connexion ignores invitation and DESIGN.md, and ignores connexion Rouge.
+  const ok = ratchet(t, { list, shard: '3/3', screen: [onScreen()], options: ['--ecran=connexion'] });
+  assert.equal(ok.status, 0, ok.summary);
+  assert.match(ok.summary, /`pnpm check:design:screen` \(partie 3\/3\) \(--ecran=connexion\)/);
+  assert.match(ok.summary, /1 écart connu/);
+
+  // Stale on shard 3/3 + --ecran=connexion reports only connexion Jaune.
+  const stale = ratchet(t, { list, shard: '3/3', screen: [], options: ['--ecran=connexion'] });
+  assert.equal(stale.status, 1);
+  assert.match(stale.summary, /1 entrée à retirer/);
+  assert.match(stale.summary, /`rayon · connexion · button-primary-large · Jaune`/);
+  assert.doesNotMatch(stale.summary, /Rouge|invitation|DESIGN\.md|Apparence retirée/);
+
+  // Shard 1/3 catches obsolete passes on selected screen only, never on unselected screens or DESIGN.md.
+  const firstShard = ratchet(t, { list, shard: '1/3', screen: [], options: ['--ecran=connexion'] });
+  assert.equal(firstShard.status, 1);
+  assert.match(firstShard.summary, /1 entrée à retirer/);
+  assert.match(firstShard.summary, /`rayon · connexion · button-primary-large · Apparence retirée`/);
+  assert.doesNotMatch(firstShard.summary, /invitation|DESIGN\.md/);
+});
+
+test('--ecran still uses the full list as inheritance source, carries --ecran in the suggested command, and works with --inherit', (t) => {
+  const list = listOf({ screen: [radius, row] });
+  const heir = { ...row, ecran: 'console avis' };
+
+  // Without --inherit: detects inheritance from console espaces (outside --ecran=console avis) and suggests --ecran=console avis --inherit.
+  const reported = ratchet(t, { list, shard: '1/6', screen: [onRow({ ecran: 'console avis' })], options: ['--ecran=console avis'] });
+  assert.equal(reported.status, 1);
+  assert.match(reported.summary, /1 écart hérité/);
+  assert.match(reported.summary, /Déjà connu sur « console espaces »\./);
+  assert.match(reported.summary, /`pnpm check:design:ratchet --screen=<fichier> --shard=1\/6 --ecran=console avis --inherit`/);
+  assert.equal(reported.left, list);
+
+  // With --inherit: adds the inherited entry and keeps all entries from other screens intact.
+  const inherited = ratchet(t, { list, shard: '1/6', screen: [onRow({ ecran: 'console avis' })], options: ['--ecran=console avis', '--inherit'] });
+  assert.equal(inherited.status, 0, inherited.summary);
+  assert.match(inherited.summary, /1 écart hérité ajouté/);
+  assert.equal(inherited.left, formatList({ code: [], screen: [heir, row, radius] }));
+});
