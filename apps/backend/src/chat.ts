@@ -24,8 +24,10 @@ import {
   InferenceError,
   type InferenceRoute,
   type InferenceStore,
+  type InferenceUsage,
   type ModelTrace,
   type ResolvedRoute,
+  routeTrace,
   type StepAttempt,
   type StepSettlement,
 } from './inference.js';
@@ -77,7 +79,6 @@ export type ChatDelta =
   | { type: 'status'; status: Status; draft?: string }
   | { type: 'fallback_model'; fallbackModel: AnswerTrace }
   | { type: 'context_stage'; context: ContextStage }
-  | { type: 'title'; title: string }
   | {
       type: 'tool_progress';
       toolCallId: string;
@@ -181,20 +182,93 @@ function createKeyedMap<V>() {
   };
 }
 
-function traceFromResolved(resolved: ResolvedRoute): ModelTrace {
-  return {
-    id: resolved.id,
-    name: resolved.name,
-    gateway: 'stored',
-    provider: 'stored',
-    model: resolved.model,
-    inputCredits: 0,
-    outputCredits: 0,
-    inputCreditsPerMillion: resolved.inputCreditsPerMillion,
-    outputCreditsPerMillion: resolved.outputCreditsPerMillion,
-    connectionId: resolved.connectionId,
-    connectionLabel: resolved.connectionLabel,
-  };
+export type StepLanguageModelBinding = {
+  name: string;
+  userId: string;
+  usage: InferenceUsage;
+  routeId: string;
+  initialFallback?: boolean;
+  stepAbortSignal: AbortSignal;
+  blockAfterAnySettlement?: boolean;
+  onAttempt: (attempt: StepAttempt) => void | Promise<void>;
+  onDisable: () => void;
+  onSettled: (settlement: StepSettlement) => void;
+  recordSettlement: (settled: Promise<StepSettlement>) => void;
+  setLastError: (error: InferenceError) => void;
+  setAttempted?: () => void;
+};
+
+/**
+ * Build a step-backed OpenAI-compatible language model bound to `inference.executeStep`.
+ * Enforces post-settlement step blocking and propagates `InferenceError` (including
+ * `credits_exhausted`) when a subsequent step is prevented from running.
+ */
+export function createStepLanguageModel(inference: InferenceStore, binding: StepLanguageModelBinding) {
+  let blocked = false;
+  let blockedError: InferenceError | undefined;
+  return createOpenAICompatible({
+    name: binding.name,
+    baseURL: 'https://inference.invalid/v1',
+    includeUsage: true,
+    transformRequestBody: (body) => ({ ...body, temperature: 0, seed: 42 }),
+    fetch: async (_input, init) => {
+      if (blocked) {
+        if (blockedError) {
+          binding.setLastError(blockedError);
+          throw blockedError;
+        }
+        throw new Error('Inference is not authorized for another attempt');
+      }
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const signal = init?.signal ? AbortSignal.any([binding.stepAbortSignal, init.signal]) : binding.stepAbortSignal;
+      binding.setAttempted?.();
+      try {
+        const execution = await inference.executeStep({
+          userId: binding.userId,
+          usage: binding.usage,
+          routeId: binding.routeId,
+          ...(binding.initialFallback !== undefined ? { initialFallback: binding.initialFallback } : {}),
+          body,
+          buildBody: (resolved) => ({
+            ...body,
+            model: resolved.model,
+            max_tokens: resolveContextBudget(resolved).maxOutputTokens,
+          }),
+          signal,
+          onAttempt: binding.onAttempt,
+          onDisable: binding.onDisable,
+          onSettled: (settlement) => {
+            if (
+              binding.blockAfterAnySettlement ||
+              settlement.technicalFailure ||
+              settlement.substituted ||
+              settlement.exhausted ||
+              settlement.aborted
+            ) {
+              blocked = true;
+              if (settlement.exhausted) {
+                blockedError = new InferenceError('Crédits IA épuisés.', 'credits_exhausted');
+              } else if (settlement.substituted) {
+                blockedError = new InferenceError('Le service IA a retourné un modèle non approuvé.', 'model_substituted');
+              } else if (settlement.connectionDisabled) {
+                blockedError = new InferenceError('Cette connexion d’inférence est désactivée.', 'connection_disabled');
+              }
+            }
+            binding.onSettled(settlement);
+          },
+        });
+        binding.recordSettlement(execution.settled);
+        return execution.response;
+      } catch (error) {
+        blocked = true;
+        if (error instanceof InferenceError) {
+          blockedError = error;
+          binding.setLastError(error);
+        }
+        throw error;
+      }
+    },
+  }).chatModel('configured-at-runtime');
 }
 
 export function privateChat(
@@ -205,69 +279,6 @@ export function privateChat(
   const { credits, inference } = deps;
   const store = chatStore(database);
   const adapter = createMastraAdapter({ databaseUrl, instructions: GENERALIST_INSTRUCTIONS });
-
-  type TurnInferenceBinding = {
-    userId: string;
-    routeId: string;
-    alreadyFallback: boolean;
-    stepAbortSignal: AbortSignal;
-    onAttempt: (attempt: StepAttempt) => void | Promise<void>;
-    onDisable: () => void;
-    onSettled: (settlement: StepSettlement) => void;
-    recordSettlement: (settled: Promise<StepSettlement>) => void;
-    setLastError: (error: InferenceError) => void;
-    setAttempted: () => void;
-  };
-
-  function createTurnLanguageModel(turn: TurnInferenceBinding) {
-    let blocked = false;
-    return createOpenAICompatible({
-      name: 'gaia-inference',
-      baseURL: 'https://inference.invalid/v1',
-      includeUsage: true,
-      transformRequestBody: (body) => ({ ...body, temperature: 0, seed: 42 }),
-      fetch: async (_input, init) => {
-        if (blocked) throw new Error('Inference is not authorized for another attempt');
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        const signal = init?.signal ? AbortSignal.any([turn.stepAbortSignal, init.signal]) : turn.stepAbortSignal;
-        turn.setAttempted();
-        try {
-          const execution = await inference.executeStep({
-            userId: turn.userId,
-            usage: 'chat',
-            routeId: turn.routeId,
-            initialFallback: turn.alreadyFallback,
-            body,
-            buildBody: (resolved) => ({
-              ...body,
-              model: resolved.model,
-              max_tokens: resolveContextBudget(resolved).maxOutputTokens,
-            }),
-            signal,
-            onAttempt: turn.onAttempt,
-            onDisable: turn.onDisable,
-            onSettled: (settlement) => {
-              if (
-                settlement.technicalFailure ||
-                settlement.substituted ||
-                settlement.exhausted ||
-                settlement.aborted
-              ) {
-                blocked = true;
-              }
-              turn.onSettled(settlement);
-            },
-          });
-          turn.recordSettlement(execution.settled);
-          return execution.response;
-        } catch (error) {
-          blocked = true;
-          if (error instanceof InferenceError) turn.setLastError(error);
-          throw error;
-        }
-      },
-    }).chatModel('configured-at-runtime');
-  }
 
   let initialized: Promise<void> | undefined;
   type RunSubscriber = {
@@ -296,10 +307,18 @@ export function privateChat(
     for (const sub of run.subscribers) sub.onEvent({ event: 'delta', data: delta });
   }
 
-  function limitOtherRuns(run: Run, cycleId: string) {
+  function handleCreditExhaustion(run: Run, settlement: StepSettlement) {
+    if (!settlement.exhausted) return;
+    if (!run.limited) {
+      run.limited = true;
+      emitDelta(run, { type: 'status', status: 'limited' });
+    }
     for (const other of runs.values()) {
-      if (other !== run && other.userId === run.userId && other.cycleId === cycleId && other.status === 'running') {
-        other.limited = true;
+      if (other !== run && other.userId === run.userId && other.cycleId === settlement.cycleId && other.status === 'running') {
+        if (!other.limited) {
+          other.limited = true;
+          emitDelta(other, { type: 'status', status: 'limited' });
+        }
         other.stop();
       }
     }
@@ -580,7 +599,7 @@ export function privateChat(
     const abort = new AbortController();
     const storedVariant = await store.getVariant(variantId);
     const unattachedContexts = storedVariant?.unattachedContexts ?? [];
-    const initialTrace = traceFromResolved(approvedResolved);
+    const initialTrace = routeTrace(approvedResolved);
     const run: Run = {
       userId,
       limited: false,
@@ -590,6 +609,9 @@ export function privateChat(
       unattachedContexts,
       fallbackModel: primary ? undefined : initialTrace,
       stop: () => {
+        if (!closing && !run.stopRequested && !run.limited && !deleted.has(id)) {
+          emitDelta(run, { type: 'status', status: 'stopped' });
+        }
         run.stopRequested = true;
         abort.abort();
         currentSession.abort();
@@ -701,48 +723,29 @@ export function privateChat(
           let auxAttempt: StepAttempt | undefined;
           let auxSettledPromise: Promise<StepSettlement> | undefined;
           let auxError: InferenceError | undefined;
-          let auxBlocked = false;
-          const condensationModel = createOpenAICompatible({
+          const condensationModel = createStepLanguageModel(inference, {
             name: 'gaia-condensation',
-            baseURL: 'https://inference.invalid/v1',
-            includeUsage: true,
-            transformRequestBody: (body) => ({ ...body, temperature: 0, seed: 42 }),
-            fetch: async (_input, init) => {
-              if (auxBlocked) throw new Error('Inference is not authorized for another attempt');
-              const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-              const signal = init?.signal ? AbortSignal.any([abort.signal, init.signal]) : abort.signal;
-              try {
-                const execution = await inference.executeStep({
-                  userId,
-                  usage: 'condensation',
-                  routeId: auxiliary.id,
-                  body,
-                  buildBody: (resolved) => ({
-                    ...body,
-                    model: resolved.model,
-                    max_tokens: resolveContextBudget(resolved).maxOutputTokens,
-                  }),
-                  signal,
-                  onAttempt: (attempt) => {
-                    auxAttempt = attempt;
-                    run.cycleId = attempt.cycleId;
-                  },
-                  onDisable: () => run.stop(),
-                  onSettled: (settlement) => {
-                    auxBlocked = true;
-                    run.cycleId = undefined;
-                    if (settlement.exhausted) limitOtherRuns(run, settlement.cycleId);
-                  },
-                });
-                auxSettledPromise = execution.settled;
-                return execution.response;
-              } catch (error) {
-                auxBlocked = true;
-                if (error instanceof InferenceError) auxError = error;
-                throw error;
-              }
+            userId,
+            usage: 'condensation',
+            routeId: auxiliary.id,
+            stepAbortSignal: abort.signal,
+            blockAfterAnySettlement: true,
+            onAttempt: (attempt) => {
+              auxAttempt = attempt;
+              run.cycleId = attempt.cycleId;
             },
-          }).chatModel('configured-at-runtime');
+            onDisable: () => run.stop(),
+            onSettled: (settlement) => {
+              run.cycleId = undefined;
+              handleCreditExhaustion(run, settlement);
+            },
+            recordSettlement: (settled) => {
+              auxSettledPromise = settled;
+            },
+            setLastError: (error) => {
+              auxError = error;
+            },
+          });
 
           let auxSettlement: StepSettlement | undefined;
           try {
@@ -844,10 +847,12 @@ export function privateChat(
           return;
         }
 
-        const inferenceBinding: TurnInferenceBinding = {
+        const inferenceBinding: StepLanguageModelBinding = {
+          name: 'gaia-inference',
           userId,
+          usage: 'chat',
           routeId: approvedRoute.id,
-          alreadyFallback: !primary,
+          initialFallback: !primary,
           stepAbortSignal: abort.signal,
           onAttempt: async (attempt) => {
             activeAttempt = attempt;
@@ -862,7 +867,7 @@ export function privateChat(
           onSettled: (settlement) => {
             lastSettlement = settlement;
             run.cycleId = undefined;
-            if (settlement.exhausted) limitOtherRuns(run, settlement.cycleId);
+            handleCreditExhaustion(run, settlement);
           },
           recordSettlement: (promise) => {
             stepSettlements.push(promise);
@@ -882,7 +887,7 @@ export function privateChat(
             originalIds,
             assembledPrompt,
             maxOutputTokens: resolveContextBudget(approvedResolved).maxOutputTokens,
-            createLanguageModel: () => createTurnLanguageModel(inferenceBinding),
+            createLanguageModel: () => createStepLanguageModel(inference, inferenceBinding),
             onInputPersisted: () => {
               inputPersisted = true;
             },

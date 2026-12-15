@@ -9,7 +9,9 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import { migrate } from '../dist/migrate.js';
 import { fundFirstMember } from './credit-setup.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -351,4 +353,32 @@ test('legacy /api/models/catalogue endpoints and tables are removed', { timeout:
   assert.equal((await request('/api/models/catalogue', { auth: true, method: 'PUT', body: { approve: true } })).status, 404);
   const tables = await request.query("select to_regclass('gaia_model_catalogue') as cat, to_regclass('gaia_model_catalogue_approval') as approval");
   assert.deepEqual(tables, [{ cat: null, approval: null }]);
+});
+
+test('migrate drops pre-existing legacy gaia_model_catalogue tables idempotently', { timeout: 30_000, skip: !databaseUrl }, async t => {
+  const pool = new pg.Pool({ connectionString: databaseUrl });
+  const dbName = `gaia_dropcat_${randomUUID().replaceAll('-', '')}`;
+  await pool.query(`create database ${dbName}`);
+  const connection = new URL(databaseUrl);
+  connection.pathname = `/${dbName}`;
+  const dbPool = new pg.Pool({ connectionString: connection.href });
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: dbPool }) });
+  t.after(async () => {
+    await db.destroy();
+    await pool.query(`drop database ${dbName} with (force)`);
+    await pool.end();
+  });
+
+  await dbPool.query(`
+    create table gaia_model_catalogue (singleton boolean primary key check (singleton), catalogue jsonb not null);
+    create table gaia_model_catalogue_approval (revision uuid primary key, catalogue jsonb not null);
+  `);
+
+  await migrate(db, origin, 'drop-legacy-catalogue-secret-32-chars');
+  await migrate(db, origin, 'drop-legacy-catalogue-secret-32-chars');
+
+  const { rows } = await dbPool.query(
+    "select to_regclass('gaia_model_catalogue') as cat, to_regclass('gaia_model_catalogue_approval') as approval",
+  );
+  assert.deepEqual(rows, [{ cat: null, approval: null }]);
 });

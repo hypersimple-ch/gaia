@@ -153,12 +153,24 @@ function formatAttachment(attachment: ConversationAttachment): string {
   return attachment.excerpt ? `${header}\n${attachment.excerpt}` : header;
 }
 
-function formatCurrentRequestAndAttachments(currentRequest: string, attachments: ConversationAttachment[]): { text: string; attachmentTokens: number } {
-  if (!attachments.length) return { text: currentRequest, attachmentTokens: 0 };
+function formatCurrentRequestAndAttachments(
+  currentRequest: string,
+  attachments: ConversationAttachment[],
+): { text: string; tokens: number } {
+  if (!attachments.length) {
+    return { text: currentRequest, tokens: estimateMessageTokens(currentRequest) };
+  }
   const attachmentText = attachments.map(formatAttachment).join('\n\n');
-  const explicitTokens = attachments.reduce((sum, item) => sum + (item.tokens ?? 0), 0);
   const text = `${attachmentText}\n\n${currentRequest}`;
-  return { text, attachmentTokens: explicitTokens };
+  const attachmentTokens = attachments.reduce(
+    (sum, item) => sum + (item.tokens ?? estimateTextTokens(formatAttachment(item))),
+    0,
+  );
+  const separatorTokens = estimateTextTokens('\n\n'.repeat(attachments.length));
+  return {
+    text,
+    tokens: estimateMessageTokens(currentRequest) + attachmentTokens + separatorTokens,
+  };
 }
 
 function formatSummaryMessage(summary: string): string {
@@ -243,30 +255,116 @@ function buildPrompt(params: {
   return prompt;
 }
 
+type ContextBaseInput = {
+  systemInstructions: string;
+  enterpriseMemory?: EnterpriseMemoryContext;
+  currentRequest: string;
+  attachments?: ConversationAttachment[];
+  userMemory?: UserMemoryContext;
+  chatLimits: RouteContextLimits;
+};
+
+type ContextBase = {
+  budget: ContextBudget;
+  systemText: string;
+  systemTokens: number;
+  attachments: ConversationAttachment[];
+  currentRequestText: string;
+  currentRequestTokens: number;
+  mandatoryTokens: number;
+  userMemorySlot: { text: string; entryIds: string[]; tokens: number; included: boolean };
+  remaining: number;
+};
+
+function prepareContextBase(
+  input: ContextBaseInput,
+): { ok: true; base: ContextBase } | { ok: false; reason: 'context_incompatible'; stage: 'mandatory_budget' } {
+  const budget = resolveContextBudget(input.chatLimits);
+  const systemText = formatSystemAndObligations(input.systemInstructions, input.enterpriseMemory?.obligations ?? []);
+  const systemTokens = estimateMessageTokens(systemText);
+  const attachments = input.attachments ?? [];
+  const { text: currentRequestText, tokens: currentRequestTokens } = formatCurrentRequestAndAttachments(
+    input.currentRequest,
+    attachments,
+  );
+  const mandatoryTokens = PROMPT_OVERHEAD_TOKENS + systemTokens + currentRequestTokens;
+  if (budget.inputBudget <= 0 || mandatoryTokens > budget.inputBudget) {
+    return { ok: false, reason: 'context_incompatible', stage: 'mandatory_budget' };
+  }
+  const remainingAfterMandatory = budget.inputBudget - mandatoryTokens;
+  const userMemorySlot = buildUserMemorySlot(remainingAfterMandatory, input.userMemory, input.enterpriseMemory?.preferences);
+  return {
+    ok: true,
+    base: {
+      budget,
+      systemText,
+      systemTokens,
+      attachments,
+      currentRequestText,
+      currentRequestTokens,
+      mandatoryTokens,
+      userMemorySlot,
+      remaining: remainingAfterMandatory - userMemorySlot.tokens,
+    },
+  };
+}
+
+function buildContextPlanResult(params: {
+  base: ContextBase;
+  summaryText: string;
+  summaryTokens: number;
+  summaryIncluded: boolean;
+  promptSummary?: string;
+  recentMessages: ConversationMessage[];
+  recentTokens: number;
+  condensation: CondensationPlan;
+}): Extract<PlanConversationContextResult, { ok: true }> {
+  const { base } = params;
+  const usedTokens = base.mandatoryTokens + base.userMemorySlot.tokens + params.summaryTokens + params.recentTokens;
+  const slots: ContextSlot[] = [
+    { kind: 'system_and_enterprise_obligations', text: base.systemText, tokens: base.systemTokens, included: true },
+    {
+      kind: 'current_request_and_attachments',
+      text: base.currentRequestText,
+      attachmentIds: base.attachments.map(a => a.id),
+      tokens: base.currentRequestTokens,
+      included: true,
+    },
+    { kind: 'user_memory_and_preferences', ...base.userMemorySlot },
+    { kind: 'condensed_summary', text: params.summaryText, tokens: params.summaryTokens, included: params.summaryIncluded },
+    {
+      kind: 'recent_messages',
+      messageIds: params.recentMessages.map(m => m.id),
+      tokens: params.recentTokens,
+      included: params.recentMessages.length > 0,
+    },
+  ];
+  return {
+    ok: true,
+    budget: { ...base.budget, usedTokens, remainingTokens: Math.max(0, base.budget.inputBudget - usedTokens) },
+    slots,
+    condensation: params.condensation,
+    prompt: buildPrompt({
+      systemText: base.systemText,
+      userMemorySlot: base.userMemorySlot,
+      summary: params.promptSummary,
+      recentMessages: params.recentMessages,
+      currentRequestText: base.currentRequestText,
+    }),
+  };
+}
+
 /**
  * Assemble explicit #28 priority slots, compute incremental condensation plan
  * for the active variant, and produce the outbound LanguageModelV2Prompt.
  */
 export function planConversationContext(input: PlanConversationContextInput): PlanConversationContextResult {
-  const budget = resolveContextBudget(input.chatLimits);
+  const prepared = prepareContextBase(input);
+  if (!prepared.ok) return prepared;
+  const { base } = prepared;
+
   const recentTrigger = input.recentMessageTrigger ?? RECENT_MESSAGE_TRIGGER;
   const recentMax = input.recentWindowMaxMessages ?? RECENT_WINDOW_MAX_MESSAGES;
-
-  const systemText = formatSystemAndObligations(input.systemInstructions, input.enterpriseMemory?.obligations ?? []);
-  const systemTokens = estimateMessageTokens(systemText);
-
-  const attachments = input.attachments ?? [];
-  const { text: currentRequestText, attachmentTokens } = formatCurrentRequestAndAttachments(input.currentRequest, attachments);
-  const currentRequestTokens = estimateMessageTokens(currentRequestText) + attachmentTokens;
-
-  const mandatoryTokens = PROMPT_OVERHEAD_TOKENS + systemTokens + currentRequestTokens;
-  if (budget.inputBudget <= 0 || mandatoryTokens > budget.inputBudget) {
-    return { ok: false, reason: 'context_incompatible', stage: 'mandatory_budget' };
-  }
-
-  let remaining = budget.inputBudget - mandatoryTokens;
-  const userMemorySlot = buildUserMemorySlot(remaining, input.userMemory, input.enterpriseMemory?.preferences);
-  remaining -= userMemorySlot.tokens;
 
   // Locate the active variant's condensation cursor in the canonical history.
   const cursorIndex = input.checkpoint
@@ -276,30 +374,25 @@ export function planConversationContext(input: PlanConversationContextInput): Pl
   const uncondensed = cursorIndex >= 0 ? input.history.slice(cursorIndex + 1) : input.history;
 
   const activeSummaryTokens = activeSummary ? estimateSummarySlotTokens(activeSummary) : 0;
-  if (activeSummary && activeSummaryTokens > remaining) {
+  if (activeSummary && activeSummaryTokens > base.remaining) {
     return { ok: false, reason: 'context_incompatible', stage: 'summary_budget' };
   }
 
   const uncondensedTokens = uncondensed.reduce((sum, message) => sum + estimateMessageTokens(message.text), 0);
-  const availableWithoutNewCondensation = remaining - activeSummaryTokens;
+  const availableWithoutNewCondensation = base.remaining - activeSummaryTokens;
   const needsCondensation = uncondensed.length >= recentTrigger || uncondensedTokens > availableWithoutNewCondensation;
 
   if (!needsCondensation) {
-    const usedTokens = mandatoryTokens + userMemorySlot.tokens + activeSummaryTokens + uncondensedTokens;
-    const slots: ContextSlot[] = [
-      { kind: 'system_and_enterprise_obligations', text: systemText, tokens: systemTokens, included: true },
-      { kind: 'current_request_and_attachments', text: currentRequestText, attachmentIds: attachments.map(a => a.id), tokens: currentRequestTokens, included: true },
-      { kind: 'user_memory_and_preferences', ...userMemorySlot },
-      { kind: 'condensed_summary', text: activeSummary ?? '', tokens: activeSummaryTokens, included: Boolean(activeSummary) },
-      { kind: 'recent_messages', messageIds: uncondensed.map(m => m.id), tokens: uncondensedTokens, included: uncondensed.length > 0 },
-    ];
-    return {
-      ok: true,
-      budget: { ...budget, usedTokens, remainingTokens: Math.max(0, budget.inputBudget - usedTokens) },
-      slots,
+    return buildContextPlanResult({
+      base,
+      summaryText: activeSummary ?? '',
+      summaryTokens: activeSummaryTokens,
+      summaryIncluded: Boolean(activeSummary),
+      promptSummary: activeSummary,
+      recentMessages: uncondensed,
+      recentTokens: uncondensedTokens,
       condensation: { needed: false },
-      prompt: buildPrompt({ systemText, userMemorySlot, summary: activeSummary, recentMessages: uncondensed, currentRequestText }),
-    };
+    });
   }
 
   if (!input.condensationLimits) {
@@ -308,9 +401,9 @@ export function planConversationContext(input: PlanConversationContextInput): Pl
   const condensationBudget = resolveContextBudget(input.condensationLimits);
   const reservedSummaryTokens = Math.max(
     activeSummaryTokens,
-    Math.min(condensationBudget.maxOutputTokens, Math.max(512, Math.floor(remaining / 3))),
+    Math.min(condensationBudget.maxOutputTokens, Math.max(512, Math.floor(base.remaining / 3))),
   );
-  const availableForRecent = Math.max(0, remaining - reservedSummaryTokens);
+  const availableForRecent = Math.max(0, base.remaining - reservedSummaryTokens);
 
   const recentMessages: ConversationMessage[] = [];
   let recentTokens = 0;
@@ -336,19 +429,14 @@ export function planConversationContext(input: PlanConversationContextInput): Pl
     return { ok: false, reason: 'context_incompatible', stage: 'condensation_budget' };
   }
 
-  const usedTokens = mandatoryTokens + userMemorySlot.tokens + reservedSummaryTokens + recentTokens;
-  const slots: ContextSlot[] = [
-    { kind: 'system_and_enterprise_obligations', text: systemText, tokens: systemTokens, included: true },
-    { kind: 'current_request_and_attachments', text: currentRequestText, attachmentIds: attachments.map(a => a.id), tokens: currentRequestTokens, included: true },
-    { kind: 'user_memory_and_preferences', ...userMemorySlot },
-    { kind: 'condensed_summary', text: activeSummary ?? '', tokens: reservedSummaryTokens, included: true },
-    { kind: 'recent_messages', messageIds: recentMessages.map(m => m.id), tokens: recentTokens, included: recentMessages.length > 0 },
-  ];
-
-  return {
-    ok: true,
-    budget: { ...budget, usedTokens, remainingTokens: Math.max(0, budget.inputBudget - usedTokens) },
-    slots,
+  return buildContextPlanResult({
+    base,
+    summaryText: activeSummary ?? '',
+    summaryTokens: reservedSummaryTokens,
+    summaryIncluded: true,
+    promptSummary: activeSummary,
+    recentMessages,
+    recentTokens,
     condensation: {
       needed: true,
       ...(activeSummary ? { previousSummary: activeSummary } : {}),
@@ -357,8 +445,7 @@ export function planConversationContext(input: PlanConversationContextInput): Pl
       recentMessages,
       estimatedInputTokens: condensationInputTokens,
     },
-    prompt: buildPrompt({ systemText, userMemorySlot, summary: activeSummary, recentMessages, currentRequestText }),
-  };
+  });
 }
 
 export type FinalizePromptWithSummaryInput = {
@@ -377,27 +464,15 @@ export type FinalizePromptWithSummaryInput = {
  * produces a new summary, keeping only recent messages that fit the budget.
  */
 export function finalizePromptWithSummary(input: FinalizePromptWithSummaryInput): PlanConversationContextResult {
-  const budget = resolveContextBudget(input.chatLimits);
-  const systemText = formatSystemAndObligations(input.systemInstructions, input.enterpriseMemory?.obligations ?? []);
-  const systemTokens = estimateMessageTokens(systemText);
-  const attachments = input.attachments ?? [];
-  const { text: currentRequestText, attachmentTokens } = formatCurrentRequestAndAttachments(input.currentRequest, attachments);
-  const currentRequestTokens = estimateMessageTokens(currentRequestText) + attachmentTokens;
-
-  const mandatoryTokens = PROMPT_OVERHEAD_TOKENS + systemTokens + currentRequestTokens;
-  if (budget.inputBudget <= 0 || mandatoryTokens > budget.inputBudget) {
-    return { ok: false, reason: 'context_incompatible', stage: 'mandatory_budget' };
-  }
-
-  let remaining = budget.inputBudget - mandatoryTokens;
-  const userMemorySlot = buildUserMemorySlot(remaining, input.userMemory, input.enterpriseMemory?.preferences);
-  remaining -= userMemorySlot.tokens;
+  const prepared = prepareContextBase(input);
+  if (!prepared.ok) return prepared;
+  const { base } = prepared;
 
   const summaryTokens = estimateSummarySlotTokens(input.summary);
-  if (summaryTokens > remaining) {
+  if (summaryTokens > base.remaining) {
     return { ok: false, reason: 'context_incompatible', stage: 'summary_budget' };
   }
-  remaining -= summaryTokens;
+  const remaining = base.remaining - summaryTokens;
 
   const fittedRecent: ConversationMessage[] = [];
   let recentTokens = 0;
@@ -408,22 +483,16 @@ export function finalizePromptWithSummary(input: FinalizePromptWithSummaryInput)
     recentTokens += tokens;
   }
 
-  const usedTokens = mandatoryTokens + userMemorySlot.tokens + summaryTokens + recentTokens;
-  const slots: ContextSlot[] = [
-    { kind: 'system_and_enterprise_obligations', text: systemText, tokens: systemTokens, included: true },
-    { kind: 'current_request_and_attachments', text: currentRequestText, attachmentIds: attachments.map(a => a.id), tokens: currentRequestTokens, included: true },
-    { kind: 'user_memory_and_preferences', ...userMemorySlot },
-    { kind: 'condensed_summary', text: input.summary, tokens: summaryTokens, included: true },
-    { kind: 'recent_messages', messageIds: fittedRecent.map(m => m.id), tokens: recentTokens, included: fittedRecent.length > 0 },
-  ];
-
-  return {
-    ok: true,
-    budget: { ...budget, usedTokens, remainingTokens: Math.max(0, budget.inputBudget - usedTokens) },
-    slots,
+  return buildContextPlanResult({
+    base,
+    summaryText: input.summary,
+    summaryTokens,
+    summaryIncluded: true,
+    promptSummary: input.summary,
+    recentMessages: fittedRecent,
+    recentTokens,
     condensation: { needed: false },
-    prompt: buildPrompt({ systemText, userMemorySlot, summary: input.summary, recentMessages: fittedRecent, currentRequestText }),
-  };
+  });
 }
 
 /**

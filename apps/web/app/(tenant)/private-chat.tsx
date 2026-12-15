@@ -19,7 +19,6 @@ type ChatDelta =
   | { type: 'status'; status: Snapshot['status']; draft?: string }
   | { type: 'fallback_model'; fallbackModel: AnswerModel }
   | { type: 'context_stage'; context: ContextStage }
-  | { type: 'title'; title: string }
   | { type: 'tool_progress'; toolCallId: string; toolName?: string; phase: string; title?: string; data?: unknown; isError?: boolean }
   | { type: 'tool_approval'; toolCallId: string; toolName: string; phase: string; args?: unknown; suspendPayload?: unknown; reason?: string };
 
@@ -49,8 +48,6 @@ function applyDelta(current: Snapshot | undefined, delta: ChatDelta): Snapshot |
           ? current.unattachedContexts
           : [...current.unattachedContexts, delta.context],
       };
-    case 'title':
-      return { ...current, title: delta.title };
     case 'tool_progress':
     case 'tool_approval':
       return current;
@@ -215,8 +212,8 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
       const delta: ChatDelta = JSON.parse(event.data);
       setConnectionLost(false);
       setSnapshot(current => applyDelta(current, delta));
-      if (delta.type === 'title') {
-        setThreads(previous => previous.map(thread => thread.id === selected ? { ...thread, title: delta.title } : thread));
+      if (delta.type === 'status' && delta.draft && !pendingRef.current) {
+        setDraft(current => current || delta.draft || '');
       }
     });
     source.onerror = () => { if (!disposed) setConnectionLost(true); };

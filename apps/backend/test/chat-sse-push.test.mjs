@@ -689,6 +689,155 @@ test('periodic membership rights revocation closes active SSE stream even when s
   hangGate.release();
 });
 
+test('SSE push emits status delta on stop and on concurrent credit limit interruption before terminal snapshot', { timeout: 30_000, skip: !databaseUrl }, async t => {
+  const { db, connectionUrl, cleanup } = await createTempDb();
+  const stopChunkGate = createGate();
+  const stopHangGate = createGate();
+  const slowChunkGate = createGate();
+  const slowHangGate = createGate();
+  const gates = [stopChunkGate, stopHangGate, slowChunkGate, slowHangGate];
+  let chat;
+  let sseStop;
+  let sseLimited;
+  t.after(async () => {
+    for (const g of gates) g.release();
+    await sseStop?.cancel().catch(() => {});
+    await sseLimited?.cancel().catch(() => {});
+    await chat?.close();
+    await cleanup();
+  });
+
+  const transport = {
+    async send(req) {
+      const body = JSON.parse(req.body);
+      const userPrompt = JSON.stringify(body.messages);
+      if (userPrompt.includes('rapide')) {
+        return new Response(
+          [
+            { id: 'gen-fast-lim', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'Fini' }, finish_reason: null }] },
+            { id: 'gen-fast-lim', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 0 } },
+          ].map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n',
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        );
+      }
+      const isStop = userPrompt.includes('arrêter');
+      const chunkGate = isStop ? stopChunkGate : slowChunkGate;
+      const hangGate = isStop ? stopHangGate : slowHangGate;
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          req.signal?.addEventListener('abort', () => {
+            try { controller.error(new DOMException('Aborted', 'AbortError')); } catch {}
+          }, { once: true });
+          const push = (payload) => {
+            if (req.signal?.aborted) return;
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+          };
+          await chunkGate.promise;
+          if (req.signal?.aborted) return;
+          push({ id: isStop ? 'gen-stop' : 'gen-slow', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: 'Partiel ' }, finish_reason: null }] });
+          await hangGate.promise;
+          if (req.signal?.aborted) return;
+          push({ id: isStop ? 'gen-stop' : 'gen-slow', object: 'chat.completion.chunk', created: 1, model: body.model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    },
+  };
+
+  const credits = creditsStore(db);
+  const inference = inferenceStore(db, instanceSecret, { credits, transport });
+  await inference.pushConnection('conn-status', { label: 'Status', endpoint: 'https://status.example.test/v1', key: 'cle-status-test-0123456789' });
+  await inference.pushRoute('route-status', {
+    connectionId: 'conn-status', model: 'status-v1', usage: 'chat', name: 'Status Flash',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 1_000_000,
+  });
+  await inference.pushChatSettings({ descriptions: { 'route-status': 'Status' }, defaultRouteId: 'route-status', fallbackOrder: [] });
+
+  chat = privateChat(db, connectionUrl, { credits, inference });
+  await chat.start();
+  const app = tenantApp(db, origin, instanceSecret, provisionSecret, undefined, chat, { credits, inference });
+  const { cookie } = await setupUserAndSession(db, app);
+  const today = new Date();
+  const startsOn = today.toISOString().slice(0, 10);
+  const endsOn = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, today.getUTCDate())).toISOString().slice(0, 10);
+  await credits.initialize({ startsOn, endsOn, envelope: 10 });
+
+  // 1. User abort emits status: 'stopped' delta before terminal snapshot.
+  const stopCreate = await app.request('/api/chat/threads', {
+    method: 'POST',
+    headers: { origin, cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'Requête à arrêter', requestId: randomUUID() }),
+  });
+  assert.equal(stopCreate.status, 202);
+  const { id: stopId } = await stopCreate.json();
+
+  sseStop = await openEventReader(app, `/api/chat/threads/${stopId}/events`, cookie);
+  assert.equal((await sseStop.nextEvent())?.data?.status, 'running');
+  stopChunkGate.release();
+  for (;;) {
+    const ev = await sseStop.nextEvent();
+    assert.equal(ev?.event, 'delta');
+    if (ev.data.type === 'text_delta') break;
+  }
+  assert.equal((await app.request(`/api/agent-controller/gaia-chat/sessions/${stopId}/abort`, { method: 'POST', headers: { origin, cookie } })).status, 204);
+
+  const stopEvents = [];
+  for (;;) {
+    const ev = await sseStop.nextEvent();
+    if (!ev) break;
+    stopEvents.push(ev);
+  }
+  assert.ok(
+    stopEvents.some(ev => ev.event === 'delta' && ev.data.type === 'status' && ev.data.status === 'stopped'),
+    `Expected status='stopped' delta before terminal snapshot, got ${JSON.stringify(stopEvents)}`,
+  );
+  const stopTerminal = stopEvents.at(-1);
+  assert.equal(stopTerminal?.event, 'snapshot');
+  assert.equal(stopTerminal.data.status, 'stopped');
+
+  // 2. Concurrent credit exhaustion interrupts other active run and emits status: 'limited' delta.
+  const slowCreate = await app.request('/api/chat/threads', {
+    method: 'POST',
+    headers: { origin, cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'Requête lente', requestId: randomUUID() }),
+  });
+  assert.equal(slowCreate.status, 202);
+  const { id: slowId } = await slowCreate.json();
+
+  sseLimited = await openEventReader(app, `/api/chat/threads/${slowId}/events`, cookie);
+  assert.equal((await sseLimited.nextEvent())?.data?.status, 'running');
+  slowChunkGate.release();
+  for (;;) {
+    const ev = await sseLimited.nextEvent();
+    assert.equal(ev?.event, 'delta');
+    if (ev.data.type === 'text_delta') break;
+  }
+
+  const fastCreate = await app.request('/api/chat/threads', {
+    method: 'POST',
+    headers: { origin, cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'Requête rapide', requestId: randomUUID() }),
+  });
+  assert.equal(fastCreate.status, 202);
+
+  const limitedEvents = [];
+  for (;;) {
+    const ev = await sseLimited.nextEvent();
+    if (!ev) break;
+    limitedEvents.push(ev);
+  }
+  assert.ok(
+    limitedEvents.some(ev => ev.event === 'delta' && ev.data.type === 'status' && ev.data.status === 'limited'),
+    `Expected status='limited' delta before terminal snapshot, got ${JSON.stringify(limitedEvents)}`,
+  );
+  const limitedTerminal = limitedEvents.at(-1);
+  assert.equal(limitedTerminal?.event, 'snapshot');
+  assert.equal(limitedTerminal.data.status, 'limited');
+});
+
 test('web: continuous SSE streaming receives deltas without reopening EventSource on send and restores full state on reload', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { db, connectionUrl, cleanup } = await createTempDb();
 

@@ -142,6 +142,12 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
       await transaction.insertInto('gaia_schema_migration').values({ version: 8 }).execute();
     }
     await migrateModelAttempts(transaction);
+    await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+    const legacyCatalogueDropped = await sql`insert into gaia_schema_feature_migration (name)
+      values ('drop-legacy-model-catalogue') on conflict do nothing returning name`.execute(transaction);
+    if (legacyCatalogueDropped.rows.length) {
+      await sql`drop table if exists gaia_model_catalogue_approval, gaia_model_catalogue`.execute(transaction);
+    }
     await migrateChatState(transaction);
     await migrateInferenceConnections(transaction);
     await migrateInferenceAssignments(transaction);

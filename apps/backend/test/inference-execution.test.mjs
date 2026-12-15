@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { tenantApp } from '../dist/app.js';
-import { privateChat } from '../dist/chat.js';
+import { createStepLanguageModel, privateChat } from '../dist/chat.js';
 import { creditsStore } from '../dist/credits.js';
 import { InferenceError, inferenceStore } from '../dist/inference.js';
 import { migrate } from '../dist/migrate.js';
@@ -503,4 +503,81 @@ test('resolve exposes stored contextWindow and maxOutputTokens, pushRoute reject
     sql`insert into gaia_inference_route (id, connection_id, model, usage, name, max_output_tokens)
       values ('route-db-check-2', 'conn-limits', 'beta-v3', 'chat', 'Check2', -5)`.execute(db),
   );
+});
+
+test('createStepLanguageModel classifies post-exhaustion subsequent step as credits_exhausted without another transport call', { skip: !databaseUrl }, async t => {
+  let transportCalls = 0;
+  const transport = {
+    async send(req) {
+      transportCalls++;
+      const body = JSON.parse(req.body);
+      return sseResponse([
+        {
+          id: `gen-multi-${transportCalls}`,
+          object: 'chat.completion.chunk',
+          created: 1,
+          model: body.model,
+          choices: [{ index: 0, delta: { role: 'assistant', content: 'Étape 1 partielle.' }, finish_reason: 'tool_calls' }],
+          usage: { prompt_tokens: 10, completion_tokens: 0 },
+        },
+      ]);
+    },
+  };
+  const { userId, credits, inference } = await setupSpace(t, transport);
+  const { cycle } = await credits.adminView(userId);
+  await credits.setLimits(userId, { cycleId: cycle.id, limits: [{ memberId: userId, previousLimit: null, limit: 10 }] });
+
+  assert.equal(typeof await inference.pushConnection('conn-alpha', {
+    label: 'A', endpoint: 'https://service-a.example.test/v1', key: 'cle-de-test-A-1-0123456789',
+  }), 'object');
+  assert.equal(typeof await inference.pushRoute('route-alpha', {
+    connectionId: 'conn-alpha', model: 'alpha-v1', usage: 'chat', name: 'Alpha',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 1_000_000,
+  }), 'object');
+
+  const settlements = [];
+  const errors = [];
+  let attempted = 0;
+  const controller = new AbortController();
+  const model = createStepLanguageModel(inference, {
+    name: 'gaia-inference',
+    userId,
+    usage: 'chat',
+    routeId: 'route-alpha',
+    initialFallback: false,
+    stepAbortSignal: controller.signal,
+    onAttempt: () => {},
+    onDisable: () => controller.abort(),
+    onSettled: () => {},
+    recordSettlement: (settled) => settlements.push(settled),
+    setLastError: (error) => errors.push(error),
+    setAttempted: () => { attempted++; },
+  });
+
+  // Step 1 produces partial output and exhausts the 10-credit limit.
+  const step1 = await model.doStream({
+    prompt: [{ role: 'user', content: [{ type: 'text', text: 'Multi-étape' }] }],
+  });
+  let text1 = '';
+  for await (const part of step1.stream) {
+    if (part.type === 'text-delta') text1 += part.delta;
+  }
+  assert.equal(text1, 'Étape 1 partielle.');
+  const settled1 = await settlements[0];
+  assert.equal(settled1.exhausted, true);
+
+  // Step 2 is blocked by exhaustion and must record InferenceError('credits_exhausted'), not a generic Error.
+  await assert.rejects(
+    () => model.doStream({
+      prompt: [
+        { role: 'user', content: [{ type: 'text', text: 'Multi-étape' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'Étape 1 partielle.' }] },
+      ],
+    }),
+    err => err instanceof InferenceError && err.kind === 'credits_exhausted',
+  );
+  assert.equal(transportCalls, 1);
+  assert.equal(attempted, 1);
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0] instanceof InferenceError && errors[0].kind === 'credits_exhausted');
 });

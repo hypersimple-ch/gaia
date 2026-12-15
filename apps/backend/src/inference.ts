@@ -18,9 +18,6 @@ import { estimateOpenAIMessagesTokens, estimateTextTokens, resolveContextBudget 
 import type { CreditsStore } from './credits.js';
 import type { TenantDatabase } from './store.js';
 
-// Legacy byte constant retained only as an export; route budgeting uses contextWindow and maxOutputTokens.
-export const defaultContextBytes = 128 * 1024;
-
 export type InferenceConnection = { id: string; label: string; endpoint: string; disabledAt?: string; createdAt: string; updatedAt: string };
 // An AI route is a per-space assignment of an exact pre-registered model to a usage (tickets #212, #213, #214):
 // its local displayed name and two independent tariffs in AI credits per million tokens, never derived from
@@ -38,6 +35,23 @@ export type ResolvedRoute = { id: string; connectionId: string; connectionLabel:
 // « Good » and « Fast » are free operator-chosen names, never automatic routing roles.
 export type ChatCatalogueSettings = { descriptions: Record<string, string>; defaultRouteId?: string; fallbackOrder: string[] };
 export type ModelTrace = { id: string; name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number; inputCreditsPerMillion?: number; outputCreditsPerMillion?: number; generationId?: string; connectionId?: string; connectionLabel?: string };
+
+export function routeTrace(resolved: ResolvedRoute, generationId?: string): ModelTrace {
+  return {
+    id: resolved.id,
+    name: resolved.name,
+    gateway: 'stored',
+    provider: 'stored',
+    model: resolved.model,
+    inputCredits: 0,
+    outputCredits: 0,
+    inputCreditsPerMillion: resolved.inputCreditsPerMillion,
+    outputCreditsPerMillion: resolved.outputCreditsPerMillion,
+    ...(generationId ? { generationId } : {}),
+    connectionId: resolved.connectionId,
+    connectionLabel: resolved.connectionLabel,
+  };
+}
 export type ChatModelOption = { id: string; name: string; description: string; default: boolean; relativeCost: string; costUnit: 'million' };
 
 export type InferenceTransportRequest = {
@@ -234,7 +248,7 @@ export interface InferenceStore {
   selectCondensationRoute(): Promise<InferenceRoute | undefined>;
   selectMemoryRoute(): Promise<InferenceRoute | undefined>;
   knownPreference(id?: string): Promise<{ id: string; routeId: string } | undefined>;
-  fallbackRoutes(excludedRouteIds: string | string[], requiredBytes?: number): Promise<InferenceRoute[]>;
+  fallbackRoutes(excludedRouteIds: string | string[]): Promise<InferenceRoute[]>;
   // Endpoint, key and model id of a route, read from what is stored: nothing here comes from a
   // deployment constant.
   resolve(routeId: string): Promise<ResolvedRoute>;
@@ -345,23 +359,6 @@ export function inferenceStore(
 
   async function recordModelReceipt(eventId: string, receipt: { generationId?: string; reportedModel?: string }) {
     await sql`update gaia_chat.model_attempt set generation_id = ${receipt.generationId ?? null}, reported_model = ${receipt.reportedModel ?? null} where id = ${eventId}::uuid`.execute(database);
-  }
-
-  function traceFor(resolved: ResolvedRoute, generationId?: string): ModelTrace {
-    return {
-      id: resolved.id,
-      name: resolved.name,
-      gateway: 'stored',
-      provider: 'stored',
-      model: resolved.model,
-      inputCredits: 0,
-      outputCredits: 0,
-      inputCreditsPerMillion: resolved.inputCreditsPerMillion,
-      outputCreditsPerMillion: resolved.outputCreditsPerMillion,
-      ...(generationId ? { generationId } : {}),
-      connectionId: resolved.connectionId,
-      connectionLabel: resolved.connectionLabel,
-    };
   }
 
 
@@ -509,7 +506,7 @@ export function inferenceStore(
       const attempted = await sql<{ id: string }>`select trace->>'id' as id from gaia_chat.model_attempt where trace->>'id' = ${id} limit 1`.execute(database);
       return attempted.rows[0] ? { id, routeId: id } : undefined;
     },
-    async fallbackRoutes(excludedRouteIds: string | string[], _requiredBytes?: number): Promise<InferenceRoute[]> {
+    async fallbackRoutes(excludedRouteIds: string | string[]): Promise<InferenceRoute[]> {
       const excluded = new Set(Array.isArray(excludedRouteIds) ? excludedRouteIds : [excludedRouteIds]);
       const stored = await storedChatRoutes();
       if (!stored.length) return [];
@@ -621,7 +618,7 @@ export function inferenceStore(
         }
 
         const eventId = randomUUID();
-        const trace = traceFor(resolved);
+        const trace = routeTrace(resolved);
         await recordModelAttempt(eventId, { ...trace, usage: stepOptions.usage });
         await stepOptions.onAttempt?.({ eventId, trace, route: resolved, fallback, cycleId: creditStep.cycleId });
         if (stepOptions.signal?.aborted) throw stepOptions.signal.reason;
@@ -701,7 +698,7 @@ export function inferenceStore(
           const debit = weightedMicrocredits > 0
             ? await credits.recordUsage(creditStep, { id: eventId, model: billedModelName, weightedMicrocredits })
             : { charged: 0, exhausted: false };
-          const settledTrace = traceFor(resolved, generationId);
+          const settledTrace = routeTrace(resolved, generationId);
           const settlement: StepSettlement = {
             eventId, route: resolved, trace: settledTrace, fallback, cycleId: creditStep.cycleId,
             generationId, reportedModel, weightedMicrocredits, charged: debit.charged, exhausted: debit.exhausted,
@@ -765,7 +762,7 @@ export function inferenceStore(
           const settlement: StepSettlement = {
             eventId,
             route: resolved,
-            trace: traceFor(resolved, generationId),
+            trace: routeTrace(resolved, generationId),
             fallback,
             cycleId: creditStep.cycleId,
             generationId,

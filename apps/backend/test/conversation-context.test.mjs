@@ -288,3 +288,49 @@ test('inheritCondensationCheckpoint isolates variant branches strictly around co
   // If cloned thread lacks a mapping for the cursor id, do not leak stale checkpoint.
   assert.equal(inheritCondensationCheckpoint(checkpoint, ['m1', 'm12', 'm13'], () => undefined), undefined);
 });
+
+test('attachments with both excerpt and explicit tokens are counted once without double-counting', () => {
+  // Excerpt alone would be ~500 tokens ('X'.repeat(2000)), while explicit tokens = 80.
+  // Under an inputBudget of 140, counting once (~100 tokens total) fits; double-counting (~600 tokens) would overflow.
+  const input = {
+    systemInstructions: 'Gaia.',
+    currentRequest: 'Résume.',
+    attachments: [
+      {
+        id: 'att-explicit',
+        filename: 'rapport.pdf',
+        mimeType: 'application/pdf',
+        excerpt: 'X'.repeat(2_000),
+        tokens: 80,
+      },
+    ],
+    history: [],
+    chatLimits: { contextWindow: 200, maxOutputTokens: 60 }, // inputBudget = 140
+  };
+
+  const plan = planConversationContext(input);
+  assert.equal(plan.ok, true, 'explicit attachment tokens should override excerpt estimate instead of double-counting');
+  const reqSlot = plan.slots.find(s => s.kind === 'current_request_and_attachments');
+  assert.ok(reqSlot && reqSlot.kind === 'current_request_and_attachments');
+  // Must be ~80 + small request/framing tokens (< 100), not ~580.
+  assert.ok(reqSlot.tokens >= 80 && reqSlot.tokens < 100, `Expected single-counted tokens around 80-99, got ${reqSlot.tokens}`);
+
+  const finalized = finalizePromptWithSummary({
+    systemInstructions: input.systemInstructions,
+    currentRequest: input.currentRequest,
+    attachments: input.attachments,
+    summary: 'Court résumé.',
+    recentMessages: [],
+    chatLimits: { contextWindow: 240, maxOutputTokens: 60 }, // inputBudget = 180
+  });
+  assert.equal(finalized.ok, true, 'finalizePromptWithSummary must also count attachment once');
+  const finalizedSlot = finalized.slots.find(s => s.kind === 'current_request_and_attachments');
+  assert.equal(finalizedSlot?.tokens, reqSlot.tokens);
+
+  // When explicit tokens exceed budget, mandatory_budget still refuses even with short excerpt.
+  const explicitOverflow = planConversationContext({
+    ...input,
+    attachments: [{ id: 'att-big', filename: 'scan.pdf', excerpt: 'Court', tokens: 150 }],
+  });
+  assert.deepEqual(explicitOverflow, { ok: false, reason: 'context_incompatible', stage: 'mandatory_budget' });
+});
