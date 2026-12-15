@@ -146,5 +146,16 @@ test('createMastraAdapter is exported and handles null/empty purgeThreads cleanl
 
   // Terminating idle backend connections on the Mastra pool must not crash the process.
   await pool.query('select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()', [dbName]);
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const { rows } = await pool.query(
+      'select count(*)::int as count from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()',
+      [dbName],
+    );
+    if (rows[0].count === 0) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  // Allow Node's socket error/close event to evict the terminated idle client from pg-pool.
+  await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(await adapter.listThreads('user-1'), []);
 });

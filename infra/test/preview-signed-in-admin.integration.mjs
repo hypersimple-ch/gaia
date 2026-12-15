@@ -83,9 +83,12 @@ test('interrupting admin preparation cancels an in-flight protected page and cle
     const marker = 'gaia-preview-interruption-probe';
     // This edited protected page never finishes rendering. The marker tells us
     // the actual fixture browser has entered it, not just that Docker is ready.
-    const delayed = original.replace('if (member.role !== "admin") redirect("/");', `if (member.role !== "admin") redirect("/");
+    const delayed = original.replace(
+      'const { member, history } = await loadTenantPanelContext({ requireAdmin: true });',
+      `const { member, history } = await loadTenantPanelContext({ requireAdmin: true });
   console.log("${marker}");
-  await new Promise(() => {});`);
+  await new Promise(() => {});`,
+    );
     assert.notEqual(delayed, original);
     writeFileSync(page, delayed);
     session = launch(checkout, 'signed-in-admin');
