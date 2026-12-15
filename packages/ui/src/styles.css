@@ -387,12 +387,16 @@ body {
 }
 
 /* The console fournisseur marks its root (.gaia-console on <html>), so that its dialogs and menus, open in a
-   portal, belong to it too. Its buttons are 36 px high, on a phone and in dialogs too (DESIGN.md, entries
-   -console); the console's screens never choose a size. The sign-in card keeps the application's. */
+   portal, belong to it too. Its buttons are 36 px high on a computer and 40 px on a phone, in dialogs too,
+   like the application's (DESIGN.md, button-primary and its -telephone variant); the console's screens never
+   choose a size. The sign-in card keeps the application's. */
 .gaia-console .gaia-action-button:not([data-size="lg"], .auth-panel *) {
-  min-block-size: 2.25rem;
+  min-block-size: 2.5rem;
   padding-inline: 1rem;
   font-weight: 500;
+}
+@media (width >= 48rem) {
+  .gaia-console .gaia-action-button:not([data-size="lg"], .auth-panel *) { min-block-size: 2.25rem; }
 }
 
 /* On a touch screen, an invisible zone of 44 px surrounds each button of the console, which keeps its
@@ -855,8 +859,9 @@ body {
   gap: 1rem;
   inline-size: 100%;
   max-inline-size: none;
-  padding: clamp(1rem, 5vw, 1.5rem);
-  padding-block-end: clamp(1rem, 5vw, 1.25rem);
+  /* 20 px on a phone (DESIGN.md, dialog-telephone), 24 px from 480 px wide, 20 px below the actions. */
+  padding: clamp(1.25rem, 5vw, 1.5rem);
+  padding-block-end: 1.25rem;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
