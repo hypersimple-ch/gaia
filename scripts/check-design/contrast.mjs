@@ -1,18 +1,20 @@
 // The rules of contrast and distinction of the rendered design check, from what the page survey measured:
 // every text reaches 4.5:1 against its background; a control's boundary, where it is the only cue that the
 // control is one (the survey leaves out a button or a link a text it shows names, and a field one can only
-// read), a selection indicator and a focus indicator reach 3:1 against what is behind them; the primary
+// read), a selection indicator and a focus indicator reach 3:1 against what is behind them; a boundary or a
+// selection indicator in the couleur primaire of its screen reaches 1.3:1 on white instead; the primary
 // action and a disabled control stay apart from the destructive action and from the same control enabled by
 // 1.5:1. Ratios are those of WCAG.
 //
 // The page sends computed values only. Each box (an element or a pseudo-element) is a node: its parent, its
 // background (colour and image) and its opacity. Each mark (a text, a fill, a border, an outline, a ring, an
 // underline, an icon) names its node, its colour, whether it is drawn over the node's own background and
-// whether it is seen against that background (inside) or against what is behind the node (outside). Here the
+// whether it is seen against that background (inside) or against what is behind the node (outside); a mark
+// of a boundary or of a selection also gives the couleur primaire its screen passes to its element. Here the
 // nodes are composed as Chromium paints them, alpha and opacity included, down to the white canvas.
-import { colourLiterals, renderedColour, rgbToHex } from './colours.mjs';
+import { colourLiterals, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 
-export const thresholds = { texte: 4.5, marque: 3, distinction: 1.5 };
+export const thresholds = { texte: 4.5, marque: 3, primaire: 1.3, distinction: 1.5 };
 
 const transparent = { rgb: [0, 0, 0], alpha: 0 };
 const canvas = { rgb: [255, 255, 255], alpha: 1 };
@@ -130,15 +132,23 @@ export function legibilityFindings(survey, { apparence, destructive }) {
   }
 
   // A control's boundary and a selection indicator, by their clearest mark; a control or a selection that
-  // paints nothing distinct is told by its text alone.
+  // paints nothing distinct is told by its text alone. Below 3:1, one drawn in the couleur primaire of its
+  // screen is held to what the theme of the espace keeps of a pale couleur primaire: 1.3:1 on white.
   for (const [rule, what, list] of [['contraste-controle', 'contour du contrôle', survey.controls],
     ['contraste-selection', 'indicateur de sélection', survey.selections]]) {
     for (const { label, marks } of list) {
       const clearest = clearestOf(nodes, marks);
       if (!clearest || clearest.ratio >= thresholds.marque) continue;
-      const found = showMark(clearest);
-      add(rule, label, found, showRatio(thresholds.marque),
-        `${what}, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+      const primary = clearestPrimary(nodes, marks);
+      if (!primary) {
+        const found = showMark(clearest);
+        add(rule, label, found, showRatio(thresholds.marque),
+          `${what}, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+      } else if (primary.ratio < thresholds.primaire) {
+        const found = showMark(primary);
+        add(rule, label, found, `${showRatio(thresholds.primaire)} sur blanc`,
+          `${what}, à la couleur primaire : ${found}, attendu ${showRatio(thresholds.primaire)} au moins sur blanc ; élément ${label}.`);
+      }
     }
   }
 
@@ -209,9 +219,27 @@ function clearestChange(disabled, enabled) {
   return changes.reduce((clearest, change) => (!clearest || change.ratio > clearest.ratio ? change : clearest), null);
 }
 
+const clearer = (clearest, measured) => (!clearest || measured.ratio > clearest.ratio ? measured : clearest);
+
 // The mark that stands out most from what is behind it, among those that can be told from it at all; null
 // when none can: the element is then told by its text alone.
 function clearestOf(nodes, marks) {
-  return marks.map((mark) => measure(nodes, mark)).filter(drawn)
-    .reduce((clearest, measured) => (!clearest || measured.ratio > clearest.ratio ? measured : clearest), null);
+  return marks.map((mark) => measure(nodes, mark)).filter(drawn).reduce(clearer, null);
+}
+
+// A mark carries the couleur primaire when it paints, opaque, the colour the theme of the espace passes to
+// its element (`primaire`, as the page read it): the colour itself, not one drawn from it, nor a fill under
+// an image.
+function carriesPrimary(nodes, { node, kind, colour, primaire }) {
+  const [paint, primary] = [colour, primaire ?? ''].map((text) => renderedColour(text));
+  if (!paint || !primary || paint.alpha !== 1 || primary.alpha !== 1) return false;
+  return sameRgb(paint.rgb, primary.rgb) && (kind !== 'fond' || nodes[node].image === 'none');
+}
+
+// The mark in the couleur primaire that stands out most on white, among those that can be told from what is
+// behind them; null when the marks show none. It is measured as it is seen, opacity included, on white,
+// whatever lies behind it: the theme of the espace corrects a couleur primaire against white.
+function clearestPrimary(nodes, marks) {
+  return marks.filter((mark) => carriesPrimary(nodes, mark) && drawn(measure(nodes, mark)))
+    .map((mark) => ({ kind: mark.kind, ...weakest(appearance(nodes, mark), [canvas.rgb]) })).reduce(clearer, null);
 }

@@ -2,7 +2,7 @@
 // different clients would set it: Gaia's own, then four that break the interface in different ways. Their
 // logos live at a fictitious address that the check serves itself, by intercepting the browser's requests:
 // no logo request leaves the machine.
-import { brandActionPalette, brandShades } from '../../packages/provisioning/src/appearance.js';
+import { brandActionPalette, brandShades, correctedPrimary } from '../../packages/provisioning/src/appearance.js';
 import { hexToRgb, isHexColour, rgbToHex } from './colours.mjs';
 
 // The fictitious address of the logos. `.invalid` is never resolved (RFC 2606).
@@ -64,9 +64,13 @@ export function logoResponse(url, known = apparences) {
     : { status: 404, contentType: 'text/plain; charset=utf-8', headers, body: 'Logo introuvable.' };
 }
 
+// The colour a screen paints for a couleur primaire: the couleur primaire corrigée, as the theme of the espace
+// computes it (packages/ui/src/theme.ts), a pale or a grey one darkened. The others are painted as they are.
+export const paintedPrimary = (couleurPrimaire) => rgbToHex(hexToRgb(correctedPrimary(couleurPrimaire)));
+
 // What a screen shows of the apparence: the company name, the logo (its address, and whether it loaded, once
-// every image has finished loading or failing) and the couleur primaire, which the theme of the espace passes
-// to the page as the accent property (packages/ui/src/theme.ts).
+// every image has finished loading or failing) and the couleur primaire corrigée, which the theme of the espace
+// passes to the page as the accent property (packages/ui/src/theme.ts).
 export const shownApparence = (page) => page.evaluate(async () => {
   await document.fonts.ready;
   const brand = document.querySelector('.gaia-brand');
@@ -81,7 +85,7 @@ export const shownApparence = (page) => page.evaluate(async () => {
 
 // Why a screen of the application fails, as it does not show the apparence of its pass, or null when it
 // shows it (`shown`, as shownApparence reads it): its name, its logo (one that loads, or one whose address
-// fails) and its couleur primaire.
+// fails) and its couleur primaire, corrected.
 export function apparenceFailure(shown, apparence) {
   const problems = [];
   if (shown.name !== apparence.entreprise) problems.push(`nom « ${shown.name ?? 'absent'} », attendu « ${apparence.entreprise} »`);
@@ -89,8 +93,10 @@ export function apparenceFailure(shown, apparence) {
   if (!logo && shown.logo) problems.push(`logo « ${shown.logo.src} », attendu aucun`);
   if (logo && shown.logo?.src !== logo.url) problems.push(`logo « ${shown.logo?.src ?? 'absent'} », attendu « ${logo.url} »`);
   else if (logo && shown.logo.loaded !== Boolean(logo.svg)) problems.push(`logo ${shown.logo.loaded ? 'chargé' : 'non chargé'}, attendu ${logo.svg ? 'chargé' : 'en échec (HTTP 404)'}`);
-  if (shown.accent.toLowerCase() !== apparence.couleurPrimaire.toLowerCase()) {
-    problems.push(`couleur primaire « ${shown.accent || 'absente'} », attendu « ${apparence.couleurPrimaire} »`);
+  const painted = paintedPrimary(apparence.couleurPrimaire);
+  if (shown.accent.toUpperCase() !== painted) {
+    const corrected = painted === apparence.couleurPrimaire.toUpperCase() ? '' : `, la couleur corrigée de « ${apparence.couleurPrimaire} »`;
+    problems.push(`couleur primaire « ${shown.accent || 'absente'} », attendu « ${painted} »${corrected}`);
   }
   return problems.length ? `l’écran n’affiche pas l’apparence « ${apparence.nom} » : ${problems.join(', ')}.` : null;
 }
@@ -104,15 +110,16 @@ export function consoleFailure(shown) {
 }
 
 // The colours of the displayed espace that stand for the nuit palette colours of DESIGN.md: its couleur
-// primaire for nuit, and for nuit-doux the pale shade the apparence module derives from it (as the theme
-// derives its other shades from Gaia's navy). Under Gaia par défaut, they are nuit and nuit-doux themselves.
+// primaire corrigée for nuit, and for nuit-doux the pale shade the apparence module derives from its couleur
+// primaire (as the theme derives its other shades from Gaia's navy). Under Gaia par défaut, they are nuit and
+// nuit-doux themselves.
 export function shadesOf(couleurPrimaire, { 'nuit-doux': nuitDoux }) {
-  const shades = { nuit: rgbToHex(hexToRgb(couleurPrimaire)) };
+  const shades = { nuit: paintedPrimary(couleurPrimaire) };
   if (typeof nuitDoux === 'string' && isHexColour(nuitDoux)) shades['nuit-doux'] = rgbToHex(hexToRgb(brandShades(couleurPrimaire)(nuitDoux)));
   return shades;
 }
 
-// The colour of a text on the couleur primaire of the espace: the one its theme sets on its primary buttons,
-// white or black, whichever reads better on it (packages/provisioning/src/appearance.js). Under Gaia par défaut,
-// blanc.
-export const textOnPrimary = (couleurPrimaire) => rgbToHex(hexToRgb(brandActionPalette(couleurPrimaire).foreground));
+// The colour of a text on the couleur primaire corrigée of the espace: the one its theme sets on its primary
+// buttons, white or black, whichever reads better on it (packages/provisioning/src/appearance.js). Under Gaia
+// par défaut, blanc.
+export const textOnPrimary = (couleurPrimaire) => rgbToHex(hexToRgb(brandActionPalette(correctedPrimary(couleurPrimaire)).foreground));

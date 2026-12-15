@@ -7,7 +7,7 @@
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
 import { writeFileSync } from 'node:fs';
-import { shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
+import { paintedPrimary, shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
@@ -400,6 +400,10 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (colour) texts.push({ label: describe(element), ...record.mark({ element, pseudo: '', kind: 'texte', colour, over: true, inside: true }) });
     }
 
+    // A mark with the couleur primaire in force where it is drawn: the accent property the theme of the espace
+    // passes down to what a screen shows (packages/ui/src/theme.ts), empty where no theme does.
+    const withPrimary = (mark) => ({ ...record.mark(mark), primaire: getComputedStyle(mark.element).getPropertyValue('--gaia-accent').trim() });
+
     // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
     // Only a control whose boundary is the only cue that it is one: not a control that a text it shows names,
     // nor a field one can only read.
@@ -408,7 +412,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       const subject = measuredControl(element);
       if (!subject || element.matches(selectedState) || subject.matches(selectedState)) continue;
       if (namedByText(element, subject)) continue;
-      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(record.mark) });
+      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(withPrimary) });
     }
 
     // Each selected element once, by what draws it, unless it lies in another one: with what it contains
@@ -423,7 +427,7 @@ async function collect({ components, exceptions, interactive, properties, survey
         || subject.parentElement?.closest(selectedState)) continue;
       const marks = [...marksAround(familyOf(subject), selectionKinds),
         ...(subject.parentElement ? marksAround([subject.parentElement], selectionKinds, ['::before', '::after']) : [])];
-      selections.push({ label: describe(subject), marks: marks.map(record.mark) });
+      selections.push({ label: describe(subject), marks: marks.map(withPrimary) });
     }
 
     // The primary actions, by their fill.
@@ -1074,7 +1078,7 @@ export function screenCheck(header) {
         });
       }
       // An element is reported once for each property it paints nuit or nuit-doux, whichever it shows first.
-      const primary = `couleur primaire de l’espace ${apparence.couleurPrimaire.toUpperCase()}, ou une couleur hors de nuit et nuit-doux`;
+      const primary = `couleur primaire de l’espace ${paintedPrimary(apparence.couleurPrimaire)}, ou une couleur hors de nuit et nuit-doux`;
       for (const { label, paint } of collected.painted) {
         const reported = new Set();
         for (const { property, value } of paint) {

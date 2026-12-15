@@ -199,23 +199,24 @@ test('borders: each side that paints has the colour of the entry, and each side 
   assert.deepEqual(await findings({ borderColor: '{colors.nuit}' }, 'border: 1px solid #263E6C', rouge), ['contour #263E6C']);
 });
 
-// The five apparences, with their couleur primaire and the pale shade the apparence module derives from it
-// for nuit-doux, as it derived them once, written here by hand.
+// The five apparences: the colour the screens paint for their couleur primaire (the couleur primaire corrigée)
+// and the pale shade the apparence module derives from the couleur primaire for nuit-doux, as it derived them
+// once, written here by hand. Only Gris is corrected: a grey, it is painted at the lightness of #404040.
 const shades = {
   'Gaia par défaut': { nuit: '#263E6C', 'nuit-doux': '#E5E8ED', next: '#263E6D' },
   Jaune: { nuit: '#F2C94C', 'nuit-doux': '#F2EDE0', next: '#F2C94D' },
   'Presque noir': { nuit: '#111111', 'nuit-doux': '#E9E9E9', next: '#111112' },
   Rouge: { nuit: '#D0453B', 'nuit-doux': '#F2E1E0', next: '#D0453C' },
-  Gris: { nuit: '#8A8A8A', 'nuit-doux': '#E9E9E9', next: '#8A8A8B' },
+  Gris: { primaire: '#8A8A8A', nuit: '#404040', 'nuit-doux': '#E9E9E9', next: '#404041' },
 };
 
 test('the five apparences are Gaia par défaut, Jaune, Presque noir, Rouge and Gris, with their couleurs primaires', () => {
   assert.deepEqual(apparences.map(({ nom, couleurPrimaire }) => [nom, couleurPrimaire]),
-    Object.entries(shades).map(([nom, { nuit }]) => [nom, nuit]));
+    Object.entries(shades).map(([nom, { primaire, nuit }]) => [nom, primaire ?? nuit]));
 });
 
-// Under each apparence, {colors.nuit} is its couleur primaire and {colors.nuit-doux} its pale shade; other
-// palette colours stay literal.
+// Under each apparence, {colors.nuit} is its couleur primaire corrigée and {colors.nuit-doux} its pale shade;
+// other palette colours stay literal.
 for (const apparence of apparences) {
   const { nuit, 'nuit-doux': pale, next } = shades[apparence.nom];
   const gaia = apparence === gaiaParDefaut;
@@ -311,7 +312,9 @@ test('a text in blanc on nuit is the text the theme of the espace sets on its co
     ['Jaune', onNuit, '#F2C94C', '#000000', []],
     ['Jaune', onNuit, '#F2C94C', '#FFFFFF', ['texte']],
     ['Rouge', onNuit, '#D0453B', '#000000', []],
-    ['Gris', onNuit, '#8A8A8A', '#000000', []],
+    // Gris is painted #404040: white reads on it.
+    ['Gris', onNuit, '#404040', '#FFFFFF', []],
+    ['Gris', onNuit, '#404040', '#000000', ['texte']],
     // Blanc on another background stays blanc, under any apparence.
     ['Jaune', { backgroundColor: '{colors.obsidienne}', textColor: '{colors.blanc}' }, '#0F1115', '#FFFFFF', []],
     ['Jaune', { backgroundColor: '{colors.obsidienne}', textColor: '{colors.blanc}' }, '#0F1115', '#000000', ['texte']],
@@ -939,10 +942,14 @@ test('a screen that does not show the apparence of its pass fails, saying what i
     return shownApparence(page);
   };
   const [gaia, presqueNoir, gris] = ['Gaia par défaut', 'Presque noir', 'Gris'].map((nom) => apparences.find((apparence) => apparence.nom === nom));
-  const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: apparence.couleurPrimaire });
+  // A screen shows the couleur primaire corrigée of its espace: for Gris, #404040.
+  const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: shades[apparence.nom].nuit });
 
   // Each apparence shown as it is, the failing logo of Gris included, passes.
   for (const apparence of apparences) assert.equal(apparenceFailure(await shown(as(apparence)), apparence), null, apparence.nom);
+  // A screen that paints a grey couleur primaire as the entreprise wrote it has not corrected it.
+  assert.equal(apparenceFailure(await shown({ ...as(gris), accent: '#8A8A8A' }), gris),
+    'l’écran n’affiche pas l’apparence « Gris » : couleur primaire « #8A8A8A », attendu « #404040 », la couleur corrigée de « #8A8A8A ».');
   assert.equal(apparenceFailure(await shown(as(gaia)), jaune),
     'l’écran n’affiche pas l’apparence « Jaune » : nom « Gaia », attendu « Boulangerie du Soleil », logo « absent », attendu « https://logos.invalid/banniere-large.svg », couleur primaire « #263E6C », attendu « #F2C94C ».');
   assert.equal(apparenceFailure(await shown({ ...as(gaia), logo: presqueNoir.logo.url }), gaia),
@@ -1044,18 +1051,24 @@ test('contraste-texte: a finding names the two colours, the ratio found and the 
   assert.match(findings[0].message, /#168484 sur #FFFFFF \(4,49:1\).*4,5:1/);
 });
 
-// The contrast of each couleur primaire against white, as computed once: Gaia par défaut 10.56:1, Jaune
-// 1.59:1, Presque noir 18.88:1, Rouge 4.57:1, Gris 3.45:1; against obsidienne: Gaia par défaut 1.79:1,
-// Presque noir 1.00:1, the others above 4:1.
+// The colour the screens paint for the couleur primaire of an apparence: the couleur primaire corrigée.
+const painted = (apparence) => shades[apparence.nom].nuit;
+// A screen as GaiaScreen draws it (packages/ui/src/surfaces.tsx): its theme passes the couleur primaire it
+// paints down to all it shows, as the accent property.
+const themed = (primary, body) => `<main class="gaia-screen" style="--gaia-accent: ${primary}">${body}</main>`;
+
+// The contrast of each couleur primaire, as the screens paint it, against white, as computed once: Gaia par
+// défaut 10.56:1, Jaune 1.59:1, Presque noir 18.88:1, Rouge 4.57:1, Gris (#404040) 10.37:1; against
+// obsidienne: Gaia par défaut 1.79:1, Presque noir 1.00:1, Gris 1.82:1, the others above 4:1.
 const below = {
-  texte: ['Jaune', 'Gris'],
+  texte: ['Jaune'],
   marque: ['Jaune'],
   destructive: ['Presque noir'],
 };
 
 test('contraste-texte: under each apparence, a text in the couleur primaire on white is reported below 4.5:1', async (t) => {
   for (const apparence of apparences) {
-    const found = await legibility(t, `<p style="color: ${apparence.couleurPrimaire}">Couleur primaire</p>`, { apparence });
+    const found = await legibility(t, `<p style="color: ${painted(apparence)}">Couleur primaire</p>`, { apparence });
     assert.deepEqual(found, below.texte.includes(apparence.nom) ? ['contraste-texte p « Couleur primaire »'] : [], apparence.nom);
   }
 });
@@ -1137,10 +1150,23 @@ test('contraste-controle, contraste-focus: a read-only field the keyboard reache
   ]);
 });
 
-test('contraste-controle: under each apparence, a control filled with the couleur primaire on white is reported below 3:1', async (t) => {
+// Colours one step on either side of 1.3:1 on white, the least the couleur primaire of a screen shows:
+// #FFE222 is 1.30002:1, #FFE223 1.29992:1. #FFF3B0 is 1.12:1 and Jaune, #F2C94C, 1.58:1.
+const primarySteps = { violation: '#FFF3B0', pass: '#F2C94C', exact: '#FFE222', past: '#FFE223' };
+
+test('contraste-controle: a boundary in the couleur primaire of its screen reaches 1.3:1 on white, in place of 3:1 against the surface', async (t) => {
+  await fourCases(t, 'contraste-controle', (colour) => themed(colour, iconControl(`background: ${colour}`)), primarySteps);
+  await fourCases(t, 'contraste-controle', (colour) => themed(colour, iconControl(`background: #FFFFFF; border: 1px solid ${colour}`)), primarySteps);
+});
+
+test('contraste-controle: under each apparence, a control filled with the couleur primaire its screen paints is silent; with that colour on a screen that paints another, it is reported below 3:1', async (t) => {
   for (const apparence of apparences) {
-    assert.deepEqual(await legibility(t, iconControl(`background: ${apparence.couleurPrimaire}`), { apparence, rules: ['contraste-controle'] }),
-      below.marque.includes(apparence.nom) ? ['contraste-controle button « Action »'] : [], apparence.nom);
+    const button = iconControl(`background: ${painted(apparence)}`);
+    assert.deepEqual(await legibility(t, themed(painted(apparence), button), { apparence, rules: ['contraste-controle'] }), [], apparence.nom);
+    for (const page of [button, themed('#0F1115', button)]) {
+      assert.deepEqual(await legibility(t, page, { apparence, rules: ['contraste-controle'] }),
+        below.marque.includes(apparence.nom) ? ['contraste-controle button « Action »'] : [], apparence.nom);
+    }
   }
 });
 
@@ -1162,19 +1188,64 @@ test('contraste-selection: a selection indicator below 3:1 against what is behin
   await fourCases(t, 'contraste-selection', checkedBox, steps.marque);
 });
 
-test('contraste-selection: under Jaune, a selection indicator in the couleur primaire on white (about 1.6:1) is reported', async (t) => {
-  const page = `${slidingTab('#F2C94C')}${checkedBox('#F2C94C')}`;
-  assert.deepEqual(await legibility(t, page, { apparence: jaune, rules: ['contraste-selection'] }), [
-    'contraste-selection a « Apparence »',
-    'contraste-selection label « Accepter »',
+test('contraste-selection: an indicator in the couleur primaire of its screen reaches 1.3:1 on white, in place of 3:1 against what is behind it', async (t) => {
+  for (const indicator of [underlinedTab, slidingTab, checkedBox]) {
+    await fourCases(t, 'contraste-selection', (colour) => themed(colour, indicator(colour)), primarySteps);
+  }
+});
+
+test('contraste-selection: under Jaune, a selection indicator in the couleur primaire (about 1.6:1 on white) is silent; in a pale colour that is not the couleur primaire, it is reported', async (t) => {
+  const indicators = (colour) => `${slidingTab(colour)}${checkedBox(colour)}`;
+  assert.deepEqual(await legibility(t, themed('#F2C94C', indicators('#F2C94C')), { apparence: jaune, rules: ['contraste-selection'] }), []);
+  // One step away from the couleur primaire, or on a screen that passes no couleur primaire: 3:1 holds.
+  for (const page of [themed('#F2C94C', indicators('#F2C94D')), indicators('#F2C94C')]) {
+    assert.deepEqual(await legibility(t, page, { apparence: jaune, rules: ['contraste-selection'] }), [
+      'contraste-selection a « Apparence »',
+      'contraste-selection label « Accepter »',
+    ]);
+  }
+});
+
+test('contraste-selection: under each apparence, a tab underlined in the couleur primaire its screen paints is silent; with that colour on a screen that paints another, it is reported below 3:1', async (t) => {
+  for (const apparence of apparences) {
+    const tab = underlinedTab(painted(apparence));
+    assert.deepEqual(await legibility(t, themed(painted(apparence), tab), { apparence }), [], apparence.nom);
+    for (const page of [tab, themed('#0F1115', tab)]) {
+      assert.deepEqual(await legibility(t, page, { apparence }),
+        below.marque.includes(apparence.nom) ? ['contraste-selection a « Apparence »'] : [], apparence.nom);
+    }
+  }
+});
+
+test('contraste-selection: the couleur primaire is the one in force where the indicator is drawn, seen on white as it is painted', async (t) => {
+  const tab = (name, colour, style = '') => `<nav><a href="/${name}" aria-current="page" style="border-bottom: 2px solid ${colour}; ${style}">${name}</a></nav>`;
+  assert.deepEqual(await legibility(t, themed('#263E6C', `
+    <div style="--gaia-accent: #F2C94C">${tab('Aperçu d’un espace', '#F2C94C')}</div>
+    ${tab('Hors de l’aperçu', '#F2C94C')}
+    <div style="background: #EEF2F6">${tab('Sur une teinte pâle', '#263E6C')}</div>
+    <div style="--gaia-accent: #F2C94C; background: #EEF2F6">${tab('Jaune sur une teinte pâle', '#F2C94C')}</div>
+    <div style="--gaia-accent: #F2C94C; opacity: 0.5">${tab('Jaune estompé', '#F2C94C')}</div>
+    <div style="--gaia-accent: #F2C94C">${tab('Jaune translucide', 'rgb(242 201 76 / 50%)')}</div>
+    <div style="--gaia-accent: #F2C94C">${tab('Deux marques', '#F2C94C', 'outline: 1px solid #F1F4F8')}</div>
+    <div style="--gaia-accent: #FFF3B0">${tab('Pâle avec un contour net', '#FFF3B0', 'outline: 1px solid #8A92A0')}</div>`),
+  { rules: ['contraste-selection'] }), [
+    'contraste-selection a « Hors de l’aperçu »',
+    // Jaune at half opacity on white is 1.26:1.
+    'contraste-selection a « Jaune estompé »',
+    'contraste-selection a « Jaune translucide »',
   ]);
 });
 
-test('contraste-selection: under each apparence, a tab underlined in the couleur primaire on white is reported below 3:1', async (t) => {
-  for (const apparence of apparences) {
-    assert.deepEqual(await legibility(t, underlinedTab(apparence.couleurPrimaire), { apparence }),
-      below.marque.includes(apparence.nom) ? ['contraste-selection a « Apparence »'] : [], apparence.nom);
-  }
+test('contraste-selection, contraste-controle: a finding on the couleur primaire names the colour on white, the ratio found and 1.3:1', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true,
+    pages: [themed('#FFE223', `${underlinedTab('#FFE223')}${iconControl('background: #FFE223')}`)] });
+  const found = findings.filter(({ rule }) => ['contraste-selection', 'contraste-controle'].includes(rule));
+  assert.deepEqual(found.map(({ message, ...finding }) => finding), [
+    { rule: 'contraste-controle', element: 'button « Action »', apparence: 'Gaia par défaut', found: 'fond #FFE223 sur #FFFFFF (1,29:1)', expected: '1,3:1 sur blanc' },
+    { rule: 'contraste-selection', element: 'a « Apparence »', apparence: 'Gaia par défaut', found: 'contour #FFE223 sur #FFFFFF (1,29:1)', expected: '1,3:1 sur blanc' },
+  ]);
+  assert.match(found[0].message, /contour du contrôle, à la couleur primaire : fond #FFE223 sur #FFFFFF \(1,29:1\), attendu 1,3:1 au moins sur blanc/);
+  assert.match(found[1].message, /indicateur de sélection, à la couleur primaire : contour #FFE223 sur #FFFFFF \(1,29:1\), attendu 1,3:1 au moins sur blanc/);
 });
 
 test('contraste-selection: an icon in the colour of the text is not an indicator; a selection told by its text alone is silent', async (t) => {
@@ -1209,7 +1280,7 @@ test('distinction-destructive: a primary action whose fill differs from the dest
 
 test('distinction-destructive: under each apparence, a primary action in the couleur primaire is reported only for Presque noir, not for Gaia', async (t) => {
   for (const apparence of apparences) {
-    const found = await legibility(t, primary(apparence.couleurPrimaire), { apparence, ...actions });
+    const found = await legibility(t, primary(painted(apparence)), { apparence, ...actions });
     assert.deepEqual(found.filter((finding) => finding.startsWith('distinction')),
       below.destructive.includes(apparence.nom) ? ['distinction-destructive button.primaire « Confirmer »'] : [], apparence.nom);
   }
@@ -1253,11 +1324,11 @@ test('distinction-desactive: a disabled control that differs from the same contr
   }
 });
 
-// The contrast between a couleur primaire and the same at half opacity on white, as computed once: Gaia par
-// défaut 3.96:1, Jaune 1.26:1, Presque noir 5.33:1, Rouge 2.19:1, Gris 2.00:1.
+// The contrast between a couleur primaire, as the screens paint it, and the same at half opacity on white, as
+// computed once: Gaia par défaut 3.96:1, Jaune 1.26:1, Presque noir 5.33:1, Rouge 2.19:1, Gris (#404040) 3.94:1.
 test('distinction-desactive: under each apparence, a primary action at half opacity when disabled is reported only for Jaune', async (t) => {
   for (const apparence of apparences) {
-    const page = `<style>.primaire:disabled { opacity: 0.5 }</style>${primary(apparence.couleurPrimaire, 'disabled')}`;
+    const page = `<style>.primaire:disabled { opacity: 0.5 }</style>${primary(painted(apparence), 'disabled')}`;
     const found = await legibility(t, page, { apparence });
     assert.deepEqual(found.filter((finding) => finding.startsWith('distinction')),
       apparence.nom === 'Jaune' ? ['distinction-desactive button.primaire « Confirmer »'] : [], apparence.nom);
@@ -1293,7 +1364,7 @@ test('contraste-focus: a focus indicator below 3:1 against what is behind it is 
 
 test('contraste-focus: under each apparence, a focus outline in the couleur primaire on white is reported below 3:1', async (t) => {
   for (const apparence of apparences) {
-    assert.deepEqual(await legibility(t, focusRing(apparence.couleurPrimaire), { apparence, rules: ['contraste-focus'] }),
+    assert.deepEqual(await legibility(t, focusRing(painted(apparence)), { apparence, rules: ['contraste-focus'] }),
       below.marque.includes(apparence.nom) ? ['contraste-focus button.anneau « Action »'] : [], apparence.nom);
   }
 });
