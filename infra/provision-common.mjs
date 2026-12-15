@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
-import { isGoogleLoginBrokerOrigin } from '../packages/provisioning/src/broker-origin.js';
+import { isGoogleBrokerOrigin } from '../packages/provisioning/src/broker-origin.js';
 
 const execute = promisify(execFile);
 export const infra = fileURLToPath(new URL('.', import.meta.url));
@@ -56,7 +56,7 @@ export function saveState(file, state) {
 export function googleLoginBrokerOrigin() {
   const value = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
   if (!value) return undefined;
-  if (!isGoogleLoginBrokerOrigin(value)) {
+  if (!isGoogleBrokerOrigin(value)) {
     throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN doit être une origine HTTPS exacte (HTTP local uniquement).');
   }
   return value;
@@ -86,7 +86,7 @@ export function printConnection(state) {
   console.log(JSON.stringify({ origin: state.origin, provisionSecret: state.provisionSecret }));
 }
 
-const isSlug = (slug) => typeof slug === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug);
+export const isSlug = (slug) => typeof slug === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug);
 
 export function isLocalProject(slug, project) {
   return isSlug(slug) && typeof project === 'string' && /^gaia-local-[a-f0-9]{16}-(.+)$/.exec(project)?.[1] === slug;
@@ -135,11 +135,22 @@ export function scanReadyTenants(root, suffix, { verifyEnv = false } = {}) {
   return { tenants, failures };
 }
 
-function checkSlug(slug) {
+export function checkSlug(slug) {
   if (!isSlug(slug)) {
     throw new Error('Slug DNS invalide (1 à 63 lettres minuscules ASCII, chiffres ou tirets intérieurs).');
   }
   return slug;
+}
+
+export function ensureStateDir(stateDirectory) {
+  process.umask(0o077);
+  const root = resolve(stateDirectory);
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const directory = statSync(root);
+  if (directory.uid !== process.getuid() || (directory.mode & 0o077)) {
+    throw new Error('L’état doit appartenir à ce compte et être accessible à lui seul (chmod 700).');
+  }
+  return root;
 }
 
 async function inputSlug() {
@@ -189,13 +200,7 @@ export async function run(script, stateDirectory, handlers, {
   localFailureProtocol = false,
 } = {}) {
   try {
-    process.umask(0o077);
-    const root = resolve(stateDirectory);
-    mkdirSync(root, { recursive: true, mode: 0o700 });
-    const directory = statSync(root);
-    if (directory.uid !== process.getuid() || (directory.mode & 0o077)) {
-      throw new Error('L’état doit appartenir à ce compte et être accessible à lui seul (chmod 700).');
-    }
+    const root = ensureStateDir(stateDirectory);
     const args = process.argv.slice(2);
     if (args[0] === '--locked') {
       const operation = args[1];

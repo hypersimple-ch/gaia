@@ -29,7 +29,7 @@ export function AdminNavigation({ currentEmail }: { currentEmail: string }) {
         ))}
       </GaiaTabNavigation>
       <AdminDataProvider>
-        <section className="tenant-admin-panel" aria-labelledby={`admin-tab-${active.id}`} onClick={navigate}>
+        <section className="tenant-admin-panel workspace-panel-body" aria-labelledby={`admin-tab-${active.id}`} onClick={navigate}>
           <AdminAccessBoundary>
             <CreditDraftProvider>
               {active.id === "journal" ? <AdminJournal /> : active.id === "credits" ? <AdminCredits /> : <AdminUsers currentEmail={currentEmail} />}

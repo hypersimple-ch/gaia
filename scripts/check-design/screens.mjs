@@ -85,9 +85,57 @@ export const sessions = ['administrateur', 'membre'];
 // A list of screens that cannot be followed: the check stops in every mode rather than leave a gap.
 export class ScreenListError extends Error {}
 
+// Selects the application and console screens and passes matching --ecran, --console and --shard, deriving
+// whether the disposable espace d'entreprise and console fournisseur need to start.
+export function selectScreens({ screens: appList, consoleScreens: consoleList, ecran = [], consoleOnly = false, shard = shardOf(undefined) }) {
+  const appNames = new Set(appList.map(({ nom }) => nom));
+  const consoleNames = new Set(consoleList.map(({ nom }) => nom));
+  const requested = [];
+  const wanted = new Set();
+  for (const name of ecran) {
+    if (typeof name !== 'string' || !name.trim()) throw new ScreenListError('--ecran sans nom d’écran.');
+    if (!appNames.has(name) && !consoleNames.has(name)) {
+      const known = [...appList, ...consoleList].map(({ nom }) => nom).join(', ');
+      throw new ScreenListError(`écran « ${name} » inconnu. Connus : ${known}.`);
+    }
+    if (consoleOnly && appNames.has(name)) {
+      throw new ScreenListError(`--console ne peut pas être combiné avec un écran de l’espace d’entreprise (« ${name} »).`);
+    }
+    if (!wanted.has(name)) {
+      wanted.add(name);
+      requested.push(name);
+    }
+  }
+  const appScreens = consoleOnly ? [] : (wanted.size ? appList.filter(({ nom }) => wanted.has(nom)) : appList);
+  const selectedConsoleScreens = wanted.size ? consoleList.filter(({ nom }) => wanted.has(nom)) : consoleList;
+  const appPasses = appScreens.length ? shard.passes : [];
+  const consolePasses = selectedConsoleScreens.length ? shard.passes.filter((pass) => pass.apparence === gaiaParDefaut) : [];
+  const needsTenant = appScreens.length > 0 && appPasses.length > 0;
+  const needsConsole = selectedConsoleScreens.length > 0 && consolePasses.length > 0;
+  const filtered = consoleOnly || requested.length > 0;
+  const filterSummary = [
+    ...(consoleOnly ? ['--console'] : []),
+    ...requested.map((name) => `--ecran=${name}`),
+  ].join(' ');
+  if (!needsTenant && !needsConsole) {
+    throw new ScreenListError(`aucun rendu sélectionné${filterSummary ? ` (${filterSummary})` : ''}${shard.label}.`);
+  }
+  return {
+    appScreens,
+    consoleScreens: selectedConsoleScreens,
+    appPasses,
+    consolePasses,
+    needsTenant,
+    needsConsole,
+    filtered,
+    filterSummary,
+  };
+}
+
 // The renders of a list of screens, one per state and variant, each with its screen's name, its address
 // and its session (the state's own, if it has one), among `sessions` (by default, the espace's), whether
-// the pointer holds it (`survol`, which it does not unless the state says so), and the widths it is shown at
+// the pointer holds it (`survol`, which it does not unless the state says so), whether it must run serially
+// (`serie`, which defaults to false and may be set at screen or state level), and the widths it is shown at
 // (`largeurs`, among those of `viewports`; by default, all of them). A screen must account for
 // each of the nine states once: shown in it, or left out with a reason. The console fournisseur's states may
 // also name their inventory and what its fictitious espaces answer (console-screens.mjs).
@@ -95,26 +143,28 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
   const known = (session) => session === undefined || allowed.includes(session);
-  return list.flatMap(({ nom, path, session, etats, exclus }) => {
+  return list.flatMap(({ nom, path, session, serie = false, etats, exclus }) => {
     if (typeof nom !== 'string' || !nom) fail('un écran n’a pas de nom.');
     if (names.has(nom)) fail(`l’écran « ${nom} » figure deux fois.`);
     names.add(nom);
     if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
     if (!known(session)) fail(`l’écran « ${nom} » est montré à une session inconnue « ${session} ».`);
+    if (typeof serie !== 'boolean') fail(`l’écran « ${nom} » donne à serie une valeur qui n’est ni true ni false.`);
     const shown = new Set();
     const widths = viewports.map(({ width }) => width);
-    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
+    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, serie: serial = serie, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
       const label = `« ${stateLabel({ etat, variante })} »`;
       if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
       if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
       if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
       if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
       if (typeof survol !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} un survol qui n’est ni true ni false.`);
+      if (typeof serial !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} une valeur de serie qui n’est ni true ni false.`);
       if (!Array.isArray(largeurs) || !largeurs.length || largeurs.some((width) => !widths.includes(width))) {
         fail(`l’écran « ${nom} » montre l’état ${label} à des largeurs inconnues ; connues : ${widths.join(' et ')} px.`);
       }
       shown.add(label);
-      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, reponses, espaceFictif, inventaire, largeurs };
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, serie: serial, reponses, espaceFictif, inventaire, largeurs };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
     for (const [etat, raison] of Object.entries(exclus)) {
@@ -246,7 +296,7 @@ const tab = (heading) => async (page) => {
   await page.getByRole('heading', { name: heading, exact: true }).waitFor();
 };
 const usersTab = tab('Membres');
-const creditsTab = tab('Budgets individuels');
+const creditsTab = tab('Limites individuelles');
 const journalTab = tab('Journal des changements');
 
 // A loading state: the skeleton and the message that names what loads.
@@ -289,34 +339,27 @@ async function rowDialog(page, address, action, heading) {
   await page.getByRole('dialog').getByRole('heading', { name: heading, exact: true }).waitFor();
 }
 
-// The budgets of a cycle, the current one or the next, each in its own section of the credits tab: its
-// buttons, the interface that saves it and the message once saved.
-const cycles = {
-  courant: {
-    section: 'Budgets individuels', edit: 'Modifier les budgets', save: 'Enregistrer les budgets',
-    request: 'PUT /api/admin/credits/allocations', saved: 'Budgets enregistrés',
-  },
-  prochain: {
-    section: 'Prochain cycle', edit: 'Modifier les budgets du prochain cycle', save: 'Enregistrer les budgets du prochain cycle',
-    request: 'PUT /api/admin/credits/next-allocations', saved: 'Budgets du prochain cycle enregistrés.',
-  },
+// The individual limits section of the credits tab: its buttons, the interface that saves it and the
+// message once saved.
+const limitSection = {
+  section: 'Limites individuelles', edit: 'Modifier les limites', save: 'Enregistrer les limites',
+  request: 'PUT /api/admin/credits/limits', saved: 'Limites enregistrées',
 };
 
-// The budgets of a cycle in edition, the administrateur's budget typed in. Returns the cycle's section.
-async function budgetEdition(page, cycle, budget) {
+// The individual limits in edition, the administrateur's limit typed in. Returns the section.
+async function limitEdition(page, limit) {
   await creditsTab(page);
   // The section first: the table it holds is a region of the same name.
-  const section = page.getByRole('region', { name: cycle.section, exact: true }).first();
-  await section.getByRole('button', { name: cycle.edit, exact: true }).click();
-  await section.getByLabel(/^Budget en crédits/).first().fill(budget);
+  const section = page.getByRole('region', { name: limitSection.section, exact: true }).first();
+  await section.getByRole('button', { name: limitSection.edit, exact: true }).click();
+  await section.getByLabel(/^Limite en crédits/).first().fill(limit);
   return section;
 }
 
-// The budgets of a cycle, changed and saved with their reason. Returns the cycle's section.
-async function budgetSaved(page, cycle) {
-  const section = await budgetEdition(page, cycle, '300');
-  await section.getByLabel('Motif de la modification (obligatoire)').fill('Vérification du design');
-  await section.getByRole('button', { name: cycle.save, exact: true }).click();
+// The individual limits, changed and saved. Returns the section.
+async function limitSaved(page) {
+  const section = await limitEdition(page, '300');
+  await section.getByRole('button', { name: limitSection.save, exact: true }).click();
   return section;
 }
 
@@ -429,7 +472,7 @@ async function feedbackSent(page) {
 // of a new conversation.
 async function creditNotice(page) {
   await newConversation(page);
-  await page.getByText('Vous avez atteint 80 % de votre budget de crédits IA.').waitFor();
+  await page.getByText('Vous avez atteint 80 % de votre limite de crédits IA.').waitFor();
   await page.getByText('L’entreprise a atteint 80 % de son enveloppe de crédits IA.').waitFor();
 }
 
@@ -441,6 +484,45 @@ async function acknowledged(page) {
 
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
+
+const googleToolsRequest = 'GET /api/settings/google-tools';
+const googleToolsStartRequest = 'POST /api/google-tools/start';
+const googleToolsDisconnected = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'disconnected',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+const googleToolsConnected = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'connected',
+  accountEmail: 'lea.personnelle@example.test',
+  loginEmail: 'lea@example.test',
+};
+const googleToolsReauth = {
+  capabilities: ['drive_read', 'docs', 'gmail'],
+  status: 'reauthorize_required',
+  accountEmail: 'lea.personnelle@example.test',
+  loginEmail: 'lea@example.test',
+};
+const googleToolsDisabled = {
+  capabilities: [],
+  status: 'disabled',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+const googleToolsWrongAccount = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'disconnected',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+
+async function settingsShown(page, text) {
+  await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+  await page.getByRole('heading', { name: 'Connexions', level: 2 }).waitFor();
+  await page.getByText(text).waitFor();
+}
 
 export const screens = [
   {
@@ -673,7 +755,7 @@ export const screens = [
         etat: 'repos',
         async reached(page) {
           await creditsTab(page);
-          await page.getByRole('button', { name: 'Modifier les budgets', exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Modifier les limites', exact: true }).waitFor();
         },
       },
       {
@@ -685,32 +767,30 @@ export const screens = [
           await page.getByText(/^Aucun cycle de crédits n’est en cours\./).waitFor();
         },
       },
-      ...Object.entries(cycles).flatMap(([variante, cycle]) => [
-          {
-            etat: 'erreur sous un champ', variante: `cycle ${variante}`,
-            async reached(page) {
-              const section = await budgetEdition(page, cycle, '-1');
-              await section.getByText(/^Saisissez un nombre entier entre/).waitFor();
-            },
-          },
-          {
-            etat: 'attente', variante: `cycle ${variante}`,
-            reponses: { [cycle.request]: held },
-            async reached(page) {
-              const section = await budgetSaved(page, cycle);
-              await section.getByRole('button', { name: 'Enregistrement…' }).waitFor();
-            },
-          },
-          {
-            // The budgets the espace gives back, as after a save.
-            etat: 'réussite', variante: `cycle ${variante}`,
-            reponses: { [cycle.request]: administration.budgetsSaved },
-            async reached(page) {
-              await budgetSaved(page, cycle);
-              await page.getByText(cycle.saved, { exact: true }).waitFor();
-            },
-          },
-      ]),
+      {
+        etat: 'erreur sous un champ',
+        async reached(page) {
+          const section = await limitEdition(page, '-1');
+          await section.getByText(/^Saisissez un nombre entier positif ou nul/).waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { [limitSection.request]: held },
+        async reached(page) {
+          const section = await limitSaved(page);
+          await section.getByRole('button', { name: 'Enregistrement…' }).waitFor();
+        },
+      },
+      {
+        // The limits the espace gives back, as after a save.
+        etat: 'réussite',
+        reponses: { [limitSection.request]: administration.limitsSaved },
+        async reached(page) {
+          await limitSaved(page);
+          await page.getByText(limitSection.saved, { exact: true }).waitFor();
+        },
+      },
       {
         etat: 'accès retiré',
         reponses: { 'GET /api/admin/credits': administration.forbidden },
@@ -719,7 +799,7 @@ export const screens = [
       { etat: 'menu ouvert', reached: accountMenu(creditsTab) },
     ],
     exclus: {
-      'dialogue ouvert': 'aucune boîte de dialogue ne s’y ouvre : les budgets se modifient dans la page.',
+      'dialogue ouvert': 'aucune boîte de dialogue ne s’y ouvre : les limites se modifient dans la page.',
     },
   },
   {
@@ -887,12 +967,12 @@ export const screens = [
         },
       },
       {
-        etat: 'erreur sous un champ', variante: 'budget épuisé',
+        etat: 'erreur sous un champ', variante: 'crédits épuisés',
         path: conversationPath,
-        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedBudget) },
+        reponses: { ...withConversation, [creditsRequest]: answered(200, chat.exhaustedCredits) },
         async reached(page) {
           await openConversation(page);
-          await page.getByText('Votre budget de crédits IA est épuisé.').waitFor();
+          await page.getByText('Les crédits IA disponibles sont épuisés.').waitFor();
         },
       },
       {
@@ -1033,6 +1113,119 @@ export const screens = [
       // (apps/web/lib/session-fetch.ts). The robot's session stays valid for the server, which would send it
       // back to the chat: the screen it leads to is shown on its own.
       'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
+    },
+  },
+  {
+    nom: 'réglages',
+    path: '/reglages',
+    session: 'membre',
+    etats: [
+      {
+        etat: 'repos',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected) },
+        async reached(page) {
+          await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
+          await page.getByRole('button', { name: 'Connecter' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'connecté',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByRole('button', { name: 'Déconnecter' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'à réautoriser',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsReauth) },
+        async reached(page) {
+          await settingsShown(page, 'Les droits nécessaires ont changé ou l’autorisation a expiré.');
+          await page.getByRole('button', { name: 'Réautoriser' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'aucun outil activé',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisabled) },
+        async reached(page) {
+          await settingsShown(page, 'Aucun outil Google n’est activé pour cet espace.');
+        },
+      },
+      {
+        etat: 'chargement',
+        reponses: { [googleToolsRequest]: held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.locator('.tenant-settings-skeleton .gaia-skeleton').first().waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected), [googleToolsStartRequest]: held },
+        async reached(page) {
+          await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
+          await page.getByRole('button', { name: 'Connecter' }).click();
+          await page.getByRole('button', { name: 'Connexion…' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'mauvais compte',
+        path: '/reglages?google_tools=wrong_account',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsWrongAccount) },
+        async reached(page) {
+          await settingsShown(page, 'Ce n’est pas le bon compte.');
+          await page.getByRole('alert').getByText(googleToolsWrongAccount.loginEmail).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'échec de connexion',
+        path: '/reglages?google_tools=failed',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected) },
+        async reached(page) {
+          await settingsShown(page, 'La connexion du compte Google n’a pas abouti. Réessayez.');
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'lecture impossible',
+        reponses: { [googleToolsRequest]: answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.getByText('Impossible de charger vos connexions.').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'compte connecté',
+        path: '/reglages?google_tools=connected',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByText('Compte Google connecté.').waitFor();
+        },
+      },
+      {
+        etat: 'accès retiré',
+        reponses: { [googleToolsRequest]: answered(401, { error: 'unauthorized' }) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.getByText('Votre session a expiré.').waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'déconnecter',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByRole('button', { name: 'Déconnecter' }).click();
+          const dialog = page.getByRole('dialog');
+          await dialog.getByRole('heading', { name: 'Déconnecter ce compte Google ?' }).waitFor();
+          await dialog.getByRole('button', { name: 'Annuler' }).and(page.locator(':focus')).waitFor();
+        },
+      },
+    ],
+    exclus: {
+      vide: 'Une ligne fixe de connexion Google, aucune liste.',
+      'menu ouvert': 'Aucun menu ne s’y ouvre.',
     },
   },
 ];

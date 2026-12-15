@@ -31,7 +31,7 @@ test('the supplier assigns memo-v1 to memory and a model to condensation, one ac
     request.resume();
     request.on('end', () => {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ object: 'list', data: [{ id: 'memo-v1', owned_by: 'synthetique' }, { id: 'condense-v1', owned_by: 'synthetique' }] }));
+      response.end(JSON.stringify({ object: 'list', data: [{ id: 'memo-v1', owned_by: 'synthetique' }, { id: 'condense-v1', owned_by: 'synthetique', context_window: 65_536, max_output_tokens: 4_096 }] }));
     });
   });
   server.listen(0, '127.0.0.1');
@@ -113,10 +113,16 @@ test('the supplier assigns memo-v1 to memory and a model to condensation, one ac
   assert.equal(inference[1].url, `${tenantOrigin}/api/inference/routes/route-${memo.id}`);
   assert.deepEqual(inference[1].body, { connectionId: connection.id, model: 'memo-v1', usage: 'memory', name: 'Mémoire', inputCreditsPerMillion: 300, outputCreditsPerMillion: 900 });
 
-  // Condensation is assignable the same way, through its own route.
+  // Condensation is assignable the same way, through its own route, propagating discovered limits.
   const condensed = await submit(new URLSearchParams({ csrf, model: condense.id, usage: 'condensation', name: 'Condensation', inputCreditsPerMillion: '200', outputCreditsPerMillion: '600' }));
   assert.equal(condensed.status, 201);
-  assert.equal((await condensed.json()).usage, 'condensation');
+  const condensedView = await condensed.json();
+  assert.equal(condensedView.usage, 'condensation');
+  assert.equal(condensedView.contextWindow, 65_536);
+  assert.equal(condensedView.maxOutputTokens, 4_096);
+  const condensePush = pushed.filter(({ url }) => url.includes('/api/inference/routes/')).at(-1);
+  assert.equal(condensePush.body.contextWindow, 65_536);
+  assert.equal(condensePush.body.maxOutputTokens, 4_096);
 
   // Replacing an active singleton slot without explicit approval is refused.
   const unapprovedUpdate = await submit(new URLSearchParams({ ...fields, inputCreditsPerMillion: '350', outputCreditsPerMillion: '1050' }));

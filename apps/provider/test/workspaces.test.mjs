@@ -312,3 +312,81 @@ test('confirming the transmission keeps when the link expires, not the link, and
   t.mock.timers.enable({ apis: ['Date'], now: expiresAt + 1 });
   assert.deepEqual(provider.list().map(({ status, handoffUntil }) => ({ status, handoffUntil })), [{ status: 'complete', handoffUntil: expiresAt }]);
 });
+
+test('pushInferenceRoute verifies applied contextWindow and maxOutputTokens against what was pushed', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gaia-provider-route-limits-'));
+  const command = join(directory, 'provision.mjs');
+  const env = {
+    GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: key.toString('hex'),
+    GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin, provisionSecret: secret }))});\n`, { mode: 0o700 });
+
+  let mode = 'match';
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === `${origin}/api/provision`) {
+      return Response.json({ invitationUrl: `${origin}/invitation#token=first`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    }
+    if (url.startsWith(`${origin}/api/inference/routes/`)) {
+      const id = url.split('/').pop();
+      const body = JSON.parse(options.body);
+      if (mode === 'drop-context') {
+        const { contextWindow: _dropped, ...rest } = body;
+        return Response.json({ id, ...rest });
+      }
+      if (mode === 'alter-output') {
+        return Response.json({ id, ...body, maxOutputTokens: 1024 });
+      }
+      if (mode === 'null-context') {
+        return Response.json({ id, ...body, contextWindow: null });
+      }
+      if (mode === 'invent-limit') {
+        return Response.json({ id, ...body, contextWindow: 128_000 });
+      }
+      return Response.json({ id, ...body });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const provider = openWorkspaces();
+  provider.create(new URLSearchParams({ slug, ...provision }));
+  await awaitStatus(provider, 'ready');
+
+  const base = {
+    connectionId: 'conn-a1', model: 'alpha-v2', usage: 'chat', name: 'Alpha',
+    inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500,
+  };
+  const confirmed = await provider.pushInferenceRoute(slug, 'route-alpha', {
+    ...base, contextWindow: 131_072, maxOutputTokens: 8_192,
+  });
+  assert.equal(confirmed.contextWindow, 131_072);
+  assert.equal(confirmed.maxOutputTokens, 8_192);
+
+  const withoutLimits = await provider.pushInferenceRoute(slug, 'route-beta', base);
+  assert.equal(Object.hasOwn(withoutLimits, 'contextWindow'), false);
+  assert.equal(Object.hasOwn(withoutLimits, 'maxOutputTokens'), false);
+
+  for (const mismatch of ['drop-context', 'alter-output', 'null-context']) {
+    mode = mismatch;
+    await assert.rejects(
+      provider.pushInferenceRoute(slug, 'route-alpha', { ...base, contextWindow: 131_072, maxOutputTokens: 8_192 }),
+      /Affectation non confirmée/,
+      mismatch,
+    );
+  }
+
+  mode = 'invent-limit';
+  await assert.rejects(
+    provider.pushInferenceRoute(slug, 'route-beta', base),
+    /Affectation non confirmée/,
+  );
+});

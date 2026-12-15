@@ -3,10 +3,10 @@
 import { ActionButton, Notice, Pictogram } from "@gaia/ui";
 import { useState } from "react";
 import type { CreditAlert } from "../../lib/backend";
+import { creditNoticeMessage, type CreditAlertScope as Scope } from "../../lib/credit-display";
 import { sessionFetch } from "../../lib/session-fetch";
 import "./credit-notice.css";
 
-type Scope = "company" | "individual";
 const cycleDate = new Intl.DateTimeFormat("fr-CH", { dateStyle: "long", timeZone: "UTC" });
 
 export function CreditNotices({ alerts, scope }: { alerts: CreditAlert[]; scope: Scope }) {
@@ -42,9 +42,7 @@ function CreditNotice({ alert: { id, startsOn, endsOn }, scope }: { alert: Credi
     <div className="credit-notice">
       <div className="credit-notice-content">
         <Pictogram name="alerte" className="auth-pictogram" />
-        <p role="status">{scope === "company"
-          ? "L’entreprise a atteint 80 % de son enveloppe de crédits IA."
-          : "Vous avez atteint 80 % de votre budget de crédits IA."}{" "}
+        <p role="status">{creditNoticeMessage(scope)}{" "}
           Cycle ouvert le <time dateTime={startsOn}>{cycleDate.format(new Date(startsOn))}</time>,
           fin le <time dateTime={endsOn}>{cycleDate.format(new Date(endsOn))}</time>.</p>
         <ActionButton type="button" variant="secondary" size="md" isPending={pending} pendingLabel="Enregistrement…" onPress={acknowledge}>

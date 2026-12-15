@@ -1,0 +1,15 @@
+[Unit]
+Description=Gaia Swiss Tenant Daily Backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Adjust WorkingDirectory and ExecStart to the controller checkout path.
+# Supply GAIA_CH_PROJECT_ID, GAIA_CH_REGION, GAIA_CH_STATE_DIR, and OpenStack
+# credentials (or OS_CLOUD / OS_CLIENT_CONFIG_FILE) via EnvironmentFile=.
+# WorkingDirectory=/opt/gaia-controller
+# EnvironmentFile=/etc/gaia/backup-ch.env
+ExecStart=/usr/bin/node /opt/gaia-controller/infra/backup-ch.mjs backup-all
+StandardOutput=journal
+StandardError=journal

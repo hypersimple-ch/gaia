@@ -7,7 +7,7 @@
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
 import { writeFileSync } from 'node:fs';
-import { shadesOf } from './apparences.mjs';
+import { shadesOf, shownApparence } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
@@ -362,14 +362,15 @@ async function collect({ components, exceptions, interactive, properties, survey
     return { nodes: record.nodes, controls };
   }
 
-  // Each field marked invalid that no error sentence explains: none is associated with it (aria-describedby,
-  // aria-errormessage), or none of them shows a text. A field disabled, hidden or exempted is left out.
+  // Each field marked invalid that no error sentence explains: its aria-errormessage points to none, or to none
+  // that shows a text. A sentence linked by aria-describedby only is read as a description, not as the error of
+  // the field. A field disabled, hidden or exempted is left out.
   function invalidWithoutSentence() {
     const found = [];
     for (const field of document.querySelectorAll('[aria-invalid]:not([aria-invalid="false"])')) {
       const subject = subjectOf(field);
       if (!subject || !shown(subject) || insideExempt(field) || exempt.has(subject) || inactive(field)) continue;
-      const ids = ['aria-describedby', 'aria-errormessage'].flatMap((name) => (field.getAttribute(name) ?? '').split(/\s+/)).filter(Boolean);
+      const ids = (field.getAttribute('aria-errormessage') ?? '').split(/\s+/).filter(Boolean);
       const sentences = ids.map((id) => document.getElementById(id))
         .filter((sentence) => sentence && shown(sentence) && !tuckedAway(sentence) && sentence.innerText.trim());
       if (!sentences.length) found.push({ label: nameOfField(field) });
@@ -1091,8 +1092,8 @@ export function screenCheck(header) {
           `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
       }
       for (const { label } of collected.errors) {
-        add('erreur-sans-phrase', label, 'aucune phrase d’erreur', 'une phrase d’erreur reliée au champ',
-          `champ marqué invalide sans phrase d’erreur visible qui lui soit reliée (aria-describedby ou aria-errormessage) : ${label} ; une erreur signalée par la couleur seule ne se lit pas.`);
+        add('erreur-sans-phrase', label, 'aucune phrase d’erreur', 'une phrase d’erreur reliée par aria-errormessage',
+          `champ marqué invalide sans phrase d’erreur visible reliée par aria-errormessage : ${label} ; une erreur signalée par la couleur seule ne se lit pas, et une phrase reliée par aria-describedby seulement ne s’entend pas comme une erreur.`);
       }
       return findings;
     }
@@ -1125,4 +1126,44 @@ export function screenCheck(header) {
   }
 
   return { inspect, finish };
+}
+
+// Reaches a state on an already-navigated page, brings it to rest, checks its apparence and request
+// isolation, optionally saves a screenshot to `capturePath` (skipped when null), and runs `check.inspect`.
+// Preserves `atRest`, `shownApparence`, `nothingLeft`, apparence checks, and forced-colours inspection
+// identically whether captures are written or skipped.
+export async function inspectRenderedPage(page, check, {
+  apparence,
+  forcedColours = false,
+  survol = false,
+  capturePath = null,
+  reached,
+  notReachedError = (error) => (error instanceof Error ? error : Error(String(error))),
+  failure = () => null,
+  nothingLeft = () => {},
+  signal,
+}) {
+  // The whole page, as it is inspected or as it stands when it fails, so that it shows what went wrong.
+  const capture = () => (capturePath ? capturePage(page, capturePath, { forcedColours }) : Promise.resolve());
+  if (reached) {
+    try {
+      await reached(page);
+    } catch (error) {
+      signal?.throwIfAborted();
+      // A page that cannot even be captured must not hide why the state was not reached.
+      await capture().catch(() => {});
+      throw notReachedError(error);
+    }
+  }
+  await atRest(page, { survol });
+  const shown = await shownApparence(page);
+  // Fonts and logo loaded, before the apparence can fail the screen.
+  await capture();
+  // A refused request can explain an apparence not shown: it is said first.
+  nothingLeft();
+  const problem = failure(shown, apparence);
+  if (problem) throw Error(problem);
+  const findings = await check.inspect(page, apparence, { forcedColours });
+  nothingLeft();
+  return findings;
 }

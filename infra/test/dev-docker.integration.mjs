@@ -163,8 +163,10 @@ async function proveCredential(tenant) {
   assert.equal(response.status, 200, `${tenant.slug} original provisioning credential remains valid`);
 }
 
-async function catalogueRoutes(tenant) {
-  const response = await request(tenant.state.origin, '/api/models/catalogue', { ca: tenant.ca, bearer: tenant.state.provisionSecret });
+async function inferenceRoutes(tenant) {
+  const legacy = await request(tenant.state.origin, '/api/models/catalogue', { ca: tenant.ca, bearer: tenant.state.provisionSecret });
+  assert.equal(legacy.status, 404, `${tenant.slug} legacy catalogue route is removed`);
+  const response = await request(tenant.state.origin, '/api/inference/routes', { ca: tenant.ca, bearer: tenant.state.provisionSecret });
   assert.equal(response.status, 200);
   return JSON.parse(response.body).routes.map(route => route.id);
 }
@@ -304,7 +306,7 @@ test('pnpm dev recovers isolated same-slug worktrees without interrupting their 
     let linkedSession, linkedConsole, linkedTenant, sibling;
     const mainHealthy = async () => { await Promise.all([tenantReachable(mainTenant), consoleInventory(mainConsole, mainTenant.name)]); };
     await monitor(mainHealthy, async () => {
-      linkedSession = startDev(linked, sessions, { GAIA_DEV_OPENROUTER_TENANT: slug, GAIA_DEV_OPENROUTER_KEY: 'fictional-no-inference-key' });
+      linkedSession = startDev(linked, sessions);
       linkedConsole = await readyConsole(linkedSession, linkedEnv);
       assert.notEqual(Number(new URL(linkedConsole.origin).port), preferredPort, 'linked console selects another port');
       assert.notEqual(linkedConsole.origin, mainConsole.origin);
@@ -315,10 +317,9 @@ test('pnpm dev recovers isolated same-slug worktrees without interrupting their 
       sibling = await provision(linkedConsole, linkedRoot, siblingSlug, 'Acceptance Sibling', '#14532d', linkedSession);
       await hot(linkedSession, linkedTenant);
       await hot(linkedSession, sibling);
-      assert.deepEqual(await catalogueRoutes(linkedTenant), ['development-flash']);
-      assert.deepEqual(await catalogueRoutes(sibling), []);
-      assert.deepEqual(await catalogueRoutes(mainTenant), []);
-      assert.ok(!linkedSession.output.includes('fictional-no-inference-key'), 'development fixture credential must not appear in logs');
+      assert.deepEqual(await inferenceRoutes(linkedTenant), []);
+      assert.deepEqual(await inferenceRoutes(sibling), []);
+      assert.deepEqual(await inferenceRoutes(mainTenant), []);
       assert.notEqual(mainTenant.state.origin, linkedTenant.state.origin);
       assert.notEqual(mainTenant.state.project, linkedTenant.state.project);
       await interrupt(linkedSession);
@@ -355,7 +356,7 @@ test('pnpm dev recovers isolated same-slug worktrees without interrupting their 
         }, accessible);
         await hot(linkedSession, linkedTenant);
         await hot(linkedSession, sibling);
-        assert.deepEqual(await catalogueRoutes(linkedTenant), [], 'restarting without the shell credential disables the route');
+        assert.deepEqual(await inferenceRoutes(linkedTenant), []);
         await proveCredential(linkedTenant);
         await proveCredential(sibling);
         await consoleInventory(linkedConsole, linkedTenant.name);

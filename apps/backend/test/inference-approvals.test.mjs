@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { fundFirstMember } from './credit-setup.mjs';
 import pg from 'pg';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -28,7 +29,7 @@ async function tenant(t, { testOrigins }) {
     env: {
       ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'approval-fixture-auth-secret-long',
-      PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: '', GAIA_DEV_OPENROUTER_KEY: '',
+      PROVISION_SECRET: authorization.slice(7),
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -61,11 +62,7 @@ async function login(request) {
   const session = await request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
   const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-  const { members } = await (await request('/api/admin/users', { cookie })).json();
-  const startsOn = new Date().toISOString().slice(0, 10);
-  const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
-  const { cycleId } = await (await request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope: 1000 } })).json();
-  assert.equal((await request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Fiction', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 1000 }] } })).status, 200);
+  await fundFirstMember(request, cookie, { envelope: 1000 });
   return cookie;
 }
 
@@ -192,9 +189,9 @@ test('explicitly approved assignment change applies only to future calls, preser
   // 5. Verify credit ledger & model_attempt traces: 500 for first call, 200 for second call.
   const usageRows = (await db.query('select model, weighted_microcredits, charged_microcredits from gaia_credit_usage order by occurred_at')).rows;
   assert.equal(usageRows.length, 2);
-  assert.match(usageRows[0].model, /beta-v3/);
+  assert.equal(usageRows[0].model, 'Good');
   assert.equal(Number(usageRows[0].weighted_microcredits), 500_000_000);
-  assert.match(usageRows[1].model, /alpha-v2/);
+  assert.equal(usageRows[1].model, 'Good');
   assert.equal(Number(usageRows[1].weighted_microcredits), 200_000_000);
 
   const attemptRows = (await db.query('select trace from gaia_chat.model_attempt order by occurred_at')).rows;

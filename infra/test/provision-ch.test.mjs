@@ -154,3 +154,185 @@ for (const state of [null, {}]) {
     assert.deepEqual(f.cloudState().calls, []);
   });
 }
+
+test('reset deletes state.previousServer too before releasing the floating IP', (t) => {
+  const prevVm = '55555555-5555-5555-5555-555555555555';
+  const f = fixture(t, {
+    state: { previousServer: prevVm },
+    cloud: {
+      servers: [
+        { ID: vm, Name: `${resource}-restore-abcd`, slug: 'societe-a' },
+        { ID: prevVm, Name: resource, slug: 'societe-a' },
+        { ID: other, Name: 'unrelated-vm', slug: 'societe-b' },
+      ],
+    },
+  });
+  const result = f.reset();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.cloudState().servers.map(({ ID }) => ID), [other]);
+  assert.deepEqual(f.cloudState().ips, []);
+  assert.equal(existsSync(f.stateFile), false);
+});
+
+test('reset deletes state.pendingRestoreServer too before releasing the floating IP', (t) => {
+  const pendingVm = '66666666-6666-6666-6666-666666666666';
+  const f = fixture(t, {
+    state: { pendingRestoreServer: pendingVm },
+    cloud: {
+      servers: [
+        { ID: vm, Name: resource, slug: 'societe-a' },
+        { ID: pendingVm, Name: `${resource}-restore-efgh`, slug: 'societe-a' },
+        { ID: other, Name: 'unrelated-vm', slug: 'societe-b' },
+      ],
+    },
+  });
+  const result = f.reset();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.cloudState().servers.map(({ ID }) => ID), [other]);
+  assert.deepEqual(f.cloudState().ips, []);
+  assert.equal(existsSync(f.stateFile), false);
+});
+
+test('reset tolerates transient Nova server list lag after server delete --wait', (t) => {
+  const f = fixture(t, { cloud: { deleteLag: 2 } });
+  const result = f.reset();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(f.cloudState().servers, []);
+  assert.deepEqual(f.cloudState().ips, []);
+  assert.equal(existsSync(f.stateFile), false);
+});
+
+async function sampleBackupState() {
+  const { ensureBackupIdentity, cloudConfig } = await import('../ch-common.mjs');
+  const state = await ensureBackupIdentity({
+    region: 'dc3-a',
+    project,
+    origin,
+    zone,
+    zoneId: other,
+    resource,
+    image: `registry.example/gaia@sha256:${'a'.repeat(64)}`,
+    databasePassword: 'db-pw',
+    authSecret: 'auth-sec',
+    provisionSecret: 'prov-sec',
+  });
+  return { state, cloudConfig };
+}
+
+function extractWriteFile(cfg, targetPath) {
+  const escaped = targetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = cfg.match(new RegExp(`- path: ${escaped}\\n    permissions: '[^']+'\\n    encoding: b64\\n    content: ([A-Za-z0-9+/=]+)`));
+  assert.ok(match, `expected write_files entry for ${targetPath}`);
+  return Buffer.from(match[1], 'base64').toString('utf8');
+}
+
+test('ch-common generates backup identity and cloudConfig includes backup agent and restore bootstrap without cloud secrets', async () => {
+  const { state, cloudConfig } = await sampleBackupState();
+  assert.match(state.backupSecret, /^[a-f0-9]{64}$/);
+  assert.match(state.backupAgeRecipient, /^age1[0-9a-z]+$/);
+  assert.match(state.backupAgeIdentity, /^AGE-SECRET-KEY-1[0-9A-Z]+$/);
+  assert.equal(state.backupBucket, `gaia-backup-${resource}`);
+
+  const cfg = cloudConfig(state);
+  assert.match(cfg, /- path: \/opt\/gaia\/backup-agent\.py\n    permissions: '0700'/);
+  assert.match(cfg, /- path: \/opt\/gaia\/export-tenant-backup\.sh\n    permissions: '0700'/);
+  assert.match(cfg, /- path: \/opt\/gaia\/backup-agent\.env\n    permissions: '0600'/);
+  assert.match(cfg, /\/etc\/systemd\/system\/gaia-backup-agent\.service/);
+  assert.match(cfg, /\/run\/gaia-backup/);
+  assert.doesNotMatch(cfg, new RegExp(state.backupAgeIdentity));
+
+  const restoreCfg = cloudConfig(state, {
+    restore: {
+      url: 'https://s3.gva1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
+      cipherSha256: 'c'.repeat(64),
+      plainSha256: 'd'.repeat(64),
+      ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
+    },
+  });
+  assert.match(restoreCfg, /- path: \/opt\/gaia\/restore\.env\n    permissions: '0600'/);
+  assert.match(restoreCfg, /- path: \/opt\/gaia\/restore\.sh\n    permissions: '0700'/);
+  assert.match(restoreCfg, /GAIA_RESTORE_READY/);
+  assert.match(restoreCfg, /GAIA_RESTORE_FAILED/);
+});
+
+test('restore.env quotes values so bash source preserves presigned URLs containing &', async (t) => {
+  const { state, cloudConfig } = await sampleBackupState();
+  const presignedUrl = 'https://s3.gva1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=foo/bar&X-Amz-Signature=deadbeef';
+  const restoreCfg = cloudConfig(state, {
+    restore: {
+      url: presignedUrl,
+      cipherSha256: 'c'.repeat(64),
+      plainSha256: 'd'.repeat(64),
+      ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
+    },
+  });
+  const restoreEnvContent = extractWriteFile(restoreCfg, '/opt/gaia/restore.env');
+  const dir = mkdtempSync(join(tmpdir(), 'gaia-restore-env-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const envFile = join(dir, 'restore.env');
+  writeFileSync(envFile, restoreEnvContent);
+
+  const res = spawnSync('bash', ['-c', 'set -a; source "$1"; printf "%s" "$GAIA_RESTORE_URL"', 'bash', envFile], {
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, presignedUrl);
+});
+
+test('restore bootstrap guards /dev/console writes so a console error cannot fail the restore or ERR trap', async () => {
+  const { state, cloudConfig } = await sampleBackupState();
+  const restoreCfg = cloudConfig(state, {
+    restore: {
+      url: 'https://s3.gva1.infomaniak.cloud/bucket/restore/one.pgdump.age?X-Amz-Signature=deadbeef',
+      cipherSha256: 'c'.repeat(64),
+      plainSha256: 'd'.repeat(64),
+      ageIdentity: 'AGE-SECRET-KEY-1EPHEMERALTESTKEY',
+    },
+  });
+  const cmdMatch = restoreCfg.match(/  - \[ bash, -c, (".+") \]/);
+  assert.ok(cmdMatch, 'expected bash runcmd in restore cloudConfig');
+  const bootstrap = JSON.parse(cmdMatch[1]);
+  assert.doesNotMatch(bootstrap, /tee \/dev\/console/);
+  assert.match(bootstrap, /trap 'echo GAIA_RESTORE_FAILED; echo GAIA_RESTORE_FAILED > \/dev\/console 2>\/dev\/null \|\| true' ERR/);
+  assert.match(bootstrap, /if \[ "\$ready" -ne 1 \]; then\n  echo GAIA_RESTORE_FAILED; echo GAIA_RESTORE_FAILED > \/dev\/console 2>\/dev\/null \|\| true/);
+  assert.match(bootstrap, /echo GAIA_RESTORE_READY; echo GAIA_RESTORE_READY > \/dev\/console 2>\/dev\/null \|\| true/);
+});
+
+test('gaia-backup-agent.service preserves /run/gaia-backup across restarts and configures tmpfiles.d', async () => {
+  const { state, cloudConfig } = await sampleBackupState();
+  const cfg = cloudConfig(state);
+  const unit = extractWriteFile(cfg, '/etc/systemd/system/gaia-backup-agent.service');
+  assert.doesNotMatch(unit, /RuntimeDirectory=/);
+  assert.doesNotMatch(unit, /RuntimeDirectoryMode=/);
+  assert.match(unit, /^ExecStartPre=\/bin\/mkdir -p \/run\/gaia-backup$/m);
+  assert.match(unit, /^ExecStartPre=\/bin\/chmod 0700 \/run\/gaia-backup$/m);
+
+  assert.match(cfg, /- path: \/etc\/tmpfiles\.d\/gaia-backup\.conf\n    permissions: '0644'/);
+  const tmpfiles = extractWriteFile(cfg, '/etc/tmpfiles.d/gaia-backup.conf');
+  assert.equal(tmpfiles, 'd /run/gaia-backup 0700 root root -\n');
+});
+
+test('provision generates backup metadata in state and cloud-init user-data without OpenStack/S3 secrets', (t) => {
+  const f = fixture(t, {
+    state: null,
+    cloud: { records: [], servers: [], ips: [], zonePolls: 0 },
+  });
+  const result = f.run([]);
+  // Stops at waitForDns because espaces.example.ch has no real DNS, after saving state & creating the VM.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Attente DNS dépassée/);
+  const saved = JSON.parse(readFileSync(f.stateFile, 'utf8'));
+  assert.match(saved.backupSecret, /^[a-f0-9]{64}$/);
+  assert.match(saved.backupAgeRecipient, /^age1[0-9a-z]+$/);
+  assert.match(saved.backupAgeIdentity, /^AGE-SECRET-KEY-1[0-9A-Z]+$/);
+  assert.equal(saved.backupBucket, `gaia-backup-${saved.resource}`);
+  const cloud = f.cloudState();
+  assert.equal(cloud.createdUserData.length, 1);
+  const userData = cloud.createdUserData[0].userData;
+  assert.match(userData, /\/opt\/gaia\/backup-agent\.py/);
+  assert.match(userData, /\/opt\/gaia\/backup-agent\.env/);
+  assert.doesNotMatch(userData, new RegExp(saved.backupAgeIdentity));
+  // Ensure waitForDns checked zone status before calling resolve4
+  const zoneShowCount = cloud.calls.filter(({ args }) => args[0] === 'zone' && args[1] === 'show').length;
+  assert.ok(zoneShowCount >= 2, 'waitForDns must poll zone show until ACTIVE/NONE');
+});

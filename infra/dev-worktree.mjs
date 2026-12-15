@@ -5,8 +5,9 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFi
   realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
+import { GOOGLE_OAUTH_SECRET_KEYS } from '../packages/provisioning/src/broker-origin.js';
 import { command, writePrivate } from './provision-common.mjs';
 
 const firstPort = 3101;
@@ -37,13 +38,16 @@ export function localWorktreeProfile(checkout) {
   const gitPath = (...args) => realpathSync(execFileSync('git', ['rev-parse', ...args], {
     cwd: checkout, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
   }).replace(/\n$/, ''));
-  if (gitPath('--absolute-git-dir') === gitPath('--path-format=absolute', '--git-common-dir')) return null;
+  const gitDir = gitPath('--absolute-git-dir');
+  const commonDir = gitPath('--path-format=absolute', '--git-common-dir');
+  if (gitDir === commonDir) return null;
 
   const hash = createHash('sha256').update(checkout).digest();
   const directory = join(checkout, '.gaia-local', 'worktree');
   return {
     checkout, checkoutName: basename(checkout), directory,
     root: join(directory, 'tenants'), envFile: join(directory, 'provider.env'),
+    primaryEnvFile: basename(commonDir) === '.git' ? join(dirname(commonDir), '.env') : null,
     suffix: `wt-${hash.subarray(0, 6).toString('hex')}.localhost`,
     preferredPort: firstPort + hash.readUInt32BE() % portCount,
   };
@@ -149,6 +153,23 @@ function providerSettings({ checkout, provider, tenants, suffix, port }) {
 function readCredentials(envFile) {
   try { return parseEnv(readFileSync(envFile, 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; return undefined; }
+}
+
+export function readSharedGoogleOAuthEnv(profile, baseEnv = process.env) {
+  const primaryEnvFile = profile?.primaryEnvFile;
+  if (!primaryEnvFile) return {};
+  try {
+    if (!checkLocalPath(primaryEnvFile, { forbidden: 0o022 })) return {};
+  } catch {
+    return {};
+  }
+  const parsed = readCredentials(primaryEnvFile);
+  if (!parsed) return {};
+  const inherited = {};
+  for (const key of GOOGLE_OAUTH_SECRET_KEYS) {
+    if (baseEnv[key] === undefined && parsed[key]) inherited[key] = parsed[key];
+  }
+  return inherited;
 }
 
 function checkInventoryKey(envFile, directory, key) {

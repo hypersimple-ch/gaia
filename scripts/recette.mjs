@@ -1379,7 +1379,8 @@ async function replay(page) {
       if (!outlined) throw Error('Annuler sans contour lorsqu’il ne détient pas le focus');
       const stable = await preserveGeometry(handoff, disclosedLink, copy, cancel);
       await page.keyboard.press('Enter');
-      await handoff.getByText('Lien copié.', {exact:true}).waitFor();
+      await handoff.getByRole('status').getByText('Copié', { exact: true }).waitFor();
+      if (await disclosedLink.inputValue() !== 'Copié') throw Error('Le champ copiable n’affiche pas « Copié ».');
       await stable('Confirmation de copie du lien');
       if (await page.evaluate(() => navigator.clipboard.readText()) !== invitation) throw Error('Lien de transmission non copié');
       equal(handoffRequests.join(','), 'handoff', 'La copie ne confirme pas la transmission');
@@ -2039,7 +2040,7 @@ async function replay(page) {
   await modifyAddress.waitFor();
   await assertEnterpriseSignInBrand('Atelier du Léman', '');
   await assertContrast('Action soulignée Modifier', 4.5, modifyAddress, 'color',
-    modifyAddress.locator('..'));
+    page.locator('.gaia-readonly-control', { has: modifyAddress }));
   await page.goto(`${origins[0]}/invitation`);
   const returnLink = page.getByRole('link', {name:'Retour à la connexion'});
   const rejectedPanel = page.getByRole('region', {name:'Bienvenue'});

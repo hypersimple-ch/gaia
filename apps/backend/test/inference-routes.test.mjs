@@ -8,13 +8,14 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { fundFirstMember } from './credit-setup.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const authorization = 'Bearer inference-fixture-provision-secret';
 const origin = 'https://inference.example.test';
 const keys = { a1: 'cle-de-test-A-1-0123456789', b1: 'cle-de-test-B-1-0123456789' };
 
-async function tenant(t, { inferenceUrl, testOrigins }) {
+async function tenant(t, { testOrigins }) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   const database = `gaia_inference_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${database}`);
@@ -23,7 +24,7 @@ async function tenant(t, { inferenceUrl, testOrigins }) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'inference-fixture-auth-secret-long',
-      PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: inferenceUrl, GAIA_DEV_OPENROUTER_KEY: '',
+      PROVISION_SECRET: authorization.slice(7),
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -54,11 +55,7 @@ async function login(request) {
   const session = await request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
   const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-  const { members } = await (await request('/api/admin/users', { cookie })).json();
-  const startsOn = new Date().toISOString().slice(0, 10);
-  const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
-  const { cycleId } = await (await request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope: 100 } })).json();
-  assert.equal((await request('/api/admin/credits/allocations', { method: 'PUT', cookie, body: { cycleId, reason: 'Fiction', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] } })).status, 200);
+  await fundFirstMember(request, cookie, { envelope: 100 });
   return cookie;
 }
 
@@ -97,11 +94,9 @@ test('a chat call is resolved from the stored route: its endpoint, its key and i
   const service = await syntheticService(t);
   const other = await syntheticService(t);
   const substituted = await syntheticService(t, { reportedModel: 'beta-v4' });
-  // The development endpoint of this instance: a stored route must never send anything there.
-  const development = await syntheticService(t);
-  const request = await tenant(t, { inferenceUrl: `${development.origin}/v1`, testOrigins: [service, other, substituted, development].map(({ origin }) => origin).join(',') });
+  const request = await tenant(t, { testOrigins: [service, other, substituted].map(({ origin }) => origin).join(',') });
   const cookie = await login(request);
-  const connectionId = 'connexion-a-cle-1', routeId = 'development-flash';
+  const connectionId = 'connexion-a-cle-1', routeId = 'route-alpha';
   const pushed = await request(`/api/inference/connections/${connectionId}`, { auth: true, method: 'PUT', body: { label: 'A/clé 1', endpoint: `${service.origin}/v1`, key: keys.a1 } });
   assert.equal(pushed.status, 200);
   const routed = await request(`/api/inference/routes/${routeId}`, { auth: true, method: 'PUT', body: { connectionId, model: 'alpha-v2', usage: 'chat', name: 'Alpha', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 } });
@@ -120,7 +115,6 @@ test('a chat call is resolved from the stored route: its endpoint, its key and i
   assert.equal(service.received[0].authorization, `Bearer ${keys.a1}`);
   assert.equal(service.received[0].body.model, 'alpha-v2');
   assert.equal(Object.hasOwn(service.received[0].body, 'provider'), false);
-  assert.equal(development.received.length, 0, 'the key is never sent to another address');
   assert.equal(view.messages.at(-1).model.model, 'alpha-v2', 'the model actually called is traced');
   assert.equal(view.messages.at(-1).model.connectionId, connectionId);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 7);

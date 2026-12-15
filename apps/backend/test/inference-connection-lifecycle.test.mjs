@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { fundFirstMember } from './credit-setup.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const authorization = 'Bearer inference-lifecycle-provision-secret';
@@ -29,7 +30,7 @@ async function createDatabase(t) {
   return connection.href;
 }
 
-async function startServer(t, dbHref, { inferenceUrl, testOrigins }) {
+async function startServer(t, dbHref, { testOrigins }) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
@@ -40,8 +41,6 @@ async function startServer(t, dbHref, { inferenceUrl, testOrigins }) {
       DATABASE_URL: dbHref,
       BETTER_AUTH_SECRET: 'lifecycle-fixture-auth-secret-long',
       PROVISION_SECRET: authorization.slice(7),
-      GAIA_TEST_INFERENCE_URL: inferenceUrl,
-      GAIA_DEV_OPENROUTER_KEY: '',
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -93,14 +92,7 @@ async function login(request) {
   const session = await request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
   const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-  const { members } = await (await request('/api/admin/users', { cookie })).json();
-  const startsOn = new Date().toISOString().slice(0, 10);
-  const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
-  const { cycleId } = await (await request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope: 100 } })).json();
-  assert.equal((await request('/api/admin/credits/allocations', {
-    method: 'PUT', cookie,
-    body: { cycleId, reason: 'Lifecycle', allocations: [{ memberId: members[0].id, previousBudget: 0, budget: 100 }] },
-  })).status, 200);
+  await fundFirstMember(request, cookie, { envelope: 100 });
   return cookie;
 }
 
@@ -172,7 +164,6 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   const serviceB = await controllableService(t);
   const dbHref = await createDatabase(t);
   let server = await startServer(t, dbHref, {
-    inferenceUrl: `${serviceA.origin}/v1`,
     testOrigins: `${serviceA.origin},${serviceB.origin}`,
   });
   const cookie = await login(server.request);
@@ -279,7 +270,6 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   // 3. Restart server: disabled state persists across restarts.
   await server.stop();
   server = await startServer(t, dbHref, {
-    inferenceUrl: `${serviceA.origin}/v1`,
     testOrigins: `${serviceA.origin},${serviceB.origin}`,
   });
   const persisted = await (await server.request(`/api/inference/connections/${connB}`, { auth: true })).json();
@@ -301,7 +291,6 @@ test('conversational fallback skips disabled reserve connection and succeeds on 
   const serviceBackup = await controllableService(t);
   const dbHref = await createDatabase(t);
   const server = await startServer(t, dbHref, {
-    inferenceUrl: `${servicePrimary.origin}/v1`,
     testOrigins: `${servicePrimary.origin},${serviceDisabled.origin},${serviceBackup.origin}`,
   });
   const cookie = await login(server.request);

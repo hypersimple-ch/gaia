@@ -103,6 +103,8 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
         name: body.name,
         inputCreditsPerMillion: body.inputCreditsPerMillion,
         outputCreditsPerMillion: body.outputCreditsPerMillion,
+        ...(body.contextWindow !== undefined ? { contextWindow: body.contextWindow } : {}),
+        ...(body.maxOutputTokens !== undefined ? { maxOutputTokens: body.maxOutputTokens } : {}),
         revision: `rev-${pushed.length}`,
         ...(body.approve && body.approvedBy ? { approvedBy: body.approvedBy, approvedAt: '2026-12-10T10:00:00.000Z' } : {}),
         createdAt: current?.createdAt ?? '2026-12-09T00:00:00.000Z',
@@ -206,6 +208,11 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
   assert.equal(updatedView.approvedBy, credentials.email);
   assert.equal(updatedView.approvedAt, '2026-12-10T10:00:00.000Z');
   assert.deepEqual(updatedView.capabilities, ['chat', 'vision', 'tools']);
+  assert.equal(updatedView.contextWindow, 131072);
+  assert.equal(updatedView.maxOutputTokens, 8192);
+  const approvedPush = pushed.filter(({ slug, path }) => slug === 'alpes' && path === '/api/inference/routes/route-good').at(-1);
+  assert.equal(approvedPush.body.contextWindow, 131072);
+  assert.equal(approvedPush.body.maxOutputTokens, 8192);
 
   // Fast, Mémoire, chat settings (defaultRouteId & fallbackOrder), and Jura are untouched.
   assert.equal(spaceState.alpes.routes.get('route-fast').model, 'flash-v4');

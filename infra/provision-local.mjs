@@ -16,6 +16,7 @@ import {
   cleanWorktreeEnvironment, initializePrimaryDev, localWorktreeProfile, prepareDevWorktree, startDevWorktree,
   validateDevWorktree, withLocalPortLock,
 } from './dev-worktree.mjs';
+import { GOOGLE_OAUTH_SECRET_KEYS } from '../packages/provisioning/src/broker-origin.js';
 import { application, command, credentials, googleLoginBrokerOrigin, infrastructure, isLocalTenantState, localEnv, printConnection,
   readState, run, saveState, secret, servicesOfInterest, template, waitForTenant, waitForWeb,
   withTenantLock, writePrivate } from './provision-common.mjs';
@@ -78,14 +79,16 @@ function composeInvocation(path, project, args, { development, image } = {}) {
   const env = { ...process.env };
   for (const key of ['GAIA_TENANT_IMAGE', 'TENANT_HOST', 'PUBLIC_ORIGIN', 'POSTGRES_PASSWORD',
     'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES',
-    'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED', 'GAIA_DEV_OPENROUTER_KEY', 'GAIA_DEV_OPENROUTER_TENANT',
-    'GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET', 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN']) delete env[key];
+    'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED',
+    'GOOGLE_LOGIN_ENABLED', ...GOOGLE_OAUTH_SECRET_KEYS, 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN',
+    'GAIA_DEV_GOOGLE_BROKER_ORIGIN', 'GAIA_DEV_GOOGLE_BROKER_RELAY']) delete env[key];
   if (image) env.GAIA_TENANT_IMAGE = image;
   const files = ['-f', join(path, 'compose.yaml'), '-f', join(path, 'local.yaml')];
   if (development) {
     env.GAIA_DEV_TENANT_SESSION = development;
-    // Only the explicitly named fictional tenant receives the temporary development credential.
-    env.GAIA_DEV_OPENROUTER_KEY = basename(path) === process.env.GAIA_DEV_OPENROUTER_TENANT ? process.env.GAIA_DEV_OPENROUTER_KEY ?? '' : '';
+    const persistedBrokerOrigin = readState(join(path, 'state.json'))?.googleLoginBrokerOrigin ?? '';
+    env.GAIA_DEV_GOOGLE_BROKER_ORIGIN = process.env.GAIA_DEV_GOOGLE_BROKER_ORIGIN || persistedBrokerOrigin;
+    env.GAIA_DEV_GOOGLE_BROKER_RELAY = process.env.GAIA_DEV_GOOGLE_BROKER_RELAY ?? '';
     files.push('-f', join(checkout, 'infra', 'tenant-dev.compose.yaml'));
   }
   return { env, args: ['compose', '--project-name', project, '--project-directory', path,
@@ -422,7 +425,9 @@ async function launchManagedDev() {
     const viewer = await selectDevViewer();
     if (controller.signal.aborted) return;
     if (!viewer || !(await runDevDashboard(localRoot, { viewer, context, ...lifecycle }))) {
-      if (!controller.signal.aborted) await devAll(localRoot, { tenantSuffix: localTenantSuffix, ...lifecycle });
+      if (!controller.signal.aborted) {
+        await devAll(localRoot, { tenantSuffix: localTenantSuffix, providerOrigin: context.origin, ...lifecycle });
+      }
     }
   } catch (error) {
     if (error.message) console.error(`${context.checkout} · ${error.message}`);
@@ -437,7 +442,12 @@ async function launchManagedDev() {
 }
 if (dashboardRuntime) {
   delete process.env.GAIA_DEV_DASHBOARD_DIR;
-  await devAll(localRoot, { dashboardDir: dashboardRuntime, tenantSuffix: localTenantSuffix });
+  const dashboardContext = readState(join(dashboardRuntime, 'context.json'));
+  await devAll(localRoot, {
+    dashboardDir: dashboardRuntime,
+    tenantSuffix: localTenantSuffix,
+    providerOrigin: dashboardContext?.origin,
+  });
 } else if (devAllRequested) {
   await launchManagedDev();
 } else await run(import.meta.url, localRoot, {

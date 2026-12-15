@@ -1,9 +1,7 @@
 // The private chat as the rendered design check shows it: the answers the browser gives in place of the
-// espace d'entreprise, in the shapes its backend returns (apps/backend/src/chat.ts, model-catalogue.ts and
-// credits.ts; check-design-screens.test.mjs compares them). A disposable espace has no model, since its
-// catalogue is only filled in test and development modes, so it can neither answer nor keep a conversation
-// with messages: the check judges how the chat looks, it never exercises inference. Every made-up answer of
-// the chat lives here.
+// espace d'entreprise, in the shapes its backend returns (apps/backend/src/chat.ts, inference.ts and
+// credits.ts; check-design-screens.test.mjs compares them). The check judges how the chat looks, it never
+// exercises inference. Every made-up answer of the chat lives here.
 
 const day = 24 * 3600 * 1000;
 
@@ -35,15 +33,16 @@ export const searchResults = (now = Date.now()) => [{
 // The catalogue the espace offers (GET /api/chat/models): two models, one by default.
 export const catalogue = {
   models: [
-    { id: 'modele-redaction', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.', default: true, relativeCost: '1 / 2', costUnit: 'token' },
-    { id: 'modele-analyse', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.', default: false, relativeCost: '2 / 4', costUnit: 'token' },
+    { id: 'modele-redaction', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.', default: true, relativeCost: '500 / 1500', costUnit: 'million' },
+    { id: 'modele-analyse', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.', default: false, relativeCost: '200 / 600', costUnit: 'million' },
   ],
 };
 
 // The model that gave an answer, as a conversation shows it under the answer.
 const answerModel = {
-  id: 'modele-redaction', name: 'Gaia Rédaction', gateway: 'openrouter', provider: 'deepinfra/fp8',
-  model: 'deepseek/deepseek-v4.1-flash-20260910', inputCredits: 1, outputCredits: 2,
+  id: 'modele-redaction', name: 'Gaia Rédaction', gateway: 'stored', provider: 'stored',
+  model: 'deepseek/deepseek-v4.1-flash-20260910', inputCredits: 0, outputCredits: 0,
+  inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500,
 };
 
 const question = { id: 'f2a9c4e1-6b3d-4e8a-9c0f-1d7b5e3a8c26', role: 'user', text: 'Résume ce rapport annuel en cinq points pour le conseil d’administration.' };
@@ -55,9 +54,30 @@ export const conversation = {
   variants: [{ id: conversationId, title }, { id: variantId, title }],
   messages: [question, {
     id: '0c6e3b8f-a1d4-4f27-8e59-b2c7d0a4f913', role: 'assistant', model: answerModel,
-    text: 'Voici les cinq points essentiels du rapport annuel : le chiffre d’affaires progresse de 4 %, trois nouveaux mandats '
-      + 'ont été signés, le budget de formation augmente de 12 %, l’équipe compte deux collaborateurs de plus, et la migration '
-      + 'informatique s’achèvera au printemps.',
+    text: [
+      'Voici les cinq points essentiels du rapport annuel :',
+      '',
+      '## Synthèse exécutive',
+      '',
+      '- **Chiffre d’affaires** : progression de 4 % grâce à *trois nouveaux mandats*.',
+      '- **Formation** : hausse de 12 % du budget consacré aux compétences internes.',
+      '- **Équipe** : arrivée de deux collaborateurs au second semestre.',
+      '- **Informatique** : achèvement de la migration prévu au printemps.',
+      '',
+      '| Indicateur | Variation | Suivi |',
+      '| --- | --- | --- |',
+      '| Chiffre d’affaires | +4 % | Objectif annuel dépassé |',
+      '| Budget formation | +12 % | Plan validé en comité |',
+      '| Budget informatique | Stable | Migration via `cloud-2026` |',
+      '',
+      'Les annexes financières sont publiées sur [le portail du conseil](https://intranet.exemple.ch/rapport-annuel) avec la référence `RA-2026`.',
+      '',
+      '```text',
+      'Mandats signés : 3 nouveaux comptes entreprise',
+      'Budget formation : +12 % | Informatique : stable',
+      'Prochaine étape : clôture de la migration au printemps',
+      '```',
+    ].join('\n'),
   }],
   unattachedContexts: [],
 };
@@ -80,8 +100,8 @@ export const stoppedConversation = {
   messages: [question, { ...answerStart, model: answerModel }],
 };
 
-// A member whose budget is spent (GET /api/credits/me).
-export const exhaustedBudget = { percentUsed: 100, alerts: [] };
+// A member whose credits are exhausted (GET /api/credits/me).
+export const exhaustedCredits = { percentUsed: 100, exhausted: true, alerts: [] };
 
 // The 80 % credit alerts the administrateur d'entreprise has not read yet: that of their own budget, and
 // that of the company's envelope. They are not made-up answers: the server renders the page with them, so they are

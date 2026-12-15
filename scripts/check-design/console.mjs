@@ -1,6 +1,6 @@
 // The console fournisseur as the rendered design check shows it: the espaces of its inventory, and what the
 // fictitious espaces d'entreprise behind them answer, in the shapes the console reads (apps/provider/src:
-// workspaces.ts, model-catalogue.ts; check-design-screens.test.mjs compares them). The console reads an
+// workspaces.ts, ai-services.ts, ai-assignments.ts; check-design-screens.test.mjs compares them). The console reads an
 // espace from its server, where the browser cannot answer in its place: these espaces are served by the
 // check itself (disposable-console.mjs), on this machine. Every made-up answer of the console lives here.
 
@@ -39,35 +39,6 @@ export const credits = {
 // The credits of an espace whose envelope Gaia has not set yet.
 export const sansCycle = { cycle: null };
 
-const route = (id, model, provider, inputCredits, outputCredits) => ({
-  id, gateway: 'openrouter', provider, model, inputCredits, outputCredits, contextBytes: 262_144, fingerprint: `${id}-2026-11`,
-});
-const redaction = route('deepseek-flash', 'deepseek/deepseek-v4.1-flash-20260910', 'deepinfra/fp8', 1, 2);
-const analyse = route('qwen-analyse', 'qwen/qwen3.5-max-20261015', 'together', 2, 4);
-const longue = route('mistral-long', 'mistralai/mistral-large-2611', 'mistral', 3, 6);
-
-// The catalogue of an espace (GET /api/models/catalogue): three qualified routes, two models on them, one
-// fallback and the condensation route, approved once.
-export const catalogue = {
-  revision: '9a3e5c71-2d4f-4b86-8c1e-7f0a6b2d9e45',
-  defaultName: 'Gaia Rédaction',
-  models: [
-    { id: 'b2f7d4e9-1a3c-4e58-9d6b-0c8f2a7e3d14', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.',
-      routeId: redaction.id, fingerprint: redaction.fingerprint },
-    { id: 'e4a1c8f3-6b2d-4f97-8a5e-3d9c0b7f1e26', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.',
-      routeId: analyse.id, fingerprint: analyse.fingerprint },
-  ],
-  routes: [redaction, analyse, longue],
-  fallbackNames: ['Gaia Analyse'],
-  condensationRoute: route('condensation', 'deepseek/deepseek-v4.1-flash-20260910', 'deepinfra/fp8', 1, 1),
-  condensationFingerprint: 'condensation-2026-11',
-  approvedBy: 'exploitation@example.test',
-  approvedAt: '2026-11-28T09:30:00.000Z',
-};
-
-// The catalogue of an espace for which no route is qualified, as in an environment without models.
-export const catalogueVide = { revision: '00000000-0000-4000-8000-000000000000', defaultName: '', models: [], routes: [] };
-
 // The Google login of an espace (GET /api/auth/google/setting): enabled, changed three times already; and
 // the same, disabled.
 export const connexionGoogle = { google: true, revision: 3 };
@@ -77,6 +48,16 @@ export const connexionGoogleDesactivee = { google: false, revision: 3 };
 // pilot; and off, as in every espace until the fournisseur turns it on.
 export const recueilAvis = { enabled: true };
 export const recueilAvisEteint = { enabled: false };
+
+// Google tools capabilities of an espace (GET /api/google-tools/capabilities, ticket #40).
+export const outilsGoogle = {
+  capabilities: { drive_read: true, docs: false, gmail: true, sheets: false },
+  revision: 2,
+};
+export const outilsGoogleEteints = {
+  capabilities: { drive_read: false, docs: false, gmail: false, sheets: false },
+  revision: 0,
+};
 
 // The avis d'utilisateur each espace answers (GET /api/feedback/provider), newest first: fictitious people
 // and messages, each page of the closed list, a message of several lines and a long address. An espace of the
@@ -92,6 +73,8 @@ const avisParEspace = {
   'carbone-architectes': [
     avis('9c3e5f7a-4d16-4b92-8e0f-1a2b3c4d5e68', '2026-12-12T08:05:00.000Z', 'l.favre@carbone-architectes.example', 'administration-credits',
       'Je ne comprends pas la différence entre l’enveloppe et le budget individuel.\n\nEst-ce que les crédits non utilisés reviennent à l’entreprise à la fin du mois ?'),
+    avis('3f5b7d9e-1c24-4e68-b0d2-4a6c8e0f2b37', '2026-12-11T10:15:00.000Z', 'claire.dubois@carbone-architectes.example', 'reglages',
+      'Connexion Google facile à trouver dans les réglages.'),
     avis('2e4a6c8e-0b13-4d57-a9c1-3f5b7d9e1a26', '2026-12-10T16:48:00.000Z', 'jean-baptiste.de-montmollin@carbone-architectes.example', 'administration-utilisateurs',
       'Très pratique pour inviter mes collègues, merci.'),
   ],

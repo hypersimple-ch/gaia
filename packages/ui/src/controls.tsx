@@ -1,8 +1,11 @@
 "use client";
 
-import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, TextField } from "react-aria-components";
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger } from "react-aria-components";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
+import { createCopyController, type CopyState } from "./copy-controller";
+import { handleSwitchEnterKey } from "./switch-keyboard";
 
 type FieldFeedbackProps = {
   description?: string;
@@ -87,6 +90,77 @@ export function EmailField({ type = "email", defaultValue, autoFocus, placeholde
   );
 }
 
+/** Read-only text field with an optional trailing action or status indicator inside the control. */
+export function ReadOnlyField({
+  label,
+  value,
+  trailing,
+  trailingLayout = "overlay",
+  borderless = false,
+  muted = false,
+  name,
+  type = "text",
+  className,
+  controlClassName,
+  inputClassName,
+  inputRef,
+  inputProps,
+  feedback,
+}: {
+  label: ReactNode;
+  value: string;
+  trailing?: ReactNode;
+  trailingLayout?: "overlay" | "inline";
+  borderless?: boolean;
+  muted?: boolean;
+  name?: string;
+  type?: ComponentProps<typeof TextField>["type"];
+  className?: string;
+  controlClassName?: string;
+  inputClassName?: string;
+  inputRef?: Ref<HTMLInputElement>;
+  inputProps?: Omit<ComponentProps<typeof Input>, "className" | "value">;
+  feedback?: ReactNode;
+}) {
+  const hasTrailing = Boolean(trailing);
+  const controlClasses = [
+    "gaia-readonly-control",
+    controlClassName ?? "",
+  ].filter(Boolean).join(" ");
+  const inputClasses = [
+    "gaia-input",
+    inputClassName ?? "",
+  ].filter(Boolean).join(" ");
+
+  return (
+    <TextField
+      className={`gaia-text-field${className ? ` ${className}` : ""}`}
+      name={name}
+      type={type}
+      value={value}
+      isReadOnly
+    >
+      <Label className="gaia-label">{label}</Label>
+      <div
+        className={controlClasses}
+        data-layout={trailingLayout}
+        data-has-trailing={hasTrailing || undefined}
+        data-borderless={borderless || undefined}
+        data-muted={muted || undefined}
+      >
+        <Input
+          {...inputProps}
+          ref={inputRef}
+          className={inputClasses}
+        />
+        {trailing && <span className="gaia-readonly-trailing">{trailing}</span>}
+      </div>
+      {feedback}
+    </TextField>
+  );
+}
+
+/** Read-only email field used in sign-in and invitation acceptance flows. */
 export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
   type?: "email" | "text";
   email: string;
@@ -94,17 +168,114 @@ export function ReadOnlyEmail({ type = "email", email, onModify, pending }: {
   pending?: boolean;
 }) {
   return (
-    <TextField className="gaia-text-field" name="email" type={type} isReadOnly>
-      <Label className="gaia-label">Adresse e-mail</Label>
-      <div className={onModify ? "email-with-modifier" : "locked-email"}>
-        <Input className="gaia-input" id="email" value={email} autoComplete="username" tabIndex={-1} title={email} />
-        {onModify ? (
-          <ActionButton type="button" className="modify-email" variant="ghost" size="sm" isDisabled={pending} onPress={onModify}>
-            Modifier
-          </ActionButton>
-        ) : <Pictogram name="cadenas" className="auth-pictogram" />}
-      </div>
-    </TextField>
+    <ReadOnlyField
+      label="Adresse e-mail"
+      name="email"
+      type={type}
+      value={email}
+      muted
+      borderless={!onModify}
+      trailingLayout={onModify ? "inline" : "overlay"}
+      controlClassName={!onModify ? "locked-email" : undefined}
+      inputProps={{ id: "email", autoComplete: "username", tabIndex: -1, title: email }}
+      trailing={onModify ? (
+        <ActionButton type="button" variant="ghost" size="sm" isDisabled={pending} onPress={onModify}>
+          Modifier
+        </ActionButton>
+      ) : <Pictogram name="cadenas" className="auth-pictogram" />}
+    />
+  );
+}
+
+/** Read-only text field with an embedded icon button that copies the value to the clipboard. */
+export function CopyableField({
+  label,
+  value,
+  copyLabel = "Copier",
+  copiedLabel = "Copié",
+  fallbackMessage = "Le texte est sélectionné. Copiez-le avec le raccourci de votre appareil.",
+  isDisabled = false,
+  className,
+  inputProps,
+}: {
+  label: ReactNode;
+  value: string;
+  copyLabel?: string;
+  copiedLabel?: string;
+  fallbackMessage?: string;
+  isDisabled?: boolean;
+  className?: string;
+  inputProps?: Omit<ComponentProps<typeof Input>, "className" | "value">;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<CopyState>({ copied: false, fallback: "", selectRequest: 0 });
+  const controllerRef = useRef<ReturnType<typeof createCopyController> | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = createCopyController({
+      writeClipboard: text => navigator.clipboard.writeText(text),
+      onChange: setState,
+    });
+  }
+  const controller = controllerRef.current;
+
+  useEffect(() => {
+    controller.mount();
+    return () => controller.dispose();
+  }, [controller]);
+
+  useEffect(() => {
+    controller.resetForValueChange();
+  }, [controller, value]);
+
+  useLayoutEffect(() => {
+    if (state.selectRequest === 0) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [state.selectRequest]);
+
+  return (
+    <ReadOnlyField
+      label={label}
+      value={state.copied ? copiedLabel : value}
+      className={className}
+      inputRef={inputRef}
+      inputClassName="gaia-copyable-input"
+      inputProps={{
+        autoComplete: "off",
+        spellCheck: false,
+        ...inputProps,
+        onFocus: event => {
+          controller.clearCopied();
+          inputProps?.onFocus?.(event);
+        },
+        onPointerDown: event => {
+          controller.clearCopied();
+          inputProps?.onPointerDown?.(event);
+        },
+      }}
+      trailing={(
+        <TooltipTrigger delay={300}>
+          <Button
+            type="button"
+            className="gaia-button gaia-icon-button gaia-copy-button"
+            aria-label={copyLabel}
+            isDisabled={isDisabled}
+            onPress={() => { void controller.copy(value, { isDisabled, fallbackMessage }); }}
+          >
+            <Pictogram name={state.copied ? "coche" : "copier"} />
+          </Button>
+          <Tooltip className="gaia-tooltip" offset={6}>
+            {copyLabel}
+          </Tooltip>
+        </TooltipTrigger>
+      )}
+      feedback={(
+        <>
+          <span className="gaia-visually-hidden" role="status">{state.copied ? copiedLabel : ""}</span>
+          <FieldFeedback reserveLine description={state.fallback || undefined} />
+        </>
+      )}
+    />
   );
 }
 
@@ -213,12 +384,21 @@ export function GaiaTextArea({
  * stays in that state, keeps the focus and ignores a second press; the Gaia spinner shows after the label, at
  * a place always kept, so that the label never moves.
  */
-export function GaiaSwitch({ children, isPending, isReadOnly, ...props }: Omit<ComponentProps<typeof SwitchField>, "children" | "className"> & {
+export function GaiaSwitch({ children, isPending, isReadOnly, onKeyDown, ...props }: Omit<ComponentProps<typeof SwitchField>, "children" | "className"> & {
   children: ReactNode;
   isPending?: boolean;
 }) {
+  const locked = Boolean(isPending || isReadOnly || props.isDisabled);
   return (
-    <SwitchField {...props} isReadOnly={isPending || isReadOnly} className="gaia-switch-field">
+    <SwitchField
+      {...props}
+      isReadOnly={isPending || isReadOnly}
+      className="gaia-switch-field"
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!event.defaultPrevented) handleSwitchEnterKey(event, locked);
+      }}
+    >
       <SwitchButton className="gaia-switch" data-pending={isPending || undefined}>
         <span className="gaia-switch-indicator" aria-hidden="true"><span className="gaia-switch-thumb" /></span>
         <span className="gaia-switch-label">{children}</span>

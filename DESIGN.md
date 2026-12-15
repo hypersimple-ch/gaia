@@ -166,6 +166,9 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
     size: "32px"
+  # Bouton caché, seulement pour les lecteurs d’écran.
+  button-close-hidden:
+    size: "1px"
   field:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -190,6 +193,12 @@ components:
   field-readonly:
     backgroundColor: "{colors.fond-neutre}"
     textColor: "{colors.gris-texte}"
+    rounded: "{rounded.controle}"
+    height: "44px"
+  field-copyable:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
     rounded: "{rounded.controle}"
     height: "44px"
   chat-input:
@@ -425,6 +434,8 @@ components:
     rounded: "{rounded.cercle}"
     width: "28px"
     height: "16px"
+  text-link:
+    typography: "{typography.body}"
 selecteurs:
   button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"])']
   button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
@@ -434,10 +445,12 @@ selecteurs:
   button-send: [".chat-send"]
   button-icon: [".gaia-icon-button:not(.gaia-refresh)", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
   button-refresh: [".gaia-refresh"]
+  button-close-hidden: [".gaia-hidden-close"]
   field: ['input.gaia-input:not([readonly], .gaia-search-input, [aria-invalid="true"])']
   field-multiline: ['textarea.gaia-input:not([aria-invalid="true"])']
   field-invalid: ['input.gaia-input[aria-invalid="true"]:not([readonly], .gaia-search-input)', 'textarea.gaia-input[aria-invalid="true"]']
   field-readonly: [".locked-email .gaia-input"]
+  field-copyable: [".gaia-copyable-input"]
   chat-input: [".chat-composer-box:not(:focus-within)"]
   chat-input-focus: [".chat-composer-box:focus-within"]
   user-bubble: [".chat-user .chat-message-text"]
@@ -450,7 +463,7 @@ selecteurs:
   login-card: [".auth-panel"]
   alert: [".chat-credit-notices .credit-notice-content"]
   alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
-  tooltip: [".chat-tooltip"]
+  tooltip: [".chat-tooltip", ".gaia-tooltip"]
   menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
     - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible], [data-destructive])"
@@ -470,7 +483,7 @@ selecteurs:
   alert-info: [".notice:not([data-error])"]
   composer-status: [".chat-composer-status:not([data-error])"]
   table-row: [".gaia-table tbody tr"]
-  settings-row: prevue
+  settings-row: [".gaia-settings-row"]
   action-confirmation: [".gaia-action-toast:not([data-error])"]
   list-search-field: [".chat-history-search:not([data-active], :focus-within)"]
   list-search-field-active: [".chat-history-search:is([data-active], :focus-within)"]
@@ -484,6 +497,7 @@ selecteurs:
   empty-state-description: [".gaia-empty-state-description"]
   switch: [".gaia-switch:not([data-selected]) .gaia-switch-indicator"]
   switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
+  text-link: [".gaia-markdown a"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
@@ -561,24 +575,40 @@ et une cible carrée. Conserver les dimensions et les états de
 survol, de focus et d’appui natifs, y compris à la souris et au clavier ; respecter
 le mouvement réduit. Ne pas recréer de composant enveloppe. Le déclencheur de
 menu à trois points reste un composant de menu.
+Chaque dialogue et chaque menu porte à ses bords un bouton « Fermer » caché : la
+plupart des personnes ne le voient jamais (1 px, fiche `button-close-hidden`). Il ne
+sert qu’aux personnes aveugles ou malvoyantes qui utilisent un lecteur d’écran sur
+téléphone, sans touche Échap pour fermer. React Aria l’ajoute ; `@gaia/ui` lui donne
+ce nom en français.
 
 Dans l’application et la console fournisseur, toute actualisation manuelle
 utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible.
 Pendant l’attente, `isPending` bloque les activations répétées et l’indicateur
 CSS de Gaia remplace le pictogramme sans modifier les dimensions ni le nom accessible.
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
-ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des budgets,
-« Actualiser les budgets » ; dans Espaces, « Actualiser le suivi », à côté de
+ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des limites,
+« Actualiser les limites » ; dans Espaces, « Actualiser le suivi », à côté de
 l’heure du dernier relevé. Garder les données disponibles pendant l’actualisation
 et afficher l’avis d’échec si la reprise échoue. Si le premier chargement échoue,
 garder le bouton « Réessayer » avec son libellé visible.
-Dans l’édition des budgets, distinguer le réessai de lecture qui conserve le
+Dans l’édition des limites, distinguer le réessai de lecture qui conserve le
 brouillon de l’actualisation explicite qui le réinitialise : placer le réessai
 dans son propre contexte d’échec, sans déplacer l’action explicite.
 
 L’œil du champ de mot de passe conserve sa position et son état accessible.
 Son bouton RAC reste transparent même au survol et à l’appui, sans supprimer
 le focus ni le retour d’appui. Le bouton d’actualisation garde son fond de survol.
+
+Un champ non modifiable avec un élément intégré à droite (action texte comme
+« Modifier », bouton à pictogramme ou pictogramme seul) s’appuie sur
+`ReadOnlyField` de `@gaia/ui`. Pour un lien ou jeton à copier, `CopyableField`
+de `@gaia/ui` réutilise cette base en `obsidienne` sur `fond-neutre`, avec un
+bouton à pictogramme seul (`copier`, de 32 px) à droite du champ et son
+infobulle. Au clic, le presse-papiers reçoit la valeur d’origine, le pictogramme
+passe à `coche` et le champ affiche « Copié » pendant deux secondes (ou rétablit
+aussitôt la valeur si le champ reçoit le focus ou un appui). Si le presse-papiers
+échoue, la valeur reste visible, est sélectionnée et un message de repli s’affiche
+sous le champ via `FieldFeedback`.
 
 Pour un tableau de consultation adoptant le modèle « Membres », utiliser
 `GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données
