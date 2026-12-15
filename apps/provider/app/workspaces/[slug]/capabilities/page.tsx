@@ -50,7 +50,7 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
             brokerConfigured={Boolean(runtime.googleToolsBroker)}
           />
         ) : (
-          <p className="provider-muted">Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>
+          <p className="provider-muted provider-prose">Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>
         )}
       </section>
       <section className="gaia-form" aria-labelledby="options-title">
