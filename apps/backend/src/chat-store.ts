@@ -145,7 +145,12 @@ export async function migrateChatState(transaction: Transaction<TenantDatabase>)
   await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
   const installed = await sql`insert into gaia_schema_feature_migration (name)
     values ('chat-state-tables') on conflict do nothing returning name`.execute(transaction);
-  if (installed.rows.length) {
+  // A public-only export can carry gaia_schema_feature_migration without gaia_chat.
+  const stateTables = await sql<{ pendingMissing: boolean; conversationMissing: boolean }>`
+    select to_regclass('gaia_chat.gaia_pending_deletion') is null as "pendingMissing",
+      to_regclass('gaia_chat.gaia_conversation') is null as "conversationMissing"`.execute(transaction);
+  const pendingRecreated = stateTables.rows[0].pendingMissing;
+  if (installed.rows.length || pendingRecreated || stateTables.rows[0].conversationMissing) {
     await sql`create schema if not exists gaia_chat`.execute(transaction);
     await sql`create table if not exists gaia_chat.gaia_pending_deletion (
       id text primary key,
@@ -190,7 +195,7 @@ export async function migrateChatState(transaction: Transaction<TenantDatabase>)
 
   const tombstonesInstalled = await sql`insert into gaia_schema_feature_migration (name)
     values ('chat-discarded-tombstones') on conflict do nothing returning name`.execute(transaction);
-  if (tombstonesInstalled.rows.length) {
+  if (tombstonesInstalled.rows.length || pendingRecreated) {
     await sql`alter table gaia_chat.gaia_pending_deletion
       add column if not exists discarded_status text
         check (discarded_status in ('running', 'complete', 'stopped', 'error', 'limited', 'unavailable', 'context_incompatible')),

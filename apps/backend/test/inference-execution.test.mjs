@@ -17,11 +17,14 @@ const instanceSecret = 'execution-fixture-auth-secret-long';
 async function setupSpace(t, transport) {
   assert.ok(databaseUrl, 'Set TEST_DATABASE_URL to run inference execution tests');
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const dbName = `gaia_exec_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${dbName}`);
   const connection = new URL(databaseUrl);
   connection.pathname = `/${dbName}`;
-  const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: connection.href }) }) });
+  const dbPool = new pg.Pool({ connectionString: connection.href });
+  dbPool.on('error', () => {});
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: dbPool }) });
   t.after(async () => {
     await db.destroy();
     await pool.query(`drop database ${dbName}`);
@@ -299,11 +302,14 @@ test('disableConnection aborts all active chat, condensation and memory calls on
 
 test('in-process tenantApp + privateChat with in-memory transport bills by displayed name and cancels active chat via disableConnection', { timeout: 60_000, skip: !databaseUrl }, async t => {
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const dbName = `gaia_e2e_mem_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${dbName}`);
   const connection = new URL(databaseUrl);
   connection.pathname = `/${dbName}`;
-  const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: connection.href }) }) });
+  const dbPool = new pg.Pool({ connectionString: connection.href });
+  dbPool.on('error', () => {});
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: dbPool }) });
 
   let holdStream = false;
   let releaseStream;

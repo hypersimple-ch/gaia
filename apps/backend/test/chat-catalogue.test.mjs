@@ -21,6 +21,7 @@ const keys = { a1: 'cle-de-test-A-1-0123456789', b1: 'cle-de-test-B-1-0123456789
 
 async function tenant(t, { testOrigins }) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const database = `gaia_chatcat_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${database}`);
   const connection = new URL(databaseUrl);
@@ -50,6 +51,7 @@ async function tenant(t, { testOrigins }) {
   });
   request.query = async (sqlText) => {
     const tenantPool = new pg.Pool({ connectionString: connection.href });
+    tenantPool.on('error', () => {});
     try { return (await tenantPool.query(sqlText)).rows; }
     finally { await tenantPool.end(); }
   };
@@ -357,11 +359,13 @@ test('legacy /api/models/catalogue endpoints and tables are removed', { timeout:
 
 test('migrate drops pre-existing legacy gaia_model_catalogue tables idempotently', { timeout: 30_000, skip: !databaseUrl }, async t => {
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const dbName = `gaia_dropcat_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${dbName}`);
   const connection = new URL(databaseUrl);
   connection.pathname = `/${dbName}`;
   const dbPool = new pg.Pool({ connectionString: connection.href });
+  dbPool.on('error', () => {});
   const db = new Kysely({ dialect: new PostgresDialect({ pool: dbPool }) });
   t.after(async () => {
     await db.destroy();

@@ -126,6 +126,7 @@ test('translateMastraEvent translates generation, progressive tool, and approval
 test('createMastraAdapter is exported and handles null/empty purgeThreads cleanly', { skip: !process.env.TEST_DATABASE_URL }, async t => {
   const { Pool } = await import('pg');
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  pool.on('error', () => {});
   const dbName = `gaia_adapter_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${dbName}`);
   const conn = new URL(process.env.TEST_DATABASE_URL);
@@ -141,5 +142,9 @@ test('createMastraAdapter is exported and handles null/empty purgeThreads cleanl
   });
   await adapter.init();
   await adapter.purgeThreads([]);
+  assert.deepEqual(await adapter.listThreads('user-1'), []);
+
+  // Terminating idle backend connections on the Mastra pool must not crash the process.
+  await pool.query('select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()', [dbName]);
   assert.deepEqual(await adapter.listThreads('user-1'), []);
 });

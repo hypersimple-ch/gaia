@@ -847,8 +847,13 @@ export function inferenceStore(
 }
 
 export async function migrateModelAttempts(database: Kysely<TenantDatabase>) {
-  await sql`create schema if not exists gaia_chat`.execute(database);
-  await sql`create table if not exists gaia_chat.model_attempt (id uuid primary key, trace jsonb not null, generation_id text, occurred_at timestamptz not null default clock_timestamp())`.execute(database);
+  // A public-only restore omits gaia_chat; verify presence before adding columns.
+  const { rows } = await sql<{ missing: boolean }>`
+    select to_regclass('gaia_chat.model_attempt') is null as missing`.execute(database);
+  if (rows[0].missing) {
+    await sql`create schema if not exists gaia_chat`.execute(database);
+    await sql`create table if not exists gaia_chat.model_attempt (id uuid primary key, trace jsonb not null, generation_id text, occurred_at timestamptz not null default clock_timestamp())`.execute(database);
+  }
   await sql`alter table gaia_chat.model_attempt add column if not exists reported_model text`.execute(database);
 }
 

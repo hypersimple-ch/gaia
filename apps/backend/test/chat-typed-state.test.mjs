@@ -16,11 +16,14 @@ const instanceSecret = 'typed-state-auth-secret-32-chars!!';
 async function createTempDb(t) {
   assert.ok(databaseUrl, 'Set TEST_DATABASE_URL to run chat typed state tests');
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const dbName = `gaia_chatstate_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${dbName}`);
   const connection = new URL(databaseUrl);
   connection.pathname = `/${dbName}`;
-  const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: connection.href }) }) });
+  const dbPool = new pg.Pool({ connectionString: connection.href });
+  dbPool.on('error', () => {});
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: dbPool }) });
   t.after(async () => {
     await db.destroy();
     await pool.query(`drop database ${dbName} with (force)`);
@@ -341,4 +344,40 @@ test('typed gaia_conversation / gaia_variant tables store all state with zero un
   releaseSlowStream();
   const b1View = await waitDone(userB, b1.id);
   assert.equal(b1View.status, 'complete');
+});
+
+test('public-only restore recreates gaia_chat schema, tables, and tombstone columns when gaia_schema_feature_migration already lists them', { skip: !databaseUrl }, async t => {
+  const { db } = await createTempDb(t);
+  await migrate(db, origin, instanceSecret);
+
+  // Simulate restoring a --schema=public dump where gaia_chat was excluded while
+  // public.gaia_schema_feature_migration retains all feature migration rows.
+  await sql`drop schema gaia_chat cascade`.execute(db);
+  await migrate(db, origin, instanceSecret);
+
+  const tables = (await sql`
+    select table_name from information_schema.tables
+    where table_schema = 'gaia_chat'
+    order by table_name
+  `.execute(db)).rows.map(r => r.table_name);
+  assert.deepEqual(tables, [
+    'gaia_conversation',
+    'gaia_pending_deletion',
+    'gaia_thread_request',
+    'gaia_variant',
+    'model_attempt',
+  ]);
+
+  const tombstoneCols = (await sql`
+    select column_name from information_schema.columns
+    where table_schema = 'gaia_chat' and table_name = 'gaia_pending_deletion'
+    order by ordinal_position
+  `.execute(db)).rows.map(r => r.column_name);
+  assert.deepEqual(tombstoneCols, [
+    'id',
+    'user_id',
+    'discarded_status',
+    'discarded_draft',
+    'discarded_at',
+  ]);
 });

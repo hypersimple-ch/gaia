@@ -21,6 +21,7 @@ const provisionSecret = 'sse-push-provision-secret-32-chars!';
 async function createTempDb() {
   assert.ok(databaseUrl, 'Set TEST_DATABASE_URL to run SSE push tests');
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const dbName = `gaia_sse_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${dbName}`);
   const connection = new URL(databaseUrl);

@@ -293,6 +293,10 @@ export function createMastraAdapter(config: { databaseUrl: string; instructions:
     connectionString: config.databaseUrl,
     schemaName: 'gaia_chat',
   });
+  let closing = false;
+  postgres.pool.on('error', (error) => {
+    if (!closing) console.error('Mastra postgres pool error', error);
+  });
   // The generalist does not write background tasks, goals, notifications,
   // scoring or observability. Only its canonical memory is durable.
   const storage = new MastraCompositeStore({
@@ -561,6 +565,7 @@ export function createMastraAdapter(config: { databaseUrl: string; instructions:
     },
 
     async close(): Promise<void> {
+      closing = true;
       if (initialized) {
         await initialized;
         await controller.getMastra()?.shutdown();

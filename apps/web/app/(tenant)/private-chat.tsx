@@ -89,6 +89,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   const [streamGeneration, setStreamGeneration] = useState(0);
   const [error, setError] = useState('');
   const request = useRef<{ key: string; id: string; variantId: string }>(undefined);
+  const threadsRequestSeq = useRef(0);
   const [connectionLost, setConnectionLost] = useState(false);
   const [percent, setPercent] = useState(initialPercent);
   const [exhausted, setExhausted] = useState(initialExhausted);
@@ -103,9 +104,11 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
 
   async function refreshThreads() {
+    const seq = ++threadsRequestSeq.current;
     const response = await fetch('/api/chat/threads');
     if (!response.ok) throw new Error();
-    setThreads(await response.json());
+    const next: Thread[] = await response.json();
+    if (seq === threadsRequestSeq.current) setThreads(next);
   }
   const selectionKey = `gaia-chat-selection:${email}`;
   useEffect(() => {
@@ -113,11 +116,12 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     const params = new URLSearchParams(window.location.search);
     setSearch(params.has('search'));
     void (async () => {
+      const seq = ++threadsRequestSeq.current;
       const response = await fetch('/api/chat/threads');
       if (!response.ok) throw new Error();
       const history: Thread[] = await response.json();
       if (disposed) return;
-      setThreads(history);
+      if (seq === threadsRequestSeq.current) setThreads(history);
       const remembered = params.has('new') ? null : params.get('thread') ?? localStorage.getItem(selectionKey);
       if (params.has('new')) localStorage.removeItem(selectionKey);
       if (history.some(thread => thread.id === remembered)) {
@@ -143,7 +147,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   }
   function navigate(id?: string) {
     setSearch(false); setQuery('');
-    replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
+    replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1', true);
     if (id && id === selected) return;
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
@@ -173,6 +177,8 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         if (next.draft) setDraft(current => current || next.draft || '');
         setError(chatErrorMessage(next.status, 'sse'));
         if (next.status === 'unavailable' || next.status === 'context_incompatible') void catalogue.resetDefault();
+        threadsRequestSeq.current += 1;
+        setThreads(previous => previous.filter(thread => thread.id !== next.id));
         router.refresh();
         void refreshThreads().catch(() => setError('Historique indisponible.'));
         try {

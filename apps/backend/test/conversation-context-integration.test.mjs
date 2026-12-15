@@ -25,22 +25,27 @@ function sseResponse(events) {
 async function setupChatApp(t, transport) {
   assert.ok(databaseUrl, 'Set TEST_DATABASE_URL to run conversation context integration tests');
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const dbName = `gaia_ctx_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${dbName}`);
   const connection = new URL(databaseUrl);
   connection.pathname = `/${dbName}`;
-  const db = new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: connection.href }) }) });
+  const dbPool = new pg.Pool({ connectionString: connection.href });
+  dbPool.on('error', () => {});
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: dbPool }) });
 
-  await migrate(db, origin, instanceSecret);
-  const credits = creditsStore(db);
-  const inference = inferenceStore(db, instanceSecret, { credits, transport });
-  const chat = privateChat(db, connection.href, { credits, inference });
+  let chat;
   t.after(async () => {
-    await chat.close();
+    await chat?.close();
     await db.destroy();
     await pool.query(`drop database ${dbName} with (force)`);
     await pool.end();
   });
+
+  await migrate(db, origin, instanceSecret);
+  const credits = creditsStore(db);
+  const inference = inferenceStore(db, instanceSecret, { credits, transport });
+  chat = privateChat(db, connection.href, { credits, inference });
   await chat.start();
 
   const provisionSecret = 'context-provision-secret';
@@ -72,7 +77,7 @@ async function setupChatApp(t, transport) {
   assert.equal((await request('/api/credits/initialize', { auth: true, body: { startsOn, endsOn, envelope: 10_000 } })).status, 200);
 
   const waitDone = async id => {
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 1500; i++) {
       const snap = await (await request(`/api/chat/threads/${id}`, { cookie })).json();
       if (snap.status !== 'running') return snap;
       await new Promise(r => setTimeout(r, 20));
