@@ -143,7 +143,6 @@ async function serveEspaces(directory) {
         case 'POST /api/invitations/first/reissue': return send(409, { error: 'invitation_reissue_conflict' });
         case 'GET /api/branding': return send(200, fournisseur.branding(espace));
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
-        case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
         case 'GET /api/feedback/setting': return send(200, fournisseur.recueilAvis);
         case 'GET /api/feedback/provider': return send(200, fournisseur.avisDe(slug));

@@ -53,6 +53,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     const stored = await runtime.workspaces.pushInferenceRoute(slug, routeId, {
       connectionId: model.connectionId, model: model.modelId, usage: choice.usage, name: choice.name,
       inputCreditsPerMillion: choice.inputCreditsPerMillion, outputCreditsPerMillion: choice.outputCreditsPerMillion,
+      ...(model.contextWindow !== null ? { contextWindow: model.contextWindow } : {}),
+      ...(model.maxOutputTokens !== null ? { maxOutputTokens: model.maxOutputTokens } : {}),
       ...(existing ? { approve: true as const, approvedBy: auth.email, ...(existing.revision ? { expectedRevision: existing.revision } : {}) } : {}),
     });
     if (choice.usage === 'chat' && (choice.description !== '' || requested !== '')) {

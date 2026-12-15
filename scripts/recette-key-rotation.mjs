@@ -76,30 +76,6 @@ const harness = await startProviderRecetteHarness({
   handleTenant({ store, method, pathname, body, send }) {
     if (method === 'GET' && pathname === '/api/inference/routes') return send(200, { routes: store.routes });
     if (method === 'GET' && pathname === '/api/inference/chat-catalogue') return send(200, store.chat);
-    if (method === 'GET' && pathname === '/api/models/catalogue') {
-      return send(200, {
-        revision: 'rev-1',
-        defaultName: store.routes[0]?.name ?? '',
-        fallbackNames: [],
-        routes: store.routes.map(route => ({
-          id: route.id,
-          gateway: 'orion',
-          provider: 'orion',
-          model: route.model,
-          inputCredits: route.inputCreditsPerMillion,
-          outputCredits: route.outputCreditsPerMillion,
-          contextBytes: 128_000,
-          fingerprint: `${route.id}-fp`,
-        })),
-        models: store.routes.map((route, idx) => ({
-          id: `cat-${idx + 1}`,
-          name: route.name,
-          description: '',
-          routeId: route.id,
-          fingerprint: `${route.id}-fp`,
-        })),
-      });
-    }
     const connMatch = /^\/api\/inference\/connections\/([^/]+)$/.exec(pathname);
     if (method === 'PUT' && connMatch) {
       const parsed = JSON.parse(body);

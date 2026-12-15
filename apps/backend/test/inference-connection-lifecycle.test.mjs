@@ -30,7 +30,7 @@ async function createDatabase(t) {
   return connection.href;
 }
 
-async function startServer(t, dbHref, { inferenceUrl, testOrigins }) {
+async function startServer(t, dbHref, { testOrigins }) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
@@ -41,8 +41,6 @@ async function startServer(t, dbHref, { inferenceUrl, testOrigins }) {
       DATABASE_URL: dbHref,
       BETTER_AUTH_SECRET: 'lifecycle-fixture-auth-secret-long',
       PROVISION_SECRET: authorization.slice(7),
-      GAIA_TEST_INFERENCE_URL: inferenceUrl,
-      GAIA_DEV_OPENROUTER_KEY: '',
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -166,7 +164,6 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   const serviceB = await controllableService(t);
   const dbHref = await createDatabase(t);
   let server = await startServer(t, dbHref, {
-    inferenceUrl: `${serviceA.origin}/v1`,
     testOrigins: `${serviceA.origin},${serviceB.origin}`,
   });
   const cookie = await login(server.request);
@@ -273,7 +270,6 @@ test('key rotation keeps routes approved and in-flight calls un-replayed; emerge
   // 3. Restart server: disabled state persists across restarts.
   await server.stop();
   server = await startServer(t, dbHref, {
-    inferenceUrl: `${serviceA.origin}/v1`,
     testOrigins: `${serviceA.origin},${serviceB.origin}`,
   });
   const persisted = await (await server.request(`/api/inference/connections/${connB}`, { auth: true })).json();
@@ -295,7 +291,6 @@ test('conversational fallback skips disabled reserve connection and succeeds on 
   const serviceBackup = await controllableService(t);
   const dbHref = await createDatabase(t);
   const server = await startServer(t, dbHref, {
-    inferenceUrl: `${servicePrimary.origin}/v1`,
     testOrigins: `${servicePrimary.origin},${serviceDisabled.origin},${serviceBackup.origin}`,
   });
   const cookie = await login(server.request);

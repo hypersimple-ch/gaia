@@ -26,12 +26,19 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   const credentials = { email: 'supplier@example.test', password: 'fictive-password-long-enough' };
   t.after(() => rm(directory, { recursive: true, force: true }));
 
-  // A synthetic service: it answers beta-v3 for the key, so it can be pre-registered.
+  // A synthetic service: it answers beta-v3 (no limits), alpha-v2 (both limits) and gamma-v1 (context_window only).
   const server = createServer((request, response) => {
     request.resume();
     request.on('end', () => {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ object: 'list', data: [{ id: 'beta-v3', owned_by: 'synthetique' }] }));
+      response.end(JSON.stringify({
+        object: 'list',
+        data: [
+          { id: 'beta-v3', owned_by: 'synthetique' },
+          { id: 'alpha-v2', owned_by: 'synthetique', context_window: 131_072, max_output_tokens: 8_192 },
+          { id: 'gamma-v1', owned_by: 'synthetique', context_window: 65_536 },
+        ],
+      }));
     });
   });
   server.listen(0, '127.0.0.1');
@@ -87,6 +94,8 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   const connection = runtime.aiServices.registerConnection(service.id, new URLSearchParams({ label: 'clé 1', key }));
   await runtime.aiServices.discoverModels(connection.id);
   const model = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'beta-v3' }));
+  const alpha = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'alpha-v2' }));
+  const gamma = runtime.aiServices.registerModel(connection.id, new URLSearchParams({ model: 'gamma-v1' }));
 
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));
   const cookie = setCookie.split(';')[0];
@@ -161,4 +170,34 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
   assert.equal(edited.status, 200);
   assert.equal((await edited.json()).id, firstRouteId);
   assert.equal((await submit(new URLSearchParams({ ...fields, routeId: 'route-inconnue-12345678' }))).status, 400);
+
+  // Models with discovered contextWindow / maxOutputTokens propagate them automatically (and omit nulls).
+  const alphaRes = await submit(new URLSearchParams({
+    ...fields, model: alpha.id, name: 'Alpha', description: 'Avec limites',
+  }));
+  assert.equal(alphaRes.status, 201);
+  const alphaView = await alphaRes.json();
+  assert.equal(alphaView.contextWindow, 131_072);
+  assert.equal(alphaView.maxOutputTokens, 8_192);
+  const alphaPush = pushed.filter(({ url, method }) => method === 'PUT' && url.includes('/api/inference/routes/')).at(-1);
+  assert.deepEqual(alphaPush.body, {
+    connectionId: connection.id, model: 'alpha-v2', usage: 'chat', name: 'Alpha',
+    inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500,
+    contextWindow: 131_072, maxOutputTokens: 8_192,
+  });
+
+  const gammaRes = await submit(new URLSearchParams({
+    ...fields, model: gamma.id, name: 'Gamma', description: 'Fenêtre seule',
+  }));
+  assert.equal(gammaRes.status, 201);
+  const gammaView = await gammaRes.json();
+  assert.equal(gammaView.contextWindow, 65_536);
+  assert.equal(gammaView.maxOutputTokens, null);
+  const gammaPush = pushed.filter(({ url, method }) => method === 'PUT' && url.includes('/api/inference/routes/')).at(-1);
+  assert.deepEqual(gammaPush.body, {
+    connectionId: connection.id, model: 'gamma-v1', usage: 'chat', name: 'Gamma',
+    inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500,
+    contextWindow: 65_536,
+  });
+  assert.equal(Object.hasOwn(gammaPush.body, 'maxOutputTokens'), false);
 });

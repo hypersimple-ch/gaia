@@ -3,7 +3,9 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { privateChat } from './chat.js';
 import { tenantApp } from './app.js';
+import { creditsStore } from './credits.js';
 import { googleLoginBroker } from './google-login.js';
+import { inferenceStore } from './inference.js';
 import { purgeExpiredAdminEvents } from './journal-retention.js';
 import { migrate } from './migrate.js';
 import type { TenantDatabase } from './store.js';
@@ -31,7 +33,11 @@ if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 0 || port > 6553
   throw new Error('PORT must be an integer between 0 and 65535');
 }
 
+let stopping = false;
 const pool = new pg.Pool({ connectionString: required('DATABASE_URL') });
+pool.on('error', (error) => {
+  if (!stopping) console.error('Gaia postgres pool error', error);
+});
 const database = new Kysely<TenantDatabase>({ dialect: new PostgresDialect({ pool }) });
 try {
   // The local dev provisioner boots the pinned production release first. Reloads
@@ -45,14 +51,15 @@ try {
   throw error;
 }
 
-const chat = privateChat(database, required('DATABASE_URL'));
+const credits = creditsStore(database);
+const inference = inferenceStore(database, authSecret, { credits });
+const chat = privateChat(database, required('DATABASE_URL'), { credits, inference });
 await chat.start();
-const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat);
+const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat, { credits, inference });
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) => {
   console.log(`Gaia backend listening on port ${address.port}`);
 });
 
-let stopping = false;
 let journalTimer: NodeJS.Timeout;
 function scheduleJournalPurge() {
   journalTimer = setTimeout(async () => {

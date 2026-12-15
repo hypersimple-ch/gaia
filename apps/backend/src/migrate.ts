@@ -3,11 +3,11 @@ import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import { migrateFeedback, migrateFeedbackMessages } from './feedback.js';
 import type { TenantDatabase } from './store.js';
-import { migrateModelCatalogue } from './model-catalogue.js';
+import { migrateChatState } from './chat-store.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
 import { migrateCreditLimits } from './credit-limits-migration.js';
 import { migrateFractionalCreditUsage } from './credit-usage-migration.js';
-import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceSingletonUsages } from './inference.js';
+import { migrateChatCatalogue, migrateInferenceAssignments, migrateInferenceConnectionDisable, migrateInferenceConnections, migrateInferenceRouteApprovals, migrateInferenceRouteLimits, migrateInferenceSingletonUsages, migrateModelAttempts } from './inference.js';
 
 const adminEventActionCheck = sql`check (action in (
   'invitation_created', 'invitation_resent', 'invitation_cancelled',
@@ -141,13 +141,21 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
         add column google_login_revision integer not null default 0 check (google_login_revision >= 0)`.execute(transaction);
       await transaction.insertInto('gaia_schema_migration').values({ version: 8 }).execute();
     }
-    await migrateModelCatalogue(transaction);
+    await migrateModelAttempts(transaction);
+    await sql`create table if not exists gaia_schema_feature_migration (name text primary key)`.execute(transaction);
+    const legacyCatalogueDropped = await sql`insert into gaia_schema_feature_migration (name)
+      values ('drop-legacy-model-catalogue') on conflict do nothing returning name`.execute(transaction);
+    if (legacyCatalogueDropped.rows.length) {
+      await sql`drop table if exists gaia_model_catalogue_approval, gaia_model_catalogue`.execute(transaction);
+    }
+    await migrateChatState(transaction);
     await migrateInferenceConnections(transaction);
     await migrateInferenceAssignments(transaction);
     await migrateChatCatalogue(transaction);
     await migrateInferenceSingletonUsages(transaction);
     await migrateInferenceRouteApprovals(transaction);
     await migrateInferenceConnectionDisable(transaction);
+    await migrateInferenceRouteLimits(transaction);
     await migrateFractionalCreditUsage(transaction);
     await migrateFeedback(transaction);
     await migrateFeedbackMessages(transaction);

@@ -5,7 +5,6 @@ import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
 import { providerLog } from './log.ts';
-import type { ProviderCatalogue } from './model-catalogue.ts';
 import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
 import type { AiUsage } from './ai-usages.ts';
 
@@ -51,8 +50,6 @@ export type WorkspaceStore = {
   updateBranding(slug: string, form: URLSearchParams): Promise<void>;
   readCredits(slug: string): Promise<ProviderCredits>;
   updateCredits(slug: string, form: URLSearchParams, actor: string): Promise<void>;
-  readCatalogue(slug: string): Promise<ProviderCatalogue>;
-  updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
   updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting): Promise<GoogleLoginSetting>;
   // « Recueillir les avis » (ticket #238): read in the espace, and confirmed against the state it applied.
@@ -65,7 +62,7 @@ export type WorkspaceStore = {
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
   disableInferenceConnection(slug: string, connectionId: string): Promise<{ id: string; disabledAt: string; aborted: number }>;
-  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
+  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
   // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
   // order, pushed by route id and confirmed against the applied state.
   readChatSettings(slug: string): Promise<StoredChatSettings>;
@@ -285,19 +282,6 @@ async function requestCredits(target: Deployment, path: string, body?: object) {
   if (!response.ok) {
     await response.body?.cancel();
     throw new InputError(response.status === 409 ? 'Le cycle ou l’enveloppe a changé. Actualisez avant de réessayer.' : 'La demande de crédits a été refusée.');
-  }
-  return readTenantJson(response);
-}
-
-async function requestCatalogue(target: Deployment, body?: object) {
-  const response = await fetch(`${target.origin}/api/models/catalogue`, {
-    method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
-    body: body && JSON.stringify(body),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new InputError(response.status === 409 ? 'Le catalogue a changé. Actualisez avant de réessayer.' : 'Le catalogue ou une route a été refusé.');
   }
   return readTenantJson(response);
 }
@@ -759,10 +743,6 @@ export function openWorkspaces(): WorkspaceStore {
         throw new InputError('Modification non confirmée. Actualisez l’enveloppe avant toute nouvelle demande.');
       }
     },
-    async readCatalogue(slug: string) {
-      const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      return await requestCatalogue(target) as ProviderCatalogue;
-    },
     async readGoogleLoginSetting(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       return requestGoogleLoginSetting(target);
@@ -839,7 +819,7 @@ export function openWorkspaces(): WorkspaceStore {
       }
       return { id: applied.id, disabledAt: applied.disabledAt, aborted: applied.aborted };
     },
-    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
+    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
       const applied = await requestInference(target, `routes/${routeId}`, route,
@@ -848,7 +828,8 @@ export function openWorkspaces(): WorkspaceStore {
           : 'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
       if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
         applied.usage !== route.usage || applied.name !== route.name ||
-        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
+        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion ||
+        applied.contextWindow !== route.contextWindow || applied.maxOutputTokens !== route.maxOutputTokens) {
         throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
       }
       recordAssignments(slug, [{ routeId: applied.id, connectionId: applied.connectionId, model: applied.model, usage: applied.usage }], false);
@@ -883,21 +864,6 @@ export function openWorkspaces(): WorkspaceStore {
         FROM inference_assignment JOIN workspace USING (slug) ORDER BY workspace.slug, route_id`).all() as
         { slug: string; name: string; connectionId: string; model: string; usage: string }[];
       return rows.map(({ slug, name, connectionId, model, usage }) => ({ slug, name, connectionId, model, usage }));
-    },
-    async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
-      if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');
-      let models: unknown, fallbackNames: unknown;
-      try {
-        models = JSON.parse(field(form, 'models'));
-        if (form.has('fallbackNames')) fallbackNames = JSON.parse(field(form, 'fallbackNames'));
-      } catch { throw new InputError('Catalogue invalide.'); }
-      const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      try {
-        await requestCatalogue(target, { approve: true, expectedRevision: field(form, 'revision'), defaultName: field(form, 'defaultName'), models, actor, ...(fallbackNames !== undefined ? { fallbackNames } : {}), ...(form.get('condensationFingerprint') ? { condensationFingerprint: field(form, 'condensationFingerprint') } : {}) });
-      } catch (error) {
-        if (error instanceof InputError) throw error;
-        throw new InputError('Approbation non confirmée. Actualisez le catalogue avant toute nouvelle demande.');
-      }
     },
     handoff(slug: string) {
       expire();

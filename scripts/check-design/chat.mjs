@@ -1,9 +1,7 @@
 // The private chat as the rendered design check shows it: the answers the browser gives in place of the
-// espace d'entreprise, in the shapes its backend returns (apps/backend/src/chat.ts, model-catalogue.ts and
-// credits.ts; check-design-screens.test.mjs compares them). A disposable espace has no model, since its
-// catalogue is only filled in test and development modes, so it can neither answer nor keep a conversation
-// with messages: the check judges how the chat looks, it never exercises inference. Every made-up answer of
-// the chat lives here.
+// espace d'entreprise, in the shapes its backend returns (apps/backend/src/chat.ts, inference.ts and
+// credits.ts; check-design-screens.test.mjs compares them). The check judges how the chat looks, it never
+// exercises inference. Every made-up answer of the chat lives here.
 
 const day = 24 * 3600 * 1000;
 
@@ -35,15 +33,16 @@ export const searchResults = (now = Date.now()) => [{
 // The catalogue the espace offers (GET /api/chat/models): two models, one by default.
 export const catalogue = {
   models: [
-    { id: 'modele-redaction', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.', default: true, relativeCost: '1 / 2', costUnit: 'token' },
-    { id: 'modele-analyse', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.', default: false, relativeCost: '2 / 4', costUnit: 'token' },
+    { id: 'modele-redaction', name: 'Gaia Rédaction', description: 'Rédaction, traduction et synthèse rapide.', default: true, relativeCost: '500 / 1500', costUnit: 'million' },
+    { id: 'modele-analyse', name: 'Gaia Analyse', description: 'Analyse de documents longs et comparaisons détaillées.', default: false, relativeCost: '200 / 600', costUnit: 'million' },
   ],
 };
 
 // The model that gave an answer, as a conversation shows it under the answer.
 const answerModel = {
-  id: 'modele-redaction', name: 'Gaia Rédaction', gateway: 'openrouter', provider: 'deepinfra/fp8',
-  model: 'deepseek/deepseek-v4.1-flash-20260910', inputCredits: 1, outputCredits: 2,
+  id: 'modele-redaction', name: 'Gaia Rédaction', gateway: 'stored', provider: 'stored',
+  model: 'deepseek/deepseek-v4.1-flash-20260910', inputCredits: 0, outputCredits: 0,
+  inputCreditsPerMillion: 500, outputCreditsPerMillion: 1500,
 };
 
 const question = { id: 'f2a9c4e1-6b3d-4e8a-9c0f-1d7b5e3a8c26', role: 'user', text: 'Résume ce rapport annuel en cinq points pour le conseil d’administration.' };

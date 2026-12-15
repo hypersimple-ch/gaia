@@ -7,12 +7,11 @@ import { streamSSE } from 'hono/streaming';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
 import { authOptions } from './auth.js';
-import type { PrivateChat, SendResult } from './chat.js';
-import { creditsStore } from './credits.js';
+import type { ChatStreamEvent, PrivateChat, SendResult } from './chat.js';
+import { creditsStore, type CreditsStore } from './credits.js';
 import { feedbackInput, feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
-import { inferenceIdInput, inferenceStore } from './inference.js';
-import { modelCatalogue } from './model-catalogue.js';
+import { inferenceIdInput, inferenceStore, type InferenceStore } from './inference.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
   creditAlertIdInput, creditAlertInput, creditLimitsInput, creditCycleInput, creditAdjustmentInput,
@@ -38,18 +37,25 @@ function adminResponse(context: Context, result: object | string | undefined, st
   return context.json(result, status);
 }
 
-export function tenantApp(database: Kysely<TenantDatabase>, origin: string, authSecret: string, provisionSecret: string, google?: GoogleLogin, chat?: PrivateChat) {
+export function tenantApp(
+  database: Kysely<TenantDatabase>,
+  origin: string,
+  authSecret: string,
+  provisionSecret: string,
+  google?: GoogleLogin,
+  chat?: PrivateChat,
+  deps?: { credits?: CreditsStore; inference?: InferenceStore; sessionCheckIntervalMs?: number },
+) {
   const store = tenantStore(database, origin, authSecret);
   const auth = betterAuth({
     ...authOptions(database, origin, authSecret),
     plugins: google ? [googleLoginPlugin(store, origin, authSecret, google)] : [],
   });
-  const credits = creditsStore(database);
-  const catalogue = modelCatalogue(database);
+  const credits = deps?.credits ?? creditsStore(database);
   const feedback = feedbackStore(database);
   // The keys of the pushed inference connections are encrypted with a secret of this instance, which the
   // supplier console does not hold.
-  const inference = inferenceStore(database, authSecret);
+  const inference = deps?.inference ?? inferenceStore(database, authSecret, { credits });
   const expectedAuthorization = createHash('sha256').update(`Bearer ${provisionSecret}`).digest();
   const limit = bodyLimit({ maxSize: 16 * 1024 });
   const app = new Hono<{ Variables: { adminId: string; chatUserId: string } }>();
@@ -123,13 +129,6 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     return adminResponse(context, result);
   });
 
-  app.get('/api/models/catalogue', requireProvisionBearer, async context => context.json(await catalogue.providerView()));
-  app.put('/api/models/catalogue', requireProvisionBearer, limit, async context => {
-    const result = await catalogue.approve(await jsonBody(context));
-    if (result === 'invalid_request') return context.json({ error: result }, 400);
-    return adminResponse(context, result);
-  });
-
   app.get('/api/credits/provider', requireProvisionBearer, async (context) =>
     context.json(await credits.providerView()));
 
@@ -154,8 +153,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     if (!id.success) return context.json({ error: 'invalid_request' }, 400);
     const result = await inference.disableConnection(id.data);
     if (result === 'not_found') return context.json({ error: 'not_found' }, 404);
-    const aborted = chat?.abortConnection(id.data) ?? 0;
-    return context.json({ ...result, aborted });
+    return context.json(result);
   });
   app.get('/api/inference/routes', requireProvisionBearer, async (context) =>
     context.json({ routes: await inference.routes() }));
@@ -300,7 +298,7 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
   }
   app.use('/api/chat/*', requireSameOrigin, requireChatMember);
   app.use('/api/agent-controller/gaia-chat/sessions/*', requireSameOrigin, requireChatMember);
-  app.get('/api/chat/models', async context => context.json(await catalogue.view()));
+  app.get('/api/chat/models', async context => context.json(await inference.chatModels()));
   app.get('/api/chat/threads', async context => context.json(await chat!.list(context.get('chatUserId'), context.req.query('q'))));
   app.post('/api/chat/threads', chatMessageLimit, async context => {
     const parsed = parseChatMessageInput(await jsonBody(context), ['requestId']);
@@ -331,19 +329,96 @@ export function tenantApp(database: Kysely<TenantDatabase>, origin: string, auth
     const result = await chat!.selectVariant(context.get('chatUserId'), context.req.param('id'), context.req.param('variantId'));
     return result === 'accepted' ? context.body(null, 204) : context.json({ error: result }, result === 'not_found' ? 404 : 409);
   });
+  const sessionCheckIntervalMs = deps?.sessionCheckIntervalMs ?? 1_000;
   app.get('/api/chat/threads/:id/events', async context => {
     const userId = context.get('chatUserId');
     const id = context.req.param('id');
-    let view = await chat!.read(userId, id, { includeDiscarded: true });
-    if (!view) return context.json({ error: 'not_found' }, 404);
+    const queue: ChatStreamEvent[] = [];
+    let notify: (() => void) | undefined;
+    let closed = false;
+    const wake = () => {
+      const fn = notify;
+      notify = undefined;
+      fn?.();
+    };
+    const sub = await chat!.subscribe(
+      userId,
+      id,
+      event => {
+        if (closed) return;
+        queue.push(event);
+        if (event.event === 'snapshot' && event.data.status !== 'running') {
+          closed = true;
+        }
+        wake();
+      },
+      () => {
+        closed = true;
+        wake();
+      },
+    );
+    if (!sub) return context.json({ error: 'not_found' }, 404);
+
     return streamSSE(context, async stream => {
-      while (view && !stream.aborted) {
-        await stream.writeSSE({ event: 'snapshot', data: JSON.stringify(view) });
-        if (view.status !== 'running') break;
-        await stream.sleep(200);
-        const session = await getSession(context);
-        if (session?.user.id !== userId || !await store.rightsFor(userId)) break;
-        view = await chat!.read(userId, id, { includeDiscarded: true });
+      let aborted = stream.aborted;
+      let revoked = false;
+      let checking = false;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      stream.onAbort(() => {
+        aborted = true;
+        closed = true;
+        wake();
+      });
+      try {
+        if (!aborted) {
+          await stream.writeSSE({ event: 'snapshot', data: JSON.stringify(sub.initial) });
+          if (sub.initial.discarded) {
+            await sub.acknowledgeDiscarded?.();
+          }
+        }
+        if (sub.initial.status !== 'running' || aborted || revoked) return;
+
+        timer = setInterval(() => {
+          if (checking || aborted || closed || revoked) return;
+          checking = true;
+          void (async () => {
+            try {
+              const session = await getSession(context);
+              if (session?.user.id !== userId || !await store.rightsFor(userId)) {
+                revoked = true;
+                closed = true;
+                wake();
+              }
+            } catch {
+              revoked = true;
+              closed = true;
+              wake();
+            } finally {
+              checking = false;
+            }
+          })();
+        }, sessionCheckIntervalMs);
+        timer.unref();
+
+        while (!aborted && !revoked) {
+          while (queue.length > 0 && !aborted && !revoked) {
+            const next = queue.shift()!;
+            await stream.writeSSE({ event: next.event, data: JSON.stringify(next.data) });
+            if (next.event === 'snapshot' && next.data.status !== 'running') {
+              if (next.data.discarded) {
+                await sub.acknowledgeDiscarded?.();
+              }
+              return;
+            }
+          }
+          if (closed || aborted || revoked) break;
+          await new Promise<void>(resolve => {
+            notify = resolve;
+          });
+        }
+      } finally {
+        if (timer) clearInterval(timer);
+        sub.unsubscribe();
       }
     });
   });

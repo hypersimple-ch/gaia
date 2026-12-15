@@ -78,14 +78,12 @@ function composeInvocation(path, project, args, { development, image } = {}) {
   const env = { ...process.env };
   for (const key of ['GAIA_TENANT_IMAGE', 'TENANT_HOST', 'PUBLIC_ORIGIN', 'POSTGRES_PASSWORD',
     'BETTER_AUTH_SECRET', 'PROVISION_SECRET', 'GAIA_HTTPS_PORT', 'COMPOSE_ENV_FILES',
-    'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED', 'GAIA_DEV_OPENROUTER_KEY', 'GAIA_DEV_OPENROUTER_TENANT',
+    'COMPOSE_REMOVE_ORPHANS', 'GAIA_DEV_LOGS_OBSERVED',
     'GOOGLE_LOGIN_ENABLED', 'GOOGLE_LOGIN_CLIENT_ID', 'GOOGLE_LOGIN_CLIENT_SECRET', 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN']) delete env[key];
   if (image) env.GAIA_TENANT_IMAGE = image;
   const files = ['-f', join(path, 'compose.yaml'), '-f', join(path, 'local.yaml')];
   if (development) {
     env.GAIA_DEV_TENANT_SESSION = development;
-    // Only the explicitly named fictional tenant receives the temporary development credential.
-    env.GAIA_DEV_OPENROUTER_KEY = basename(path) === process.env.GAIA_DEV_OPENROUTER_TENANT ? process.env.GAIA_DEV_OPENROUTER_KEY ?? '' : '';
     files.push('-f', join(checkout, 'infra', 'tenant-dev.compose.yaml'));
   }
   return { env, args: ['compose', '--project-name', project, '--project-directory', path,

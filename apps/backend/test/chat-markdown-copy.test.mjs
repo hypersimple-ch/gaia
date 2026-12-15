@@ -58,16 +58,16 @@ async function fixture(t, origin) {
   connection.pathname = `/${name}`;
 
   const inference = createServer(async (req, res) => {
-    for await (const _chunk of req) {
-      // Drain request payload.
-    }
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const chunk = (choices, usage) =>
       res.write(`data: ${JSON.stringify({
         id: 'synthetic-md-copy',
         object: 'chat.completion.chunk',
         created: 1,
-        model: 'deepseek/deepseek-v4.1-flash-20260910',
+        model: input.model,
         choices,
         ...(usage ? { usage } : {}),
       })}\n\n`);
@@ -78,6 +78,7 @@ async function fixture(t, origin) {
   });
   await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
 
+  const inferenceOrigin = `http://127.0.0.1:${inference.address().port}`;
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
@@ -88,7 +89,7 @@ async function fixture(t, origin) {
       DATABASE_URL: connection.href,
       BETTER_AUTH_SECRET: 'regression-only-auth-secret-shared-deliberately',
       PROVISION_SECRET: secret,
-      GAIA_TEST_INFERENCE_URL: `http://127.0.0.1:${inference.address().port}/v1`,
+      GAIA_INFERENCE_TEST_ORIGINS: inferenceOrigin,
     },
   });
   const closed = new Promise(resolve => child.once('close', resolve));
@@ -142,6 +143,12 @@ async function fixture(t, origin) {
   const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
   const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
   assert.equal(initialized.status, 200);
+  assert.equal((await request('/api/inference/connections/conn-md-copy', { label: 'Fixture', endpoint: `${inferenceOrigin}/v1`, key: 'cle-md-copy-test-0123456789' }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
+  assert.equal((await request('/api/inference/routes/route-md-copy', {
+    connectionId: 'conn-md-copy', model: 'fixture/chat-20261204', usage: 'chat', name: 'Gaia Flash',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000,
+  }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
+  assert.equal((await request('/api/inference/chat-catalogue', { descriptions: { 'route-md-copy': 'Chat' }, defaultRouteId: 'route-md-copy', fallbackOrder: [] }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
 
   return { port, cookie };
 }

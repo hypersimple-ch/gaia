@@ -126,7 +126,6 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
     }
     if (target === 'jura' && failJura) return Response.json({ error: 'unavailable' }, { status: 503 });
     if (path === '/api/inference/routes') return Response.json({ routes: routes[target] });
-    if (path === '/api/models/catalogue') return Response.json({ revision: 'rev-1', defaultName: 'Rapide', fallbackNames: [], routes: [], models: [] });
     const pushedRoute = /^\/api\/inference\/routes\/(.+)$/.exec(path);
     if (pushedRoute) {
       const applied = { id: pushedRoute[1], ...JSON.parse(options.body) };
@@ -246,7 +245,6 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
     spaces: runtime.workspaces.spacesUsing({ connectionId: prod.id }),
     assignments: runtime.workspaces.inferenceAssignments(),
     alpesRoutes: await runtime.workspaces.readInferenceRoutes('alpes'),
-    alpesCatalogue: await runtime.workspaces.readCatalogue('alpes'),
   });
   assertNoSecretLeaks(registryReads, 'registry and workspace reads');
 
@@ -301,7 +299,6 @@ test('SSR /service-ia and workspace routes expose Remplacer la clé controls wit
       };
       if (pathname === '/api/inference/routes') return send(200, { routes: [] });
       if (pathname === '/api/inference/chat-catalogue') return send(200, { descriptions: {}, fallbackOrder: [] });
-      if (pathname === '/api/models/catalogue') return send(200, { revision: 'r1', defaultName: '', fallbackNames: [], routes: [], models: [] });
       if (/^\/api\/inference\/connections\/[^/]+$/.test(pathname)) {
         return send(200, { id: pathname.split('/').pop(), label: 'Orion/Production', endpoint: `${orionOrigin}/v1` });
       }
