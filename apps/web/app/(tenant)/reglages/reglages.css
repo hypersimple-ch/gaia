@@ -1,38 +1,5 @@
-.tenant-settings {
-  background: var(--surface);
-  display: grid;
-  min-inline-size: 0;
-  min-block-size: 0;
-}
-
 .tenant-settings > .gaia-panel {
   grid-template-rows: 3.5rem minmax(0, 1fr);
-  min-block-size: 0;
-  gap: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.tenant-settings .panel-heading {
-  align-content: center;
-  padding-inline: 1.75rem;
-  border-block-end: 1px solid var(--border);
-}
-
-.tenant-settings .panel-heading h1 {
-  font-size: 1.25rem;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-}
-
-.tenant-settings-panel {
-  min-inline-size: 0;
-  min-block-size: 0;
-  overflow: auto;
-  padding: 1.875rem 2.5rem 3rem;
-  scrollbar-width: thin;
 }
 
 .tenant-settings-panel > * {
@@ -99,11 +66,3 @@
   white-space: nowrap;
 }
 
-@media (width <= 1100px) {
-  .tenant-settings-panel { padding-inline: 1.5rem; }
-}
-
-@media (width < 600px) {
-  .tenant-settings .panel-heading { padding-inline: 1rem; }
-  .tenant-settings-panel { padding: 1.25rem 1rem 2rem; }
-}

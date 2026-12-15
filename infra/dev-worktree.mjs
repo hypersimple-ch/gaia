@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
+import { GOOGLE_OAUTH_SECRET_KEYS } from '../packages/provisioning/src/broker-origin.js';
 import { command, writePrivate } from './provision-common.mjs';
 
 const firstPort = 3101;
@@ -154,17 +155,6 @@ function readCredentials(envFile) {
   catch (error) { if (error.code !== 'ENOENT') throw error; return undefined; }
 }
 
-const sharedGoogleOAuthKeys = [
-  'GOOGLE_LOGIN_CLIENT_ID',
-  'GOOGLE_LOGIN_CLIENT_SECRET',
-  'GOOGLE_TOOLS_CLIENT_ID',
-  'GOOGLE_TOOLS_CLIENT_SECRET',
-];
-
-/**
- * Inherits only shared external Google OAuth client keys from the primary checkout's .env
- * for linked worktrees when not already set in the environment.
- */
 export function readSharedGoogleOAuthEnv(profile, baseEnv = process.env) {
   const primaryEnvFile = profile?.primaryEnvFile;
   if (!primaryEnvFile) return {};
@@ -176,7 +166,7 @@ export function readSharedGoogleOAuthEnv(profile, baseEnv = process.env) {
   const parsed = readCredentials(primaryEnvFile);
   if (!parsed) return {};
   const inherited = {};
-  for (const key of sharedGoogleOAuthKeys) {
+  for (const key of GOOGLE_OAUTH_SECRET_KEYS) {
     if (baseEnv[key] === undefined && parsed[key]) inherited[key] = parsed[key];
   }
   return inherited;

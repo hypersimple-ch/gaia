@@ -1,9 +1,15 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { isGoogleLoginBrokerOrigin } from '@gaia/provisioning/broker-origin';
 import { createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { z } from 'zod';
 import type { GoogleSession } from './auth.js';
+import {
+  assertGoogleBrokerOrigin,
+  brokerStartSchema,
+  opaqueBrokerToken,
+  postBrokerJson,
+  signBrokerAuthorizeUrl,
+} from './google-broker-client.js';
 
 export type GoogleLoginIdentity = { email: string; subject: string };
 export type GoogleLogin = {
@@ -11,57 +17,24 @@ export type GoogleLogin = {
   authorize(proof: string, state: string, browser: string): string;
   redeem(proof: string, state: string, handoff: string): Promise<GoogleLoginIdentity>;
 };
-const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
-const startSchema = z.object({ url: z.string().url(), state: opaque });
+const opaque = opaqueBrokerToken;
 const identitySchema = z.object({ email: z.string().email(), subject: z.string().min(1) });
 
-/**
- * Rewrites server-to-server broker requests in local development to go through
- * the Docker-bridge host relay while preserving the external brokerOrigin on URLs.
- */
-export function devBrokerFetch(brokerOrigin: string, relayOrigin?: string, request: typeof fetch = fetch): typeof fetch {
-  if (!relayOrigin) return request;
-  let relay: URL;
-  try { relay = new URL(relayOrigin); }
-  catch { throw new Error('GAIA_DEV_GOOGLE_BROKER_RELAY must be an exact HTTP origin'); }
-  if (relay.protocol !== 'http:' || relay.origin !== relayOrigin) {
-    throw new Error('GAIA_DEV_GOOGLE_BROKER_RELAY must be an exact HTTP origin');
-  }
-  return (input, init) => {
-    const target = typeof input === 'string'
-      ? new URL(input)
-      : input instanceof URL
-        ? new URL(input.href)
-        : new URL(input.url);
-    if (target.origin !== brokerOrigin) return request(input, init);
-    const forwarded = `${relay.origin}${target.pathname}${target.search}`;
-    if (input instanceof Request) return request(new Request(forwarded, input), init);
-    return request(forwarded, init);
-  };
-}
-
 export function googleLoginBroker(brokerOrigin: string, origin: string, provisionSecret: string, request = fetch): GoogleLogin {
-  if (!isGoogleLoginBrokerOrigin(brokerOrigin)) {
-    throw new Error('GAIA_GOOGLE_LOGIN_BROKER_ORIGIN must be an exact HTTPS origin (HTTP only for local development)');
-  }
+  assertGoogleBrokerOrigin(brokerOrigin, 'GAIA_GOOGLE_LOGIN_BROKER_ORIGIN');
   async function exchange(operation: 'start' | 'redeem', body: object) {
-    const response = await request(`${brokerOrigin}/api/google/${operation}`, {
-      method: 'POST', headers: { authorization: `Bearer ${provisionSecret}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ origin, ...body }), redirect: 'error', signal: AbortSignal.timeout(45_000),
-    });
+    const response = await postBrokerJson(brokerOrigin, `/api/google/${operation}`, origin, provisionSecret, body, request);
     if (!response.ok) throw new Error('Google login broker refused');
     return response.json();
   }
   return {
     async start(proof) {
-      const start = startSchema.parse(await exchange('start', { proof }));
+      const start = brokerStartSchema.parse(await exchange('start', { proof }));
       if (start.url !== `${brokerOrigin}/api/google/authorize?state=${start.state}`) throw new Error('Invalid Google login broker URL');
       return start;
     },
     authorize(proof, state, browser) {
-      const signature = createHmac('sha256', createHash('sha256').update(proof).digest())
-        .update(state).update('\0').update(browser).digest('base64url');
-      return `${brokerOrigin}/api/google/authorize?state=${state}&signature=${signature}`;
+      return signBrokerAuthorizeUrl(brokerOrigin, '/api/google/authorize', proof, state, browser);
     },
     async redeem(proof, state, handoff) {
       return identitySchema.parse(await exchange('redeem', { proof, state, handoff }));

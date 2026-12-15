@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput,
 } from '@gaia/provisioning';
+import { GOOGLE_OAUTH_SECRET_KEYS } from '@gaia/provisioning/broker-origin';
 import {
   googleToolsCapabilitiesResponseSchema,
   type GoogleToolCapability,
@@ -147,10 +148,7 @@ function deploymentCommand() {
   if (!isAbsolute(command) || !statSync(command).isFile()) throw new Error('GAIA_PROVISION_COMMAND doit désigner un fichier exécutable absolu.');
   accessSync(command, constants.X_OK);
   const env = { ...process.env };
-  delete env.GOOGLE_LOGIN_CLIENT_ID;
-  delete env.GOOGLE_LOGIN_CLIENT_SECRET;
-  delete env.GOOGLE_TOOLS_CLIENT_ID;
-  delete env.GOOGLE_TOOLS_CLIENT_SECRET;
+  for (const key of GOOGLE_OAUTH_SECRET_KEYS) delete env[key];
   const providerOrigin = process.env.GAIA_PROVIDER_ORIGIN;
   if (!env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN && providerOrigin?.startsWith('https://')) env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN = providerOrigin;
   for (const key of Object.keys(env)) if (key.startsWith('GAIA_PROVIDER_')) delete env[key];

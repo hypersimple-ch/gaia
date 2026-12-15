@@ -1,20 +1,18 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { brandingInput, provisionInput } from '@gaia/provisioning';
 import { googleToolsCapabilityUpdateInput } from '@gaia/provisioning/google-tools';
 import { betterAuth } from 'better-auth';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { streamSSE } from 'hono/streaming';
 import { createMiddleware } from 'hono/factory';
 import type { Kysely } from 'kysely';
-import { z } from 'zod';
 import { authOptions } from './auth.js';
 import type { ChatStreamEvent, PrivateChat, SendResult } from './chat.js';
 import { creditsStore, type CreditsStore } from './credits.js';
 import { feedbackInput, feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
-import { googleToolsStore, type GoogleToolsBrokerClient } from './google-tools.js';
+import { googleToolsStore, registerGoogleToolsRoutes, type GoogleToolsBrokerClient } from './google-tools.js';
 import { inferenceIdInput, inferenceStore, type InferenceStore } from './inference.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
@@ -254,128 +252,15 @@ export function tenantApp(
     return context.json({ email: session.user.email, ...member, feedbackEnabled: (await feedback.setting()).enabled });
   });
 
-  app.get('/api/settings/google-tools', async (context) => {
-    const session = await getSession(context);
-    const view = session && await googleTools.settingsView(session.user.id);
-    if (!session || !view) return context.json({ error: 'unauthorized' }, 401);
-    return context.json(view);
-  });
-
-  app.delete('/api/settings/google-tools', requireSameOrigin, async (context) => {
-    const session = await getSession(context);
-    const member = session && await store.rightsFor(session.user.id);
-    if (!session || !member) return context.json({ error: 'unauthorized' }, 401);
-    const view = await googleTools.disconnect(session.user.id);
-    if (!view) return context.json({ error: 'unauthorized' }, 401);
-    return context.json(view);
-  });
-
-  const toolsOpaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
-  const toolsChallengeSchema = z.object({
-    state: toolsOpaque,
-    proof: toolsOpaque,
-    userId: z.string().min(1),
-    revision: z.number().int().min(0),
-    expiresAt: z.number(),
-  });
-  const toolsCookieName = `${origin.startsWith('https:') ? '__Secure-' : ''}gaia-${createHash('sha256').update(origin).digest('hex').slice(0, 16)}-google-tools-challenge`;
-  const toolsCookieKey = createHmac('sha256', authSecret).update(`gaia-google-tools-challenge\0${origin}`).digest();
-  const toolsCookieOptions = {
-    httpOnly: true,
-    secure: origin.startsWith('https:'),
-    sameSite: 'Lax' as const,
-    path: '/api/google-tools',
-    maxAge: 600,
-  };
-
-  function signToolsChallenge(payload: z.infer<typeof toolsChallengeSchema>) {
-    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-    const sig = createHmac('sha256', toolsCookieKey).update(encoded).digest('base64url');
-    return `${encoded}.${sig}`;
-  }
-
-  function readToolsChallenge(context: Context): z.infer<typeof toolsChallengeSchema> | undefined {
-    const raw = getCookie(context, toolsCookieName);
-    if (!raw) return undefined;
-    const dot = raw.indexOf('.');
-    if (dot <= 0) return undefined;
-    const encoded = raw.slice(0, dot);
-    const sig = raw.slice(dot + 1);
-    const expected = createHmac('sha256', toolsCookieKey).update(encoded).digest();
-    const received = Buffer.from(sig, 'base64url');
-    if (received.length !== expected.length || !timingSafeEqual(expected, received)) return undefined;
-    try {
-      const parsed = toolsChallengeSchema.parse(JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')));
-      return parsed.expiresAt > Date.now() ? parsed : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  app.post('/api/google-tools/start', limit, requireSameOrigin, async (context) => {
-    const session = await getSession(context);
-    if (!session) return context.json({ error: 'unauthorized' }, 401);
-    const check = await googleTools.startAuthCheck(session.user.id);
-    if (!check.ok) {
-      if (check.reason === 'unauthorized') return context.json({ error: 'unauthorized' }, 401);
-      return context.json({ error: 'google_tools_disabled' }, 409);
-    }
-    if (!googleToolsBroker) return context.json({ error: 'google_tools_unavailable' }, 503);
-    const proof = randomBytes(32).toString('base64url');
-    let attempt;
-    try {
-      attempt = await googleToolsBroker.start(proof, check.scopes, check.loginHint);
-    } catch {
-      return context.json({ error: 'google_tools_unavailable' }, 503);
-    }
-    const cookieValue = signToolsChallenge({
-      state: attempt.state,
-      proof,
-      userId: session.user.id,
-      revision: check.revision,
-      expiresAt: Date.now() + toolsCookieOptions.maxAge * 1000,
-    });
-    setCookie(context, toolsCookieName, cookieValue, toolsCookieOptions);
-    return context.json({ url: attempt.url });
-  });
-
-  app.get('/api/google-tools/authorize', limit, async (context) => {
-    context.header('Referrer-Policy', 'no-referrer');
-    const state = context.req.query('state');
-    const browser = context.req.query('browser');
-    const challenge = readToolsChallenge(context);
-    const session = await getSession(context);
-    const current = await googleTools.capabilities();
-    if (!googleToolsBroker || !challenge || !session || session.user.id !== challenge.userId ||
-      current.revision !== challenge.revision ||
-      !toolsOpaque.safeParse(state).success || !toolsOpaque.safeParse(browser).success ||
-      challenge.state !== state) {
-      return context.redirect(`${origin}/reglages?google_tools=failed`);
-    }
-    return context.redirect(googleToolsBroker.authorize(challenge.proof, challenge.state, browser!));
-  });
-
-  app.get('/api/google-tools/callback', async (context) => {
-    context.header('Referrer-Policy', 'no-referrer');
-    const state = context.req.query('state');
-    const handoff = context.req.query('handoff');
-    const challenge = readToolsChallenge(context);
-    const session = await getSession(context);
-    if (!challenge || !toolsOpaque.safeParse(state).success || challenge.state !== state) {
-      return context.redirect(`${origin}/reglages?google_tools=failed`);
-    }
-    deleteCookie(context, toolsCookieName, toolsCookieOptions);
-    if (!googleToolsBroker || !session || session.user.id !== challenge.userId || !toolsOpaque.safeParse(handoff).success) {
-      return context.redirect(`${origin}/reglages?google_tools=failed`);
-    }
-    let redeemed;
-    try {
-      redeemed = await googleToolsBroker.redeem(challenge.proof, challenge.state, handoff!);
-    } catch {
-      return context.redirect(`${origin}/reglages?google_tools=failed`);
-    }
-    const outcome = await googleTools.saveConnection(session.user.id, challenge.revision, redeemed);
-    return context.redirect(`${origin}/reglages?google_tools=${outcome}`);
+  registerGoogleToolsRoutes(app, {
+    googleTools,
+    googleToolsBroker,
+    origin,
+    authSecret,
+    limit,
+    requireSameOrigin,
+    getSession,
+    hasMembership: async (userId) => Boolean(await store.rightsFor(userId)),
   });
 
   // An avis d’utilisateur, from a member or an administrateur d’entreprise. Nobody reads one back here: the

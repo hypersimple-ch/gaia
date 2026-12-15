@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { devBrokerFetch, googleLoginBroker } from '../dist/google-login.js';
+import { devBrokerFetch } from '../dist/google-broker-client.js';
+import { googleLoginBroker } from '../dist/google-login.js';
 import { googleToolsBrokerClient } from '../dist/google-tools.js';
 import { startDevBrokerRelay } from '../../../infra/dev-all.mjs';
 

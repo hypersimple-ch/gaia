@@ -13,8 +13,7 @@ const emptyMessage = 'Écrivez votre message avant d’envoyer.';
 const notSent = 'Le message n’est pas parti. Votre texte est gardé : réessayez.';
 
 /** « Donner votre avis », the last entry above the account, and the fenêtre « Votre avis sur Gaia » (#224). */
-export function WorkspaceFeedback({ administration, section }: {
-  administration?: boolean;
+export function WorkspaceFeedback({ section = 'chat' }: {
   section?: 'chat' | 'administration' | 'reglages';
 }) {
   const id = useId();
@@ -56,10 +55,9 @@ export function WorkspaceFeedback({ administration, section }: {
     setError(undefined);
     let accepted = false;
     try {
-      const resolvedSection = section ?? (administration ? 'administration' : 'chat');
-      const page = resolvedSection === 'administration'
+      const page = section === 'administration'
         ? adminPages[activeAdminTab(params).id]
-        : resolvedSection === 'reglages'
+        : section === 'reglages'
           ? 'reglages'
           : 'chat';
       const response = await fetch('/api/feedback', {

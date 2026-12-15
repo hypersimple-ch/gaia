@@ -23,6 +23,7 @@ const authCheck = async (origin, authorization) => registered.has(origin) && aut
 function createToolsIdentityFixture() {
   let forceMissingScope = false;
   let forceRevoked = false;
+  let forceRefreshNarrowScopes = false;
   let expiresInMs = 3600_000;
   let omittedRefreshOnReauth = false;
   const fixture = {
@@ -63,6 +64,7 @@ function createToolsIdentityFixture() {
         accessToken: `ya29.refreshed.${refreshToken}`,
         refreshToken: `${refreshToken}.rotated`,
         expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        ...(forceRefreshNarrowScopes ? { scopes: ['openid', 'email'] } : {}),
       };
     },
   };
@@ -70,6 +72,7 @@ function createToolsIdentityFixture() {
     fixture,
     setMissingScope(v) { forceMissingScope = v; },
     setRevoked(v) { forceRevoked = v; },
+    setRefreshNarrowScopes(v) { forceRefreshNarrowScopes = v; },
     setExpiresInMs(v) { expiresInMs = v; },
     setOmittedRefreshOnReauth(v) { omittedRefreshOnReauth = v; },
   };
@@ -370,6 +373,19 @@ test('scope changes require reauthorization, disabling a capability aborts in-fl
   const refreshedOp = await alpine.app.googleTools.acquireAccessToken(userId, 'drive_read');
   assert.equal(refreshedOp.ok, true);
   assert.match(refreshedOp.accessToken, /^ya29\.refreshed\./);
+
+  // Refresh returning narrowed scopes missing the requested capability rejects immediately and marks needs_reauth.
+  await alpine.db.updateTable('gaia_google_tools_connection')
+    .set({ expires_at: new Date(Date.now() - 60_000) })
+    .where('user_id', '=', userId).execute();
+  toolsFixture.setRefreshNarrowScopes(true);
+  const narrowedOp = await alpine.app.googleTools.acquireAccessToken(userId, 'drive_read');
+  assert.deepEqual(narrowedOp, { ok: false, reason: 'reauthorize_required' });
+  assert.equal((await (await alpine.request('/api/settings/google-tools', undefined, session)).json()).status, 'reauthorize_required');
+  toolsFixture.setRefreshNarrowScopes(false);
+  const sNarrowReauth = await alpine.request('/api/google-tools/start', {}, session);
+  const cbNarrowReauth = await brokerToolsCallback(alpine.toolsBroker, alpine, sNarrowReauth, session, 'valid');
+  await alpine.request(cbNarrowReauth, undefined, mergeCookies(session, cookies(sNarrowReauth)));
 
   // Revocation marks needs_reauth.
   await alpine.db.updateTable('gaia_google_tools_connection')

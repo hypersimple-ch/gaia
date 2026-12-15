@@ -6,7 +6,7 @@ import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { isGoogleLoginBrokerOrigin } from '../packages/provisioning/src/broker-origin.js';
+import { GOOGLE_OAUTH_SECRET_KEYS, isGoogleBrokerOrigin } from '../packages/provisioning/src/broker-origin.js';
 import { lastLogLine, sessionLog } from './dev-dashboard-log.mjs';
 import { dockerObservationFormat, observeContainers, statusSnapshot } from './dev-dashboard-state.mjs';
 import { pauseTenants, recoverTenants } from './dev-tenants-lifecycle.mjs';
@@ -35,10 +35,9 @@ async function allContainers(tenants, signal) {
 
 function tenantEnvironment() {
   const env = { ...process.env };
+  for (const key of GOOGLE_OAUTH_SECRET_KEYS) delete env[key];
   for (const key of Object.keys(env)) {
     if (key.startsWith('GAIA_PROVIDER_') || key === 'GAIA_PROVISION_COMMAND' || key === 'PORT'
-      || key === 'GOOGLE_LOGIN_CLIENT_ID' || key === 'GOOGLE_LOGIN_CLIENT_SECRET'
-      || key === 'GOOGLE_TOOLS_CLIENT_ID' || key === 'GOOGLE_TOOLS_CLIENT_SECRET'
       || key === 'GAIA_DEV_GOOGLE_BROKER_ORIGIN' || key === 'GAIA_DEV_GOOGLE_BROKER_RELAY') {
       delete env[key];
     }
@@ -59,7 +58,7 @@ const allowedBrokerRelayPaths = new Set([
  * server-to-server Google broker POST requests to the local host console.
  */
 export async function startDevBrokerRelay(providerOrigin, { bridgeHost, signal } = {}) {
-  if (!providerOrigin || !isGoogleLoginBrokerOrigin(providerOrigin)) return null;
+  if (!providerOrigin || !isGoogleBrokerOrigin(providerOrigin)) return null;
   const providerUrl = new URL(providerOrigin);
   if (providerUrl.protocol !== 'http:') return null;
   const targetPort = Number(providerUrl.port || 80);
@@ -142,7 +141,7 @@ export async function devAll(root, { dashboardDir, tenantSuffix, providerOrigin,
   const tenantEnv = tenantEnvironment();
   const explicitBrokerOrigin = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN?.trim() || undefined;
   const effectiveBrokerOrigin = explicitBrokerOrigin
-    ?? (providerOrigin && isGoogleLoginBrokerOrigin(providerOrigin) ? providerOrigin : undefined);
+    ?? (providerOrigin && isGoogleBrokerOrigin(providerOrigin) ? providerOrigin : undefined);
   const statusFile = dashboardDir && join(dashboardDir, 'status.json');
   const providerBackendFile = dashboardDir && join(dashboardDir, 'provider-backend.log');
   const providerFrontendFile = dashboardDir && join(dashboardDir, 'provider-frontend.log');

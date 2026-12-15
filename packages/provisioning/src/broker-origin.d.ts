@@ -1,1 +1,8 @@
-export function isGoogleLoginBrokerOrigin(value: string): boolean;
+export declare const GOOGLE_OAUTH_SECRET_KEYS: readonly [
+  'GOOGLE_LOGIN_CLIENT_ID',
+  'GOOGLE_LOGIN_CLIENT_SECRET',
+  'GOOGLE_TOOLS_CLIENT_ID',
+  'GOOGLE_TOOLS_CLIENT_SECRET',
+];
+
+export function isGoogleBrokerOrigin(value: string): boolean;
