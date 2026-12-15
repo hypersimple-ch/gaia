@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActionButton, Button, Label, ListBox, ListBoxItem, Pictogram, Popover, RefreshButton, Select, SelectValue } from '@gaia/ui';
 import './model-picker.css';
+import { sessionFetch } from '../../lib/session-fetch';
 
 type CatalogueModel = { id: string; name: string; description: string; default: boolean; relativeCost: string; costUnit?: 'token' | 'million' };
 export type AnswerModel = { name: string; gateway: string; provider: string; model: string; inputCredits: number; outputCredits: number; inputCreditsPerMillion?: number; outputCreditsPerMillion?: number };
@@ -16,7 +17,7 @@ export function useModelCatalogue() {
   async function refresh(resetDefault = false) {
     setRefreshing(true);
     try {
-      const response = await fetch('/api/chat/models');
+      const response = await sessionFetch('/api/chat/models');
       if (!response.ok) throw new Error();
       const next: CatalogueModel[] = (await response.json()).models;
       setModels(next);
@@ -41,10 +42,18 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
   models: CatalogueModel[]; selection?: string; onSelection: (id: string) => void; loaded: boolean; failed: boolean; refreshing: boolean; disabled: boolean; onRefresh: () => void;
 }) {
   const active = models.find(model => model.id === selection);
+  // After a successful « Réessayer », the menu comes back in its place: the focus goes to it, not to the page.
+  const retried = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!failed && retried.current) { retried.current = false; trigger.current?.focus(); } }, [failed]);
+  // The list of models did not load: one line takes the place of the menu, until it comes back (DESIGN.md).
+  if (loaded && failed) return <div className="chat-model-picker">
+    <span className="chat-model-failure" role="status">Modèles indisponibles. <ActionButton variant="ghost" size="sm" isPending={refreshing} isDisabled={disabled} onPress={() => { retried.current = true; onRefresh(); }}>Réessayer</ActionButton></span>
+  </div>;
   return <div className="chat-model-picker">
     <Select value={active?.id ?? null} onChange={id => { if (id != null) onSelection(String(id)); }} isDisabled={disabled || refreshing || !models.length || failed} placeholder="Choisir un modèle">
       <Label className="chat-visually-hidden">Modèle</Label>
-      <Button className="chat-model-trigger"><span>Modèle :</span><SelectValue>{active?.name ?? (selection ? 'Préférence retirée' : 'Choisir un modèle')}</SelectValue><Pictogram name="chevron" /></Button>
+      <Button ref={trigger} className="chat-model-trigger"><span>Modèle :</span><SelectValue>{active?.name ?? (selection ? 'Préférence retirée' : 'Choisir un modèle')}</SelectValue><Pictogram name="chevron" /></Button>
       <Popover className="chat-model-popover" placement="top start" offset={8}>
         <ListBox items={models}>{model => <ListBoxItem id={model.id} textValue={model.name}>
           <strong>{model.name}{model.default && <span className="chat-model-default">Par défaut</span>}</strong>
@@ -55,7 +64,7 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
         <p>Le choix vaut pour vos prochains messages. Les réponses déjà données gardent leur modèle.</p>
       </Popover>
     </Select>
-    {loaded && (failed || !active) && <span role="status">{failed ? 'Catalogue indisponible.' : selection ? 'Préférence retirée. Un secours approuvé peut être utilisé.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} {failed ? <ActionButton variant="ghost" size="sm" isPending={refreshing} isDisabled={disabled} onPress={onRefresh}>Réessayer</ActionButton> : <RefreshButton aria-label="Actualiser le catalogue" isPending={refreshing} isDisabled={disabled} onPress={onRefresh} />}</span>}
+    {loaded && !active && <span role="status">{selection ? 'Préférence retirée. Un secours approuvé peut être utilisé.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} <RefreshButton aria-label="Actualiser le catalogue" isPending={refreshing} isDisabled={disabled} onPress={onRefresh} /></span>}
   </div>;
 }
 

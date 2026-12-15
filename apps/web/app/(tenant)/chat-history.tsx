@@ -4,6 +4,7 @@ import { ActionButton, ActionToast, Button, GaiaModal, GaiaSpinner, Input, Label
 import { useEffect, useRef, useState } from 'react';
 
 import { groupHistory, historyDate, type HistoryThread } from './history-groups';
+import { sessionFetch } from '../../lib/session-fetch';
 export type { HistoryThread } from './history-groups';
 export type HistoryAction = { kind: 'rename' | 'delete'; thread: HistoryThread } | { kind: 'all' };
 
@@ -53,7 +54,7 @@ export function ChatSearch({ query, threads, navigate, disabled }: { query: stri
     const controller = new AbortController();
     setError(false);
     setMatches(undefined);
-    fetch(`/api/chat/threads?q=${encodeURIComponent(query)}`, { signal: controller.signal }).then(async response => {
+    sessionFetch(`/api/chat/threads?q=${encodeURIComponent(query)}`, { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error();
       const result: HistoryThread[] = await response.json();
       if (!controller.signal.aborted) setMatches(result);
@@ -76,7 +77,7 @@ export function HistoryRename({ thread, onClose, onRename }: { thread: HistoryTh
     const newTitle = title.trim() || 'Sans titre';
     setBusy(true); setError('');
     try {
-      const response = await fetch(`/api/chat/threads/${thread.id}`, {
+      const response = await sessionFetch(`/api/chat/threads/${thread.id}`, {
         method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: newTitle }),
       });
       if (!response.ok) throw new Error();
@@ -111,7 +112,7 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
     setBusy(true); setError('');
     try {
       const id = action.kind === 'all' ? undefined : action.thread.id;
-      const response = await fetch(`/api/chat/threads${id ? `/${id}` : ''}`, { method: 'DELETE' });
+      const response = await sessionFetch(`/api/chat/threads${id ? `/${id}` : ''}`, { method: 'DELETE' });
       if (!response.ok) throw new Error();
       onRemove(id);
       setFeedback(id ? 'Conversation supprimée.' : 'Conversations supprimées.');

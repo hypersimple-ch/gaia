@@ -507,11 +507,19 @@ export const screens = [
           await page.getByText('Votre accès a été activé. Vous pouvez vous connecter.').waitFor();
         },
       },
+      {
+        // Where the chat sends a member whose session its interfaces no longer know (#249).
+        etat: 'accès retiré', variante: 'session expirée',
+        path: '/connexion?session=expiree',
+        async reached(page) {
+          await addressStep(page);
+          await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.').waitFor();
+        },
+      },
     ],
     exclus: {
       chargement: 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.',
       vide: 'aucune liste ne s’y affiche.',
-      'accès retiré': 'personne n’y est encore connecté : il n’y a pas d’accès à retirer.',
       'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
@@ -899,7 +907,7 @@ export const screens = [
         reponses: { ...withHistory, [modelsRequest]: answered(503, chat.unavailable) },
         async reached(page) {
           await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
-          await page.getByText('Catalogue indisponible.').waitFor();
+          await page.getByText('Modèles indisponibles.').waitFor();
           await page.getByRole('button', { name: 'Réessayer' }).waitFor();
         },
       },
@@ -999,15 +1007,6 @@ export const screens = [
           await page.getByRole('button', { name: 'Donner votre avis' }).and(page.locator(':focus')).waitFor();
         },
       },
-      {
-        // The member is no longer one: every interface of the chat refuses the session.
-        etat: 'accès retiré',
-        reponses: { [threadsRequest]: answered(401, chat.unauthorized), [modelsRequest]: answered(401, chat.unauthorized) },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
-          await page.getByText('Historique indisponible.').waitFor();
-        },
-      },
       { etat: 'dialogue ouvert', variante: 'supprimer la conversation', path: conversationPath, reponses: withConversation, reached: deleteDialog },
       { etat: 'dialogue ouvert', variante: 'avis', reponses: withHistory, async reached(page) { await feedbackDialog(page); } },
       {
@@ -1036,6 +1035,11 @@ export const screens = [
       },
       { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
     ],
-    exclus: {},
+    exclus: {
+      // An interface of the chat that no longer knows the session sends the page to /connexion?session=expiree
+      // (apps/web/lib/session-fetch.ts). The robot's session stays valid for the server, which would send it
+      // back to the chat: the screen it leads to is shown on its own.
+      'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
+    },
   },
 ];

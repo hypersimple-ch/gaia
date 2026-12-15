@@ -647,6 +647,18 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.match(await picker.innerText(), /Préférence retirée/);
   assert.equal((await finished(request, cookie, fresh)).preferredModel, alternateId);
   assert.equal(calls.at(-1).model, 'deepseek/deepseek-v4.1-flash-20260910');
+
+  // A session that ends while the chat is open (here, signed out elsewhere) takes the member to the connexion
+  // screen, which says why, instead of errors and a « Réessayer » that cannot work (#249). The chat is opened on
+  // a new conversation first, ready to send, so that nothing of the page is still asking when the session ends.
+  await page.goto(`${publicOrigin}/?new=1`);
+  await input.fill('Demande après la fin de la session');
+  await page.waitForFunction(() => document.querySelector('button.chat-send[aria-label="Envoyer"]')?.disabled === false);
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie })).status, 200);
+  await send.click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
+  await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Connexion', exact: true }).count(), 1);
 });
 
 test('web: supplier catalogue and envelope forms validate, confirm and retry against the tenant', { timeout: 120_000, skip: process.env.GAIA_CATALOGUE_WEB_RECIPE !== 'yes' }, async t => {

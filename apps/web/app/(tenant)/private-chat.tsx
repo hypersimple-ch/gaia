@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChatHistory, ChatSearch, HistoryActions, HistoryRename, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 import { WorkspaceSidebar } from './workspace-sidebar';
+import { sessionFetch } from '../../lib/session-fetch';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
 type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
@@ -57,7 +58,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, ch
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
 
   async function refreshThreads() {
-    const response = await fetch('/api/chat/threads');
+    const response = await sessionFetch('/api/chat/threads');
     if (!response.ok) throw new Error();
     setThreads(await response.json());
   }
@@ -67,7 +68,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, ch
     const params = new URLSearchParams(window.location.search);
     setSearch(params.has('search'));
     void (async () => {
-      const response = await fetch('/api/chat/threads');
+      const response = await sessionFetch('/api/chat/threads');
       if (!response.ok) throw new Error();
       const history: Thread[] = await response.json();
       if (disposed) return;
@@ -130,7 +131,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, ch
         router.refresh();
         void refreshThreads().catch(() => setError('Historique indisponible.'));
         try {
-          const balance = await fetch('/api/credits/me');
+          const balance = await sessionFetch('/api/credits/me');
           if (!disposed && balance.ok) setPercent((await balance.json()).percentUsed);
         } catch { /* Keep the last known balance */ }
         return;
@@ -148,7 +149,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, ch
         source.close();
         if (observedRun) { router.refresh(); void refreshThreads().catch(() => setError('Historique indisponible.')); }
         try {
-          const balance = await fetch('/api/credits/me');
+          const balance = await sessionFetch('/api/credits/me');
           if (!disposed && balance.ok) setPercent((await balance.json()).percentUsed);
         } catch { /* Keep the last known balance */ }
       }
@@ -165,11 +166,11 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, ch
       const key = JSON.stringify([selected ?? 'new', content, action, catalogue.selection]);
       if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? selected ?? '' };
       const response = selected
-        ? await fetch(`/api/agent-controller/gaia-chat/sessions/${selected}/messages`, {
+        ? await sessionFetch(`/api/agent-controller/gaia-chat/sessions/${selected}/messages`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
           })
-        : await fetch('/api/chat/threads', {
+        : await sessionFetch('/api/chat/threads', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: content, requestId: request.current.id, ...(catalogue.selection ? { model: catalogue.selection } : {}) }),
           });
@@ -195,7 +196,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, ch
     if (!selected || pending || running) return;
     setPending(true); setError('');
     try {
-      const response = await fetch(`/api/chat/threads/${selected}/variants/${id}/select`, { method: 'POST' });
+      const response = await sessionFetch(`/api/chat/threads/${selected}/variants/${id}/select`, { method: 'POST' });
       if (!response.ok) throw new Error();
       setDraft(''); setEditingId(undefined); request.current = undefined;
     } catch { setError('Variante indisponible.'); }

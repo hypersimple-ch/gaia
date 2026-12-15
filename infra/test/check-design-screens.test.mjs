@@ -138,6 +138,14 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
   }
 });
 
+test('a lapsed session in the private chat leads to the connexion screen, shown saying why (#249)', () => {
+  const plan = planOf(screens);
+  assert.ok(!plan.some(({ ecran, etat }) => ecran === 'chat privé' && etat === 'accès retiré'));
+  assert.match(screens.find(({ nom }) => nom === 'chat privé').exclus['accès retiré'], /écran de connexion/);
+  assert.deepEqual(plan.filter(({ ecran, etat }) => ecran === 'connexion' && etat === 'accès retiré').map(({ variante, path }) => [variante, path]),
+    [['session expirée', '/connexion?session=expiree']]);
+});
+
 test('the private chat shows the fenêtre « Votre avis sur Gaia » open, sending, in its two errors and sent, as a member (#239)', () => {
   const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
   const shown = chat.map(({ etat, variante }) => `${etat}, ${variante}`);

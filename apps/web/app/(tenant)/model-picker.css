@@ -18,6 +18,16 @@
 .chat-model-popover .react-aria-ListBoxItem[data-selected] .chat-model-check { opacity: 1; }
 .chat-answer-model { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: 13.5px; }
 .chat-model-picker > [role="status"] { font-size: 13px; color: var(--muted); }
+/* « Modèles indisponibles. Réessayer » : in red like any error, on the line of the menu, where its text starts;
+   « Réessayer » (button-tertiary) follows the sentence, with a 44 px zone under a finger. */
+.chat-model-picker > .chat-model-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-block-size: 32px; padding-inline-start: 8px; font-size: 13.5px; color: var(--rouge-texte); }
+.chat-model-picker .chat-model-failure .gaia-action-button { position: relative; block-size: 32px; min-block-size: 32px; padding: 0 4px; font-size: inherit; }
+/* Like an action of a table: no room kept before the word for the spinner, which comes after it when pending. */
+.chat-model-picker .chat-model-failure .gaia-action-content { grid-template-columns: minmax(0, auto) auto; gap: 0; }
+.chat-model-picker .chat-model-failure .gaia-action-label { grid-area: 1 / 1; }
+.chat-model-picker .chat-model-failure .gaia-action-progress { grid-area: 1 / 2; }
+.chat-model-picker .chat-model-failure .gaia-action-progress:not(:empty) { margin-inline-start: .375rem; }
+@media (pointer: coarse) { .chat-model-picker .chat-model-failure .gaia-action-button::before { content: ""; position: absolute; inset: -6px -4px; } }
 @supports (corner-shape: squircle) {
   .chat-model-trigger, .chat-model-default { corner-shape: squircle; border-radius: 999px; }
   .chat-model-popover { corner-shape: squircle; border-radius: 26px; }
