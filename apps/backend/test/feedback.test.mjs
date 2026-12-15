@@ -162,7 +162,7 @@ test('a member and an administrateur d’entreprise send an avis d’utilisateur
     { message: 'a'.repeat(4001), page: 'chat' },
     // A character the database cannot store is a malformed request, not a failure of the espace.
     { message: 'Une idée.\u0000', page: 'chat' },
-    { message: 'Une idée.', page: 'reglages' },
+    { message: 'Une idée.', page: 'inconnue' },
     { message: 'Une idée.', page: 'https://alpine.test/?thread=42' },
     { message: 'Une idée.' },
     { page: 'chat' },
@@ -179,13 +179,15 @@ test('a member and an administrateur d’entreprise send an avis d’utilisateur
   assert.equal((await send(space, people.admin, second)).status, 204);
   assert.equal((await send(space, people.admin, { message: 'é'.repeat(4000), page: 'administration-credits' })).status, 204);
   assert.equal((await send(space, people.admin, { message: 'Une idée pour les invitations.', page: 'administration-utilisateurs' })).status, 204);
+  assert.equal((await send(space, people.member, { message: 'Réglages clairs.', page: 'reglages' })).status, 204);
 
   const list = await received(space);
   assert.deepEqual(list.map(({ email, page }) => [email, page]), [
+    [member, 'reglages'],
     [administrator, 'administration-utilisateurs'], [administrator, 'administration-credits'],
     [administrator, 'administration-journal'], [member, 'chat'],
   ]);
-  assert.deepEqual([list[2].message, list[3].message], [second.message, first.message]);
+  assert.deepEqual([list[3].message, list[4].message], [second.message, first.message]);
   for (const entry of list) {
     assert.deepEqual(Object.keys(entry).sort(), ['createdAt', 'email', 'id', 'message', 'page']);
     assert.match(entry.id, /^[0-9a-f-]{36}$/);

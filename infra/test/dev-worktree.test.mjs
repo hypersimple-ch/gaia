@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseEnv } from 'node:util';
-import { initializePrimaryDev, prepareDevWorktree, startDevWorktree, localWorktreeProfile } from '../dev-worktree.mjs';
+import {
+  initializePrimaryDev, localWorktreeProfile, prepareDevWorktree, readSharedGoogleOAuthEnv, startDevWorktree,
+} from '../dev-worktree.mjs';
 
 function checkout(t) {
   const root = mkdtempSync(join(tmpdir(), 'gaia-profile-'));
@@ -111,4 +113,70 @@ test('missing local inventory key is not regenerated and the diagnostic identifi
     return true;
   });
   assert.equal(readFileSync(profile.envFile, 'utf8'), incomplete);
+});
+
+test('readSharedGoogleOAuthEnv inherits only external Google OAuth keys from main .env without persisting them to provider.env', async (t) => {
+  const { main, linked } = checkout(t);
+  const profile = localWorktreeProfile(linked);
+  assert.equal(profile.primaryEnvFile, join(main, '.env'));
+
+  // Missing main/.env yields empty object.
+  assert.deepEqual(readSharedGoogleOAuthEnv(profile, {}), {});
+
+  writeFileSync(profile.primaryEnvFile, [
+    'GAIA_PROVIDER_STATE_KEY=' + 'b'.repeat(64),
+    'GAIA_PROVIDER_EMAIL=main@example.invalid',
+    'GAIA_PROVIDER_PASSWORD=main-password',
+    'PORT=3100',
+    'GAIA_PROVIDER_ORIGIN=http://localhost:3100',
+    'OTHER_SECRET=should-not-leak',
+    'GOOGLE_LOGIN_CLIENT_ID=login-id',
+    'GOOGLE_LOGIN_CLIENT_SECRET=login-secret',
+    'GOOGLE_TOOLS_CLIENT_ID=tools-id',
+    'GOOGLE_TOOLS_CLIENT_SECRET=tools-secret',
+  ].join('\n'), { mode: 0o600 });
+
+  assert.deepEqual(readSharedGoogleOAuthEnv(profile, {}), {
+    GOOGLE_LOGIN_CLIENT_ID: 'login-id',
+    GOOGLE_LOGIN_CLIENT_SECRET: 'login-secret',
+    GOOGLE_TOOLS_CLIENT_ID: 'tools-id',
+    GOOGLE_TOOLS_CLIENT_SECRET: 'tools-secret',
+  });
+
+  // Explicit shell values (non-empty and explicit empty string) prevent inheritance.
+  assert.deepEqual(readSharedGoogleOAuthEnv(profile, {
+    GOOGLE_LOGIN_CLIENT_ID: 'shell-login-id',
+    GOOGLE_TOOLS_CLIENT_SECRET: '',
+  }), {
+    GOOGLE_LOGIN_CLIENT_SECRET: 'login-secret',
+    GOOGLE_TOOLS_CLIENT_ID: 'tools-id',
+  });
+
+  // Never copied into provider.env.
+  await prepareDevWorktree(linked);
+  const session = await startDevWorktree(profile);
+  try {
+    const worktreeEnv = readEnv(profile.envFile);
+    for (const key of [
+      'GOOGLE_LOGIN_CLIENT_ID',
+      'GOOGLE_LOGIN_CLIENT_SECRET',
+      'GOOGLE_TOOLS_CLIENT_ID',
+      'GOOGLE_TOOLS_CLIENT_SECRET',
+    ]) {
+      assert.equal(worktreeEnv[key], undefined);
+    }
+  } finally {
+    session.release();
+  }
+
+  // Group/world-writable main .env returns {}.
+  chmodSync(profile.primaryEnvFile, 0o666);
+  assert.deepEqual(readSharedGoogleOAuthEnv(profile, {}), {});
+
+  // Symlinked main .env returns {}.
+  rmSync(profile.primaryEnvFile);
+  const target = join(main, 'elsewhere.env');
+  writeFileSync(target, 'GOOGLE_LOGIN_CLIENT_ID=symlink-id\n', { mode: 0o600 });
+  symlinkSync(target, profile.primaryEnvFile);
+  assert.deepEqual(readSharedGoogleOAuthEnv(profile, {}), {});
 });

@@ -18,6 +18,11 @@ type Workspace = {
   invitation_consumed_at: Date | null;
   google_login_enabled: Generated<boolean>;
   google_login_revision: Generated<number>;
+  google_tools_drive_read: Generated<boolean>;
+  google_tools_docs: Generated<boolean>;
+  google_tools_gmail: Generated<boolean>;
+  google_tools_sheets: Generated<boolean>;
+  google_tools_revision: Generated<number>;
   feedback_enabled: Generated<boolean>;
 };
 
@@ -47,6 +52,17 @@ export type TenantDatabase = CreditTables & ChatTables & {
   };
   user: { id: string; email: string };
   gaia_feedback: { id: Generated<string>; created_at: Generated<Date>; user_id: string; email: string; page: string; message: string };
+  gaia_google_tools_connection: {
+    user_id: string;
+    google_subject: string;
+    google_email: string;
+    granted_scopes: string[];
+    tokens_ciphertext: Uint8Array;
+    expires_at: Date | null;
+    needs_reauth: Generated<boolean>;
+    connected_at: Generated<Date>;
+    updated_at: Generated<Date>;
+  };
   gaia_schema_migration: { version: number };
 };
 

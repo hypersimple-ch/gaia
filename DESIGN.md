@@ -403,7 +403,7 @@ selecteurs:
   search-highlight: [".chat-result mark"]
   alert-info: [".notice:not([data-error])", ".chat-composer-status:not([data-error])"]
   table-row: [".gaia-table tbody tr"]
-  settings-row: prevue
+  settings-row: [".gaia-settings-row"]
   action-confirmation: [".gaia-action-toast:not([data-error])"]
   list-search-field: [".chat-history-search"]
   account-button: [".workspace-account summary"]

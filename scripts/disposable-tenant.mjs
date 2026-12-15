@@ -33,7 +33,7 @@ export async function withDisposableTenant(use, { googleLoginBrokerOrigin } = {}
   // Compose interpolation and the provisioner must never inherit a persistent
   // development inventory, image, origin, product secret or OAuth configuration.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|POSTGRES_PASSWORD$|BETTER_AUTH_SECRET$|PROVISION_SECRET$|PUBLIC_ORIGIN$|TENANT_HOST$|NODE_EXTRA_CA_CERTS$)/.test(key)));
+    !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|GOOGLE_TOOLS_|POSTGRES_PASSWORD$|BETTER_AUTH_SECRET$|PROVISION_SECRET$|PUBLIC_ORIGIN$|TENANT_HOST$|NODE_EXTRA_CA_CERTS$)/.test(key)));
   if (googleLoginBrokerOrigin) env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN = googleLoginBrokerOrigin;
 
   return withDisposableRun(async ({ work, signal, stage, onCleanup }) => {

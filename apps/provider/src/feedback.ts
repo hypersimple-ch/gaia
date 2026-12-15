@@ -2,6 +2,7 @@
 
 const pages: Partial<Record<string, string>> = {
   chat: 'Chat',
+  reglages: 'Réglages',
   'administration-utilisateurs': 'Administration › Utilisateurs',
   'administration-credits': 'Administration › Crédits',
   'administration-journal': 'Administration › Journal',

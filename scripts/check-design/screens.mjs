@@ -485,6 +485,45 @@ async function acknowledged(page) {
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 
+const googleToolsRequest = 'GET /api/settings/google-tools';
+const googleToolsStartRequest = 'POST /api/google-tools/start';
+const googleToolsDisconnected = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'disconnected',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+const googleToolsConnected = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'connected',
+  accountEmail: 'lea.personnelle@example.test',
+  loginEmail: 'lea@example.test',
+};
+const googleToolsReauth = {
+  capabilities: ['drive_read', 'docs', 'gmail'],
+  status: 'reauthorize_required',
+  accountEmail: 'lea.personnelle@example.test',
+  loginEmail: 'lea@example.test',
+};
+const googleToolsDisabled = {
+  capabilities: [],
+  status: 'disabled',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+const googleToolsWrongAccount = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'disconnected',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+
+async function settingsShown(page, text) {
+  await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+  await page.getByRole('heading', { name: 'Connexions', level: 2 }).waitFor();
+  await page.getByText(text).waitFor();
+}
+
 export const screens = [
   {
     nom: 'connexion',
@@ -1078,5 +1117,118 @@ export const screens = [
       { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
     ],
     exclus: {},
+  },
+  {
+    nom: 'réglages',
+    path: '/reglages',
+    session: 'membre',
+    etats: [
+      {
+        etat: 'repos',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected) },
+        async reached(page) {
+          await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
+          await page.getByRole('button', { name: 'Connecter' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'connecté',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByRole('button', { name: 'Déconnecter' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'à réautoriser',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsReauth) },
+        async reached(page) {
+          await settingsShown(page, 'Les droits nécessaires ont changé ou l’autorisation a expiré.');
+          await page.getByRole('button', { name: 'Réautoriser' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'aucun outil activé',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisabled) },
+        async reached(page) {
+          await settingsShown(page, 'Aucun outil Google n’est activé pour cet espace.');
+        },
+      },
+      {
+        etat: 'chargement',
+        reponses: { [googleToolsRequest]: held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.locator('.tenant-settings-skeleton .gaia-skeleton').first().waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected), [googleToolsStartRequest]: held },
+        async reached(page) {
+          await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
+          await page.getByRole('button', { name: 'Connecter' }).click();
+          await page.getByRole('button', { name: 'Connexion…' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'mauvais compte',
+        path: '/reglages?google_tools=wrong_account',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsWrongAccount) },
+        async reached(page) {
+          await settingsShown(page, 'Ce n’est pas le bon compte.');
+          await page.getByRole('alert').getByText(googleToolsWrongAccount.loginEmail).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'échec de connexion',
+        path: '/reglages?google_tools=failed',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected) },
+        async reached(page) {
+          await settingsShown(page, 'La connexion du compte Google n’a pas abouti. Réessayez.');
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'lecture impossible',
+        reponses: { [googleToolsRequest]: answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.getByText('Impossible de charger vos connexions.').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'compte connecté',
+        path: '/reglages?google_tools=connected',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByText('Compte Google connecté.').waitFor();
+        },
+      },
+      {
+        etat: 'accès retiré',
+        reponses: { [googleToolsRequest]: answered(401, { error: 'unauthorized' }) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.getByText('Votre session a expiré.').waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'déconnecter',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByRole('button', { name: 'Déconnecter' }).click();
+          const dialog = page.getByRole('dialog');
+          await dialog.getByRole('heading', { name: 'Déconnecter ce compte Google ?' }).waitFor();
+          await dialog.getByRole('button', { name: 'Annuler' }).and(page.locator(':focus')).waitFor();
+        },
+      },
+    ],
+    exclus: {
+      vide: 'Une ligne fixe de connexion Google, aucune liste.',
+      'menu ouvert': 'Aucun menu ne s’y ouvre.',
+    },
   },
 ];

@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { brandingInput, provisionInput } from '@gaia/provisioning';
+import { googleToolsCapabilityUpdateInput } from '@gaia/provisioning/google-tools';
 import { betterAuth } from 'better-auth';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -11,6 +12,7 @@ import type { ChatStreamEvent, PrivateChat, SendResult } from './chat.js';
 import { creditsStore, type CreditsStore } from './credits.js';
 import { feedbackInput, feedbackSettingInput, feedbackStore } from './feedback.js';
 import { googleLoginPlugin, type GoogleLogin } from './google-login.js';
+import { googleToolsStore, registerGoogleToolsRoutes, type GoogleToolsBrokerClient } from './google-tools.js';
 import { inferenceIdInput, inferenceStore, type InferenceStore } from './inference.js';
 import {
   acceptanceInput, companyInvitationInput, invitationIdInput, invitationPreviewInput, reissueInput, rightsPatchInput,
@@ -44,8 +46,9 @@ export function tenantApp(
   provisionSecret: string,
   google?: GoogleLogin,
   chat?: PrivateChat,
-  deps?: { credits?: CreditsStore; inference?: InferenceStore; sessionCheckIntervalMs?: number },
+  deps?: { credits?: CreditsStore; inference?: InferenceStore; sessionCheckIntervalMs?: number; googleToolsBroker?: GoogleToolsBrokerClient },
 ) {
+  const googleToolsBroker = deps?.googleToolsBroker;
   const store = tenantStore(database, origin, authSecret);
   const auth = betterAuth({
     ...authOptions(database, origin, authSecret),
@@ -53,6 +56,7 @@ export function tenantApp(
   });
   const credits = deps?.credits ?? creditsStore(database);
   const feedback = feedbackStore(database);
+  const googleTools = googleToolsStore(database, origin, authSecret, googleToolsBroker);
   // The keys of the pushed inference connections are encrypted with a secret of this instance, which the
   // supplier console does not hold.
   const inference = deps?.inference ?? inferenceStore(database, authSecret, { credits });
@@ -93,6 +97,17 @@ export function tenantApp(
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     const setting = await store.updateGoogleLoginSetting(input.data);
     return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
+  });
+
+  app.get('/api/google-tools/capabilities', requireProvisionBearer, async (context) =>
+    context.json(await googleTools.capabilities()));
+
+  app.put('/api/google-tools/capabilities', requireProvisionBearer, limit, async (context) => {
+    const input = googleToolsCapabilityUpdateInput.safeParse(await jsonBody(context));
+    if (!input.success) return context.json({ error: 'invalid_request' }, 400);
+    const updated = await googleTools.updateCapability(input.data);
+    if (updated === 'conflict') return context.json({ error: 'setting_conflict' }, 409);
+    return context.json(updated);
   });
 
   // Whether the espace collects avis d’utilisateur (ticket #238): the applied state is answered.
@@ -235,6 +250,17 @@ export function tenantApp(
     if (!session || !member) return context.json({ error: 'unauthorized' }, 401);
     // Whether the espace collects avis d’utilisateur: the application shows « Donner votre avis » or not.
     return context.json({ email: session.user.email, ...member, feedbackEnabled: (await feedback.setting()).enabled });
+  });
+
+  registerGoogleToolsRoutes(app, {
+    googleTools,
+    googleToolsBroker,
+    origin,
+    authSecret,
+    limit,
+    requireSameOrigin,
+    getSession,
+    hasMembership: async (userId) => Boolean(await store.rightsFor(userId)),
   });
 
   // An avis d’utilisateur, from a member or an administrateur d’entreprise. Nobody reads one back here: the
@@ -493,5 +519,5 @@ export function tenantApp(
   app.get('/api/admin/journal', async (context) =>
     adminResponse(context, await store.journal(context.get('adminId'))));
 
-  return app;
+  return Object.assign(app, { googleTools });
 }

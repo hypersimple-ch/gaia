@@ -34,10 +34,10 @@ test('the nine states are rest, loading, pending, error under a field, empty, su
     'dialogue ouvert', 'menu ouvert']);
 });
 
-test('the check opens connexion, invitation, the three administration tabs and the private chat, each accounting for every state', () => {
+test('the check opens connexion, invitation, the three administration tabs, the private chat, and réglages, each accounting for every state', () => {
   const plan = planOf(screens);
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
-    ['connexion', 'invitation', 'administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé']);
+    ['connexion', 'invitation', 'administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé', 'réglages']);
   for (const { nom, etats, exclus } of screens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);

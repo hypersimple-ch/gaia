@@ -4,13 +4,18 @@ import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import { requireWorkspace } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { FeedbackSettingEditor } from './feedback-setting-editor';
+import { GoogleToolsEditor } from './google-tools-editor';
 
 export default async function CapabilitiesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);
   const editable = canEditWorkspaceSettings(workspace);
   let feedback;
+  let googleTools;
   if (editable) {
-    try { feedback = await runtime.workspaces.readFeedbackSetting(slug); } catch { /* The instance may be temporarily unavailable. */ }
+    [feedback, googleTools] = await Promise.all([
+      runtime.workspaces.readFeedbackSetting(slug).catch(() => undefined),
+      runtime.workspaces.readGoogleToolsCapabilities(slug).catch(() => undefined),
+    ]);
   }
   return (
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} email={auth.email} section="capabilities" searchParams={await searchParams}>
@@ -29,14 +34,24 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
       <section className="gaia-form provider-prose" aria-labelledby="tools-title">
         <div className="gaia-heading-info">
           <h3 id="tools-title">Outils métier Google</h3>
-          <GaiaInfoButton label="Informations sur les outils métier Google">
-            <p>Drive, Gmail et Sheets nécessitent une autorisation pour les outils métier, indépendante de la méthode de connexion à Gaia.</p>
-          </GaiaInfoButton>
+          {editable && (
+            <GaiaInfoButton label="Informations sur les outils métier Google">
+              <p>Activez uniquement les capacités autorisées pour cet espace. Chaque collaborateur autorise ensuite son propre compte Google dans ses réglages privés, indépendamment de la connexion à Gaia.</p>
+            </GaiaInfoButton>
+          )}
         </div>
-        <GaiaEmptyState
-          title="Réglage indisponible."
-          description="La console fournisseur ne permet pas encore de configurer ces outils pour l’espace."
-        />
+        {editable ? (
+          <GoogleToolsEditor
+            key={slug}
+            slug={slug}
+            name={workspace.name}
+            csrf={auth.session.csrf}
+            initialSetting={googleTools}
+            brokerConfigured={Boolean(runtime.googleToolsBroker)}
+          />
+        ) : (
+          <p className="provider-muted">Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>
+        )}
       </section>
       <section className="gaia-form provider-prose" aria-labelledby="options-title">
         <h3 id="options-title">Options métier de l’espace</h3>

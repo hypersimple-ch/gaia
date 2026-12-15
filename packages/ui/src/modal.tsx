@@ -7,7 +7,7 @@ import { nameHiddenCloseButtons } from "./hidden-close";
 import { useScreenTheme } from "./screen-theme";
 import { GaiaTableAction } from "./table";
 
-export function restoreTriggerFocus(button: HTMLButtonElement | null) {
+export function restoreTriggerFocus(button: HTMLElement | null) {
   if (!button) return;
   // Let the overlay restore its scope before correcting the grid's fallback to a row.
   requestAnimationFrame(() => requestAnimationFrame(() => {

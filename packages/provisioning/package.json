@@ -19,6 +19,10 @@
     "./broker-origin": {
       "types": "./src/broker-origin.d.ts",
       "default": "./src/broker-origin.js"
+    },
+    "./google-tools": {
+      "types": "./src/google-tools.d.ts",
+      "default": "./src/google-tools.js"
     }
   },
   "dependencies": {

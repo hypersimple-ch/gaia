@@ -17,6 +17,7 @@ export { markdownToPlainText } from "./markdown-plain-text";
 export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";
+export { GaiaSettingsRow } from "./settings-row";
 export { GaiaPanel, GaiaScreen } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";
 export { GaiaTabNavigation } from "./tab-navigation";

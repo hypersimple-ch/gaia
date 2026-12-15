@@ -18,6 +18,7 @@ button.workspace-nav-link { inline-size: 100%; border: 0; background: transparen
 .workspace-destinations > .workspace-nav-link { margin-bottom: .5rem; background: white; border: 1px solid var(--border); color: var(--muted); }
 .workspace-destinations nav .workspace-nav-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-nav-link[aria-current] { background: white; box-shadow: 0 0 0 1px var(--border) inset; }
+@media (forced-colors: active) { .workspace-nav-link[aria-current] { border: 2px solid Highlight; } }
 .workspace-account { border-top: 1px solid #cbd3dd; margin-top: .25rem; }
 .workspace-account summary { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .625rem .375rem .125rem; font-size: .875rem; cursor: pointer; list-style: none; }
 .workspace-account summary::-webkit-details-marker { display: none; }

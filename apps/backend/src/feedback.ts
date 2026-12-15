@@ -9,7 +9,7 @@ export const feedbackSettingInput = z.object({ enabled: z.boolean() }).strict();
 
 // The pages of the application an avis comes from: a closed list, never an address, a conversation or a
 // search. A new page that shows the sidebar adds its value here.
-export const feedbackPages = ['chat', 'administration-utilisateurs', 'administration-credits', 'administration-journal'] as const;
+export const feedbackPages = ['chat', 'reglages', 'administration-utilisateurs', 'administration-credits', 'administration-journal'] as const;
 
 // PostgreSQL stores no NUL character in a text: a message that holds one is refused as malformed.
 export const feedbackInput = z.object({

@@ -2,6 +2,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import { migrateFeedback, migrateFeedbackMessages } from './feedback.js';
+import { migrateGoogleTools } from './google-tools.js';
 import type { TenantDatabase } from './store.js';
 import { migrateChatState } from './chat-store.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
@@ -159,6 +160,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateFractionalCreditUsage(transaction);
     await migrateFeedback(transaction);
     await migrateFeedbackMessages(transaction);
+    await migrateGoogleTools(transaction);
     const renewalMigrated = await migrateCreditRenewal(transaction);
     const limitsMigrated = await migrateCreditLimits(transaction);
     if (renewalMigrated || limitsMigrated) {
