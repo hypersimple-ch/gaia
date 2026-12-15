@@ -127,7 +127,8 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
     'chat privé : repos, infobulle',
     'connexion : erreur sous un champ, connexion Google refusée',
     'connexion : erreur sous un champ, mot de passe incorrect',
-    'administration utilisateurs : accès retiré, session expirée',
+    // Since #249, a lapsed session leaves the administration for the connexion screen, which says why.
+    'connexion : accès retiré, session expirée',
     'administration utilisateurs : erreur sous un champ, erreur serveur',
     'connexion : attente, connexion Google',
     'chat privé : repos, modification d’un message',
@@ -138,9 +139,13 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
   }
 });
 
-test('a lapsed session in the private chat leads to the connexion screen, shown saying why (#249)', () => {
+test('a lapsed session leads to the connexion screen, shown saying why: no other screen of the espace shows one (#249)', () => {
   const plan = planOf(screens);
   assert.ok(!plan.some(({ ecran, etat }) => ecran === 'chat privé' && etat === 'accès retiré'));
+  // Elsewhere than on connexion (where a 401 is a wrong password), a screen answered 401 would show an error the
+  // page no longer shows: the page has left for the connexion screen.
+  assert.deepEqual(plan.filter(({ ecran, reponses }) => ecran !== 'connexion' && Object.values(reponses ?? {}).some((answer) => answer?.status === 401))
+    .map(({ ecran, etat, variante }) => [ecran, etat, variante]), []);
   assert.match(screens.find(({ nom }) => nom === 'chat privé').exclus['accès retiré'], /écran de connexion/);
   assert.deepEqual(plan.filter(({ ecran, etat }) => ecran === 'connexion' && etat === 'accès retiré').map(({ variante, path }) => [variante, path]),
     [['session expirée', '/connexion?session=expiree']]);

@@ -25,8 +25,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   const refreshError = 'Actualisation impossible';
   const refreshDetail = 'Les dernières données chargées restent affichées.';
   const combinedRefreshDetail = `${refreshError}. ${refreshDetail}`;
+  // A session that has lapsed is no error of the administration: the page leaves for the connexion screen (`lapsed`).
   const accessErrors = [
-    [401, 'Votre session a expiré.'],
     [403, 'Vous n’avez plus accès à l’administration.'],
   ];
   const focused = locator => locator.evaluate(element => element === document.activeElement);
@@ -65,12 +65,29 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       throw Error(`${subject} s’est déplacé : ${JSON.stringify(before)} → ${JSON.stringify(after)}.`);
     }
   }
-  async function squareRefresh(refresh, minSize = 0) {
+  // A message longer than the room kept for it (DESIGN.md, #249: one line under a field, none above the buttons)
+  // grows the dialog, on a phone upwards from its buttons: they stay, the field rises with it and keeps its size.
+  async function grewUpwards(subject, before, field, ...buttons) {
+    await unchanged(subject, before.slice(1), ...buttons);
+    const [[x, , width, height]] = await geometry(field);
+    if ([x - before[0][0], width - before[0][2], height - before[0][3]].some(delta => Math.abs(delta) > 1)) {
+      throw Error(`${subject} a changé la taille du champ : ${JSON.stringify(before[0])} → ${JSON.stringify([x, width, height])}.`);
+    }
+  }
+  // `touch`: the side of the zone a finger reaches it in, which may be wider than the button (DESIGN.md,
+  // button-icon: 32 px, in a zone of 44 px on a touch screen).
+  async function squareRefresh(refresh, touch = 0) {
     const [,, width, height] = (await geometry(refresh))[0];
     const text = (await refresh.innerText()).trim();
     // Layout size is unaffected by the button's transient pressed transform.
     const [layoutWidth, layoutHeight] = await refresh.evaluate(element => [element.offsetWidth, element.offsetHeight]);
-    if (Math.abs(width - height) > 1 || layoutWidth < minSize || layoutHeight < minSize || text) {
+    const reached = !touch || await refresh.evaluate((element, reach) => {
+      const box = element.getBoundingClientRect();
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      return [[x, y - reach], [x, y + reach], [x - reach, y], [x + reach, y]]
+        .every(([left, top]) => element.contains(document.elementFromPoint(left, top)));
+    }, touch / 2 - 1);
+    if (Math.abs(width - height) > 1 || !reached || text) {
       throw Error(`L’actualisation n’est pas un bouton carré sans texte, de taille suffisante (${width} × ${height}, ${layoutWidth} × ${layoutHeight}, "${text}").`);
     }
     const softCorners = await refresh.evaluate(element => {
@@ -81,9 +98,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     });
     if (!softCorners) throw Error('L’actualisation ne présente pas les coins doux de Gaia.');
   }
-  async function pendingRefresh(refresh, minSize = 0) {
+  async function pendingRefresh(refresh, touch = 0) {
     await refresh.and(refresh.page().locator('[aria-disabled="true"]')).waitFor();
-    await squareRefresh(refresh, minSize);
+    await squareRefresh(refresh, touch);
   }
   async function delayed(target, url, response, exercise) {
     let attempts = 0;
@@ -116,6 +133,19 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     }
     if (routeError) throw routeError;
     return result;
+  }
+  // A session that lapses while the administration is open takes the page to the connexion screen, which says why
+  // (#249). Here the browser answers the 401 and the espace still knows the session: that screen sends the page on to
+  // the chat. What counts is that the page asked for it.
+  async function lapsed(target, url, exercise) {
+    await delayed(target, url, { status: 401 }, async release => {
+      const left = target.waitForRequest(request => request.isNavigationRequest()
+        && request.url() === `${origin}/connexion?session=expiree`);
+      await exercise();
+      release();
+      await left;
+      await target.waitForURL(address => new URL(address).pathname === '/');
+    });
   }
   async function assertColumns(table, names) {
     await table.waitFor();
@@ -411,9 +441,11 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         if (await table.count() || await button(target, 'Inviter une personne').count()) {
           throw Error(`Les données protégées sont encore affichées après ${status}.`);
         }
-        if (status === 401) await link(target, 'Se reconnecter').waitFor();
       });
     }
+    await target.reload();
+    await table.waitFor();
+    await lapsed(target, usersApi, () => button(target, 'Actualiser').click());
   }
   async function checkCredits(administrationUrl) {
     const creditsUrl = `${administrationUrl}?onglet=credits`;
@@ -549,19 +581,19 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await target.goto(creditsUrl);
       if (!await target.evaluate(() => matchMedia('(pointer: coarse)').matches)) throw Error('Pointeur tactile attendu.');
       const refresh = button(target, 'Actualiser');
-      await squareRefresh(refresh, 48);
+      await squareRefresh(refresh, 44);
       await delayed(target, creditsApi, null, async release => {
         await refresh.tap();
-        await pendingRefresh(refresh, 48);
+        await pendingRefresh(refresh, 44);
         release();
         await refresh.and(target.locator(':not([aria-disabled="true"])')).waitFor();
       });
       await modify(target).tap();
       const explicitRefresh = button(target, 'Actualiser les budgets');
-      await squareRefresh(explicitRefresh, 48);
+      await squareRefresh(explicitRefresh, 44);
       await delayed(target, creditsApi, null, async release => {
         await explicitRefresh.tap();
-        await pendingRefresh(explicitRefresh, 48);
+        await pendingRefresh(explicitRefresh, 44);
         release();
         await explicitRefresh.waitFor({ state: 'detached' });
       });
@@ -778,7 +810,6 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
         await page.getByText(message, { exact: true }).waitFor();
         await table.waitFor({ state: 'detached' });
         await reasonField(page).waitFor({ state: 'detached' });
-        if (status === 401) await link(page, 'Se reconnecter').waitFor();
         await link(page, 'Journal').click();
         await page.getByText(message, { exact: true }).waitFor();
         await link(page, 'Crédits').click();
@@ -789,6 +820,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await page.waitForURL(creditsUrl);
       await readBudget('125');
     }
+    await editBudget(page, '130', 'Session expirée pendant l’enregistrement');
+    await lapsed(page, `${creditsApi}/allocations`, () => save(page).click());
+    await page.goto(creditsUrl);
+    await readBudget('125');
     for (const [status, message] of accessErrors) {
       await editBudget(page, '130', 'Brouillon après perte de droits');
       await delayed(page, `${origin}/api/admin/journal`, { status }, async release => {
@@ -1079,7 +1114,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await checkEmailAlert(duplicateEmail);
       if (await dialog.getByRole('alert').filter({ hasText: invalidAddress }).isVisible()
         || attempts() !== 1) throw Error('Une seconde soumission a écrasé le refus de l’adresse valide.');
-      await unchanged('Le refus de l’adresse dans le dialogue', before, input, submit, dismiss);
+      await grewUpwards('Le refus de l’adresse dans le dialogue', before, input, submit, dismiss);
     });
     await input.fill(`${email.replace('@', '+correction@')}`);
     await delayed(page, invitationsApi, { status: 503 }, async release => {
@@ -1087,7 +1122,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await button(dialog, 'En cours…').waitFor();
       release();
       await dialog.getByRole('status').getByText('L’action n’a pas été confirmée. Vérifiez la liste avant de réessayer.').waitFor();
-      await unchanged('L’échec d’action dans le dialogue', before, input, submit, dismiss);
+      await grewUpwards('L’échec d’action dans le dialogue', before, input, submit, dismiss);
     });
     await input.fill(email);
     await page.bringToFront();

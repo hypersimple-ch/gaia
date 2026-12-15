@@ -3,6 +3,7 @@
 import { Checkbox, GaiaModal, Input, Label, Pictogram, TextField, type CheckboxProps } from "@gaia/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
+import { sessionFetch } from "../../../lib/session-fetch";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
 
 export type UserAction =
@@ -118,7 +119,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
   onClose: () => void;
   onChanged: (message: string) => void;
   onRefresh: () => void;
-  onAccessLost: (status: 401 | 403) => void;
+  onAccessLost: () => void;
 }) {
   const id = useId();
   const request = useRef<AbortController | null>(null);
@@ -171,12 +172,12 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     setBusy(true);
     setError(undefined);
     try {
-      const response = await fetch(url, {
+      const response = await sessionFetch(url, {
         method, cache: "no-store", signal: controller.signal,
         ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
       });
-      if (response.status === 401 || response.status === 403) {
-        onAccessLost(response.status);
+      if (response.status === 403) {
+        onAccessLost();
         onClose();
         return;
       }

@@ -97,8 +97,7 @@ export const creditAlertsStatement = `insert into gaia_credit_alert (id, cycle_i
 export const noThreads = [];
 export const noModel = { models: [] };
 
-// The errors of the chat's interfaces: no chat or no model to answer (HTTP 503), a session that is no
-// longer a member's (HTTP 401), a conversation busy elsewhere (HTTP 409).
+// The errors of the chat's interfaces: no chat or no model to answer (HTTP 503), a conversation busy elsewhere
+// (HTTP 409). A session that is no longer a member's (HTTP 401) leads to the connexion screen.
 export const unavailable = { error: 'unavailable' };
-export const unauthorized = { error: 'unauthorized' };
 export const busy = { error: 'busy' };

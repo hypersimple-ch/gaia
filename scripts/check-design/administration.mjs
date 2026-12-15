@@ -18,9 +18,6 @@ export const noEvent = answered(200, ({ donnees }) => ({ ...donnees.journal, eve
 // What an administration interface answers someone who is no longer administrateur d'entreprise.
 export const forbidden = answered(403, { error: 'forbidden' });
 
-// What an administration interface answers once the session has lapsed: as to someone signed out.
-export const sessionExpired = answered(401, { error: 'unauthorized' });
-
 // What an administration interface answers when the espace fails unexpectedly: the text of its server's
 // default error handler (Hono's), which no espace gives on demand, so that no test compares it. The page
 // reads its status only.

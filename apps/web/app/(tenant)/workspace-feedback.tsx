@@ -3,6 +3,7 @@
 import { ActionToast, Button, GaiaModal, GaiaTextArea, Pictogram, restoreTriggerFocus } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { sessionFetch } from '../../lib/session-fetch';
 import { activeAdminTab } from './administration/admin-tabs';
 
 // The page joined to an avis d’utilisateur: a closed list the espace checks. Never the address, a
@@ -53,7 +54,7 @@ export function WorkspaceFeedback({ administration }: { administration: boolean 
     setError(undefined);
     let accepted = false;
     try {
-      const response = await fetch('/api/feedback', {
+      const response = await sessionFetch('/api/feedback', {
         method: 'POST', cache: 'no-store', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text, page: administration ? adminPages[activeAdminTab(params).id] : 'chat' }),

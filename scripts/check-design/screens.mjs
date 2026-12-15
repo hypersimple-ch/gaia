@@ -649,18 +649,11 @@ export const screens = [
         },
       },
       {
+        // A lapsed session is not shown here: it leads to the connexion screen, in its state « accès retiré,
+        // session expirée ».
         etat: 'accès retiré',
         reponses: { 'GET /api/admin/users': administration.forbidden },
         reached: accessRemoved,
-      },
-      {
-        etat: 'accès retiré', variante: 'session expirée',
-        reponses: { 'GET /api/admin/users': administration.sessionExpired },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
-          await page.getByText('Votre session a expiré.', { exact: true }).waitFor();
-          await page.getByRole('link', { name: 'Se reconnecter' }).waitFor();
-        },
       },
       { etat: 'menu ouvert', reached: accountMenu(usersTab) },
     ],
@@ -923,9 +916,9 @@ export const screens = [
         },
       },
       {
-        // The session has lapsed meanwhile.
+        // The espace cannot be reached. A lapsed session would lead to the connexion screen instead.
         etat: 'erreur sous un champ', variante: 'avis de crédits', session: 'administrateur',
-        reponses: { ...withHistory, [acknowledgeRequest]: answered(401, chat.unauthorized) },
+        reponses: { ...withHistory, [acknowledgeRequest]: answered(503, chat.unavailable) },
         async reached(page) {
           await acknowledged(page);
           await page.getByText('Impossible de marquer cette alerte comme lue. Réessayez.').waitFor();

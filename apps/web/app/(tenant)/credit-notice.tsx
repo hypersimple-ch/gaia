@@ -3,6 +3,7 @@
 import { ActionButton, Notice, Pictogram } from "@gaia/ui";
 import { useState } from "react";
 import type { CreditAlert } from "../../lib/backend";
+import { sessionFetch } from "../../lib/session-fetch";
 import "./credit-notice.css";
 
 type Scope = "company" | "individual";
@@ -22,7 +23,7 @@ function CreditNotice({ alert: { id, startsOn, endsOn }, scope }: { alert: Credi
     setPending(true);
     setFailed(false);
     try {
-      const response = await fetch(`/api/credits/alerts/${id}/acknowledge`, {
+      const response = await sessionFetch(`/api/credits/alerts/${id}/acknowledge`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scope }),

@@ -3,6 +3,7 @@
 import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Pictogram, RefreshButton, TextField } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
+import { sessionFetch } from "../../../lib/session-fetch";
 import { CreditNotices } from "../credit-notice";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData } from "./admin-data";
 import { creditDraftDelta, useCreditDraft, useNextCreditDraft } from "./admin-credit-draft";
@@ -106,7 +107,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
   explicitRefreshing: boolean;
   loading: boolean;
   refreshFailed: boolean;
-  denyAccess: (status: 401 | 403) => void;
+  denyAccess: () => void;
   replaceData: (data: CreditSnapshot) => void;
 }) {
   const [draft, setDraft] = useCreditDraft();
@@ -145,14 +146,14 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
     setDraft(saving);
     let failure = "";
     try {
-      const response = await fetch("/api/admin/credits/allocations", {
+      const response = await sessionFetch("/api/admin/credits/allocations", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cycleId: draft.cycleId, allocations: changes, reason: reason.trim() }),
       });
-      if (response.status === 401 || response.status === 403) {
+      if (response.status === 403) {
         setDraft(null);
-        denyAccess(response.status);
+        denyAccess();
         return;
       }
       if (!response.ok) {
@@ -307,7 +308,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
 
 function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }: {
   snapshot: CreditSnapshot;
-  denyAccess: (status: 401 | 403) => void;
+  denyAccess: () => void;
   replaceData: (data: CreditSnapshot) => void;
   reload: () => void;
   loading: boolean;
@@ -333,13 +334,13 @@ function NextCreditCycle({ snapshot, denyAccess, replaceData, reload, loading }:
     setMessage("");
     let failure = "";
     try {
-      const response = await fetch("/api/admin/credits/next-allocations", {
+      const response = await sessionFetch("/api/admin/credits/next-allocations", {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cycleId: draft.cycleId, allocations: changes, reason: reason.trim() }),
       });
-      if (response.status === 401 || response.status === 403) {
+      if (response.status === 403) {
         setDraft(null);
-        denyAccess(response.status);
+        denyAccess();
         return;
       }
       if (!response.ok) {
