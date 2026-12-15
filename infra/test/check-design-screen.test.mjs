@@ -301,6 +301,35 @@ test('under Gaia par défaut, nuit and nuit-doux are silent', async (t) => {
     <div style="background: #E5E8ED; color: #263E6C">Nuit doux</div>`, { apparence: gaiaParDefaut }), []);
 });
 
+test('a text in blanc on nuit is the text the theme of the espace sets on its couleur primaire: black on a pale one', async (t) => {
+  const byName = Object.fromEntries(apparences.map((apparence) => [apparence.nom, apparence]));
+  const onNuit = { backgroundColor: '{colors.nuit}', textColor: '{colors.blanc}' };
+  const cases = [
+    ['Gaia par défaut', onNuit, '#263E6C', '#FFFFFF', []],
+    ['Gaia par défaut', onNuit, '#263E6C', '#000000', ['texte']],
+    ['Presque noir', onNuit, '#111111', '#FFFFFF', []],
+    ['Jaune', onNuit, '#F2C94C', '#000000', []],
+    ['Jaune', onNuit, '#F2C94C', '#FFFFFF', ['texte']],
+    ['Rouge', onNuit, '#D0453B', '#000000', []],
+    ['Gris', onNuit, '#8A8A8A', '#000000', []],
+    // Blanc on another background stays blanc, under any apparence.
+    ['Jaune', { backgroundColor: '{colors.obsidienne}', textColor: '{colors.blanc}' }, '#0F1115', '#FFFFFF', []],
+    ['Jaune', { backgroundColor: '{colors.obsidienne}', textColor: '{colors.blanc}' }, '#0F1115', '#000000', ['texte']],
+  ];
+  for (const [nom, entry, background, colour, expected] of cases) {
+    const findings = (await run(t, {
+      components: { piece: entry }, selecteurs: { piece: ['.piece'] }, apparence: byName[nom],
+      pages: [`<div class="piece" style="background: ${background}; color: ${colour}">Texte</div>`],
+    })).findings.filter((finding) => finding.component === 'piece');
+    assert.deepEqual(findings.map((finding) => finding.rule), expected, `${nom}, ${JSON.stringify(entry)}, ${colour} : ${JSON.stringify(findings)}`);
+  }
+  const { findings } = await run(t, {
+    components: { piece: onNuit }, selecteurs: { piece: ['.piece'] }, apparence: byName.Jaune,
+    pages: ['<div class="piece" style="background: #F2C94C; color: #FFFFFF">Texte</div>'],
+  });
+  assert.match(findings.find((finding) => finding.component === 'piece').expected, /#000000/);
+});
+
 test('every other apparence reports nuit and nuit-doux', async (t) => {
   for (const apparence of apparences.filter((other) => other !== gaiaParDefaut)) {
     assert.deepEqual(await stayingNuit(t, '<div style="background: #263E6C">Nuit</div><div style="background: #E5E8ED">Nuit doux</div>', { apparence }),

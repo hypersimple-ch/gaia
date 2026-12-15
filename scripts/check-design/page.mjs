@@ -7,7 +7,7 @@
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
 import { writeFileSync } from 'node:fs';
-import { shadesOf, shownApparence } from './apparences.mjs';
+import { shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
@@ -735,6 +735,14 @@ function espaceColours(colors, apparence) {
   }));
 }
 
+// What blanc stands for in a text on nuit: the text the theme of the displayed espace sets on its couleur
+// primaire, black on a pale one. Under Gaia par défaut, blanc itself.
+function textOnNuit(colors, apparence) {
+  const hex = textOnPrimary(apparence.couleurPrimaire);
+  const own = typeof colors.blanc === 'string' && colors.blanc.toUpperCase() === hex;
+  return { rgb: hexToRgb(hex), label: own ? `blanc ${colors.blanc}` : `texte sur la couleur primaire de l’espace ${hex} (blanc)` };
+}
+
 // The nuit tokens of DESIGN.md that the displayed espace must not show, given its own colours that stand for
 // them: none when its couleur primaire is nuit, as under Gaia par défaut and in the console fournisseur.
 function stayingNuit(colors, espace) {
@@ -775,10 +783,13 @@ function otherBackground(style, through, expected) {
 // The mismatches between what a component entry expects and one element: rule, what is compared, the value
 // found and the value DESIGN.md expects. A colour of the nuit tokens is that of the displayed espace.
 // `through` is what the element shows where it paints no background (see shownThrough).
-function* mismatches(expected, { style, width, height, through }, espace) {
+function* mismatches(expected, { style, width, height, through }, espace, onNuit) {
   const { rounded, typography, minHeight, size, padding } = expected;
-  const [backgroundColor, textColor, borderColor] = [expected.backgroundColor, expected.textColor, expected.borderColor]
+  const [backgroundColor, borderColor] = [expected.backgroundColor, expected.borderColor]
     .map((colour) => (colour && espace[colour.token]) ?? colour);
+  // A text in blanc on nuit follows the espace too: blanc stands for the text its theme sets on its couleur primaire.
+  const textColor = expected.textColor?.token === 'blanc' && expected.backgroundColor?.token === 'nuit'
+    ? onNuit : (expected.textColor && espace[expected.textColor.token]) ?? expected.textColor;
   const background = backgroundColor && otherBackground(style, through, backgroundColor);
   if (background) yield { rule: 'fond', what: 'fond', found: background, expected: backgroundColor.label };
   if (textColor && !sameColour(style.color, textColor)) {
@@ -989,6 +1000,7 @@ export function screenCheck(header) {
   async function inspect(page, apparence, { forcedColours = false } = {}) {
     await requirePassColours(page, { forcedColours });
     const espace = espaceColours(colors, apparence);
+    const onNuit = textOnNuit(colors, apparence);
     const nuitTokens = stayingNuit(colors, espace);
     // Roles are those Playwright computes, as `getByRole` finds them.
     const interactive = (await Promise.all(interactiveRoles.map(async (role) => (await page.getByRole(role).elementHandles())
@@ -1046,7 +1058,7 @@ export function screenCheck(header) {
           if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
           for (const element of elements) {
             const through = shownThrough(surfaces, element.node);
-            for (const { rule, what, found, expected } of mismatches(applied.expected, { ...element, through }, espace)) {
+            for (const { rule, what, found, expected } of mismatches(applied.expected, { ...element, through }, espace, onNuit)) {
               findings.push({
                 rule, property: what, component: applied.name, selector, element: element.label, box: element.box, apparence: apparence.nom, found, expected: String(expected),
                 message: `${what} : trouvé « ${found} », attendu « ${expected} » ; élément ${element.label}, sélecteur ${selector}.`,
