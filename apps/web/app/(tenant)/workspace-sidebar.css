@@ -7,6 +7,9 @@
 .workspace-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; min-width: 0; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, #eef2f6, #f7f9fb 60%); border-inline-end: 1px solid #ebeef2; }
 .workspace-sidebar-body { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
 .workspace-destinations { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
+/* A focus ring is drawn 4 px around its control (2 px away, 2 px wide). A box that scrolls cuts what passes its
+   edge: each one of the bar leaves the ring that room, taken from the margin around it, so nothing moves. */
+.workspace-sidebar-body, .workspace-destinations, .workspace-sidebar .chat-history { margin: -4px; padding: 4px; }
 .workspace-account-area { display: grid; flex: none; gap: .25rem; margin-block-start: auto; padding-block-start: 1rem; }
 .workspace-navigation-toggle { display: none; }
 .workspace-nav-link, .workspace-admin-new { display: flex; align-items: center; gap: .625rem; min-height: 2.125rem; padding: 0 .875rem; border: 1px solid transparent; border-radius: 10px; font-size: .875rem; text-decoration: none; color: inherit; }
@@ -42,5 +45,5 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
   .workspace-sidebar { position: static; height: auto; padding: .375rem .75rem; border: 0; border-bottom: 1px solid #ebeef2; }
   .workspace-navigation-toggle { align-self: end; display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding-inline: .625rem; border: 0; background: transparent; color: inherit; }
   .workspace-sidebar-body { display: none; }
-  .workspace-sidebar-body[data-open] { display: flex; max-height: 65dvh; padding-block: .5rem; }
+  .workspace-sidebar-body[data-open] { display: flex; max-height: 65dvh; margin-block: 0; padding-block: .5rem; }
 }
