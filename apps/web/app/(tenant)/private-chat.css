@@ -1,6 +1,6 @@
 .chat-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all { border-radius: 10px; }
-.chat-new { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 40px; padding: 0 14px; background: var(--surface); border: 1px solid var(--field-border); font-weight: 500; }
+.chat-new { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 40px; padding: 0 14px; background: var(--surface); border: 1px solid var(--muted); font-weight: 500; }
 .chat-history-search { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; color: var(--muted); background: var(--surface); border: 1px solid #c3ccd7; margin-bottom: 8px; }
 .chat-history-search[data-active], .chat-history-search:focus-within { border-color: var(--field-border); }
 .chat-history-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--foreground); outline: none; }
@@ -77,8 +77,8 @@
 /* A state of the conversation (« Génération arrêtée. », « Gaia rédige… ») is a line of text, without a frame;
    only an error keeps its frame. */
 .chat-composer-status:not([data-error]) { border: 0; padding-block: 0; }
-.chat-composer-status[data-error] { border: 2px solid #d4574e; background: #fdf5f4; }
-.chat-composer-status[data-error] svg { flex: none; color: #d4574e; margin-top: 2px; }
+.chat-composer-status[data-error] { border-color: var(--rouge-texte); background: #fdf5f4; }
+.chat-composer-status[data-error] svg { flex: none; color: var(--rouge-texte); margin-top: 2px; }
 .chat-composer-status strong { font-weight: 600; }
 .chat-composer-status small { display: block; font-size: 13.5px; }
 .chat-composer-status:empty { display: none; }
