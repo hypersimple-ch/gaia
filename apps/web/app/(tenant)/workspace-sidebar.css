@@ -4,7 +4,7 @@
 .gaia-shell:has(.workspace-sidebar) > .gaia-brand img { max-width: 8.25rem; max-height: 3rem; object-fit: contain; }
 .gaia-shell:has(.workspace-sidebar) > .gaia-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gaia-shell .private-chat, .workspace-admin-frame { display: grid; grid-template-columns: var(--workspace-rail) minmax(0, 1fr); min-height: 100dvh; align-items: start; }
-.workspace-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; min-width: 0; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, #eef2f6, #f7f9fb 60%); border-inline-end: 1px solid #ebeef2; }
+.workspace-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; min-width: 0; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, #eef2f6), var(--gaia-sidebar-bottom, #f7f9fb) 60%); border-inline-end: 1px solid #ebeef2; }
 .workspace-sidebar-body { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
 .workspace-destinations { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
 /* A focus ring is drawn 4 px around its control (2 px away, 2 px wide). A box that scrolls cuts what passes its
@@ -30,7 +30,7 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
    address starts where their labels do. */
 .workspace-account summary { display: flex; align-items: center; gap: 5px; min-height: 3rem; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: .875rem; cursor: pointer; list-style: none; }
 .workspace-account summary::-webkit-details-marker { display: none; }
-.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: #dde4ec; color: var(--foreground); font-weight: 600; }
+.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: var(--gaia-user-bubble, #dde4ec); color: var(--foreground); font-weight: 600; }
 .workspace-identity { flex: 1; min-width: 0; display: grid; gap: .1rem; }
 .workspace-identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-identity small, .workspace-history-heading { color: var(--muted); font-size: .8125rem; }

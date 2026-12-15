@@ -51,7 +51,7 @@
 .chat-message-markdown { white-space: normal; min-width: 0; }
 .chat-message:not(.chat-user) > p:not(.chat-message-text) { margin-top: 8px; font-size: 13.5px; color: var(--muted); }
 .chat-user { align-self: flex-end; max-width: min(520px, 85%); }
-.chat-user .chat-message-text { background: #dde4ec; border-radius: 18px 18px 6px 18px; padding: 10px 16px; }
+.chat-user .chat-message-text { background: var(--gaia-user-bubble, #dde4ec); border-radius: 18px 18px 6px 18px; padding: 10px 16px; }
 .chat-assistant { align-self: stretch; min-width: 0; }
 .chat-message-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
 .chat-user .chat-message-toolbar { margin-top: 2px; justify-content: flex-end; }
@@ -105,7 +105,7 @@
 .chat-result time { color: var(--muted); font-size: 13px; }
 .chat-result-snippet { grid-column: 1 / -1; font-size: 14px; color: var(--muted); white-space: pre-wrap; }
 .chat-result:hover { background: #f1f4f8; }
-.chat-result mark { background: #e5e8ed; color: var(--foreground); border-radius: 4px; }
+.chat-result mark { background: var(--gaia-accent-soft, #e5e8ed); color: var(--foreground); border-radius: 4px; }
 .chat-search-results .chat-search-help { margin-top: 10px; font-size: 13.5px; }
 .private-chat .chat-history-search input:is(:focus-visible, [data-focus-visible]) { outline: none; }
 .chat-history-search:has(input:is(:focus-visible, [data-focus-visible])) { outline: 2px solid var(--focus); outline-offset: -2px; }
