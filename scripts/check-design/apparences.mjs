@@ -109,13 +109,17 @@ export function consoleFailure(shown) {
     : `l’écran n’affiche pas le thème de Gaia : couleur primaire « ${shown.accent || 'absente'} », attendu « ${nuit} ».`;
 }
 
-// The colours of the displayed espace that stand for the nuit palette colours of DESIGN.md: its couleur
-// primaire corrigée for nuit, and for nuit-doux the pale shade the apparence module derives from its couleur
-// primaire (as the theme derives its other shades from Gaia's navy). Under Gaia par défaut, they are nuit and
-// nuit-doux themselves.
-export function shadesOf(couleurPrimaire, { 'nuit-doux': nuitDoux }) {
+// The colours of the displayed espace that stand for palette colours of DESIGN.md: its couleur primaire
+// corrigée for nuit, and for each nuance de marque (`nuances`, the names of the palette colours that follow
+// the hue of the couleur primaire) the shade the apparence module derives from its couleur primaire at the
+// lightness of that colour, as the theme of the espace does (packages/ui/src/theme.ts). Under Gaia par défaut,
+// they are the palette colours themselves.
+export function shadesOf(couleurPrimaire, colors, nuances = ['nuit-doux']) {
   const shades = { nuit: paintedPrimary(couleurPrimaire) };
-  if (typeof nuitDoux === 'string' && isHexColour(nuitDoux)) shades['nuit-doux'] = rgbToHex(hexToRgb(brandShades(couleurPrimaire)(nuitDoux)));
+  const shade = brandShades(couleurPrimaire);
+  for (const token of nuances) {
+    if (typeof colors[token] === 'string' && isHexColour(colors[token])) shades[token] = rgbToHex(hexToRgb(shade(colors[token])));
+  }
   return shades;
 }
 

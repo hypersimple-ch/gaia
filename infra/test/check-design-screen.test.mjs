@@ -38,12 +38,12 @@ function designRoot(t, header) {
 }
 
 // One run of the check over static pages, one after the other, given the component entries, the selectors
-// and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
-// pages are 1366 px wide unless `width` is given, and rendered under forced-colours emulation with
-// `forcedColours`. The findings of the rules that have tests of their own (contrast, distinction, errors,
+// and the exceptions of a minimal DESIGN.md (with other keys of its header, such as `colors` and `nuances`,
+// if given): the findings of the pages, then those of the whole run. The pages are 1366 px wide unless
+// `width` is given, and rendered under forced-colours emulation with `forcedColours`. The findings of the rules that have tests of their own (contrast, distinction, errors,
 // overflow, forced colours, logo) are left out, unless `all` is set.
-async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false }) {
-  const root = designRoot(t, { components, selecteurs, exceptions });
+async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false, ...header }) {
+  const root = designRoot(t, { components, selecteurs, exceptions, ...header });
   const check = screenCheck(readHeader(root));
   const found = [];
   for (const body of pages) {
@@ -244,6 +244,55 @@ for (const apparence of apparences) {
     }
   });
 }
+
+// The nuances de marque: the palette colours DESIGN.md says follow the hue of the couleur primaire. Under
+// Rouge, the shades the apparence module derived once for #DDE4EC and #757D89, written here by hand; under
+// Presque noir, a colour without a hue, greys of the same lightness.
+test('a palette colour DESIGN.md lists in nuances follows the hue of the couleur primaire, at its own lightness; the others stay literal', async (t) => {
+  const byName = Object.fromEntries(apparences.map((apparence) => [apparence.nom, apparence]));
+  const colors = { ...tokens.colors, 'bulle-utilisateur': '#DDE4EC', 'gris-champ': '#757D89', 'gris-filet': '#E2E7ED' };
+  const bubble = { backgroundColor: '{colors.bulle-utilisateur}' };
+  const field = { borderColor: '{colors.gris-champ}' };
+  const listed = { colors, nuances: ['bulle-utilisateur', 'gris-champ'] };
+  const cases = [
+    ['Rouge', listed, bubble, 'background: #F4D5D6', []],
+    ['Rouge', listed, bubble, 'background: #DDE4EC', ['fond']],
+    ['Rouge', listed, bubble, 'background: #F4D5D7', ['fond']],
+    ['Rouge', listed, field, 'border: 1px solid #946A6A', []],
+    ['Rouge', listed, field, 'border: 1px solid #757D89', ['contour']],
+    ['Presque noir', listed, bubble, 'background: #E5E5E5', []],
+    ['Presque noir', listed, field, 'border: 1px solid #7F7F7F', []],
+    ['Gaia par défaut', listed, bubble, 'background: #DDE4EC', []],
+    ['Gaia par défaut', listed, field, 'border: 1px solid #757D89', []],
+    // A palette colour that is not listed stays literal, whatever the apparence.
+    ['Rouge', listed, { borderColor: '{colors.gris-filet}' }, 'border: 1px solid #E2E7ED', []],
+    ['Rouge', { colors }, bubble, 'background: #DDE4EC', []],
+    ['Rouge', { colors }, bubble, 'background: #F4D5D6', ['fond']],
+    // nuit-doux is one, listed or not.
+    ['Rouge', listed, { backgroundColor: '{colors.nuit-doux}' }, 'background: #F2E1E0', []],
+    ['Rouge', { colors, nuances: ['nuit-doux', 'bulle-utilisateur'] }, { backgroundColor: '{colors.nuit-doux}' }, 'background: #F2E1E0', []],
+  ];
+  for (const [nom, design, entry, style, expected] of cases) {
+    const findings = (await run(t, {
+      ...design, components: { piece: entry }, selecteurs: { piece: ['.piece'] }, apparence: byName[nom],
+      pages: [`<div class="piece" style="${style}; color: #0F1115">Texte</div>`],
+    })).findings.filter((finding) => finding.component === 'piece');
+    assert.deepEqual(findings.map((finding) => finding.rule), expected, `${nom}, ${JSON.stringify(design.nuances)}, ${JSON.stringify(entry)} (${style}) : ${JSON.stringify(findings)}`);
+  }
+  const { findings } = await run(t, {
+    ...listed, components: { piece: field }, selecteurs: { piece: ['.piece'] }, apparence: byName.Rouge,
+    pages: ['<div class="piece" style="border: 1px solid #757D89; color: #0F1115">Texte</div>'],
+  });
+  assert.deepEqual(findings.map(({ rule, found, expected }) => [rule, found, expected]),
+    [['contour', '#757D89', 'nuance de la couleur primaire #946A6A (gris-champ)']]);
+});
+
+test('nuances that is not a list of palette colours stops the inspection', async (t) => {
+  // nuit is the couleur primaire itself, not a shade drawn from it.
+  for (const nuances of ['nuit-doux', ['absente'], [4], { 'nuit-doux': true }, ['nuit-doux', 'nuit']]) {
+    await unreadable(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece'] }, nuances });
+  }
+});
 
 test('a finding under another apparence names the couleur primaire it expects', async (t) => {
   const jaune = apparences.find((apparence) => apparence.nom === 'Jaune');

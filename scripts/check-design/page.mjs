@@ -11,7 +11,7 @@ import { paintedPrimary, shadesOf, shownApparence, textOnPrimary } from './appar
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
-import { DesignError, readExceptions, screenRules } from './design.mjs';
+import { DesignError, readExceptions, readNuances, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 
 // The computed properties the comparison reads.
@@ -729,13 +729,13 @@ function drawnRadii(corners, width, height) {
 // The family a text is set in: the first of the list, whatever its quotes and letter case.
 const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').toLowerCase();
 
-// The colours of the displayed espace that nuit and nuit-doux stand for, as expected colours. Under Gaia par
-// défaut, they are the tokens themselves, named as DESIGN.md names them.
-function espaceColours(colors, apparence) {
-  const labels = { nuit: 'couleur primaire de l’espace', 'nuit-doux': 'teinte pâle de la couleur primaire' };
-  return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors)).map(([token, hex]) => {
+// The colours of the displayed espace that nuit and the nuances de marque stand for, as expected colours.
+// Under Gaia par défaut, they are the tokens themselves, named as DESIGN.md names them.
+function espaceColours(colors, nuances, apparence) {
+  const labelOf = (token) => (token === 'nuit' ? 'couleur primaire de l’espace' : 'nuance de la couleur primaire');
+  return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors, nuances)).map(([token, hex]) => {
     const own = typeof colors[token] === 'string' && colors[token].toUpperCase() === hex;
-    return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labels[token]} ${hex} (${token})` }];
+    return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labelOf(token)} ${hex} (${token})` }];
   }));
 }
 
@@ -994,6 +994,7 @@ export function screenCheck(header) {
   const oneRule = Map.groupBy(exceptions.filter(({ rule }) => rule), ({ rule }) => rule);
   const compared = components.filter((component) => !component.planned);
   const colors = header.tokens.colors ?? {};
+  const nuances = readNuances(header);
   // The primary actions, which must stay apart from the destructive action, by the background of its entry:
   // a colour it will have once built, while it is still prevue.
   const primarySelectors = compared.filter(({ name }) => name.startsWith('button-primary')).flatMap(({ selectors }) => selectors);
@@ -1003,7 +1004,7 @@ export function screenCheck(header) {
 
   async function inspect(page, apparence, { forcedColours = false } = {}) {
     await requirePassColours(page, { forcedColours });
-    const espace = espaceColours(colors, apparence);
+    const espace = espaceColours(colors, nuances, apparence);
     const onNuit = textOnNuit(colors, apparence);
     const nuitTokens = stayingNuit(colors, espace);
     // Roles are those Playwright computes, as `getByRole` finds them.

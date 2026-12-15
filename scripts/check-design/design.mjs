@@ -127,6 +127,21 @@ function palette(tokens) {
   });
 }
 
+// The nuances de marque: the palette colours that follow the hue of the couleur primaire of the displayed
+// espace, each at its own lightness (`nuances`, a list of names of `colors`). nuit-doux is one, listed or
+// not; nuit is the couleur primaire itself. A malformed list stops the check, as an unreadable header does.
+export function readNuances({ tokens }) {
+  const list = tokens.nuances ?? [];
+  const colors = isTable(tokens.colors) ? tokens.colors : {};
+  if (!Array.isArray(list)) fail('nuances, dans DESIGN.md, doit être une liste de noms de couleurs de colors.');
+  for (const name of list) {
+    if (typeof name !== 'string' || name === 'nuit' || typeof colors[name] !== 'string' || !isHexColour(colors[name])) {
+      fail(`nuances, dans DESIGN.md : « ${name} » doit être une couleur de colors écrite en hexadécimal, autre que nuit.`);
+    }
+  }
+  return [...new Set(['nuit-doux', ...list])];
+}
+
 // Length tokens, given as [path in DESIGN.md, name, value]: rounded, or each typography style's fontSize.
 function lengthTokens(entries) {
   return entries.map(([path, name, value]) => {
