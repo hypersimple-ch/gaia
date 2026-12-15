@@ -55,7 +55,7 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
         <p>Le choix vaut pour vos prochains messages. Les réponses déjà données gardent leur modèle.</p>
       </Popover>
     </Select>
-    {loaded && (failed || !active) && <span role="status">{failed ? 'Catalogue indisponible.' : selection ? 'Préférence retirée. Un secours approuvé peut être utilisé.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} {failed ? <ActionButton isPending={refreshing} isDisabled={disabled} onPress={onRefresh}>Réessayer</ActionButton> : <RefreshButton aria-label="Actualiser le catalogue" isPending={refreshing} isDisabled={disabled} onPress={onRefresh} />}</span>}
+    {loaded && (failed || !active) && <span role="status">{failed ? 'Catalogue indisponible.' : selection ? 'Préférence retirée. Un secours approuvé peut être utilisé.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} {failed ? <ActionButton variant="ghost" size="sm" isPending={refreshing} isDisabled={disabled} onPress={onRefresh}>Réessayer</ActionButton> : <RefreshButton aria-label="Actualiser le catalogue" isPending={refreshing} isDisabled={disabled} onPress={onRefresh} />}</span>}
   </div>;
 }
 

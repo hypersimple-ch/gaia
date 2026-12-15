@@ -54,10 +54,12 @@ const uncertainAction = "L’action n’a pas été confirmée. Vérifiez la lis
 const missingTarget = "Cette invitation ou ce membre n’est plus dans la liste.";
 const selectedLink = "Le lien est sélectionné. Copiez-le avec le raccourci de votre appareil.";
 
-function Feedback({ id, message, reserve, error = false, field = false }: {
+// The place of a message: under a field, one line kept free, never the lines of the longest message
+// (DESIGN.md); elsewhere, the sentences given in `reserve`, or nothing: the message comes when it is there.
+function Feedback({ id, message, reserve = [], error = false, field = false }: {
   id?: string;
   message?: string;
-  reserve: readonly string[];
+  reserve?: readonly string[];
   error?: boolean;
   field?: boolean;
 }) {
@@ -273,7 +275,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
                   }
                 }} />
               <Feedback field error id={`${id}-email-error`} message={error?.email ? error.message : undefined}
-                reserve={[invalidEmail, errors.invitation_pending!, errors.member_exists!]} />
+                reserve={["\u00a0"]} />
             </TextField>
           )}
           {editRights && <fieldset className="tenant-admin-options" disabled={busy}>
@@ -285,8 +287,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
             <RightOption name="designer" label="Designer" defaultSelected={target?.designer}
               isDisabled={busy} autoFocus={lastAdmin} description="Peut modifier la charte et les modèles de documents." />
           </fieldset>}
-          <Feedback error message={!error?.email ? error?.message : undefined}
-            reserve={action.kind === "member-rights" ? [uncertainAction, missingTarget, errors.last_admin!] : [uncertainAction, missingTarget]} />
+          <Feedback error message={!error?.email ? error?.message : undefined} />
         </form>
       )}
     </GaiaModal>

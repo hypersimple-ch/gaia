@@ -25,7 +25,7 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
 .workspace-account { padding-top: .25rem; }
 .workspace-account summary { display: flex; align-items: center; gap: .625rem; min-height: 3rem; padding: 6px 8px 6px 6px; border-radius: 10px; font-size: .875rem; cursor: pointer; list-style: none; }
 .workspace-account summary::-webkit-details-marker { display: none; }
-.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: #f1f4f8; color: #0f1115; font-weight: 600; }
+.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: #dde4ec; color: #0f1115; font-weight: 600; }
 .workspace-identity { flex: 1; min-width: 0; display: grid; gap: .1rem; }
 .workspace-identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-identity small, .workspace-history-heading { color: var(--muted); font-size: .8125rem; }

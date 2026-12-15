@@ -1160,7 +1160,11 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-table-scroll {
-  max-inline-size: 100%;
+  /* 4 px of room on each side, so that the scroll does not cut the focus ring of a field or a button at
+     the edge of the table; the table itself stays in place. */
+  max-inline-size: calc(100% + 0.5rem);
+  margin-inline: -0.25rem;
+  padding-inline: 0.25rem;
   overflow-x: auto;
   container: gaia-table / inline-size;
 }

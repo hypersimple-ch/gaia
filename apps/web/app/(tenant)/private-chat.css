@@ -36,6 +36,8 @@
 .chat-rename-field { min-width: 100px; flex: 1; }
 .chat-rename-field input { width: 100%; min-height: 36px; border: 1px solid var(--field-border); border-radius: 10px; padding: 0 12px; }
 .chat-rename-form p { flex-basis: 100%; color: var(--muted); font-size: 13.5px; }
+/* On a phone, the title takes the whole line; its two buttons go under it, on the right. */
+@media (max-width: 48rem) { .chat-rename-form { justify-content: flex-end; } .chat-rename-field { flex-basis: 100%; } }
 .chat-messages { overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 22px max(24px, calc((100% - var(--chat-width)) / 2)) 48px; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; }
 .chat-workspace-empty { grid-template-rows: minmax(0, 1fr); overflow-y: auto; }
 .chat-empty { align-self: safe center; justify-self: center; width: min(calc(var(--chat-width) + 48px), 100%); padding: 0 24px 108px; text-align: center; }
@@ -72,6 +74,9 @@
 .chat-credit-notices .credit-notice-content { border-color: #d4574e; background: var(--surface); border-radius: 12px; }
 .chat-credit-notices .credit-notice-content > svg { color: #d4574e; }
 .chat-composer-status { display: flex; align-items: flex-start; gap: 10px; color: var(--foreground); font-size: 14px; border: 1px solid var(--field-border); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }
+/* A state of the conversation (« Génération arrêtée. », « Gaia rédige… ») is a line of text, without a frame;
+   only an error keeps its frame. */
+.chat-composer-status:not([data-error]) { border: 0; padding-block: 0; }
 .chat-composer-status[data-error] { border: 2px solid #d4574e; background: #fdf5f4; }
 .chat-composer-status[data-error] svg { flex: none; color: #d4574e; margin-top: 2px; }
 .chat-composer-status strong { font-weight: 600; }
