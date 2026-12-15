@@ -92,4 +92,8 @@ test('a model that disappeared after a successful discovery refuses any new assi
     connectionName: 'clé 1', connectionLabel: 'A/clé 1', available: false,
     capabilities: [], contextWindow: null, maxOutputTokens: null, priceLabel: 'non communiqué',
   });
+  const storedWithLimits = { ...stored, model: 'deleted-v1', contextWindow: 128_000, maxOutputTokens: 4_096 };
+  const fallbackView = assignmentView(registry, storedWithLimits);
+  assert.equal(fallbackView.contextWindow, 128_000);
+  assert.equal(fallbackView.maxOutputTokens, 4_096);
 });

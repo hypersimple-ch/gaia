@@ -3,6 +3,7 @@
 import { Checkbox, CopyableField, GaiaModal, Input, Label, Pictogram, TextField, type CheckboxProps } from "@gaia/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
+import { sessionFetch } from "../../../lib/session-fetch";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
 
 export type UserAction =
@@ -54,10 +55,12 @@ const uncertainAction = "L’action n’a pas été confirmée. Vérifiez la lis
 const missingTarget = "Cette invitation ou ce membre n’est plus dans la liste.";
 const selectedLink = "Le lien est sélectionné. Copiez-le avec le raccourci de votre appareil.";
 
-function Feedback({ id, message, reserve, error = false, field = false }: {
+// The place of a message: under a field, one line kept free, never the lines of the longest message
+// (DESIGN.md); elsewhere, the sentences given in `reserve`, or nothing: the message comes when it is there.
+function Feedback({ id, message, reserve = [], error = false, field = false }: {
   id?: string;
   message?: string;
-  reserve: readonly string[];
+  reserve?: readonly string[];
   error?: boolean;
   field?: boolean;
 }) {
@@ -116,7 +119,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
   onClose: () => void;
   onChanged: (message: string) => void;
   onRefresh: () => void;
-  onAccessLost: (status: 401 | 403) => void;
+  onAccessLost: () => void;
 }) {
   const id = useId();
   const request = useRef<AbortController | null>(null);
@@ -167,12 +170,12 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     setBusy(true);
     setError(undefined);
     try {
-      const response = await fetch(url, {
+      const response = await sessionFetch(url, {
         method, cache: "no-store", signal: controller.signal,
         ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
       });
-      if (response.status === 401 || response.status === 403) {
-        onAccessLost(response.status);
+      if (response.status === 403) {
+        onAccessLost();
         onClose();
         return;
       }
@@ -249,6 +252,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
               <Label className="gaia-label">Adresse e-mail</Label>
               <Input className="gaia-input" autoComplete="off" maxLength={254} spellCheck={false} autoCapitalize="none"
                 aria-describedby={error?.email ? `${id}-email-error` : undefined}
+                aria-errormessage={error?.email ? `${id}-email-error` : undefined}
                 onInvalid={event => {
                   event.preventDefault();
                   const { validity } = event.currentTarget;
@@ -258,7 +262,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
                   }
                 }} />
               <Feedback field error id={`${id}-email-error`} message={error?.email ? error.message : undefined}
-                reserve={[invalidEmail, errors.invitation_pending!, errors.member_exists!]} />
+                reserve={["\u00a0"]} />
             </TextField>
           )}
           {editRights && <fieldset className="tenant-admin-options" disabled={busy}>
@@ -270,8 +274,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
             <RightOption name="designer" label="Designer" defaultSelected={target?.designer}
               isDisabled={busy} autoFocus={lastAdmin} description="Peut modifier la charte et les modèles de documents." />
           </fieldset>}
-          <Feedback error message={!error?.email ? error?.message : undefined}
-            reserve={action.kind === "member-rights" ? [uncertainAction, missingTarget, errors.last_admin!] : [uncertainAction, missingTarget]} />
+          <Feedback error message={!error?.email ? error?.message : undefined} />
         </form>
       )}
     </GaiaModal>

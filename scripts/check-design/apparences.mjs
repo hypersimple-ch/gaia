@@ -2,7 +2,7 @@
 // different clients would set it: Gaia's own, then four that break the interface in different ways. Their
 // logos live at a fictitious address that the check serves itself, by intercepting the browser's requests:
 // no logo request leaves the machine.
-import { brandShades } from '../../packages/provisioning/src/appearance.js';
+import { brandActionPalette, brandShades } from '../../packages/provisioning/src/appearance.js';
 import { hexToRgb, isHexColour, rgbToHex } from './colours.mjs';
 
 // The fictitious address of the logos. `.invalid` is never resolved (RFC 2606).
@@ -111,3 +111,8 @@ export function shadesOf(couleurPrimaire, { 'nuit-doux': nuitDoux }) {
   if (typeof nuitDoux === 'string' && isHexColour(nuitDoux)) shades['nuit-doux'] = rgbToHex(hexToRgb(brandShades(couleurPrimaire)(nuitDoux)));
   return shades;
 }
+
+// The colour of a text on the couleur primaire of the espace: the one its theme sets on its primary buttons,
+// white or black, whichever reads better on it (packages/provisioning/src/appearance.js). Under Gaia par défaut,
+// blanc.
+export const textOnPrimary = (couleurPrimaire) => rgbToHex(hexToRgb(brandActionPalette(couleurPrimaire).foreground));

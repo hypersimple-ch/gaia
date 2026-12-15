@@ -1,30 +1,5 @@
-.tenant-admin {
-  background: var(--surface);
-  display: grid;
-  min-inline-size: 0;
-  min-block-size: 0;
-}
-
 .tenant-admin > .gaia-panel {
   grid-template-rows: 3.5rem auto minmax(0, 1fr);
-  min-block-size: 0;
-  gap: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.tenant-admin .panel-heading {
-  align-content: center;
-  padding-inline: 1.75rem;
-  border-block-end: 1px solid var(--border);
-}
-
-.tenant-admin .panel-heading h1 {
-  font-size: 1.25rem;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
 }
 
 /* A full-width bar: its tabs start at its own padding, not at the page text. */
@@ -36,22 +11,8 @@
   align-items: end;
 }
 
-.tenant-admin-panel {
-  min-inline-size: 0;
-  min-block-size: 0;
-  overflow: auto;
-  padding: 1.875rem 2.5rem 3rem;
-  scrollbar-width: thin;
-}
-
-@media (width <= 1100px) {
-  .tenant-admin-panel { padding-inline: 1.5rem; }
-}
-
 @media (width < 600px) {
-  .tenant-admin .panel-heading { padding-inline: 1rem; }
   .tenant-admin .gaia-tab-navigation { padding-inline: 0.5rem; }
-  .tenant-admin-panel { padding: 1.25rem 1rem 2rem; }
 }
 .tenant-admin-loading-status {
   position: absolute;
@@ -180,7 +141,7 @@
   border: 1px solid #a9b0bc;
   border-radius: 7px;
   color: var(--foreground);
-  font-size: 0.78125rem;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -252,6 +213,7 @@
 
 @supports (corner-shape: squircle) {
   .tenant-credit-totals { border-radius: 26px; corner-shape: squircle; }
+  .tenant-credit-field .gaia-input { border-radius: 999px; corner-shape: squircle; }
 }
 
 .tenant-credit-totals > div {
@@ -346,7 +308,7 @@
 
 .tenant-credit-field .gaia-input {
   inline-size: 100%;
-  min-block-size: 2.5rem;
+  min-block-size: 2.75rem;
   border-radius: var(--field-radius);
   font-size: max(1rem, 1em);
 }

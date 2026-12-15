@@ -9,7 +9,9 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import { migrate } from '../dist/migrate.js';
 import { fundFirstMember } from './credit-setup.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -19,6 +21,7 @@ const keys = { a1: 'cle-de-test-A-1-0123456789', b1: 'cle-de-test-B-1-0123456789
 
 async function tenant(t, { testOrigins }) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
   const database = `gaia_chatcat_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${database}`);
   const connection = new URL(databaseUrl);
@@ -26,7 +29,7 @@ async function tenant(t, { testOrigins }) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'catalogue-fixture-auth-secret-long',
-      PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: '', GAIA_DEV_OPENROUTER_KEY: '',
+      PROVISION_SECRET: authorization.slice(7),
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -42,10 +45,17 @@ async function tenant(t, { testOrigins }) {
     });
     child.once('close', code => reject(new Error(`${code}: ${stderr || stdout}`)));
   });
-  return (path, { body, auth, cookie, method = body ? 'POST' : 'GET' } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
+  const request = (path, { body, auth, cookie, method = body ? 'POST' : 'GET' } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
     method, signal: AbortSignal.timeout(10_000), headers: { origin, ...(auth ? { authorization } : {}), ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+  request.query = async (sqlText) => {
+    const tenantPool = new pg.Pool({ connectionString: connection.href });
+    tenantPool.on('error', () => {});
+    try { return (await tenantPool.query(sqlText)).rows; }
+    finally { await tenantPool.end(); }
+  };
+  return request;
 }
 
 async function login(request) {
@@ -337,4 +347,42 @@ test('POST /api/chat/threads refuses unavailable, context_incompatible, and disa
   assert.deepEqual(await disabled.json(), { error: 'unavailable' });
   assert.equal(service.received.length, 0);
   assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
+});
+
+test('legacy /api/models/catalogue endpoints and tables are removed', { timeout: 45_000, skip: !databaseUrl }, async t => {
+  const request = await tenant(t, { testOrigins: '' });
+  assert.equal((await request('/api/models/catalogue', { auth: true })).status, 404);
+  assert.equal((await request('/api/models/catalogue', { auth: true, method: 'PUT', body: { approve: true } })).status, 404);
+  const tables = await request.query("select to_regclass('gaia_model_catalogue') as cat, to_regclass('gaia_model_catalogue_approval') as approval");
+  assert.deepEqual(tables, [{ cat: null, approval: null }]);
+});
+
+test('migrate drops pre-existing legacy gaia_model_catalogue tables idempotently', { timeout: 30_000, skip: !databaseUrl }, async t => {
+  const pool = new pg.Pool({ connectionString: databaseUrl });
+  pool.on('error', () => {});
+  const dbName = `gaia_dropcat_${randomUUID().replaceAll('-', '')}`;
+  await pool.query(`create database ${dbName}`);
+  const connection = new URL(databaseUrl);
+  connection.pathname = `/${dbName}`;
+  const dbPool = new pg.Pool({ connectionString: connection.href });
+  dbPool.on('error', () => {});
+  const db = new Kysely({ dialect: new PostgresDialect({ pool: dbPool }) });
+  t.after(async () => {
+    await db.destroy();
+    await pool.query(`drop database ${dbName} with (force)`);
+    await pool.end();
+  });
+
+  await dbPool.query(`
+    create table gaia_model_catalogue (singleton boolean primary key check (singleton), catalogue jsonb not null);
+    create table gaia_model_catalogue_approval (revision uuid primary key, catalogue jsonb not null);
+  `);
+
+  await migrate(db, origin, 'drop-legacy-catalogue-secret-32-chars');
+  await migrate(db, origin, 'drop-legacy-catalogue-secret-32-chars');
+
+  const { rows } = await dbPool.query(
+    "select to_regclass('gaia_model_catalogue') as cat, to_regclass('gaia_model_catalogue_approval') as approval",
+  );
+  assert.deepEqual(rows, [{ cat: null, approval: null }]);
 });

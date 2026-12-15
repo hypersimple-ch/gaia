@@ -12,3 +12,5 @@ dist/
 # Local Claude Code overrides.
 CLAUDE.local.md
 .claude/settings.local.json
+# The static export of the bench of @gaia/ui (packages/ui/test/bench/bench.mjs).
+/packages/ui/test/bench/out/

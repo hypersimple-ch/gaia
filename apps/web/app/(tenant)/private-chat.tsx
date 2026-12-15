@@ -9,9 +9,51 @@ import { ChatHistory, ChatSearch, HistoryActions, HistoryRename, HistorySearchFi
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 import { formatCreditLabel } from '../../lib/credit-display';
 import { WorkspaceSidebar } from './workspace-sidebar';
+import { sessionFetch } from '../../lib/session-fetch';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
-type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage }[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
+type SnapshotMessage = { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage };
+type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: SnapshotMessage[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
+type ChatDelta =
+  | { type: 'message_added'; message: SnapshotMessage }
+  | { type: 'text_delta'; messageId: string; delta: string }
+  | { type: 'status'; status: Snapshot['status']; draft?: string }
+  | { type: 'fallback_model'; fallbackModel: AnswerModel }
+  | { type: 'context_stage'; context: ContextStage }
+  | { type: 'tool_progress'; toolCallId: string; toolName?: string; phase: string; title?: string; data?: unknown; isError?: boolean }
+  | { type: 'tool_approval'; toolCallId: string; toolName: string; phase: string; args?: unknown; suspendPayload?: unknown; reason?: string };
+
+function applyDelta(current: Snapshot | undefined, delta: ChatDelta): Snapshot | undefined {
+  if (!current) return current;
+  switch (delta.type) {
+    case 'message_added':
+      if (current.messages.some(message => message.id === delta.message.id)) return current;
+      return { ...current, messages: [...current.messages, delta.message] };
+    case 'text_delta':
+      if (!current.messages.some(message => message.id === delta.messageId)) return current;
+      return {
+        ...current,
+        messages: current.messages.map(message =>
+          message.id === delta.messageId ? { ...message, text: message.text + delta.delta } : message,
+        ),
+      };
+    case 'status':
+      return { ...current, status: delta.status, ...(delta.draft !== undefined ? { draft: delta.draft } : {}) };
+    case 'fallback_model':
+      return { ...current, fallbackModel: delta.fallbackModel };
+    case 'context_stage':
+      return {
+        ...current,
+        context: delta.context,
+        unattachedContexts: current.unattachedContexts.some(stage => stage.id === delta.context.id)
+          ? current.unattachedContexts
+          : [...current.unattachedContexts, delta.context],
+      };
+    case 'tool_progress':
+    case 'tool_approval':
+      return current;
+  }
+}
 
 function chatErrorMessage(status?: string, source: 'http' | 'sse' = 'http') {
   if (status === 'limited') return 'Limites atteintes';
@@ -43,8 +85,12 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string>();
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const [streamGeneration, setStreamGeneration] = useState(0);
   const [error, setError] = useState('');
   const request = useRef<{ key: string; id: string; variantId: string }>(undefined);
+  const threadsRequestSeq = useRef(0);
   const [connectionLost, setConnectionLost] = useState(false);
   const [percent, setPercent] = useState(initialPercent);
   const [exhausted, setExhausted] = useState(initialExhausted);
@@ -59,9 +105,11 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
 
   async function refreshThreads() {
-    const response = await fetch('/api/chat/threads');
+    const seq = ++threadsRequestSeq.current;
+    const response = await sessionFetch('/api/chat/threads');
     if (!response.ok) throw new Error();
-    setThreads(await response.json());
+    const next: Thread[] = await response.json();
+    if (seq === threadsRequestSeq.current) setThreads(next);
   }
   const selectionKey = `gaia-chat-selection:${email}`;
   useEffect(() => {
@@ -69,11 +117,12 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     const params = new URLSearchParams(window.location.search);
     setSearch(params.has('search'));
     void (async () => {
-      const response = await fetch('/api/chat/threads');
+      const seq = ++threadsRequestSeq.current;
+      const response = await sessionFetch('/api/chat/threads');
       if (!response.ok) throw new Error();
       const history: Thread[] = await response.json();
       if (disposed) return;
-      setThreads(history);
+      if (seq === threadsRequestSeq.current) setThreads(history);
       const remembered = params.has('new') ? null : params.get('thread') ?? localStorage.getItem(selectionKey);
       if (params.has('new')) localStorage.removeItem(selectionKey);
       if (history.some(thread => thread.id === remembered)) {
@@ -99,7 +148,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   }
   function navigate(id?: string) {
     setSearch(false); setQuery('');
-    replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1');
+    replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1', true);
     if (id && id === selected) return;
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
@@ -129,10 +178,12 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         if (next.draft) setDraft(current => current || next.draft || '');
         setError(chatErrorMessage(next.status, 'sse'));
         if (next.status === 'unavailable' || next.status === 'context_incompatible') void catalogue.resetDefault();
+        threadsRequestSeq.current += 1;
+        setThreads(previous => previous.filter(thread => thread.id !== next.id));
         router.refresh();
         void refreshThreads().catch(() => setError('Historique indisponible.'));
         try {
-          const balance = await fetch('/api/credits/me');
+          const balance = await sessionFetch('/api/credits/me');
           if (!disposed && balance.ok) {
             const me = await balance.json();
             setPercent(me.percentUsed);
@@ -148,13 +199,13 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
       setSnapshot(next);
       setConnectionLost(false);
       if (next.status === 'running') observedRun = true;
-      if (next.status !== 'running' && !pending && next.draft) setDraft(current => current || next.draft || '');
-      if (!pending && (next.status === 'unavailable' || next.status === 'context_incompatible')) void catalogue.resetDefault();
+      if (next.status !== 'running' && !pendingRef.current && next.draft) setDraft(current => current || next.draft || '');
+      if (!pendingRef.current && (next.status === 'unavailable' || next.status === 'context_incompatible')) void catalogue.resetDefault();
       if (next.status !== 'running') {
         source.close();
         if (observedRun) { router.refresh(); void refreshThreads().catch(() => setError('Historique indisponible.')); }
         try {
-          const balance = await fetch('/api/credits/me');
+          const balance = await sessionFetch('/api/credits/me');
           if (!disposed && balance.ok) {
             const me = await balance.json();
             setPercent(me.percentUsed);
@@ -163,9 +214,24 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         } catch { /* Keep the last known balance */ }
       }
     });
-    source.onerror = () => { if (!disposed) setConnectionLost(true); };
+    source.addEventListener('delta', event => {
+      if (disposed) return;
+      const delta: ChatDelta = JSON.parse(event.data);
+      setConnectionLost(false);
+      setSnapshot(current => applyDelta(current, delta));
+      if (delta.type === 'status' && delta.draft && !pendingRef.current) {
+        setDraft(current => current || delta.draft || '');
+      }
+    });
+    source.onerror = () => {
+      if (disposed) return;
+      setConnectionLost(true);
+      // A stream the interface refused (401 when the session ended) closes for good without giving its status:
+      // the page asks once for the session, and goes to the connexion screen if it is no longer valid.
+      if (source.readyState === EventSource.CLOSED) void sessionFetch('/api/credits/me').catch(() => {});
+    };
     return () => { disposed = true; source.close(); };
-  }, [selected, pending, router]);
+  }, [selected, streamGeneration, router]);
   useEffect(() => { if (running) end.current?.scrollIntoView({ block: 'end' }); }, [snapshot, running]);
 
   async function send(content: string, action: { editId?: string; regenerateId?: string } = {}) {
@@ -175,11 +241,11 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
       const key = JSON.stringify([selected ?? 'new', content, action, catalogue.selection]);
       if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? selected ?? '' };
       const response = selected
-        ? await fetch(`/api/agent-controller/gaia-chat/sessions/${selected}/messages`, {
+        ? await sessionFetch(`/api/agent-controller/gaia-chat/sessions/${selected}/messages`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: content, requestId: request.current.id, variantId: request.current.variantId, model: catalogue.selection, ...action }),
           })
-        : await fetch('/api/chat/threads', {
+        : await sessionFetch('/api/chat/threads', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: content, requestId: request.current.id, ...(catalogue.selection ? { model: catalogue.selection } : {}) }),
           });
@@ -194,6 +260,8 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         localStorage.setItem(selectionKey, id);
         replaceUrl(`/?thread=${encodeURIComponent(id)}`, true);
         setSelected(id);
+      } else {
+        setStreamGeneration(count => count + 1);
       }
       request.current = undefined;
       setDraft(''); setEditingId(undefined);
@@ -205,8 +273,9 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     if (!selected || pending || running) return;
     setPending(true); setError('');
     try {
-      const response = await fetch(`/api/chat/threads/${selected}/variants/${id}/select`, { method: 'POST' });
+      const response = await sessionFetch(`/api/chat/threads/${selected}/variants/${id}/select`, { method: 'POST' });
       if (!response.ok) throw new Error();
+      setStreamGeneration(count => count + 1);
       setDraft(''); setEditingId(undefined); request.current = undefined;
     } catch { setError('Variante indisponible.'); }
     finally { setPending(false); }

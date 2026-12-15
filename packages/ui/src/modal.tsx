@@ -3,10 +3,11 @@
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useCallback, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { ActionButton } from "./controls";
+import { nameHiddenCloseButtons } from "./hidden-close";
 import { useScreenTheme } from "./screen-theme";
 import { GaiaTableAction } from "./table";
 
-export function restoreTriggerFocus(button: HTMLButtonElement | null) {
+export function restoreTriggerFocus(button: HTMLElement | null) {
   if (!button) return;
   // Let the overlay restore its scope before correcting the grid's fallback to a row.
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -83,7 +84,7 @@ export function GaiaModal({
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={open => { if (!open) close(); }}
       className="gaia-modal-backdrop" isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
-      <Modal className="gaia-modal-container" style={theme}>
+      <Modal ref={nameHiddenCloseButtons} className="gaia-modal-container" style={theme}>
         <Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} aria-describedby={describedBy}>
           <header className="gaia-modal-header">
             <Heading slot="title" className="gaia-modal-title" level={1} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>

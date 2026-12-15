@@ -88,6 +88,8 @@ const harness = await startProviderRecetteHarness({
         name: parsed.name,
         inputCreditsPerMillion: parsed.inputCreditsPerMillion,
         outputCreditsPerMillion: parsed.outputCreditsPerMillion,
+        ...(parsed.contextWindow !== undefined ? { contextWindow: parsed.contextWindow } : {}),
+        ...(parsed.maxOutputTokens !== undefined ? { maxOutputTokens: parsed.maxOutputTokens } : {}),
         revision: `rev-${store.revisionCount}`,
         ...(parsed.approve && parsed.approvedBy ? { approvedBy: parsed.approvedBy, approvedAt: new Date().toISOString() } : {}),
         createdAt: existing?.createdAt ?? new Date().toISOString(),

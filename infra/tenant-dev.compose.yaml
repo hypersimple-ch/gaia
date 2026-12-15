@@ -7,7 +7,8 @@ services:
     environment:
       NODE_ENV: development
       GAIA_DEV_SCHEMA_PREPARED: 'yes'
-      GAIA_DEV_OPENROUTER_KEY: ${GAIA_DEV_OPENROUTER_KEY:-}
+      GAIA_GOOGLE_LOGIN_BROKER_ORIGIN: ${GAIA_DEV_GOOGLE_BROKER_ORIGIN:-}
+      GAIA_DEV_GOOGLE_BROKER_RELAY: ${GAIA_DEV_GOOGLE_BROKER_RELAY:-}
     labels:
       ch.hypersimple.gaia.dev-session: ${GAIA_DEV_TENANT_SESSION:?}
     volumes:

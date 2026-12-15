@@ -1,0 +1,44 @@
+.workspace-panel-shell {
+  background: var(--surface);
+  display: grid;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.workspace-panel-shell > .gaia-panel {
+  min-block-size: 0;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.workspace-panel-shell .panel-heading {
+  align-content: center;
+  padding-inline: 1.75rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.workspace-panel-shell .panel-heading h1 {
+  font-size: 1.25rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.workspace-panel-body {
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: auto;
+  padding: 1.875rem 2.5rem 3rem;
+  scrollbar-width: thin;
+}
+
+@media (width <= 1100px) {
+  .workspace-panel-body { padding-inline: 1.5rem; }
+}
+
+@media (width < 600px) {
+  .workspace-panel-shell .panel-heading { padding-inline: 1rem; }
+  .workspace-panel-body { padding: 1.25rem 1rem 2rem; }
+}

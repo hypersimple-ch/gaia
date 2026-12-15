@@ -1,8 +1,9 @@
 "use client";
 
-import { Button, Menu, MenuItem, MenuTrigger, Popover, Separator } from "react-aria-components";
+import { Button, Menu, MenuItem, MenuTrigger, Separator } from "react-aria-components";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { Popover } from "./hidden-close";
 import { orderMenuEntries } from "./menu-order";
 import { restoreTriggerFocus } from "./modal";
 import { useScreenTheme } from "./screen-theme";

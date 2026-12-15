@@ -27,7 +27,7 @@ async function tenant(t, { testOrigins }) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'singleton-fixture-auth-secret-long',
-      PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: '', GAIA_DEV_OPENROUTER_KEY: '',
+      PROVISION_SECRET: authorization.slice(7),
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });
@@ -84,7 +84,8 @@ async function syntheticService(t, { reportedModel } = {}) {
     const model = reportedModel ?? body?.model;
     outgoing.writeHead(200, { 'content-type': 'text/event-stream' });
     const event = (choices, usage) => outgoing.write(`data: ${JSON.stringify({ id: `fixture-${received.length}`, object: 'chat.completion.chunk', created: 1, model, choices, usage })}\n\n`);
-    const content = body?.max_tokens === 256 ? '<observations>\n- Synthèse fictive du contexte antérieur.\n</observations>' : 'Réponse fictive';
+    const isCondensation = JSON.stringify(body?.messages).includes('Condense les échanges antérieurs');
+    const content = isCondensation ? '<observations>\n- Synthèse fictive du contexte antérieur.\n</observations>' : 'Réponse fictive';
     event([{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }]);
     event([{ index: 0, delta: {}, finish_reason: 'stop' }]);
     event([], { prompt_tokens: 1000, completion_tokens: 0, total_tokens: 1000 });
@@ -239,7 +240,7 @@ test('condensation calls its own stored route and connection, traces it, and nev
   assert.equal(serviceB.received.length, 1);
   assert.equal(serviceB.received[0].authorization, `Bearer ${keys.b1}`);
   assert.equal(serviceB.received[0].body.model, 'flash-v4');
-  assert.equal(serviceB.received[0].body.max_tokens, 256);
+  assert.equal(serviceB.received[0].body.max_tokens, 4096);
   assert.match(JSON.stringify(serviceB.received[0].body.messages), /Échange fictif 1 BLEU-42/);
   // The conversational answer went through the chat connection; the summary replaced the old prefix.
   assert.equal(serviceA.received.length, 11);

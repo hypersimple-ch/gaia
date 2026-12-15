@@ -25,7 +25,7 @@ const fournisseurEmail = 'exploitation@example.test';
 // The environment of what the console starts, without the development inventory, product secrets or OAuth
 // configuration of this machine.
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|POSTGRES_PASSWORD$|BETTER_AUTH_SECRET$|PROVISION_SECRET$|PUBLIC_ORIGIN$|TENANT_HOST$|NODE_EXTRA_CA_CERTS$|NODE_OPTIONS$)/.test(key)));
+  !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|GOOGLE_TOOLS_|POSTGRES_PASSWORD$|BETTER_AUTH_SECRET$|PROVISION_SECRET$|PUBLIC_ORIGIN$|TENANT_HOST$|NODE_EXTRA_CA_CERTS$|NODE_OPTIONS$)/.test(key)));
 
 // Runs a command to its end, or throws why it failed, with the end of what it wrote.
 async function run(binary, args, options = {}) {
@@ -143,8 +143,16 @@ async function serveEspaces(directory) {
         case 'POST /api/invitations/first/reissue': return send(409, { error: 'invitation_reissue_conflict' });
         case 'GET /api/branding': return send(200, fournisseur.branding(espace));
         case 'GET /api/credits/provider': return send(200, fournisseur.credits);
-        case 'GET /api/models/catalogue': return send(200, fournisseur.catalogue);
         case 'GET /api/auth/google/setting': return send(200, fournisseur.connexionGoogle);
+        case 'GET /api/google-tools/capabilities': return send(200, fournisseur.outilsGoogle);
+        case 'PUT /api/google-tools/capabilities': {
+          const body = JSON.parse(text);
+          return send(200, {
+            capabilities: { ...fournisseur.outilsGoogle.capabilities, [body.capability]: body.enabled },
+            revision: body.revision + 1,
+            aborted: 0,
+          });
+        }
         case 'GET /api/feedback/setting': return send(200, fournisseur.recueilAvis);
         case 'GET /api/feedback/provider': return send(200, fournisseur.avisDe(slug));
         case 'GET /api/inference/routes':
@@ -189,6 +197,7 @@ async function startConsole(directory, { command, certificate, resolution, signa
     // A Google login configured at the fournisseur, as in production, with fictitious identifiers: the console
     // asks Google nothing until someone signs in with it, which no state does.
     GOOGLE_LOGIN_CLIENT_ID: 'gaia-design-fictif.apps.googleusercontent.com', GOOGLE_LOGIN_CLIENT_SECRET: randomBytes(24).toString('base64url'),
+    GOOGLE_TOOLS_CLIENT_ID: 'gaia-tools-design-fictif.apps.googleusercontent.com', GOOGLE_TOOLS_CLIENT_SECRET: randomBytes(24).toString('base64url'),
   };
   const child = spawn(process.execPath, ['--import', resolution, 'server.mjs'], {
     cwd: consoleDirectory, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -392,3 +401,5 @@ export async function startDisposableConsoles({ work, signal, stage, onCleanup }
   await followed(remplie, Object.fromEntries(fournisseur.inventaire.map(({ slug, suivi }) => [slug, suivi])));
   return { remplie, vide, espaces };
 }
+
+export { withDisposableRun } from './disposable-run.mjs';

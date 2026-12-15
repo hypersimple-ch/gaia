@@ -3,9 +3,16 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEq
 import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput } from '@gaia/provisioning';
+import {
+  brandingInput, emailInput, provisionInput, type Branding, type ProvisionInput,
+} from '@gaia/provisioning';
+import { GOOGLE_OAUTH_SECRET_KEYS } from '@gaia/provisioning/broker-origin';
+import {
+  googleToolsCapabilitiesResponseSchema,
+  type GoogleToolCapability,
+  type GoogleToolsCapabilitiesSetting,
+} from '@gaia/provisioning/google-tools';
 import { providerLog } from './log.ts';
-import type { ProviderCatalogue } from './model-catalogue.ts';
 import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
 import type { AiUsage } from './ai-usages.ts';
 
@@ -31,6 +38,8 @@ export type ProviderCredits = {
 };
 
 export type GoogleLoginSetting = { google: boolean; revision: number };
+export type GoogleToolsSetting = GoogleToolsCapabilitiesSetting;
+export type GoogleToolsCapabilityChange = { capability: GoogleToolCapability; enabled: boolean; revision: number };
 // Whether an espace collects avis d’utilisateur (ticket #238), as the espace itself answers it.
 export type FeedbackSetting = { enabled: boolean };
 
@@ -51,10 +60,10 @@ export type WorkspaceStore = {
   updateBranding(slug: string, form: URLSearchParams): Promise<void>;
   readCredits(slug: string): Promise<ProviderCredits>;
   updateCredits(slug: string, form: URLSearchParams, actor: string): Promise<void>;
-  readCatalogue(slug: string): Promise<ProviderCatalogue>;
-  updateCatalogue(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
   updateGoogleLoginSetting(slug: string, change: GoogleLoginSetting): Promise<GoogleLoginSetting>;
+  readGoogleToolsCapabilities(slug: string): Promise<GoogleToolsSetting>;
+  updateGoogleToolsCapabilities(slug: string, change: GoogleToolsCapabilityChange): Promise<GoogleToolsSetting>;
   // « Recueillir les avis » (ticket #238): read in the espace, and confirmed against the state it applied.
   readFeedbackSetting(slug: string): Promise<FeedbackSetting>;
   updateFeedbackSetting(slug: string, change: FeedbackSetting): Promise<FeedbackSetting>;
@@ -65,7 +74,7 @@ export type WorkspaceStore = {
   readInferenceRoutes(slug: string): Promise<StoredAssignment[]>;
   pushInferenceConnection(slug: string, connection: { id: string; label: string; endpoint: string; key: string }): Promise<void>;
   disableInferenceConnection(slug: string, connectionId: string): Promise<{ id: string; disabledAt: string; aborted: number }>;
-  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
+  pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }): Promise<StoredAssignment>;
   // The conversational settings of the chat assignments (ticket #213): descriptions, default and fallback
   // order, pushed by route id and confirmed against the applied state.
   readChatSettings(slug: string): Promise<StoredChatSettings>;
@@ -139,8 +148,7 @@ function deploymentCommand() {
   if (!isAbsolute(command) || !statSync(command).isFile()) throw new Error('GAIA_PROVISION_COMMAND doit désigner un fichier exécutable absolu.');
   accessSync(command, constants.X_OK);
   const env = { ...process.env };
-  delete env.GOOGLE_LOGIN_CLIENT_ID;
-  delete env.GOOGLE_LOGIN_CLIENT_SECRET;
+  for (const key of GOOGLE_OAUTH_SECRET_KEYS) delete env[key];
   const providerOrigin = process.env.GAIA_PROVIDER_ORIGIN;
   if (!env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN && providerOrigin?.startsWith('https://')) env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN = providerOrigin;
   for (const key of Object.keys(env)) if (key.startsWith('GAIA_PROVIDER_')) delete env[key];
@@ -289,19 +297,6 @@ async function requestCredits(target: Deployment, path: string, body?: object) {
   return readTenantJson(response);
 }
 
-async function requestCatalogue(target: Deployment, body?: object) {
-  const response = await fetch(`${target.origin}/api/models/catalogue`, {
-    method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
-    body: body && JSON.stringify(body),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new InputError(response.status === 409 ? 'Le catalogue a changé. Actualisez avant de réessayer.' : 'Le catalogue ou une route a été refusé.');
-  }
-  return readTenantJson(response);
-}
-
 // Reading or pushing the inference configuration of an espace (tickets #211/#212): connections and AI routes
 // over the authenticated administration channel. A push carries a write-only key; it is never logged.
 async function requestInference(target: Deployment, path: string, body?: object, conflictMessage = 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.') {
@@ -342,6 +337,30 @@ async function requestGoogleLoginSetting(target: Deployment, change?: GoogleLogi
     throw new InputError('Modification de la connexion Google non confirmée.');
   }
   return { google: data.google, revision: data.revision };
+}
+
+async function requestGoogleToolsCapabilities(target: Deployment, change?: GoogleToolsCapabilityChange): Promise<GoogleToolsSetting> {
+  const response = await fetch(`${target.origin}/api/google-tools/capabilities`, {
+    method: change ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${target.provisionSecret}`, ...(change && { 'content-type': 'application/json' }) },
+    body: change && JSON.stringify(change),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new InputError('Impossible de vérifier les outils métier Google.');
+  }
+  const raw = await readTenantJson(response);
+  // Tolerate optional `aborted` count returned on capability deactivation.
+  const payload = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? { capabilities: (raw as Record<string, unknown>).capabilities, revision: (raw as Record<string, unknown>).revision }
+    : raw;
+  const parsed = googleToolsCapabilitiesResponseSchema.safeParse(payload);
+  if (!parsed.success) throw new InputError('Réglage des outils métier Google inattendu.');
+  const { data } = parsed;
+  if (change && (data.capabilities[change.capability] !== change.enabled || data.revision !== change.revision + 1)) {
+    throw new InputError('Modification des outils métier Google non confirmée.');
+  }
+  return data;
 }
 
 async function requestFeedbackSetting(target: Deployment, change?: FeedbackSetting): Promise<FeedbackSetting> {
@@ -759,10 +778,6 @@ export function openWorkspaces(): WorkspaceStore {
         throw new InputError('Modification non confirmée. Actualisez l’enveloppe avant toute nouvelle demande.');
       }
     },
-    async readCatalogue(slug: string) {
-      const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      return await requestCatalogue(target) as ProviderCatalogue;
-    },
     async readGoogleLoginSetting(slug: string) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       return requestGoogleLoginSetting(target);
@@ -773,6 +788,18 @@ export function openWorkspaces(): WorkspaceStore {
         return await requestGoogleLoginSetting(target, change);
       } catch {
         throw new InputError('Modification de la connexion Google non confirmée. Actualisez avant de réessayer.');
+      }
+    },
+    async readGoogleToolsCapabilities(slug: string) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      return requestGoogleToolsCapabilities(target);
+    },
+    async updateGoogleToolsCapabilities(slug: string, change: GoogleToolsCapabilityChange) {
+      const target = await inspect(slug, editableWorkspaceOrigin(slug));
+      try {
+        return await requestGoogleToolsCapabilities(target, change);
+      } catch {
+        throw new InputError('Modification des outils métier Google non confirmée. Actualisez avant de réessayer.');
       }
     },
     async readFeedbackSetting(slug: string) {
@@ -839,7 +866,7 @@ export function openWorkspaces(): WorkspaceStore {
       }
       return { id: applied.id, disabledAt: applied.disabledAt, aborted: applied.aborted };
     },
-    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
+    async pushInferenceRoute(slug: string, routeId: string, route: { connectionId: string; model: string; usage: AiUsage; name: string; inputCreditsPerMillion: number; outputCreditsPerMillion: number; contextWindow?: number; maxOutputTokens?: number; approve?: true; approvedBy?: string; expectedRevision?: string }) {
       const target = await inspect(slug, editableWorkspaceOrigin(slug));
       // A singleton usage (condensation, mémoire) keeps one active assignment; a chat name must be distinct.
       const applied = await requestInference(target, `routes/${routeId}`, route,
@@ -848,7 +875,8 @@ export function openWorkspaces(): WorkspaceStore {
           : 'Cet usage a déjà une affectation active dans cet espace. Actualisez les affectations avant de réessayer.') as StoredAssignment;
       if (applied.id !== routeId || applied.connectionId !== route.connectionId || applied.model !== route.model ||
         applied.usage !== route.usage || applied.name !== route.name ||
-        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion) {
+        applied.inputCreditsPerMillion !== route.inputCreditsPerMillion || applied.outputCreditsPerMillion !== route.outputCreditsPerMillion ||
+        applied.contextWindow !== route.contextWindow || applied.maxOutputTokens !== route.maxOutputTokens) {
         throw new InputError('Affectation non confirmée par l’instance. Actualisez avant de réessayer.');
       }
       recordAssignments(slug, [{ routeId: applied.id, connectionId: applied.connectionId, model: applied.model, usage: applied.usage }], false);
@@ -883,21 +911,6 @@ export function openWorkspaces(): WorkspaceStore {
         FROM inference_assignment JOIN workspace USING (slug) ORDER BY workspace.slug, route_id`).all() as
         { slug: string; name: string; connectionId: string; model: string; usage: string }[];
       return rows.map(({ slug, name, connectionId, model, usage }) => ({ slug, name, connectionId, model, usage }));
-    },
-    async updateCatalogue(slug: string, form: URLSearchParams, actor: string) {
-      if (field(form, 'approve') !== 'yes') throw new InputError('L’approbation explicite du catalogue est requise.');
-      let models: unknown, fallbackNames: unknown;
-      try {
-        models = JSON.parse(field(form, 'models'));
-        if (form.has('fallbackNames')) fallbackNames = JSON.parse(field(form, 'fallbackNames'));
-      } catch { throw new InputError('Catalogue invalide.'); }
-      const target = await inspect(slug, editableWorkspaceOrigin(slug));
-      try {
-        await requestCatalogue(target, { approve: true, expectedRevision: field(form, 'revision'), defaultName: field(form, 'defaultName'), models, actor, ...(fallbackNames !== undefined ? { fallbackNames } : {}), ...(form.get('condensationFingerprint') ? { condensationFingerprint: field(form, 'condensationFingerprint') } : {}) });
-      } catch (error) {
-        if (error instanceof InputError) throw error;
-        throw new InputError('Approbation non confirmée. Actualisez le catalogue avant toute nouvelle demande.');
-      }
     },
     handoff(slug: string) {
       expire();

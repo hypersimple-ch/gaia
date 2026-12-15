@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { type Kysely, type Selectable, type Generated, type Transaction, sql } from 'kysely';
 import { createGoogleSession, createInvitedGoogleUser, createInvitedUser } from './auth.js';
 import { adminJournalCutoff } from './journal-retention.js';
+import { type ChatTables } from './chat-store.js';
 import { type CreditTables } from './credits.js';
 import { lockWorkspace } from './workspace-lock.js';
 import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
@@ -17,6 +18,11 @@ type Workspace = {
   invitation_consumed_at: Date | null;
   google_login_enabled: Generated<boolean>;
   google_login_revision: Generated<number>;
+  google_tools_drive_read: Generated<boolean>;
+  google_tools_docs: Generated<boolean>;
+  google_tools_gmail: Generated<boolean>;
+  google_tools_sheets: Generated<boolean>;
+  google_tools_revision: Generated<number>;
   feedback_enabled: Generated<boolean>;
 };
 
@@ -33,7 +39,7 @@ type AdminAction = 'invitation_created' | 'invitation_resent' | 'invitation_canc
   'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed' | 'member_limit_changed' |
   'credit_envelope_changed';
 
-export type TenantDatabase = CreditTables & {
+export type TenantDatabase = CreditTables & ChatTables & {
   gaia_workspace: Workspace;
   gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; google_subject: string | null; credit_limit: Generated<number | null> };
   gaia_invitation: InvitationRow;
@@ -46,6 +52,17 @@ export type TenantDatabase = CreditTables & {
   };
   user: { id: string; email: string };
   gaia_feedback: { id: Generated<string>; created_at: Generated<Date>; user_id: string; email: string; page: string; message: string };
+  gaia_google_tools_connection: {
+    user_id: string;
+    google_subject: string;
+    google_email: string;
+    granted_scopes: string[];
+    tokens_ciphertext: Uint8Array;
+    expires_at: Date | null;
+    needs_reauth: Generated<boolean>;
+    connected_at: Generated<Date>;
+    updated_at: Generated<Date>;
+  };
   gaia_schema_migration: { version: number };
 };
 

@@ -3,6 +3,7 @@
 import { ActionToast, Button, GaiaModal, GaiaTextArea, Pictogram, restoreTriggerFocus } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { sessionFetch } from '../../lib/session-fetch';
 import { activeAdminTab } from './administration/admin-tabs';
 
 // The page joined to an avis d’utilisateur: a closed list the espace checks. Never the address, a
@@ -13,7 +14,9 @@ const emptyMessage = 'Écrivez votre message avant d’envoyer.';
 const notSent = 'Le message n’est pas parti. Votre texte est gardé : réessayez.';
 
 /** « Donner votre avis », the last entry above the account, and the fenêtre « Votre avis sur Gaia » (#224). */
-export function WorkspaceFeedback({ administration }: { administration: boolean }) {
+export function WorkspaceFeedback({ section = 'chat' }: {
+  section?: 'chat' | 'administration' | 'reglages';
+}) {
   const id = useId();
   const params = useSearchParams();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -53,10 +56,15 @@ export function WorkspaceFeedback({ administration }: { administration: boolean 
     setError(undefined);
     let accepted = false;
     try {
-      const response = await fetch('/api/feedback', {
+      const page = section === 'administration'
+        ? adminPages[activeAdminTab(params).id]
+        : section === 'reglages'
+          ? 'reglages'
+          : 'chat';
+      const response = await sessionFetch('/api/feedback', {
         method: 'POST', cache: 'no-store', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, page: administration ? adminPages[activeAdminTab(params).id] : 'chat' }),
+        body: JSON.stringify({ message: text, page }),
       });
       accepted = response.ok;
     } catch {

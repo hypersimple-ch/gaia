@@ -8,15 +8,22 @@ export function stop(name, message) {
 }
 
 // The command line of a check: its flags (`--strict`, unless it names its own, in `flags`), the options with
-// a value it names (`--name=value`, in `values`), and its operands.
-export function readOptions(name, usage, options = process.argv.slice(2), valued = [], flags = ['strict']) {
+// a value it names (`--name=value`, in `values`), repeatable options (`--name=value`, in `repeated`), and
+// its operands.
+export function readOptions(name, usage, options = process.argv.slice(2), valued = [], flags = ['strict'], repeatable = []) {
   const value = (option) => valued.find((key) => option.startsWith(`--${key}=`));
+  const repeat = (option) => repeatable.find((key) => option.startsWith(`--${key}=`));
   const flag = (option) => flags.find((key) => option === `--${key}`);
-  const unknown = options.filter((option) => option.startsWith('-') && !flag(option) && !value(option));
+  const unknown = options.filter((option) => option.startsWith('-') && !flag(option) && !value(option) && !repeat(option));
   if (unknown.length) stop(name, `option inconnue ${unknown.join(', ')}. Usage : ${usage}`);
   const values = Object.fromEntries(options.filter(value).map((option) => [value(option), option.slice(value(option).length + 3)]));
+  const repeated = Object.fromEntries(repeatable.map((key) => [key, []]));
+  for (const option of options) {
+    const key = repeat(option);
+    if (key) repeated[key].push(option.slice(key.length + 3));
+  }
   const given = Object.fromEntries(flags.map((key) => [key, options.includes(`--${key}`)]));
-  return { strict: given.strict ?? false, given, values, operands: options.filter((option) => !option.startsWith('-')) };
+  return { strict: given.strict ?? false, given, values, repeated, operands: options.filter((option) => !option.startsWith('-')) };
 }
 
 // Workflow commands escape their data and, more strictly, their properties.

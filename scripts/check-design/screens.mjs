@@ -85,9 +85,57 @@ export const sessions = ['administrateur', 'membre'];
 // A list of screens that cannot be followed: the check stops in every mode rather than leave a gap.
 export class ScreenListError extends Error {}
 
+// Selects the application and console screens and passes matching --ecran, --console and --shard, deriving
+// whether the disposable espace d'entreprise and console fournisseur need to start.
+export function selectScreens({ screens: appList, consoleScreens: consoleList, ecran = [], consoleOnly = false, shard = shardOf(undefined) }) {
+  const appNames = new Set(appList.map(({ nom }) => nom));
+  const consoleNames = new Set(consoleList.map(({ nom }) => nom));
+  const requested = [];
+  const wanted = new Set();
+  for (const name of ecran) {
+    if (typeof name !== 'string' || !name.trim()) throw new ScreenListError('--ecran sans nom d’écran.');
+    if (!appNames.has(name) && !consoleNames.has(name)) {
+      const known = [...appList, ...consoleList].map(({ nom }) => nom).join(', ');
+      throw new ScreenListError(`écran « ${name} » inconnu. Connus : ${known}.`);
+    }
+    if (consoleOnly && appNames.has(name)) {
+      throw new ScreenListError(`--console ne peut pas être combiné avec un écran de l’espace d’entreprise (« ${name} »).`);
+    }
+    if (!wanted.has(name)) {
+      wanted.add(name);
+      requested.push(name);
+    }
+  }
+  const appScreens = consoleOnly ? [] : (wanted.size ? appList.filter(({ nom }) => wanted.has(nom)) : appList);
+  const selectedConsoleScreens = wanted.size ? consoleList.filter(({ nom }) => wanted.has(nom)) : consoleList;
+  const appPasses = appScreens.length ? shard.passes : [];
+  const consolePasses = selectedConsoleScreens.length ? shard.passes.filter((pass) => pass.apparence === gaiaParDefaut) : [];
+  const needsTenant = appScreens.length > 0 && appPasses.length > 0;
+  const needsConsole = selectedConsoleScreens.length > 0 && consolePasses.length > 0;
+  const filtered = consoleOnly || requested.length > 0;
+  const filterSummary = [
+    ...(consoleOnly ? ['--console'] : []),
+    ...requested.map((name) => `--ecran=${name}`),
+  ].join(' ');
+  if (!needsTenant && !needsConsole) {
+    throw new ScreenListError(`aucun rendu sélectionné${filterSummary ? ` (${filterSummary})` : ''}${shard.label}.`);
+  }
+  return {
+    appScreens,
+    consoleScreens: selectedConsoleScreens,
+    appPasses,
+    consolePasses,
+    needsTenant,
+    needsConsole,
+    filtered,
+    filterSummary,
+  };
+}
+
 // The renders of a list of screens, one per state and variant, each with its screen's name, its address
 // and its session (the state's own, if it has one), among `sessions` (by default, the espace's), whether
-// the pointer holds it (`survol`, which it does not unless the state says so), and the widths it is shown at
+// the pointer holds it (`survol`, which it does not unless the state says so), whether it must run serially
+// (`serie`, which defaults to false and may be set at screen or state level), and the widths it is shown at
 // (`largeurs`, among those of `viewports`; by default, all of them). A screen must account for
 // each of the nine states once: shown in it, or left out with a reason. The console fournisseur's states may
 // also name their inventory and what its fictitious espaces answer (console-screens.mjs).
@@ -95,26 +143,28 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
   const known = (session) => session === undefined || allowed.includes(session);
-  return list.flatMap(({ nom, path, session, etats, exclus }) => {
+  return list.flatMap(({ nom, path, session, serie = false, etats, exclus }) => {
     if (typeof nom !== 'string' || !nom) fail('un écran n’a pas de nom.');
     if (names.has(nom)) fail(`l’écran « ${nom} » figure deux fois.`);
     names.add(nom);
     if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
     if (!known(session)) fail(`l’écran « ${nom} » est montré à une session inconnue « ${session} ».`);
+    if (typeof serie !== 'boolean') fail(`l’écran « ${nom} » donne à serie une valeur qui n’est ni true ni false.`);
     const shown = new Set();
     const widths = viewports.map(({ width }) => width);
-    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
+    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, serie: serial = serie, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
       const label = `« ${stateLabel({ etat, variante })} »`;
       if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
       if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
       if (typeof reached !== 'function') fail(`l’écran « ${nom} » ne dit pas comment atteindre l’état ${label}.`);
       if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
       if (typeof survol !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} un survol qui n’est ni true ni false.`);
+      if (typeof serial !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} une valeur de serie qui n’est ni true ni false.`);
       if (!Array.isArray(largeurs) || !largeurs.length || largeurs.some((width) => !widths.includes(width))) {
         fail(`l’écran « ${nom} » montre l’état ${label} à des largeurs inconnues ; connues : ${widths.join(' et ')} px.`);
       }
       shown.add(label);
-      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, reponses, espaceFictif, inventaire, largeurs };
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, serie: serial, reponses, espaceFictif, inventaire, largeurs };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
     for (const [etat, raison] of Object.entries(exclus)) {
@@ -435,6 +485,45 @@ async function acknowledged(page) {
 const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 
+const googleToolsRequest = 'GET /api/settings/google-tools';
+const googleToolsStartRequest = 'POST /api/google-tools/start';
+const googleToolsDisconnected = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'disconnected',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+const googleToolsConnected = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'connected',
+  accountEmail: 'lea.personnelle@example.test',
+  loginEmail: 'lea@example.test',
+};
+const googleToolsReauth = {
+  capabilities: ['drive_read', 'docs', 'gmail'],
+  status: 'reauthorize_required',
+  accountEmail: 'lea.personnelle@example.test',
+  loginEmail: 'lea@example.test',
+};
+const googleToolsDisabled = {
+  capabilities: [],
+  status: 'disabled',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+const googleToolsWrongAccount = {
+  capabilities: ['drive_read', 'gmail'],
+  status: 'disconnected',
+  accountEmail: null,
+  loginEmail: 'lea@example.test',
+};
+
+async function settingsShown(page, text) {
+  await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+  await page.getByRole('heading', { name: 'Connexions', level: 2 }).waitFor();
+  await page.getByText(text).waitFor();
+}
+
 export const screens = [
   {
     nom: 'connexion',
@@ -500,11 +589,19 @@ export const screens = [
           await page.getByText('Votre accès a été activé. Vous pouvez vous connecter.').waitFor();
         },
       },
+      {
+        // Where the chat sends a member whose session its interfaces no longer know (#249).
+        etat: 'accès retiré', variante: 'session expirée',
+        path: '/connexion?session=expiree',
+        async reached(page) {
+          await addressStep(page);
+          await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.').waitFor();
+        },
+      },
     ],
     exclus: {
       chargement: 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.',
       vide: 'aucune liste ne s’y affiche.',
-      'accès retiré': 'personne n’y est encore connecté : il n’y a pas d’accès à retirer.',
       'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
@@ -634,18 +731,11 @@ export const screens = [
         },
       },
       {
+        // A lapsed session is not shown here: it leads to the connexion screen, in its state « accès retiré,
+        // session expirée ».
         etat: 'accès retiré',
         reponses: { 'GET /api/admin/users': administration.forbidden },
         reached: accessRemoved,
-      },
-      {
-        etat: 'accès retiré', variante: 'session expirée',
-        reponses: { 'GET /api/admin/users': administration.sessionExpired },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
-          await page.getByText('Votre session a expiré.', { exact: true }).waitFor();
-          await page.getByRole('link', { name: 'Se reconnecter' }).waitFor();
-        },
       },
       { etat: 'menu ouvert', reached: accountMenu(usersTab) },
     ],
@@ -890,7 +980,7 @@ export const screens = [
         reponses: { ...withHistory, [modelsRequest]: answered(503, chat.unavailable) },
         async reached(page) {
           await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
-          await page.getByText('Catalogue indisponible.').waitFor();
+          await page.getByText('Modèles indisponibles.').waitFor();
           await page.getByRole('button', { name: 'Réessayer' }).waitFor();
         },
       },
@@ -906,9 +996,9 @@ export const screens = [
         },
       },
       {
-        // The session has lapsed meanwhile.
+        // The espace cannot be reached. A lapsed session would lead to the connexion screen instead.
         etat: 'erreur sous un champ', variante: 'avis de crédits', session: 'administrateur',
-        reponses: { ...withHistory, [acknowledgeRequest]: answered(401, chat.unauthorized) },
+        reponses: { ...withHistory, [acknowledgeRequest]: answered(503, chat.unavailable) },
         async reached(page) {
           await acknowledged(page);
           await page.getByText('Impossible de marquer cette alerte comme lue. Réessayez.').waitFor();
@@ -990,15 +1080,6 @@ export const screens = [
           await page.getByRole('button', { name: 'Donner votre avis' }).and(page.locator(':focus')).waitFor();
         },
       },
-      {
-        // The member is no longer one: every interface of the chat refuses the session.
-        etat: 'accès retiré',
-        reponses: { [threadsRequest]: answered(401, chat.unauthorized), [modelsRequest]: answered(401, chat.unauthorized) },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
-          await page.getByText('Historique indisponible.').waitFor();
-        },
-      },
       { etat: 'dialogue ouvert', variante: 'supprimer la conversation', path: conversationPath, reponses: withConversation, reached: deleteDialog },
       { etat: 'dialogue ouvert', variante: 'avis', reponses: withHistory, async reached(page) { await feedbackDialog(page); } },
       {
@@ -1027,6 +1108,118 @@ export const screens = [
       },
       { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
     ],
-    exclus: {},
+    exclus: {
+      // An interface of the chat that no longer knows the session sends the page to /connexion?session=expiree
+      // (apps/web/lib/session-fetch.ts). The robot's session stays valid for the server, which would send it
+      // back to the chat: the screen it leads to is shown on its own.
+      'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
+    },
+  },
+  {
+    nom: 'réglages',
+    path: '/reglages',
+    session: 'membre',
+    etats: [
+      {
+        etat: 'repos',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected) },
+        async reached(page) {
+          await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
+          await page.getByRole('button', { name: 'Connecter' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'connecté',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByRole('button', { name: 'Déconnecter' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'à réautoriser',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsReauth) },
+        async reached(page) {
+          await settingsShown(page, 'Les droits nécessaires ont changé ou l’autorisation a expiré.');
+          await page.getByRole('button', { name: 'Réautoriser' }).waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'aucun outil activé',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisabled) },
+        async reached(page) {
+          await settingsShown(page, 'Aucun outil Google n’est activé pour cet espace.');
+        },
+      },
+      {
+        etat: 'chargement',
+        reponses: { [googleToolsRequest]: held },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.locator('.tenant-settings-skeleton .gaia-skeleton').first().waitFor();
+        },
+      },
+      {
+        etat: 'attente',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected), [googleToolsStartRequest]: held },
+        async reached(page) {
+          await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
+          await page.getByRole('button', { name: 'Connecter' }).click();
+          await page.getByRole('button', { name: 'Connexion…' }).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'mauvais compte',
+        path: '/reglages?google_tools=wrong_account',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsWrongAccount) },
+        async reached(page) {
+          await settingsShown(page, 'Ce n’est pas le bon compte.');
+          await page.getByRole('alert').getByText(googleToolsWrongAccount.loginEmail).waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'échec de connexion',
+        path: '/reglages?google_tools=failed',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected) },
+        async reached(page) {
+          await settingsShown(page, 'La connexion du compte Google n’a pas abouti. Réessayez.');
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'lecture impossible',
+        reponses: { [googleToolsRequest]: answered(503, { error: 'unavailable' }) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
+          await page.getByText('Impossible de charger vos connexions.').waitFor();
+          await page.getByRole('button', { name: 'Réessayer' }).waitFor();
+        },
+      },
+      {
+        etat: 'réussite', variante: 'compte connecté',
+        path: '/reglages?google_tools=connected',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByText('Compte Google connecté.').waitFor();
+        },
+      },
+      {
+        etat: 'dialogue ouvert', variante: 'déconnecter',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await page.getByRole('button', { name: 'Déconnecter' }).click();
+          const dialog = page.getByRole('dialog');
+          await dialog.getByRole('heading', { name: 'Déconnecter ce compte Google ?' }).waitFor();
+          await dialog.getByRole('button', { name: 'Annuler' }).and(page.locator(':focus')).waitFor();
+        },
+      },
+    ],
+    exclus: {
+      vide: 'Une ligne fixe de connexion Google, aucune liste.',
+      'menu ouvert': 'Aucun menu ne s’y ouvre.',
+      // Like the chat's, the interfaces of the réglages send a lapsed session to /connexion?session=expiree (#249).
+      'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
+    },
   },
 ];

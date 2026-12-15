@@ -27,7 +27,7 @@ async function tenant(t, { testOrigins = '' } = {}) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'test', PORT: '0',
       PUBLIC_ORIGIN: origin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'fractional-credits-auth-secret-long',
-      PROVISION_SECRET: provisionSecret, GAIA_TEST_INFERENCE_URL: '', GAIA_DEV_OPENROUTER_KEY: '',
+      PROVISION_SECRET: provisionSecret,
       GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
     },
   });

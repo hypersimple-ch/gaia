@@ -9,24 +9,33 @@
 .workspace-destinations { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
 .workspace-account-area { display: grid; flex: none; gap: .25rem; margin-block-start: auto; padding-block-start: 1rem; }
 .workspace-navigation-toggle { display: none; }
-.workspace-nav-link, .workspace-admin-new { display: flex; align-items: center; gap: .625rem; min-height: 2.375rem; padding: .375rem .75rem; border-radius: var(--radius); font-size: .875rem; text-decoration: none; color: inherit; }
+.workspace-nav-link, .workspace-admin-new { display: flex; align-items: center; gap: .625rem; min-height: 2.125rem; padding: 0 .875rem; border: 1px solid transparent; border-radius: 10px; font-size: .875rem; text-decoration: none; color: inherit; }
+/* A text button of the bar (DESIGN.md, button-secondary): 36 px on a computer, 40 px on a phone. */
+.workspace-admin-new { min-height: 2.5rem; }
+@media (width >= 48rem) { .workspace-admin-new { min-height: 2.25rem; } }
 .workspace-nav-link:hover { background: var(--accent-soft, #e5e8ed); }
-button.workspace-nav-link { inline-size: 100%; border: 0; background: transparent; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; }
+button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; background: transparent; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; }
 /* Under forced colours a button shows that it is one by its outline; the links beside it need none. */
 @media (forced-colors: active) { button.workspace-nav-link { border: 1px solid ButtonText; } }
-.workspace-admin-new { border: 1px solid var(--field-border, #8a92a0); background: white; font-weight: 500; }
+.workspace-admin-new { border: 1px solid var(--muted); background: white; font-weight: 500; }
 .workspace-destinations > .workspace-nav-link { margin-bottom: .5rem; background: white; border: 1px solid var(--border); color: var(--muted); }
 .workspace-destinations nav .workspace-nav-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-nav-link[aria-current] { background: white; box-shadow: 0 0 0 1px var(--border) inset; }
-.workspace-account { border-top: 1px solid #cbd3dd; margin-top: .25rem; }
-.workspace-account summary { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .625rem .375rem .125rem; font-size: .875rem; cursor: pointer; list-style: none; }
+.workspace-nav-link[aria-current] { background: white; border-color: var(--border); }
+@media (forced-colors: active) { .workspace-nav-link[aria-current] { border: 2px solid Highlight; } }
+.workspace-account { border-top: 1px solid #c3ccd7; margin-top: .25rem; padding-top: .25rem; }
+/* The avatar is centred on the pictograms of the links above it (18 px, 15 px from the edge of the link), and the
+   address starts where their labels do. */
+.workspace-account summary { display: flex; align-items: center; gap: 5px; min-height: 3rem; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: .875rem; cursor: pointer; list-style: none; }
 .workspace-account summary::-webkit-details-marker { display: none; }
-.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 2rem; height: 2rem; background: #dde4ec; color: #263e6c; font-weight: 600; }
+.workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: #dde4ec; color: var(--foreground); font-weight: 600; }
 .workspace-identity { flex: 1; min-width: 0; display: grid; gap: .1rem; }
 .workspace-identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-identity small, .workspace-history-heading { color: var(--muted); font-size: .8125rem; }
 .workspace-history-heading { margin: 1rem .75rem .25rem; }
 .workspace-account .gaia-form { margin-top: .5rem; }
+@supports (corner-shape: squircle) {
+  .workspace-nav-link, .workspace-admin-new, .workspace-account summary { border-radius: 999px; corner-shape: squircle; }
+}
 @media (max-width: 48rem) {
   .gaia-shell .private-chat, .workspace-admin-frame { display: flex; flex-direction: column; align-items: stretch; }
   .gaia-shell:has(.workspace-sidebar) > .gaia-brand { width: calc(100% - 8.5rem); height: 3.5rem; }

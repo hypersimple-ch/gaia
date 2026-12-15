@@ -21,6 +21,7 @@ import { readOptions, stop } from './check-design/report.mjs';
 import { planOf, screens } from './check-design/screens.mjs';
 import { imagesOf, verificationOf } from './check-design/verification.mjs';
 import { imagesFolder, verificationPage } from './check-design/verification-page.mjs';
+import { compactPage, recommendationsFile } from './check-design/verification-compact.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
 
 const name = 'Page de vérification de DESIGN.md';
@@ -111,11 +112,18 @@ const history = {
 };
 
 // The measures Mateo removed from DESIGN.md or from the design guide, each with the commit that removed it
-// (found in their history) and how to find what it removed.
+// (found in their history), how to find what it removed, and the element drawn with the measure and as the
+// code drew it on 14.12.2026 (packages/ui/src/styles.css), for the compact page.
 const removedMeasures = [
-  { id: 'soulignement', title: 'Lien souligné, trait décalé de 3 px', commit: 'ad1e2e9', file: 'DESIGN.md', pattern: /décalé de 3 px/ },
-  { id: 'geist-500', title: 'Boutons en Geist 500', commit: '15a26f0', file: '.impeccable/design-full.md', pattern: /Geist 500/ },
-  { id: 'pictogramme-32', title: 'Bouton à pictogramme seul de 32 px, gris texte', commit: '4026750', file: '.impeccable/design-full.md', pattern: /pictogramme seul/ },
+  { id: 'soulignement', title: 'Lien souligné, trait décalé de 3 px', commit: 'ad1e2e9', file: 'DESIGN.md', pattern: /décalé de 3 px/,
+    specimens: { text: 'Retour à la connexion', avec: { 'text-decoration': 'underline', 'text-underline-offset': '3px', 'font-family': 'Geist', 'font-size': '15px' },
+      sans: { 'text-decoration': 'underline', 'text-underline-offset': '0.15em', 'font-family': 'Geist', 'font-size': '15px' } } },
+  { id: 'geist-500', title: 'Boutons en Geist 500', commit: '15a26f0', file: '.impeccable/design-full.md', pattern: /Geist 500/,
+    specimens: { text: 'Continuer', avec: { 'font-family': 'Geist', 'font-weight': '500', 'font-size': '14px', padding: '0 16px', height: '36px' },
+      sans: { 'font-family': 'Geist', 'font-weight': '500', 'font-size': '14px', padding: '0 16px', height: '36px' } } },
+  { id: 'pictogramme-32', title: 'Bouton à pictogramme seul de 32 px, gris texte', commit: '4026750', file: '.impeccable/design-full.md', pattern: /pictogramme seul/,
+    specimens: { text: '⋯', avec: { width: '32px', height: '32px', color: '#5B6270', 'border-radius': '10px', 'font-size': '18px' },
+      sans: { width: '36px', height: '36px', color: '#0F1115', 'border-radius': '999px', 'font-size': '18px' } } },
 ];
 // The item of a list a commit removed from a file that holds `pattern`: its first line and those that
 // continue it.
@@ -131,8 +139,8 @@ function removedItem(commit, file, pattern) {
   while (isRemoved(removed[last + 1]) && continues(removed[last + 1])) last += 1;
   return removed.slice(first, last + 1).map((line) => line.slice(1));
 }
-const measures = removedMeasures.map(({ id, title, commit, file, pattern }) => ({
-  id, title, file, removed: removedItem(commit, file, pattern), commit: commitsOf(git('show', '-s', format, '--date=short', commit))[0],
+const measures = removedMeasures.map(({ id, title, commit, file, pattern, specimens }) => ({
+  id, title, file, specimens, removed: removedItem(commit, file, pattern), commit: commitsOf(git('show', '-s', format, '--date=short', commit))[0],
 }));
 
 // The border of the fields: each value of --field-border in the style sheet of @gaia/ui, with the rule that
@@ -178,15 +186,20 @@ const fonts = [['Geist', 'geist-variable.woff2'], ['Outfit', 'outfit-variable.wo
   family, weight: '100 900', data: readFileSync(join(root, 'docs/design/gaia-2026-11-24/brand/polices', file)).toString('base64'),
 }));
 
-// Only what this command writes is replaced: the page and its images.
+// Only what this command writes is replaced: the two pages and their images.
 mkdirSync(output, { recursive: true });
 rmSync(join(output, imagesFolder), { recursive: true, force: true });
 mkdirSync(join(output, imagesFolder));
 const images = imagesOf(model);
 for (const image of images) copyFileSync(captures.get(image), join(output, imagesFolder, image));
 const page = join(output, 'index.html');
-writeFileSync(page, verificationPage(model, { fonts, fiches: components.map(({ name: entry }) => entry) }));
+const fiches = components.map(({ name: entry }) => entry);
+writeFileSync(page, verificationPage(model, { fonts, fiches }));
+// The compact page, next to it; its recommendations, written after it, are kept.
+const compact = join(output, 'compact.html');
+writeFileSync(compact, compactPage(model, { fonts, fiches }));
 
 const lines = model.parts.map(({ title, lines: own }) => `  ${title} : ${own.length}`).join('\n');
 console.log(`Lignes à trancher :\n${lines}\nHors de la page (console fournisseur) : ${model.leftOut.screen} écarts à l’écran, ${model.leftOut.code} dans son code.`);
 console.log(`Page : ${page} (${images.length} images). Pour l’ouvrir dans Safari : open -a Safari "${page}"`);
+console.log(`Version compacte : ${compact} ; ses recommandations se lisent dans ${recommendationsFile}, à côté. Pour l’ouvrir : open -a Safari "${compact}"`);

@@ -4,6 +4,7 @@ import { ActionButton, Notice, Pictogram } from "@gaia/ui";
 import { useState } from "react";
 import type { CreditAlert } from "../../lib/backend";
 import { creditNoticeMessage, type CreditAlertScope as Scope } from "../../lib/credit-display";
+import { sessionFetch } from "../../lib/session-fetch";
 import "./credit-notice.css";
 
 const cycleDate = new Intl.DateTimeFormat("fr-CH", { dateStyle: "long", timeZone: "UTC" });
@@ -22,7 +23,7 @@ function CreditNotice({ alert: { id, startsOn, endsOn }, scope }: { alert: Credi
     setPending(true);
     setFailed(false);
     try {
-      const response = await fetch(`/api/credits/alerts/${id}/acknowledge`, {
+      const response = await sessionFetch(`/api/credits/alerts/${id}/acknowledge`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scope }),

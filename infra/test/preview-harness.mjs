@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnInTerminal } from './terminal.mjs';
 
 export const source = fileURLToPath(new URL('../../', import.meta.url));
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|NODE_EXTRA_CA_CERTS$)/.test(key)));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GAIA_|COMPOSE_|GOOGLE_LOGIN_|GOOGLE_TOOLS_|NODE_EXTRA_CA_CERTS$)/.test(key)));
 const command = (cwd, binary, args) => execFileSync(binary, args, {
   cwd, env, encoding: 'utf8', timeout: 180_000, stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();

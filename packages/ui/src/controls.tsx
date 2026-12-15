@@ -1,9 +1,11 @@
 "use client";
 
-import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, TextField, Tooltip, TooltipTrigger } from "react-aria-components";
+import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger } from "react-aria-components";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
 import { createCopyController, type CopyState } from "./copy-controller";
+import { handleSwitchEnterKey } from "./switch-keyboard";
 
 type FieldFeedbackProps = {
   description?: string;
@@ -382,12 +384,21 @@ export function GaiaTextArea({
  * stays in that state, keeps the focus and ignores a second press; the Gaia spinner shows after the label, at
  * a place always kept, so that the label never moves.
  */
-export function GaiaSwitch({ children, isPending, isReadOnly, ...props }: Omit<ComponentProps<typeof SwitchField>, "children" | "className"> & {
+export function GaiaSwitch({ children, isPending, isReadOnly, onKeyDown, ...props }: Omit<ComponentProps<typeof SwitchField>, "children" | "className"> & {
   children: ReactNode;
   isPending?: boolean;
 }) {
+  const locked = Boolean(isPending || isReadOnly || props.isDisabled);
   return (
-    <SwitchField {...props} isReadOnly={isPending || isReadOnly} className="gaia-switch-field">
+    <SwitchField
+      {...props}
+      isReadOnly={isPending || isReadOnly}
+      className="gaia-switch-field"
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!event.defaultPrevented) handleSwitchEnterKey(event, locked);
+      }}
+    >
       <SwitchButton className="gaia-switch" data-pending={isPending || undefined}>
         <span className="gaia-switch-indicator" aria-hidden="true"><span className="gaia-switch-thumb" /></span>
         <span className="gaia-switch-label">{children}</span>

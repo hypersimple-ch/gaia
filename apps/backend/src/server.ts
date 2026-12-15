@@ -3,7 +3,11 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { privateChat } from './chat.js';
 import { tenantApp } from './app.js';
+import { creditsStore } from './credits.js';
+import { devBrokerFetch } from './google-broker-client.js';
 import { googleLoginBroker } from './google-login.js';
+import { googleToolsBrokerClient } from './google-tools.js';
+import { inferenceStore } from './inference.js';
 import { purgeExpiredAdminEvents } from './journal-retention.js';
 import { migrate } from './migrate.js';
 import type { TenantDatabase } from './store.js';
@@ -24,14 +28,30 @@ const authSecret = required('BETTER_AUTH_SECRET');
 if (authSecret.length < 32) throw new Error('BETTER_AUTH_SECRET must contain at least 32 characters');
 const provisionSecret = required('PROVISION_SECRET');
 const brokerOrigin = process.env.GAIA_GOOGLE_LOGIN_BROKER_ORIGIN;
-const google = brokerOrigin ? googleLoginBroker(brokerOrigin, origin, provisionSecret) : undefined;
+const devBrokerRelay = process.env.NODE_ENV === 'development' ? process.env.GAIA_DEV_GOOGLE_BROKER_RELAY?.trim() || undefined : undefined;
+const google = brokerOrigin
+  ? googleLoginBroker(brokerOrigin, origin, provisionSecret, devBrokerFetch(brokerOrigin, devBrokerRelay))
+  : undefined;
+const toolsBrokerOrigin = process.env.GAIA_GOOGLE_TOOLS_BROKER_ORIGIN ?? brokerOrigin;
+const googleToolsBroker = toolsBrokerOrigin
+  ? googleToolsBrokerClient(
+      toolsBrokerOrigin,
+      origin,
+      provisionSecret,
+      toolsBrokerOrigin === brokerOrigin ? devBrokerFetch(toolsBrokerOrigin, devBrokerRelay) : fetch,
+    )
+  : undefined;
 const rawPort = process.env.PORT ?? '3001';
 const port = Number(rawPort);
 if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error('PORT must be an integer between 0 and 65535');
 }
 
+let stopping = false;
 const pool = new pg.Pool({ connectionString: required('DATABASE_URL') });
+pool.on('error', (error) => {
+  if (!stopping) console.error('Gaia postgres pool error', error);
+});
 const database = new Kysely<TenantDatabase>({ dialect: new PostgresDialect({ pool }) });
 try {
   // The local dev provisioner boots the pinned production release first. Reloads
@@ -45,14 +65,15 @@ try {
   throw error;
 }
 
-const chat = privateChat(database, required('DATABASE_URL'));
+const credits = creditsStore(database);
+const inference = inferenceStore(database, authSecret, { credits });
+const chat = privateChat(database, required('DATABASE_URL'), { credits, inference });
 await chat.start();
-const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat);
+const app = tenantApp(database, origin, authSecret, provisionSecret, google, chat, { credits, inference, googleToolsBroker });
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (address) => {
   console.log(`Gaia backend listening on port ${address.port}`);
 });
 
-let stopping = false;
 let journalTimer: NodeJS.Timeout;
 function scheduleJournalPurge() {
   journalTimer = setTimeout(async () => {

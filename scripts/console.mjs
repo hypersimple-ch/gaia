@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync, watch } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, watch } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { cleanWorktreeEnvironment, localWorktreeProfile, validateDevWorktree } from '../infra/dev-worktree.mjs';
+import {
+  cleanWorktreeEnvironment, localWorktreeProfile, readSharedGoogleOAuthEnv, validateDevWorktree,
+} from '../infra/dev-worktree.mjs';
 
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 const provider = join(checkout, 'apps/provider');
@@ -59,6 +61,9 @@ process.on('SIGTERM', stop);
 try {
   // Next watches UI files. These inputs are also loaded natively by the custom server.
   observe(profile?.directory ?? checkout, [profile ? 'provider.env' : '.env']);
+  if (profile?.primaryEnvFile && existsSync(dirname(profile.primaryEnvFile))) {
+    observe(dirname(profile.primaryEnvFile), ['.env']);
+  }
   observe(provider, ['server.mjs', 'next.config.mjs']);
   observe(join(provider, 'lib'), ['runtime.ts']);
   observe(join(provider, 'src'));
@@ -79,9 +84,11 @@ try {
     // The server reports inventory + listener readiness over a private IPC channel.
     // In dashboard mode both streams from Next flow through the dedicated frontend pipe.
     // Provider-owned logs are emitted explicitly over IPC; launcher messages stay on its own streams.
+    const sharedGoogleEnv = profile ? readSharedGoogleOAuthEnv(profile, env) : {};
+    const childEnv = { ...sharedGoogleEnv, ...env, ...(ca === undefined ? {} : { NODE_EXTRA_CA_CERTS: ca }) };
     const child = spawn(process.execPath, [`${envFlag}=${envFile}`, server, ...(splitLogs ? ['--split-provider-logs'] : [])], {
       cwd: checkout,
-      env: ca === undefined ? env : { ...env, NODE_EXTRA_CA_CERTS: ca },
+      env: childEnv,
       stdio: ['ignore', splitLogs ? 4 : 'inherit', splitLogs ? 4 : 'inherit', 'ipc'],
       detached: true,
     });

@@ -14,9 +14,9 @@ import { fundFirstMember } from './credit-setup.mjs';
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const authorization = 'Bearer catalogue-fixture-provision-secret';
 const origin = 'https://catalogue.example.test';
-const modelPath = '/api/models/catalogue';
+const connectionKey = 'cle-fixture-catalogue-0123456789';
 
-async function tenant(t, environment, inferenceUrl, publicOrigin = origin, extraEnv = {}) {
+async function tenant(t, environment, testOrigins = '', publicOrigin = origin) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   const database = `gaia_catalogue_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`create database ${database}`);
@@ -27,8 +27,7 @@ async function tenant(t, environment, inferenceUrl, publicOrigin = origin, extra
     child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
       stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: environment, PORT: '0',
         PUBLIC_ORIGIN: publicOrigin, DATABASE_URL: connection.href, BETTER_AUTH_SECRET: 'catalogue-fixture-auth-secret-long',
-        PROVISION_SECRET: authorization.slice(7), GAIA_TEST_INFERENCE_URL: inferenceUrl, GAIA_DEV_OPENROUTER_KEY: '',
-        ...extraEnv,
+        PROVISION_SECRET: authorization.slice(7), GAIA_INFERENCE_TEST_ORIGINS: testOrigins,
       },
     });
     closed = new Promise(resolve => child.once('close', resolve));
@@ -56,18 +55,25 @@ async function tenant(t, environment, inferenceUrl, publicOrigin = origin, extra
     try { await tenantPool.query('UPDATE gaia_credit_cycle SET starts_on = $2::date - 28, ends_on = $2::date WHERE id = $1', [cycleId, startsOn]); }
     finally { await tenantPool.end(); }
   };
+  request.query = async (sqlText, parameters = []) => {
+    const tenantPool = new pg.Pool({ connectionString: connection.href });
+    try { return (await tenantPool.query(sqlText, parameters)).rows; }
+    finally { await tenantPool.end(); }
+  };
   return request;
 }
 
+const email = 'catalogue@example.test', password = 'Catalogues-fiction-2026';
+const sessionOf = response => response.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+
 async function login(request) {
-  const email = 'catalogue@example.test', password = 'Catalogues-fiction-2026';
   const invite = await request('/api/provision', { auth: true, body: { email, name: 'Fiction', logoUrl: '', color: '#315c49' } });
   assert.equal(invite.status, 200);
   const token = new URLSearchParams(new URL((await invite.json()).invitationUrl).hash.slice(1)).get('token');
   assert.equal((await request('/api/invitations/accept', { body: { token, password } })).status, 204);
   const session = await request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
-  const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+  const cookie = sessionOf(session);
   await fundFirstMember(request, cookie, { envelope: 100 });
   return cookie;
 }
@@ -79,6 +85,39 @@ async function finished(request, cookie, id) {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.fail('Generation did not finish');
+}
+
+async function pushConnection(request, id, label, endpoint, key = connectionKey) {
+  const response = await request(`/api/inference/connections/${id}`, { auth: true, method: 'PUT', body: { label, endpoint, key } });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+async function pushRoute(request, id, body) {
+  const response = await request(`/api/inference/routes/${id}`, { auth: true, method: 'PUT', body });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+async function pushChatCatalogue(request, value) {
+  const response = await request('/api/inference/chat-catalogue', { auth: true, method: 'PUT', body: value });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+async function configureFlash(request, serviceOrigin, { name = 'Gaia Flash', description = 'Rédaction, traduction et synthèse rapide.', condensation = false } = {}) {
+  await pushConnection(request, 'conn-fixture', 'Service/clé 1', `${serviceOrigin}/v1`);
+  await pushRoute(request, 'route-flash', {
+    connectionId: 'conn-fixture', model: 'deepseek/deepseek-v4.1-flash-20260910', usage: 'chat', name,
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000, approve: true, approvedBy: 'supplier@example.test',
+  });
+  await pushChatCatalogue(request, { descriptions: { 'route-flash': description }, defaultRouteId: 'route-flash', fallbackOrder: ['route-flash'] });
+  if (condensation) {
+    await pushRoute(request, 'route-condensation', {
+      connectionId: 'conn-fixture', model: 'qwen/qwen3.8-flash-20260826', usage: 'condensation', name: 'Condensation du contexte',
+      inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000,
+    });
+  }
 }
 
 async function fakeInference(t, badCall, controls = {}) {
@@ -101,15 +140,17 @@ async function fakeInference(t, badCall, controls = {}) {
     }
     if (input.stream !== true) {
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ id: `fixture-${calls.length}`, object: 'chat.completion', created: 1, model: auxiliary ? controls.auxiliaryMode === 'foreign' ? 'qwen/qwen3.8-flash-other' : 'qwen/qwen3.8-flash' : input.model,
+      return res.end(JSON.stringify({ id: `fixture-${calls.length}`, object: 'chat.completion', created: 1, model: auxiliary && controls.auxiliaryMode === 'foreign' ? 'qwen/qwen3.8-flash-other' : input.model,
         choices: [{ index: 0, message: { role: 'assistant', content: '<observations>\n- Synthèse fictive : dossier BLEU-42.\n</observations>' }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } }));
     }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const model = calls.length === badCall || auxiliary && controls.auxiliaryMode === 'foreign' ? 'unapproved-version' :
-      input.model === 'deepseek/deepseek-v4.1-flash-20260910' ? 'deepseek/deepseek-v4.1-flash' : auxiliary ? 'qwen/qwen3.8-flash' : input.model;
+    const model = calls.length === badCall || auxiliary && controls.auxiliaryMode === 'foreign' ? 'unapproved-version' : input.model;
     const event = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `fixture-${callNumber}`, object: 'chat.completion.chunk', created: 1, model, choices, usage })}\n\n`);
-    event([{ index: 0, delta: { role: 'assistant', content: input.model === 'qwen/qwen3.8-flash-20260826' ? '<observations>\n- Synthèse fictive : dossier BLEU-42.\n</observations>' : `Fiction ${calls.length}` }, finish_reason: null }]);
+    const reply = auxiliary
+      ? '<observations>\n- Synthèse fictive : dossier BLEU-42.\n</observations>'
+      : controls.replyForCall?.(callNumber) ?? `Fiction ${calls.length}`;
+    event([{ index: 0, delta: { role: 'assistant', content: reply }, finish_reason: null }]);
     if (auxiliary && controls.auxiliaryMode === 'hold-after-usage') {
       event([], { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 });
       return;
@@ -125,14 +166,15 @@ async function fakeInference(t, badCall, controls = {}) {
   });
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
   t.after(() => fixture.close());
-  return { calls, url: `http://127.0.0.1:${fixture.address().port}/v1` };
+  return { calls, origin: `http://127.0.0.1:${fixture.address().port}` };
 }
 
 test('an exhausted expired cycle cannot interrupt a concurrent funded conversation in the renewed cycle', { timeout: 60_000, skip: !databaseUrl }, async t => {
   const controls = { holdCalls: new Map([[1, null], [2, null]]), exhaustCalls: new Set([1]) };
-  const { url } = await fakeInference(t, undefined, controls);
-  const request = await tenant(t, 'test', url);
+  const { origin: serviceOrigin } = await fakeInference(t, undefined, controls);
+  const request = await tenant(t, 'test', serviceOrigin);
   const cookie = await login(request);
+  await configureFlash(request, serviceOrigin);
   const admin = async () => (await request('/api/admin/credits', { cookie })).json();
   const initial = await admin();
   const start = async (message) => {
@@ -191,19 +233,18 @@ test('approved conversational fallback uses the actual route and preserves the p
   });
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
   t.after(() => fixture.close());
-  const request = await tenant(t, 'test', `http://127.0.0.1:${fixture.address().port}/v1`);
+  const serviceOrigin = `http://127.0.0.1:${fixture.address().port}`;
+  const request = await tenant(t, 'test', serviceOrigin);
   const cookie = await login(request);
-  const initial = await (await request(modelPath, { auth: true })).json();
-  const route = initial.routes.find(item => item.id === 'test-alternate');
-  const reserve = initial.routes.find(item => item.id === 'test-reserve');
-  const models = [
-    ...initial.models.map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
-    { name: 'Secours', description: 'Fiction', routeId: route.id, fingerprint: route.fingerprint },
-    { name: 'Réserve', description: 'Fiction', routeId: reserve.id, fingerprint: reserve.fingerprint },
-  ];
-  const approve = (expectedRevision, models, fallbackNames) => request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision, defaultName: initial.defaultName, models, fallbackNames } });
-  assert.equal((await approve(initial.revision, models, ['Modèle non approuvé'])).status, 400);
-  assert.equal((await approve(initial.revision, models, [initial.defaultName, 'Secours', 'Réserve'])).status, 200);
+  await pushConnection(request, 'conn-fixture', 'Service/clé 1', `${serviceOrigin}/v1`);
+  await pushRoute(request, 'route-flash', { connectionId: 'conn-fixture', model: 'deepseek/deepseek-v4.1-flash-20260910', usage: 'chat', name: 'Gaia Flash', inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000 });
+  await pushRoute(request, 'route-secours', { connectionId: 'conn-fixture', model: 'fixture/alternate-20261204', usage: 'chat', name: 'Secours', inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000 });
+  await pushRoute(request, 'route-reserve', { connectionId: 'conn-fixture', model: 'fixture/reserve-20261204', usage: 'chat', name: 'Réserve', inputCreditsPerMillion: 3_000_000, outputCreditsPerMillion: 6_000_000 });
+  assert.equal((await request('/api/inference/chat-catalogue', { auth: true, method: 'PUT', body: { fallbackOrder: ['route-inconnue'] } })).status, 400);
+  await pushChatCatalogue(request, {
+    descriptions: { 'route-flash': 'Rédaction rapide.', 'route-secours': 'Fiction', 'route-reserve': 'Fiction' },
+    defaultRouteId: 'route-flash', fallbackOrder: ['route-flash', 'route-secours', 'route-reserve'],
+  });
   const preferred = (await (await request('/api/chat/models', { cookie })).json()).models.find(item => item.default);
   const created = await request('/api/chat/threads', { cookie, body: { message: 'Fiction de secours', model: preferred.id } });
   assert.equal(created.status, 202, await created.clone().text());
@@ -214,9 +255,10 @@ test('approved conversational fallback uses the actual route and preserves the p
   assert.equal(result.messages.find(message => message.role === 'assistant').model.name, 'Secours');
   assert.equal(result.messages.find(message => message.role === 'assistant').fallback, true);
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[1].provider.max_price, { prompt: 2, completion: 4 });
+  assert.equal(calls[1].model, 'fixture/alternate-20261204');
+  assert.equal(Object.hasOwn(calls[1], 'provider'), false);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 14);
-  const alternate = (await (await request('/api/chat/models', { cookie })).json()).models.find(item => !item.default);
+  const alternate = (await (await request('/api/chat/models', { cookie })).json()).models.find(item => item.name === 'Secours');
   const send = (message, model = preferred.id) => request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message, model } });
   for (const message of ['Issue inconnue', 'Résultat partiel']) {
     assert.equal((await send(message)).status, 202);
@@ -236,8 +278,11 @@ test('approved conversational fallback uses the actual route and preserves the p
   assert.ok(!(await finished(request, cookie, id)).messages.some(message => message.text === unavailable.draft));
   assert.equal((await send('Incompatible', 'unknown-route-id')).status, 503);
   assert.equal(calls.length, 6, 'unknown preference must not trigger an automatic paid call');
-  let revision = (await (await request(modelPath, { auth: true })).json()).revision;
-  assert.equal((await approve(revision, models.filter(model => model.name !== 'Secours'), ['Réserve', initial.defaultName])).status, 200);
+  await request.query('DELETE FROM gaia_inference_route WHERE id = $1', [alternate.id]);
+  await pushChatCatalogue(request, {
+    descriptions: { 'route-flash': 'Rédaction rapide.', 'route-reserve': 'Fiction' },
+    defaultRouteId: 'route-flash', fallbackOrder: ['route-reserve', 'route-flash'],
+  });
   assert.equal((await send('Choix retiré', alternate.id)).status, 202);
   const preflight = await finished(request, cookie, id);
   assert.equal(preflight.status, 'complete');
@@ -247,8 +292,11 @@ test('approved conversational fallback uses the actual route and preserves the p
   assert.equal(calls.length, 7, 'known withdrawn preference uses only the first eligible approved route');
   assert.doesNotMatch(JSON.stringify(calls[6].messages), /Brouillon à garder|Incompatible/);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 35);
-  revision = (await (await request(modelPath, { auth: true })).json()).revision;
-  assert.equal((await approve(revision, models, [initial.defaultName, 'Secours', 'Réserve'])).status, 200);
+  await pushRoute(request, 'route-secours', { connectionId: 'conn-fixture', model: 'fixture/alternate-20261204', usage: 'chat', name: 'Secours', inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000 });
+  await pushChatCatalogue(request, {
+    descriptions: { 'route-flash': 'Rédaction rapide.', 'route-secours': 'Fiction', 'route-reserve': 'Fiction' },
+    defaultRouteId: 'route-flash', fallbackOrder: ['route-flash', 'route-secours', 'route-reserve'],
+  });
   const doomedCreated = await request('/api/chat/threads', { cookie, body: { message: 'Suppression pendant secours', model: preferred.id } });
   assert.equal(doomedCreated.status, 202, await doomedCreated.clone().text());
   const { id: doomed } = await doomedCreated.json();
@@ -271,14 +319,10 @@ test('approved conversational fallback uses the actual route and preserves the p
 
 test('native condensation uses a separate approved and billed route without erasing history', { timeout: 120_000, skip: !databaseUrl }, async t => {
   const controls = {};
-  const { calls, url } = await fakeInference(t, undefined, controls);
-  const request = await tenant(t, 'test', url);
+  const { calls, origin: serviceOrigin } = await fakeInference(t, undefined, controls);
+  const request = await tenant(t, 'test', serviceOrigin);
   const cookie = await login(request);
-  const initial = await (await request(modelPath, { auth: true })).json();
-  const approval = { approve: true, expectedRevision: initial.revision, defaultName: initial.defaultName,
-    models: initial.models.map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
-    fallbackNames: [initial.defaultName] };
-  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: approval })).status, 200);
+  await configureFlash(request, serviceOrigin);
   let id;
   const send = message => id
     ? request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } })
@@ -296,21 +340,21 @@ test('native condensation uses a separate approved and billed route without eras
   assert.equal(incompatible.status, 'context_incompatible');
   assert.equal(incompatible.draft, 'Synthèse finale');
   assert.equal(calls.length, 10);
-  const revision = (await (await request(modelPath, { auth: true })).json()).revision;
-  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { ...approval, expectedRevision: revision, condensationFingerprint: initial.condensationRoute.fingerprint } })).status, 200);
+  await pushRoute(request, 'route-condensation', {
+    connectionId: 'conn-fixture', model: 'qwen/qwen3.8-flash-20260826', usage: 'condensation', name: 'Condensation du contexte',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000,
+  });
   assert.equal((await send('Synthèse finale')).status, 202);
   const after = await finished(request, cookie, id);
   assert.equal(after.status, 'complete', JSON.stringify(after));
   assert.deepEqual(after.messages.slice(0, 20), before.messages);
   assert.equal(calls.length, 12);
   assert.equal(calls[10].model, 'qwen/qwen3.8-flash-20260826');
-  assert.deepEqual(calls[10].provider.only, ['alibaba/us-east-1']);
-  assert.equal(calls[10].provider.allow_fallbacks, false);
-  assert.deepEqual(calls[10].provider.max_price, { prompt: 1, completion: 2 });
-  assert.equal(calls[10].max_tokens, 256);
+  assert.equal(Object.hasOwn(calls[10], 'provider'), false);
+  assert.equal(calls[10].max_tokens, 4096);
   assert.match(JSON.stringify(calls[10].messages), /Échange fictif 1 BLEU-42/);
   assert.equal(calls[11].model, 'deepseek/deepseek-v4.1-flash-20260910');
-  assert.equal(calls[11].max_tokens, 512);
+  assert.equal(calls[11].max_tokens, 4096);
   assert.match(JSON.stringify(calls[11].messages), /Synthèse fictive : dossier BLEU-42/);
   assert.doesNotMatch(JSON.stringify(calls[11].messages), /Échange fictif 1 BLEU-42/);
   assert.match(JSON.stringify(calls[11].messages), /Échange fictif 10/);
@@ -336,34 +380,57 @@ test('native condensation uses a separate approved and billed route without eras
   const { id: independent } = await independentCreated.json();
   assert.equal((await finished(request, cookie, independent)).status, 'complete');
   assert.doesNotMatch(JSON.stringify(calls[13].messages), /BLEU-42/);
+  // Turn 12 on the condensed conversation reuses the variant's checkpoint without re-running condensation.
+  assert.equal((await send('Suite sans re-condensation')).status, 202);
+  const reused = await finished(request, cookie, id);
+  assert.equal(reused.status, 'limited');
+  assert.equal(calls.length, 15, 'turn 12 reuses the condensation checkpoint and calls chat directly');
+  assert.equal(calls[14].model, 'deepseek/deepseek-v4.1-flash-20260910');
+  assert.match(JSON.stringify(calls[14].messages), /Synthèse fictive : dossier BLEU-42/);
+  assert.doesNotMatch(JSON.stringify(calls[14].messages), /Échange fictif 1 BLEU-42/);
+});
+
+test('condensation refusal and deletion during condensation never invoke conversational fallback', { timeout: 120_000, skip: !databaseUrl }, async t => {
+  const controls = {};
+  const { calls, origin: serviceOrigin } = await fakeInference(t, undefined, controls);
+  const request = await tenant(t, 'test', serviceOrigin);
+  const cookie = await login(request);
+  await configureFlash(request, serviceOrigin, { condensation: true });
+  let id;
+  const send = message => id
+    ? request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message } })
+    : request('/api/chat/threads', { cookie, body: { message } });
+  for (let turn = 1; turn <= 10; turn++) {
+    const sent = await send(`Échange fictif ${turn}${turn === 1 ? ' BLEU-42' : ''}`);
+    assert.equal(sent.status, 202, await sent.clone().text());
+    if (!id) id = (await sent.json()).id;
+    assert.equal((await finished(request, cookie, id)).status, 'complete');
+  }
   controls.auxiliaryMode = 'refuse';
   assert.equal((await send('Condensation refusée')).status, 202);
   const refused = await finished(request, cookie, id);
   assert.equal(refused.status, 'error');
   assert.equal(refused.draft, 'Condensation refusée');
-  assert.equal(calls.length, 15, 'no fallback or conversational call after auxiliary refusal');
-  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 98);
+  assert.equal(calls.length, 11, 'no fallback or conversational call after auxiliary refusal');
+  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 70);
   controls.auxiliaryMode = 'hold';
   assert.equal((await send('Suppression pendant condensation')).status, 202);
-  for (let i = 0; calls.length < 16 && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal(calls.length, 16);
+  for (let i = 0; calls.length < 12 && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(calls.length, 12);
   assert.equal((await request(`/api/chat/threads/${id}`, { cookie, method: 'DELETE' })).status, 204);
   assert.equal((await request(`/api/chat/threads/${id}`, { cookie })).status, 404);
   await request.restart();
   assert.equal((await request(`/api/chat/threads/${id}`, { cookie })).status, 404);
-  assert.equal(calls.length, 16, 'deletion aborts and joins auxiliary generation without a conversational call');
-  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 98);
+  assert.equal(calls.length, 12, 'deletion aborts and joins auxiliary generation without a conversational call');
+  assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 70);
 });
 
 test('condensation stop, receipt refusal and renewal settle the authorizing step only', { timeout: 90_000, skip: !databaseUrl }, async t => {
   const controls = {};
-  const { calls, url } = await fakeInference(t, undefined, controls);
-  const request = await tenant(t, 'test', url);
+  const { calls, origin: serviceOrigin } = await fakeInference(t, undefined, controls);
+  const request = await tenant(t, 'test', serviceOrigin);
   const cookie = await login(request);
-  const initial = await (await request(modelPath, { auth: true })).json();
-  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: initial.revision,
-    defaultName: initial.defaultName, models: initial.models.map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
-    condensationFingerprint: initial.condensationRoute.fingerprint } })).status, 200);
+  await configureFlash(request, serviceOrigin, { condensation: true });
   let id;
   const session = () => `/api/agent-controller/gaia-chat/sessions/${id}`;
   for (let turn = 1; turn <= 10; turn++) {
@@ -423,21 +490,21 @@ test('condensation stop, receipt refusal and renewal settle the authorizing step
 });
 
 test('workspace approvals pin names to versioned routes and preserve the earlier answer and tariff when selecting a different model', { timeout: 60_000, skip: !databaseUrl }, async t => {
-  const { calls, url } = await fakeInference(t, 3);
-  const request = await tenant(t, 'test', url);
+  const { calls, origin: serviceOrigin } = await fakeInference(t, 3);
+  const request = await tenant(t, 'test', serviceOrigin);
   const cookie = await login(request);
+  assert.equal((await request('/api/models/catalogue', { auth: true })).status, 404);
+  assert.equal((await request('/api/models/catalogue', { auth: true, method: 'PUT', body: { approve: true } })).status, 404);
+  await configureFlash(request, serviceOrigin);
   const { models } = await (await request('/api/chat/models', { cookie })).json();
   const first = models.find(model => model.default);
   assert.equal(first.name, 'Gaia Flash');
-  assert.equal(first.relativeCost, '1 / 2');
-  assert.equal((await request(modelPath, { cookie })).status, 401);
-  const provisioned = await (await request(modelPath, { auth: true })).json();
-  const changes = { expectedRevision: provisioned.revision, defaultName: first.name, models: [{ name: first.name, description: 'Version fictive', routeId: 'test-alternate' }, { name: 'Gaia Express', description: 'Texte fictif', routeId: 'development-flash' }].map(model => ({ ...model, fingerprint: provisioned.routes.find(route => route.id === model.routeId).fingerprint })) };
-  const approval = body => request(modelPath, { auth: true, method: 'PUT', body });
-  assert.equal((await approval(changes)).status, 400);
-  assert.equal((await request(modelPath, { cookie, method: 'PUT', body: { ...changes, approve: true } })).status, 401);
-  assert.equal((await approval({ ...changes, approve: true, models: [{ ...changes.models[0], routeId: 'unqualified-route' }, changes.models[1]] })).status, 400);
-  assert.equal((await approval({ ...changes, approve: true, models: [{ ...changes.models[0], fingerprint: '0'.repeat(64) }, changes.models[1]] })).status, 400);
+  assert.equal(first.relativeCost, '1000000 / 2000000');
+  assert.equal(first.costUnit, 'million');
+  const provisioned = await (await request('/api/inference/routes/route-flash', { auth: true })).json();
+  assert.equal((await request('/api/inference/routes/route-flash', { cookie, method: 'PUT', body: { connectionId: 'conn-fixture', model: 'fixture/alternate-20261204', usage: 'chat', name: first.name, inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000 } })).status, 401);
+  assert.equal((await request('/api/inference/routes/route-flash', { auth: true, method: 'PUT', body: { connectionId: 'unknown-conn', model: 'fixture/alternate-20261204', usage: 'chat', name: first.name, inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000 } })).status, 409);
+
   const created = await request('/api/chat/threads', { cookie, body: { message: 'Premier texte', model: first.id } });
   assert.equal(created.status, 202, await created.clone().text());
   const { id } = await created.json();
@@ -448,20 +515,30 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   assert.equal(original.text, 'Fiction 1');
   assert.equal(Object.hasOwn(original.model, 'maxPrice'), false, 'supplier monetary prices are not exposed to collaborators');
   assert.equal(original.model.model, 'deepseek/deepseek-v4.1-flash-20260910');
-  assert.equal(original.model.provider, 'deepinfra/fp8');
-  assert.equal(original.model.outputCredits, 2);
+  assert.equal(original.model.inputCreditsPerMillion, 1_000_000);
+  assert.equal(original.model.outputCreditsPerMillion, 2_000_000);
   assert.equal(original.model.generationId, 'fixture-1');
-  assert.deepEqual(calls[0].provider.only, ['deepinfra/fp8']);
-  assert.equal(calls[0].provider.allow_fallbacks, false);
-  assert.equal((await approval({ ...changes, approve: true, actor: 'supplier@example.test' })).status, 200);
-  assert.equal((await (await request(modelPath, { auth: true })).json()).approvedBy, 'supplier@example.test');
-  assert.equal((await approval({ ...changes, approve: true })).status, 409);
-  assert.equal((await send('Ancien identifiant', first.id)).status, 503);
-  assert.equal(calls.length, 1);
+
+  const routeUpdate = {
+    connectionId: 'conn-fixture', model: 'fixture/alternate-20261204', usage: 'chat', name: first.name,
+    inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000,
+    approve: true, approvedBy: 'supplier@example.test', expectedRevision: provisioned.revision,
+  };
+  assert.equal((await request('/api/inference/routes/route-flash', { auth: true, method: 'PUT', body: routeUpdate })).status, 200);
+  assert.equal((await (await request('/api/inference/routes/route-flash', { auth: true })).json()).approvedBy, 'supplier@example.test');
+  assert.equal((await request('/api/inference/routes/route-flash', { auth: true, method: 'PUT', body: routeUpdate })).status, 409);
+  await pushRoute(request, 'route-express', {
+    connectionId: 'conn-fixture', model: 'deepseek/deepseek-v4.1-flash-20260910', usage: 'chat', name: 'Gaia Express',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000, approve: true, approvedBy: 'supplier@example.test',
+  });
+  await pushChatCatalogue(request, {
+    descriptions: { 'route-flash': 'Version fictive', 'route-express': 'Texte fictif' },
+    defaultRouteId: 'route-flash', fallbackOrder: [],
+  });
+
   const updated = (await (await request('/api/chat/models', { cookie })).json()).models;
   const replacement = updated.find(model => model.default);
-  assert.notEqual(replacement.id, first.id);
-  assert.equal(replacement.relativeCost, '2 / 4');
+  assert.equal(replacement.relativeCost, '2000000 / 4000000');
   assert.equal((await send('Second texte', replacement.id)).status, 202);
   const nextView = await finished(request, cookie, id);
   assert.equal(nextView.status, 'complete', JSON.stringify(nextView));
@@ -469,8 +546,8 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   assert.equal(nextView.preferredModel, replacement.id);
   const second = nextView.messages.filter(message => message.role === 'assistant').at(-1);
   assert.equal(second.model.model, 'fixture/alternate-20261204');
-  assert.equal(second.model.inputCredits, 2);
-  assert.equal(second.model.outputCredits, 4);
+  assert.equal(second.model.inputCreditsPerMillion, 2_000_000);
+  assert.equal(second.model.outputCreditsPerMillion, 4_000_000);
   assert.equal(calls[1].model, 'fixture/alternate-20261204');
   const summary = await (await request('/api/credits/me', { cookie })).json();
   assert.equal(summary.percentUsed, 21);
@@ -495,14 +572,12 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
 });
 
 test('client environment cannot activate a development or unknown route', { timeout: 45_000, skip: !databaseUrl }, async t => {
-  const request = await tenant(t, 'production', 'http://127.0.0.1:1/v1');
+  const request = await tenant(t, 'production', 'http://127.0.0.1:1');
   const cookie = await login(request);
   assert.deepEqual(await (await request('/api/chat/models', { cookie })).json(), { models: [] });
-  const catalogue = await (await request(modelPath, { auth: true })).json();
-  assert.deepEqual(catalogue.routes, []);
-  assert.equal(catalogue.condensationRoute, undefined);
-  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision, defaultName: '', models: [], condensationFingerprint: 'a'.repeat(64) } })).status, 400);
-  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision, defaultName: 'Flash', models: [{ name: 'Flash', description: 'Fiction', routeId: 'development-flash', fingerprint: catalogue.models[0].fingerprint }] } })).status, 400);
+  assert.equal((await request('/api/models/catalogue', { auth: true })).status, 404);
+  assert.equal((await request('/api/models/catalogue', { auth: true, method: 'PUT', body: { approve: true } })).status, 404);
+  assert.equal((await request('/api/inference/connections/conn-prod', { auth: true, method: 'PUT', body: { label: 'Loopback', endpoint: 'http://127.0.0.1:1/v1', key: connectionKey } })).status, 400);
   assert.equal((await request('/api/chat/threads', { cookie, body: { message: 'Fiction' } })).status, 503);
   assert.deepEqual(await (await request('/api/chat/threads', { cookie })).json(), []);
 });
@@ -513,19 +588,33 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
   const publicOrigin = `http://localhost:${port}`;
-  const controls = { refuseCalls: new Set([12, 15, 16]) };
-  const { calls, url } = await fakeInference(t, undefined, controls);
-  const request = await tenant(t, 'test', url, publicOrigin);
+  const controls = {
+    refuseCalls: new Set([12, 15, 16]),
+    replyForCall: call => (call === 13 ? `Fiction 13 — ${'mot '.repeat(270)}` : `Fiction ${call}`),
+  };
+  const { calls, origin: serviceOrigin } = await fakeInference(t, undefined, controls);
+  const request = await tenant(t, 'test', serviceOrigin, publicOrigin);
   const cookie = await login(request);
-  const initial = await (await request(modelPath, { auth: true })).json();
   const longName = 'Gaia Analyse — modélisation fictive avec un nom particulièrement long';
-  const route = initial.routes.find(item => item.id === 'test-alternate');
-  const approval = await request(modelPath, { auth: true, method: 'PUT', body: {
-    approve: true, expectedRevision: initial.revision, defaultName: initial.defaultName,
-    models: [...initial.models.map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })), { name: longName, description: 'Analyse fictive', routeId: route.id, fingerprint: route.fingerprint }],
-    fallbackNames: [initial.defaultName], condensationFingerprint: initial.condensationRoute.fingerprint,
-  } });
-  assert.equal(approval.status, 200);
+  await pushConnection(request, 'conn-fixture', 'Service/clé 1', `${serviceOrigin}/v1`);
+  await pushRoute(request, 'route-flash', {
+    connectionId: 'conn-fixture', model: 'deepseek/deepseek-v4.1-flash-20260910', usage: 'chat', name: 'Gaia Flash',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000, contextWindow: 560, maxOutputTokens: 128,
+    approve: true, approvedBy: 'supplier@example.test',
+  });
+  await pushRoute(request, 'route-long', {
+    connectionId: 'conn-fixture', model: 'fixture/alternate-20261204', usage: 'chat', name: longName,
+    inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000, contextWindow: 560, maxOutputTokens: 128,
+    approve: true, approvedBy: 'supplier@example.test',
+  });
+  await pushChatCatalogue(request, {
+    descriptions: { 'route-flash': 'Rédaction, traduction et synthèse rapide.', 'route-long': 'Analyse fictive' },
+    defaultRouteId: 'route-flash', fallbackOrder: ['route-flash'],
+  });
+  await pushRoute(request, 'route-condensation', {
+    connectionId: 'conn-fixture', model: 'qwen/qwen3.8-flash-20260826', usage: 'condensation', name: 'Condensation du contexte',
+    inputCreditsPerMillion: 1_000_000, outputCreditsPerMillion: 2_000_000, contextWindow: 65_536, maxOutputTokens: 64,
+  });
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(port)], {
     cwd: fileURLToPath(new URL('../../../', import.meta.url)), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${request.port}` },
@@ -542,7 +631,8 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await context.addCookies(cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: publicOrigin })));
+  const signIn = session => context.addCookies(session.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: publicOrigin })));
+  await signIn(cookie);
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   await page.goto(publicOrigin);
@@ -556,7 +646,7 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await picker.click();
   const choice = page.getByRole('option', { name: new RegExp(longName) });
   assert.match(await choice.innerText(), /Analyse fictive/);
-  assert.ok((await choice.innerText()).includes('2 / 4'));
+  assert.ok((await choice.innerText()).includes('2000000 / 4000000'));
   await choice.click();
   await input.fill('Deuxième texte fictif');
   await send.click();
@@ -593,9 +683,11 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.match(await picker.innerText(), /Gaia Flash/);
   assert.equal(calls.length, 16);
   assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 2, 'the completed auxiliary result remains accessible after conversational refusal');
+  const extendedDraft = `Brouillon fictif à garder — ${'suite '.repeat(75)}`.trim();
+  await input.fill(extendedDraft);
   await send.click();
   await page.getByText('Limites atteintes', { exact: true }).waitFor();
-  assert.equal(await input.inputValue(), 'Brouillon fictif à garder');
+  assert.equal(await input.inputValue(), extendedDraft);
   assert.equal(calls.length, 17, 'auxiliary usage exhausted the individual limit before another conversational call');
   assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 3);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 100);
@@ -620,15 +712,16 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 0);
 
   // A withdrawn preferred model must remain explicit and allow server-side fallback.
-  const catalogue = await (await request(modelPath, { auth: true })).json();
-  const alternateId = catalogue.models.find(model => model.name === longName).id;
+  const alternateId = 'route-long';
   const freshCreated = await request('/api/chat/threads', { cookie, body: { message: 'Choix avant retrait', model: alternateId } });
   assert.equal(freshCreated.status, 202, await freshCreated.clone().text());
   const fresh = (await freshCreated.json()).id;
   assert.equal((await finished(request, cookie, fresh)).status, 'complete');
-  assert.equal((await request(modelPath, { auth: true, method: 'PUT', body: { approve: true, expectedRevision: catalogue.revision,
-    defaultName: catalogue.defaultName, models: catalogue.models.filter(model => model.id !== alternateId).map(({ name, description, routeId, fingerprint }) => ({ name, description, routeId, fingerprint })),
-    fallbackNames: [catalogue.defaultName], condensationFingerprint: catalogue.condensationFingerprint } })).status, 200);
+  await request.query('DELETE FROM gaia_inference_route WHERE id = $1', [alternateId]);
+  await pushChatCatalogue(request, {
+    descriptions: { 'route-flash': 'Rédaction, traduction et synthèse rapide.' },
+    defaultRouteId: 'route-flash', fallbackOrder: ['route-flash'],
+  });
   await page.goto(publicOrigin);
   await page.getByRole('button', { name: 'Navigation', exact: true }).click();
   await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Choix avant retrait', exact: true }).click();
@@ -641,6 +734,51 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.match(await picker.innerText(), /Préférence retirée/);
   assert.equal((await finished(request, cookie, fresh)).preferredModel, alternateId);
   assert.equal(calls.at(-1).model, 'deepseek/deepseek-v4.1-flash-20260910');
+
+  // A session that ends while the chat is open (here, signed out elsewhere) takes the member to the connexion
+  // screen, which says why, instead of errors and a « Réessayer » that cannot work (#249). The chat is opened on
+  // a new conversation first, ready to send, so that nothing of the page is still asking when the session ends.
+  await page.goto(`${publicOrigin}/?new=1`);
+  await input.fill('Demande après la fin de la session');
+  await page.waitForFunction(() => document.querySelector('button.chat-send[aria-label="Envoyer"]')?.disabled === false);
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie })).status, 200);
+  await send.click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
+  await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Connexion', exact: true }).count(), 1);
+
+  // The same from the fenêtre « Votre avis sur Gaia », signed in again: its « Envoyer » cannot work either.
+  assert.equal((await request('/api/feedback/setting', { method: 'PUT', auth: true, body: { enabled: true } })).status, 200);
+  const again = await request('/api/auth/sign-in/email', { body: { email, password } });
+  assert.equal(again.status, 200);
+  const renewed = sessionOf(again);
+  await signIn(renewed);
+  await page.goto(`${publicOrigin}/?new=1`);
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Donner votre avis', exact: true }).click();
+  const feedback = page.getByRole('dialog');
+  await feedback.getByRole('textbox', { name: 'Votre message' }).fill('Avis écrit après la fin de la session');
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie: renewed })).status, 200);
+  await feedback.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
+  await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.', { exact: true }).waitFor();
+
+  // The same from the history, signed in again: the stream of the conversation it opens is refused without a word
+  // (an EventSource does not give the status), so the page asks once for the session, and goes to the connexion
+  // screen instead of « Connexion à la conversation interrompue. ».
+  const third = await request('/api/auth/sign-in/email', { body: { email, password } });
+  assert.equal(third.status, 200);
+  const latest = sessionOf(third);
+  await signIn(latest);
+  await page.goto(`${publicOrigin}/?new=1`);
+  await input.fill('Prêt');
+  await page.waitForFunction(() => document.querySelector('button.chat-send[aria-label="Envoyer"]')?.disabled === false);
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  const earlier = page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Choix avant retrait', exact: true });
+  await earlier.waitFor();
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie: latest })).status, 200);
+  await earlier.click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
 });
 
 test('web: supplier catalogue and envelope forms validate, confirm and retry against the tenant', { timeout: 120_000, skip: process.env.GAIA_CATALOGUE_WEB_RECIPE !== 'yes' }, async t => {
@@ -680,8 +818,7 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   await new Promise(resolve => aiService.listen(0, '127.0.0.1', resolve));
   t.after(() => aiService.close());
   const aiOrigin = `http://127.0.0.1:${aiService.address().port}`;
-  const { url } = await fakeInference(t);
-  request = await tenant(t, 'test', url, tenantOrigin, { GAIA_INFERENCE_TEST_ORIGINS: aiOrigin });
+  request = await tenant(t, 'test', aiOrigin, tenantOrigin);
   await login(request);
   const command = join(directory, 'provision.mjs');
   await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin: tenantOrigin, provisionSecret: authorization.slice(7) }))});\n`, { mode: 0o700 });
