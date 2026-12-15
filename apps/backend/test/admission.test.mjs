@@ -954,9 +954,7 @@ test('the administration and sign-in answers the rendered design check makes up 
   const withoutCycle = await admin('/api/admin/credits');
   const refused = await Promise.all(['users', 'credits', 'journal'].map((section) =>
     tenant.request(`/api/admin/${section}`, { cookie: memberCookie }).then(answerOf)));
-  // What it answers once the session has lapsed: as to someone signed out; and to a wrong password.
-  const signedOut = await Promise.all(['users', 'credits', 'journal'].map((section) =>
-    tenant.request(`/api/admin/${section}`).then(answerOf)));
+  // What it answers to a wrong password.
   const wrongPassword = await answerOf(await signIn(tenant, 'mot-de-passe-fictif'));
 
   // An espace prepared as the check prepares its own (scripts/check-design-screen.mjs: a pending invitation, a
@@ -984,7 +982,6 @@ test('the administration and sign-in answers the rendered design check makes up 
   compare('aucun cycle de crédits', administration.noCycle, withoutCycle);
   compare('journal vide', administration.noEvent, await admin('/api/admin/journal'));
   for (const real of refused) compare('accès retiré', administration.forbidden, real);
-  for (const real of signedOut) compare('session expirée', administration.sessionExpired, real);
   compare('mot de passe incorrect', connexion.wrongPassword, wrongPassword);
   compare('invitation créée', administration.invitationCreated, created);
   compare('limites enregistrées', administration.limitsSaved, saved);

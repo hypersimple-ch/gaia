@@ -144,7 +144,7 @@ body {
 .gaia-screen {
   --accent: var(--gaia-accent, var(--nuit));
   --accent-foreground: var(--gaia-accent-text, var(--blanc));
-  --focus: color-mix(in srgb, var(--accent), black 48%);
+  --focus: color-mix(in srgb, var(--accent), #0f1115 48%);
   --radius: 16px;
   --field-radius: 10px;
   display: grid;
@@ -208,7 +208,7 @@ body {
 }
 
 .gaia-panel h1 {
-  font: 600 1.5rem/1.2 var(--font-display);
+  font: 600 1.625rem/1.15 var(--font-display);
   font-size-adjust: 0.46;
 }
 .gaia-panel strong, .gaia-form .gaia-label { font-weight: 600; }
@@ -217,10 +217,8 @@ body {
 
 .auth-panel {
   --gaia-control-height: 2.75rem;
-  --auth-icon-radius: 10px;
   --auth-notice-radius: 12px;
   --field-radius: 12px;
-  --field-border: #8a92a0;
   justify-self: center;
   width: min(100%, 26.25rem);
   gap: 1rem;
@@ -259,7 +257,7 @@ body {
   width: fit-content;
   height: 2.5rem;
   padding-inline: 1rem;
-  border-radius: 1.5rem;
+  border-radius: 999px;
   background: transparent;
   color: var(--foreground);
   font-size: 0.875rem;
@@ -273,7 +271,12 @@ body {
 
 @media (width >= 48rem) { .gaia-button { height: 2.25rem; } }
 .gaia-button > svg { inline-size: 1.125rem; block-size: 1.125rem; flex: none; pointer-events: none; }
-.gaia-icon-button { inline-size: 2.5rem; padding: 0; }
+.gaia-icon-button { inline-size: 2rem; block-size: 2rem; padding: 0; }
+/* An icon-only button is 32 px everywhere (DESIGN.md, button-icon); on a touch screen, an invisible zone of
+   44 px surrounds it. */
+@media (pointer: coarse) {
+  .gaia-icon-button::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2); }
+}
 /* Keep sign-in button text on the same compositing layer at rest and during a press. */
 :where(.auth-panel) .gaia-button { transform: translateZ(0); line-height: calc(20 / 14); }
 .gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, var(--neutral-surface)); }
@@ -301,7 +304,7 @@ body {
   padding: 0.375rem 0.875rem;
   border-radius: 10px;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .gaia-action-button[data-size="md"] {
@@ -323,6 +326,26 @@ body {
 @media (pointer: coarse) {
   :root { --gaia-table-action-height: 2.75rem; }
   .gaia-action-button[data-size="md"] { min-block-size: 2.75rem; }
+}
+
+/* A text button (primary, secondary, destructive) is 36 px high on a computer and 40 px on a phone, with an
+   invisible zone of 44 px on a touch screen (decided on 12.12.2026); the large one (sign-in, invitation)
+   stays 44 px. The small size of a dialog's footer draws the same button. */
+.gaia-action-button:is([data-variant="primary"], [data-variant="secondary"], [data-variant="destructive"]):not([data-size="lg"]) {
+  min-block-size: 2.5rem;
+  padding-inline: 1rem;
+}
+@media (width >= 48rem) {
+  .gaia-action-button:is([data-variant="primary"], [data-variant="secondary"], [data-variant="destructive"]):not([data-size="lg"]) {
+    min-block-size: 2.25rem;
+  }
+}
+@media (pointer: coarse) {
+  .gaia-action-button:is([data-variant="primary"], [data-variant="secondary"], [data-variant="destructive"]):not([data-size="lg"])::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 2.75rem) / 2);
+  }
 }
 
 .gaia-action-button[data-full-width="true"] { inline-size: 100%; }
@@ -349,7 +372,7 @@ body {
   background: transparent;
   color: var(--foreground);
   text-decoration: underline;
-  text-underline-offset: 0.16em;
+  text-underline-offset: 0.15em;
 }
 .gaia-action-button[data-variant="ghost"]:where(:not(.gaia-readonly-trailing *)):where([data-hovered]:not([data-pending])) {
   text-decoration-thickness: 2px;
@@ -365,12 +388,16 @@ body {
 }
 
 /* The console fournisseur marks its root (.gaia-console on <html>), so that its dialogs and menus, open in a
-   portal, belong to it too. Its buttons are 36 px high, on a phone and in dialogs too (DESIGN.md, entries
-   -console); the console's screens never choose a size. The sign-in card keeps the application's. */
+   portal, belong to it too. Its buttons are 36 px high on a computer and 40 px on a phone, in dialogs too,
+   like the application's (DESIGN.md, button-primary and its -telephone variant); the console's screens never
+   choose a size. The sign-in card keeps the application's. */
 .gaia-console .gaia-action-button:not([data-size="lg"], .auth-panel *) {
-  min-block-size: 2.25rem;
+  min-block-size: 2.5rem;
   padding-inline: 1rem;
   font-weight: 500;
+}
+@media (width >= 48rem) {
+  .gaia-console .gaia-action-button:not([data-size="lg"], .auth-panel *) { min-block-size: 2.25rem; }
 }
 
 /* On a touch screen, an invisible zone of 44 px surrounds each button of the console, which keeps its
@@ -516,6 +543,8 @@ body {
   border-radius: var(--field-radius);
   font-size: 0.9375rem;
 }
+/* A field of one line (DESIGN.md, field): 44 px high, 16 px on the sides, a pill. */
+.gaia-form :where(input.gaia-input:not(.gaia-search-input)) { padding-block: 0; padding-inline: 1rem; }
 
 /* A field of several lines (DESIGN.md, field-multiline): the radius of a surface and its own padding. */
 .gaia-form textarea.gaia-input {
@@ -544,18 +573,12 @@ body {
 .gaia-form .password-entry .gaia-input { padding-inline-end: 3rem; }
 
 .gaia-refresh {
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
+  inline-size: 2rem;
+  block-size: 2rem;
   flex: none;
   border-radius: 10px;
 }
 .gaia-refresh[data-pending] { cursor: wait; pointer-events: auto; }
-@media (width >= 48rem) {
-  .gaia-refresh { inline-size: 2.25rem; block-size: 2.25rem; }
-}
-@media (pointer: coarse) {
-  .gaia-refresh { inline-size: 3rem; block-size: 3rem; }
-}
 
 @supports (corner-shape: squircle) {
   .gaia-refresh { border-radius: 999px; corner-shape: squircle; }
@@ -618,13 +641,14 @@ body {
   display: none;
 }
 
+/* An icon-only button (DESIGN.md, button-icon): 32 px, centred at the end of the field. */
 .gaia-form .password-entry > .password-toggle {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  inline-size: var(--gaia-control-height);
-  block-size: 100%;
-  border-radius: var(--auth-icon-radius, var(--field-radius));
+  inset-block-start: calc(50% - 1rem);
+  inset-inline-end: 0.375rem;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 999px;
   padding: 0;
   background: transparent;
   color: var(--muted);
@@ -651,13 +675,13 @@ body {
   min-inline-size: 0;
 }
 
-/* #8a92a0 (gris-champ) is the lightest DESIGN.md border reaching WCAG 3:1 on #fff for
-   keyboard-focusable read-only fields; tabindex="-1" fields keep the lighter #c3ccd7 border. */
+/* A read-only field the keyboard reaches has the border of any field (gris-champ, DESIGN.md), which reaches
+   WCAG 3:1 on its background; tabindex="-1" fields keep the lighter #c3ccd7 border. */
 .gaia-readonly-control[data-layout="overlay"] > .gaia-input {
   height: 2.75rem;
   min-height: 2.75rem;
   padding-inline: 0.875rem;
-  border: 1px solid #8a92a0;
+  border: 1px solid var(--field-border);
   background: var(--auth-neutral-surface, var(--neutral-surface));
   color: var(--foreground);
   font-size: 0.9375rem;
@@ -702,7 +726,7 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   min-height: var(--gaia-control-height, 2.75rem);
-  border: 1px solid #8a92a0;
+  border: 1px solid var(--field-border);
   border-radius: var(--field-radius);
   background: var(--auth-neutral-surface, var(--neutral-surface));
 }
@@ -734,7 +758,7 @@ body {
   min-height: 0;
   font-size: 0.875rem;
   line-height: 1.25rem;
-  text-underline-offset: 0.1875rem;
+  text-underline-offset: 0.15em;
 }
 
 .gaia-readonly-control[data-layout="inline"]:has(> .gaia-input[tabindex="-1"]):has(> .gaia-readonly-trailing :is(:focus-visible, [data-focus-visible])) {
@@ -865,7 +889,7 @@ body {
 .gaia-dropdown {
   --accent: var(--gaia-accent, var(--nuit));
   --accent-foreground: var(--gaia-accent-text, var(--blanc));
-  --focus: color-mix(in srgb, var(--accent), black 48%);
+  --focus: color-mix(in srgb, var(--accent), #0f1115 48%);
   inline-size: 17.5rem;
   max-inline-size: calc(100vw - 2rem);
   padding: 0.375rem;
@@ -939,7 +963,7 @@ body {
 @media (width < 40rem) {
   .gaia-modal-container { margin-block-end: 0; }
   .gaia-modal-footer > .gaia-action-button {
-    min-block-size: 2.75rem;
+    min-block-size: 2.5rem;
     font-size: 0.9375rem;
   }
 }
@@ -947,15 +971,15 @@ body {
 .gaia-modal {
   --accent: var(--gaia-accent, var(--nuit));
   --accent-foreground: var(--gaia-accent-text, var(--blanc));
-  --focus: color-mix(in srgb, var(--accent), black 48%);
+  --focus: color-mix(in srgb, var(--accent), #0f1115 48%);
   --field-radius: 12px;
-  --gaia-control-height: 2.625rem;
   display: grid;
   gap: 1rem;
   inline-size: 100%;
   max-inline-size: none;
-  padding: clamp(1rem, 5vw, 1.5rem);
-  padding-block-end: clamp(1rem, 5vw, 1.25rem);
+  /* 20 px on a phone (DESIGN.md, dialog-telephone), 24 px from 480 px wide, 20 px below the actions. */
+  padding: clamp(1.25rem, 5vw, 1.5rem);
+  padding-block-end: 1.25rem;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
@@ -1129,6 +1153,8 @@ body {
 
 @supports (corner-shape: squircle) {
   .notice { border-radius: 19px; corner-shape: squircle; }
+  .gaia-action-toast-region { --toast-radius: 19px; }
+  .gaia-action-toast { corner-shape: squircle; }
 }
 
 .gaia-action-toast-region {
@@ -1138,7 +1164,7 @@ body {
   margin-inline: auto;
   width: min(24rem, calc(100% - 2rem));
   z-index: 100;
-  --toast-radius: 1.5rem;
+  --toast-radius: 12px;
   border-radius: var(--toast-radius);
 }
 
@@ -1148,7 +1174,7 @@ body {
   align-items: center;
   gap: 0.5rem;
   border-radius: var(--toast-radius);
-  padding: 0.75rem 1.75rem 0.75rem 1rem;
+  padding: 0.625rem 1.75rem 0.625rem 0.875rem;
   font-size: 0.875rem;
   box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
   border: 1px solid var(--field-border);
@@ -1237,7 +1263,6 @@ body:has(.auth-panel) .gaia-action-toast-close {
   .auth-panel {
     --radius: 26px;
     --field-radius: 999px;
-    --auth-icon-radius: var(--field-radius);
     --auth-notice-radius: 19px;
   }
 
@@ -1259,7 +1284,11 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-table-scroll {
-  max-inline-size: 100%;
+  /* 4 px of room on each side, so that the scroll does not cut the focus ring of a field or a button at
+     the edge of the table; the table itself stays in place. */
+  max-inline-size: calc(100% + 0.5rem);
+  margin-inline: -0.25rem;
+  padding-inline: 0.25rem;
   overflow-x: auto;
   container: gaia-table / inline-size;
 }
@@ -1376,7 +1405,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   font-size: 0.875rem;
   font-weight: 500;
   text-decoration: underline;
-  text-underline-offset: 0.16em;
+  text-underline-offset: 0.15em;
 }
 
 /* GaiaTableAction is an ActionButton: neither its size nor the console's may move its text off the edge of
@@ -1389,11 +1418,12 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 /* Its text stays where it is while it waits too: the spinner comes after the text, and takes room only then;
-   the label it waits with, reserved under the other, may take more lines without moving the first. */
-.gaia-table-action .gaia-action-content { grid-template-columns: minmax(0, auto) auto; gap: 0; align-items: start; }
-.gaia-table-action .gaia-action-label { grid-area: 1 / 1; justify-content: start; }
-.gaia-table-action .gaia-action-progress { grid-area: 1 / 2; }
-.gaia-table-action .gaia-action-progress:not(:empty) { margin-inline-start: 0.375rem; }
+   the label it waits with, reserved under the other, may take more lines without moving the first. The same
+   for an action that follows a sentence (.gaia-inline-action, « Réessayer » after « Modèles indisponibles. »). */
+:is(.gaia-table-action, .gaia-inline-action) .gaia-action-content { grid-template-columns: minmax(0, auto) auto; gap: 0; align-items: start; }
+:is(.gaia-table-action, .gaia-inline-action) .gaia-action-label { grid-area: 1 / 1; justify-content: start; }
+:is(.gaia-table-action, .gaia-inline-action) .gaia-action-progress { grid-area: 1 / 2; }
+:is(.gaia-table-action, .gaia-inline-action) .gaia-action-progress:not(:empty) { margin-inline-start: 0.375rem; }
 
 :is(a, button).gaia-table-action:hover { text-decoration-thickness: 2px; }
 :is(a, button).gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }

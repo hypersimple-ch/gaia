@@ -328,14 +328,14 @@ try {
   await page.getByRole('menu').waitFor({ state: 'detached' });
 
   // On a touch screen, a touch just above or below a button of the console still reaches it, icon-only
-  // buttons included; with a mouse, there is no zone.
+  // buttons included; with a mouse, there is no zone. On a phone, a text button is 40 px (#249).
   await withTouchPage(page, `${origin}/service-ia`, async (touchPage) => {
     const touchProd = touchPage.locator(`#connexion-${prodId}`);
     const touchMenu = touchProd.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
     await assertTouchZones([
-      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 36],
-      [touchPage.getByRole('button', { name: 'Déclarer un service IA', exact: true }), 36],
-      [touchProd.getByRole('button', { name: 'Remplacer la clé', exact: true }), 36],
+      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 40],
+      [touchPage.getByRole('button', { name: 'Déclarer un service IA', exact: true }), 40],
+      [touchProd.getByRole('button', { name: 'Remplacer la clé', exact: true }), 40],
       [touchPage.getByRole('button', { name: 'Informations sur Service IA', exact: true }), 32],
       [touchMenu, 32],
     ]);

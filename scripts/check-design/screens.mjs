@@ -589,11 +589,19 @@ export const screens = [
           await page.getByText('Votre accès a été activé. Vous pouvez vous connecter.').waitFor();
         },
       },
+      {
+        // Where the chat sends a member whose session its interfaces no longer know (#249).
+        etat: 'accès retiré', variante: 'session expirée',
+        path: '/connexion?session=expiree',
+        async reached(page) {
+          await addressStep(page);
+          await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.').waitFor();
+        },
+      },
     ],
     exclus: {
       chargement: 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.',
       vide: 'aucune liste ne s’y affiche.',
-      'accès retiré': 'personne n’y est encore connecté : il n’y a pas d’accès à retirer.',
       'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },
@@ -723,18 +731,11 @@ export const screens = [
         },
       },
       {
+        // A lapsed session is not shown here: it leads to the connexion screen, in its state « accès retiré,
+        // session expirée ».
         etat: 'accès retiré',
         reponses: { 'GET /api/admin/users': administration.forbidden },
         reached: accessRemoved,
-      },
-      {
-        etat: 'accès retiré', variante: 'session expirée',
-        reponses: { 'GET /api/admin/users': administration.sessionExpired },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
-          await page.getByText('Votre session a expiré.', { exact: true }).waitFor();
-          await page.getByRole('link', { name: 'Se reconnecter' }).waitFor();
-        },
       },
       { etat: 'menu ouvert', reached: accountMenu(usersTab) },
     ],
@@ -979,7 +980,7 @@ export const screens = [
         reponses: { ...withHistory, [modelsRequest]: answered(503, chat.unavailable) },
         async reached(page) {
           await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
-          await page.getByText('Catalogue indisponible.').waitFor();
+          await page.getByText('Modèles indisponibles.').waitFor();
           await page.getByRole('button', { name: 'Réessayer' }).waitFor();
         },
       },
@@ -995,9 +996,9 @@ export const screens = [
         },
       },
       {
-        // The session has lapsed meanwhile.
+        // The espace cannot be reached. A lapsed session would lead to the connexion screen instead.
         etat: 'erreur sous un champ', variante: 'avis de crédits', session: 'administrateur',
-        reponses: { ...withHistory, [acknowledgeRequest]: answered(401, chat.unauthorized) },
+        reponses: { ...withHistory, [acknowledgeRequest]: answered(503, chat.unavailable) },
         async reached(page) {
           await acknowledged(page);
           await page.getByText('Impossible de marquer cette alerte comme lue. Réessayez.').waitFor();
@@ -1079,15 +1080,6 @@ export const screens = [
           await page.getByRole('button', { name: 'Donner votre avis' }).and(page.locator(':focus')).waitFor();
         },
       },
-      {
-        // The member is no longer one: every interface of the chat refuses the session.
-        etat: 'accès retiré',
-        reponses: { [threadsRequest]: answered(401, chat.unauthorized), [modelsRequest]: answered(401, chat.unauthorized) },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
-          await page.getByText('Historique indisponible.').waitFor();
-        },
-      },
       { etat: 'dialogue ouvert', variante: 'supprimer la conversation', path: conversationPath, reponses: withConversation, reached: deleteDialog },
       { etat: 'dialogue ouvert', variante: 'avis', reponses: withHistory, async reached(page) { await feedbackDialog(page); } },
       {
@@ -1116,7 +1108,12 @@ export const screens = [
       },
       { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
     ],
-    exclus: {},
+    exclus: {
+      // An interface of the chat that no longer knows the session sends the page to /connexion?session=expiree
+      // (apps/web/lib/session-fetch.ts). The robot's session stays valid for the server, which would send it
+      // back to the chat: the screen it leads to is shown on its own.
+      'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
+    },
   },
   {
     nom: 'réglages',
@@ -1207,14 +1204,6 @@ export const screens = [
         },
       },
       {
-        etat: 'accès retiré',
-        reponses: { [googleToolsRequest]: answered(401, { error: 'unauthorized' }) },
-        async reached(page) {
-          await page.getByRole('heading', { name: 'Réglages', level: 1 }).waitFor();
-          await page.getByText('Votre session a expiré.').waitFor();
-        },
-      },
-      {
         etat: 'dialogue ouvert', variante: 'déconnecter',
         reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
         async reached(page) {
@@ -1229,6 +1218,8 @@ export const screens = [
     exclus: {
       vide: 'Une ligne fixe de connexion Google, aucune liste.',
       'menu ouvert': 'Aucun menu ne s’y ouvre.',
+      // Like the chat's, the interfaces of the réglages send a lapsed session to /connexion?session=expiree (#249).
+      'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
     },
   },
 ];

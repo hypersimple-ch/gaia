@@ -1,8 +1,9 @@
 "use client";
 
-import { ActionButton, ActionLink, GaiaSkeleton, Notice, RefreshButton } from "@gaia/ui";
+import { ActionButton, GaiaSkeleton, Notice, RefreshButton } from "@gaia/ui";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { sessionFetch } from "../../../lib/session-fetch";
 
 export type Rights = { role: "admin" | "member"; designer: boolean };
 export type Member = Rights & { id: string; email: string };
@@ -10,7 +11,6 @@ export type Invitation = Rights & { id: string; email: string; sentAt: string; e
 export type InvitationLink = { invitationUrl: string; expiresAt: string };
 
 type AdminSection = "users" | "credits" | "journal";
-type AccessStatus = 401 | 403;
 type ConfirmedData<T> = { data: T; dataVersion: number; mutationVersion: number };
 
 type AdminView = {
@@ -18,8 +18,9 @@ type AdminView = {
   subscribe: (listener: () => void) => () => void;
   publish: (section: AdminSection, confirmed: ConfirmedData<unknown>) => void;
   accessLost: () => boolean;
-  denyAccess: (status: AccessStatus) => void;
-  accessStatus: AccessStatus | undefined;
+  // The espace refuses the administration (403). A lapsed session never comes here: sessionFetch leaves the page.
+  denyAccess: () => void;
+  accessRemoved: boolean;
 };
 
 const AdminViewContext = createContext<AdminView | null>(null);
@@ -55,16 +56,16 @@ function AdminViewState({ children }: { children: ReactNode }) {
     cache.set(section, confirmed);
     listeners.forEach(listener => listener());
   }, [cache, listeners]);
-  const [accessStatus, setAccessStatus] = useState<AccessStatus>();
+  const [accessRemoved, setAccessRemoved] = useState(false);
   const denied = useRef(false);
   const accessLost = useCallback(() => denied.current, []);
-  const denyAccess = useCallback((status: AccessStatus) => {
+  const denyAccess = useCallback(() => {
     if (denied.current) return;
     denied.current = true;
     cache.clear();
-    setAccessStatus(status);
+    setAccessRemoved(true);
   }, [cache]);
-  return <AdminViewContext.Provider value={{ cache, subscribe, publish, accessLost, denyAccess, accessStatus }}>{children}</AdminViewContext.Provider>;
+  return <AdminViewContext.Provider value={{ cache, subscribe, publish, accessLost, denyAccess, accessRemoved }}>{children}</AdminViewContext.Provider>;
 }
 
 function useAdminView() {
@@ -74,8 +75,8 @@ function useAdminView() {
 }
 
 export function AdminAccessBoundary({ children }: { children: ReactNode }) {
-  const { accessStatus } = useAdminView();
-  return accessStatus === undefined ? children : <AdminLoadError status={accessStatus} loading={false} />;
+  const { accessRemoved } = useAdminView();
+  return accessRemoved ? <AdminLoadError status={403} loading={false} /> : children;
 }
 
 export function useAdminData<T>(section: AdminSection) {
@@ -92,8 +93,8 @@ export function useAdminData<T>(section: AdminSection) {
     const controller = new AbortController();
     const mutationVersion = getConfirmed()?.mutationVersion ?? 0;
     function fail(status: number) {
-      if (status === 401 || status === 403) {
-        denyAccess(status);
+      if (status === 403) {
+        denyAccess();
       } else if (!controller.signal.aborted && !accessLost()) {
         setResult({ version, status });
       }
@@ -101,7 +102,7 @@ export function useAdminData<T>(section: AdminSection) {
 
     async function load() {
       try {
-        const response = await fetch(`/api/admin/${section}`, { cache: "no-store", signal: controller.signal });
+        const response = await sessionFetch(`/api/admin/${section}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) {
           fail(response.status);
           return;
@@ -144,9 +145,8 @@ export function useAdminData<T>(section: AdminSection) {
 export function AdminLoadError({ status, retry, loading }: { status: number; retry?: () => void; loading: boolean }) {
   return (
     <div className="tenant-admin-load-error">
-      <Notice error>{status === 401 ? "Votre session a expiré." : status === 403
-        ? "Vous n’avez plus accès à l’administration." : "Impossible de charger cette page."}</Notice>
-      {status === 401 ? <ActionLink variant="secondary" size="md" href="/connexion">Se reconnecter</ActionLink> : status === 403 ? null
+      <Notice error>{status === 403 ? "Vous n’avez plus accès à l’administration." : "Impossible de charger cette page."}</Notice>
+      {status === 403 ? null
         : <ActionButton variant="secondary" size="md" type="button" onPress={retry}
           isPending={loading} pendingLabel="Nouvel essai…">Réessayer</ActionButton>}
     </div>

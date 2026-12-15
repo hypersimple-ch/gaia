@@ -145,7 +145,7 @@
   border: 1px solid #a9b0bc;
   border-radius: 7px;
   color: var(--foreground);
-  font-size: 0.78125rem;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -217,6 +217,7 @@
 
 @supports (corner-shape: squircle) {
   .tenant-credit-totals { border-radius: 26px; corner-shape: squircle; }
+  .tenant-credit-field .gaia-input { border-radius: 999px; corner-shape: squircle; }
 }
 
 .tenant-credit-totals > div {
@@ -311,7 +312,7 @@
 
 .tenant-credit-field .gaia-input {
   inline-size: 100%;
-  min-block-size: 2.5rem;
+  min-block-size: 2.75rem;
   border-radius: var(--field-radius);
   font-size: max(1rem, 1em);
 }

@@ -7,7 +7,7 @@ colors:
   nuit: "#263E6C"
   nuit-doux: "#E5E8ED"
   gris-texte: "#5B6270"
-  gris-champ: "#8A92A0"
+  gris-champ: "#757D89"
   gris-clair: "#A9B0BC"
   gris-contour: "#C3CCD7"
   gris-filet: "#E2E7ED"
@@ -111,12 +111,12 @@ components:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
-    minHeight: "40px"
-  button-primary-console:
+    minHeight: "36px"
+  button-primary-telephone:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
-    minHeight: "36px"
+    minHeight: "40px"
   button-primary-large:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
@@ -126,12 +126,16 @@ components:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
-    minHeight: "40px"
-  button-secondary-console:
+    minHeight: "36px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
+  button-secondary-telephone:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
-    minHeight: "36px"
+    minHeight: "40px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
   button-tertiary:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
@@ -139,12 +143,16 @@ components:
     backgroundColor: "{colors.rouge-bouton-fond}"
     textColor: "{colors.rouge-texte}"
     rounded: "{rounded.controle}"
-    minHeight: "40px"
-  button-destructive-console:
+    minHeight: "36px"
+    borderColor: "{colors.rouge}"
+    borderWidth: "1px"
+  button-destructive-telephone:
     backgroundColor: "{colors.rouge-bouton-fond}"
     textColor: "{colors.rouge-texte}"
     rounded: "{rounded.controle}"
-    minHeight: "36px"
+    minHeight: "40px"
+    borderColor: "{colors.rouge}"
+    borderWidth: "1px"
   button-send:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
@@ -152,6 +160,10 @@ components:
     size: "36px"
   button-icon:
     textColor: "{colors.gris-texte}"
+    rounded: "{rounded.controle}"
+    size: "32px"
+  button-refresh:
+    textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
     size: "32px"
   # Bouton caché, seulement pour les lecteurs d’écran.
@@ -164,11 +176,20 @@ components:
     rounded: "{rounded.controle}"
     height: "44px"
     padding: "0 16px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   field-multiline:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.surface}"
     padding: "10px 14px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  field-invalid:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    borderColor: "{colors.rouge-texte}"
+    borderWidth: "1px"
   field-readonly:
     backgroundColor: "{colors.fond-neutre}"
     textColor: "{colors.gris-texte}"
@@ -185,6 +206,15 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.saisie}"
     padding: "14px 10px 8px 12px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  chat-input-focus:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.saisie}"
+    padding: "14px 10px 8px 12px"
+    borderColor: "{colors.nuit}"
+    borderWidth: "1px"
   user-bubble:
     backgroundColor: "{colors.bulle-utilisateur}"
     textColor: "{colors.obsidienne}"
@@ -221,22 +251,46 @@ components:
     rounded: "{rounded.surface}"
     width: "520px"
     padding: "24px 24px 20px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
+  dialog-telephone:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.surface}"
+    width: "358px"
+    padding: "20px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
   login-card:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.surface}"
     width: "420px"
     padding: "32px 32px 28px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
+  login-card-telephone:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.surface}"
+    width: "351px"
+    padding: "20px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
   alert:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.encadre}"
-    padding: "10px 14px"
+    padding: "12px"
+    borderColor: "{colors.rouge}"
+    borderWidth: "1px"
   alert-grave:
     backgroundColor: "{colors.rouge-fond}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.encadre}"
     padding: "10px 14px"
+    borderColor: "{colors.rouge-texte}"
+    borderWidth: "1px"
   tooltip:
     backgroundColor: "{colors.obsidienne}"
     textColor: "{colors.blanc}"
@@ -247,6 +301,8 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.surface}"
     padding: "6px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
   menu-item:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.element-de-menu}"
@@ -268,24 +324,25 @@ components:
     typography: "{typography.label}"
     padding: "0 10px 11px"
   avatar:
-    backgroundColor: "{colors.fond-neutre}"
+    backgroundColor: "{colors.bulle-utilisateur}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.cercle}"
     size: "28px"
   search-highlight:
-    backgroundColor: "{colors.bulle-utilisateur}"
+    backgroundColor: "{colors.nuit-doux}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.case}"
-    padding: "0 2px"
+    padding: "0"
   alert-info:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.encadre}"
     padding: "10px 14px"
+  composer-status:
+    textColor: "{colors.obsidienne}"
+    padding: "0 14px"
   table-row:
     textColor: "{colors.obsidienne}"
-    height: "52px"
-    padding: "0 12px"
   settings-row:
     textColor: "{colors.obsidienne}"
     padding: "16px 0"
@@ -294,23 +351,37 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.encadre}"
     padding: "10px 16px 10px 14px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   list-search-field:
     backgroundColor: "{colors.blanc}"
-    textColor: "{colors.obsidienne}"
+    textColor: "{colors.gris-texte}"
     rounded: "{rounded.controle}"
     height: "36px"
     padding: "0 12px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
+  list-search-field-active:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.gris-texte}"
+    rounded: "{rounded.controle}"
+    height: "36px"
+    padding: "0 12px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   account-button:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
-    height: "48px"
-    padding: "6px 8px 6px 6px"
+    minHeight: "48px"
+    padding: "6px 8px 6px 10px"
   info-popover:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     typography: "{typography.body-small}"
     rounded: "{rounded.surface}"
     padding: "12px 16px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
   search-field:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -318,6 +389,8 @@ components:
     rounded: "{rounded.controle}"
     height: "36px"
     padding: "6px 36px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   select:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -325,6 +398,8 @@ components:
     rounded: "{rounded.controle}"
     minHeight: "44px"
     padding: "6px 14px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   list-select:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -332,6 +407,8 @@ components:
     rounded: "{rounded.controle}"
     height: "36px"
     padding: "6px 14px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   date-field:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -339,6 +416,8 @@ components:
     rounded: "{rounded.controle}"
     minHeight: "44px"
     padding: "8px 14px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   empty-state:
     textColor: "{colors.obsidienne}"
     typography: "{typography.body-strong}"
@@ -346,7 +425,7 @@ components:
     textColor: "{colors.gris-texte}"
     typography: "{typography.body}"
   switch:
-    backgroundColor: "#757D89"
+    backgroundColor: "{colors.gris-champ}"
     rounded: "{rounded.cercle}"
     width: "28px"
     height: "16px"
@@ -358,22 +437,22 @@ components:
   text-link:
     typography: "{typography.body}"
 selecteurs:
-  button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"], .gaia-console *)']
-  button-primary-console: ['.gaia-console .gaia-action-button[data-variant="primary"]:not([data-size="lg"], .auth-panel *)']
+  button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"])']
   button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
-  button-secondary: ['.gaia-action-button[data-variant="secondary"]:not(.gaia-console *)', ".chat-new", ".workspace-admin-new"]
-  button-secondary-console: ['.gaia-console .gaia-action-button[data-variant="secondary"]:not([data-size="lg"], .auth-panel *)']
+  button-secondary: ['.gaia-action-button[data-variant="secondary"]', ".chat-new", ".workspace-admin-new"]
   button-tertiary: ['.gaia-action-button[data-variant="ghost"]']
-  button-destructive: ['.gaia-action-button[data-variant="destructive"]:not(.gaia-console *)']
-  button-destructive-console: ['.gaia-console .gaia-action-button[data-variant="destructive"]:not([data-size="lg"], .auth-panel *)']
+  button-destructive: ['.gaia-action-button[data-variant="destructive"]']
   button-send: [".chat-send"]
-  button-icon: [".gaia-icon-button", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
+  button-icon: [".gaia-icon-button:not(.gaia-refresh)", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
+  button-refresh: [".gaia-refresh"]
   button-close-hidden: [".gaia-hidden-close"]
-  field: ["input.gaia-input:not([readonly], .gaia-search-input)"]
-  field-multiline: ["textarea.gaia-input"]
+  field: ['input.gaia-input:not([readonly], .gaia-search-input, [aria-invalid="true"])']
+  field-multiline: ['textarea.gaia-input:not([aria-invalid="true"])']
+  field-invalid: ['input.gaia-input[aria-invalid="true"]:not([readonly], .gaia-search-input)', 'textarea.gaia-input[aria-invalid="true"]']
   field-readonly: [".locked-email .gaia-input"]
   field-copyable: [".gaia-copyable-input"]
-  chat-input: [".chat-composer-box"]
+  chat-input: [".chat-composer-box:not(:focus-within)"]
+  chat-input-focus: [".chat-composer-box:focus-within"]
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
   source-number: prevue
@@ -401,11 +480,13 @@ selecteurs:
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
   avatar: [".workspace-avatar"]
   search-highlight: [".chat-result mark"]
-  alert-info: [".notice:not([data-error])", ".chat-composer-status:not([data-error])"]
+  alert-info: [".notice:not([data-error])"]
+  composer-status: [".chat-composer-status:not([data-error])"]
   table-row: [".gaia-table tbody tr"]
   settings-row: [".gaia-settings-row"]
   action-confirmation: [".gaia-action-toast:not([data-error])"]
-  list-search-field: [".chat-history-search"]
+  list-search-field: [".chat-history-search:not([data-active], :focus-within)"]
+  list-search-field-active: [".chat-history-search:is([data-active], :focus-within)"]
   account-button: [".workspace-account summary"]
   info-popover: [".gaia-info-popover"]
   search-field: [".gaia-search-input"]
@@ -437,25 +518,29 @@ depuis `@gaia/ui`, qui fournit les contrôles Gaia et les primitives RAC de
 composition. Garder le HTML natif pour la structure, les champs cachés et les liens de destination.
 Les menus et dialogues ouverts dans un portail reprennent le thème de l’espace.
 
-`ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`)
-de la taille. Boutons : 40 px dans l’application, 36 px dans la console ; sur écran
-tactile, zone de toucher de 44 px. Dans l’application, la hauteur minimale est de
-32 px (`sm`), 40 px (`md`, par défaut ; 44 px sur écran tactile) ou 44 px (`lg`).
-La console se signale à la racine de son document (`.gaia-console` sur `<html>`),
-pour que ses dialogues et ses menus, ouverts dans un portail, en relèvent aussi :
-ses écrans ne choisissent pas de taille, et tous ses boutons font 36 px, téléphone
-et dialogues compris (fiches `-console`) ; la carte de connexion garde ses boutons
-de 44 px. Sur écran tactile, chaque bouton de la console garde l’air de 36 px et
-une zone de toucher invisible de 44 px l’entoure ; les boutons à pictogramme seul
-(ⓘ, ⟳, « … », effacer une recherche, fermer une notification) gardent leur taille
-et reçoivent la même zone. Un libellé de bouton n’est jamais coupé ni abrégé : il
-revient à la ligne. La largeur suit le contenu, sauf demande explicite (`fullWidth`),
-notamment à la connexion.
+`ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`) de
+la taille. Un bouton à texte (principal, secondaire, dangereux) fait 36 px de haut sur
+ordinateur et 40 px sur téléphone, sous 48rem (fiches `-telephone`), dans
+l’application comme dans la console, dans les dialogues aussi ; sur écran tactile, une
+zone de toucher invisible de 44 px l’entoure sans changer son dessin (décision du
+12.12.2026). Les cartes de connexion et d’invitation gardent leurs boutons `lg` de
+44 px, comme leurs champs. Un bouton à pictogramme seul fait 32 px partout, pictogramme
+en `gris-texte` (en `obsidienne` pour l’actualisation, `button-refresh`), dans la même
+zone de 44 px sur écran tactile.
+La console se signale à la racine de son document (`.gaia-console` sur `<html>`), pour
+que ses dialogues et ses menus, ouverts dans un portail, en relèvent aussi : ses
+écrans ne choisissent pas de taille, et ses boutons ont la hauteur de ceux de
+l’application ; la carte de connexion garde ses boutons de 44 px. Sur écran tactile,
+chaque bouton de la console garde son dessin et une zone de toucher invisible de 44 px
+l’entoure ; les boutons à pictogramme seul (ⓘ, ⟳, « … », effacer une recherche, fermer
+une notification) gardent leur taille et reçoivent la même zone. Un libellé de bouton
+n’est jamais coupé ni abrégé : il revient à la ligne. La largeur suit le contenu, sauf
+demande explicite (`fullWidth`), notamment à la connexion.
 À l’appui, les boutons rétrécissent de 1,5 % ; avec mouvement réduit, leur taille reste stable.
 
 Un bouton qui supprime ou qui coupe (`destructive`) est rouge pâle à texte rouge :
 fond `rouge-bouton-fond`, texte `rouge-texte`, contour `rouge` (`#D4574E`), à la
-hauteur des autres boutons (40 px dans l’application, 36 px dans la console).
+hauteur des autres boutons (36 px, 40 px sur téléphone).
 Dans un menu, les entrées qui suppriment ou qui coupent sont en `rouge-texte`
 (leur pictogramme en `rouge`), en dernier, après un trait quand d’autres entrées
 les précèdent ; `GaiaDropdown` les y place. « … » en fin de libellé dit seulement
@@ -464,14 +549,26 @@ si elle ouvre un dialogue.
 En couleurs forcées, les boutons ⓘ, ⟳ et « … » ont un contour.
 
 Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
-elles sont toutes `sm` (dans la console, à la taille commune de ses boutons).
+elles ont la hauteur des autres boutons à texte.
 Une action associée à un formulaire le soumet avec sa validation native ; une action
 de copie laisse le dialogue ouvert. Annuler, Échap et le clic extérieur ferment sans
 soumettre, sauf pendant une mutation.
 Sur grand écran, grouper ces actions à droite, à leur largeur naturelle. Si une
 action passe seule sur une ligne, elle en occupe toute la largeur. Sous `40rem`,
-les actions du pied utilisent un texte de 15 px et une hauteur minimale de 44 px
-(36 px dans la console).
+les actions du pied utilisent un texte de 15 px et une hauteur minimale de 40 px,
+et le dialogue est posé au bas de l’écran : un message qui
+l’agrandit le fait grandir vers le haut, sans déplacer ses actions.
+
+**Téléphone.** Sous 48rem, une fiche `-telephone` remplace sa fiche. Un écran montre
+au téléphone les mêmes informations qu’à l’ordinateur : seule la mise en page
+s’adapte. La carte de connexion et les dialogues prennent la largeur de l’écran moins
+ses marges (351 et 358 px à 390 px), avec 20 px de marge intérieure. Chaque commande
+atteint 44 px de haut, par elle-même ou par sa zone de toucher.
+
+**Angles continus.** Toute forme arrondie a un angle continu (G2) :
+`corner-shape: squircle` dans un `@supports`, avec le rayon de repli de `rounded`
+(`…-repli`) pour les navigateurs qui ne le dessinent pas. Seul un cercle qui n’est
+pas un bouton (initiales du compte, pastille) reste un cercle.
 
 Pour un bouton à pictogramme seul, donner au `Button` RAC un nom accessible
 et une cible carrée. Conserver les dimensions et les états de
@@ -579,6 +676,10 @@ Le soulignement glisse, le squelette pulse doucement et le contenu apparaît en 
 de 150 ms. En mouvement réduit, les trois changements sont statiques.
 Au retour, actualiser en arrière-plan sans masquer les données ni écraser un
 brouillon. Ne jamais conserver à l’écran des données dont l’accès a été retiré.
+Quand la session n’est plus valable (une interface répond 401), la page part sur
+l’écran de connexion, qui dit « Votre session a expiré. Reconnectez-vous pour
+continuer. » : ni erreur ni « Réessayer » dans la page, qui ne pourraient pas
+marcher. Un brouillon en cours est perdu.
 Dans Crédits sans cycle actif, garder l’en-tête inchangé pendant cette actualisation ;
 n’y proposer le pictogramme de reprise (nom accessible « Réessayer ») qu’en cas d’échec.
 
@@ -596,7 +697,9 @@ relance pas la demande. Dans tout formulaire, y compris dans un dialogue, affich
 l’erreur directement sous le champ concerné et l’associer à ce champ. Réutiliser
 la place de l’aide ; sans aide, réserver une seule ligne de texte, jamais plusieurs
 lignes vides pour anticiper le message le plus long. Si l’erreur affichée dépasse
-une ligne, la laisser revenir à la ligne sans la tronquer. Elle reste visible
+une ligne, la laisser revenir à la ligne sans la tronquer. Dans un dialogue, rien
+n’est réservé avant les actions : un message qui ne vise pas un champ apparaît
+quand il existe. Elle reste visible
 jusqu’à ce que la valeur soit valide. Une erreur non liée à un champ peut utiliser
 une notification flottante (toast), sans y répéter une erreur de champ.
 Pour un résultat de page, utiliser `ActionToast` : Gaia y isole la file et les
@@ -626,9 +729,17 @@ invalide, notification d’erreur, problème à corriger de la console.
 La première étape de connexion rapproche « Continuer » du champ e-mail pour
 compenser l’espace réservé au message de validation.
 
+Dans le chat, un état de la conversation (« Génération arrêtée. ») est une ligne de
+texte, sans cadre (`composer-status`) ; seule une erreur garde son cadre
+(`alert-grave`). Si la liste des modèles ne se charge pas, « Modèles indisponibles. »
+en `rouge-texte` prend la place du menu « Modèle », suivi de « Réessayer », bouton
+tertiaire ; le menu revient à sa place quand la liste arrive.
+
 Dans la navigation, distinguer page courante et focus sans souligner au survol.
-Dans le texte, garder le lien souligné. Pour agir sans naviguer avec le même aspect,
-utiliser `ActionButton variant="ghost"` : il reste un bouton, souligné et sans fond dans tous ses états.
+Dans le texte, garder le lien souligné : le trait suit la taille du texte, décalé de
+0,15 em (environ 2 px pour un texte de 15 px). Pour agir sans naviguer avec le même
+aspect, utiliser `ActionButton variant="ghost"` : il reste un bouton, souligné et sans
+fond dans tous ses états. Les libellés de bouton sont en Geist 500.
 
 Dans la console fournisseur, réduire le texte visible au strict minimum : un
 paragraphe explicatif ou un texte d’information au-dessus d’un écran, d’un

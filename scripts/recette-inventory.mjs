@@ -166,14 +166,15 @@ try {
   await expectRows('Jura');
   console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro, actions au même bord et recherche sur écran étroit.');
   // On a touch screen, a touch just above or below a button of the console still reaches it, icon-only
-  // buttons included; with a mouse, there is no zone (#228).
+  // buttons included; with a mouse, there is no zone (#228). On a phone, a text button is 40 px (#249).
   await withTouchPage(page, `${origin}/`, async touchPage => {
     const more = touchPage.getByRole('button', { name: /^Plus d’actions pour / }).first();
     await assertTouchZones([
-      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 36],
-      [touchPage.getByRole('link', { name: 'Créer un espace', exact: true }), 36],
+      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 40],
+      [touchPage.getByRole('link', { name: 'Créer un espace', exact: true }), 40],
       [more, 32],
-      [touchPage.getByRole('button', { name: 'Actualiser le suivi', exact: true }), 48],
+      // An icon-only button is 32 px on a touch screen too, in its zone of 44 px (DESIGN.md, button-icon, #249).
+      [touchPage.getByRole('button', { name: 'Actualiser le suivi', exact: true }), 32],
     ]);
     const moreBox = await more.boundingBox();
     await touchPage.touchscreen.tap(moreBox.x + moreBox.width / 2, moreBox.y - 4);

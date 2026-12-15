@@ -63,15 +63,17 @@ async function tenant(t, environment, testOrigins = '', publicOrigin = origin) {
   return request;
 }
 
+const email = 'catalogue@example.test', password = 'Catalogues-fiction-2026';
+const sessionOf = response => response.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+
 async function login(request) {
-  const email = 'catalogue@example.test', password = 'Catalogues-fiction-2026';
   const invite = await request('/api/provision', { auth: true, body: { email, name: 'Fiction', logoUrl: '', color: '#315c49' } });
   assert.equal(invite.status, 200);
   const token = new URLSearchParams(new URL((await invite.json()).invitationUrl).hash.slice(1)).get('token');
   assert.equal((await request('/api/invitations/accept', { body: { token, password } })).status, 204);
   const session = await request('/api/auth/sign-in/email', { body: { email, password } });
   assert.equal(session.status, 200);
-  const cookie = session.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+  const cookie = sessionOf(session);
   await fundFirstMember(request, cookie, { envelope: 100 });
   return cookie;
 }
@@ -629,7 +631,8 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await context.addCookies(cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: publicOrigin })));
+  const signIn = session => context.addCookies(session.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: publicOrigin })));
+  await signIn(cookie);
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   await page.goto(publicOrigin);
@@ -731,6 +734,51 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.match(await picker.innerText(), /Préférence retirée/);
   assert.equal((await finished(request, cookie, fresh)).preferredModel, alternateId);
   assert.equal(calls.at(-1).model, 'deepseek/deepseek-v4.1-flash-20260910');
+
+  // A session that ends while the chat is open (here, signed out elsewhere) takes the member to the connexion
+  // screen, which says why, instead of errors and a « Réessayer » that cannot work (#249). The chat is opened on
+  // a new conversation first, ready to send, so that nothing of the page is still asking when the session ends.
+  await page.goto(`${publicOrigin}/?new=1`);
+  await input.fill('Demande après la fin de la session');
+  await page.waitForFunction(() => document.querySelector('button.chat-send[aria-label="Envoyer"]')?.disabled === false);
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie })).status, 200);
+  await send.click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
+  await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Connexion', exact: true }).count(), 1);
+
+  // The same from the fenêtre « Votre avis sur Gaia », signed in again: its « Envoyer » cannot work either.
+  assert.equal((await request('/api/feedback/setting', { method: 'PUT', auth: true, body: { enabled: true } })).status, 200);
+  const again = await request('/api/auth/sign-in/email', { body: { email, password } });
+  assert.equal(again.status, 200);
+  const renewed = sessionOf(again);
+  await signIn(renewed);
+  await page.goto(`${publicOrigin}/?new=1`);
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Donner votre avis', exact: true }).click();
+  const feedback = page.getByRole('dialog');
+  await feedback.getByRole('textbox', { name: 'Votre message' }).fill('Avis écrit après la fin de la session');
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie: renewed })).status, 200);
+  await feedback.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
+  await page.getByText('Votre session a expiré. Reconnectez-vous pour continuer.', { exact: true }).waitFor();
+
+  // The same from the history, signed in again: the stream of the conversation it opens is refused without a word
+  // (an EventSource does not give the status), so the page asks once for the session, and goes to the connexion
+  // screen instead of « Connexion à la conversation interrompue. ».
+  const third = await request('/api/auth/sign-in/email', { body: { email, password } });
+  assert.equal(third.status, 200);
+  const latest = sessionOf(third);
+  await signIn(latest);
+  await page.goto(`${publicOrigin}/?new=1`);
+  await input.fill('Prêt');
+  await page.waitForFunction(() => document.querySelector('button.chat-send[aria-label="Envoyer"]')?.disabled === false);
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  const earlier = page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Choix avant retrait', exact: true });
+  await earlier.waitFor();
+  assert.equal((await request('/api/auth/sign-out', { body: {}, cookie: latest })).status, 200);
+  await earlier.click();
+  await page.waitForURL(`${publicOrigin}/connexion?session=expiree`);
 });
 
 test('web: supplier catalogue and envelope forms validate, confirm and retry against the tenant', { timeout: 120_000, skip: process.env.GAIA_CATALOGUE_WEB_RECIPE !== 'yes' }, async t => {
