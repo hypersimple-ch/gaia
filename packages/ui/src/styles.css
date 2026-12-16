@@ -21,12 +21,6 @@
   --rouge-bouton-fond: #faebea;
   --sidebar-top: #eef2f6;
   --sidebar-bottom: #f7f9fb;
-  /* The bar that marks the current page or conversation in a sidebar: 3 px wide, 4 px from the edge of its row,
-     16 px tall in a row of 34 px. Its ends stay as far from the rounded ends of the row whatever its height:
-     on a title of two lines the bar grows, less than the row does. */
-  --selection-bar-width: 3px;
-  --selection-bar-offset: 4px;
-  --selection-bar-inset: calc(36% - 3.25px);
   --neutral-surface: #f1f4f8;
   --nuit: #263e6c;
   --blanc: #fff;
@@ -1737,7 +1731,6 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-sidebar-item {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.625rem;
@@ -1773,20 +1766,6 @@ body:has(.auth-panel) .gaia-action-toast-close {
 
 .gaia-sidebar-item[data-current="true"] > svg {
   color: var(--foreground);
-}
-
-/* The current page carries the selection bar, in the couleur primaire. */
-.gaia-sidebar-item[data-current="true"]::before {
-  content: "";
-  position: absolute;
-  inset-block: var(--selection-bar-inset);
-  inset-inline-start: var(--selection-bar-offset);
-  inline-size: var(--selection-bar-width);
-  border-radius: 999px;
-  background: var(--accent);
-}
-@media (forced-colors: active) {
-  .gaia-sidebar-item[data-current="true"]::before { background: Highlight; }
 }
 
 .gaia-preview-panel {
