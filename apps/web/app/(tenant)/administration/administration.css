@@ -15,11 +15,14 @@
   .tenant-admin .gaia-tab-navigation { padding-inline: 0.5rem; }
 }
 
-/* DESIGN.md: the content takes the whole width, but nothing in it is stretched: an encadré placed in the page
-   (a notice, a credit alert) is as wide as its text. */
-.tenant-admin-panel :is(.notice, .credit-notice-content) {
-  inline-size: fit-content;
-  max-inline-size: 100%;
+/* DESIGN.md: the content takes the whole width, but nothing in it is stretched: an encadré of a page of the
+   administration (a notice, a credit alert, the error of a form) is as wide as its text. On a phone, it keeps
+   the whole width, as before. */
+@media (width >= 600px) {
+  .tenant-admin-panel :is(.notice, .credit-notice-content) {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+  }
 }
 
 .tenant-admin-loading-status {

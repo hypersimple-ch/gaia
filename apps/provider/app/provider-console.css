@@ -176,18 +176,21 @@
 
 /* DESIGN.md: the content of a page takes the whole width beside the sidebar, without a ceiling, but nothing
    in it is stretched: tables and rules reach the edge; paragraphs, forms and fields keep a width of their
-   own, and an encadré placed in the page (the banner of a fiche, a notice above its sections) is as wide as
-   its text. */
+   own, and an encadré placed in the page (the banner of a fiche, a notice above its sections, the notice of
+   a connection of « Service IA ») is as wide as its text. Under 60rem, where the sidebar folds away, an
+   encadré keeps the whole width, as before. */
 .provider-content {
   display: grid;
   gap: 1.25rem;
   padding: 1.5rem clamp(1rem, 3vw, 2rem) 2.5rem;
 }
 
-.provider-content > .notice,
-.provider-content .sheet-layout > .notice {
-  inline-size: fit-content;
-  max-inline-size: 100%;
+@media (width > 60rem) {
+  .provider-content > .notice,
+  .provider-content :is(.sheet-layout, .service-ia-connection) > .notice {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+  }
 }
 
 .provider-content h2 {
