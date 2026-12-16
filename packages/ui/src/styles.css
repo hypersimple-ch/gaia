@@ -1177,6 +1177,7 @@ body {
   width: min(24rem, calc(100% - 2rem));
   z-index: 100;
   --toast-radius: 12px;
+  --field-border: var(--gaia-field-border, var(--gris-champ));
   border-radius: var(--toast-radius);
 }
 
