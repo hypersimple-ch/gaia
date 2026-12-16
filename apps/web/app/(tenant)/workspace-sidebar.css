@@ -35,6 +35,14 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
    address starts where their labels do. */
 .workspace-account summary { display: flex; align-items: center; gap: 5px; min-height: 3rem; padding: 6px 8px 6px 10px; border-radius: 10px; font-size: .875rem; cursor: pointer; list-style: none; }
 .workspace-account summary::-webkit-details-marker { display: none; }
+/* The line of the account takes the focus ring of the application, at its own shape (a summary is none of the
+   controls @gaia/ui draws it for, and kept the ring of the browser). */
+.workspace-account summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The title of a conversation is a rectangle in a rounded row: with the focus, the ring goes around the row. */
+@supports selector(:has(*)) {
+  .workspace-sidebar .chat-history-row:has(> button:first-child:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .workspace-sidebar .chat-history-row > button:first-child:focus-visible { outline: none; }
+}
 .workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: var(--gaia-user-bubble, #dde4ec); color: var(--foreground); font-weight: 600; }
 .workspace-identity { flex: 1; min-width: 0; display: grid; gap: .1rem; }
 .workspace-identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
