@@ -7,7 +7,7 @@ colors:
   nuit: "#263E6C"
   nuit-doux: "#E5E8ED"
   gris-texte: "#5B6270"
-  gris-champ: "#8A92A0"
+  gris-champ: "#757D89"
   gris-clair: "#A9B0BC"
   gris-contour: "#C3CCD7"
   gris-filet: "#E2E7ED"
@@ -420,7 +420,8 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 - **Blanc** (`blanc`) : la zone de travail, les cartes, les dialogues, les menus.
 - **Gris texte** (`gris-texte`) : texte secondaire (6,12:1 sur blanc, calculé), pictogrammes
   discrets, bordure des boutons secondaires, remplissage des jauges.
-- **Gris champ** (`gris-champ`) : bordure des champs et de la saisie (3,13:1 sur blanc, calculé).
+- **Gris champ** (`gris-champ`) : bordure des champs et de la saisie (4,16:1 sur blanc, calculé) ;
+  dans un espace, il prend la teinte de l'entreprise à la même clarté.
 - **Gris clair** (`gris-clair`) : bouton d'envoi d'une saisie figée, bordure des étiquettes
   de droit.
 - **Gris contour** (`gris-contour`) : bordure du groupe adresse e-mail et « Modifier », des
@@ -454,20 +455,22 @@ l’espace sont également transmises aux dialogues et aux menus portalisés.
 | `--radius` | `rounded.surface` (16 px sans angles continus) |
 | `--field-radius` | `rounded.controle` (10 px sans angles continus) |
 
-Dans l’espace client, un contrôle normalement sans bordure et rempli de la couleur du client
-(bouton principal, bouton d’envoi…) reste sans bordure si son fond contraste d’au moins 3:1
-avec la surface qui l’entoure. Mesurer ce contraste quand le contrôle est disponible, hors survol.
-Sous 3:1, ajouter une bordure de 1 px dans une teinte plus sombre de la couleur du client
-qui atteint au moins 3:1 sur cette même surface. La bordure ne change pas au survol.
-Les champs conservent leurs contours neutres. Le libellé et les liens atteignent 4,5:1, y
-compris au survol ; le contour du bouton et l’anneau de focus atteignent 3:1 sur la surface
-adjacente. Ajuster chaque usage sans modifier la couleur principale enregistrée.
+Dans l’espace client, un contrôle rempli de la couleur du client (bouton principal, bouton
+d’envoi, case cochée…) n’a pas de bordure d’une autre teinte : c’est la couleur elle-même qui
+est corrigée. Trop pâle, elle est assombrie jusqu’à 1,30:1 de contraste avec le blanc, teinte
+et saturation gardées ; grise (moins de 16 % de saturation), elle est amenée à la clarté de
+`#404040`, avec un texte blanc. Les écrans peignent cette couleur primaire corrigée ; la couleur
+enregistrée ne change pas. Les bords des champs prennent la teinte de l’entreprise, à la clarté
+de `gris-champ`. Le libellé et les liens atteignent 4,5:1, y compris au survol ; l’anneau de
+focus atteint 3:1 sur la surface adjacente.
 
 ### Named Rules
-**La règle « une seule couleur ».** La couleur principale sert aux actions. Dans l’espace,
-seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoivent aussi une nuance
-de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la
-fin neutre du fond hors de la teinte.
+**La règle « une seule couleur ».** La couleur primaire sert au bouton principal de la vue et
+aux marques de sélection. Dans l’espace, les nuances de marque reçoivent aussi sa teinte, à
+clarté fixe : le premier arrêt du dégradé de page, l’ombre des panneaux, la barre latérale, la
+bulle du message envoyé, les bords des champs et la pastille d’initiales. Garder les titres, le
+texte et ses gris, les pictogrammes décoratifs, les panneaux blancs et la fin neutre du fond
+hors de la teinte.
 
 **La règle « le rouge signale une erreur ».** Le rouge canonique colore un cadre ou un
 pictogramme, jamais un texte. Le rouge d’erreur `--danger` peut colorer le libellé
@@ -1013,8 +1016,8 @@ Fond obsidienne, texte blanc en 13 px, 260 px de large au plus.
 - **Don't** appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales,
   interrupteur, numéro de source).
 - **Don't** cacher l'action principale d'une ligne derrière trois points.
-- **Don't** étendre la couleur principale à d’autres surfaces que le haut du dégradé et
-  l’ombre des panneaux de l’espace. Les titres restent neutres.
+- **Don't** étendre la couleur primaire au-delà du bouton principal, des marques de sélection
+  et des nuances de marque de l’espace. Les titres et les gris du texte restent neutres.
 - **Don't** remplir le fond d’un bouton intégré à un champ, quel que soit son état ;
   pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - **Don't** agrandir un pictogramme de bouton au survol.
@@ -1193,15 +1196,19 @@ l'entreprise ne les modifie pas.
 |---|---|---|
 | **Nom** | Gaia | Écran de connexion ; sous le nom de l'utilisateur, en bas de la barre de gauche |
 | **Logo** | Logo horizontal de Gaia | En haut de la barre de gauche ; au-dessus de la carte de connexion |
-| **Couleur principale** | `nuit` dans la console et dans un espace sans couleur enregistrée | Actions, haut du dégradé de l’espace et ombre de ses panneaux |
+| **Couleur principale** | `nuit` dans la console et dans un espace sans couleur enregistrée | Bouton principal et marques de sélection ; nuances de marque de l’espace (dégradé, ombre des panneaux, barre latérale, bulle, bords des champs, pastille d’initiales) |
 
 **Ce qui reste Gaia dans tous les espaces** (« Gaia en signature », Gilbert, 23.11.2026) :
-l'assistant s'appelle Gaia ; Outfit et Geist ; l'obsidienne, le blanc et les gris ; le rouge des
+l'assistant s'appelle Gaia ; Outfit et Geist ; l'obsidienne, le blanc et les gris du texte et des
+filets ; le rouge des
 signalements ; les arrondis ; la mise en page, les pictogrammes et la géométrie des ombres.
 
 **Nuances de l’espace.** Le dégradé part de la teinte de l’entreprise et atteint le fond neutre
 `#F1F4F8` à 65 %. L’ombre du panneau garde son décalage de `0.75rem`, son flou de `2rem` et
 son alpha `0x12`. Pour `nuit`, les références sont `#DDE4EC` et `#182B4412`.
+La barre latérale (`barre-haut`, `barre-bas`), la bulle du message envoyé et la pastille
+d’initiales (`bulle-utilisateur`), le fond doux (`nuit-doux`) et les bords des champs
+(`gris-champ`) gardent leur clarté et prennent la teinte de l’entreprise.
 
 Le nom, l’URL du logo et la couleur au format `#RRGGBB` s’appliquent notamment à la connexion
 et à l’invitation. Ces écrans utilisent les rayons fixes du thème. La charte documentaire

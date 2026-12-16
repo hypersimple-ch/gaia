@@ -22,6 +22,8 @@ colors:
   barre-filet: "#EBEEF2"
   connexion-haut: "#E6EBF1"
   connexion-milieu: "#F3F5F8"
+# Nuances de marque : dans un espace, ces couleurs gardent leur clarté et prennent la teinte de la couleur primaire.
+nuances: [nuit-doux, bulle-utilisateur, gris-champ, barre-haut, barre-bas]
 typography:
   display:
     fontFamily: "Outfit, system-ui, sans-serif"
@@ -517,6 +519,15 @@ dialogues et tableaux interactifs. L’application et la console les importent
 depuis `@gaia/ui`, qui fournit les contrôles Gaia et les primitives RAC de
 composition. Garder le HTML natif pour la structure, les champs cachés et les liens de destination.
 Les menus et dialogues ouverts dans un portail reprennent le thème de l’espace.
+
+Les écrans peignent la couleur primaire corrigée de l’espace : trop pâle, la couleur
+enregistrée est assombrie jusqu’à 1,30:1 de contraste avec le blanc, teinte et
+saturation gardées ; grise (moins de 16 % de saturation), elle est amenée à la clarté
+de `#404040`, avec un texte blanc. Dans les fiches, `{colors.nuit}` désigne cette
+couleur. Elle va au bouton principal de la vue, à « Envoyer » et aux marques de
+sélection (onglet choisi, case cochée, interrupteur), sans contour d’une autre teinte.
+Les nuances de marque (liste `nuances` de l’en-tête) gardent leur clarté et prennent
+la teinte de l’entreprise ; les gris du texte et les filets restent neutres.
 
 `ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`) de
 la taille. Un bouton à texte (principal, secondaire, dangereux) fait 36 px de haut sur
