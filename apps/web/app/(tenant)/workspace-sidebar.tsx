@@ -36,8 +36,8 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
       }}>{children}</div>
       <div className="workspace-account-area">
         {section !== 'chat' && <a className="workspace-nav-link" href="/"><Pictogram name="gauche" /> Espace de travail</a>}
-        {admin && <a className="workspace-nav-link" aria-current={section === 'administration' ? 'page' : undefined} href="/administration"><Pictogram name="admin" />Administration</a>}
-        <a className="workspace-nav-link" aria-current={section === 'reglages' ? 'page' : undefined} href="/reglages"><Pictogram name="reglages" />Réglages</a>
+        {admin && <a className="workspace-nav-link" aria-current={section === 'administration' ? 'page' : undefined} data-sidebar-current={section === 'administration' || undefined} href="/administration"><Pictogram name="admin" />Administration</a>}
+        <a className="workspace-nav-link" aria-current={section === 'reglages' ? 'page' : undefined} data-sidebar-current={section === 'reglages' || undefined} href="/reglages"><Pictogram name="reglages" />Réglages</a>
         {collectsFeedback && <WorkspaceFeedback section={section} />}
         <details className="workspace-account">
           <summary><span aria-hidden="true" className="workspace-avatar">{initials}</span><span className="workspace-identity"><span>{email}</span>{creditLabel && <small>{creditLabel}</small>}</span><Pictogram name="chevrons" /></summary>

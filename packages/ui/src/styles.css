@@ -14,6 +14,8 @@
      theme draws from the couleur primaire of the espace, at the same lightness. */
   --gris-champ: #757d89;
   --field-border: var(--gris-champ);
+  /* The contour that shows (DESIGN.md, gris-contour): the row in progress of a sidebar. */
+  --gris-contour: #c3ccd7;
   --rouge: #d4574e;
   /* The only red of a text (DESIGN.md, rouge-texte): an error under a field, a command that deletes or cuts off. */
   --rouge-texte: #b9453b;
@@ -1737,7 +1739,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   inline-size: 100%;
   block-size: 2.125rem;
   padding: 0 0.875rem;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 10px;
   color: var(--foreground);
   font-size: 0.875rem;
@@ -1752,9 +1754,17 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-sidebar-item[data-current="true"] {
-  background: var(--surface);
   font-weight: 500;
-  box-shadow: 0 1px 2px rgb(15 17 21 / 7%), 0 0 0 1px rgb(15 17 21 / 4%);
+}
+
+/* The row in progress of a sidebar stands in relief above the bar (DESIGN.md, sidebar-item-selected): a white
+   pill, the contour gris-contour and the shadow « ligne choisie ». The application and the console write no
+   shadow of their own: a row that is not a gaia-sidebar-item asks for this look with data-sidebar-current. */
+.gaia-sidebar-item[data-current="true"],
+[data-sidebar-current] {
+  border-color: var(--gris-contour);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(15 17 21 / 20%), 0 3px 8px rgb(15 17 21 / 14%);
 }
 
 .gaia-sidebar-item > svg {

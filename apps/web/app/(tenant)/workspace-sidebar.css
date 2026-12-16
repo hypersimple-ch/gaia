@@ -7,9 +7,12 @@
 .workspace-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; min-width: 0; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, #eef2f6), var(--gaia-sidebar-bottom, #f7f9fb) 60%); border-inline-end: 1px solid #ebeef2; }
 .workspace-sidebar-body { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
 .workspace-destinations { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
-/* A focus ring is drawn 4 px around its control (2 px away, 2 px wide). A box that scrolls cuts what passes its
-   edge: each one of the bar leaves the ring that room, taken from the margin around it, so nothing moves. */
-.workspace-sidebar-body, .workspace-destinations, .workspace-sidebar .chat-history { margin: -4px; padding: 4px; }
+/* A focus ring is drawn 4 px around its control (2 px away, 2 px wide), and the shadow of the row in progress
+   reaches 8 px beside it. A box that scrolls cuts what passes its edge: each one of the bar leaves them that
+   room, taken from the margin around it, so nothing moves. */
+.workspace-sidebar-body, .workspace-destinations, .workspace-sidebar .chat-history { margin: -4px -8px; padding: 4px 8px; }
+/* Under the last conversation the shadow reaches 11 px: the list keeps that room for it, above what follows. */
+.workspace-sidebar .chat-history { padding-block-end: 12px; }
 .workspace-account-area { display: grid; flex: none; gap: .25rem; margin-block-start: auto; padding-block-start: 1rem; }
 .workspace-navigation-toggle { display: none; }
 .workspace-nav-link, .workspace-admin-new { display: flex; align-items: center; gap: .625rem; min-height: 2.125rem; padding: 0 .875rem; border: 1px solid transparent; border-radius: 10px; font-size: .875rem; text-decoration: none; color: inherit; }
@@ -23,7 +26,8 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
 .workspace-admin-new { border: 1px solid var(--muted); background: white; font-weight: 500; }
 .workspace-destinations > .workspace-nav-link { margin-bottom: .5rem; background: white; border: 1px solid var(--border); color: var(--muted); }
 .workspace-destinations nav .workspace-nav-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-nav-link[aria-current] { background: white; border-color: var(--border); }
+/* The page in progress: the row in relief of @gaia/ui (data-sidebar-current), which carries its shadow. */
+.workspace-nav-link[aria-current] { background: white; border-color: var(--gris-contour); }
 @media (forced-colors: active) { .workspace-nav-link[aria-current] { border: 2px solid Highlight; } }
 .workspace-account { border-top: 1px solid #c3ccd7; margin-top: .25rem; padding-top: .25rem; }
 /* The avatar is centred on the pictograms of the links above it (18 px, 15 px from the edge of the link), and the
