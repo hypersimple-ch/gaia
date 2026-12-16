@@ -620,7 +620,7 @@ largeur à côté de la barre latérale, sans plafond, mais rien n’y est étir
 les tableaux et les filets vont jusqu’au bord. Les paragraphes, les formulaires et
 les champs gardent leur propre largeur ; un encadré posé dans la page a la largeur
 de son texte. Ce choix reste un point à améliorer ; ce n’est pas une priorité,
-puisqu’il concerne la console fournisseur.
+puisqu’il concerne surtout la console fournisseur.
 
 Pour un tableau de consultation adoptant le modèle « Membres », utiliser
 `GaiaTable` et `GaiaTableAction` de `@gaia/ui`. Seules les colonnes, les données
