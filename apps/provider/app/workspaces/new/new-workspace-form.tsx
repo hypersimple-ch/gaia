@@ -2,8 +2,8 @@
 
 import { provisionInput, type ProvisionInput } from '@gaia/provisioning';
 import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { ActionButton, ActionLink, ActionToast, FieldFeedback, Input, Label, TextField, brandingTheme } from '@gaia/ui';
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
+import { ActionButton, ActionLink, ActionToast, FieldFeedback, Input, Label, TextField } from '@gaia/ui';
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 const action = '/api/workspaces';
@@ -172,7 +172,8 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
                   setColorDraft(event.currentTarget.value);
                   if (fieldErrors.color) updateFeedback('color', event.currentTarget, event.currentTarget.validity.valid ? undefined : 'Utilisez le format #RRGGBB.');
                 }} />
-              <span className="workspace-create-color-swatch" style={brandingTheme(swatchColor)} aria-hidden="true" />
+              {/* The colour as it is written: the swatch takes it as its accent, uncorrected. */}
+              <span className="workspace-create-color-swatch" style={{ '--gaia-accent': swatchColor } as CSSProperties} aria-hidden="true" />
             </div>
             <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
           </TextField>
