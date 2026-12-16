@@ -5,7 +5,9 @@
   gap: 0.625rem 1rem;
 }
 
-.inventory-search { flex: 1 1 15rem; min-inline-size: 0; }
+/* The search keeps its width, the filter follows it and « Créer un espace » stays at the right edge: on a wide
+   screen, a field stretched to the edge would be more empty than full. */
+.inventory-search { flex: 0 1 28rem; min-inline-size: 0; }
 .inventory-state { min-inline-size: 11.5rem; --gaia-field-height: var(--gaia-control-height); }
 .inventory-create { margin-inline-start: auto; }
 

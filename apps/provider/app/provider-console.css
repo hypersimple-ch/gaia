@@ -174,12 +174,20 @@
   gap: 0.5rem;
 }
 
-/* DESIGN.md: the content of a page takes the whole width beside the sidebar, without a ceiling; only
-   paragraphs, forms, fields and error boxes keep a width of their own. */
+/* DESIGN.md: the content of a page takes the whole width beside the sidebar, without a ceiling, but nothing
+   in it is stretched: tables and rules reach the edge; paragraphs, forms and fields keep a width of their
+   own, and an encadré placed in the page (the banner of a fiche, a notice above its sections) is as wide as
+   its text. */
 .provider-content {
   display: grid;
   gap: 1.25rem;
   padding: 1.5rem clamp(1rem, 3vw, 2rem) 2.5rem;
+}
+
+.provider-content > .notice,
+.provider-content .sheet-layout > .notice {
+  inline-size: fit-content;
+  max-inline-size: 100%;
 }
 
 .provider-content h2 {
