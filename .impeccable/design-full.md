@@ -541,7 +541,8 @@ dessiné. Petits écrans, tablette et téléphone : pas encore conçus.
 - **Administration :** une rangée d'onglets de 47 px sous l'en-tête, puis le contenu avec 40 px
   de marge (24 px sous 1100 px de large), sur toute la largeur à côté de la barre latérale, sans plafond.
   Rien n'y est étiré : seuls les tableaux et les filets vont jusqu'au bord ; un encadré posé dans la page a
-  la largeur de son texte.
+  la largeur de son texte. Ce choix reste un point à améliorer ; ce n'est pas une priorité, puisqu'il
+  concerne la console fournisseur.
 - **Mémoire :** deux onglets, « Ma mémoire » et « Mémoire de l'entreprise » ; l'interrupteur
   « Mémoire personnelle », avec sa portée écrite dessous, à droite du texte d'introduction ;
   puis un champ de recherche et un filtre ; puis les souvenirs dans un tableau.
