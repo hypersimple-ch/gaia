@@ -654,7 +654,7 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   const { id } = (await (await request('/api/chat/threads', { cookie })).json())[0];
   // Each answer keeps the model it was written with: the server says so, the screen no longer shows it (#281).
   const answerModels = async () => (await finished(request, cookie, id)).messages
-    .filter(message => message.role === 'assistant').map(message => [message.model.name, message.model.model]);
+    .filter(message => message.role === 'assistant').map(message => [message.model?.name, message.model?.model]);
   const written = [['Gaia Flash', 'deepseek/deepseek-v4.1-flash-20260910'], [longName, 'fixture/alternate-20261204']];
   assert.deepEqual(await answerModels(), written);
   const noModelLine = async () => assert.doesNotMatch(await history.innerText(), /deepseek|fixture\/alternate|qwen|crédits par|Mastra/,

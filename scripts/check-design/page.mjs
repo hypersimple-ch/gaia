@@ -874,9 +874,8 @@ function drawnRadii(corners, width, height) {
 // A continuous corner as Chromium computes corner-shape: squircle.
 const continuous = ['squircle', 'superellipse(2)'];
 
-// The family a text is set in: the first of the list, whatever its quotes and letter case.
-// The first family of a list, compared without case nor spaces: next/font names a face after the variable that
-// loads it, « geistMono » for « Geist Mono ».
+// The family a text is set in: the first of the list, whatever its quotes, letter case and spaces (next/font
+// names a face after the variable that loads it: « geistMono » for « Geist Mono »).
 const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, '').toLowerCase();
 
 // The colours of the displayed espace that nuit and the nuances de marque stand for, as expected colours.

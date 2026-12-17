@@ -525,7 +525,7 @@ Si ces polices arrivent après le premier affichage, l’écran garde les police
   « Membres » conserve la graisse 600 (voir `DESIGN.md`).
 - **Code** (Geist Mono 400, 13,5 px, 1,5) : les blocs de code des réponses du chat. Un bout de code
   dans une phrase prend 0,875 fois la taille de sa phrase. Une citation se signale par un trait
-  de 1 px à sa gauche, en gris texte et en italique.
+  de 1 px en gris champ à sa gauche ; son texte est en gris texte et en italique.
 
 ### Named Rules
 **La règle « tout en rem ».** Les tailles sont données en `rem` : elles doivent suivre le
