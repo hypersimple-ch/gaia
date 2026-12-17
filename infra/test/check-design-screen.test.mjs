@@ -2238,6 +2238,24 @@ test('logo-contraste: a logo white on white gives 1:1, a transparent one shows n
   assert.deepEqual(await found(white, bar(white, { around: 'background: linear-gradient(#0F1115, #FFFFFF)' })), ['#FFFFFF sur #FFFFFF (1:1)']);
 });
 
+// The bar of an espace whose logo is shown through a mask (#234): the image keeps the room of the logo, hidden;
+// above it, an element of the given colour shows through the logo's shape.
+const maskedBar = (apparence, colour) => `<header class="barre" style="display: flex; align-items: center; gap: 14px; padding: 12px; background: #FFFFFF">
+  <span style="position: relative; display: block"><img src="${apparence.logo.url}" alt="" style="height: 44px; visibility: hidden">
+  <span style="position: absolute; inset: 0; background: ${colour}; mask: url(&quot;${apparence.logo.url}&quot;) center / contain no-repeat"></span></span>
+  <span>${apparence.entreprise}</span></header>`;
+
+test('logo-contraste: a logo shown through a mask is measured at the colour of the mask, not at its own', async (t) => {
+  const white = withLogo(filled('#FFFFFF'));
+  assert.deepEqual(await logoFindings(t, white, maskedBar(white, '#D0453B'), { rule: 'logo-contraste' }), [], 'logo blanc à la couleur primaire');
+  const dark = withLogo(filled('#0F1115'));
+  assert.deepEqual(await logoFindings(t, dark, maskedBar(dark, '#F2F2F2'), { rule: 'logo-contraste' }),
+    [`logo-contraste img ${logoOrigin}/essai.svg`], 'logo sombre montré en gris pâle');
+  // Its proportions and its place are those of the image, which keeps the room of the logo.
+  assert.deepEqual(await logoFindings(t, white, maskedBar(white, '#D0453B').replace('height: 44px', 'height: 44px; width: 44px'),
+    { rule: 'logo-proportions' }), [`logo-proportions img ${logoOrigin}/essai.svg`]);
+});
+
 test('logo-contraste: a logo whose pixels the browser refuses to read stops the inspection', async (t) => {
   const check = screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} })));
   const page = await browser.newPage();
@@ -2442,7 +2460,7 @@ test('--captures=<dir> writes PNGs only into <dir> and leaves the default captur
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   t.after(() => page.close());
   await page.setContent(`<!doctype html><style>:root { --gaia-accent: #263E6C; } * { box-sizing: border-box; margin: 0; }</style>
-    <div class="gaia-screen"><header class="gaia-brand"><span>Gaia</span></header>
+    <div class="gaia-screen"><header class="gaia-brand"><span class="gaia-brand-name">Gaia</span></header>
     <div class="carte" style="background: #D4574E">Carte</div></div>`);
 
   const file = join(config.dir, captureName({ ecran: 'connexion', etat: 'repos' }, { apparence: gaiaParDefaut.nom, couleursForcees: false }, 390));
@@ -2489,7 +2507,7 @@ test('--no-captures writes no PNGs, preserves the default captures directory, an
         .carte { background: #FFFFFF; transition: background-color 40ms linear; }
         .carte:hover { background: #D4574E; }
       </style>
-      <div class="gaia-screen"><header class="gaia-brand"><span>Gaia</span></header>
+      <div class="gaia-screen"><header class="gaia-brand"><span class="gaia-brand-name">Gaia</span></header>
       <button class="carte" type="button">Action</button><a href="/ok">Sans fiche</a></div>`,
       prepare: async (page) => {
         await page.locator('.carte').hover();
@@ -2501,7 +2519,7 @@ test('--no-captures writes no PNGs, preserves the default captures directory, an
       height: 2000,
       html: `<!doctype html><style>:root { --gaia-accent: #263E6C; } * { box-sizing: border-box; margin: 0; }</style>
         <div class="gaia-screen" style="display: flex; flex-direction: column; justify-content: space-between; height: 2000px">
-          <header class="gaia-brand"><span>Gaia</span></header>
+          <header class="gaia-brand"><span class="gaia-brand-name">Gaia</span></header>
           <button style="border: 0; background: #FFFFFF">Sans contour</button>
         </div>`,
     },
@@ -2546,7 +2564,7 @@ test('--no-captures writes no PNGs, preserves the default captures directory, an
   // Also verify apparenceFailure and reached-error behavior with capturePath: null vs set.
   const failPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   t.after(() => failPage.close());
-  await failPage.setContent('<!doctype html><div class="gaia-screen"><header class="gaia-brand"><span>Autre</span></header></div>');
+  await failPage.setContent('<!doctype html><div class="gaia-screen"><header class="gaia-brand"><span class="gaia-brand-name">Autre</span></header></div>');
   await assert.rejects(
     inspectRenderedPage(failPage, screenCheck(header), {
       apparence: gaiaParDefaut,

@@ -683,6 +683,10 @@ export const consoleScreens = [
         reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.uneCouleur, 'Un peu trop clair pour nos fonds'),
       },
       {
+        etat: 'repos', variante: 'logo blanc', reponses: logoReceived,
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.blanc, 'Ce logo est blanc'),
+      },
+      {
         etat: 'repos', variante: 'logo trop clair de plusieurs couleurs', reponses: logoReceived,
         reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque'),
       },

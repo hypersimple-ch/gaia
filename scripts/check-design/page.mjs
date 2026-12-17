@@ -268,9 +268,18 @@ async function collect({ components, exceptions, interactive, properties, survey
     return { width, height };
   }
 
+  // The element that shows a logo through a mask (#234), beside its image, which keeps the room of the logo,
+  // hidden: shown, and masked by the image's address. Null for a logo shown as it is.
+  function maskOf(image) {
+    const address = image.currentSrc || image.src;
+    return [...(image.parentElement?.children ?? [])].find((element) => element !== image && shown(element)
+      && getComputedStyle(element).maskImage.includes(`url("${address}")`)) ?? null;
+  }
+
   // Each image of the logo's address, once it has loaded or failed, unless it is exempted. A logo that loads
   // and is shown comes with the colours of its pixels that are not transparent, as rgba(), and the boxes
-  // behind it as nodes (see contrast.mjs); `unreadable` when the browser refuses to read them.
+  // behind it as nodes (see contrast.mjs); `unreadable` when the browser refuses to read them. A logo shown
+  // through a mask is measured where its image keeps its room, at the colour of the mask.
   async function logos() {
     if (!logo) return [];
     const found = [];
@@ -284,9 +293,11 @@ async function collect({ components, exceptions, interactive, properties, survey
         if (image.checkVisibility()) found.push({ label, failed: roomOf(image) });
         continue;
       }
-      if (!shown(image)) continue;
+      const mask = shown(image) ? null : maskOf(image);
+      if (!shown(image) && !mask) continue;
       const record = recorder();
-      found.push({ label, ...geometryOf(image), nodes: record.nodes, node: record.node(image), ...await pixelsOf(image) });
+      found.push({ label, ...geometryOf(image), nodes: record.nodes, node: record.node(image),
+        ...await pixelsOf(image, mask && getComputedStyle(mask).backgroundColor) });
     }
     return found;
   }
@@ -330,7 +341,11 @@ async function collect({ components, exceptions, interactive, properties, survey
 
   // The colours of the pixels of an image that are not transparent, each once, drawn at its natural size
   // (at most 512 px on its longer side). The image is loaded again, asking its server for the right to read it.
-  async function pixelsOf(image) {
+  // Through a mask of the colour `tint` (rgb() or rgba(), as computed), each pixel shows that colour, as opaque
+  // as the pixel.
+  async function pixelsOf(image, tint = null) {
+    const tinted = tint && /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(tint);
+    if (tint && !tinted) return { unreadable: `couleur du masque illisible : ${tint}` };
     const scale = Math.min(1, 512 / Math.max(image.naturalWidth, image.naturalHeight, 1));
     const [width, height] = [image.naturalWidth, image.naturalHeight].map((side) => Math.max(1, Math.round(side * scale)));
     const copy = new Image();
@@ -345,7 +360,10 @@ async function collect({ components, exceptions, interactive, properties, survey
       const { data } = context.getImageData(0, 0, width, height);
       const colours = new Set();
       for (let index = 0; index < data.length; index += 4) {
-        if (data[index + 3] > 0) colours.add(`rgba(${data[index]}, ${data[index + 1]}, ${data[index + 2]}, ${data[index + 3] / 255})`);
+        if (data[index + 3] === 0) continue;
+        const alpha = (data[index + 3] / 255) * (tinted ? Number(tinted[4] ?? 1) : 1);
+        const [red, green, blue] = tinted ? tinted.slice(1, 4) : data.slice(index, index + 3);
+        colours.add(`rgba(${red}, ${green}, ${blue}, ${alpha})`);
       }
       return { colours: [...colours] };
     } catch (error) {
@@ -362,7 +380,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   function clippedTexts() {
     const found = [];
     const logoShown = Boolean(logo) && [...document.querySelectorAll('img')]
-      .some((image) => image.src === logo && image.complete && image.naturalWidth > 0 && shown(image));
+      .some((image) => image.src === logo && image.complete && image.naturalWidth > 0 && (shown(image) || maskOf(image)));
     const range = document.createRange();
     for (const element of document.querySelectorAll('body, body *')) {
       if (element instanceof SVGElement || element.matches('style, script, input, textarea, select, option') || !shown(element)

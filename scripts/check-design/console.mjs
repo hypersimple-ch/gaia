@@ -236,6 +236,9 @@ export const logos = {
   // One colour, a little too clear: shown darker, in #E5A42C.
   uneCouleur: logoFile('1c7a3e4b-9d52-4f68-8b2e-6f3a8d4c0b21', 'soleil.svg',
     drawing('<circle cx="48" cy="48" r="32" fill="#FBBC51"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FBBC51"/>')),
+  // White, without a hue: shown at the colour of the actions.
+  blanc: logoFile('4fad6b7e-c085-429b-9e5b-9c6db07f3e54', 'blanc.svg',
+    drawing('<circle cx="48" cy="48" r="32" fill="#FFFFFF"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FFFFFF"/>')),
   // Several colours, all too clear: shown on a plate of the couleur primaire.
   plusieursCouleurs: logoFile('2d8b4f5c-ae63-4079-9c3f-7a4b9e5d1c32', 'pastel.svg',
     drawing('<circle cx="48" cy="48" r="32" fill="#9CCDF1"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FBBC51"/>')),
