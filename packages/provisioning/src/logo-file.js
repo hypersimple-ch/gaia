@@ -37,7 +37,8 @@ async function svgCleaner() {
     const serializer = new window.XMLSerializer();
     return (text) => {
       // Well-formed XML first, whose root is an SVG element; then the allowed SVG elements and attributes only,
-      // with <use> for references inside the drawing.
+      // with <use> for references inside the drawing. Its DOCTYPE, if any, is the public one of SVG, which declares
+      // nothing (logoMediaType): it is left out with everything around the root.
       let document;
       try {
         document = new JSDOM(text, { contentType: 'image/svg+xml' }).window.document;
@@ -45,7 +46,7 @@ async function svgCleaner() {
         return null;
       }
       const root = document.documentElement;
-      if (document.doctype || root?.localName !== 'svg' || root.namespaceURI !== svgNamespace) return null;
+      if (root?.localName !== 'svg' || root.namespaceURI !== svgNamespace) return null;
       const body = purify.sanitize(root.outerHTML, {
         USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ['use'], RETURN_DOM: true,
       });

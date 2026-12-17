@@ -6,11 +6,19 @@ import { correctedPrimary, isGreyColour } from './appearance.js';
 /** SVG or PNG, 1 Mo at most; no WebP. */
 export const logoSizeLimit = 1024 * 1024;
 
+/** Why a file is refused, as the console says it under the field (#232): by the browser and by the console alike. */
+export const logoFormatMessage = 'Ce fichier n’est pas une image SVG ou PNG.';
+export const logoSizeMessage = 'Le fichier dépasse 1 Mo.';
+
 const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-// What may come before the <svg> element of an SVG file: a byte order mark, an XML declaration, comments and
-// white space. A DOCTYPE is not accepted: a logo has no use for one.
-const svgPrologue = /^\uFEFF?\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>/]/;
+// What may come before the <svg> element of an SVG file: a byte order mark, an XML declaration, comments, white
+// space and the public DOCTYPE of SVG, which Illustrator writes. A DOCTYPE that declares anything (entities,
+// which could make a small file grow without end) or names only a file of its own is refused.
+const comments = String.raw`(?:<!--[\s\S]*?-->\s*)*`;
+const quoted = String.raw`(?:"[^"]*"|'[^']*')`;
+const svgPrologue = new RegExp(String.raw`^\uFEFF?\s*(?:<\?xml[^>]*\?>\s*)?${comments}`
+  + String.raw`(?:<!DOCTYPE\s+svg\s+PUBLIC\s+${quoted}\s+${quoted}\s*>\s*${comments})?<svg[\s>/]`);
 
 /** The type of a logo file, read from its first bytes: 'image/png', 'image/svg+xml', or null for any other file. */
 export function logoMediaType(bytes) {

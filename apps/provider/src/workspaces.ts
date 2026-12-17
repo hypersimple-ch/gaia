@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   brandingFieldsInput, brandingInput, brandingUpdateInput, emailInput, provisionInput, type Branding, type BrandingUpdate, type ProvisionInput,
 } from '@gaia/provisioning';
-import { logoSizeLimit, type LogoCorrection, type LogoMediaType } from '@gaia/provisioning/logo';
+import { logoFormatMessage, logoSizeLimit, logoSizeMessage, type LogoCorrection, type LogoMediaType } from '@gaia/provisioning/logo';
 import { readLogoFile } from '@gaia/provisioning/logo-file';
 import { GOOGLE_OAUTH_SECRET_KEYS } from '@gaia/provisioning/broker-origin';
 import {
@@ -58,8 +58,6 @@ export type LogoFile = { type: LogoMediaType; content: Uint8Array; sha256: strin
 // name and the correction it was sent with.
 type ExpectedLogo = { sha256: string; name?: string; correction?: LogoCorrection; displayColor?: string };
 type ExpectedBranding = { name: string; color: string; logo: ExpectedLogo | null; lightLogo: ExpectedLogo | null };
-export const logoFormatMessage = 'Ce fichier n’est pas une image SVG ou PNG.';
-export const logoSizeMessage = 'Le fichier dépasse 1 Mo.';
 const uploadLifetime = 24 * 60 * 60 * 1000;
 const uploadsPerSpace = 20;
 

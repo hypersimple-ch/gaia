@@ -19,8 +19,8 @@ export const brandingFieldsInput = z.object({
 // The logo of an espace (#232) and its logo for a light background (#234), as the espace holds them: the
 // address it serves the file at, the name the file had, its type, its size, and the SHA-256 of its content,
 // which serves as its ETag. The logo also keeps what Gaia does with it when it is too clear (#233).
-export const logoFileName = z.string().trim().min(1).max(255).refine((name) => !/\p{Cc}/u.test(name));
-export const logoCorrectionInput = z.enum(['none', 'darken', 'primary', 'plate']);
+const logoFileName = z.string().trim().min(1).max(255).refine((name) => !/\p{Cc}/u.test(name));
+const logoCorrectionInput = z.enum(['none', 'darken', 'primary', 'plate']);
 const logoMediaTypeInput = z.enum(['image/svg+xml', 'image/png']);
 const storedLogo = z.object({
   url: z.string().regex(/^\/api\/branding\/(?:logo|light-logo)\?v=[0-9a-f]{16}$/),

@@ -4,6 +4,8 @@ export type LogoCorrection = 'none' | 'darken' | 'primary' | 'plate';
 export type LogoReading = { correction: 'none' | 'primary' | 'plate' } | { correction: 'darken'; displayColor: string };
 
 export declare const logoSizeLimit: number;
+export declare const logoFormatMessage: string;
+export declare const logoSizeMessage: string;
 export function logoMediaType(bytes: Uint8Array): LogoMediaType | null;
 export function logoReading(image: { data: Uint8ClampedArray | Uint8Array }): LogoReading;
 export function logoColor(reading: { correction: LogoCorrection; displayColor?: string | null }, primary: string): string | null;

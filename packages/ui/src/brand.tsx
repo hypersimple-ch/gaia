@@ -1,5 +1,6 @@
 "use client";
 
+import { gaiaNavy } from "@gaia/provisioning/appearance";
 import { logoColor, type LogoCorrection } from "@gaia/provisioning/logo";
 import { useCallback, useState } from "react";
 import { logoTheme } from "./theme";
@@ -32,7 +33,7 @@ export function GaiaBrand({ name, logo, lightLogo, color }: {
     image.decode().catch(() => setFailed(src));
   }, []);
   const image = url && <img ref={catchEarlyFailure} src={url} alt="" onError={() => setFailed(url)} />;
-  const primary = color ?? "#263E6C";
+  const primary = color ?? gaiaNavy;
   const mask = url && logo && url === logo.url && (correction === "darken" || correction === "primary")
     ? logoColor({ correction, displayColor: logo.displayColor }, primary) : null;
   return (

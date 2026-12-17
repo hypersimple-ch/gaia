@@ -18,8 +18,6 @@ export type ProvisionedInvitation = { invitationUrl: string; expiresAt: string }
 export const brandingFieldsInput: ZodType<BrandingFields>;
 export const brandingInput: ZodType<Branding>;
 export const brandingUpdateInput: ZodType<BrandingUpdate>;
-export const logoFileName: ZodType<string>;
-export const logoCorrectionInput: ZodType<LogoCorrection>;
 export const emailInput: ZodType<string>;
 export const provisionInput: ZodType<ProvisionInput>;
 

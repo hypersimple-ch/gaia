@@ -43,6 +43,10 @@ test('the file of a logo is recognised by its first bytes: PNG or SVG, nothing e
   assert.equal(logoMediaType(bytes('<svg xmlns="http://www.w3.org/2000/svg"/>')), 'image/svg+xml');
   assert.equal(logoMediaType(bytes('\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<!-- Illustrator -->\n<svg\n viewBox="0 0 1 1"></svg>')),
     'image/svg+xml');
+  // The public DOCTYPE of SVG 1.1, as Illustrator saves it; not one that declares anything.
+  const doctype = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">';
+  assert.equal(logoMediaType(bytes(`<?xml version="1.0"?>\n<!-- Illustrator -->\n${doctype}\n<svg viewBox="0 0 1 1"/>`)), 'image/svg+xml');
+  assert.equal(logoMediaType(bytes(`${doctype.replace('>', ' [<!ENTITY a "a">]>')}<svg/>`)), null);
   // WebP, JPEG and GIF are refused, as text that is not an SVG drawing.
   assert.equal(logoMediaType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])), null);
   assert.equal(logoMediaType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), null);

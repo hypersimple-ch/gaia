@@ -1,4 +1,4 @@
-import { logoSizeLimit } from '@gaia/provisioning/logo';
+import { logoSizeLimit, logoSizeMessage } from '@gaia/provisioning/logo';
 import { protectedUpload } from '../../../../../../lib/forms';
 
 // A logo file chosen on the page Apparence (#232): checked, then kept in the console until the apparence is
@@ -7,7 +7,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const result = await protectedUpload(request, logoSizeLimit + 1);
   if (result instanceof Response) {
     if (result.status !== 413) return result;
-    return new Response('Le fichier dépasse 1 Mo.', { status: 400 });
+    return new Response(logoSizeMessage, { status: 400 });
   }
   const { slug } = await params;
   const { name, content, runtime } = result;

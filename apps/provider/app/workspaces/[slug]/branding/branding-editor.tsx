@@ -1,9 +1,9 @@
 'use client';
 
 import { brandingFieldsInput, type Branding, type BrandingFields } from '@gaia/provisioning';
-import { logoMediaType, logoReading, logoSizeLimit, type LogoCorrection, type LogoReading } from '@gaia/provisioning/logo';
+import { logoFormatMessage, logoMediaType, logoReading, logoSizeLimit, logoSizeMessage, type LogoReading } from '@gaia/provisioning/logo';
 import {
-  ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaLogoField, GaiaSkeleton, Input, Label, Notice, Pictogram, RefreshButton, TextField,
+  ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaLogoField, GaiaSkeleton, Input, Label, Notice, RefreshButton, TextField,
   brandingTheme, logoTheme, type GaiaLogoFile,
 } from '@gaia/ui';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
@@ -27,9 +27,8 @@ type LogoChoice =
 type LogoSlot = { choice: LogoChoice; uploading?: string; error?: string };
 type LogoKey = 'logo' | 'lightLogo';
 
-const formatError = 'Ce fichier n’est pas une image SVG ou PNG.';
-const sizeError = 'Le fichier dépasse 1 Mo.';
-const readable: LogoReading = { correction: 'none' };
+const uploadError = 'Envoi du fichier impossible. Réessayez dans quelques instants.';
+const noCorrection: LogoReading = { correction: 'none' };
 
 function readFields(form: HTMLFormElement): BrandingFields {
   const data = new FormData(form);
@@ -64,7 +63,7 @@ function savedLogos(action: string, branding: Branding): Record<LogoKey, LogoSlo
   const reading: LogoReading = logo?.correction === 'darken' && logo.displayColor
     ? { correction: 'darken', displayColor: logo.displayColor }
     : { correction: logo?.correction === 'darken' ? 'none' : logo?.correction ?? 'none' } as LogoReading;
-  return { logo: kept('logo', logo, reading), lightLogo: kept('light-logo', branding.lightLogo, readable) };
+  return { logo: kept('logo', logo, reading), lightLogo: kept('light-logo', branding.lightLogo, noCorrection) };
 }
 
 // What the field sends for a logo: none, the one to keep, or the file chosen.
@@ -89,17 +88,16 @@ async function measureLogo(src: string): Promise<LogoReading> {
   return logoReading(context.getImageData(0, 0, width, height));
 }
 
-// What Gaia does with a logo too clear for the light backgrounds of the application, said under it (#233).
-function LogoAnalysis({ reading }: { reading: LogoReading }) {
-  if (reading.correction === 'none') return null;
-  return (
-    <p className="gaia-logo-analysis"><Pictogram name="info" /><span>
-      {reading.correction === 'primary' && 'Ce logo est blanc : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.'}
-      {reading.correction === 'darken' && <>Un peu trop clair pour nos fonds : Gaia l’affiche un peu plus soutenu, en{' '}
-        <span className="gaia-logo-swatch" style={logoTheme(reading.displayColor)} aria-hidden="true" />{reading.displayColor}.</>}
-      {reading.correction === 'plate' && 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque à la couleur des actions. Ajoutez un logo pour fond clair pour l’éviter.'}
-    </span></p>
-  );
+// What Gaia does with a logo too clear for the light backgrounds of the application, said under it (#233); nothing
+// for a logo that reads as it is.
+function logoAnalysis(reading: LogoReading) {
+  switch (reading.correction) {
+    case 'none': return null;
+    case 'primary': return 'Ce logo est blanc : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.';
+    case 'darken': return <>Un peu trop clair pour nos fonds : Gaia l’affiche un peu plus soutenu, en{' '}
+      <span className="gaia-logo-swatch" style={logoTheme(reading.displayColor)} aria-hidden="true" />{reading.displayColor}.</>;
+    case 'plate': return 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque à la couleur des actions. Ajoutez un logo pour fond clair pour l’éviter.';
+  }
 }
 
 async function post(action: string, body: URLSearchParams, fallback: string) {
@@ -203,26 +201,26 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     const upload = (async () => {
       changeLogo(key, slot => ({ choice: slot.choice, uploading: file.name }));
       const refuse = (error: string) => changeLogo(key, slot => ({ choice: slot.choice, error }));
-      if (file.size > logoSizeLimit) return refuse(sizeError);
-      if (!logoMediaType(new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer()))) return refuse(formatError);
+      if (file.size > logoSizeLimit) return refuse(logoSizeMessage);
+      if (!logoMediaType(new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer()))) return refuse(logoFormatMessage);
       try {
         const response = await fetch(`${action}/logos`, {
           method: 'POST', body: file,
           headers: { 'content-type': 'application/octet-stream', 'x-gaia-csrf': csrf, 'x-gaia-file-name': encodeURIComponent(file.name) },
         });
-        if (response.status === 400) return refuse(await response.text() || formatError);
+        if (response.status === 400) return refuse(await response.text() || logoFormatMessage);
         if (response.status === 401 || response.status === 403) return refuse('La session n’est plus valide. Retournez à la console avant de réessayer.');
-        if (!response.ok) return refuse('Envoi du fichier impossible. Réessayez dans quelques instants.');
+        if (!response.ok) return refuse(uploadError);
         const staged = await response.json() as { id: string; name: string; type: GaiaLogoFile['type']; size: number };
         const src = `${action}/logos/${staged.id}`;
         // A file that does not draw is no image, whatever its first bytes say.
         const reading = await measureLogo(src).catch(() => undefined);
-        if (!reading) return refuse(formatError);
+        if (!reading) return refuse(logoFormatMessage);
         changeLogo(key, () => ({
-          choice: { kind: 'uploaded', id: staged.id, file: { src, name: staged.name, type: staged.type, size: staged.size }, reading: key === 'logo' ? reading : readable },
+          choice: { kind: 'uploaded', id: staged.id, file: { src, name: staged.name, type: staged.type, size: staged.size }, reading: key === 'logo' ? reading : noCorrection },
         }));
       } catch {
-        refuse('Envoi du fichier impossible. Réessayez dans quelques instants.');
+        refuse(uploadError);
       }
     })();
     uploads.current.add(upload);
@@ -322,7 +320,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
   }
 
   const swatchColor = /^#[0-9a-fA-F]{6}$/.test(colorDraft) ? colorDraft : (saved?.branding.color ?? '#263e6c');
-  const logoReadingNow = logos.logo.choice.kind === 'none' ? readable : logos.logo.choice.reading;
+  const logoReadingNow = logos.logo.choice.kind === 'none' ? noCorrection : logos.logo.choice.reading;
   const logoField = (key: LogoKey, label: string) => {
     const slot = logos[key];
     const file = slot.choice.kind === 'none' ? null : slot.choice.file;
@@ -330,7 +328,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
       <GaiaLogoField label={label} file={file} uploading={slot.uploading} error={slot.error} isDisabled={Boolean(pending)}
         onSelect={(chosen) => chooseLogo(key, chosen)} onRemove={() => changeLogo(key, () => ({ choice: { kind: 'none' } }))}
         note={key === 'lightLogo' && file && logoReadingNow.correction !== 'none' ? 'Affiché à la place du logo, qui est trop clair.' : undefined}>
-        {key === 'logo' && <LogoAnalysis reading={logoReadingNow} />}
+        {key === 'logo' && logoAnalysis(logoReadingNow)}
       </GaiaLogoField>
     );
   };

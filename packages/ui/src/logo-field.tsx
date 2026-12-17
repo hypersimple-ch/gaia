@@ -11,7 +11,7 @@ export type GaiaLogoFile = { src: string; name: string; type: "image/svg+xml" | 
 const acceptedTypes = ["image/svg+xml", "image/png"];
 
 /** « 5 Ko », « 1 Mo »: the weight of a file, as the console writes it. */
-export function logoWeight(size: number) {
+function logoWeight(size: number) {
   const kilobytes = Math.max(1, Math.round(size / 1024));
   return kilobytes >= 1024 ? "1 Mo" : `${kilobytes} Ko`;
 }
@@ -20,7 +20,7 @@ export function logoWeight(size: number) {
  * The field of a logo file (DESIGN.md, logo-drop and logo-file): an empty thumbnail where the logo will appear,
  * the whole zone a single button that opens the file chooser and takes a file dropped on it; once a file is
  * chosen, its thumbnail, its name, its type and its weight, with « Remplacer » and « Retirer ». `children` is what
- * Gaia says of the logo, under it; `note`, a line under the field. The page sends the file and says when it is
+ * Gaia says of the logo, under it, after an information pictogram; `note`, a line under the field. The page sends the file and says when it is
  * on its way (`uploading`, its name) or refused (`error`, under the field; the previous logo stays).
  */
 export function GaiaLogoField({ label, file, uploading, error, isDisabled, onSelect, onRemove, children, note }: {
@@ -64,7 +64,7 @@ export function GaiaLogoField({ label, file, uploading, error, isDisabled, onSel
             <strong>{file.name}</strong>
             <span>{file.type === "image/png" ? "PNG" : "SVG"} · {logoWeight(file.size)}</span>
           </span>
-          {children && <div className="gaia-logo-analysis">{children}</div>}
+          {children && <div className="gaia-logo-analysis"><Pictogram name="info" /><p>{children}</p></div>}
           <div className="gaia-logo-buttons">
             <FileTrigger acceptedFileTypes={acceptedTypes} onSelect={choose}>
               <ActionButton size="sm" variant="secondary" isDisabled={busy} aria-describedby={describedBy}>Remplacer</ActionButton>

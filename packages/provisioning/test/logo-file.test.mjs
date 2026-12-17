@@ -68,8 +68,23 @@ test('cleaning an SVG twice gives the same file, so that the espace finds the ha
   assert.equal(twice.sha256, once.sha256);
 });
 
-test('an SVG that is not well-formed, or that declares a DOCTYPE, is refused', async () => {
+// An SVG as Illustrator saves it as SVG 1.1: a comment, then the public DOCTYPE of SVG 1.1.
+const illustrator = `<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 16.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path fill="#1F2A44" d="M0 0h10v10z"/></svg>`;
+
+test('an SVG with the public DOCTYPE of SVG 1.1, as Illustrator saves it, is accepted without its DOCTYPE', async () => {
+  const file = await readLogoFile(bytes(illustrator));
+  assert.equal(file.type, 'image/svg+xml');
+  assert.doesNotMatch(text(file.content), /DOCTYPE|svg11\.dtd/);
+  assert.match(text(file.content), /<path fill="#1F2A44" d="M0 0h10v10z"\/>/);
+});
+
+test('an SVG that is not well-formed, or whose DOCTYPE declares anything, is refused', async () => {
   assert.deepEqual(await readLogoFile(bytes('<svg xmlns="http://www.w3.org/2000/svg"><g></svg>')), { error: 'format' });
+  assert.deepEqual(await readLogoFile(bytes(illustrator.replace('svg11.dtd">', 'svg11.dtd" [<!ENTITY ns_svg "http://www.w3.org/2000/svg">]>'))),
+    { error: 'format' });
   assert.deepEqual(await readLogoFile(bytes(`<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa">]>
 <svg xmlns="http://www.w3.org/2000/svg"><text>&a;</text></svg>`)), { error: 'format' });
   // An <svg> element outside the SVG namespace is not an SVG drawing.
