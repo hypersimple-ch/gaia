@@ -1,6 +1,14 @@
 import { brandActionPalette, brandShades, correctedPrimary } from "@gaia/provisioning/appearance";
 import type { CSSProperties } from "react";
 
+/**
+ * The logo of an espace shown at one colour (#234), computed from its apparence as the theme is: that colour and,
+ * for a CSS mask, the address of the logo whose shape it fills.
+ */
+export function logoTheme(color: string, url?: string): CSSProperties {
+  return { "--gaia-logo-color": color, ...(url && { "--gaia-logo-mask": `url("${url}")` }) } as CSSProperties;
+}
+
 export function brandingTheme(color: string): CSSProperties {
   // One colour for everything the couleur primaire paints: the corrected one.
   const accent = correctedPrimary(color);

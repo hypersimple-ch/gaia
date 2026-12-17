@@ -228,7 +228,7 @@ body {
 .gaia-brand-logo[data-correction="plate"] {
   padding: 0.375rem 0.75rem;
   border-radius: 10px;
-  background: var(--gaia-logo-plate);
+  background: var(--gaia-accent, var(--nuit));
 }
 .gaia-brand .gaia-brand-logo[data-correction="plate"] > img { height: 2rem; }
 @supports (corner-shape: squircle) {
@@ -2514,7 +2514,8 @@ h2 + .gaia-settings-row {
 .gaia-logo-drop[data-hovered], .gaia-logo-drop[data-drop-target] { border-color: var(--muted); background: var(--neutral-surface); }
 .gaia-logo-drop[data-drop-target] { border-style: solid; color: var(--foreground); }
 .gaia-logo-drop[data-invalid] { border-color: var(--rouge-texte); }
-.gaia-logo-drop[data-uploading] { cursor: progress; }
+.gaia-logo-drop[data-pending] { cursor: progress; }
+.gaia-logo-drop:disabled { opacity: 0.5; cursor: default; }
 .gaia-logo-drop-text { display: grid; gap: 0.125rem; min-inline-size: 0; overflow-wrap: anywhere; }
 .gaia-logo-drop-text strong, .gaia-logo-meta strong { color: var(--foreground); font-size: 0.9375rem; font-weight: 500; }
 .gaia-logo-tile {
@@ -2553,7 +2554,7 @@ h2 + .gaia-settings-row {
   margin-inline-end: 0.25rem;
   vertical-align: -0.0625rem;
   border-radius: 4px;
-  background: var(--swatch);
+  background: var(--gaia-logo-color);
 }
 @supports (corner-shape: squircle) {
   .gaia-logo-drop, .gaia-logo-file { border-radius: 26px; corner-shape: squircle; }

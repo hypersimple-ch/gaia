@@ -24,7 +24,7 @@ export { GaiaSettingsRow } from "./settings-row";
 export { GaiaPanel, GaiaScreen, GaiaStatusPage } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";
 export { GaiaTabNavigation } from "./tab-navigation";
-export { brandingTheme } from "./theme";
+export { brandingTheme, logoTheme } from "./theme";
 export { TwoStepSignIn } from "./two-step-sign-in";
 export {
   Button, Cell, Checkbox, Column, Input, Label, ListBox, ListBoxItem,

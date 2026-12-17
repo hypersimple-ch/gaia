@@ -76,8 +76,9 @@ export function GaiaLogoField({ label, file, uploading, error, isDisabled, onSel
         // The drop events go to the zone's frame: the button takes only what a button takes.
         <div className="gaia-logo-drop-frame" {...dropProps}>
           <FileTrigger acceptedFileTypes={acceptedTypes} onSelect={choose}>
-            <Button ref={zone} className="gaia-logo-drop" isDisabled={busy} data-drop-target={isDropTarget || undefined}
-              data-invalid={error ? true : undefined} data-uploading={uploading ? true : undefined}
+            {/* While a file is on its way, the zone keeps its look and its focus, and takes no other file. */}
+            <Button ref={zone} className="gaia-logo-drop" isDisabled={isDisabled} isPending={Boolean(uploading)}
+              data-drop-target={isDropTarget || undefined} data-invalid={error ? true : undefined}
               aria-labelledby={`${titleId} ${labelId}`} aria-describedby={describedBy}>
               <span className="gaia-logo-tile" aria-hidden="true">
                 {uploading ? <GaiaSpinner /> : <Pictogram name={isDropTarget ? "haut" : "plus"} />}

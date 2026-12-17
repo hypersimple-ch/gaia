@@ -4,7 +4,7 @@ import { brandingFieldsInput, type Branding, type BrandingFields } from '@gaia/p
 import { logoMediaType, logoReading, logoSizeLimit, type LogoCorrection, type LogoReading } from '@gaia/provisioning/logo';
 import {
   ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaLogoField, GaiaSkeleton, Input, Label, Notice, Pictogram, RefreshButton, TextField,
-  brandingTheme, type GaiaLogoFile,
+  brandingTheme, logoTheme, type GaiaLogoFile,
 } from '@gaia/ui';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
@@ -96,7 +96,7 @@ function LogoAnalysis({ reading }: { reading: LogoReading }) {
     <p className="gaia-logo-analysis"><Pictogram name="info" /><span>
       {reading.correction === 'primary' && 'Ce logo est blanc : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.'}
       {reading.correction === 'darken' && <>Un peu trop clair pour nos fonds : Gaia l’affiche un peu plus soutenu, en{' '}
-        <span className="gaia-logo-swatch" style={{ '--swatch': reading.displayColor } as CSSProperties} aria-hidden="true" />{reading.displayColor}.</>}
+        <span className="gaia-logo-swatch" style={logoTheme(reading.displayColor)} aria-hidden="true" />{reading.displayColor}.</>}
       {reading.correction === 'plate' && 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque à la couleur des actions. Ajoutez un logo pour fond clair pour l’éviter.'}
     </span></p>
   );

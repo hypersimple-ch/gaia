@@ -1,8 +1,8 @@
 "use client";
 
-import { correctedPrimary } from "@gaia/provisioning/appearance";
 import { logoColor, type LogoCorrection } from "@gaia/provisioning/logo";
-import { useCallback, useState, type CSSProperties } from "react";
+import { useCallback, useState } from "react";
+import { logoTheme } from "./theme";
 
 /** The logo of an espace as the screens show it: its address, and what Gaia does with it when it is too clear. */
 export type GaiaBrandLogo = { url: string; correction?: LogoCorrection; displayColor?: string | null };
@@ -41,11 +41,11 @@ export function GaiaBrand({ name, logo, lightLogo, color }: {
         // The image keeps the room of the logo; above it, the colour shows through the logo's shape.
         <span className="gaia-brand-logo" data-correction="mask">
           {image}
-          <span className="gaia-brand-mask" aria-hidden="true"
-            style={{ "--gaia-logo-mask": `url("${url}")`, "--gaia-logo-color": mask } as CSSProperties} />
+          <span className="gaia-brand-mask" aria-hidden="true" style={logoTheme(mask, url)} />
         </span>
       ) : correction === "plate" && url === logo?.url ? (
-        <span className="gaia-brand-logo" data-correction="plate" style={{ "--gaia-logo-plate": correctedPrimary(primary) } as CSSProperties}>
+        // The plate takes the couleur primaire corrigée of the screen (theme.ts).
+        <span className="gaia-brand-logo" data-correction="plate">
           {image}
         </span>
       ) : image)}
