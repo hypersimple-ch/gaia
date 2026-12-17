@@ -1404,6 +1404,23 @@ test('distinction-desactive: the clearest change counts, a disabled checkbox is 
   assert.equal(await page.content(), before);
 });
 
+// A button without text, in the fill of Jaune, disabled at 45 % opacity as « Envoyer » is: its fill then shows
+// as #F9E7AE on white, 1.28:1 from #F2C94C. Its arrow is drawn in the colour of its text, `colour`.
+const disabledArrow = (colour) => `<style>
+  .fleche { width: 36px; height: 36px; border: 0; background: #F2C94C; color: ${colour} }
+  .fleche[data-disabled] { opacity: .45 }
+</style><button class="fleche" aria-label="Envoyer" data-disabled>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+</button>`;
+
+test('distinction-desactive: the drawing of a pictogram, in the colour of the text, counts among the changes of a control', async (t) => {
+  // An obsidienne arrow shows as #939496 at 45 % on white: 6.1:1 from the arrow of the control enabled.
+  assert.deepEqual(await legibility(t, disabledArrow('#0F1115'), { rules: ['distinction-desactive'] }), []);
+  // A white arrow stays white on white: the fill is the clearest change, below 1.5:1.
+  assert.deepEqual(await legibility(t, disabledArrow('#FFFFFF'), { rules: ['distinction-desactive'] }),
+    ['distinction-desactive button.fleche « Envoyer »']);
+});
+
 // A button on white whose keyboard focus draws an outline in the given colour.
 const focusRing = (colour) => `<style>.anneau:focus-visible { outline: 2px solid ${colour}; outline-offset: 2px }</style>
   <button class="anneau" style="border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115">Action</button>`;

@@ -74,11 +74,12 @@ async function collect({ components, exceptions, interactive, properties, survey
   // The roles of the controls a text they show names: a button or a link that shows a text is found by it.
   // A field, a drop-down list, a checkbox or a switch is found by its box, whatever text goes with it.
   const rolesNamedByText = new Set(['button', 'link']);
-  // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks.
+  // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks: these,
+  // the text and the drawing of a pictogram in the colour of the text.
   const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
   const selectionKinds = new Set([...boundaryKinds, 'icône']);
   const focusKinds = new Set([...selectionKinds, 'soulignement']);
-  const allKinds = new Set([...focusKinds, 'texte']);
+  const allKinds = new Set([...focusKinds, 'texte', 'pictogramme']);
   // What disables a control.
   const disabling = ['disabled', 'aria-disabled', 'data-disabled'];
   // A key that finds the same mark in another measure of the same page.
@@ -685,9 +686,10 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
 
   // The marks a box (an element or one of its pseudo-elements) paints, among `kinds`: its fill, the sides of
-  // its border, its outline, its rings (shadows without blur that spread), its underline and the paint of an
-  // icon shape that is not in the colour of its text. A mark says whether it is drawn over the box's own fill
-  // and seen against it (inside) or against what is behind the box. `signature` tells a mark that changes.
+  // its border, its outline, its rings (shadows without blur that spread), its underline, its text and the
+  // paint of an icon shape: `icône` when it is not in the colour of its text, `pictogramme` when it is, as the
+  // arrow of a button without text. A mark says whether it is drawn over the box's own fill and seen against
+  // it (inside) or against what is behind the box. `signature` tells a mark that changes.
   function marksOf(element, pseudo, kinds) {
     const computed = getComputedStyle(element, pseudo || null);
     if (pseudo && (['none', 'normal'].includes(computed.content) || computed.display === 'none')) return [];
@@ -715,8 +717,9 @@ async function collect({ components, exceptions, interactive, properties, survey
     if (!pseudo && computed.textDecorationLine !== 'none' && textColour(element)) add('soulignement', computed.textDecorationColor, { inside: true });
     if (!pseudo && textColour(element)) add('texte', textColour(element), { inside: true });
     if (!pseudo && element instanceof SVGGeometryElement) {
-      if (computed.fill !== computed.color) add('icône', computed.fill, { inside: true, side: 'fill' });
-      if (Number.parseFloat(computed.strokeWidth) > 0 && computed.stroke !== computed.color) add('icône', computed.stroke, { inside: true, side: 'stroke' });
+      const kindOf = (paint) => (paint === computed.color ? 'pictogramme' : 'icône');
+      add(kindOf(computed.fill), computed.fill, { inside: true, side: 'fill' });
+      if (Number.parseFloat(computed.strokeWidth) > 0) add(kindOf(computed.stroke), computed.stroke, { inside: true, side: 'stroke' });
     }
     return marks;
   }
