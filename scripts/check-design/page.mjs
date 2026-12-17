@@ -2,8 +2,8 @@
 // element matched by a component's selectors with every property its DESIGN.md entry declares, and reports
 // the interactive elements no entry describes, and measures what the rules of contrast and distinction need
 // (contrast.mjs); it reports the fields marked invalid that no error sentence explains, the pictograms
-// before a text that are off its first line or shrunk and, at a phone's width, a document that scrolls
-// horizontally and the texts a box clips; and it measures the logo of the apparence (logo.mjs). Under forced
+// before a text that are off its first line or shrunk, the texts a box clips and, at a phone's width, a
+// document that scrolls horizontally; and it measures the logo of the apparence (logo.mjs). Under forced
 // colours, it only measures the borders of buttons and fields, and the colours of the pictograms. Over the
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
@@ -19,6 +19,7 @@ import { logoFindings } from './logo.mjs';
 const properties = ['background-color', 'color', 'border-top-left-radius', 'border-top-right-radius',
   'border-bottom-right-radius', 'border-bottom-left-radius', 'font-family', 'font-size', 'font-weight', 'line-height',
   'letter-spacing', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'corner-top-left-shape', 'corner-top-right-shape', 'corner-bottom-right-shape', 'corner-bottom-left-shape',
   ...['top', 'right', 'bottom', 'left'].flatMap((side) => ['color', 'width', 'style'].map((part) => `border-${side}-${part}`))];
 
 // The accessible roles of the elements a user acts on. An element with one of them must be described by a
@@ -31,11 +32,11 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // when `surveyPaint` is set, the colours every element paints, as computed; and what the
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
 // fields marked invalid without an error sentence; the pictograms placed before a text; when `narrow` is
-// set, the overflow of the document and the clipped texts; when `logo` (an address) is set, the images that
-// show it. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
+// set, the overflow of the document; the clipped texts, but for the name of the company (`entreprise`) when it
+// ends in « … » because it needs to; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
 // pictograms that are not in the colour of the text beside them. A hidden element is not on screen: it is
 // left out. An exempted element is only counted.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo, entreprise }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -119,7 +120,9 @@ async function collect({ components, exceptions, interactive, properties, survey
         const { width, height } = element.getBoundingClientRect();
         const computed = getComputedStyle(element);
         const style = Object.fromEntries(properties.map((property) => [property, computed.getPropertyValue(property)]));
-        elements.push({ label: describe(element), box: boxOf(element), width, height, style, node: surfaces.node(element) });
+        elements.push({
+          label: describe(element), box: boxOf(element), width, height, style, node: surfaces.node(element), button: roles.get(element) === 'button',
+        });
       }
       return { selector, elements };
     });
@@ -179,7 +182,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   return {
     components: componentsFound, surfaces: surfaces.nodes, exceptions: exceptionsFound, unknown, painted,
     legibility: await survey(), errors: invalidWithoutSentence(),
-    overflow: narrow ? overflowing() : null, clipped: narrow ? clippedTexts() : [], logos: await logos(),
+    overflow: narrow ? overflowing() : null, clipped: clippedTexts(), logos: await logos(),
     pictograms: pictogramsBesideTexts(),
   };
 
@@ -352,9 +355,12 @@ async function collect({ components, exceptions, interactive, properties, survey
   // than half a pixel, down by more than a quarter of its height. A line is as high as its font's ascent and
   // descent, which leave room above and below the letters: a tight line height, or a line Chromium sets a
   // pixel off the middle of its box, eats into that room without cutting a letter. A hidden, visually hidden
-  // or exempted text, and the value of a field, are left out.
+  // or exempted text, and the value of a field, are left out, and so is the name of the company when it ends in
+  // « … » because it needs to (see neededEllipsis).
   function clippedTexts() {
     const found = [];
+    const logoShown = Boolean(logo) && [...document.querySelectorAll('img')]
+      .some((image) => image.src === logo && image.complete && image.naturalWidth > 0 && shown(image));
     const range = document.createRange();
     for (const element of document.querySelectorAll('body, body *')) {
       if (element instanceof SVGElement || element.matches('style, script, input, textarea, select, option') || !shown(element)
@@ -367,11 +373,22 @@ async function collect({ components, exceptions, interactive, properties, survey
       });
       const across = clipOf(element, 'x');
       const down = clipOf(element, 'y');
-      const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5))
-        || (down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05));
-      if (cut) found.push({ label: describe(element) });
+      const hidden = (line) => down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05;
+      const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5)) || hidden(line));
+      if (cut && !neededEllipsis(element, lines.filter((line) => !hidden(line)), logoShown)) found.push({ label: describe(element) });
     }
     return found;
+  }
+
+  // The name of the company, in the brand of a screen, ends in « … » because it needs to when it fills all the
+  // lines it is given: two on a computer; one on a phone, where it only shows without a logo. Its lines wrap
+  // where the next word no longer fits: the lines it shows are full.
+  function neededEllipsis(element, shownLines, logoShown) {
+    if (!entreprise || element.textContent.trim() !== entreprise || !element.closest('.gaia-brand')) return false;
+    if (narrow && logoShown) return false;
+    const tops = shownLines.map((line) => line.top).sort((a, b) => a - b)
+      .filter((top, index, sorted) => index === 0 || top - sorted[index - 1] > 1);
+    return tops.length === (narrow ? 1 : 2);
   }
 
   // The padding box that clips an element's content along an axis: that of the nearest box, itself
@@ -852,6 +869,9 @@ function drawnRadii(corners, width, height) {
   return sized.flat().map((radius) => radius * factor);
 }
 
+// A continuous corner as Chromium computes corner-shape: squircle.
+const continuous = ['squircle', 'superellipse(2)'];
+
 // The family a text is set in: the first of the list, whatever its quotes and letter case.
 const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').toLowerCase();
 
@@ -913,7 +933,7 @@ function otherBackground(style, through, expected) {
 // The mismatches between what a component entry expects and one element: rule, what is compared, the value
 // found and the value DESIGN.md expects. A colour of the nuit tokens is that of the displayed espace.
 // `through` is what the element shows where it paints no background (see shownThrough).
-function* mismatches(expected, { style, width, height, through }, espace, onNuit) {
+function* mismatches(expected, { style, width, height, through, button }, espace, onNuit) {
   const { rounded, typography, minHeight, size, padding } = expected;
   const [backgroundColor, borderColor] = [expected.backgroundColor, expected.borderColor]
     .map((colour) => (colour && espace[colour.token]) ?? colour);
@@ -932,6 +952,15 @@ function* mismatches(expected, { style, width, height, through }, espace, onNuit
     if (!drawn.every((radius, index) => near(radius, token[index]))) {
       const found = corners.every((corner) => corner === corners[0]) ? corners[0] : corners.join(' ');
       yield { rule: 'rayon', what: 'rayon', found, expected: rounded.label };
+    }
+    // Each corner the radius rounds has a continuous corner (G2), but a circle that is not a button (#256).
+    if (rounded.token !== 'cercle' || button) {
+      const shapes = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((corner) => style[`corner-${corner}-shape`]);
+      const arcs = shapes.filter((shape, index) => drawn[2 * index] > 0 && drawn[2 * index + 1] > 0 && !continuous.includes(shape));
+      if (arcs.length) {
+        const found = arcs.every((shape) => ['round', 'superellipse(1)'].includes(shape)) ? 'arc de cercle' : [...new Set(arcs)].join(', ');
+        yield { rule: 'angle-continu', what: 'angle', found, expected: 'angle continu (corner-shape: squircle)' };
+      }
     }
   }
   if (typography) {
@@ -1104,7 +1133,7 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 // with the given apparence de l'espace; with `forcedColours`, the page is rendered under forced-colours
 // emulation and only the rule of forced colours applies, to the borders of buttons and fields and to the
 // colours of pictograms. A page that is not under forced colours with `forcedColours`, or is under them
-// without, stops the inspection. The rules of overflow, and the phone variants of the component entries,
+// without, stops the inspection. The rule of overflow, and the phone variants of the component entries,
 // apply when the page is at most 390 px wide. A selector exception that names one rule exempts its elements
 // from that rule only: the page is gathered once more for each rule such exceptions name. Each finding names
 // its rule, the element, the value found and what is expected; a component finding also names its component,
@@ -1141,6 +1170,7 @@ export function screenCheck(header) {
     const interactive = (await Promise.all(interactiveRoles.map(async (role) => (await page.getByRole(role).elementHandles())
       .map((element) => ({ element, role }))))).flat();
     const narrow = isNarrow(page);
+    const pageWidth = page.viewportSize()?.width;
     // What the page shows, gathered once, with the given selector exceptions exempting the elements they match.
     async function gather(exempting) {
       const collected = await page.evaluate(collect, {
@@ -1153,6 +1183,7 @@ export function screenCheck(header) {
         narrow,
         forcedColours,
         logo: apparence.logo?.url ?? null,
+        entreprise: apparence.entreprise ?? null,
       });
       for (const [index, exception] of exempting.entries()) {
         const { unreadable, matched } = collected.exceptions[index];
@@ -1236,7 +1267,7 @@ export function screenCheck(header) {
       }
       for (const { label } of collected.clipped) {
         add('texte-coupe', label, 'texte coupé', 'texte entier',
-          `texte coupé à ${phoneWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
+          `texte coupé à ${pageWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
       }
       for (const { subject, label, box, text, offset, drawn, whole } of collected.pictograms) {
         if (Math.abs(offset) > pictogramTolerance + layoutTolerance) {

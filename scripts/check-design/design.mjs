@@ -41,7 +41,7 @@ export function readHeader(root) {
 
 // The rules the rendered check applies to the elements of a page: those a selector exception can name.
 export const screenRules = [
-  'fond', 'texte', 'rayon', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne', 'contour',
+  'fond', 'texte', 'rayon', 'angle-continu', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne', 'contour',
   'contour-epaisseur', 'apparence', 'sans-fiche', 'contraste-texte', 'contraste-controle', 'contraste-selection', 'contraste-focus',
   'distinction-destructive', 'distinction-desactive', 'erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees',
   'pictogramme-ligne', 'pictogramme-taille', 'logo-contraste', 'logo-proportions', 'logo-place', 'logo-echec',
