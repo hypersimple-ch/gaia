@@ -618,6 +618,14 @@ une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « lign
 choisie » (`0 1px 2px` à 20 %, `0 3px 8px` à 14 %), dans l’application comme dans la
 console. C’est la seule ligne de la barre qui porte une ombre.
 
+**Marque de l'espace.** Sur la page de connexion comme en haut de la barre latérale, le
+logo de l'entreprise s'affiche seul. Le nom de l'entreprise ne s'affiche que si elle n'a
+pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
+place, et une entreprise sans logo n'affiche que son nom, sans initiales ni logo de Gaia.
+Le nom suit `typography.headline` ; il tient sur deux lignes au plus sur ordinateur, sur
+une ligne sur téléphone, et ne finit par « … » que s'il ne tient pas. Quand le logo
+s'affiche, le nom reste lu par les lecteurs d'écran.
+
 On renomme une conversation là où son titre est affiché, dans sa ligne ou dans l’en-tête,
 sans boutons : Entrée enregistre, Échap annule, quitter le champ enregistre.
 

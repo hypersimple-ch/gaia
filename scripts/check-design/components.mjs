@@ -37,7 +37,7 @@ function length(value, where) {
 
 function radius(tokens, value, where) {
   const { token, value: text } = tokenOf(tokens, 'rounded', value, where);
-  return { px: length(text, where), label: named(token, text) };
+  return { px: length(text, where), label: named(token, text), token };
 }
 
 const dimension = (value, where) => ({ px: length(value, where), label: String(value) });

@@ -37,7 +37,7 @@ export const drifts = [
   { rule: 'apparence', element: 'span#derive-nuit', under: (pass) => notForced(pass) && pass.apparence.nom !== 'Gaia par défaut' },
   // A link no component entry describes.
   { rule: 'sans-fiche', element: 'a#derive-sans-fiche « Lien planté »', under: notForced },
-  // A text clipped by its box, which the check measures at 390 px.
+  // A text clipped by its box, which the check measures at 390 and 1366 px.
   { rule: 'texte-coupe', element: 'p#derive-texte « Texte planté trop long pour sa boîte »', under: notForced },
   // A selection indicator drawn in a couleur primaire of its own, paler than the theme of an espace lets one
   // be: #FFF3B0 on white is 1,12:1, below 1,3:1. Drawn in the couleur primaire of the pass, it would be silent

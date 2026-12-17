@@ -91,7 +91,7 @@ export function elementKind(element) {
 
 // The rules of a component's shape: its corners, its type, its size and its padding. The apparence de
 // l'espace changes colours only: a shape known under one apparence is the same under the others.
-const shapeRules = new Set(['rayon', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne']);
+const shapeRules = new Set(['rayon', 'angle-continu', 'typographie', 'hauteur', 'hauteur-min', 'dimensions', 'largeur', 'marge-interne']);
 
 // What an inherited finding shares with the entries it comes from: its rule, its component entry or its
 // element, and its pass; for a rule of shape, forced colours or not only. Null for a finding that has

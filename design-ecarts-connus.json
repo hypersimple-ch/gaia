@@ -1,8 +1,7 @@
 {
   "check:design": [
     {"rule":"ombre","file":"apps/web/app/(tenant)/model-picker.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"},
-    {"rule":"ombre","file":"apps/web/app/(tenant)/private-chat.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"},
-    {"rule":"taille","file":"packages/ui/src/styles.css","value":"1.5rem"}
+    {"rule":"ombre","file":"apps/web/app/(tenant)/private-chat.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"}
   ],
   "check:design:screen": [
     {"rule":"contraste-controle","ecran":"console accès","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur les méthodes de connexi… »","apparence":"Gaia par défaut","couleursForcees":false},
@@ -134,14 +133,6 @@
     {"rule":"logo-contraste","ecran":"invitation","element":"img https://logos.invalid/blanc-sur-transparent.svg","apparence":"Rouge","couleursForcees":false},
     {"rule":"logo-contraste","ecran":"page introuvable","element":"img https://logos.invalid/blanc-sur-transparent.svg","apparence":"Rouge","couleursForcees":false},
     {"rule":"logo-contraste","ecran":"réglages","element":"img https://logos.invalid/blanc-sur-transparent.svg","apparence":"Rouge","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"administration crédits","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"administration journal","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"administration utilisateurs","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"chat privé","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"connexion","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"invitation","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"page introuvable","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
-    {"rule":"logo-echec","ecran":"réglages","element":"img https://logos.invalid/introuvable.png","apparence":"Gris","couleursForcees":false},
     {"rule":"marge-interne","ecran":"administration crédits","component":"action-confirmation","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"marge-interne","ecran":"administration crédits","component":"action-confirmation","apparence":"Gris","couleursForcees":false},
     {"rule":"marge-interne","ecran":"administration crédits","component":"action-confirmation","apparence":"Jaune","couleursForcees":false},
@@ -444,11 +435,6 @@
     {"rule":"texte","ecran":"réglages","component":"sidebar-item","apparence":"Jaune","couleursForcees":false},
     {"rule":"texte","ecran":"réglages","component":"sidebar-item","apparence":"Presque noir","couleursForcees":false},
     {"rule":"texte","ecran":"réglages","component":"sidebar-item","apparence":"Rouge","couleursForcees":false},
-    {"rule":"texte-coupe","ecran":"administration crédits","element":"span « Fiduciaire et Gérance du Léman SA »","apparence":"Gris","couleursForcees":false},
-    {"rule":"texte-coupe","ecran":"administration journal","element":"span « Fiduciaire et Gérance du Léman SA »","apparence":"Gris","couleursForcees":false},
-    {"rule":"texte-coupe","ecran":"administration utilisateurs","element":"span « Fiduciaire et Gérance du Léman SA »","apparence":"Gris","couleursForcees":false},
-    {"rule":"texte-coupe","ecran":"chat privé","element":"span « Fiduciaire et Gérance du Léman SA »","apparence":"Gris","couleursForcees":false},
-    {"rule":"texte-coupe","ecran":"réglages","element":"span « Fiduciaire et Gérance du Léman SA »","apparence":"Gris","couleursForcees":false},
     {"rule":"typographie","ecran":"administration crédits","component":"field","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"typographie","ecran":"administration crédits","component":"field","apparence":"Gris","couleursForcees":false},
     {"rule":"typographie","ecran":"administration crédits","component":"field","apparence":"Jaune","couleursForcees":false},

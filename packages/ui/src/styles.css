@@ -176,6 +176,9 @@ body {
   width: min(100%, 26.25rem);
 }
 
+/* The brand of an espace (DESIGN.md, #252): its logo alone, or its name, in typography.headline, when it has no
+   logo or when the logo fails. The name holds on two lines, then « … » ; on a phone, on one line. While the logo
+   stands for it, the name stays for screen readers only. */
 .gaia-brand {
   display: flex;
   flex-wrap: wrap;
@@ -183,9 +186,22 @@ body {
   justify-content: center;
   gap: 0.5rem 0.875rem;
   text-align: center;
-  overflow-wrap: anywhere;
-  font: 600 1.5rem/1.2 var(--font-display);
+  font: 600 1.625rem/1.15 var(--font-display);
   font-size-adjust: 0.46;
+  letter-spacing: -0.02em;
+}
+
+.gaia-brand-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-inline-size: 0;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+
+@media (width < 48rem) {
+  .gaia-brand-name { -webkit-line-clamp: 1; }
 }
 
 .gaia-brand img {
@@ -746,7 +762,7 @@ body {
   inline-size: 1.75rem;
   block-size: 1.75rem;
   height: 1.75rem;
-  border-radius: 999px;
+  border-radius: 10px;
   color: var(--muted);
 }
 
@@ -766,10 +782,16 @@ body {
   inset-inline-end: 0.375rem;
   inline-size: 2rem;
   block-size: 2rem;
-  border-radius: 999px;
+  border-radius: 10px;
   padding: 0;
   background: transparent;
   color: var(--muted);
+}
+
+/* Clearing a search and the eye of a password are buttons: squares with soft corners (DESIGN.md, #256). */
+@supports (corner-shape: squircle) {
+  .gaia-button.gaia-search-clear,
+  .gaia-form .password-entry > .password-toggle { border-radius: 999px; corner-shape: squircle; }
 }
 
 .gaia-form .password-toggle svg.auth-pictogram,
@@ -1764,10 +1786,15 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   min-block-size: 2rem;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 10px;
   background: transparent;
   color: var(--muted);
   flex: none;
+}
+
+/* A button is a square with soft corners, even with a pictogram alone: a continuous corner (DESIGN.md, #256). */
+@supports (corner-shape: squircle) {
+  .gaia-button.gaia-icon-button.gaia-info-button { border-radius: 999px; corner-shape: squircle; }
 }
 
 .gaia-button.gaia-icon-button.gaia-info-button:is([data-hovered], :hover, [aria-expanded="true"]) {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { GaiaBrand } from "./brand";
 import { ScreenThemeProvider } from "./screen-theme";
 import { brandingTheme } from "./theme";
 
@@ -16,21 +17,12 @@ export function GaiaScreen({ branding, children }: {
   return (
     <div className="gaia-screen" style={theme}>
       <div className={branding?.kind === "provider" ? "gaia-shell gaia-shell-provider" : "gaia-shell"}>
-        {branding && (
+        {branding?.kind === "provider" && (
           <header className="gaia-brand">
-            {branding.kind === "provider" ? (
-              <img src="/gaia.svg" alt="Gaia" width={600} height={256} />
-            ) : (
-              <>
-                {branding.logoUrl && (
-                  // The browser loads the configured URL directly; don't proxy or optimize it.
-                  <img src={branding.logoUrl} alt="" referrerPolicy="no-referrer" />
-                )}
-                <span>{branding.name}</span>
-              </>
-            )}
+            <img src="/gaia.svg" alt="Gaia" width={600} height={256} />
           </header>
         )}
+        {branding?.kind === "enterprise" && <GaiaBrand name={branding.name} logoUrl={branding.logoUrl} />}
         <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
       </div>
     </div>

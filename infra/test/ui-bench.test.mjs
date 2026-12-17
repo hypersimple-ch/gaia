@@ -405,6 +405,42 @@ test('in forced colours each button and each field has a contour, and out of tha
   ].sort());
 });
 
+// The brand of each case of /marque, as a user meets it: whether a logo is drawn and the room it takes in its
+// bar, whether the name is shown, on how many lines, and whether « … » cuts it.
+const brands = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-cas]')].map((section) => {
+  const brand = section.querySelector('.gaia-brand');
+  const name = brand.querySelector('.gaia-brand-name');
+  const image = brand.querySelector('img');
+  const drawn = Boolean(image && image.complete && image.naturalWidth > 0 && image.getBoundingClientRect().width > 0);
+  const { height } = name.getBoundingClientRect();
+  const shown = height > 1;
+  return [section.dataset.cas, {
+    logo: drawn,
+    // A logo that takes room in the bar, drawn or not: its box, or the gap beside the name.
+    room: Boolean(image && image.checkVisibility()),
+    name: shown ? name.textContent : null,
+    lines: shown ? Math.round(height / Number.parseFloat(getComputedStyle(name).lineHeight)) : 0,
+    cut: shown && name.scrollHeight > name.clientHeight + 1,
+    // Read by a screen reader even when the logo stands for it.
+    read: name.textContent,
+  }];
+})));
+
+test('the brand shows the logo alone; the name only without a logo or when the logo fails, on two lines then « … » on a computer, one on a phone', async (t) => {
+  const long = 'Fiduciaire et Gérance du Léman SA, succursale de Lausanne, de la Riviera, du Chablais vaudois et de la Broye fribourgeoise';
+  for (const [width, lines] of [[1366, 2], [390, 1]]) {
+    const page = await openBench(browser, '/marque', { width });
+    t.after(() => page.close());
+    await page.waitForFunction(() => !document.querySelector('[data-cas="echec"] img'));
+    assert.deepEqual(await brands(page), {
+      logo: { logo: true, room: true, name: null, lines: 0, cut: false, read: 'Boulangerie du Soleil' },
+      echec: { logo: false, room: false, name: 'Carbone Architectes', lines: 1, cut: false, read: 'Carbone Architectes' },
+      court: { logo: false, room: false, name: 'Rouge Conseil', lines: 1, cut: false, read: 'Rouge Conseil' },
+      long: { logo: false, room: false, name: long, lines, cut: true, read: long },
+    }, `à ${width} px`);
+  }
+});
+
 // What moves or changes size, as CSS writes it: a transform, a position, a size or a margin.
 
 // Records, from now on, every animation and transition the page starts: the element (its role or class) and the

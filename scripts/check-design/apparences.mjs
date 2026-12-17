@@ -85,14 +85,16 @@ export const shownApparence = (page) => page.evaluate(async () => {
 
 // Why a screen of the application fails, as it does not show the apparence of its pass, or null when it
 // shows it (`shown`, as shownApparence reads it): its name, its logo (one that loads, or one whose address
-// fails) and its couleur primaire, corrected.
+// fails, which the page may also have taken out) and its couleur primaire, corrected.
 export function apparenceFailure(shown, apparence) {
   const problems = [];
   if (shown.name !== apparence.entreprise) problems.push(`nom « ${shown.name ?? 'absent'} », attendu « ${apparence.entreprise} »`);
   const { logo } = apparence;
   if (!logo && shown.logo) problems.push(`logo « ${shown.logo.src} », attendu aucun`);
-  if (logo && shown.logo?.src !== logo.url) problems.push(`logo « ${shown.logo?.src ?? 'absent'} », attendu « ${logo.url} »`);
-  else if (logo && shown.logo.loaded !== Boolean(logo.svg)) problems.push(`logo ${shown.logo.loaded ? 'chargé' : 'non chargé'}, attendu ${logo.svg ? 'chargé' : 'en échec (HTTP 404)'}`);
+  // A logo that fails may be taken out of the page once it has failed, so that it leaves no room (#252).
+  const expectedLogo = logo && (logo.svg || shown.logo) ? logo : null;
+  if (expectedLogo && shown.logo?.src !== logo.url) problems.push(`logo « ${shown.logo?.src ?? 'absent'} », attendu « ${logo.url} »`);
+  else if (expectedLogo && shown.logo.loaded !== Boolean(logo.svg)) problems.push(`logo ${shown.logo.loaded ? 'chargé' : 'non chargé'}, attendu ${logo.svg ? 'chargé' : 'en échec (HTTP 404)'}`);
   const painted = paintedPrimary(apparence.couleurPrimaire);
   if (shown.accent.toUpperCase() !== painted) {
     const corrected = painted === apparence.couleurPrimaire.toUpperCase() ? '' : `, la couleur corrigée de « ${apparence.couleurPrimaire} »`;

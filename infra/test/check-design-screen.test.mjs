@@ -23,7 +23,7 @@ const tokens = {
     headline: { fontFamily: 'Outfit, system-ui, sans-serif', fontSize: '1.625rem', fontWeight: 600, lineHeight: 1.15, letterSpacing: '-0.02em' },
     body: { fontFamily: 'Geist, system-ui, sans-serif', fontSize: '0.9375rem', fontWeight: 400, lineHeight: 1.55 },
   },
-  rounded: { controle: '999px', surface: '26px' },
+  rounded: { controle: '999px', cercle: '999px', surface: '26px' },
 };
 
 let browser;
@@ -99,13 +99,13 @@ compares('textColor', {
 });
 
 compares('rounded', {
-  entry: { rounded: '{rounded.surface}' }, rule: 'rayon', base: 'width: 300px; height: 200px',
+  entry: { rounded: '{rounded.surface}' }, rule: 'rayon', base: 'width: 300px; height: 200px; corner-shape: squircle',
   violation: 'border-radius: 4px', pass: 'border-radius: 26px', exact: 'border-radius: 1.625rem', past: 'border-radius: 27px',
 });
 
 // The 999px token draws half the height of a control: any radius that draws the same is the token.
 compares('rounded, on a control', {
-  entry: { rounded: '{rounded.controle}' }, rule: 'rayon', base: 'width: 200px; height: 40px',
+  entry: { rounded: '{rounded.controle}' }, rule: 'rayon', base: 'width: 200px; height: 40px; corner-shape: squircle',
   violation: 'border-radius: 4px', pass: 'border-radius: 999px', exact: 'border-radius: 20px', past: 'border-radius: 19px',
 });
 
@@ -478,7 +478,7 @@ test('a page is brought to rest before it is inspected: the pointer leaves the a
 });
 
 test('a finding names its component, selector, rule, value found and value DESIGN.md expects', async (t) => {
-  const findings = await piece(t, { rounded: '{rounded.surface}', height: '44px' }, 'width: 300px; height: 44px; border-radius: 12px');
+  const findings = await piece(t, { rounded: '{rounded.surface}', height: '44px' }, 'width: 300px; height: 44px; border-radius: 12px; corner-shape: squircle');
 
   assert.equal(findings.length, 1);
   const [{ message, element, box, ...finding }] = findings;
@@ -513,12 +513,12 @@ test('every property an entry declares is compared, on every element its selecto
     },
     selecteurs: { card: ['.card', 'section'], action: ['button[data-variant="primary"]'] },
     body: `
-      <section class="card" style="background: #FFFFFF; color: #0F1115; border-radius: 26px; padding: 24px">
+      <section class="card" style="background: #FFFFFF; color: #0F1115; border-radius: 26px; corner-shape: squircle; padding: 24px">
         <button data-variant="primary" style="background: #263E6C; min-height: 40px">Enregistrer</button>
         <button data-variant="primary" style="background: #315C49; min-height: 32px">Continuer</button>
         <button data-variant="secondary" style="background: #315C49">Annuler</button>
       </section>
-      <section style="background: #F1F4F8; color: #5B6270; border-radius: 8px; padding: 12px">Autre</section>`,
+      <section style="background: #F1F4F8; color: #5B6270; border-radius: 8px; corner-shape: squircle; padding: 12px">Autre</section>`,
   });
 
   const compared = findings.filter((finding) => finding.component);
@@ -1109,6 +1109,8 @@ test('a screen that does not show the apparence of its pass fails, saying what i
 
   // Each apparence shown as it is, the failing logo of Gris included, passes.
   for (const apparence of apparences) assert.equal(apparenceFailure(await shown(as(apparence)), apparence), null, apparence.nom);
+  // A logo that fails may be taken out of the page, so that it leaves no room (#252); one that loads may not.
+  assert.equal(apparenceFailure(await shown({ ...as(gris), logo: null }), gris), null);
   // A screen that paints a grey couleur primaire as the entreprise wrote it has not corrected it.
   assert.equal(apparenceFailure(await shown({ ...as(gris), accent: '#8A8A8A' }), gris),
     'l’écran n’affiche pas l’apparence « Gris » : couleur primaire « #8A8A8A », attendu « #404040 », la couleur corrigée de « #8A8A8A ».');
@@ -1654,6 +1656,38 @@ test('contraste-focus: an indicator a framework shows only once a key is pressed
     </script>`, { rules: ['contraste-focus'] }), []);
 });
 
+// A continuous corner (G2) is drawn by corner-shape: squircle, on every corner the radius rounds (#256).
+test('angle-continu: an element whose entry gives a radius is reported without a continuous corner, silent with one', async (t) => {
+  const box = 'width: 300px; height: 200px; border-radius: 26px';
+  assert.deepEqual((await piece(t, { rounded: '{rounded.surface}' }, box)).map((finding) => finding.rule), ['angle-continu']);
+  assert.deepEqual(await piece(t, { rounded: '{rounded.surface}' }, `${box}; corner-shape: squircle`), []);
+  // Only the corners the radius rounds count: a square corner has no shape to draw.
+  const continuous = async (...styles) => (await piece(t, { rounded: '{rounded.surface}' }, ...styles)).filter((finding) => finding.rule === 'angle-continu');
+  assert.deepEqual(await continuous(`${box}; border-radius: 26px 26px 0 26px; corner-shape: squircle squircle round squircle`), []);
+  assert.deepEqual((await piece(t, { rounded: '{rounded.surface}' }, `${box}; corner-shape: squircle squircle squircle round`))
+    .map((finding) => finding.rule), ['angle-continu']);
+  // Without a radius, the rule of the radius speaks, not this one.
+  assert.deepEqual((await piece(t, { rounded: '{rounded.surface}' }, 'width: 300px; height: 200px')).map((finding) => finding.rule), ['rayon']);
+});
+
+test('angle-continu: a circle that is not a button keeps its arc; a button drawn as a circle does not', async (t) => {
+  const circle = (tag, attributes = '') => inspect(t, {
+    components: { pastille: { rounded: '{rounded.cercle}' } },
+    selecteurs: { pastille: ['.pastille'] },
+    body: `<${tag} class="pastille" ${attributes} style="display: block; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px">AB</${tag}>`,
+  });
+  assert.deepEqual(await circle('span'), []);
+  assert.deepEqual(await circle('span', 'role="switch" aria-checked="false"'), []);
+  assert.deepEqual((await circle('button')).map((finding) => finding.rule), ['angle-continu']);
+  assert.deepEqual((await circle('span', 'role="button" tabindex="0"')).map((finding) => finding.rule), ['angle-continu']);
+});
+
+test('angle-continu: a finding names the corners drawn as arcs and the continuous corner expected', async (t) => {
+  const [finding] = await piece(t, { rounded: '{rounded.surface}' }, 'width: 300px; height: 200px; border-radius: 26px');
+  assert.deepEqual({ rule: finding.rule, property: finding.property, found: finding.found, expected: finding.expected },
+    { rule: 'angle-continu', property: 'angle', found: 'arc de cercle', expected: 'angle continu (corner-shape: squircle)' });
+});
+
 // The rules of errors, overflow, forced colours and pictograms, tested on their own; the tests above leave them out.
 const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees', 'pictogramme-ligne', 'pictogramme-taille', 'mouvement-reduit'];
 
@@ -1752,12 +1786,41 @@ const clipped = (delta, { axis = 'width' } = {}) => (axis === 'width'
       box.style.height = \`\${line.bottom - box.getBoundingClientRect().top - line.height / 4 + ${delta}}px\`;
     </script>`);
 
-test('texte-coupe: at 390 px, a text that a box clips across by 1 px, or down by 1 px past a quarter of its line, is reported', async (t) => {
-  for (const axis of ['width', 'height']) {
-    await fourLimits(t, 'texte-coupe', { violation: clipped(-20, { axis }), pass: clipped(40, { axis }), exact: clipped(0, { axis }), past: clipped(-1, { axis }) });
+test('texte-coupe: at 390 and 1366 px, a text that a box clips across by 1 px, or down by 1 px past a quarter of its line, is reported', async (t) => {
+  for (const width of [390, 1366]) {
+    for (const axis of ['width', 'height']) {
+      await fourLimits(t, 'texte-coupe', { violation: clipped(-20, { axis }), pass: clipped(40, { axis }), exact: clipped(0, { axis }), past: clipped(-1, { axis }) }, { width });
+    }
+    assert.deepEqual(await screenRule(t, 'texte-coupe', clipped(-80), { width }), ['texte-coupe span « Fiduciaire et Gérance du Léman SA »'], `à ${width} px`);
   }
-  assert.deepEqual(await screenRule(t, 'texte-coupe', clipped(-80)), ['texte-coupe span « Fiduciaire et Gérance du Léman SA »']);
-  assert.deepEqual(await screenRule(t, 'texte-coupe', clipped(-80), { width: 1366 }), [], 'à 1366 px');
+  const [finding] = (await run(t, { components: {}, selecteurs: {}, width: 1366, pages: [clipped(-80)], all: true })).findings
+    .filter(({ rule }) => rule === 'texte-coupe');
+  assert.match(finding.message, /^texte coupé à 1366 px de large : /);
+});
+
+// The name of the company in the brand of a screen (.gaia-brand), under an apparence: in a box of the given
+// width that clips it on `lines` lines with an ellipsis (one line: without wrapping), after its logo if `logo`.
+const brandName = (apparence, { width, lines, logo = false }) => `<header class="gaia-brand" style="width: ${width}px; font: 600 20px/1.2 sans-serif">
+  ${logo ? `<img src="${apparence.logo.url}" alt="" style="height: 44px">` : ''}
+  <span style="display: block; overflow: hidden; ${lines === 1
+    ? 'white-space: nowrap; text-overflow: ellipsis'
+    : `display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: ${lines}; overflow-wrap: break-word`}">${apparence.entreprise}</span></header>`;
+const gris = apparences.find((apparence) => apparence.nom === 'Gris');
+
+test('texte-coupe: the name of the company may end in « … » only when it needs to, on two full lines on a computer, on one line without a logo on a phone', async (t) => {
+  const brand = (apparence, width, layout, options) => screenRule(t, 'texte-coupe', brandName(apparence, layout), { apparence, width, ...options });
+  const name = (apparence) => [`texte-coupe span « ${apparence.entreprise} »`];
+  // On a computer: two full lines, then « … », is silent; one line while a second had room, reported.
+  assert.deepEqual(await brand(gris, 1366, { width: 150, lines: 2 }), [], 'deux lignes pleines');
+  assert.deepEqual(await brand(gris, 1366, { width: 150, lines: 1 }), name(gris), 'une ligne sur ordinateur');
+  assert.deepEqual(await brand(gris, 1366, { width: 150, lines: 3 }), [], 'rien de coupé');
+  // On a phone: one full line without a logo is silent; with the logo beside it, or on two lines, reported.
+  assert.deepEqual(await brand(gris, 390, { width: 150, lines: 1 }), [], 'une ligne sur téléphone');
+  assert.deepEqual(await brand(gris, 390, { width: 150, lines: 2 }), name(gris), 'deux lignes sur téléphone');
+  assert.deepEqual(await brand(jaune, 390, { width: 120, lines: 1, logo: true }), name(jaune), 'avec le logo sur téléphone');
+  // Elsewhere, the same name clipped the same way stays a clipped text.
+  assert.deepEqual(await screenRule(t, 'texte-coupe', brandName(gris, { width: 150, lines: 2 }).replace('gaia-brand', 'carte'),
+    { apparence: gris, width: 1366 }), name(gris), 'hors de la marque');
 });
 
 test('texte-coupe: an ellipsis, a disabled control and the edge of the screen clip a text; a region that scrolls, a tight line, a hidden or exempted text do not', async (t) => {

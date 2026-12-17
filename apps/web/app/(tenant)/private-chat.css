@@ -121,6 +121,7 @@
 @supports (corner-shape: squircle) {
   .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all, .chat-history-search > button, .chat-history-menu, .chat-copy, .chat-send, .chat-ideas button { corner-shape: squircle; border-radius: 999px; }
   .chat-composer-box { corner-shape: squircle; border-radius: 34px; }
+  .chat-result mark { corner-shape: squircle; }
   .chat-user .chat-message-text { corner-shape: squircle; border-radius: 28px 28px 6px 28px; }
   .chat-history-popover { corner-shape: squircle; border-radius: 26px; }
   .chat-history-popover [role="menuitem"], .chat-tooltip { corner-shape: squircle; border-radius: 16px; }
