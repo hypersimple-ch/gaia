@@ -1108,6 +1108,8 @@ test('a screen that does not show the apparence of its pass fails, saying what i
 
   // Each apparence shown as it is, the failing logo of Gris included, passes.
   for (const apparence of apparences) assert.equal(apparenceFailure(await shown(as(apparence)), apparence), null, apparence.nom);
+  // A logo that fails may be taken out of the page, so that it leaves no room (#252); one that loads may not.
+  assert.equal(apparenceFailure(await shown({ ...as(gris), logo: null }), gris), null);
   // A screen that paints a grey couleur primaire as the entreprise wrote it has not corrected it.
   assert.equal(apparenceFailure(await shown({ ...as(gris), accent: '#8A8A8A' }), gris),
     'l’écran n’affiche pas l’apparence « Gris » : couleur primaire « #8A8A8A », attendu « #404040 », la couleur corrigée de « #8A8A8A ».');
