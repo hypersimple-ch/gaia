@@ -37,7 +37,7 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // ends in « … » because it needs to; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
 // pictograms that are not in the colour of the text beside them. A hidden element is not on screen: it is
 // left out. An exempted element is only counted.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo, entreprise }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo, logoName, entreprise }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -277,7 +277,8 @@ async function collect({ components, exceptions, interactive, properties, survey
     for (const image of document.querySelectorAll('img')) {
       if (image.src !== logo || insideExempt(image)) continue;
       const loaded = await image.decode().then(() => true, () => false);
-      const label = `${describe(image)} ${logo}`;
+      // Named by its file: the address of a logo the espace holds changes with each espace.
+      const label = `${describe(image)} ${logoName ?? logo}`;
       if (!loaded) {
         // A logo that is not rendered takes no room.
         if (image.checkVisibility()) found.push({ label, failed: roomOf(image) });
@@ -1190,6 +1191,7 @@ export function screenCheck(header) {
         narrow,
         forcedColours,
         logo: apparence.logo?.url ?? null,
+        logoName: apparence.logo?.name ?? null,
         entreprise: apparence.entreprise ?? null,
       });
       for (const [index, exception] of exempting.entries()) {

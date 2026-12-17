@@ -114,10 +114,10 @@ test('every loading and pending state holds a server response in the browser, ke
   }
 });
 
-test('a state is inspected with the pointer away from its controls, but for the tooltip of the chat and the success toasts of the console, which the pointer keeps open', () => {
+test('a state is inspected with the pointer away from its controls, but for the tooltip of the chat, the zone of the logo and the success toasts of the console, which the pointer keeps', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['chat privé, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
+    ['chat privé, repos', 'console apparence, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
       'console service ia, réussite', 'console service ia, réussite', 'console service ia, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);

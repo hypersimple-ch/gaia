@@ -138,6 +138,36 @@ async function brandingShown(page) {
   await page.getByRole('heading', { name: 'Aperçu de l’apparence enregistrée' }).waitFor();
 }
 
+// A logo field of the page Apparence, by its label, once React has hydrated its zone: before, a file chosen is
+// lost.
+async function logoField(page, label) {
+  await brandingShown(page);
+  await hydrated(page, '.gaia-logo-drop');
+  return page.getByRole('group', { name: `${label} (facultatif)`, exact: true });
+}
+
+// A file chosen in a logo field, as the file chooser gives it.
+async function chooseLogo(page, label, { name, type = 'image/svg+xml', svg }) {
+  const field = await logoField(page, label);
+  await field.locator('input[type="file"]').setInputFiles({ name, mimeType: type, buffer: Buffer.from(svg) });
+  return field;
+}
+
+// A logo chosen, received by the console, then measured: the field shows its name and what Gaia does with it.
+async function logoChosen(page, label, logo, said) {
+  const field = await chooseLogo(page, label, logo);
+  await field.getByText(logo.name, { exact: true }).waitFor();
+  await field.getByRole('button', { name: 'Retirer' }).waitFor();
+  if (said) await field.getByText(said).waitFor();
+  return field;
+}
+
+// What the console answers for a logo file: received, then served for its thumbnail.
+const logoReceived = {
+  [`POST ${api}/branding/logos`]: answered(201, (espace, { headers }) => fournisseur.logoRecu(headers)),
+  [`GET ${api}/branding/logos/*`]: answered(200, (espace, { params: [id] }) => fournisseur.fichierLogo(id), 'image/svg+xml'),
+};
+
 // The access of the espace, its invitation read, once React has hydrated its actions.
 async function accessShown(page) {
   await page.getByRole('heading', { name: 'Accès', exact: true }).waitFor();
@@ -620,6 +650,59 @@ export const consoleScreens = [
       },
       { etat: 'repos', reached: brandingShown },
       {
+        // The pointer on the empty zone of the logo.
+        etat: 'repos', variante: 'survol du logo', survol: true,
+        async reached(page) {
+          await (await logoField(page, 'Logo')).getByRole('button').hover();
+          await page.locator('.gaia-logo-drop[data-hovered]').first().waitFor();
+        },
+      },
+      {
+        // A file dragged over the zone, not yet dropped.
+        etat: 'repos', variante: 'fichier glissé',
+        async reached(page) {
+          const field = await logoField(page, 'Logo');
+          const dataTransfer = await page.evaluateHandle(() => {
+            const dragged = new DataTransfer();
+            dragged.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'logo.svg', { type: 'image/svg+xml' }));
+            // As a file dragged from the desktop allows: a DataTransfer made by a script allows nothing, and
+            // ignores what is set.
+            Object.defineProperty(dragged, 'effectAllowed', { value: 'all' });
+            return dragged;
+          });
+          await field.locator('.gaia-logo-drop-frame').dispatchEvent('dragenter', { dataTransfer });
+          await field.getByText('Déposez le fichier pour l’envoyer').waitFor();
+        },
+      },
+      {
+        etat: 'repos', variante: 'logo lisible', reponses: logoReceived,
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.lisible),
+      },
+      {
+        etat: 'repos', variante: 'logo trop clair d’une seule couleur', reponses: logoReceived,
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.uneCouleur, 'Un peu trop clair pour nos fonds'),
+      },
+      {
+        etat: 'repos', variante: 'logo trop clair de plusieurs couleurs', reponses: logoReceived,
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque'),
+      },
+      {
+        etat: 'repos', variante: 'logo pour fond clair ajouté', reponses: logoReceived,
+        async reached(page) {
+          await logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque');
+          const field = await logoChosen(page, 'Logo pour fond clair', fournisseur.logos.fondClair);
+          await field.getByText('Affiché à la place du logo, qui est trop clair.').waitFor();
+        },
+      },
+      {
+        // A file that is no SVG or PNG image, refused by its first bytes before it is sent.
+        etat: 'erreur sous un champ', variante: 'logo refusé',
+        async reached(page) {
+          const field = await chooseLogo(page, 'Logo', { name: 'photo.webp', type: 'image/webp', svg: 'RIFF\0\0\0\0WEBPVP8 ' });
+          await field.getByText('Ce fichier n’est pas une image SVG ou PNG.').waitFor();
+        },
+      },
+      {
         etat: 'erreur sous un champ',
         async reached(page) {
           await brandingShown(page);
@@ -627,6 +710,15 @@ export const consoleScreens = [
           await page.getByLabel('Couleur des actions').fill('bleu');
           await page.getByRole('button', { name: 'Enregistrer l’apparence' }).click();
           await page.getByText('Saisissez le nom affiché.').waitFor();
+        },
+      },
+      {
+        // A logo file on its way to the console.
+        etat: 'attente', variante: 'envoi du logo',
+        reponses: { [`POST ${api}/branding/logos`]: held },
+        async reached(page) {
+          const field = await chooseLogo(page, 'Logo', fournisseur.logos.lisible);
+          await field.getByText(`Envoi de ${fournisseur.logos.lisible.name}…`).waitFor();
         },
       },
       {

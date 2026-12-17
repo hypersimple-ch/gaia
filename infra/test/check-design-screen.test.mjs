@@ -1087,7 +1087,7 @@ test('a state not reached says what its gesture looked for and the list of scree
 // A screen as GaiaScreen draws it (packages/ui/src/surfaces.tsx): the theme passes the couleur primaire to the
 // page as the accent property, and the bar shows the logo, if any, and the company name.
 const brandedScreen = ({ name, logo, accent }) => `<!doctype html><main class="gaia-screen" style="--gaia-accent: ${accent}">
-  <header class="gaia-brand">${logo ? `<img src="${logo}" alt="">` : ''}<span>${name}</span></header></main>`;
+  <header class="gaia-brand">${logo ? `<img src="${logo}" alt="">` : ''}<span class="gaia-brand-name">${name}</span></header></main>`;
 
 test('a screen that does not show the apparence of its pass fails, saying what it shows in its place', async (t) => {
   // A page on which the logos are served as the command serves them, or, with `failing`, all fail: a logo
