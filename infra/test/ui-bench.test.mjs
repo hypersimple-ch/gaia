@@ -336,6 +336,15 @@ test('the help of a checkbox follows its label 4 px under it, lined up on its te
   });
   assert.equal(gap, 4);
   assert.ok(Math.abs(offset) < 0.5, `l’aide commence ${offset} px à côté du libellé`);
+  // Its label still offers a target 32 px high: a press 16 px above or under its middle lands on it.
+  const reached = await checkbox.evaluate((input) => {
+    const label = input.labels[0];
+    const box = label.getBoundingClientRect();
+    const middle = box.top + box.height / 2;
+    return [middle - 15.5, middle + 15.5].map((y) => label.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+  });
+  assert.deepEqual(reached, [true, true]);
+
   // The description a page gives a checkbox stays, beside its help.
   const described = await page.getByRole('checkbox', { name: 'Administrateur' }).evaluate((input) =>
     (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent));

@@ -434,16 +434,19 @@ async function replay(page) {
       throw Error('Adresse fournisseur perdue ou déverrouillée après échec');
     }
     const modify = page.getByRole('button', {name:'Modifier', exact:true});
+    // « Modifier » is an underlined action (DESIGN.md, button-tertiary): under the mouse its line goes to 2 px and
+    // its text to Geist 650, and its width does not change.
     const modifierStyle = () => modify.evaluate(element => {
       const css = getComputedStyle(element);
-      return [css.fontWeight, css.textDecorationThickness, css.textDecorationLine];
+      return {weight: css.fontWeight, thickness: css.textDecorationThickness, line: css.textDecorationLine, width: element.getBoundingClientRect().width};
     });
     await page.mouse.move(0, 0);
     const rest = await modifierStyle();
     await modify.hover();
     const hovered = await modifierStyle();
-    if (!rest[2].includes('underline') || hovered.some((value, i) => value !== rest[i])) {
-      throw Error('Le survol de Modifier change la graisse ou le soulignement de l’adresse.');
+    if (!rest.line.includes('underline') || rest.weight !== '500' || hovered.weight !== '650' || hovered.thickness !== '2px'
+      || hovered.width !== rest.width) {
+      throw Error(`Le survol de Modifier ne l’épaissit pas sans bouger : ${JSON.stringify({rest, hovered})}.`);
     }
     await modify.click();
     if (!await focused(address)) throw Error('Modifier ne rend pas le focus à l’adresse fournisseur');
