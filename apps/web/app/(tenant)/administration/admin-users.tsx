@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionButton, ActionToast, Cell, Column, GaiaTable, GaiaTableAction, Pictogram, Row, TableBody, TableHeader, restoreTriggerFocus } from "@gaia/ui";
+import { ActionButton, ActionToast, Cell, Column, GaiaModalPresence, GaiaTable, GaiaTableAction, Pictogram, Row, TableBody, TableHeader, restoreTriggerFocus } from "@gaia/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
@@ -156,8 +156,10 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           setNotice(undefined);
           if (showRefreshError) setRefreshDismissed(true);
         }} />
-      {action && <UserActionDialog action={action} currentEmail={currentEmail} onChanged={changed} onRefresh={refresh}
-        onAccessLost={denyAccess} onClose={close} />}
+      <GaiaModalPresence value={action}>
+        {(shown) => <UserActionDialog action={shown} currentEmail={currentEmail} onChanged={changed} onRefresh={refresh}
+          onAccessLost={denyAccess} onClose={close} />}
+      </GaiaModalPresence>
     </div>
   );
 }

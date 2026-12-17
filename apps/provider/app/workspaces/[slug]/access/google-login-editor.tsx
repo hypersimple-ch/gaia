@@ -71,12 +71,12 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
         : <ActionButton isPending={refreshing} onPress={refresh}>Réessayer</ActionButton>}
     </div>}
     <ActionToast title={error} error onDismiss={() => setError(undefined)} />
-    {confirmDisable && <GaiaModal title="Désactiver la connexion Google ?" subject={name}
+    <GaiaModal isOpen={confirmDisable} title="Désactiver la connexion Google ?" subject={name}
       description="Les membres qui se connectent exclusivement avec Google ne pourront plus se reconnecter tant que cette méthode sera désactivée. Les sessions déjà ouvertes restent actives."
       onClose={() => setConfirmDisable(false)} isPending={pending}
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => setConfirmDisable(false) },
         { id: 'disable', label: 'Désactiver', variant: 'destructive', isPending: pending, pendingLabel: 'Désactivation…', onPress: () => void change(false) },
-      ]}>{null}</GaiaModal>}
+      ]}>{null}</GaiaModal>
   </section>;
 }

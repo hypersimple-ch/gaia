@@ -15,7 +15,7 @@ export { Popover } from "./hidden-close";
 export { GaiaInfoButton } from "./info-popover";
 export { GaiaMarkdown, type GaiaMarkdownProps } from "./markdown";
 export { markdownToPlainText } from "./markdown-plain-text";
-export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
+export { GaiaModal, type GaiaModalAction, GaiaModalPresence, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
 export { Notice, Pictogram } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";
 export { GaiaSettingsRow } from "./settings-row";

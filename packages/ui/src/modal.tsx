@@ -52,6 +52,24 @@ export function GaiaTableModalTrigger({ label, describedBy, children }: {
   );
 }
 
+/**
+ * Renders a dialog for `value` while it is set (an action, the row it acts on…), and keeps rendering it with its last
+ * value while its GaiaModal plays its exit: the screen may forget the value as soon as the dialog closes. Each new
+ * value renders a fresh dialog. The GaiaModal inside is open while `value` is set, without being told with isOpen.
+ */
+export function GaiaModalPresence<T>({ value, children }: {
+  value: T | null | undefined | false;
+  children: (value: T) => ReactNode;
+}) {
+  const [shown, setShown] = useState<{ value?: T; open: boolean; opening: number }>({ open: false, opening: 0 });
+  // A new value, or the same one given again after a close, is a new opening; decided as it renders (React renders
+  // again at once with the new state).
+  if (value && (!shown.open || value !== shown.value)) setShown({ value, open: true, opening: shown.opening + 1 });
+  else if (!value && shown.open) setShown({ ...shown, open: false });
+  if (shown.value === undefined) return null;
+  return <ModalOpen value={Boolean(value)}><Fragment key={shown.opening}>{children(shown.value)}</Fragment></ModalOpen>;
+}
+
 export type GaiaModalAction = {
   id: string;
   label: string;

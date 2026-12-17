@@ -1,7 +1,7 @@
 'use client';
 
-import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaInfoButton, GaiaModal, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField } from '@gaia/ui';
-import { useId, useState, type FormEvent } from 'react';
+import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaInfoButton, GaiaModal, GaiaModalPresence, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField } from '@gaia/ui';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
@@ -169,6 +169,10 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
   const [assignOpen, setAssignOpen] = useState(false);
   const [refreshing, startTransition] = useTransition();
   const [refreshVersion, setRefreshVersion] = useState(0);
+  // The dialog of a new assignment starts afresh when the data is refreshed while it is open; closed, it keeps its
+  // version, so that a refresh does not cut its exit.
+  const createVersion = useRef(refreshVersion);
+  if (assignOpen) createVersion.current = refreshVersion;
   const [lastRead, setLastRead] = useState({ slug, assignments, settings });
   if (assignments && (lastRead.slug !== slug || lastRead.assignments !== assignments)) setLastRead({ slug, assignments, settings });
   const available = assignments ?? (lastRead.slug === slug ? lastRead.assignments : undefined);
@@ -250,9 +254,9 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
         </ul>
       </section>
 
-      {assignOpen && (
+      <GaiaModalPresence value={assignOpen}>{() => (
         <AssignmentCreateModal
-          key={`${refreshVersion}`}
+          key={`${createVersion.current}`}
           slug={slug}
           workspaceName={workspaceName}
           csrf={csrf}
@@ -262,7 +266,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
           onClose={() => setAssignOpen(false)}
           onSuccess={() => { setAssignOpen(false); setNotice('Affectation poussée vers l’espace.'); refresh(); }}
         />
-      )}
+      )}</GaiaModalPresence>
 
       {available.some(assignment => assignment.usage === 'chat') && currentSettings && (
         <ChatSettingsForm
@@ -279,7 +283,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
         />
       )}
 
-      {editing && (
+      <GaiaModalPresence value={editing}>{(editing) => (
         <AssignmentEditModal
           slug={slug}
           workspaceName={workspaceName}
@@ -292,7 +296,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
           onClose={() => setEditing(undefined)}
           onSaved={() => { setEditing(undefined); setNotice('Affectation poussée vers l’espace.'); refresh(); }}
         />
-      )}
+      )}</GaiaModalPresence>
     </> : <div className="provider-read-failure"><Notice error>Affectations indisponibles.</Notice><ActionButton isPending={refreshing} onPress={refresh}>Réessayer</ActionButton></div>}
     <ActionToast title={notice} onDismiss={() => setNotice(undefined)} />
   </>;

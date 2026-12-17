@@ -5,7 +5,7 @@ import {
   GOOGLE_TOOL_CAPABILITY_LABELS,
   type GoogleToolCapability,
 } from '@gaia/provisioning/google-tools';
-import { ActionButton, ActionToast, GaiaModal, GaiaSwitch, Notice, restoreTriggerFocus } from '@gaia/ui';
+import { ActionButton, ActionToast, GaiaModal, GaiaModalPresence, GaiaSwitch, Notice, restoreTriggerFocus } from '@gaia/ui';
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { GoogleToolsSetting } from '../../../../src/workspaces';
@@ -135,7 +135,7 @@ export function GoogleToolsEditor({ slug, name, csrf, initialSetting, brokerConf
         </>
       )}
       <ActionToast title={error} error onDismiss={() => setError(undefined)} />
-      {confirmDisable && (
+      <GaiaModalPresence value={confirmDisable}>{(confirmDisable) => (
         <GaiaModal
           title={`Désactiver ${GOOGLE_TOOL_CAPABILITY_LABELS[confirmDisable]} ?`}
           subject={name}
@@ -156,7 +156,7 @@ export function GoogleToolsEditor({ slug, name, csrf, initialSetting, brokerConf
         >
           {null}
         </GaiaModal>
-      )}
+      )}</GaiaModalPresence>
     </section>
   );
 }
