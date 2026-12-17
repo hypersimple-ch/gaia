@@ -14,6 +14,7 @@ import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
 import { DesignError, readExceptions, readNuances, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
+import { movementsOf, reducedMotionFindings } from './motion.mjs';
 
 // The computed properties the comparison reads.
 const properties = ['background-color', 'color', 'border-top-left-radius', 'border-top-right-radius',
@@ -1096,19 +1097,22 @@ export async function capturePage(page, path, { forcedColours = false } = {}) {
 // colour of its own that they replace, on a probe it holds for a moment, shows it. The probe's style wins
 // over any rule of the page.
 function forcedColoursShown() {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const probe = document.createElement('div');
   probe.style.cssText = 'display: none !important; forced-color-adjust: auto !important; background-color: rgb(1, 2, 3) !important';
   document.documentElement.append(probe);
   const painted = getComputedStyle(probe).backgroundColor !== 'rgb(1, 2, 3)';
   probe.remove();
-  return { matched: matchMedia('(forced-colors: active)').matches, painted };
+  return { matched: matchMedia('(forced-colors: active)').matches, painted, reduced };
 }
 
 // Stops the inspection of a page whose forced colours are not those of its pass: not under them in their
 // pass, or under them in another. Its measures would pass for those of its pass. Chromium can drop them and
 // leave the page matching (forced-colors: active): only a page that also paints them is under them.
+// The pass under forced colours is also the one under reduced motion, in which nothing may move: a page of it that
+// does not ask for reduced motion would show movements it does not play.
 async function requirePassColours(page, { forcedColours }) {
-  const { matched, painted } = await page.evaluate(forcedColoursShown);
+  const { matched, painted, reduced } = await page.evaluate(forcedColoursShown);
   if (forcedColours && !(matched && painted)) {
     const still = matched ? ' : elle répond encore à (forced-colors: active), mais ne les applique plus' : '';
     throw Error(`la page n’est pas en couleurs forcées, alors que ce passage l’est${still} ; ses relevés seraient faits sans elles.`);
@@ -1116,6 +1120,7 @@ async function requirePassColours(page, { forcedColours }) {
   if (!forcedColours && (matched || painted)) {
     throw Error('la page est en couleurs forcées, alors que ce passage ne l’est pas ; ses relevés seraient faits avec elles.');
   }
+  if (forcedColours && !reduced) throw Error('la page n’est pas en mouvement réduit, alors que le passage en couleurs forcées l’est aussi ; ses mouvements seraient ceux de tous les jours.');
 }
 
 // How far, in pixels, the middle of a pictogram may lie from the middle of the first line of the text beside it.
@@ -1193,6 +1198,8 @@ export function screenCheck(header) {
       }
       return collected;
     }
+    // Under reduced motion, what the page has moved since it opened, and still moves.
+    const movements = forcedColours ? await page.evaluate(movementsOf) : [];
     try {
       let findings = judge(await gather(everyRule));
       // The findings of a rule that exceptions name come from a gathering in which they exempt their elements,
@@ -1211,7 +1218,7 @@ export function screenCheck(header) {
 
     // The findings of one gathering of the page.
     function judge(collected) {
-      if (forcedColours) return forcedColoursFindings(collected.forced, { apparence });
+      if (forcedColours) return [...forcedColoursFindings(collected.forced, { apparence }), ...reducedMotionFindings(movements, { apparence })];
       const findings = [];
       const surfaces = withFills(collected.surfaces);
       for (const [index, component] of compared.entries()) {

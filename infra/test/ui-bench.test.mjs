@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { buildBench, openBench } from '../../packages/ui/test/bench/bench.mjs';
+import { movingProperties } from '../../scripts/check-design/motion.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 let browser;
@@ -438,4 +439,137 @@ test('the brand shows the logo alone; the name only without a logo or when the l
       long: { logo: false, room: false, name: long, lines, cut: true, read: long },
     }, `à ${width} px`);
   }
+});
+
+// What moves or changes size, as CSS writes it: a transform, a position, a size or a margin.
+
+// Records, from now on, every animation and transition the page starts: the element (its role or class) and the
+// properties it changes. `recorded(page)` gives them, as « element : properties ».
+async function recordMovements(page) {
+  await page.evaluate(() => {
+    window.movements = [];
+    const nameOf = (element) => element.className?.toString() || element.getAttribute?.('role') || element.tagName;
+    const properties = (animation) => (animation instanceof CSSTransition ? [animation.transitionProperty]
+      : [...new Set(animation.effect.getKeyframes().flatMap((frame) => Object.keys(frame)
+        .filter((key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key))
+        .map((key) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`))))]);
+    const record = (event) => {
+      for (const animation of event.target.getAnimations?.() ?? []) {
+        window.movements.push(`${nameOf(event.target)} : ${properties(animation).join(', ')}`);
+      }
+    };
+    document.addEventListener('animationstart', record, true);
+    document.addEventListener('transitionrun', record, true);
+  });
+}
+const recorded = async (page) => [...new Set(await page.evaluate(() => window.movements))];
+
+// Opens the dialog of deletion, confirms it and waits for the notification, while the movements are recorded.
+async function deleteOnce(page) {
+  await recordMovements(page);
+  await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  await dialog.waitFor();
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByRole('region', { name: 'Notifications' }).getByText('Conversation supprimée.').waitFor();
+  await page.waitForTimeout(600);
+}
+
+test('a pressed button sinks to 97 % in 100 ms, ease-out', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  const button = page.getByRole('button', { name: 'Appuyer' });
+  await button.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  const pressed = await button.evaluate((element) => ({ transform: getComputedStyle(element).transform, transition: getComputedStyle(element).transition }));
+  await page.mouse.up();
+  assert.equal(pressed.transform, 'matrix(0.97, 0, 0, 0.97, 0, 0)');
+  assert.match(pressed.transition, /transform 0\.1s ease-out/);
+});
+
+test('the loading ring turns once in 700 ms, linear: one ring for the whole of @gaia/ui', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  const ring = await page.locator('.gaia-spinner').evaluate((element) => {
+    const style = getComputedStyle(element);
+    return `${style.animationName} ${style.animationDuration} ${style.animationTimingFunction} ${style.animationIterationCount}`;
+  });
+  assert.equal(ring, 'gaia-spin 0.7s linear infinite');
+});
+
+test('a dialog enters from 96 % and leaves the same way, its veil fades, and the notification comes down from the top', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  await deleteOnce(page);
+  const movements = await recorded(page);
+  for (const expected of ['gaia-modal-backdrop : opacity', 'gaia-modal-container : transform', 'gaia-action-toast : opacity, transform']) {
+    assert.ok(movements.some((movement) => movement.includes(expected.split(' : ')[0]) && expected.split(' : ')[1].split(', ').every((property) => movement.includes(property))),
+      `${expected} manque : ${movements.join(' | ')}`);
+  }
+});
+
+test('under reduced motion, nothing moves nor changes size: the dialog and the notification fade, the ring pales', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await deleteOnce(page);
+  const button = page.getByRole('button', { name: 'Appuyer' });
+  await button.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  const pressed = await button.evaluate((element) => getComputedStyle(element).transform);
+  await page.mouse.up();
+  const ring = await page.locator('.gaia-spinner').evaluate((element) => element.getAnimations()
+    .map((animation) => Object.keys(animation.effect.getKeyframes()[1] ?? {}).filter((key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key))));
+  const movements = await recorded(page);
+  assert.deepEqual(movements.filter((movement) => movement.split(' : ')[1].split(', ').some((property) => movingProperties.test(property))), []);
+  assert.ok(movements.some((movement) => movement.startsWith('gaia-modal-backdrop') && movement.endsWith('opacity')), movements.join(' | '));
+  assert.ok(movements.some((movement) => movement.startsWith('gaia-action-toast') && movement.endsWith('opacity')), movements.join(' | '));
+  assert.ok(['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(pressed), pressed);
+  assert.deepEqual(ring, [['opacity']]);
+});
+
+test('while a dialog leaves, it keeps what it showed and sends nothing more; then the focus is back on its command', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
+  const dialog = page.locator('.gaia-modal');
+  await dialog.waitFor();
+  await page.waitForTimeout(600);
+  const confirm = await page.getByRole('button', { name: 'Supprimer', exact: true }).boundingBox();
+  await page.mouse.click(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2);
+  // Leaving: the same title and subject, and a second click on « Supprimer » or Enter does nothing.
+  const leaving = await dialog.evaluate((element) => element.textContent);
+  await page.mouse.click(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2);
+  await page.keyboard.press('Enter');
+  assert.match(leaving, /Supprimer cette conversation \?/);
+  assert.match(leaving, /Synthèse du rapport annuel/);
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await page.getByText(/^Envois : /).textContent(), 'Envois : 1');
+  await page.waitForFunction(() => document.activeElement?.textContent.trim() === 'Supprimer la conversation');
+});
+
+test('a notification centres on the work area a screen gives with --gaia-work-area-start, and on the page without it', async (t) => {
+  for (const [width, start, centre] of [[1366, null, 683], [1366, '17.5rem', 280 + (1366 - 280) / 2], [390, null, 195]]) {
+    const page = await openBench(browser, '/mouvements', { width });
+    t.after(() => page.close());
+    if (start) await page.evaluate((value) => document.documentElement.style.setProperty('--gaia-work-area-start', value), start);
+    await deleteOnce(page);
+    const box = await page.locator('.gaia-action-toast').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - centre) <= 0.5, `${width} px, ${start ?? 'sans zone'} : centre ${box.x + box.width / 2}, attendu ${centre}`);
+  }
+});
+
+test('a page left with a dialog on it removes the dialog at once, without its exit', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
+  await page.locator('.gaia-modal').waitFor();
+  const left = await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    return document.querySelectorAll('.gaia-modal, .gaia-modal-backdrop').length;
+  });
+  assert.equal(left, 0);
 });

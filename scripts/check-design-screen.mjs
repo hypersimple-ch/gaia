@@ -25,6 +25,7 @@ import { apparenceFailure, apparences, consoleFailure } from './check-design/app
 import { consoleReaders, consoleScreens, consoleSessions } from './check-design/console-screens.mjs';
 import { DesignError, readHeader } from './check-design/design.mjs';
 import { googleLoginBrokerOrigin, isolatedContext, prepareEspace, readers, setApparence } from './check-design/espace.mjs';
+import { recordMotion } from './check-design/motion.mjs';
 import { inspectRenderedPage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { capturesConfig, concurrencyOf, prepareCapturesDir, RunnerOptionError, runTasks } from './check-design/runner.mjs';
@@ -69,7 +70,11 @@ async function inspectScreen(browser, site, check, render, pass, viewport, { sig
     site.espacesFictifs?.answer(render.espaceFictif);
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
-    if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+    // The pass under forced colours is also the one under reduced motion, recorded from the first script on.
+    if (forcedColours) {
+      await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+      await page.addInitScript(recordMotion);
+    }
     const answers = await answerRequests(page, render.reponses, donnees);
     const path = typeof render.path === 'function' ? render.path(donnees) : render.path;
     const response = await page.goto(`${origin}${path}`);

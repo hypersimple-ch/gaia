@@ -138,8 +138,8 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
     </div>
     <Button className="chat-delete-all" isDisabled={!threads.length || disabled || busy} onPress={() => setAction({ kind: 'all' })}>Supprimer toutes les conversations</Button>
     <ActionToast title={feedback || undefined} description="Votre mémoire et vos documents ne sont pas touchés." onDismiss={() => setFeedback('')} />
-    {action && <GaiaModal title={action.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
-      subject={action.kind === 'all' ? undefined : action.thread.title || 'Sans titre'}
+    <GaiaModal isOpen={Boolean(action)} title={action?.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
+      subject={action?.kind === 'delete' ? action.thread.title || 'Sans titre' : undefined}
       description="Les conversations concernées, leurs variantes et leurs pièces jointes disparaissent tout de suite. C’est définitif. Votre mémoire personnelle et vos documents externes ne sont pas touchés. Purge des données actives sous 30 jours maximum. Les exports locaux excluent les conversations."
       isPending={busy} onClose={() => setAction(undefined)}
       actions={[
@@ -149,6 +149,6 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
       <form id="chat-history-action" onSubmit={event => { event.preventDefault(); void apply(); }}>
         {error && <p role="alert">{error}</p>}
       </form>
-    </GaiaModal>}
+    </GaiaModal>
   </>;
 }

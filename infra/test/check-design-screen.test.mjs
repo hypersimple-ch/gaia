@@ -12,6 +12,7 @@ import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, inspectRenderedPage, screenCheck } from '../../scripts/check-design/page.mjs';
 import { capturesConfig, prepareCapturesDir, runTasks } from '../../scripts/check-design/runner.mjs';
+import { recordMotion } from '../../scripts/check-design/motion.mjs';
 import { captureName, holdTimers, notReached } from '../../scripts/check-design/screens.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
@@ -41,7 +42,7 @@ function designRoot(t, header) {
 // One run of the check over static pages, one after the other, given the component entries, the selectors
 // and the exceptions of a minimal DESIGN.md (with other keys of its header, such as `colors` and `nuances`,
 // if given): the findings of the pages, then those of the whole run. The pages are 1366 px wide unless
-// `width` is given, and rendered under forced-colours emulation with `forcedColours`, in the dark theme of
+// `width` is given, and rendered under forced-colours and reduced-motion emulation with `forcedColours`, in the dark theme of
 // the system with `colorScheme: 'dark'`. The findings of the rules that have tests of their own (contrast,
 // distinction, errors, overflow, forced colours, pictograms, logo) are left out, unless `all` is set.
 async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false, colorScheme = 'light', ...header }) {
@@ -51,7 +52,7 @@ async function run(t, { components, selecteurs, exceptions, pages, apparence = g
   for (const body of pages) {
     const page = await browser.newPage({ viewport: { width, height: 768 } });
     t.after(() => page.close());
-    if (forcedColours) await page.emulateMedia({ forcedColors: 'active', colorScheme });
+    if (forcedColours) await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce', colorScheme });
     // The logo of the apparence is served at its fictitious address, as the command serves it.
     await page.route(`${logoOrigin}/**`, (route) => route.fulfill(logoResponse(route.request().url(), [apparence])));
     await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
@@ -1688,7 +1689,7 @@ test('angle-continu: a finding names the corners drawn as arcs and the continuou
 });
 
 // The rules of errors, overflow, forced colours and pictograms, tested on their own; the tests above leave them out.
-const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees', 'pictogramme-ligne', 'pictogramme-taille'];
+const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees', 'pictogramme-ligne', 'pictogramme-taille', 'mouvement-reduit'];
 
 // The findings of one of these rules for one static page, as « rule element ».
 async function screenRule(t, rule, body, { width = 390, ...options } = {}) {
@@ -2028,7 +2029,7 @@ test('pictogramme-ligne: a pictogram inside a control, hidden, exempted, or whos
 async function nuitPage(t, height, { forcedColours = true } = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   t.after(() => page.close());
-  if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+  if (forcedColours) await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
   await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>
     <div style="display: flex; align-items: end; height: ${height}px; padding: 24px; background: #263E6C">${forcedButton('border: 1px solid transparent')}</div>`);
   return page;
@@ -2513,7 +2514,7 @@ test('--no-captures writes no PNGs, preserves the default captures directory, an
     for (const scenario of scenarios) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
       t.after(() => page.close());
-      if (scenario.forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+      if (scenario.forcedColours) await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
       await page.setContent(scenario.html);
       if (scenario.prepare) await scenario.prepare(page);
       const capturePath = config.enabled
@@ -2579,4 +2580,54 @@ test('--no-captures writes no PNGs, preserves the default captures directory, an
     /l’état « repos » n’a pas été atteint/,
   );
   assert.equal(existsSync(reachFile), true);
+});
+
+// Under reduced motion (the pass under forced colours), nothing moves or changes size: only fades stay.
+test('under reduced motion, an element that moves or changes size is reported; a fade is silent', async (t) => {
+  const style = `<style>
+    @keyframes slide { to { transform: translateX(40px); } }
+    @keyframes fade { to { opacity: 0.4; } }
+    .slides { animation: slide 1s linear infinite; }
+    .fades { animation: fade 1s linear infinite; }
+  </style>`;
+  const reduced = async (body) => (await run(t, { pages: [`${style}${body}`], forcedColours: true, all: true })).findings
+    .filter((finding) => finding.rule === 'mouvement-reduit');
+  const moving = await reduced('<p class="slides">Glisse</p>');
+  assert.deepEqual(moving.map(({ element, found }) => ({ element, found })), [{ element: 'p.slides', found: 'transform' }]);
+  assert.match(moving[0].message, /mouvement réduit, l’animation « slide » déplace ou redimensionne p\.slides \(transform\)/);
+  assert.deepEqual(await reduced('<p class="fades">Pâlit</p>'), []);
+  // Outside the pass under forced colours, movements are not judged.
+  assert.deepEqual((await run(t, { pages: [`${style}<p class="slides">Glisse</p>`], all: true })).findings
+    .filter((finding) => finding.rule === 'mouvement-reduit'), []);
+});
+
+test('under reduced motion, a transition the page ran since it opened is reported, even once ended', async (t) => {
+  const root = designRoot(t, {});
+  const check = screenCheck(readHeader(root));
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await page.addInitScript(recordMotion);
+  await page.goto(`data:text/html,${encodeURIComponent(`<!doctype html><style>
+    .box { width: 40px; height: 20px; transition: width 50ms linear, background-color 50ms linear; }
+    .box.wide { width: 80px; background-color: rgb(1, 2, 3); }
+  </style><div class="box">Boîte</div>`)}`);
+  await page.evaluate(() => new Promise((resolve) => {
+    const box = document.querySelector('.box');
+    box.addEventListener('transitionend', (event) => { if (event.propertyName === 'width') resolve(); });
+    box.getBoundingClientRect();
+    box.classList.add('wide');
+  }));
+  const findings = (await check.inspect(page, gaiaParDefaut, { forcedColours: true })).filter((finding) => finding.rule === 'mouvement-reduit');
+  assert.deepEqual(findings.map(({ element, found }) => ({ element, found })), [{ element: 'div.box.wide', found: 'width' }]);
+});
+
+test('a page of the pass under forced colours that does not ask for reduced motion stops its inspection', async (t) => {
+  const root = designRoot(t, {});
+  const check = screenCheck(readHeader(root));
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.setContent('<!doctype html><p>Texte</p>');
+  await assert.rejects(check.inspect(page, gaiaParDefaut, { forcedColours: true }), /pas en mouvement réduit/);
 });
