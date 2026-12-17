@@ -34,10 +34,11 @@ test('the nine states are rest, loading, pending, error under a field, empty, su
     'dialogue ouvert', 'menu ouvert']);
 });
 
-test('the check opens connexion, invitation, the three administration tabs, the private chat, and réglages, each accounting for every state', () => {
+test('the check opens connexion, invitation, the three administration tabs, the private chat, réglages and an unknown address, each accounting for every state', () => {
   const plan = planOf(screens);
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
-    ['connexion', 'invitation', 'administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé', 'réglages']);
+    ['connexion', 'invitation', 'administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé', 'réglages',
+      'page introuvable']);
   for (const { nom, etats, exclus } of screens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -53,11 +54,12 @@ test('the check opens connexion, invitation, the three administration tabs, the 
   assert.ok(administration.limitsSaved);
 });
 
-test('the console fournisseur opens connexion, its espaces, a new espace, and the fiche of an espace, each accounting for every state', () => {
+test('the console fournisseur opens connexion, its espaces, a new espace, the fiche of an espace, an unknown address and its error page, each accounting for every state', () => {
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   assert.deepEqual([...new Set(plan.map(({ ecran }) => ecran))],
     ['console connexion', 'console espaces', 'console nouvel espace', 'console apparence', 'console accès', 'console capacités',
-      'console reprise', 'console catalogue', 'console crédits', 'console service ia', 'console avis']);
+      'console reprise', 'console catalogue', 'console crédits', 'console service ia', 'console avis', 'console page introuvable',
+      'console indisponible']);
   for (const { nom, etats, exclus } of consoleScreens) {
     const covered = new Set(etats.map(({ etat }) => etat));
     assert.deepEqual([...states].filter((etat) => !covered.has(etat)).sort(), Object.keys(exclus).sort(), nom);
@@ -119,6 +121,19 @@ test('a state is inspected with the pointer away from its controls, but for the 
       'console service ia, réussite', 'console service ia, réussite', 'console service ia, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
+});
+
+test('a screen answers 200 unless it says the status it is shown with: the pages « introuvable » answer 404', () => {
+  const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
+  assert.deepEqual(plan.filter(({ statut }) => statut !== undefined).map(({ ecran, variante, statut }) => [ecran, variante, statut]), [
+    ['page introuvable', undefined, 404],
+    ['console page introuvable', undefined, 404],
+    ['console page introuvable', 'espace inexistant', 404],
+  ]);
+  assert.equal(planOf([screen('premier', ['repos'], { statut: 404, etats: [{ etat: 'repos', statut: 410, reached: reach }] })])[0].statut, 410);
+  for (const bad of ['404', 99, 600, 4.5, null]) {
+    assert.throws(() => planOf([screen('premier', ['repos'], { statut: bad })]), ScreenListError, String(bad));
+  }
 });
 
 test('planOf defaults serie to false, inherits screen-level serie, allows state-level override, and rejects non-boolean serie', () => {

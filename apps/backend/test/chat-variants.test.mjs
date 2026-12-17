@@ -308,18 +308,42 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await context.addCookies(f.cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
+  // The tab of the browser names the page, and follows the conversation and the tab of the administration
+  // without a new page (#280).
+  const tabTitle = expected => page.waitForFunction(title => document.title === title, expected);
   await page.goto(origin);
+  await tabTitle('Nouvelle conversation · Gaia');
   await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button').first().click();
   const history = page.getByRole('log');
   await history.getByText('Message modifié', { exact: true }).waitFor();
+  await tabTitle('Message original · Gaia');
   await page.getByRole('button', { name: 'Variante précédente', exact: true }).click();
   await history.getByText('Message original', { exact: true }).waitFor();
   assert.equal(await history.getByText('Message modifié', { exact: true }).count(), 0);
   await page.getByRole('link', { name: 'Administration' }).click();
   await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
-  assert.equal(await page.getByRole('region', { name: 'Chat privé' }).count(), 0);
+  assert.equal(await page.getByRole('main', { name: 'Chat privé' }).count(), 0);
+  await tabTitle('Utilisateurs · Administration · Gaia');
+  await page.getByRole('link', { name: 'Journal', exact: true }).click();
+  await tabTitle('Journal · Administration · Gaia');
+  // The sidebar stays out of the main landmark: only the page is announced as the content.
+  assert.equal(await page.getByRole('main').getByRole('complementary').count(), 0);
+  assert.equal(await page.getByRole('main').getByRole('heading', { name: 'Administration', exact: true }).count(), 1);
   await page.getByRole('link', { name: /Espace de travail/ }).click();
   await history.getByText('Message original', { exact: true }).waitFor();
+  await tabTitle('Message original · Gaia');
+  // Renamed in the header, the open conversation gives its new title to the tab without a new page.
+  async function renameInHeader(from, to) {
+    await page.getByRole('main').getByRole('button', { name: `Actions sur ${from}` }).click();
+    await page.getByRole('menuitem', { name: 'Renommer' }).click();
+    const field = page.getByRole('main').getByRole('textbox', { name: 'Titre de la conversation' });
+    await field.fill(to);
+    await field.press('Enter');
+    await page.getByRole('main').getByRole('heading', { name: to, exact: true }).waitFor();
+    await tabTitle(`${to} · Gaia`);
+  }
+  await renameInHeader('Message original', 'Synthèse renommée');
+  await renameInHeader('Synthèse renommée', 'Message original');
   await page.reload();
   await history.getByText('Message original', { exact: true }).waitFor();
   await page.goto(`${origin}/?new=1`);
@@ -354,6 +378,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
   const newConversation = page.getByRole('heading', { name: 'Que voulez-vous faire ?' });
   await newConversation.waitFor();
+  await tabTitle('Nouvelle conversation · Gaia');
   const privateHistory = page.getByRole('navigation', { name: 'Historique privé' });
   const originalTitle = privateHistory.getByRole('button', { name: 'Message original', exact: true });
   await originalTitle.waitFor();

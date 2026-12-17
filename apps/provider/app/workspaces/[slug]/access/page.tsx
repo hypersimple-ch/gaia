@@ -2,11 +2,13 @@ import { GaiaInfoButton } from '@gaia/ui';
 import { canEditWorkspaceSettings, reissueStatuses } from '../../../../src/workspaces';
 import { workspaceSheetStatus, workspaceStatuses } from '../../../../src/inventory';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
-import { requireWorkspace } from '../require-workspace';
+import { requireWorkspace, workspaceSheetMetadata } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { AccessInvitationActions } from './access-invitation-actions';
 import { GoogleLoginEditor } from './google-login-editor';
 import { InvitationRefresh } from './invitation-refresh';
+
+export const generateMetadata = workspaceSheetMetadata('access');
 
 export default async function AccessPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);

@@ -109,6 +109,18 @@ async function replay(page) {
       return logo?.complete && logo.naturalWidth > 0;
     });
     await resource('/gaia.svg', /image\/svg\+xml/, 100);
+    // The tab icon: declared by the page, served, and allowed to stay in the browser cache. Answered
+    // no-store, it would keep Chrome from restoring a page from its back-forward cache (#280).
+    const icons = await page.locator('head link[rel="icon"], head link[rel="apple-touch-icon"]')
+      .evaluateAll(links => links.map(link => `${link.rel} ${link.getAttribute('href')} ${link.type}`));
+    equal(icons.join(' | '), 'icon /icon.svg image/svg+xml | apple-touch-icon /apple-icon.png ', 'Icônes d’onglet déclarées');
+    for (const [path, format] of [['/icon.svg', /image\/svg\+xml/], ['/apple-icon.png', /image\/png/]]) {
+      const icon = await page.request.get(`${supplier}${path}`);
+      const cache = icon.headers()['cache-control'] ?? '';
+      if (!icon.ok() || !format.test(icon.headers()['content-type']) || /\bno-store\b/.test(cache)) {
+        throw Error(`Icône d’onglet mal servie : ${path} (HTTP ${icon.status()}, ${cache})`);
+      }
+    }
     for (const [url, asset] of assets) {
       if (!url.startsWith(`${supplier}/_next/static/`)) continue;
       if (!asset.ok()) throw Error('Ressource Next.js non servie');
@@ -119,7 +131,7 @@ async function replay(page) {
     }
   }
   async function workspaceColors(heading) {
-    const gradient = await rendered(page.getByRole('main'), 'background-image');
+    const gradient = await rendered(page.locator('.gaia-screen'), 'background-image');
     const panel = page.getByRole('region', {name: await heading.textContent()});
     const shadow = await rendered(panel, 'box-shadow');
     equal(await rendered(panel, 'background-color'), rgb(255, 255, 255), 'Panneau blanc');
@@ -252,7 +264,7 @@ async function replay(page) {
   await assertSlowFontReload(supplier, await assertWarmFonts(supplier));
 
   async function assertProviderSignInBrand({ desktop }) {
-    const header = page.locator('main header');
+    const header = page.locator('.gaia-brand');
     const logo = header.getByRole('img', {name:'Gaia', exact:true});
     const panel = page.getByRole('region', {name:'Connexion'});
     equal(await header.locator('img').count(), 1, 'Un seul logo à la connexion fournisseur');
@@ -271,7 +283,7 @@ async function replay(page) {
   }
 
   async function assertEnterpriseSignInBrand(name, logoUrl) {
-    const header = page.locator('main header');
+    const header = page.locator('.gaia-brand');
     await header.getByText(name, {exact:true}).waitFor();
     await page.getByText(`Espace de ${name}`, {exact:true}).waitFor();
     const logo = header.locator('img');
@@ -279,7 +291,7 @@ async function replay(page) {
     if (logoUrl) {
       equal(await logo.getAttribute('src'), logoUrl, `Source du logo de l’espace ${name}`);
       await page.waitForFunction(() => {
-        const image = document.querySelector('main header img');
+        const image = document.querySelector('.gaia-brand img');
         return image?.complete && image.naturalWidth > 0;
       });
     }

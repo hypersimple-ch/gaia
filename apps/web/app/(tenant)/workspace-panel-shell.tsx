@@ -73,11 +73,11 @@ export function WorkspacePanelShell({
         )}
         {history === null && <p className="workspace-history-heading">Historique indisponible.</p>}
       </WorkspaceSidebar>
-      <div className={`workspace-panel-shell ${wrapperClassName}`}>
+      <main className={`workspace-panel-shell ${wrapperClassName}`}>
         <GaiaPanel headingId={headingId} title={title}>
           {children}
         </GaiaPanel>
-      </div>
+      </main>
     </div>
   );
 }

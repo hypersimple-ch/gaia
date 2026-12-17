@@ -68,7 +68,7 @@ export default async function replayCli(page, tenants, deploymentRefusal, provis
     await heading('Connexion').waitFor();
     await page.getByText(`Espace de ${name}`, { exact: true }).waitFor();
     await page.waitForFunction(src => {
-      const image = document.querySelector('main header img');
+      const image = document.querySelector('.gaia-brand img');
       return image?.getAttribute('src') === src && image.complete && image.naturalWidth > 0;
     }, logo);
     await submitCredentials(password);

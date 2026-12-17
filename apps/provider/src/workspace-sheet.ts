@@ -2,6 +2,10 @@ import { inventoryHref, inventoryView } from './inventory-view.ts';
 import { connectionChoiceLabel, firstParam, selectedConnection, serviceIaConnectionHref } from './service-ia.ts';
 
 export type WorkspaceSection = 'branding' | 'access' | 'capabilities' | 'catalogue' | 'credits';
+// The tabs of a fiche d’espace, as it shows them and as the tab of the browser names them.
+export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
+  branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Routes IA', credits: 'Crédits IA',
+};
 export type WorkspaceSearchParams = {
   vue?: string | string[];
   q?: string | string[];

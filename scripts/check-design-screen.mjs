@@ -73,7 +73,9 @@ async function inspectScreen(browser, site, check, render, pass, viewport, { sig
     const answers = await answerRequests(page, render.reponses, donnees);
     const path = typeof render.path === 'function' ? render.path(donnees) : render.path;
     const response = await page.goto(`${origin}${path}`);
-    if (!response?.ok()) throw Error(`l’écran ne répond pas (HTTP ${response?.status() ?? 'inconnu'}).`);
+    if (render.statut === undefined ? !response?.ok() : response?.status() !== render.statut) {
+      throw Error(`l’écran ne répond pas${render.statut === undefined ? '' : ` par ${render.statut}`} (HTTP ${response?.status() ?? 'inconnu'}).`);
+    }
     const capturePath = captures?.enabled ? captureOf(captures.dir, render, pass, viewport) : null;
     const nothingLeft = () => {
       if (escaped.length) throw Error(`l’écran a demandé des adresses hors de la machine, refusées : ${[...new Set(escaped)].join(', ')}.`);

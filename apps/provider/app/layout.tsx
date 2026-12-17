@@ -8,7 +8,11 @@ import '@gaia/ui/styles.css';
 
 // Every HTML response needs a fresh CSP nonce and may depend on the provider session.
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Console fournisseur Gaia' };
+// Each page names itself in the tab (src/page-title.ts); the icon is the ring of Gaia, as in the application.
+export const metadata: Metadata = {
+  title: 'Console Gaia',
+  icons: { icon: { url: '/icon.svg', type: 'image/svg+xml' }, apple: '/apple-icon.png' },
+};
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const nonce = (await headers()).get('x-gaia-csp-nonce') ?? undefined;

@@ -4,14 +4,11 @@ import { providerRuntime } from '../../../lib/runtime';
 import { listServicesWithConnections } from '../../../src/ai-services';
 import { workspaceSheetStatus } from '../../../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../../../src/workspaces';
-import { workspaceSheetBack, workspaceSheetHref, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
+import { workspaceSheetBack, workspaceSheetHref, workspaceSectionLabels, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
 import { ProviderConsole } from '../../provider-console';
 import { hasWorkspaceRecovery, WorkspaceRecovery } from '../../recovery-actions';
 import './workspace-sheet.css';
 
-const labels: Record<WorkspaceSection, string> = {
-  branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Routes IA', credits: 'Crédits IA',
-};
 // Assistance returns with the assistance itself (#56, #205).
 const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits'] as const;
 
@@ -68,7 +65,7 @@ export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, 
         <GaiaTabNavigation aria-label="Réglages de l’espace">
           {sections.map(item => (
             <a key={item} href={href(item)} aria-current={section === item ? 'page' : undefined}>
-              {labels[item]}
+              {workspaceSectionLabels[item]}
             </a>
           ))}
         </GaiaTabNavigation>
@@ -76,7 +73,7 @@ export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, 
           <Notice note>Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.</Notice>
         )}
         <section className="sheet-content" aria-labelledby="sheet-section-title">
-          <h2 id="sheet-section-title" className="sr-only">{labels[section]}</h2>
+          <h2 id="sheet-section-title" className="sr-only">{workspaceSectionLabels[section]}</h2>
           {children}
         </section>
       </div>

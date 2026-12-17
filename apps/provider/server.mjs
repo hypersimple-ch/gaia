@@ -46,7 +46,12 @@ const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, 
   // Let Next cache the build files it resolves, not requests that could normalize to an app route.
   const buildAsset = !dev && (request.method === 'GET' || request.method === 'HEAD')
     && /^\/_next\/static\/(?:[\w-]+\/)*[\w-][\w.-]*(?:\?|$)/.test(request.url ?? '');
-  if (!buildAsset) response.setHeader('Cache-Control', 'no-store');
+  // The tab icons may stay in the browser cache: an icon answered no-store keeps Chrome from restoring a page
+  // from its back-forward cache (#280). They are public files, the same for everyone.
+  const tabIcon = (request.method === 'GET' || request.method === 'HEAD')
+    && /^\/(?:icon\.svg|apple-icon\.png)(?:\?|$)/.test(request.url ?? '');
+  if (tabIcon) response.setHeader('Cache-Control', 'public, max-age=3600');
+  else if (!buildAsset) response.setHeader('Cache-Control', 'no-store');
 
   void handle(request, response).catch(() => {
     providerLog('Erreur interne dans la console fournisseur.', 'error');

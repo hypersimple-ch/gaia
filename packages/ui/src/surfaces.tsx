@@ -2,15 +2,19 @@ import type { ReactNode } from "react";
 import { ScreenThemeProvider } from "./screen-theme";
 import { brandingTheme } from "./theme";
 
+type GaiaScreenBranding = { color: string } & (
+  { kind: "provider" } | { kind: "enterprise"; name: string; logoUrl?: string | null }
+);
+
 export function GaiaScreen({ branding, children }: {
-  branding?: { color: string } & (
-    { kind: "provider" } | { kind: "enterprise"; name: string; logoUrl?: string | null }
-  );
+  branding?: GaiaScreenBranding;
   children: ReactNode;
 }) {
   const theme = branding ? brandingTheme(branding.color) : undefined;
+  // The page puts its own <main> around its content: the brand above it, and a sidebar beside it, stay out
+  // of the main landmark, so that a screen reader does not announce them as the content (#280).
   return (
-    <main className="gaia-screen" style={theme}>
+    <div className="gaia-screen" style={theme}>
       <div className={branding?.kind === "provider" ? "gaia-shell gaia-shell-provider" : "gaia-shell"}>
         {branding && (
           <header className="gaia-brand">
@@ -29,7 +33,7 @@ export function GaiaScreen({ branding, children }: {
         )}
         <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -48,5 +52,27 @@ export function GaiaPanel({ headingId, title, description, variant, children }: 
       </div>
       {children}
     </section>
+  );
+}
+
+// A page that only says where one stands, with one way on: « Page introuvable », « Espace indisponible »,
+// « Console indisponible ». A card in the middle, without the sidebar, under the apparence of the espace when
+// it can be read; its action is the first stop of Tab.
+export function GaiaStatusPage({ headingId, title, message, action, branding }: {
+  headingId: string;
+  title: string;
+  message: string;
+  action: ReactNode;
+  branding?: GaiaScreenBranding;
+}) {
+  return (
+    <GaiaScreen branding={branding}>
+      <main>
+        <GaiaPanel headingId={headingId} title={title}>
+          <p>{message}</p>
+          <div>{action}</div>
+        </GaiaPanel>
+      </main>
+    </GaiaScreen>
   );
 }

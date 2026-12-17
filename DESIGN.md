@@ -835,6 +835,11 @@ au focus clavier ou au clic/appui). Y garder en clair les états réels, les ét
 vides, les messages de validation et les aides courtes de champ. Dans
 l’application, décider au cas par cas : ses phrases d’explication restent en clair.
 
+Le titre de l’onglet du navigateur nomme la page, puis le produit : « <page> · Gaia » dans l’application,
+« <page> · Console Gaia » dans la console. L’icône d’onglet est l’anneau de Gaia, dans les deux applications.
+Une adresse inconnue mène à « Page introuvable », et une erreur imprévue à une page d’erreur, en français, avec
+un lien de retour.
+
 <!-- impeccable:design-map -->
 Name: Gaia — application
 Colors: primary: nuit #263E6C; secondary: rouge #D4574E; neutral: obsidienne #0F1115; primary: nuit-doux #E5E8ED; secondary: rouge-fond #FDF5F4; neutral: blanc #FFFFFF; neutral: gris-texte #5B6270 (+11 more in the sidecar)

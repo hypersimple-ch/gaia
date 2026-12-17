@@ -1,11 +1,12 @@
 import { requireProviderSession } from '../../lib/session';
 import { feedbackDate, feedbackPageLabel, silentSpacesSentence } from '../../src/feedback';
 import { workspaceSheetHref } from '../../src/workspace-sheet';
+import { consoleTabTitle } from '../../src/page-title';
 import { ProviderConsole } from '../provider-console';
 import { FeedbackList } from './feedback-list';
 import './avis.css';
 
-export const metadata = { title: 'Avis' };
+export const metadata = { title: consoleTabTitle('Avis') };
 
 // The avis d’utilisateur of every espace (ticket #240), read from the espaces themselves at each display:
 // the console keeps none, and logs neither their text nor an address.
