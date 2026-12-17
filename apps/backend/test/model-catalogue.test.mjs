@@ -642,7 +642,7 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   const picker = page.getByRole('button', { name: /Modèle/ });
   await input.fill('Premier texte fictif');
   await send.click();
-  await history.getByText('Gaia Flash · deepseek/deepseek-v4', { exact: false }).waitFor();
+  await history.getByText('Fiction 1', { exact: true }).waitFor();
   await picker.click();
   const choice = page.getByRole('option', { name: new RegExp(longName) });
   assert.match(await choice.innerText(), /Analyse fictive/);
@@ -650,17 +650,26 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await choice.click();
   await input.fill('Deuxième texte fictif');
   await send.click();
-  await history.getByText(`${longName} · fixture/alternate-20261204`, { exact: false }).waitFor();
-  await history.getByText('Gaia Flash · deepseek/deepseek-v4', { exact: false }).waitFor();
+  await history.getByText('Fiction 2', { exact: true }).waitFor();
+  const { id } = (await (await request('/api/chat/threads', { cookie })).json())[0];
+  // Each answer keeps the model it was written with: the server says so, the screen no longer shows it (#281).
+  const answerModels = async () => (await finished(request, cookie, id)).messages
+    .filter(message => message.role === 'assistant').map(message => [message.model.name, message.model.model]);
+  const written = [['Gaia Flash', 'deepseek/deepseek-v4.1-flash-20260910'], [longName, 'fixture/alternate-20261204']];
+  assert.deepEqual(await answerModels(), written);
+  const noModelLine = async () => assert.doesNotMatch(await history.innerText(), /deepseek|fixture\/alternate|qwen|crédits par|Mastra/,
+    'no technical model line under an answer nor in a condensed context');
+  await noModelLine();
   await page.reload();
-  await history.getByText(`${longName} · fixture/alternate-20261204`, { exact: false }).waitFor();
+  await history.getByText('Fiction 2', { exact: true }).waitFor();
+  assert.deepEqual(await answerModels(), written, 'each answer keeps its model after a change of model and a reload');
+  await noModelLine();
   assert.match(await picker.innerText(), new RegExp(longName));
   const sendBounds = await send.boundingBox();
   assert.ok(sendBounds && sendBounds.x >= 0 && sendBounds.x + sendBounds.width <= page.viewportSize().width,
     'an approved long model name keeps the send control within the mobile viewport');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the conversation does not overflow horizontally');
   assert.deepEqual(calls.map(call => call.model), ['deepseek/deepseek-v4.1-flash-20260910', 'fixture/alternate-20261204']);
-  const { id } = (await (await request('/api/chat/threads', { cookie })).json())[0];
   const defaultModel = (await (await request('/api/chat/models', { cookie })).json()).models.find(model => model.default);
   for (let i = 0; i < 8; i++) {
     assert.equal((await request(`/api/agent-controller/gaia-chat/sessions/${id}/messages`, { cookie, body: { message: `Échange fictif ${i + 3}`, model: defaultModel.id } })).status, 202);
@@ -673,8 +682,10 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await input.fill('Demande condensée fictive');
   await send.click();
   await history.getByText('Secours conversationnel utilisé', { exact: false }).waitFor();
-  await history.getByText('Contexte condensé par Mastra', { exact: true }).click();
+  await history.getByText('Début de la conversation résumé', { exact: true }).click();
   await history.getByText('Synthèse fictive : dossier BLEU-42', { exact: false }).waitFor();
+  await noModelLine();
+  assert.doesNotMatch(await page.locator('body').innerText(), /Mastra/, 'the name of a code library never reaches the screen');
   assert.match(await picker.innerText(), new RegExp(longName));
   await input.fill('Brouillon fictif à garder');
   await send.click();
@@ -682,14 +693,14 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   assert.equal(await input.inputValue(), 'Brouillon fictif à garder');
   assert.match(await picker.innerText(), /Gaia Flash/);
   assert.equal(calls.length, 16);
-  assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 2, 'the completed auxiliary result remains accessible after conversational refusal');
+  assert.equal(await history.getByText('Début de la conversation résumé', { exact: true }).count(), 2, 'the completed auxiliary result remains accessible after conversational refusal');
   const extendedDraft = `Brouillon fictif à garder — ${'suite '.repeat(75)}`.trim();
   await input.fill(extendedDraft);
   await send.click();
   await page.getByText('Limites atteintes', { exact: true }).waitFor();
   assert.equal(await input.inputValue(), extendedDraft);
   assert.equal(calls.length, 17, 'auxiliary usage exhausted the individual limit before another conversational call');
-  assert.equal(await history.getByText('Contexte condensé par Mastra', { exact: true }).count(), 3);
+  assert.equal(await history.getByText('Début de la conversation résumé', { exact: true }).count(), 3);
   assert.equal((await (await request('/api/credits/me', { cookie })).json()).percentUsed, 100);
   await page.waitForFunction(() => document.querySelector('textarea')?.readOnly === true);
   assert.equal(await send.isDisabled(), true, 'a confirmed exhausted individual limit stops another generation without discarding the draft');

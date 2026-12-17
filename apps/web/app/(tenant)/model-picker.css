@@ -18,7 +18,6 @@
 .chat-model-popover .react-aria-ListBoxItem[data-selected] .chat-model-check { opacity: 1; }
 /* DESIGN.md: under forced colours, the tick of the model chosen takes the selection colour of the system. */
 @media (forced-colors: active) { .chat-model-check { color: Highlight !important; } }
-.chat-answer-model { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: 13.5px; }
 .chat-model-picker > [role="status"] { font-size: 13px; color: var(--muted); }
 /* « Modèles indisponibles. Réessayer » : in red like any error, on the line of the menu, where its text starts;
    « Réessayer » (button-tertiary) follows the sentence, with a 44 px zone under a finger. */

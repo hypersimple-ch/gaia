@@ -67,8 +67,3 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
     {loaded && !active && <span role="status">{selection ? 'Préférence retirée. Un secours approuvé peut être utilisé.' : models.length ? 'Choisissez un modèle approuvé.' : 'Aucun modèle disponible.'} <RefreshButton aria-label="Actualiser le catalogue" isPending={refreshing} isDisabled={disabled} onPress={onRefresh} /></span>}
   </div>;
 }
-
-export function AnswerModelLabel({ model }: { model: AnswerModel }) {
-  const perMillion = model.inputCreditsPerMillion !== undefined && model.outputCreditsPerMillion !== undefined;
-  return <small className="chat-answer-model">{model.name} · {model.model} · {model.gateway}/{model.provider} · {perMillion ? `${model.inputCreditsPerMillion} / ${model.outputCreditsPerMillion} crédits par million de tokens` : `${model.inputCredits} / ${model.outputCredits} crédits par jeton`}</small>;
-}
