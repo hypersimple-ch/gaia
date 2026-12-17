@@ -348,20 +348,53 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByText(/1 conversation contient/).waitFor();
   await page.locator('.chat-search-results').getByRole('button', { name: /^Message original/ }).click();
   await history.getByText('Nouvelle variante', { exact: true }).waitFor();
+  // Renamed in its row of the history, from a new conversation: the page stays where it was.
+  const renames = [];
+  page.on('request', request => { if (request.method() === 'PATCH') renames.push(request.postData()); });
+  await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
+  const newConversation = page.getByRole('heading', { name: 'Que voulez-vous faire ?' });
+  await newConversation.waitFor();
   const privateHistory = page.getByRole('navigation', { name: 'Historique privé' });
-  await privateHistory.getByRole('button', { name: 'Message original', exact: true }).waitFor();
+  const originalTitle = privateHistory.getByRole('button', { name: 'Message original', exact: true });
+  await originalTitle.waitFor();
   const menuTrigger = privateHistory.getByRole('button', { name: 'Actions sur Message original' });
-  await menuTrigger.focus();
-  await menuTrigger.press('ArrowDown');
-  const rename = page.getByRole('menuitem', { name: 'Renommer' });
-  await rename.waitFor();
-  assert.equal(await rename.evaluate(element => document.activeElement === element), true);
-  await rename.press('Enter');
-  const title = page.getByRole('textbox', { name: 'Titre' });
-  await title.fill('Historique renommé');
-  await assertFieldHover(title);
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await privateHistory.getByRole('button', { name: 'Historique renommé', exact: true }).waitFor();
+  const titleField = privateHistory.getByRole('textbox', { name: 'Titre de la conversation' });
+  const isFocused = locator => locator.evaluate(element => document.activeElement === element);
+  async function renameFromRow() {
+    await menuTrigger.focus();
+    await menuTrigger.press('ArrowDown');
+    const rename = page.getByRole('menuitem', { name: 'Renommer' });
+    await rename.waitFor();
+    assert.equal(await isFocused(rename), true);
+    await rename.press('Enter');
+    await titleField.waitFor();
+    // The current title, wholly selected, in the field that has the focus.
+    assert.deepEqual(await titleField.evaluate(field => [document.activeElement === field, field.value, field.selectionStart, field.selectionEnd]),
+      [true, 'Message original', 0, 'Message original'.length]);
+    assert.equal(await page.getByRole('button', { name: 'Enregistrer' }).count(), 0);
+  }
+  // Escape gives back the title before, and the focus to it.
+  await renameFromRow();
+  await page.keyboard.type('Titre abandonné');
+  await titleField.press('Escape');
+  await originalTitle.waitFor();
+  assert.equal(await isFocused(originalTitle), true);
+  // An empty title keeps the title before, without asking the espace.
+  await renameFromRow();
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('   ');
+  await titleField.press('Enter');
+  await originalTitle.waitFor();
+  assert.deepEqual(renames, []);
+  // Enter saves; a line break pasted becomes a space.
+  await renameFromRow();
+  await page.keyboard.insertText('Historique\nrenommé');
+  await titleField.press('Enter');
+  const renamedTitle = privateHistory.getByRole('button', { name: 'Historique renommé', exact: true });
+  await renamedTitle.waitFor();
+  assert.equal(await isFocused(renamedTitle), true);
+  assert.deepEqual(renames, [JSON.stringify({ title: 'Historique renommé' })]);
+  assert.equal(await newConversation.isVisible(), true);
   await privateHistory.getByRole('button', { name: 'Actions sur Historique renommé' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
   await page.getByText(/Votre mémoire personnelle et vos documents externes ne sont pas touchés/).waitFor();
@@ -383,17 +416,6 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversations supprimées/).waitFor();
 });
-
-// A field of the chat under the mouse, when it has not the focus, takes the border gris-texte and the background
-// fond-neutre (DESIGN.md), as the fields of @gaia/ui do.
-async function assertFieldHover(field) {
-  await field.evaluate(element => element.blur());
-  await field.hover();
-  await field.page().waitForTimeout(300);
-  const look = await field.evaluate(element => [getComputedStyle(element).borderTopColor, getComputedStyle(element).backgroundColor]);
-  assert.deepEqual(look, ['rgb(91, 98, 112)', 'rgb(241, 244, 248)']);
-  await field.focus();
-}
 
 // The send button under the mouse takes the hover of the primary button of the espace (DESIGN.md, survol-principal).
 async function assertPrimaryHover(button) {

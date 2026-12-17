@@ -253,6 +253,29 @@ components:
     height: "34px"
     borderColor: "{colors.gris-contour}"
     borderWidth: "1px"
+  # Champ de renommage dans une ligne de l’historique.
+  sidebar-item-field:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    minHeight: "34px"
+    # Plus le bord de 1 px : le texte reste où était le titre.
+    padding: "5px 13px"
+  # Le même, pendant l’enregistrement.
+  sidebar-item-field-pending:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.gris-texte}"
+    rounded: "{rounded.controle}"
+    minHeight: "34px"
+    padding: "5px 13px"
+  # Champ de renommage du titre, dans l’en-tête de la conversation.
+  title-field:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.title}"
+    rounded: "{rounded.controle}"
+    height: "40px"
+    padding: "0 13px"
   confirmation-card:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -468,8 +491,11 @@ selecteurs:
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
   source-number: prevue
-  sidebar-item: [".chat-history-row:not([data-selected])", ".workspace-nav-link:not([aria-current])", '.gaia-sidebar-item:not([data-current="true"])']
-  sidebar-item-selected: [".chat-history-row[data-selected]", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
+  sidebar-item: [".chat-history-row:not([data-selected], [data-editing])", ".workspace-nav-link:not([aria-current])", '.gaia-sidebar-item:not([data-current="true"])']
+  sidebar-item-selected: [".chat-history-row[data-selected]:not([data-editing])", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
+  sidebar-item-field: [".gaia-title-field[data-multiline] .gaia-title-field-input:not([readonly])"]
+  sidebar-item-field-pending: [".gaia-title-field[data-multiline] .gaia-title-field-input[readonly]"]
+  title-field: [".gaia-title-field:not([data-multiline]) .gaia-title-field-input:not([readonly])"]
   confirmation-card: prevue
   dialog: [".gaia-modal"]
   login-card: [".auth-panel"]
@@ -543,6 +569,9 @@ Dans une barre latérale, la ligne en cours (la conversation ouverte, la page ou
 une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « ligne
 choisie » (`0 1px 2px` à 20 %, `0 3px 8px` à 14 %), dans l’application comme dans la
 console. C’est la seule ligne de la barre qui porte une ombre.
+
+On renomme une conversation là où son titre est affiché, dans sa ligne ou dans l’en-tête,
+sans boutons : Entrée enregistre, Échap annule, quitter le champ enregistre.
 
 `ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`) de
 la taille. Un bouton à texte (principal, secondaire, dangereux) fait 36 px de haut sur
