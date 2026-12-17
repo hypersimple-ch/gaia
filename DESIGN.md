@@ -13,6 +13,9 @@ colors:
   gris-filet: "#E2E7ED"
   fond-neutre: "#F1F4F8"
   bulle-utilisateur: "#DDE4EC"
+  survol-principal: "#475B82"
+  survol-secondaire: "#DDE4EC"
+  survol-barre: "#D0D8E1"
   rouge: "#D4574E"
   rouge-texte: "#B9453B"
   rouge-fond: "#FDF5F4"
@@ -23,7 +26,7 @@ colors:
   connexion-haut: "#E6EBF1"
   connexion-milieu: "#F3F5F8"
 # Nuances de marque : dans un espace, ces couleurs gardent leur clarté et prennent la teinte de la couleur primaire.
-nuances: [nuit-doux, bulle-utilisateur, gris-champ, barre-haut, barre-bas]
+nuances: [nuit-doux, bulle-utilisateur, gris-champ, barre-haut, barre-bas, survol-secondaire, survol-barre]
 typography:
   display:
     fontFamily: "Outfit, system-ui, sans-serif"
@@ -555,6 +558,16 @@ une notification) gardent leur taille et reçoivent la même zone. Un libellé d
 n’est jamais coupé ni abrégé : il revient à la ligne. La largeur suit le contenu, sauf
 demande explicite (`fullWidth`), notamment à la connexion.
 À l’appui, les boutons rétrécissent de 1,5 % ; avec mouvement réduit, leur taille reste stable.
+
+Au survol, à la souris : un champ (texte, plusieurs lignes, nombre, date, liste, recherche) prend
+le bord `gris-texte` et le fond `fond-neutre`, sauf la zone de saisie du chat et la recherche de
+l’historique, qui gardent leur aspect ; le bouton principal prend `survol-principal`, la couleur
+primaire corrigée mélangée à 15 % vers la couleur de son texte (`#CEAB41` sous *Jaune*), ou dans
+l’autre sens si son texte n’y gardait pas 4,5:1 ; le bouton secondaire prend `survol-secondaire`,
+un lien de la barre latérale `survol-barre`. Le survol ne remplace pas l’anneau de focus.
+Sur écran tactile, les champs de saisie passent à 16 px, connexion comprise : en dessous, Safari
+sur iPhone agrandit la page à chaque appui dans un champ. Ailleurs, ils restent à 15 px
+(`typography.body`).
 
 Un bouton qui supprime ou qui coupe (`destructive`) est rouge pâle à texte rouge :
 fond `rouge-bouton-fond`, texte `rouge-texte`, contour `rouge` (`#D4574E`), à la
