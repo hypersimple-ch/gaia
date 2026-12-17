@@ -657,7 +657,8 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
     .filter(message => message.role === 'assistant').map(message => [message.model?.name, message.model?.model]);
   const written = [['Gaia Flash', 'deepseek/deepseek-v4.1-flash-20260910'], [longName, 'fixture/alternate-20261204']];
   assert.deepEqual(await answerModels(), written);
-  const noModelLine = async () => assert.doesNotMatch(await history.innerText(), /deepseek|fixture\/alternate|qwen|crédits par|Mastra/,
+  // The conversation itself: the page holds other logs, the announcers of react-aria.
+  const noModelLine = async () => assert.doesNotMatch(await page.locator('.chat-messages').innerText(), /deepseek|fixture\/alternate|qwen|crédits par|Mastra/,
     'no technical model line under an answer nor in a condensed context');
   await noModelLine();
   await page.reload();
