@@ -3,7 +3,7 @@
 import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
-import { ActionButton, Button, GaiaMarkdown, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
+import { ActionButton, Button, focusPageTitle, GaiaMarkdown, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
@@ -11,6 +11,8 @@ import { formatCreditLabel } from '../../lib/credit-display';
 import { WorkspaceSidebar } from './workspace-sidebar';
 import { sessionFetch } from '../../lib/session-fetch';
 import { chatTabTitle } from '../../lib/page-title';
+import { conversationAddress, whereBack, workspacePageOf } from '../../lib/return-rule';
+import { currentAddress, workspaceTrail } from '../../lib/workspace-return';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
 type SnapshotMessage = { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage };
@@ -72,6 +74,24 @@ function replaceUrl(url: string, syncRouter = false) {
   window.history.replaceState(syncRouter ? null : window.history.state, '', url);
 }
 
+// A new entry in the history of the browser, known to the router: the Back button leads back to the page before
+// (#335, the search and a new conversation).
+function pushUrl(url: string) {
+  if (currentAddress() !== url) window.history.pushState(null, '', url);
+}
+
+// Whether the entry before this one, in the history of the browser, is this address shown by this very page:
+// leading back there is then the Back button itself. A browser that does not tell (no Navigation API) gets a
+// new entry instead.
+function previousEntryIs(address: string) {
+  const { navigation } = window as unknown as { navigation?: { currentEntry: { index: number } | null; entries(): { url: string | null; sameDocument: boolean }[] } };
+  const index = navigation?.currentEntry?.index ?? -1;
+  const previous = index > 0 ? navigation?.entries()[index - 1] : undefined;
+  if (!previous?.sameDocument || !previous.url) return false;
+  const { pathname, search } = new URL(previous.url);
+  return pathname + search === address;
+}
+
 export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, initialPercent, initialExhausted, children }: { email: string; admin: boolean; collectsFeedback: boolean; sidebarCollapsed: boolean; initialPercent: number | null; initialExhausted: boolean; children: ReactNode }) {
   const router = useRouter();
   const catalogue = useModelCatalogue();
@@ -85,7 +105,10 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const refocusHeaderMenu = useRef(false);
   const [selected, setSelected] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [search, setSearch] = useState(false);
+  const [search, setSearchShown] = useState(false);
+  // What the last press decided, before the page shows it: a field that takes the focus opens the search once.
+  const searching = useRef(false);
+  const setSearch = (shown: boolean) => { searching.current = shown; setSearchShown(shown); };
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string>();
@@ -102,11 +125,22 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const [copied, setCopied] = useState<string>();
   const end = useRef<HTMLDivElement>(null);
   // Folded, the bar sends the focus where its command leads (#333): the loupe to the field of the page
-  // « Recherche », « + » to the field of the message, once the page shows it.
+  // « Recherche », « + » to the field of the message, once the page shows it. After a return (#335) the focus
+  // goes where one is back: in a conversation, in the field of the message; on the page « Recherche », in
+  // its field where the page shows one, on its title otherwise.
   const searchField = useRef<HTMLInputElement>(null);
   const messageField = useRef<HTMLTextAreaElement>(null);
-  const [messageFocus, setMessageFocus] = useState(0);
-  useEffect(() => { if (messageFocus) messageField.current?.focus(); }, [messageFocus]);
+  const [focusAsked, setFocusAsked] = useState(0);
+  const askFocus = () => setFocusAsked(count => count + 1);
+  useEffect(() => {
+    if (!focusAsked) return;
+    if (!search) messageField.current?.focus();
+    else if (searchField.current?.getClientRects().length) searchField.current.focus();
+    else focusPageTitle(document.querySelector<HTMLElement>('.chat-workspace h1'));
+    // Only a request for the focus moves it: the page shown is read as it is then.
+  }, [focusAsked]);
+  // Whether this page was reached by a return, read once when it shows.
+  const returned = useRef<boolean>(undefined);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   useEffect(() => setPercent(initialPercent), [initialPercent]);
@@ -132,6 +166,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     let disposed = false;
     const params = new URLSearchParams(window.location.search);
     setSearch(params.has('search'));
+    returned.current ??= workspaceTrail.arrive(workspacePageOf(currentAddress()));
     void (async () => {
       const seq = ++threadsRequestSeq.current;
       const response = await sessionFetch('/api/chat/threads');
@@ -150,21 +185,91 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       if (disposed) return;
       setReady(true);
       // « + » of the rail on another page leads here: the new conversation opens with the cursor in its field.
-      if (sidebarCollapsed && params.has('new') && !params.has('search') && window.matchMedia('(width > 48rem)').matches) setMessageFocus(count => count + 1);
+      // Back here after a second press on another page: the focus goes where the page says.
+      if (returned.current || sidebarCollapsed && params.has('new') && !params.has('search') && window.matchMedia('(width > 48rem)').matches) askFocus();
+      returned.current = false;
     });
     return () => { disposed = true; };
   }, [selectionKey, sidebarCollapsed]);
   // The header leaves the page with what replaces the conversation: its title is no longer renamed there.
   const stopRenamingInHeader = () => setRenaming(current => current?.place === 'header' ? undefined : current);
-  function openSearch() {
-    if (search) return;
-    stopRenamingInHeader();
-    setSearch(true);
-    replaceUrl(selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
+  // Where one is, as an address that leads back here: the conversation shown may come from what the browser
+  // remembered, without being in the address.
+  const shownAddress = () => search ? (selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1') : conversationAddress(selected);
+  // A command opens the search or a new conversation: where one is stays in the history of the browser and in
+  // the trail, so that the Back button and a second press lead back to the same place (#335).
+  function leaveFor(page: 'search' | 'new') {
+    const from = shownAddress();
+    if (currentAddress() !== from) replaceUrl(from, true);
+    workspaceTrail.enter(page, from);
   }
-  function closeSearch() {
-    setSearch(false); setQuery('');
-    replaceUrl(selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
+  function openSearch() {
+    if (searching.current) return;
+    stopRenamingInHeader();
+    leaveFor('search');
+    setSearch(true);
+    pushUrl(selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
+  }
+  // The conversation shown changes, or a new one starts.
+  function show(id?: string) {
+    restoreOnRead.current = Boolean(id);
+    if (!id) catalogue.restorePreference();
+    if (id) localStorage.setItem(selectionKey, id);
+    else localStorage.removeItem(selectionKey);
+    setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
+    setError(''); setConnectionLost(false); request.current = undefined;
+  }
+  // The chat shows what the address says: after the Back or Forward button of the browser, and after a return.
+  function showAddress() {
+    const params = new URLSearchParams(window.location.search);
+    setSearch(params.has('search'));
+    if (!params.has('search')) setQuery('');
+    stopRenamingInHeader();
+    // Until the history is read, the page opening shows the conversation of the address it opened at.
+    if (ready) {
+      const asked = params.has('new') ? undefined : params.get('thread') ?? selected;
+      // A conversation deleted since shows a new one in its place, as when the page opens.
+      const id = asked === selected || threads.some(thread => thread.id === asked) ? asked : undefined;
+      if (id !== selected) show(id);
+    }
+    if (workspaceTrail.arrive(workspacePageOf(currentAddress()))) askFocus();
+  }
+  const onHistory = useRef(showAddress);
+  onHistory.current = showAddress;
+  useEffect(() => {
+    const listen = () => onHistory.current();
+    window.addEventListener('popstate', listen);
+    return () => window.removeEventListener('popstate', listen);
+  }, []);
+  // Back where one was (#335): a second press on the loupe or on « + », the cross of the search, Escape. What
+  // decides is lib/return-rule: nothing happens while a typed message would be lost, nor, by Escape, on a new
+  // conversation one did not come to from elsewhere. True when the page leads back.
+  function goBack(page: 'search' | 'new', by: 'press' | 'escape' = 'press') {
+    const cameFrom = workspaceTrail.back(page);
+    // A press again while the page before is on its way (through the history of the browser, or as a new page)
+    // does nothing more. Until the history is read, the page only leads back where one was: it does not know
+    // yet what it shows.
+    if (workspaceTrail.leaving || !ready && !cameFrom) return false;
+    const to = whereBack({ page, by, cameFrom, unsaved: { message: Boolean(draft.trim()) }, conversations: ready ? threads.map(thread => thread.id) : undefined, shown: selected });
+    if (!to) return false;
+    workspaceTrail.leave(page);
+    if (new URL(to, window.location.href).pathname !== '/') {
+      // Another page (the Administration, the Réglages): it puts the focus on its title when it shows.
+      window.location.assign(to);
+    } else if (previousEntryIs(to)) {
+      window.history.back();
+    } else {
+      pushUrl(to);
+      showAddress();
+    }
+    return true;
+  }
+  // « + »: a new conversation, with an entry in the history of the browser; pressed again on a new conversation,
+  // back where one was.
+  function pressNew() {
+    if (!selected && !search) return void goBack('new');
+    leaveFor('new');
+    navigate(undefined, 'push');
   }
   async function rename(id: string, title: string) {
     const response = await sessionFetch(`/api/chat/threads/${id}`, {
@@ -182,17 +287,15 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     refocusHeaderMenu.current = false;
     headerMenu.current?.focus();
   }, [renaming]);
-  function navigate(id?: string) {
+  function navigate(id?: string, entry: 'replace' | 'push' = 'replace') {
     setSearch(false); setQuery('');
-    replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1', true);
+    if (entry === 'push') pushUrl(conversationAddress(id));
+    else replaceUrl(conversationAddress(id), true);
+    // A conversation is left by no second press: where one was is forgotten.
+    workspaceTrail.arrive(id ? undefined : 'new');
     stopRenamingInHeader();
     if (id && id === selected) return;
-    restoreOnRead.current = Boolean(id);
-    if (!id) catalogue.restorePreference();
-    if (id) localStorage.setItem(selectionKey, id);
-    else localStorage.removeItem(selectionKey);
-    setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
-    setError(''); setConnectionLost(false); request.current = undefined;
+    show(id);
   }
   useEffect(() => {
     if (!selected) return;
@@ -207,6 +310,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         restoreOnRead.current = false;
         localStorage.removeItem(selectionKey);
         replaceUrl('/?new=1', true);
+        workspaceTrail.arrive('new');
         setSelected(undefined);
         setSnapshot(undefined);
         setEditingId(undefined);
@@ -296,6 +400,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         const { id } = await response.json() as { id: string };
         localStorage.setItem(selectionKey, id);
         replaceUrl(`/?thread=${encodeURIComponent(id)}`, true);
+        workspaceTrail.arrive(undefined);
         setSelected(id);
       } else {
         setStreamGeneration(count => count + 1);
@@ -352,19 +457,22 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   </form>;
   return <div className="private-chat">
     <WorkspaceSidebar email={email} admin={admin} collectsFeedback={collectsFeedback} creditLabel={formatCreditLabel(percent)} defaultCollapsed={sidebarCollapsed}
+      // Escape leads back from what opens for a moment: the search, a new conversation still empty.
+      onEscape={() => search ? goBack('search', 'escape') : !selected && goBack('new', 'escape')}
       railTop={[
-        { id: 'search', label: 'Rechercher', icon: 'loupe', current: search, onPress: () => { if (search) searchField.current?.focus(); else openSearch(); } },
-        { id: 'new', label: 'Nouvelle conversation', icon: 'plus', variant: 'new', disabled: !ready || pending, onPress: () => { navigate(); setMessageFocus(count => count + 1); } },
+        { id: 'search', label: 'Rechercher', icon: 'loupe', current: search, onPress: () => { if (search) goBack('search'); else openSearch(); } },
+        { id: 'new', label: 'Nouvelle conversation', icon: 'plus', variant: 'new', disabled: !ready || pending, onPress: () => { const opens = Boolean(selected) || search; pressNew(); if (opens) askFocus(); } },
       ]}>
-      <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} />
-      <Button className="chat-new" onPress={() => navigate()} isDisabled={!ready || pending}><Pictogram name="plus" />Nouvelle conversation</Button>
+      {/* Typing in the field, or pressing it while it has the focus, opens the search as taking the focus does. */}
+      <HistorySearchField query={query} active={search} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')} />
+      <Button className="chat-new" onPress={pressNew} isDisabled={!ready || pending}><Pictogram name="plus" />Nouvelle conversation</Button>
       <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
         renaming={renaming?.place === 'row' ? renaming.id : undefined} onRename={thread => setRenaming({ id: thread.id, place: 'row' })}
         onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename}
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     </WorkspaceSidebar>
     <main className={`chat-workspace${empty && !search ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
-      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={closeSearch} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
+      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={() => goBack('search')} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
       <header className="chat-header">
         {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
           ? <ConversationTitleField title={snapshot.title || ''} onSave={title => rename(snapshot.id, title)}

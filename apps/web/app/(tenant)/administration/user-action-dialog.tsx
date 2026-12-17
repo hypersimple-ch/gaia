@@ -4,6 +4,7 @@ import { CopyableField, GaiaCheckbox, GaiaModal, Input, Label, TextField } from 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { sessionFetch } from "../../../lib/session-fetch";
+import { useUnsavedText } from "../../../lib/workspace-return";
 import { AdminDate, type Invitation, type InvitationLink, type Member, type Rights } from "./admin-data";
 
 export type UserAction =
@@ -112,6 +113,8 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; email?: boolean }>();
   const [handoff, setHandoff] = useState<(InvitationLink & { email: string })>();
+  // An invitation in progress: nothing leads back from the Administration until it is created or dropped (#335).
+  useUnsavedText("invitation", action.kind === "create" && !handoff);
   const content = text[action.kind];
   const target = action.kind === "create" ? undefined : action.target;
   const editRights = action.kind === "create" || action.kind === "member-rights" || action.kind === "invitation-rights";

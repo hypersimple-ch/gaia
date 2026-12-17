@@ -36,7 +36,12 @@ export function HistorySearchField({ query, active, onChange, onOpen, onClose, i
   return <SearchField className={`chat-history-search${inline ? ' chat-history-search-inline' : ''}`} value={query} onChange={onChange} data-active={active || undefined} isDisabled={disabled}>
     <Label className="chat-visually-hidden">Rechercher une conversation</Label>
     <Pictogram name="loupe" />
-    <Input ref={input} placeholder="Rechercher" onFocus={onOpen} />
+    {/* Escape closes the search (#335), with what was typed in it: the text of a search is not kept. */}
+    <Input ref={input} placeholder="Rechercher" onFocus={onOpen} onClick={onOpen} onKeyDown={event => {
+      if (event.key !== 'Escape' || !active || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      onClose();
+    }} />
     {active && <Button slot={null} aria-label="Effacer la recherche" onPress={onClose}><Pictogram name="croix" /></Button>}
   </SearchField>;
 }

@@ -586,6 +586,244 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   assert.equal(credits.exec(await page.locator('.workspace-account summary').innerText())?.[0], creditsInMenu);
 });
 
+// Where one was (#335). A second press on the command of the page shown, or of what is open, leads back where
+// one was; Escape does the same for what opens for a moment, never for a whole page; nothing leads back while a
+// typed text would be lost; the Back button of the browser leads to the same place. Bar open, then folded.
+test('web: a second press and Escape lead back where one was, bar open and folded, never losing a typed text; the Back button of the browser leads to the same place', { timeout: 300_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  assert.equal((await f.complete('Message original')).status, 'complete');
+  assert.equal((await f.request('/api/feedback/setting', { enabled: true }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
+  const page = await signedInPage(t, f, { port, origin });
+  const conversation = `/?thread=${f.id}`;
+  const address = () => { const { pathname, search } = new URL(page.url()); return pathname + search; };
+  // The place of the page in the history of the browser: the Back button leads to the one before.
+  const place = () => page.evaluate(() => window.navigation.currentEntry.index);
+  const log = page.getByRole('log');
+  const message = page.getByRole('textbox', { name: 'Votre message' });
+  const heading = name => page.getByRole('heading', { name, exact: true });
+  const link = name => page.getByRole('link', { name, exact: true });
+  const newConversation = heading('Que voulez-vous faire ?');
+  const hasFocus = locator => locator.evaluate(element => document.activeElement === element);
+  // Back in the conversation of before: its messages, its address, the cursor in « Écrivez votre demande ».
+  const backInConversation = async (expected = conversation) => {
+    await log.getByText('Message original', { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'Écrivez votre demande');
+    assert.equal(address(), expected);
+  };
+  // Back on a page that is not a conversation: its title has the focus, without a ring.
+  const backOnPage = async (name, path) => {
+    await heading(name).waitFor();
+    await page.waitForFunction(() => document.activeElement === document.querySelector('main h1'));
+    assert.equal(await page.locator('main h1').evaluate(title => getComputedStyle(title).outlineStyle), 'none', `anneau sur le titre « ${name} »`);
+    assert.equal(address(), path);
+  };
+  // What must not lead anywhere: a moment later, the page is still the one it was.
+  const stays = async (path, shown) => {
+    await page.waitForTimeout(400);
+    assert.equal(address(), path);
+    assert.equal(await shown.isVisible(), true, path);
+  };
+
+  await page.goto(`${origin}${conversation}`);
+  await log.getByText('Message original', { exact: true }).waitFor();
+  for (const state of ['ouverte', 'repliée']) {
+    const folded = state === 'repliée';
+    if (folded) {
+      await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+      await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+    }
+    const plus = page.getByRole('button', { name: 'Nouvelle conversation', exact: true });
+    const loupe = page.getByRole('button', { name: 'Rechercher', exact: true });
+    const search = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
+    const openSearch = async () => {
+      await (folded ? loupe : search).click();
+      await heading('Recherche').waitFor();
+    };
+
+    // The search. Opening it leaves an entry in the history of the browser; Escape closes it, with what was
+    // typed in it, and leads back to the conversation, at the place the Back button leads to.
+    const start = await place();
+    await openSearch();
+    assert.equal(address(), `/?search=1&thread=${f.id}`, state);
+    assert.equal(await place(), start + 1, state);
+    await search.fill('Message');
+    await page.getByText(/1 conversation contient/).waitFor();
+    await search.press('Escape');
+    await backInConversation();
+    assert.equal(await heading('Recherche').count(), 0, state);
+    assert.equal(await place(), start, state);
+    if (!folded) assert.equal(await search.inputValue(), '');
+    // The Back button of the browser leads to the same place.
+    await openSearch();
+    await page.goBack();
+    await log.getByText('Message original', { exact: true }).waitFor();
+    assert.equal(await heading('Recherche').count(), 0, state);
+    assert.deepEqual([address(), await place()], [conversation, start], state);
+    // Folded, the loupe pressed again; open, the cross of the field.
+    await openSearch();
+    if (folded) await loupe.click(); else await page.getByRole('button', { name: 'Effacer la recherche' }).click();
+    await backInConversation();
+    assert.equal(await place(), start, state);
+
+    // A new conversation, still empty: « + » pressed again, Escape and the Back button lead back to the
+    // conversation of before.
+    await plus.click();
+    await newConversation.waitFor();
+    assert.deepEqual([address(), await place()], ['/?new=1', start + 1], state);
+    await plus.click();
+    await backInConversation();
+    assert.equal(await place(), start, state);
+    await plus.click();
+    await newConversation.waitFor();
+    await message.focus();
+    await page.keyboard.press('Escape');
+    await backInConversation();
+    await plus.click();
+    await newConversation.waitFor();
+    await page.goBack();
+    await log.getByText('Message original', { exact: true }).waitFor();
+    assert.deepEqual([address(), await place()], [conversation, start], state);
+
+    // With a message typed, nothing leads back: neither « + » pressed again nor Escape.
+    await plus.click();
+    await newConversation.waitFor();
+    await message.fill('Brouillon gardé');
+    await plus.click();
+    await stays('/?new=1', newConversation);
+    await message.focus();
+    await page.keyboard.press('Escape');
+    await stays('/?new=1', newConversation);
+    assert.equal(await message.inputValue(), 'Brouillon gardé', state);
+    // The search opened over it closes without losing it: the text of a search does not count.
+    await openSearch();
+    await search.fill('Message');
+    await search.press('Escape');
+    await newConversation.waitFor();
+    assert.equal(await message.inputValue(), 'Brouillon gardé', state);
+    assert.equal(address(), '/?new=1', state);
+    await message.fill('');
+
+    // Escape closes first what is open on the page, and does one thing only: the menu of the account, which
+    // gives the focus back to its command, then a dialog. The new conversation stays.
+    // From the keyboard: served by `next dev`, the page has the indicator of Next.js over its bottom left corner.
+    if (folded) {
+      const initials = page.getByRole('button', { name: `Compte : ${email}` });
+      await initials.press('Enter');
+      await page.getByRole('dialog', { name: 'Compte' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog', { name: 'Compte' }).waitFor({ state: 'detached' });
+      await page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
+    } else {
+      const account = page.locator('.workspace-account');
+      const line = account.locator('summary');
+      const signOut = account.getByRole('button', { name: 'Se déconnecter' });
+      // The line of the account, pressed again, closes its menu.
+      await line.press('Enter');
+      await signOut.waitFor();
+      await line.press('Enter');
+      await signOut.waitFor({ state: 'hidden' });
+      await line.press('Enter');
+      await signOut.waitFor();
+      await signOut.focus();
+      await page.keyboard.press('Escape');
+      await signOut.waitFor({ state: 'hidden' });
+      assert.equal(await hasFocus(line), true);
+    }
+    await stays('/?new=1', newConversation);
+    const opinion = page.getByRole('button', { name: 'Donner votre avis', exact: true });
+    await opinion.press('Enter');
+    await page.getByRole('dialog').getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await stays('/?new=1', newConversation);
+    await page.waitForFunction(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim()) === 'Donner votre avis');
+    // Nothing is open any more: Escape leads back.
+    await message.focus();
+    await page.keyboard.press('Escape');
+    await backInConversation();
+
+    // The Réglages and the Administration are whole pages: Escape never leaves them.
+    await link('Réglages').click();
+    await heading('Réglages').waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await stays('/reglages', heading('Réglages'));
+    await link('Administration').click();
+    await heading('Administration').waitFor();
+    await link('Journal').click();
+    await page.waitForURL(`${origin}/administration?onglet=journal`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await stays('/administration?onglet=journal', heading('Administration'));
+    // The Back button of the browser still goes from tab to tab.
+    await page.goBack();
+    await page.waitForURL(`${origin}/administration`);
+    await stays('/administration', heading('Administration'));
+    // A credit limit in progress would be lost: « Administration » pressed again does nothing.
+    await link('Crédits').click();
+    await page.getByRole('button', { name: 'Modifier les limites' }).click();
+    const limit = page.getByRole('spinbutton').first();
+    await limit.fill('40');
+    await link('Administration').click();
+    await stays('/administration?onglet=credits', limit);
+    assert.equal(await limit.inputValue(), '40', state);
+    await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+    // « Administration » pressed again, here by Enter, leads back where one was before entering it, whatever
+    // the tab opened since: the Réglages, the focus on their title.
+    await link('Administration').focus();
+    await page.keyboard.press('Enter');
+    await backOnPage('Réglages', '/reglages');
+    // From there the loupe and « + » lead to the chat, and back: Escape closes the search, « + » pressed again
+    // leaves the new conversation.
+    await link('Rechercher').click();
+    await heading('Recherche').waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await backOnPage('Réglages', '/reglages');
+    await link('Nouvelle conversation').click();
+    await newConversation.waitFor();
+    await plus.click();
+    await heading('Réglages').waitFor();
+    assert.equal(address(), '/reglages', state);
+    // « Réglages » pressed again: back in the conversation.
+    await link('Réglages').click();
+    await backInConversation();
+
+    // Reached directly (a link, a bookmark), a page leads back to the last conversation.
+    await page.goto(`${origin}/reglages`);
+    await heading('Réglages').waitFor();
+    await link('Réglages').click();
+    await backInConversation('/');
+    await page.goto(`${origin}${conversation}`);
+    await log.getByText('Message original', { exact: true }).waitFor();
+  }
+
+  // On a phone the bar is on top of the page, behind « Navigation »: the same rule for its commands.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const navigation = page.getByRole('button', { name: 'Navigation' });
+  const showCommands = async () => { if (await navigation.getAttribute('aria-expanded') !== 'true') await navigation.click(); };
+  const plus = page.getByRole('button', { name: 'Nouvelle conversation', exact: true });
+  await showCommands();
+  await plus.click();
+  await newConversation.waitFor();
+  await showCommands();
+  await plus.click();
+  await backInConversation();
+  await showCommands();
+  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).click();
+  await heading('Recherche').waitFor();
+  assert.equal(await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).count(), 1);
+  await page.keyboard.press('Escape');
+  await backInConversation();
+  await showCommands();
+  await link('Réglages').click();
+  await heading('Réglages').waitFor();
+  await showCommands();
+  await link('Réglages').click();
+  await backInConversation();
+});
+
 async function assertPrimaryHover(button) {
   await button.hover();
   await button.page().waitForTimeout(300);
