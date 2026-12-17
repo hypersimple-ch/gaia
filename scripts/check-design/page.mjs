@@ -593,10 +593,13 @@ async function collect({ components, exceptions, interactive, properties, survey
       // A control is seen at rest while the focus is out of it: a page may take the focus back as soon as it
       // loses it, as a modal dialog does. Then another control is given the focus for the time of it.
       const atRest = new Map();
+      // A control the page takes away once the focus leaves it (a title renamed in place, saved or put back
+      // when one leaves its field) is not measured: the page shows it no more.
       const recordRest = () => {
         for (const element of candidates) {
+          if (!element.isConnected) continue;
           const subject = subjectOf(element);
-          if (atRest.has(element) || subject.contains(document.activeElement)) continue;
+          if (atRest.has(element) || !subject || subject.contains(document.activeElement)) continue;
           atRest.set(element, new Map(marksNear(subject).map((mark) => [keyOfMark(mark), mark.signature])));
         }
       };
@@ -604,13 +607,13 @@ async function collect({ components, exceptions, interactive, properties, survey
       await settle();
       recordRest();
       for (const other of candidates) {
-        if (atRest.size === candidates.length) break;
+        if (atRest.size === candidates.filter((candidate) => candidate.isConnected).length) break;
         other.focus({ preventScroll: true, focusVisible: true });
         await settle();
         recordRest();
       }
       const found = [];
-      for (const element of candidates.filter((candidate) => atRest.has(candidate))) {
+      for (const element of candidates.filter((candidate) => atRest.has(candidate) && candidate.isConnected)) {
         pressTab();
         element.focus({ preventScroll: true, focusVisible: true });
         await settle();

@@ -5,7 +5,7 @@ import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
 import { ActionButton, Button, GaiaMarkdown, GaiaSpinner, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChatHistory, ChatSearch, HistoryActions, HistoryRename, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
+import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 import { formatCreditLabel } from '../../lib/credit-display';
 import { WorkspaceSidebar } from './workspace-sidebar';
@@ -78,6 +78,10 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   const [ready, setReady] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [historyAction, setHistoryAction] = useState<HistoryAction>();
+  // The conversation renamed where its title is shown: in its row of the history, or in the header.
+  const [renaming, setRenaming] = useState<{ id: string; place: 'row' | 'header' }>();
+  const headerMenu = useRef<HTMLButtonElement>(null);
+  const refocusHeaderMenu = useRef(false);
   const [selected, setSelected] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [search, setSearch] = useState(false);
@@ -142,14 +146,26 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     setSearch(false); setQuery('');
     replaceUrl(selected ? `/?thread=${encodeURIComponent(selected)}` : '/?new=1');
   }
-  function handleHistoryAction(action?: HistoryAction) {
-    if (action?.kind === 'rename') navigate(action.thread.id);
-    setHistoryAction(action);
+  async function rename(id: string, title: string) {
+    const response = await sessionFetch(`/api/chat/threads/${id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }),
+    });
+    if (!response.ok) throw new Error();
+    setThreads(previous => previous.map(thread => thread.id === id ? { ...thread, title } : thread));
+    setSnapshot(previous => previous?.id === id ? { ...previous, title } : previous);
+    void refreshThreads().catch(() => setError('Historique indisponible.'));
   }
+  // Closed by Enter or Escape, the field of the header gives the focus back to the menu of the header.
+  useEffect(() => {
+    if (renaming || !refocusHeaderMenu.current) return;
+    refocusHeaderMenu.current = false;
+    headerMenu.current?.focus();
+  }, [renaming]);
   function navigate(id?: string) {
     setSearch(false); setQuery('');
     replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1', true);
     if (id && id === selected) return;
+    setRenaming(current => current?.place === 'header' ? undefined : current);
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
     if (id) localStorage.setItem(selectionKey, id);
@@ -315,16 +331,21 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   </form>;
   return <div className="private-chat">
     <WorkspaceSidebar email={email} admin={admin} collectsFeedback={collectsFeedback} creditLabel={formatCreditLabel(percent)}>
-      <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} disabled={historyAction?.kind === 'rename'} />
-      <Button className="chat-new" onPress={() => navigate()} isDisabled={!ready || pending || historyAction?.kind === 'rename'}><Pictogram name="plus" />Nouvelle conversation</Button>
-      <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending || historyAction?.kind === 'rename'} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={handleHistoryAction}
+      <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} />
+      <Button className="chat-new" onPress={() => navigate()} isDisabled={!ready || pending}><Pictogram name="plus" />Nouvelle conversation</Button>
+      <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
+        renaming={renaming?.place === 'row' ? renaming.id : undefined} onRename={thread => setRenaming({ id: thread.id, place: 'row' })}
+        onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename}
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     </WorkspaceSidebar>
-    <section className={`chat-workspace${empty && !search && historyAction?.kind !== 'rename' ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
-      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={closeSearch} inline /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty && historyAction?.kind !== 'rename' ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
+    <section className={`chat-workspace${empty && !search ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
+      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={closeSearch} inline /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
       <header className="chat-header">
-        {historyAction?.kind === 'rename' ? <HistoryRename key={historyAction.thread.id} thread={historyAction.thread} onClose={() => setHistoryAction(undefined)} onRename={(id, title) => { setThreads(previous => previous.map(thread => thread.id === id ? { ...thread, title } : thread)); setSnapshot(previous => previous?.id === id ? { ...previous, title } : previous); void refreshThreads().catch(() => setError('Historique indisponible.')); }} /> : <><h1>{snapshot?.title || 'Conversation privée'}</h1>
-        {snapshot && <HistoryActions thread={snapshot} onAction={handleHistoryAction} disabled={pending} />}</>}
+        {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
+          ? <ConversationTitleField title={snapshot.title || ''} onSave={title => rename(snapshot.id, title)}
+            onClose={how => { refocusHeaderMenu.current = how === 'keyboard'; setRenaming(current => current?.place === 'header' ? undefined : current); }} />
+          : <><h1>{snapshot?.title || 'Conversation privée'}</h1>
+            {snapshot && <HistoryActions thread={snapshot} triggerRef={headerMenu} disabled={pending} onRename={() => setRenaming({ id: snapshot.id, place: 'header' })} onDelete={() => setHistoryAction({ kind: 'delete', thread: snapshot })} />}</>}
       </header>
       <div className="chat-messages" role="log" aria-live="off">
         {visibleMessages.map((message, index) => {
