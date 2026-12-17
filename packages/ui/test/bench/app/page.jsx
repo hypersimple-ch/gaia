@@ -1,4 +1,4 @@
-// The bench opens its pages by their address: /champs, /notification, /dialogue, /menus, /survols, /suppression, /actions, /case, /controles, /mouvements, /marque.
+// The bench opens its pages by their address: /champs, /notification, /dialogue, /menus, /survols, /suppression, /actions, /case, /controles, /mouvements, /marque, /barre, /barre-repliee.
 export default function Bench() {
   return null;
 }
