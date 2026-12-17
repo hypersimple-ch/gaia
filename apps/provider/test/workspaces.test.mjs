@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,8 @@ const slug = 'societe';
 const origin = `https://${slug}.localhost`;
 const secret = 'test-provider-bearer';
 const key = Buffer.alloc(32, 1);
-const provision = { name: 'Maison', logoUrl: '/gaia.svg', color: '#24624d', email: 'ancienne@example.test' };
+const provision = { name: 'Maison', color: '#24624d', email: 'ancienne@example.test' };
+const brandingForm = ({ name, color }, fields = {}) => new URLSearchParams({ name, color, ...fields });
 const correctedEmail = 'corrige@example.test';
 
 async function awaitStatus(provider, expected) {
@@ -61,8 +62,9 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin, provisionSecret: secret }))});\n`, { mode: 0o700 });
   legacyInventory(directory);
 
-  const { email: initialEmail, ...initialBranding } = provision;
-  const editedBranding = { name: 'Maison rénovée', logoUrl: '', color: '#112233' };
+  const { email: initialEmail, ...initialFields } = provision;
+  const initialBranding = { ...initialFields, logo: null, lightLogo: null };
+  const editedBranding = { name: 'Maison rénovée', color: '#112233', logo: null, lightLogo: null };
   const delayedBranding = { ...editedBranding, name: 'Nouvelle maison' };
   const link = (token) => `${origin}/invitation#token=${token}`;
   const invitation = (token) => ({ invitationUrl: link(token), expiresAt: new Date(Date.now() + 60_000).toISOString() });
@@ -106,7 +108,7 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   const renewed = { email: correctedEmail, invitationUrl: link('renewed') };
   assert.deepEqual(provider.handoff(slug), renewed);
 
-  await provider.updateBranding(slug, new URLSearchParams(editedBranding));
+  await provider.updateBranding(slug, brandingForm(editedBranding));
   assert.equal(provider.list()[0].name, editedBranding.name);
   assert.ok(!provider.list()[0].brandingUnconfirmed);
   assert.deepEqual(provider.handoff(slug), renewed);
@@ -116,7 +118,7 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   assert.equal(queue().countPending, 0);
 
   tenantUnavailable = true;
-  await assert.rejects(provider.updateBranding(slug, new URLSearchParams(delayedBranding)), /n’est pas confirmée/);
+  await assert.rejects(provider.updateBranding(slug, brandingForm(delayedBranding)), /n’est pas confirmée/);
   assert.equal(provider.list()[0].name, editedBranding.name);
   assert.ok(provider.list()[0].brandingUnconfirmed);
   const pending = queue();
@@ -389,4 +391,112 @@ test('pushInferenceRoute verifies applied contextWindow and maxOutputTokens agai
     provider.pushInferenceRoute(slug, 'route-beta', base),
     /Affectation non confirmée/,
   );
+});
+
+// The logo of an espace (#232, #233, #234): a file chosen on the page Apparence is checked, then kept in the
+// SQLite of the console until the apparence takes it to the espace, with what Gaia does with a logo too clear.
+test('a logo chosen in the console stays in its inventory until the apparence takes it to the espace', { timeout: 15_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gaia-provider-logo-'));
+  const command = join(directory, 'inspect.mjs');
+  const env = {
+    GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: key.toString('hex'),
+    GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin, provisionSecret: secret }))});\n`, { mode: 0o700 });
+  legacyInventory(directory);
+
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#FBBC51"/></svg>';
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const sha256 = (content) => createHash('sha256').update(content).digest('hex');
+  // The espace as the administration channel answers it: it keeps a logo by its hash, or takes a new file.
+  let applied = { name: provision.name, color: provision.color, logo: null, lightLogo: null };
+  const sent = [];
+  let tenantUnavailable = false;
+  const stored = (variant, file, reading = {}) => {
+    const content = Buffer.from(file.content, 'base64');
+    const type = content[0] === 0x89 ? 'image/png' : 'image/svg+xml';
+    return { url: `/api/branding/${variant}?v=${sha256(content).slice(0, 16)}`, name: file.name, type, size: content.length, sha256: sha256(content), ...reading };
+  };
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url === `${origin}/api/provision`) return Response.json({ invitationUrl: `${origin}/invitation#token=t`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    if (url !== `${origin}/api/branding`) throw new Error(`Unexpected tenant URL: ${url}`);
+    if (tenantUnavailable) throw new Error('connection lost');
+    if (method !== 'PATCH') return Response.json(applied);
+    const change = JSON.parse(body);
+    sent.push(change);
+    const apply = (variant, current, logo) => {
+      if (logo === null) return null;
+      if ('keep' in logo) return current?.sha256 === logo.keep ? current : undefined;
+      const { correction, displayColor } = logo;
+      return stored(variant, logo, variant === 'logo' ? { correction, ...(displayColor && { displayColor }) } : {});
+    };
+    const logo = apply('logo', applied.logo, change.logo);
+    const lightLogo = apply('light-logo', applied.lightLogo, change.lightLogo);
+    if (logo === undefined || lightLogo === undefined) return Response.json({ error: 'branding_conflict' }, { status: 409 });
+    applied = { name: change.name, color: change.color, logo, lightLogo };
+    return Response.json(applied);
+  });
+
+  const provider = openWorkspaces();
+  provider.resume(slug);
+  await awaitStatus(provider, 'ready');
+
+  // A file that is neither SVG nor PNG by its first bytes, or over 1 Mo, is refused with the message shown under the field.
+  const webp = Buffer.from([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+  await assert.rejects(provider.stageLogo(slug, 'logo.webp', webp), { message: 'Ce fichier n’est pas une image SVG ou PNG.' });
+  await assert.rejects(provider.stageLogo(slug, 'logo.png', Buffer.concat([png, Buffer.alloc(1024 * 1024)])), { message: 'Le fichier dépasse 1 Mo.' });
+  await assert.rejects(provider.stageLogo('autre', 'logo.svg', Buffer.from(svg)), /ne peut pas être modifié/);
+
+  const logo = await provider.stageLogo(slug, 'maison.svg', Buffer.from(svg));
+  assert.deepEqual({ ...logo, id: undefined }, { id: undefined, name: 'maison.svg', type: 'image/svg+xml', size: Buffer.byteLength(svg) });
+  const lightLogo = await provider.stageLogo(slug, 'maison-fond-clair.png', png);
+  // Kept in the console, not yet in the espace.
+  assert.deepEqual(Buffer.from((await provider.logoFile(slug, logo.id)).content), Buffer.from(svg));
+  assert.equal((await provider.logoFile('autre', logo.id)), undefined);
+  assert.equal(sent.length, 0);
+
+  // The espace cannot be reached: the files stay in the console, and the apparence is not confirmed.
+  tenantUnavailable = true;
+  const withLogos = brandingForm(provision, {
+    logo: `upload:${logo.id}`, logoCorrection: 'darken', logoDisplayColor: '#e5a42c', lightLogo: `upload:${lightLogo.id}`,
+  });
+  await assert.rejects(provider.updateBranding(slug, withLogos), /n’est pas confirmée|Impossible de vérifier/);
+  assert.ok(await provider.logoFile(slug, logo.id));
+  tenantUnavailable = false;
+
+  // Sent with the apparence: the file, its name, and the colour Gaia shows a too clear logo in.
+  await provider.updateBranding(slug, withLogos);
+  assert.deepEqual(sent.at(-1), {
+    name: provision.name, color: provision.color,
+    logo: { name: 'maison.svg', content: Buffer.from(svg).toString('base64'), correction: 'darken', displayColor: '#E5A42C' },
+    lightLogo: { name: 'maison-fond-clair.png', content: png.toString('base64') },
+  });
+  const confirmed = await provider.readBranding(slug);
+  assert.equal(confirmed.confirmed, true);
+  assert.deepEqual(confirmed.branding.logo, stored('logo', { name: 'maison.svg', content: Buffer.from(svg).toString('base64') }, { correction: 'darken', displayColor: '#E5A42C' }));
+  // Confirmed by the espace: the console no longer keeps the files, and shows the ones the espace serves.
+  assert.equal(await provider.logoFile(slug, logo.id), undefined);
+  assert.equal(await provider.logoFile(slug, lightLogo.id), undefined);
+  await assert.rejects(provider.updateBranding(slug, withLogos), /n’est plus disponible/);
+
+  // The name changes; the logo is kept by its hash, and the logo for a light background is removed.
+  await provider.updateBranding(slug, brandingForm({ ...provision, name: 'Maison SA' }, { logo: `keep:${applied.logo.sha256}` }));
+  assert.deepEqual(sent.at(-1), { name: 'Maison SA', color: provision.color, logo: { keep: sha256(svg) }, lightLogo: null });
+  assert.equal(applied.lightLogo, null);
+  assert.equal(applied.logo.sha256, sha256(svg));
+  assert.equal(provider.list()[0].name, 'Maison SA');
+  assert.ok(!provider.list()[0].brandingUnconfirmed);
+
+  // A logo to keep that the espace no longer holds is not confirmed.
+  await assert.rejects(provider.updateBranding(slug, brandingForm(provision, { logo: `keep:${sha256('autre')}` })), /n’est pas confirmée/);
+  assert.ok(provider.list()[0].brandingUnconfirmed);
 });

@@ -86,7 +86,7 @@ test('only an authenticated supplier assigns an exact pre-registered model and p
     throw new Error(`unexpected fetch ${url}`);
   });
   const runtime = initializeProvider();
-  runtime.workspaces.create(new URLSearchParams({ slug, name: 'Alpes', logoUrl: '', color: '#315c49', email: 'admin@example.test' }));
+  runtime.workspaces.create(new URLSearchParams({ slug, name: 'Alpes', color: '#315c49', email: 'admin@example.test' }));
   for (let n = 0; n < 100 && runtime.workspaces.list()[0].status !== 'ready'; n++) await delay(30);
   assert.equal(runtime.workspaces.list()[0].status, 'ready');
 

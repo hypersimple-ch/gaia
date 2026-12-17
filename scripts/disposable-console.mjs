@@ -288,7 +288,7 @@ async function prepareInventory(instance, inventaire = fournisseur.inventaire) {
   const created = {};
   for (const espace of inventaire) {
     await post(instance, '/api/workspaces', {
-      slug: espace.slug, name: espace.nom, logoUrl: '', color: gaiaParDefaut.couleurPrimaire,
+      slug: espace.slug, name: espace.nom, color: gaiaParDefaut.couleurPrimaire,
       email: fournisseur.premierAdministrateur(espace),
     });
     created[espace.slug] = ['Invitation transmise', 'Renouvellement refusé'].includes(espace.suivi) ? 'Invitation prête' : espace.suivi;

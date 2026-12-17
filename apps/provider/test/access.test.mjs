@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { openProviderAccess } from '../src/access.ts';
 
 const credentials = { email: 'ops/support@example.ch', password: 'provider-regression-synthetic-password' };
-const workspace = { slug: 'espace-essai', name: 'Espace essai', logoUrl: '/gaia.svg', color: '#24624d', email: 'admin@example.test' };
+const workspace = { slug: 'espace-essai', name: 'Espace essai', color: '#24624d', email: 'admin@example.test' };
 const createPath = '/api/workspaces';
 const correctEmailPath = `${createPath}/${workspace.slug}/invitation/correct-email`;
 const providerOrigin = 'https://provider.example.test';
@@ -194,7 +194,7 @@ process.exitCode = 1;
   for (const [path, fields] of [
     [createPath, workspace],
     [correctEmailPath, { email: 'corrige@example.test' }],
-    [`${createPath}/${workspace.slug}/branding`, { name: 'Nouvelle marque', logoUrl: '', color: '#24624d' }],
+    [`${createPath}/${workspace.slug}/branding`, { name: 'Nouvelle marque', color: '#24624d' }],
     [`${createPath}/${workspace.slug}/google-login`, { google: 'true', revision: '0' }],
     [`${createPath}/${workspace.slug}/feedback`, { enabled: 'true' }],
     ['/api/logout', {}],
@@ -208,11 +208,11 @@ process.exitCode = 1;
   await expectStatus(await post(googlePath, { google: 'true', revision: '0', csrf }, headers), 503, 'A provider without a configured broker cannot enable Google');
   const otherSession = await signIn();
   await expectStatus(await post(createPath, { ...workspace, csrf: otherSession.csrf }, headers), 403, 'A token belongs to its own session');
-  await expectStatus(await post(createPath, { ...workspace, csrf, logoUrl: '/team logo.svg' }, headers), 422, 'Invalid branding is refused');
+  await expectStatus(await post(createPath, { ...workspace, csrf, color: 'bleu' }, headers), 422, 'Invalid branding is refused');
   await assert.rejects(stat(marker), { code: 'ENOENT' });
 
-  const logoUrl = `/${'界'.repeat(1900)}`;
-  const longForm = { ...workspace, csrf, logoUrl };
+  const padding = `/${'界'.repeat(1900)}`;
+  const longForm = { ...workspace, csrf, padding };
   const bytes = Buffer.byteLength(new URLSearchParams(longForm).toString());
   assert.ok(bytes > 16_384 && bytes <= 32_768, `Long fixture encodes to ${bytes} bytes`);
   // Success for the same slug also proves earlier refusals did not claim it.
@@ -224,15 +224,39 @@ process.exitCode = 1;
   assert.equal(refused.headers.get('location'), null);
   assert.equal(refused.headers.get('set-cookie'), null);
   const refusal = await refused.text();
-  for (const value of [duplicate.name, duplicate.email, duplicate.logoUrl, csrf]) {
+  for (const value of [duplicate.name, duplicate.email, csrf]) {
     assert.ok(!refusal.includes(value), 'A validation error should not reflect submitted fields');
   }
-  const overLimit = await post(createPath, { ...longForm, logoUrl: logoUrl.repeat(2) }, headers);
+  const overLimit = await post(createPath, { ...longForm, padding: padding.repeat(2) }, headers);
   assert.equal(overLimit.status, 400);
   assert.equal(await overLimit.text(), '');
-  const correction = await post(correctEmailPath, { csrf, email: duplicate.email, padding: logoUrl }, headers);
+  const correction = await post(correctEmailPath, { csrf, email: duplicate.email, padding }, headers);
   assert.equal(correction.status, 400);
   assert.equal(await correction.text(), '', 'The smaller correction limit rejects the body before domain validation');
+
+  // A logo file (#232): the session, the origin and the token are checked before the file is read; a file that is
+  // neither SVG nor PNG by its first bytes, or over 1 Mo, is refused with the message shown under the field.
+  const logoPath = `${createPath}/${workspace.slug}/branding/logos`;
+  const upload = (body, uploadHeaders) => request(logoPath, {
+    method: 'POST', body, headers: { Origin: providerOrigin, 'x-gaia-file-name': encodeURIComponent('logo été.svg'), ...uploadHeaders },
+  });
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+  await expectStatus(await upload(svg, { 'x-gaia-csrf': csrf }), 401, 'logo: signed out');
+  await expectStatus(await upload(svg, { Cookie: cookie }), 403, 'logo: missing CSRF token');
+  await expectStatus(await upload(svg, { Cookie: cookie, 'x-gaia-csrf': otherSession.csrf }), 403, 'logo: token of another session');
+  await expectStatus(await upload(svg, { Cookie: cookie, 'x-gaia-csrf': csrf, Origin: foreignOrigin }), 403, 'logo: foreign origin');
+  const webp = await upload(Buffer.from([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]), { Cookie: cookie, 'x-gaia-csrf': csrf });
+  assert.equal(webp.status, 400);
+  assert.equal(await webp.text(), 'Ce fichier n’est pas une image SVG ou PNG.');
+  const large = await upload(Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(1024 * 1024)]), { Cookie: cookie, 'x-gaia-csrf': csrf });
+  assert.equal(large.status, 400);
+  assert.equal(await large.text(), 'Le fichier dépasse 1 Mo.');
+  // A valid file for an espace that cannot be changed in its state: refused, and nothing is kept.
+  const blocked = await upload(svg, { Cookie: cookie, 'x-gaia-csrf': csrf });
+  assert.equal(blocked.status, 400);
+  assert.match(await blocked.text(), /ne peut pas être modifié/);
+  await expectStatus(await request(`${logoPath}/logo`), 401, 'A logo is shown to a signed-in session only');
+  await expectStatus(await request(`${logoPath}/logo`, { headers: { Cookie: cookie } }), 404, 'An espace without origin has no logo');
 
   const signedOut = await post('/api/logout', { csrf }, headers);
   assert.equal(signedOut.status, 303);

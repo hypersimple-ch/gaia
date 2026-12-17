@@ -83,7 +83,7 @@ try {
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { openWorkspaces } from './apps/provider/src/workspaces.ts';
     openWorkspaces().create(new URLSearchParams({
-      slug: 'fixture-jura', name: 'Jura', email: 'accueil@example.invalid', logoUrl: '', color: '#263e6c',
+      slug: 'fixture-jura', name: 'Jura', email: 'accueil@example.invalid', color: '#263e6c',
     }));
   `], { cwd: root, env });
   const db = new DatabaseSync(join(directory, 'provider.sqlite'));

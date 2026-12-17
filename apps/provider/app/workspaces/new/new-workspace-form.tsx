@@ -11,7 +11,7 @@ const unconfirmed = { title: 'Création non confirmée', description: 'Consultez
 
 type FieldName = keyof ProvisionInput | 'slug';
 type FieldErrors = Partial<Record<FieldName, string>>;
-const fieldNames: readonly FieldName[] = ['slug', 'name', 'logoUrl', 'color', 'email'];
+const fieldNames: readonly FieldName[] = ['slug', 'name', 'color', 'email'];
 
 function businessError(field: FieldName, form: HTMLFormElement, slugPattern: string) {
   const data = new FormData(form);
@@ -23,7 +23,7 @@ function businessError(field: FieldName, form: HTMLFormElement, slugPattern: str
   }
   if (field === 'name' && !value('name').trim()) return 'Saisissez le nom de l’entreprise.';
   const result = provisionInput.safeParse({
-    name: value('name'), logoUrl: value('logoUrl'), color: value('color'), email: value('email'),
+    name: value('name'), color: value('color'), email: value('email'),
   });
   return result.success ? undefined : result.error.issues.find(issue => issue.path[0] === field)?.message;
 }
@@ -155,8 +155,6 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
         <fieldset disabled={pending}>
           <legend className="sr-only">Apparence</legend>
           <Field name="name" error={fieldErrors.name} onFeedback={updateFeedback} label="Nom de l’entreprise" maxLength={100} autoComplete="organization" required invalidMessage="Saisissez le nom de l’entreprise." />
-          <Field name="logoUrl" error={fieldErrors.logoUrl} onFeedback={updateFeedback} label="Adresse du logo (facultatif)" help="Une URL HTTPS ou un chemin dans l’espace, par exemple /gaia.svg."
-            invalidMessage="Le logo est limité à 2 048 caractères." maxLength={2048} autoComplete="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           <TextField id="workspace-create-color" className="gaia-text-field" name="color" defaultValue={gaiaNavy} onChange={setColorDraft} isRequired pattern="#[0-9A-Fa-f]{6}"
             validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
             <Label className="gaia-label">Couleur des actions</Label>

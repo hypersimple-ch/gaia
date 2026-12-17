@@ -1,7 +1,11 @@
 'use client';
 
-import { brandingInput, type Branding } from '@gaia/provisioning';
-import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaSkeleton, Input, Label, Notice, RefreshButton, TextField, brandingTheme } from '@gaia/ui';
+import { brandingFieldsInput, type Branding, type BrandingFields } from '@gaia/provisioning';
+import { logoMediaType, logoReading, logoSizeLimit, type LogoCorrection, type LogoReading } from '@gaia/provisioning/logo';
+import {
+  ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaLogoField, GaiaSkeleton, Input, Label, Notice, Pictogram, RefreshButton, TextField,
+  brandingTheme, type GaiaLogoFile,
+} from '@gaia/ui';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -10,31 +14,92 @@ type BrandingResult = { branding: Branding; confirmed: boolean };
 type Operation = 'load' | 'verify' | 'save';
 type Feedback = { title: string; description?: string; error?: boolean };
 
-type FieldName = keyof Branding;
+type FieldName = keyof BrandingFields;
 type FieldErrors = Partial<Record<FieldName, string>>;
 
-function readFields(form: HTMLFormElement): Branding {
+// A logo as the page holds it until the apparence is saved (#232): none, the one the espace holds (by its
+// hash), or a file chosen and kept by the console (by its id). A logo also carries what Gaia does with it
+// when it is too clear (#233), measured here as soon as the file is chosen.
+type LogoChoice =
+  | { kind: 'none' }
+  | { kind: 'kept'; file: GaiaLogoFile; sha256: string; reading: LogoReading }
+  | { kind: 'uploaded'; file: GaiaLogoFile; id: string; reading: LogoReading };
+type LogoSlot = { choice: LogoChoice; uploading?: string; error?: string };
+type LogoKey = 'logo' | 'lightLogo';
+
+const formatError = 'Ce fichier n’est pas une image SVG ou PNG.';
+const sizeError = 'Le fichier dépasse 1 Mo.';
+const readable: LogoReading = { correction: 'none' };
+
+function readFields(form: HTMLFormElement): BrandingFields {
   const data = new FormData(form);
   return {
     name: String(data.get('name') ?? ''),
-    logoUrl: String(data.get('logoUrl') ?? ''),
     color: String(data.get('color') ?? ''),
   };
 }
 
-function validateFields(fields: Branding): FieldErrors {
-  const result = brandingInput.safeParse(fields);
+function validateFields(fields: BrandingFields): FieldErrors {
+  const result = brandingFieldsInput.safeParse(fields);
   if (result.success) return {};
   const errors: FieldErrors = {};
   for (const issue of result.error.issues) {
     const field = issue.path[0];
     if (field === 'name') errors.name ??= fields.name.trim() ? issue.message : 'Saisissez le nom affiché.';
-    if (field === 'logoUrl') errors.logoUrl ??= fields.logoUrl.length > 2048
-      ? 'Le logo est limité à 2 048 caractères.'
-      : 'URL HTTPS sans identifiants ou chemin local, sans espace.';
     if (field === 'color') errors.color ??= issue.message;
   }
   return errors;
+}
+
+// The logos the espace holds, as the page shows them: their thumbnails come through the console, whose pages
+// show only images of their own origin.
+function savedLogos(action: string, branding: Branding): Record<LogoKey, LogoSlot> {
+  const kept = (variant: 'logo' | 'light-logo', logo: Branding['lightLogo'], reading: LogoReading): LogoSlot => ({
+    choice: logo ? {
+      kind: 'kept', sha256: logo.sha256, reading,
+      file: { src: `${action}/logos/${variant}?v=${logo.sha256.slice(0, 16)}`, name: logo.name, type: logo.type, size: logo.size },
+    } : { kind: 'none' },
+  });
+  const { logo } = branding;
+  const reading: LogoReading = logo?.correction === 'darken' && logo.displayColor
+    ? { correction: 'darken', displayColor: logo.displayColor }
+    : { correction: logo?.correction === 'darken' ? 'none' : logo?.correction ?? 'none' } as LogoReading;
+  return { logo: kept('logo', logo, reading), lightLogo: kept('light-logo', branding.lightLogo, readable) };
+}
+
+// What the field sends for a logo: none, the one to keep, or the file chosen.
+function logoValue(choice: LogoChoice) {
+  return choice.kind === 'none' ? '' : choice.kind === 'kept' ? `keep:${choice.sha256}` : `upload:${choice.id}`;
+}
+
+// The logo drawn in a small image nobody sees, the size it has in the application, then measured (#233).
+async function measureLogo(src: string): Promise<LogoReading> {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  const ratio = (image.naturalWidth || 300) / (image.naturalHeight || 150);
+  const height = 132;
+  const width = Math.max(1, Math.min(600, Math.round(height * ratio)));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('Mesure impossible.');
+  context.drawImage(image, 0, 0, width, height);
+  return logoReading(context.getImageData(0, 0, width, height));
+}
+
+// What Gaia does with a logo too clear for the light backgrounds of the application, said under it (#233).
+function LogoAnalysis({ reading }: { reading: LogoReading }) {
+  if (reading.correction === 'none') return null;
+  return (
+    <p className="gaia-logo-analysis"><Pictogram name="info" /><span>
+      {reading.correction === 'primary' && 'Ce logo est blanc : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.'}
+      {reading.correction === 'darken' && <>Un peu trop clair pour nos fonds : Gaia l’affiche un peu plus soutenu, en{' '}
+        <span className="gaia-logo-swatch" style={{ '--swatch': reading.displayColor } as CSSProperties} aria-hidden="true" />{reading.displayColor}.</>}
+      {reading.correction === 'plate' && 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque à la couleur des actions. Ajoutez un logo pour fond clair pour l’éviter.'}
+    </span></p>
+  );
 }
 
 async function post(action: string, body: URLSearchParams, fallback: string) {
@@ -80,9 +145,6 @@ function BrandingPreview({ branding }: { branding: Branding }) {
           <span className="branding-sample-action">Continuer</span>
         </div>
       </div>
-      <p className="provider-muted">{branding.logoUrl
-        ? 'Le logo est configuré mais n’est pas chargé dans la console.'
-        : 'Aucun logo n’est configuré.'}</p>
     </section>
   );
 }
@@ -116,7 +178,56 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
   // again, without a notification.
   const [readFailure, setReadFailure] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [logos, setLogos] = useState<Record<LogoKey, LogoSlot>>({ logo: { choice: { kind: 'none' } }, lightLogo: { choice: { kind: 'none' } } });
+  // The logos as the save reads them, and the files still on their way, which the save waits for.
+  const logosNow = useRef(logos);
+  const uploads = useRef(new Set<Promise<void>>());
   const submitting = useRef(false);
+
+  function changeLogos(next: (previous: Record<LogoKey, LogoSlot>) => Record<LogoKey, LogoSlot>) {
+    logosNow.current = next(logosNow.current);
+    setLogos(logosNow.current);
+  }
+  function changeLogo(key: LogoKey, slot: (previous: LogoSlot) => LogoSlot) {
+    changeLogos(previous => ({ ...previous, [key]: slot(previous[key]) }));
+  }
+  function showSaved(value: BrandingResult) {
+    setSaved(value);
+    setColorDraft(value.branding.color);
+    changeLogos(() => savedLogos(action, value.branding));
+  }
+
+  // A file chosen or dropped: checked here for its size and its first bytes, sent to the console, which checks
+  // it again and keeps it, then measured. Refused, it says why under the field, and the previous logo stays.
+  function chooseLogo(key: LogoKey, file: File) {
+    const upload = (async () => {
+      changeLogo(key, slot => ({ choice: slot.choice, uploading: file.name }));
+      const refuse = (error: string) => changeLogo(key, slot => ({ choice: slot.choice, error }));
+      if (file.size > logoSizeLimit) return refuse(sizeError);
+      if (!logoMediaType(new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer()))) return refuse(formatError);
+      try {
+        const response = await fetch(`${action}/logos`, {
+          method: 'POST', body: file,
+          headers: { 'content-type': 'application/octet-stream', 'x-gaia-csrf': csrf, 'x-gaia-file-name': encodeURIComponent(file.name) },
+        });
+        if (response.status === 400) return refuse(await response.text() || formatError);
+        if (response.status === 401 || response.status === 403) return refuse('La session n’est plus valide. Retournez à la console avant de réessayer.');
+        if (!response.ok) return refuse('Envoi du fichier impossible. Réessayez dans quelques instants.');
+        const staged = await response.json() as { id: string; name: string; type: GaiaLogoFile['type']; size: number };
+        const src = `${action}/logos/${staged.id}`;
+        // A file that does not draw is no image, whatever its first bytes say.
+        const reading = await measureLogo(src).catch(() => undefined);
+        if (!reading) return refuse(formatError);
+        changeLogo(key, () => ({
+          choice: { kind: 'uploaded', id: staged.id, file: { src, name: staged.name, type: staged.type, size: staged.size }, reading: key === 'logo' ? reading : readable },
+        }));
+      } catch {
+        refuse('Envoi du fichier impossible. Réessayez dans quelques instants.');
+      }
+    })();
+    uploads.current.add(upload);
+    void upload.finally(() => uploads.current.delete(upload));
+  }
   const initial = useRef<Promise<BrandingResult> | null>(null);
 
   useEffect(() => {
@@ -125,8 +236,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     let active = true;
     void result.then((value) => {
       if (active) {
-        setSaved(value);
-        setColorDraft(value.branding.color);
+        showSaved(value);
         if (!value.confirmed) setFeedback(unconfirmed);
         else if (verifying) setFeedback(confirmation);
       }
@@ -145,9 +255,8 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     setFeedback(undefined);
     try {
       const value = await readSaved(action, csrf);
-      setSaved(value);
+      showSaved(value);
       setReadFailure(undefined);
-      setColorDraft(value.branding.color);
       setRevision((previous) => previous + 1);
       setFieldErrors({});
       setFeedback(value.confirmed ? confirmation : unconfirmed);
@@ -163,7 +272,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
   function revalidate(event: FormEvent<HTMLFormElement>) {
     if (!(event.target instanceof HTMLInputElement)) return;
     const field = event.target.name;
-    if (field !== 'name' && field !== 'logoUrl' && field !== 'color') return;
+    if (field !== 'name' && field !== 'color') return;
     if (!fieldErrors[field]) return;
     const errors = validateFields(readFields(event.currentTarget));
     setFieldErrors(previous => ({ ...previous, [field]: errors[field] }));
@@ -175,7 +284,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     const form = event.currentTarget;
     const fields = readFields(form);
     const errors = validateFields(fields);
-    const firstInvalid = (['name', 'logoUrl', 'color'] as const).find(field => errors[field]);
+    const firstInvalid = (['name', 'color'] as const).find(field => errors[field]);
     if (firstInvalid) {
       flushSync(() => {
         setFeedback(undefined);
@@ -186,16 +295,24 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     }
     setFieldErrors({});
     submitting.current = true;
-    const body = new URLSearchParams({ csrf, ...fields });
     setPending('save');
     setFeedback(undefined);
     try {
+      // A file still on its way is waited for: the apparence goes with it.
+      await Promise.allSettled([...uploads.current]);
+      const { logo, lightLogo } = logosNow.current;
+      const reading = logo.choice.kind === 'uploaded' ? logo.choice.reading : undefined;
+      const body = new URLSearchParams({
+        csrf, ...fields, logo: logoValue(logo.choice), lightLogo: logoValue(lightLogo.choice),
+        ...(reading && { logoCorrection: reading.correction }),
+        ...(reading?.correction === 'darken' && { logoDisplayColor: reading.displayColor }),
+      });
       await post(action, body, saveError.description);
-      const value = await readSaved(action, csrf).catch(() => ({ branding: fields, confirmed: true }));
-      setSaved(value);
-      setColorDraft(value.branding.color);
+      // Confirmed by the espace: when its values cannot be read back, the page keeps the ones just sent.
+      const value = await readSaved(action, csrf).catch(() => undefined);
+      if (value) showSaved(value);
       setRevision((previous) => previous + 1);
-      setFeedback(value.confirmed ? savedToast : unconfirmed);
+      setFeedback(!value || value.confirmed ? savedToast : unconfirmed);
     } catch (failure) {
       setFeedback(failureFeedback(failure, saveError));
     } finally {
@@ -205,6 +322,18 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
   }
 
   const swatchColor = /^#[0-9a-fA-F]{6}$/.test(colorDraft) ? colorDraft : (saved?.branding.color ?? '#263e6c');
+  const logoReadingNow = logos.logo.choice.kind === 'none' ? readable : logos.logo.choice.reading;
+  const logoField = (key: LogoKey, label: string) => {
+    const slot = logos[key];
+    const file = slot.choice.kind === 'none' ? null : slot.choice.file;
+    return (
+      <GaiaLogoField label={label} file={file} uploading={slot.uploading} error={slot.error} isDisabled={Boolean(pending)}
+        onSelect={(chosen) => chooseLogo(key, chosen)} onRemove={() => changeLogo(key, () => ({ choice: { kind: 'none' } }))}
+        note={key === 'lightLogo' && file && logoReadingNow.correction !== 'none' ? 'Affiché à la place du logo, qui est trop clair.' : undefined}>
+        {key === 'logo' && <LogoAnalysis reading={logoReadingNow} />}
+      </GaiaLogoField>
+    );
+  };
 
   return (
     <>
@@ -229,11 +358,8 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
                 <Input className="gaia-input" maxLength={100} autoComplete="organization" />
                 <FieldFeedback reserveLine error={fieldErrors.name} />
               </TextField>
-              <TextField className="gaia-text-field" name="logoUrl" defaultValue={saved.branding.logoUrl} validationBehavior="aria" isInvalid={Boolean(fieldErrors.logoUrl)}>
-                <Label className="gaia-label">Adresse du logo <span className="provider-muted">(facultatif)</span></Label>
-                <Input className="gaia-input" maxLength={2048} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-                <FieldFeedback reserveLine description="Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg." error={fieldErrors.logoUrl} />
-              </TextField>
+              {logoField('logo', 'Logo')}
+              {logoField('lightLogo', 'Logo pour fond clair')}
               <TextField className="gaia-text-field" name="color" defaultValue={saved.branding.color} onChange={setColorDraft} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
                 <Label className="gaia-label">Couleur des actions</Label>
                 <div className="branding-color-row">

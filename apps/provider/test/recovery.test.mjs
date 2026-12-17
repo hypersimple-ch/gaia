@@ -54,7 +54,7 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
   const { access, workspaces } = initializeProvider();
   const cookie = access.signIn(new URLSearchParams(credentials)).cookie.split(';')[0];
   const { session: { csrf } } = access.sessionFor(cookie);
-  const create = (slug) => workspaces.create(new URLSearchParams({ slug, name: slug, logoUrl: '', color: '#263e6c', email: 'admin@example.test' }));
+  const create = (slug) => workspaces.create(new URLSearchParams({ slug, name: slug, color: '#263e6c', email: 'admin@example.test' }));
   const post = (slug, action, fields = {}, headers = {}) => POST(new Request(`${consoleOrigin}/api/workspaces/${slug}/recovery`, {
     method: 'POST',
     headers: { cookie, origin: consoleOrigin, ...headers },
