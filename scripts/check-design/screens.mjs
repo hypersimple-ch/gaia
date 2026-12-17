@@ -475,6 +475,15 @@ async function searched(page) {
   await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).filter({ visible: true }).fill(chat.searchQuery);
 }
 
+// The sidebar folded into its rail from its button, on a laptop (#333): the rail at its width, once the bar
+// has left. The browser alone keeps it folded: nothing is asked of the espace.
+const folded = (shown) => async (page) => {
+  await shown(page);
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('aside[aria-label="Navigation principale"]').getBoundingClientRect().width === 64);
+};
+
 // The navigation of the chat, opened on a phone, where it is folded.
 async function openNavigation(page) {
   const toggle = page.getByRole('button', { name: 'Navigation' });
@@ -774,6 +783,14 @@ export const screens = [
         reached: accessRemoved,
       },
       { etat: 'menu ouvert', reached: accountMenu(usersTab) },
+      {
+        // « Administration » in relief in the rail.
+        etat: 'repos', variante: 'barre repliée', largeurs: [1366],
+        reached: folded(async (page) => {
+          await usersTab(page);
+          await page.getByText('ada@example.test').first().waitFor();
+        }),
+      },
     ],
     exclus: {},
   },
@@ -1195,6 +1212,42 @@ export const screens = [
         },
       },
       { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
+      // The sidebar folded into its rail (#333), which exists on a laptop only.
+      { etat: 'repos', variante: 'barre repliée', path: conversationPath, reponses: withConversation, largeurs: [1366], reached: folded(openConversation) },
+      {
+        // The loupe of the rail in relief: the page « Recherche », its field in the page.
+        etat: 'repos', variante: 'recherche depuis la bande', largeurs: [1366],
+        path: conversationPath,
+        reponses: { ...withConversation, [searchRequest]: answered(200, () => chat.searchResults()) },
+        async reached(page) {
+          await folded(openConversation)(page);
+          await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+          await searched(page);
+          await page.locator('.chat-results-list mark').filter({ hasText: chat.searchQuery }).first().waitFor();
+        },
+      },
+      {
+        // The pointer on a command of the rail: its tooltip, on the right of the rail.
+        etat: 'repos', variante: 'infobulle de la bande', largeurs: [1366],
+        path: conversationPath, reponses: withConversation, survol: true,
+        async reached(page) {
+          await folded(openConversation)(page);
+          // As for the tooltip of an answer: the pointer has moved in the page before it enters the command.
+          await page.mouse.move(1, 1);
+          await page.getByRole('link', { name: 'Réglages', exact: true }).hover();
+          await page.getByRole('tooltip').filter({ hasText: 'Réglages' }).waitFor();
+        },
+      },
+      {
+        // The initials of the rail: the address, the credits consumed and « Se déconnecter ».
+        etat: 'menu ouvert', variante: 'compte depuis la bande', largeurs: [1366],
+        path: conversationPath, reponses: withConversation,
+        async reached(page) {
+          await folded(openConversation)(page);
+          await page.getByRole('button', { name: /^Compte : / }).click();
+          await page.getByRole('dialog', { name: 'Compte' }).getByRole('button', { name: 'Se déconnecter' }).waitFor();
+        },
+      },
     ],
     exclus: {
       // An interface of the chat that no longer knows the session sends the page to /connexion?session=expiree
@@ -1215,6 +1268,15 @@ export const screens = [
           await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
           await page.getByRole('button', { name: 'Connecter' }).waitFor();
         },
+      },
+      {
+        // « Réglages » in relief in the rail (#333), which exists on a laptop only.
+        etat: 'repos', variante: 'barre repliée', largeurs: [1366],
+        reponses: { [googleToolsRequest]: answered(200, googleToolsDisconnected) },
+        reached: folded(async (page) => {
+          await settingsShown(page, 'Pas connecté. Gaia ne peut pas accéder à vos outils Google.');
+          await page.getByRole('button', { name: 'Connecter' }).waitFor();
+        }),
       },
       {
         etat: 'repos', variante: 'connecté',
