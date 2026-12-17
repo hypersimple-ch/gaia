@@ -161,8 +161,13 @@ try {
     ['Espaces', 'Service IA', 'Avis'],
   );
 
-  // The sidebar folds into a rail (#334). First visit: the bar is open, its button right of « Console
-  // fournisseur », at the height of the brand, 32 px.
+  // The sidebar folds into a rail (#334), within the content policy of the console: nothing it shows or keeps
+  // is refused by the browser.
+  const refused = [];
+  const recordRefusal = (message) => { if (message.text().includes('Content Security Policy')) refused.push(message.text()); };
+  page.on('console', recordRefusal);
+
+  // First visit: the bar is open, its button right of « Console fournisseur », at the height of the brand, 32 px.
   assert.deepEqual(await sidebarCommands(page), ['Replier la barre latérale', 'Gaia — Console fournisseur', 'Espaces', 'Service IA', 'Avis', 'Se déconnecter']);
   const fold = page.getByRole('button', { name: 'Replier la barre latérale' });
   const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
@@ -295,6 +300,8 @@ try {
   await page.reload();
   await fold.waitFor();
   assert.equal((await sidebar(page).boundingBox()).width, 280);
+  page.off('console', recordRefusal);
+  assert.deepEqual(refused, []);
 
   // Legacy /modeles redirects to /service-ia.
   await page.goto(`${origin}/modeles`);
