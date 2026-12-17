@@ -52,3 +52,23 @@ export function GaiaPanel({ headingId, title, description, variant, children }: 
     </section>
   );
 }
+
+// A page that only says where one stands, with one way on: « Page introuvable », « Espace indisponible »,
+// « Console indisponible ». A card in the middle, without the sidebar; its action is the first stop of Tab.
+export function GaiaStatusPage({ headingId, title, message, action }: {
+  headingId: string;
+  title: string;
+  message: string;
+  action: ReactNode;
+}) {
+  return (
+    <GaiaScreen>
+      <main>
+        <GaiaPanel headingId={headingId} title={title}>
+          <p>{message}</p>
+          <div>{action}</div>
+        </GaiaPanel>
+      </main>
+    </GaiaScreen>
+  );
+}

@@ -1,16 +1,12 @@
 "use client";
 
-import { ActionButton, GaiaPanel, GaiaScreen } from "@gaia/ui";
+import { ActionButton, GaiaStatusPage } from "@gaia/ui";
 
+// An unforeseen error under the root layout; « Réessayer » loads the page again.
 export default function TenantError() {
   return (
-    <GaiaScreen>
-      <main>
-        <GaiaPanel headingId="unavailable-heading" title="Espace indisponible">
-          <p>Nous n’avons pas pu ouvrir votre espace. Réessayez dans un instant.</p>
-          <div><ActionButton variant="secondary" onPress={() => window.location.reload()}>Réessayer</ActionButton></div>
-        </GaiaPanel>
-      </main>
-    </GaiaScreen>
+    <GaiaStatusPage headingId="unavailable-heading" title="Espace indisponible"
+      message="Nous n’avons pas pu ouvrir votre espace. Réessayez dans un instant."
+      action={<ActionButton variant="secondary" onPress={() => window.location.reload()}>Réessayer</ActionButton>} />
   );
 }

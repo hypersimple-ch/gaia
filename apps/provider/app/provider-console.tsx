@@ -1,6 +1,6 @@
 import { GaiaInfoButton } from '@gaia/ui';
 import type { ReactNode } from 'react';
-import { ProviderSidebar } from './provider-sidebar';
+import { ProviderSidebar, type ProviderSection } from './provider-sidebar';
 import './provider-console.css';
 
 export function ProviderConsole({ title, titleInfo, titleInfoLabel, csrf, email, home, section, topbarAction, children }: {
@@ -10,7 +10,7 @@ export function ProviderConsole({ title, titleInfo, titleInfoLabel, csrf, email,
   csrf: string;
   email?: string;
   home?: boolean;
-  section?: 'service-ia' | 'avis' | 'introuvable';
+  section?: ProviderSection;
   topbarAction?: ReactNode;
   children: ReactNode;
 }) {

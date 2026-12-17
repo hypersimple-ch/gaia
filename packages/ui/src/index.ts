@@ -19,7 +19,7 @@ export { GaiaModal, type GaiaModalAction, GaiaTableModalTrigger, restoreTriggerF
 export { Notice, Pictogram } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";
 export { GaiaSettingsRow } from "./settings-row";
-export { GaiaPanel, GaiaScreen } from "./surfaces";
+export { GaiaPanel, GaiaScreen, GaiaStatusPage } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";
 export { GaiaTabNavigation } from "./tab-navigation";
 export { brandingTheme } from "./theme";

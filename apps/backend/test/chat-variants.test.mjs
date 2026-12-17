@@ -331,6 +331,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   assert.equal(await page.getByRole('main').getByRole('heading', { name: 'Administration', exact: true }).count(), 1);
   await page.getByRole('link', { name: /Espace de travail/ }).click();
   await history.getByText('Message original', { exact: true }).waitFor();
+  await tabTitle('Message original · Gaia');
   await page.reload();
   await history.getByText('Message original', { exact: true }).waitFor();
   await page.goto(`${origin}/?new=1`);

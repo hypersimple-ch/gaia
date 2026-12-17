@@ -11,11 +11,11 @@ export default async function InvitationPage({ searchParams }: { searchParams: P
   const [{ name }, googleEnabled, { google }] = await Promise.all([getBranding(), googleLoginEnabled(), searchParams]);
   return (
     <main>
-    <GaiaPanel headingId="invitation-heading" title="Bienvenue" description={`${name} vous invite à utiliser Gaia.`} variant="auth">
-      {google === "refused" && <GoogleRefusal description="Choisissez le compte correspondant à votre adresse d’invitation ou créez un mot de passe." />}
-      <InvitationForm googleEnabled={googleEnabled} googleRefused={google === "refused"} />
-      <noscript>Activez JavaScript pour ouvrir ce lien d’invitation.</noscript>
-    </GaiaPanel>
+      <GaiaPanel headingId="invitation-heading" title="Bienvenue" description={`${name} vous invite à utiliser Gaia.`} variant="auth">
+        {google === "refused" && <GoogleRefusal description="Choisissez le compte correspondant à votre adresse d’invitation ou créez un mot de passe." />}
+        <InvitationForm googleEnabled={googleEnabled} googleRefused={google === "refused"} />
+        <noscript>Activez JavaScript pour ouvrir ce lien d’invitation.</noscript>
+      </GaiaPanel>
     </main>
   );
 }
