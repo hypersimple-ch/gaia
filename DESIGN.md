@@ -64,6 +64,11 @@ typography:
     fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: 1.55
+  body-tactile:
+    fontFamily: "Geist, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.55
   body-strong:
     fontFamily: "Geist, system-ui, sans-serif"
     fontSize: "0.9375rem"
@@ -565,9 +570,9 @@ l’historique, qui gardent leur aspect ; le bouton principal prend `survol-prin
 primaire corrigée mélangée à 15 % vers la couleur de son texte (`#CEAB41` sous *Jaune*), ou dans
 l’autre sens si son texte n’y gardait pas 4,5:1 ; le bouton secondaire prend `survol-secondaire`,
 un lien de la barre latérale `survol-barre`. Le survol ne remplace pas l’anneau de focus.
-Sur écran tactile, les champs de saisie passent à 16 px, connexion comprise : en dessous, Safari
-sur iPhone agrandit la page à chaque appui dans un champ. Ailleurs, ils restent à 15 px
-(`typography.body`).
+Sur écran tactile, les champs de saisie passent à 16 px (`typography.body-tactile`), connexion
+comprise : en dessous, Safari sur iPhone agrandit la page à chaque appui dans un champ. Ailleurs,
+ils gardent leur taille.
 
 Un bouton qui supprime ou qui coupe (`destructive`) est rouge pâle à texte rouge :
 fond `rouge-bouton-fond`, texte `rouge-texte`, contour `rouge` (`#D4574E`), à la
