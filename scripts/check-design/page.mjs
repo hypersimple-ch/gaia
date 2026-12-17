@@ -373,16 +373,17 @@ async function collect({ components, exceptions, interactive, properties, survey
       });
       const across = clipOf(element, 'x');
       const down = clipOf(element, 'y');
-      const hidden = (line) => down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05;
-      const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5)) || hidden(line));
-      if (cut && !neededEllipsis(element, lines.filter((line) => !hidden(line)), logoShown)) found.push({ label: describe(element) });
+      const cutDown = (line) => down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05;
+      const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5)) || cutDown(line));
+      if (cut && !neededEllipsis(element, lines.filter((line) => !cutDown(line)), logoShown)) found.push({ label: describe(element) });
     }
     return found;
   }
 
   // The name of the company, in the brand of a screen, ends in « … » because it needs to when it fills all the
-  // lines it is given: two on a computer; one on a phone, where it only shows without a logo. Its lines wrap
-  // where the next word no longer fits: the lines it shows are full.
+  // lines it is given: two on a computer; one on a phone, where it only shows without a logo. It counts the
+  // lines shown, not how much of each is filled: the name wraps at words, so each line is as full as the next
+  // word allows.
   function neededEllipsis(element, shownLines, logoShown) {
     if (!entreprise || element.textContent.trim() !== entreprise || !element.closest('.gaia-brand')) return false;
     if (narrow && logoShown) return false;

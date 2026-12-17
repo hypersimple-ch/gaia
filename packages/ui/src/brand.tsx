@@ -9,17 +9,20 @@ import { useCallback, useState } from "react";
 export function GaiaBrand({ name, logoUrl }: { name: string; logoUrl?: string | null }) {
   const [failed, setFailed] = useState<string | null>(null);
   const logo = logoUrl && failed !== logoUrl ? logoUrl : null;
-  // A logo may fail before React listens to it: an image already complete without a picture has failed.
-  const watch = useCallback((image: HTMLImageElement | null) => {
-    if (image?.complete && image.naturalWidth === 0) setFailed(image.getAttribute("src"));
+  // A logo may fail before React listens to it. An image complete without a width may also be an SVG drawn from
+  // its viewBox alone, which has no width of its own in Firefox: decoding it tells them apart.
+  const catchEarlyFailure = useCallback((image: HTMLImageElement | null) => {
+    if (!image?.complete || image.naturalWidth > 0) return;
+    const src = image.getAttribute("src");
+    image.decode().catch(() => setFailed(src));
   }, []);
   return (
-    <header className="gaia-brand" data-logo={logo ? "" : undefined}>
+    <header className="gaia-brand">
       {logo && (
         // The browser loads the configured URL directly; don't proxy or optimize it.
-        <img ref={watch} src={logo} alt="" referrerPolicy="no-referrer" onError={() => setFailed(logo)} />
+        <img ref={catchEarlyFailure} src={logo} alt="" referrerPolicy="no-referrer" onError={() => setFailed(logo)} />
       )}
-      <span className="gaia-brand-name">{name}</span>
+      <span className={logo ? "gaia-brand-name gaia-visually-hidden" : "gaia-brand-name"}>{name}</span>
     </header>
   );
 }
