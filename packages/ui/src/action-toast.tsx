@@ -21,12 +21,14 @@ export function ActionToast({ title, description, error, href, linkLabel, onDism
     maxVisibleToasts: 1,
     wrapUpdate(notify, action) {
       const toast = visible.current;
-      if (action !== "remove" || !toast || !matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      if (action !== "remove" || !toast) {
         notify();
         return;
       }
-      // Notify even if a newer result replaces this element during its fade.
-      void toast.animate([{ opacity: 1 }, { opacity: 0 }], 150).finished.then(notify, notify);
+      // The stylesheet plays its exit (styles.css, .gaia-action-toast[data-exiting]); the toast is taken away once
+      // it is over. Notify even if a newer result replaces this element during its exit.
+      toast.setAttribute("data-exiting", "");
+      void Promise.all(toast.getAnimations().map(animation => animation.finished)).then(notify, notify);
     },
   }));
   // RAC registers the F6 landmark on mount. Mount the region only once its

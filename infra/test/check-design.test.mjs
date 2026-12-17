@@ -274,7 +274,7 @@ test('accepts keywords, system colours, theme references and values it cannot re
       '  background: rgb(var(--shade) / 40%);',
       '  border-color: color-mix(in srgb, var(--border), var(--gaia-accent));',
       '  font-family: Tan, Linen, sans-serif;',
-      '  animation: gold 2s ease;',
+      '  animation-name: gold;',
       '  background-image: url(#tomato), url("data:image/svg+xml;fill=%23315c49");',
       '  /* color: #315c49; */',
       '  content: "#315c49 red";',
@@ -872,6 +872,103 @@ test('fails in every mode on a malformed motion list, naming the entry', (t) => 
       assert.match(result.stderr, message, `${name}, strict: ${strict}`);
     }
   }
+});
+
+// The movements of the motion tests: a quick change, a ring that turns, a slow pulse and a spring.
+const motionList = [
+  '  changement:',
+  '    duration: 150ms',
+  '    timingFunction: ease',
+  '  anneau:',
+  '    duration: 700ms',
+  '    timingFunction: linear',
+  '  pulsation:',
+  '    duration: 1500ms',
+  '    timingFunction: ease-in-out',
+  '  entree:',
+  '    duration: 500ms',
+  '    timingFunction: "cubic-bezier(0.29, 0.52, 0.06, 1)"',
+  '  attente:',
+  '    duration: 300ms',
+  '    delay: 100ms',
+  '    timingFunction: ease-out',
+].join('\n');
+
+test('a duration and a curve named in the motion list are silent, however the code writes them', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithMotion(motionList),
+    'packages/ui/src/styles.css': [
+      '.a { transition: color 150ms ease, background-color 150ms; }',
+      '.b { animation: tourne 700ms linear infinite; }',
+      '.c { animation: palit 1.5s ease-in-out infinite; }',
+      '.d { animation: entre 500ms cubic-bezier(0.29,0.52,0.06,1) both; }',
+      '.e { transition: opacity .15s ease 0s; transition-duration: 1500ms; }',
+      '.f { transition: opacity 300ms ease-out 100ms; }',
+      '.g { transition: none; animation: none; transition-property: opacity; animation-name: tourne; }',
+      '.h { transition-timing-function: linear; animation-duration: 0.7s; }',
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root, { strict: true });
+
+  assert.equal(result.status, 0, result.stdout);
+  assert.deepEqual(result.findings, []);
+});
+
+test('a duration, a curve or a delay the motion list does not name is reported on its line, with the value', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithMotion(motionList),
+    'apps/web/app/page.css': [
+      '.a { transition: opacity 250ms ease; }',
+      '.b { transition: color 150ms ease, transform 150ms ease-out; }',
+      '.c { animation: tourne 0.9s linear infinite; }',
+      '.d { transition: opacity 150ms ease 50ms; }',
+      '.e { transition-duration: 220ms; }',
+      '.f { animation-timing-function: steps(2); }',
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root);
+  const values = result.stdout.split('\n').filter((line) => line.includes('[mouvement]'));
+
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/web/app/page.css', line: 1, rule: 'mouvement' },
+    { file: 'apps/web/app/page.css', line: 2, rule: 'mouvement' },
+    { file: 'apps/web/app/page.css', line: 3, rule: 'mouvement' },
+    { file: 'apps/web/app/page.css', line: 4, rule: 'mouvement' },
+    { file: 'apps/web/app/page.css', line: 5, rule: 'mouvement' },
+    { file: 'apps/web/app/page.css', line: 6, rule: 'mouvement' },
+  ]);
+  assert.match(values[0], /250ms ease/);
+  assert.match(values[1], /150ms ease-out/);
+  assert.match(values[2], /0\.9s linear/);
+  assert.match(values[3], /délai 50ms/);
+  assert.match(values[4], /220ms/);
+  assert.match(values[5], /steps\(2\)/);
+  // The message names what the list allows.
+  assert.match(values[0], /motion/);
+});
+
+test('without a motion list, every movement of the code is reported', (t) => {
+  const root = fixture(t, { 'packages/ui/src/styles.css': '.a { transition: opacity 150ms ease; }\n' });
+
+  assert.deepEqual(check(root).findings, [{ file: 'packages/ui/src/styles.css', line: 1, rule: 'mouvement' }]);
+});
+
+test('a movement written in a component, with element.animate(), is reported: only the stylesheet is checked against the list', (t) => {
+  const root = fixture(t, {
+    'DESIGN.md': designWithMotion(motionList),
+    'packages/ui/src/toast.tsx': [
+      'export function hide(element: HTMLElement) {',
+      '  return element.animate([{ opacity: 1 }, { opacity: 0 }], 150);',
+      '}',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root).findings, [{ file: 'packages/ui/src/toast.tsx', line: 2, rule: 'mouvement' }]);
 });
 
 test('readOptions collects repeatable --key=val options while preserving existing fields and rejecting bare or unknown flags', () => {

@@ -1,8 +1,7 @@
 "use client";
 
-import { ActionButton, ActionToast, Cell, Column, GaiaTable, GaiaTableAction, Pictogram, Row, TableBody, TableHeader, restoreTriggerFocus } from "@gaia/ui";
+import { ActionButton, ActionToast, Cell, Column, GaiaModalPresence, GaiaTable, GaiaTableAction, Pictogram, Row, TableBody, TableHeader, restoreTriggerFocus } from "@gaia/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
@@ -27,16 +26,10 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
   const refreshFailed = data !== undefined && status !== undefined;
   const showRefreshError = !loading && !refreshDismissed && refreshFailed;
 
-  const close = useCallback(() => {
-    const source = trigger.current;
-    // Unmount the focus scope (including its inert background) before restoring focus.
-    flushSync(() => setAction(undefined));
-    if (!source?.isConnected || source.ownerDocument.hidden) return;
-    const active = source.ownerDocument.activeElement;
-    if (active === source.ownerDocument.body || (active?.contains(source) && active.matches('[role="row"], [role="gridcell"]'))) {
-      source.focus({ preventScroll: true });
-    }
-  }, []);
+  const close = useCallback(() => setAction(undefined), []);
+  // Once the dialog has left, its focus scope gives the focus back to the trigger; a focus that fell on the page or
+  // on the row of the grid goes back to the trigger.
+  const exited = useCallback(() => restoreTriggerFocus(trigger.current), []);
 
   // A successful refresh can remove the trigger after the dialog has closed.
   useEffect(() => {
@@ -156,8 +149,10 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
           setNotice(undefined);
           if (showRefreshError) setRefreshDismissed(true);
         }} />
-      {action && <UserActionDialog action={action} currentEmail={currentEmail} onChanged={changed} onRefresh={refresh}
-        onAccessLost={denyAccess} onClose={close} />}
+      <GaiaModalPresence value={action} onExited={exited}>
+        {(shown) => <UserActionDialog action={shown} currentEmail={currentEmail} onChanged={changed} onRefresh={refresh}
+          onAccessLost={denyAccess} onClose={close} />}
+      </GaiaModalPresence>
     </div>
   );
 }

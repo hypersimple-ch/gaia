@@ -54,7 +54,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   }
   async function geometry(...locators) {
     return Promise.all(locators.map(locator => locator.evaluate(async element => {
-      await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
+      // A dialog grows as it enters (DESIGN.md): what it holds is measured once every finite movement has ended.
+      await Promise.allSettled(element.ownerDocument.getAnimations()
+        .filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished));
       const { x, y, width, height } = element.getBoundingClientRect();
       return [x, y, width, height];
     })));
@@ -918,6 +920,9 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     if (await onlyAdmin.isEnabled() || !await onlyAdmin.isChecked()) throw Error('Le dernier administrateur n’est pas protégé.');
     const designer = dialog.getByRole('checkbox', { name: 'Designer', exact: true });
     await expectFocus(designer, 'Ouverture des droits du dernier administrateur');
+    // The dialog grows as it enters (DESIGN.md): its targets are measured once every finite movement has ended.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations()
+      .filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished)));
     // The target of a checkbox is 32 px high, even when its help follows it 4 px under its label: the label reaches
     // over its text (DESIGN.md), so a press 16 px above or under its middle still lands on it.
     if (!await designer.evaluate(input => {

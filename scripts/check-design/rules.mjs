@@ -3,6 +3,7 @@
 // and returns its findings: line, rule, value found and message.
 import { colourLiterals } from './colours.mjs';
 import { isLength, lengthLiterals, pixels } from './lengths.mjs';
+import { motionFindings, scriptedFinding, scriptedMotion } from './motion.mjs';
 import { arbitraryValues } from './tailwind.mjs';
 import { blank, lineAt } from './text.mjs';
 
@@ -249,4 +250,21 @@ function tailwindRule({ text, component, shared, design: { colours, radii, fontS
   return findings;
 }
 
-export const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule, shadowRule, tailwindRule];
+// Every movement of a stylesheet is one the motion list of DESIGN.md names: its duration, its delay and its curve.
+// A component does not move anything itself (element.animate): the stylesheet does, where the list is checked.
+function motionRule({ text, path, design: { motion } }) {
+  const findings = [];
+  if (path.endsWith('.css')) {
+    for (const declaration of cssDeclarations(text)) {
+      for (const { offset, ...finding } of motionFindings(declaration, motion)) {
+        findings.push({ line: lineAt(text, declaration.index + offset), ...finding });
+      }
+    }
+  } else {
+    const source = text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, blank);
+    for (const match of source.matchAll(scriptedMotion)) findings.push({ line: lineAt(text, match.index), ...scriptedFinding });
+  }
+  return findings;
+}
+
+export const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule, shadowRule, tailwindRule, motionRule];

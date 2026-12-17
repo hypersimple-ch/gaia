@@ -273,28 +273,27 @@ export function GoogleToolsSettings() {
           )}
         </GaiaSettingsRow>
       )}
-      {confirmDisconnect && data?.accountEmail && (
-        <GaiaModal
-          title="Déconnecter ce compte Google ?"
-          subject={data.accountEmail}
-          description="Déconnecter ce compte retire les jetons de cet espace et coupe les nouvelles opérations, sans fermer votre compte Gaia ni toucher à vos conversations et à votre mémoire. Pour retirer aussi l’autorisation côté Google (ce qui peut couper l’accès sur d’autres espaces Gaia utilisant ce compte), rendez-vous dans les paramètres de votre compte Google."
-          onClose={closeDisconnectModal}
-          isPending={disconnectPending}
-          actions={[
-            { id: "cancel", label: "Annuler", variant: "secondary", autoFocus: true, onPress: closeDisconnectModal },
-            {
-              id: "disconnect",
-              label: "Déconnecter",
-              variant: "destructive",
-              isPending: disconnectPending,
-              pendingLabel: "Déconnexion…",
-              onPress: () => void disconnectAccount(),
-            },
-          ]}
-        >
-          {null}
-        </GaiaModal>
-      )}
+      <GaiaModal
+        isOpen={Boolean(confirmDisconnect && data?.accountEmail)}
+        title="Déconnecter ce compte Google ?"
+        subject={data?.accountEmail ?? undefined}
+        description="Déconnecter ce compte retire les jetons de cet espace et coupe les nouvelles opérations, sans fermer votre compte Gaia ni toucher à vos conversations et à votre mémoire. Pour retirer aussi l’autorisation côté Google (ce qui peut couper l’accès sur d’autres espaces Gaia utilisant ce compte), rendez-vous dans les paramètres de votre compte Google."
+        onClose={closeDisconnectModal}
+        isPending={disconnectPending}
+        actions={[
+          { id: "cancel", label: "Annuler", variant: "secondary", autoFocus: true, onPress: closeDisconnectModal },
+          {
+            id: "disconnect",
+            label: "Déconnecter",
+            variant: "destructive",
+            isPending: disconnectPending,
+            pendingLabel: "Déconnexion…",
+            onPress: () => void disconnectAccount(),
+          },
+        ]}
+      >
+        {null}
+      </GaiaModal>
       <ActionToast
         title={toast?.message}
         error={toast?.error}

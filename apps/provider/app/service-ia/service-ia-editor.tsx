@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  ActionButton, ActionLink, ActionToast, Cell, Column, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDropdown, GaiaEmptyState, GaiaModal,
+  ActionButton, ActionLink, ActionToast, Cell, Column, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDropdown, GaiaEmptyState, GaiaModal, GaiaModalPresence,
   GaiaSearchField, GaiaTable, GaiaTableAction, Input, Label, Notice, PasswordField, Pictogram, Row, TableBody, TableHeader, TextField,
 } from '@gaia/ui';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -373,7 +373,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         ))}
       </>}
 
-      {declareOpen && <GaiaModal
+      <GaiaModalPresence value={declareOpen}>{() => <GaiaModal
         title="Déclarer un service IA"
         description="Un service se déclare une fois par son endpoint HTTPS public compatible OpenAI."
         onClose={() => { if (pending !== 'service') setDeclareOpen(false); }}
@@ -390,9 +390,9 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
               type="url" autoComplete="url" maxLength={2048} error={serviceErrors.endpoint} disabled={pending === 'service'} />
           </fieldset>
         </form>
-      </GaiaModal>}
+      </GaiaModal>}</GaiaModalPresence>
 
-      {addingConnectionFor && <GaiaModal
+      <GaiaModalPresence value={addingConnectionFor}>{(addingConnectionFor) => <GaiaModal
         title="Enregistrer une connexion d’inférence"
         subject={addingConnectionFor.label}
         onClose={() => { if (pending !== addingConnectionFor.id) setAddingConnectionFor(undefined); }}
@@ -416,9 +416,9 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
             />
           </fieldset>
         </form>
-      </GaiaModal>}
+      </GaiaModal>}</GaiaModalPresence>
 
-      {deleting && <GaiaModal
+      <GaiaModalPresence value={deleting}>{(deleting) => <GaiaModal
         title={deleting.kind === 'model' ? 'Supprimer ce modèle préenregistré ?' : 'Supprimer cette connexion d’inférence ?'}
         subject={deleting.label}
         description={deleting.kind === 'model'
@@ -431,9 +431,9 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
           { id: 'delete', label: 'Supprimer', variant: 'destructive', isPending: pending === `delete:${deleting.id}`, pendingLabel: 'Suppression…', onPress: () => void confirmDelete() },
         ]}>
         {deleteRefusal && <Notice error>{deleteRefusal.error}</Notice>}
-      </GaiaModal>}
+      </GaiaModal>}</GaiaModalPresence>
 
-      {rotating && <GaiaModal
+      <GaiaModalPresence value={rotating}>{(rotating) => <GaiaModal
         title="Remplacer la clé de connexion"
         subject={rotating.label}
         description="La nouvelle clé est poussée à toutes les instances concernées. Les appels déjà admis conservent leur configuration sans rejeu et les routes inchangées restent approuvées. La révocation de l’ancienne clé chez le service IA externe est une action distincte."
@@ -461,9 +461,9 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
           />
         </form>
         {rotationResults && <PartialPushNotice what="Rotation" results={rotationResults} />}
-      </GaiaModal>}
+      </GaiaModal>}</GaiaModalPresence>
 
-      {disabling && <GaiaModal
+      <GaiaModalPresence value={disabling}>{(disabling) => <GaiaModal
         title="Désactiver la connexion en urgence ?"
         subject={disabling.label}
         description="Bloque tous les nouveaux appels sur cette connexion et demande l’arrêt de ses appels en cours sur toutes les instances concernées, sans interrompre les autres connexions du même espace. La révocation de la clé chez le service IA externe est distincte."
@@ -476,7 +476,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         <ConnectionImpact spaces={disabling.connection.spaces} assignments={disabling.connection.assignments} />
         {disableError && <Notice error>{disableError}</Notice>}
         {disableResults && <PartialPushNotice what="Coupure d’urgence" results={disableResults} />}
-      </GaiaModal>}
+      </GaiaModal>}</GaiaModalPresence>
     </div>
   );
 }

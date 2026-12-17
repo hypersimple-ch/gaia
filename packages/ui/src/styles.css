@@ -278,7 +278,8 @@ body {
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
-  transition: transform 150ms ease, background-color 150ms ease;
+  /* DESIGN.md, motion : appui (100 ms, ease-out), changement (150 ms, ease) for the colour under the mouse. */
+  transition: transform 100ms ease-out, background-color 150ms ease;
 }
 
 @media (width >= 48rem) { .gaia-button { height: 2.25rem; } }
@@ -292,7 +293,7 @@ body {
 /* Keep sign-in button text on the same compositing layer at rest and during a press. */
 :where(.auth-panel) .gaia-button { transform: translateZ(0); line-height: calc(20 / 14); }
 .gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, var(--neutral-surface)); }
-.gaia-button:where([data-pressed]:not([data-pending])) { transform: scale(0.985); }
+.gaia-button:where([data-pressed]:not([data-pending])) { transform: scale(0.97); }
 .gaia-button:disabled { opacity: 0.5; cursor: default; }
 .gaia-button:is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus, currentColor);
@@ -525,8 +526,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .gaia-button, .gaia-input { transition: none; }
   .gaia-button[data-pressed] { transform: none; }
-  .gaia-spinner { animation: none; }
+  /* Under reduced motion the ring does not turn: it pales and comes back (DESIGN.md, motion : pulsation). */
+  .gaia-spinner { animation: gaia-spinner-pale 1500ms ease-in-out infinite; }
 }
+@keyframes gaia-spinner-pale { 50% { opacity: 0.35; } }
 @media (forced-colors: active) {
   .gaia-button:is(:focus-visible, [data-focus-visible]), .gaia-input:focus { outline-color: Highlight; }
   .gaia-spinner { border-color: ButtonText; border-inline-end-color: transparent; }
@@ -1013,9 +1016,22 @@ body {
   background: rgb(15 17 21 / 32%);
   overscroll-behavior: contain;
 }
-/* A window arrives at once and leaves in the fade of a notification. */
+/* A dialog enters in a spring without bounce (DESIGN.md, motion : entree): its veil darkens and the window grows from
+   96 % to 100 %. It leaves faster the same way (sortie). Under reduced motion, nothing moves nor changes size: it
+   fades in (section, 200 ms) and out (changement, 150 ms). React Aria keeps it until its animation is over. */
+@keyframes gaia-fade-in { from { opacity: 0; } }
+@keyframes gaia-fade-out { to { opacity: 0; } }
+@keyframes gaia-modal-grow { from { transform: scale(0.96); } }
+@keyframes gaia-modal-shrink { to { transform: scale(0.96); } }
 @media (prefers-reduced-motion: no-preference) {
-  .gaia-modal-backdrop[data-exiting] { opacity: 0; transition: opacity 150ms ease; }
+  .gaia-modal-backdrop[data-entering] { animation: gaia-fade-in 500ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  .gaia-modal-container[data-entering] { animation: gaia-modal-grow 500ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  .gaia-modal-backdrop[data-exiting] { animation: gaia-fade-out 300ms cubic-bezier(0.29, 0.52, 0.06, 1) forwards; }
+  .gaia-modal-container[data-exiting] { animation: gaia-modal-shrink 300ms cubic-bezier(0.29, 0.52, 0.06, 1) forwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaia-modal-backdrop[data-entering] { animation: gaia-fade-in 200ms ease; }
+  .gaia-modal-backdrop[data-exiting] { animation: gaia-fade-out 150ms ease forwards; }
 }
 .gaia-modal-container { inline-size: min(32.5rem, 100%); min-inline-size: 0; margin: auto; }
 @media (width < 40rem) {
@@ -1164,6 +1180,9 @@ body {
 }
 .gaia-switch[data-selected] .gaia-switch-indicator { background: var(--accent); }
 .gaia-switch[data-selected] .gaia-switch-thumb { background: var(--accent-foreground); transform: translateX(0.75rem); }
+@media (prefers-reduced-motion: reduce) {
+  .gaia-switch-thumb { transition: none; }
+}
 @media (hover: hover) {
   .gaia-switch[data-hovered] .gaia-switch-indicator { background: var(--muted); }
   .gaia-switch[data-selected][data-hovered] .gaia-switch-indicator { background: var(--gaia-primary-hover, var(--accent)); }
@@ -1243,9 +1262,11 @@ body {
 .gaia-action-toast-region {
   position: fixed;
   inset-block-start: 1rem;
-  inset-inline: 0;
+  /* Centred on the work area, right of the sidebar (DESIGN.md): a screen with a sidebar on the left gives its width
+     as --gaia-work-area-start; without one, or on a phone, the work area is the page. */
+  inset-inline: var(--gaia-work-area-start, 0px) 0;
   margin-inline: auto;
-  width: min(24rem, calc(100% - 2rem));
+  width: min(24rem, calc(100% - var(--gaia-work-area-start, 0px) - 2rem));
   z-index: 100;
   --toast-radius: 12px;
   --field-border: var(--gaia-field-border, var(--gris-champ));
@@ -1265,6 +1286,19 @@ body {
   background: var(--surface);
   color: var(--foreground);
   overflow-wrap: anywhere;
+}
+
+/* A notification comes down from the top (DESIGN.md, motion : entree) and goes back up (sortie); under reduced
+   motion it fades in and out. ActionToast waits for its exit before it takes it away. */
+@keyframes gaia-toast-down { from { opacity: 0; transform: translateY(-100%); } }
+@keyframes gaia-toast-up { to { opacity: 0; transform: translateY(-100%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .gaia-action-toast { animation: gaia-toast-down 500ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  .gaia-action-toast[data-exiting] { animation: gaia-toast-up 300ms cubic-bezier(0.29, 0.52, 0.06, 1) forwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaia-action-toast { animation: gaia-fade-in 200ms ease; }
+  .gaia-action-toast[data-exiting] { animation: gaia-fade-out 150ms ease forwards; }
 }
 
 .gaia-action-toast[data-error] {

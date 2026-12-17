@@ -255,6 +255,14 @@ function byPrecedence(a, b) {
   return 0;
 }
 
+// A dialog the robot closes plays its exit and leaves the page; then the focus is back on the command that opened
+// it (DESIGN.md). `opener` is that command as it shows once the dialog has left, or null when closing the dialog
+// took it away (the conversation or the model it deleted).
+export async function dialogLeft(page, dialog, opener) {
+  await dialog.waitFor({ state: 'detached' });
+  if (opener) await opener.and(page.locator(':focus')).waitFor();
+}
+
 // From here on, the page never fires the timers of a second or more it starts, so that what leaves on its own
 // after a while stays while the state is inspected, as a held request keeps a state waiting: « Copié », two
 // seconds. Shorter timers, which a click or a transition may need, still fire, and so do those already started.
@@ -485,9 +493,9 @@ async function feedbackDialog(page) {
   return dialog;
 }
 
-// A fictitious avis, written and sent.
-async function feedbackSent(page) {
-  const dialog = await feedbackDialog(page);
+// A fictitious avis, written and sent, in the window given or in one opened for it.
+async function feedbackSent(page, dialog) {
+  dialog ??= await feedbackDialog(page);
   await dialog.getByRole('textbox', { name: 'Votre message' }).fill('Le bouton « Copier » ne répond pas sur mon téléphone.\nJe dois sélectionner le texte à la main.');
   await dialog.getByRole('button', { name: 'Envoyer', exact: true }).click();
   return dialog;
@@ -1092,6 +1100,8 @@ export const screens = [
         async reached(page) {
           const dialog = await deleteDialog(page);
           await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
+          // The conversation deleted, its menu went with it.
+          await dialogLeft(page, dialog, null);
           await page.getByText('Conversation supprimée.').waitFor();
         },
       },
@@ -1111,11 +1121,21 @@ export const screens = [
         etat: 'réussite', variante: 'avis envoyé',
         reponses: { ...withHistory, [feedbackRequest]: answered(204) },
         async reached(page) {
-          const dialog = await feedbackSent(page);
-          await dialog.waitFor({ state: 'detached' });
+          const opener = page.getByRole('button', { name: 'Donner votre avis' });
+          const dialog = await feedbackDialog(page);
+          // Closed by « Annuler », then by Escape, the window leaves and gives the focus back to what opened it;
+          // opened a third time, it sends.
+          await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
+          await dialogLeft(page, dialog, opener);
+          await opener.click();
+          await dialog.getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+          await page.keyboard.press('Escape');
+          await dialogLeft(page, dialog, opener);
+          await opener.click();
+          await dialog.getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+          await feedbackSent(page, dialog);
+          await dialogLeft(page, dialog, opener);
           await page.getByText('Merci, votre message est envoyé.').waitFor();
-          // The window has faded out: the focus is back on what opened it.
-          await page.getByRole('button', { name: 'Donner votre avis' }).and(page.locator(':focus')).waitFor();
         },
       },
       { etat: 'dialogue ouvert', variante: 'supprimer la conversation', path: conversationPath, reponses: withConversation, reached: deleteDialog },
