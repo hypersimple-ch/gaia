@@ -525,10 +525,13 @@ async function replay(page) {
           throw Error('Le chargement ne présente pas de mouvement continu');
         }
       });
+      // Under reduced motion the ring does not turn: it pales and comes back (DESIGN.md), changing its opacity only.
       await page.emulateMedia({reducedMotion:'reduce'});
-      await page.waitForFunction(element => !element.getAnimations({subtree:true}).some(
-        animation => animation.effect?.getTiming().iterations === Infinity
-      ), await control.elementHandle());
+      await page.waitForFunction(element => {
+        const continuous = element.getAnimations({subtree:true}).filter(animation => animation.effect?.getTiming().iterations === Infinity);
+        return continuous.length > 0 && continuous.every(animation => animation.effect.getKeyframes().every(frame =>
+          Object.keys(frame).every(key => ['offset', 'computedOffset', 'easing', 'composite', 'opacity'].includes(key))));
+      }, await control.elementHandle());
     } finally {
       await page.emulateMedia({reducedMotion:null});
     }
@@ -558,7 +561,9 @@ async function replay(page) {
           .flatMap(field => field.getAnimations()).map(animation => animation.finished));
       });
       return Promise.all(controls.map(control => control.evaluate(async element => {
-        await Promise.allSettled(element.getAnimations().map(animation => animation.finished));
+        // A dialog grows as it enters (DESIGN.md): what it holds is measured once every finite movement has ended.
+        await Promise.allSettled(element.ownerDocument.getAnimations()
+          .filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished));
         const {x, y, width, height} = element.getBoundingClientRect();
         if (!width || !height) throw Error('Une commande a disparu pendant l’action');
         return {x:x + scrollX, y:y + scrollY, width, height};
@@ -609,6 +614,12 @@ async function replay(page) {
     }
   }
 
+  // A dialog grows as it enters (DESIGN.md): its place is measured once every finite movement has ended.
+  async function enteredFully() {
+    await page.evaluate(() => Promise.allSettled(document.getAnimations()
+      .filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished)));
+  }
+
   async function renewByKeyboard(slug, workspaceName) {
     await page.goto(`${supplier}/workspaces/${slug}/access`);
     const trigger = page.getByRole('button', {name:'Renouveler le lien', exact:true});
@@ -627,6 +638,7 @@ async function replay(page) {
     async function openRenewal() {
       await trigger.press('Enter');
       await dialog.waitFor();
+      await enteredFully();
       await waitForFocus(cancel);
     }
     await openRenewal();
@@ -1274,6 +1286,7 @@ async function replay(page) {
         return ['squircle', 'superellipse(2)'].includes(css.getPropertyValue('corner-shape'));
       });
       if (!rounded) throw Error('Coins du dialogue non arrondis ou non continus');
+      await enteredFully();
       const viewport = page.viewportSize();
       const cancel = handoff.getByRole('button', {name:'Annuler', exact:true});
       const confirm = handoff.getByRole('button', {name:'Confirmer la transmission', exact:true});
