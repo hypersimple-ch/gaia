@@ -1259,9 +1259,11 @@ body {
 .gaia-action-toast-region {
   position: fixed;
   inset-block-start: 1rem;
-  inset-inline: 0;
+  /* Centred on the work area, right of the sidebar (DESIGN.md): a screen with a sidebar on the left gives its width
+     as --gaia-work-area-start; without one, or on a phone, the work area is the page. */
+  inset-inline: var(--gaia-work-area-start, 0px) 0;
   margin-inline: auto;
-  width: min(24rem, calc(100% - 2rem));
+  width: min(24rem, calc(100% - var(--gaia-work-area-start, 0px) - 2rem));
   z-index: 100;
   --toast-radius: 12px;
   --field-border: var(--gaia-field-border, var(--gris-champ));
