@@ -984,7 +984,17 @@ export const screens = [
         reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.thinkingConversation]]) },
         async reached(page) {
           await page.getByRole('button', { name: 'Arrêter' }).waitFor();
-          await page.locator('.chat-generation').waitFor();
+          await page.locator('.chat-generation').getByText('Gaia réfléchit…').waitFor();
+        },
+      },
+      {
+        // Gaia thinks from a condensed context: the summary, then its work indicator.
+        etat: 'attente', variante: 'réflexion, contexte condensé',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.condensedThinkingConversation]]) },
+        async reached(page) {
+          await page.getByRole('button', { name: 'Arrêter' }).waitFor();
+          await page.locator('.chat-generation').getByText('Gaia réfléchit…').waitFor();
         },
       },
       {

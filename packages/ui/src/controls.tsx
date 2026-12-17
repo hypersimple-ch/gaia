@@ -434,15 +434,16 @@ export function GaiaSpinner({ className }: { className?: string }) {
   return <span className={`gaia-spinner${className ? ` ${className}` : ""}`} aria-hidden="true" />;
 }
 
-// The ring and the small arc of Gaia's symbol (public/icon.svg).
-const symbolRing = "M32 128C32 83.82 67.82 48 112 48C120.63 48 128.94 49.37 136.73 51.89L136.72 51.91C138.73 52.57 140.18 54.45 140.18 56.68C140.18 59.45 137.94 61.69 135.17 61.69C133.73 61.69 132.43 61.08 131.52 60.11C117.23 56.49 101.86 58.5 88.77 66.13C71.01 76.49 60.2 95.61 60.47 116.17C60.2 136.73 71.01 155.85 88.77 166.21C106.53 176.57 128.5 176.57 146.26 166.21C156.36 160.31 164.21 151.59 169.06 141.38C169.28 137.86 171.23 134.65 174.31 132.84C177.67 130.84 181.86 130.84 185.22 132.84C188.59 134.83 190.61 138.49 190.49 142.4C190.53 143.7 190.33 144.98 189.93 146.17C181.7 181.6 149.93 208 112 208C67.82 208 32 172.18 32 128Z";
-const symbolArc = "M156.68 72.49C156.68 69.56 159.05 67.19 161.98 67.19C163.34 67.19 164.59 67.71 165.53 68.55L165.53 68.55C178.52 80.25 187.65 96.15 190.8 114.1L190.79 114.11C190.87 114.57 190.91 115.05 190.91 115.54C190.91 120.09 187.22 123.78 182.67 123.78C178.12 123.78 174.43 120.09 174.43 115.54C174.43 115.06 174.47 114.59 174.55 114.13C174.24 100.41 169.01 87.44 160.1 77.45C158.1 76.69 156.68 74.75 156.68 72.49Z";
+// The ring and the small arc of Gaia's symbol: the paths of public/icon.svg, moved by (-32, -48) so that its box
+// starts at 0 0 and the arc turns about a point every browser reads the same way.
+const symbolRing = "M0 80C0 35.82 35.82 0 80 0C88.63 0 96.94 1.37 104.73 3.89L104.72 3.91C106.73 4.57 108.18 6.45 108.18 8.68C108.18 11.45 105.94 13.69 103.17 13.69C101.73 13.69 100.43 13.08 99.52 12.11C85.23 8.49 69.86 10.5 56.77 18.13C39.01 28.49 28.2 47.61 28.47 68.17C28.2 88.73 39.01 107.85 56.77 118.21C74.53 128.57 96.5 128.57 114.26 118.21C124.36 112.31 132.21 103.59 137.06 93.38C137.28 89.86 139.23 86.65 142.31 84.84C145.67 82.84 149.86 82.84 153.22 84.84C156.59 86.83 158.61 90.49 158.49 94.4C158.53 95.7 158.33 96.98 157.93 98.17C149.7 133.6 117.93 160 80 160C35.82 160 0 124.18 0 80Z";
+const symbolArc = "M124.68 24.49C124.68 21.56 127.05 19.19 129.98 19.19C131.34 19.19 132.59 19.71 133.53 20.55L133.53 20.55C146.52 32.25 155.65 48.15 158.8 66.1L158.79 66.11C158.87 66.57 158.91 67.05 158.91 67.54C158.91 72.09 155.22 75.78 150.67 75.78C146.12 75.78 142.43 72.09 142.43 67.54C142.43 67.06 142.47 66.59 142.55 66.13C142.24 52.41 137.01 39.44 128.1 29.45C126.1 28.69 124.68 26.75 124.68 24.49Z";
 
 /** Gaia's work indicator: its symbol, flat, whose small arc jumps and falls back while Gaia thinks (DESIGN.md,
  * motion : reflexion). Under reduced motion it stays still and pales (pulsation). Its words say what Gaia does. */
 export function GaiaWorkIndicator({ className }: { className?: string }) {
   return (
-    <svg className={`gaia-work-indicator${className ? ` ${className}` : ""}`} viewBox="32 48 160 160" aria-hidden="true" focusable="false">
+    <svg className={`gaia-work-indicator${className ? ` ${className}` : ""}`} viewBox="0 0 160 160" aria-hidden="true" focusable="false">
       <path d={symbolRing} />
       <path className="gaia-work-indicator-arc" d={symbolArc} />
     </svg>

@@ -103,6 +103,8 @@ const condensedContext = {
   summary: 'La conversation porte sur le rapport annuel : chiffre d’affaires, formation, équipe et informatique.',
 };
 export const condensedRunningConversation = { ...runningConversation, context: condensedContext, unattachedContexts: [condensedContext] };
+// The same, before the first word of the answer: Gaia thinks, the summary above.
+export const condensedThinkingConversation = { ...condensedRunningConversation, messages: [question] };
 
 // The same conversation once « Arrêter » stopped Gaia: the start of the answer, kept with the model that gave
 // it, as the espace keeps an answer it stopped.

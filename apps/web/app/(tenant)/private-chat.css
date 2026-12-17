@@ -74,7 +74,7 @@
 .chat-credit-notices .credit-notice-content { border-color: var(--rouge); background: var(--surface); border-radius: 12px; }
 .chat-credit-notices .credit-notice-content p > svg { color: var(--rouge); }
 .chat-composer-status { display: flex; align-items: flex-start; gap: 10px; color: var(--foreground); font-size: 14px; border: 1px solid var(--field-border); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }
-/* A state of the conversation (« Génération arrêtée. », « Gaia rédige… ») is a line of text, without a frame;
+/* A state of the conversation (« Génération arrêtée. ») is a line of text, without a frame;
    only an error keeps its frame. */
 .chat-composer-status:not([data-error]) { border: 0; padding-block: 0; }
 .chat-composer-status[data-error] { border-color: var(--rouge-texte); background: var(--rouge-fond); }

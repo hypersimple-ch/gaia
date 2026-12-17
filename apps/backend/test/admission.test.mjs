@@ -1183,8 +1183,9 @@ test('web recipe: a private chat submits free text, streams, stops and copies it
   assert.equal(await thinking.locator('.gaia-work-indicator').count(), 1);
   assert.equal(await page.getByText('Résumé fictif.', { exact: true }).count(), 0, 'Gaia thinks before its first word');
   await page.getByText('Résumé fictif.', { exact: true }).waitFor();
-  await thinking.waitFor({ state: 'hidden' });
-  assert.equal(await page.getByText(/Gaia rédige…|Contexte condensé\. Gaia rédige…/).count(), 0, 'Gaia does not say it writes while it answers in the chat');
+  await thinking.waitFor({ state: 'detached' });
+  // From the first word, the cursor shows that Gaia writes: no status says it thinks or writes, even unseen.
+  assert.equal(await page.getByText(/Gaia réfléchit…|Gaia rédige…/).count(), 0, 'no status says what Gaia does while it writes in the chat');
   await page.getByRole('button', { name: 'Arrêter' }).click();
   await page.getByText('Génération arrêtée.').waitFor();
   await page.getByRole('button', { name: 'Copier' }).click();

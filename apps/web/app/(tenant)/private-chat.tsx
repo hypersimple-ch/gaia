@@ -374,7 +374,10 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
           </article>;
         })}
         {snapshot?.unattachedContexts.filter(stage => !snapshot.messages.some(message => message.context?.id === stage.id)).map(stage => <details className="chat-context" key={stage.id}><summary>Contexte condensé par Mastra</summary><p>{stage.summary}</p><AnswerModelLabel model={stage.model} /></details>)}
-        {running && <p className={writing && !snapshot?.fallbackModel ? 'chat-visually-hidden' : 'chat-generation'} role="status">{!writing && <GaiaWorkIndicator />}{status}</p>}
+        {running && (writing && !snapshot?.fallbackModel
+          // From the first word the cursor shows that Gaia writes: the status says nothing more, true or false.
+          ? <p className="chat-visually-hidden" role="status" />
+          : <p className="chat-generation" role="status">{!writing && <GaiaWorkIndicator />}{status}</p>)}
         {snapshot?.fallbackModel && !running && !snapshot.messages.at(-1)?.fallback && <p role="status">Secours conversationnel : {snapshot.fallbackModel.name}</p>}
         {snapshot && snapshot.variants.length > 1 && <nav className="chat-variants" aria-label="Variantes de conversation">
           <Button className="chat-copy" aria-label="Variante précédente" isDisabled={pending || running || activeVariant < 1} onPress={() => selectVariant(snapshot.variants[activeVariant - 1].id)}><Pictogram name="gauche" /></Button>

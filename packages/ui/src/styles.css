@@ -532,7 +532,7 @@ body {
 @keyframes gaia-spinner-pale { 50% { opacity: 0.35; } }
 
 /* Gaia's work indicator: its symbol, flat. While Gaia thinks, the small arc takes its run-up, jumps outwards
-   and falls back with a bounce, as « L vive » draws it (#255). The spring is drawn frame by frame in the
+   and falls back with a bounce, as the design owner's draft for #255 draws it. The spring is drawn frame by frame in the
    keyframes, the curve between them is linear (DESIGN.md, motion : reflexion). */
 .gaia-work-indicator {
   display: inline-block;
@@ -543,16 +543,14 @@ body {
   color: var(--accent);
   fill: currentColor;
 }
-.gaia-work-indicator-arc { transform-box: view-box; transform-origin: 117.5px 116px; }
+/* The centre of the ring's hollow, about which the small arc turns. */
+.gaia-work-indicator-arc { transform-box: view-box; transform-origin: 85.5px 68px; }
 @media (prefers-reduced-motion: no-preference) {
   .gaia-work-indicator-arc { animation: gaia-work-indicator-reflexion 1200ms linear infinite; }
 }
 /* Under reduced motion it stays still and pales, as the loading ring does (pulsation). */
 @media (prefers-reduced-motion: reduce) {
   .gaia-work-indicator { animation: gaia-spinner-pale 1500ms ease-in-out infinite; }
-}
-@media (forced-colors: active) {
-  .gaia-work-indicator { color: CanvasText; }
 }
 @keyframes gaia-work-indicator-reflexion {
   0% { transform: rotate(0deg) translate(0px, 0px); }
@@ -600,6 +598,8 @@ body {
 @media (forced-colors: active) {
   .gaia-button:is(:focus-visible, [data-focus-visible]), .gaia-input:focus { outline-color: Highlight; }
   .gaia-spinner { border-color: ButtonText; border-inline-end-color: transparent; }
+  /* The work indicator stands beside text, not inside a button: it takes the colour of text. */
+  .gaia-work-indicator { color: CanvasText; }
 }
 
 .gaia-form, .gaia-form .gaia-text-field, .gaia-form .gaia-select {
