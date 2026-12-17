@@ -72,7 +72,7 @@ function replaceUrl(url: string, syncRouter = false) {
   window.history.replaceState(syncRouter ? null : window.history.state, '', url);
 }
 
-export function PrivateChat({ email, admin, collectsFeedback, initialPercent, initialExhausted, children }: { email: string; admin: boolean; collectsFeedback: boolean; initialPercent: number | null; initialExhausted: boolean; children: ReactNode }) {
+export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, initialPercent, initialExhausted, children }: { email: string; admin: boolean; collectsFeedback: boolean; sidebarCollapsed: boolean; initialPercent: number | null; initialExhausted: boolean; children: ReactNode }) {
   const router = useRouter();
   const catalogue = useModelCatalogue();
   const restoreOnRead = useRef(false);
@@ -101,6 +101,12 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   const [exhausted, setExhausted] = useState(initialExhausted);
   const [copied, setCopied] = useState<string>();
   const end = useRef<HTMLDivElement>(null);
+  // Folded, the bar sends the focus where its command leads (#333): the loupe to the field of the page
+  // « Recherche », « + » to the field of the message, once the page shows it.
+  const searchField = useRef<HTMLInputElement>(null);
+  const messageField = useRef<HTMLTextAreaElement>(null);
+  const [messageFocus, setMessageFocus] = useState(0);
+  useEffect(() => { if (messageFocus) messageField.current?.focus(); }, [messageFocus]);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   useEffect(() => setPercent(initialPercent), [initialPercent]);
@@ -140,9 +146,14 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         setSelected(remembered!);
         localStorage.setItem(selectionKey, remembered!);
       }
-    })().catch(() => { if (!disposed) setError('Historique indisponible.'); }).finally(() => { if (!disposed) setReady(true); });
+    })().catch(() => { if (!disposed) setError('Historique indisponible.'); }).finally(() => {
+      if (disposed) return;
+      setReady(true);
+      // « + » of the rail on another page leads here: the new conversation opens with the cursor in its field.
+      if (sidebarCollapsed && params.has('new') && !params.has('search') && window.matchMedia('(width > 48rem)').matches) setMessageFocus(count => count + 1);
+    });
     return () => { disposed = true; };
-  }, [selectionKey]);
+  }, [selectionKey, sidebarCollapsed]);
   // The header leaves the page with what replaces the conversation: its title is no longer renamed there.
   const stopRenamingInHeader = () => setRenaming(current => current?.place === 'header' ? undefined : current);
   function openSearch() {
@@ -332,7 +343,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     <div className="chat-composer-status" data-error={statusError || undefined} role="status">{composerStatus && <>{statusError && <Pictogram name="alerte" className="gaia-text-pictogram" />}<span>{composerStatus === 'Limites atteintes' ? <><strong>{composerStatus}</strong><small>Les crédits IA disponibles sont épuisés.</small></> : composerStatus}</span></>}</div>
     {editingId && <p className="chat-editing">Modification d’un message <ActionButton variant="ghost" size="sm" type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</ActionButton></p>}
     <div className="chat-composer-box">
-      <TextField isDisabled={!ready} isReadOnly={exhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); submitDraft(); } }} /></TextField>
+      <TextField isDisabled={!ready} isReadOnly={exhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea ref={messageField} placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); submitDraft(); } }} /></TextField>
       <div className="chat-actions">
         <ModelPicker models={catalogue.models} selection={catalogue.selection} onSelection={catalogue.setSelection} loaded={catalogue.loaded} failed={catalogue.failed} refreshing={catalogue.refreshing} disabled={pending || running || exhausted || restoreOnRead.current || Boolean(selected && !snapshot)} onRefresh={catalogue.refresh} />
         {running ? <TooltipTrigger><Button type="button" className="chat-send" aria-label="Arrêter" onPress={() => runtime.thread.cancelRun()}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg></Button><Tooltip className="chat-tooltip">Arrêter</Tooltip></TooltipTrigger> : <TooltipTrigger><Button className="chat-send" type="submit" aria-label={pending ? 'Envoi…' : editingId ? 'Envoyer la modification' : 'Envoyer'} isPending={pending} isDisabled={!ready || !draft.trim() || exhausted || !catalogue.available || restoreOnRead.current || Boolean(selected && !snapshot)}>{pending ? <GaiaSpinner /> : <Pictogram name="haut" />}</Button><Tooltip className="chat-tooltip">{editingId ? 'Envoyer la modification' : 'Envoyer'}</Tooltip></TooltipTrigger>}
@@ -340,7 +351,11 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     </div>
   </form>;
   return <div className="private-chat">
-    <WorkspaceSidebar email={email} admin={admin} collectsFeedback={collectsFeedback} creditLabel={formatCreditLabel(percent)}>
+    <WorkspaceSidebar email={email} admin={admin} collectsFeedback={collectsFeedback} creditLabel={formatCreditLabel(percent)} defaultCollapsed={sidebarCollapsed}
+      railTop={[
+        { id: 'search', label: 'Rechercher', icon: 'loupe', current: search, onPress: () => { if (search) searchField.current?.focus(); else openSearch(); } },
+        { id: 'new', label: 'Nouvelle conversation', icon: 'plus', variant: 'new', disabled: !ready || pending, onPress: () => { navigate(); setMessageFocus(count => count + 1); } },
+      ]}>
       <HistorySearchField query={query} active={search} onChange={setQuery} onOpen={openSearch} onClose={closeSearch} />
       <Button className="chat-new" onPress={() => navigate()} isDisabled={!ready || pending}><Pictogram name="plus" />Nouvelle conversation</Button>
       <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
@@ -349,7 +364,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     </WorkspaceSidebar>
     <main className={`chat-workspace${empty && !search ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
-      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={closeSearch} inline /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
+      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={closeSearch} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
       <header className="chat-header">
         {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
           ? <ConversationTitleField title={snapshot.title || ''} onSave={title => rename(snapshot.id, title)}

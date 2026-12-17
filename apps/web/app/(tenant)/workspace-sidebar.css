@@ -1,12 +1,32 @@
 .gaia-screen:has(.workspace-sidebar) { display: block; padding: 0; background: white; }
 /* A notification centres on the work area, right of the sidebar (DESIGN.md); on a phone the bar is on top. The width
-   is the one of --workspace-rail. */
-@media (width > 48rem) { :root:has(.workspace-sidebar) { --gaia-work-area-start: 17.5rem; } }
+   is the one of --workspace-rail, or the one of the rail when the bar is folded (GaiaSidebar, #333). */
+@media (width > 48rem) {
+  :root:has(.workspace-sidebar) { --gaia-work-area-start: 17.5rem; }
+  :root:has(.workspace-sidebar[data-collapsed]) { --gaia-work-area-start: 4rem; }
+}
 .gaia-shell:has(.workspace-sidebar) { --workspace-rail: 17.5rem; position: relative; display: block; width: 100%; max-width: none; min-height: 100dvh; }
-.gaia-shell:has(.workspace-sidebar) > .gaia-brand { position: absolute; z-index: 1; inset: 0 auto auto 0; width: var(--workspace-rail); height: 5rem; padding: .5rem .75rem; justify-content: start; text-align: start; pointer-events: none; overflow: hidden; }
+/* The brand leaves, on its right, the room of the button that folds the bar: 12 + 32 + 8 px. */
+.gaia-shell:has(.workspace-sidebar) > .gaia-brand { position: absolute; z-index: 1; inset: 0 auto auto 0; width: calc(var(--workspace-rail) - 3.25rem); height: 5rem; padding: .5rem .75rem; justify-content: start; text-align: start; pointer-events: none; overflow: hidden; }
 .gaia-shell:has(.workspace-sidebar) > .gaia-brand img { max-width: 8.25rem; max-height: 3rem; object-fit: contain; }
-.gaia-shell .private-chat, .workspace-admin-frame { display: grid; grid-template-columns: var(--workspace-rail) minmax(0, 1fr); min-height: 100dvh; align-items: start; }
-.workspace-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; min-width: 0; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%); border-inline-end: 1px solid #ebeef2; }
+/* The rail shows no brand: it leaves with the bar it is laid on, sliding and fading as it does (styles.css,
+   .gaia-sidebar); under reduced motion it only fades. */
+@media (width > 48rem) {
+  .gaia-shell:has(.workspace-sidebar[data-collapsed]) > .gaia-brand { opacity: 0; visibility: hidden; }
+}
+@media (width > 48rem) and (prefers-reduced-motion: no-preference) {
+  .gaia-shell:has(.workspace-sidebar) > .gaia-brand { transition: opacity 150ms ease-out, visibility 150ms ease-out, translate 500ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  .gaia-shell:has(.workspace-sidebar[data-collapsed]) > .gaia-brand { translate: -13.5rem 0; transition: opacity 150ms ease-out, visibility 150ms ease-out, translate 300ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+}
+@media (width > 48rem) and (prefers-reduced-motion: reduce) {
+  .gaia-shell:has(.workspace-sidebar) > .gaia-brand { transition: opacity 200ms ease, visibility 200ms ease; }
+  .gaia-shell:has(.workspace-sidebar[data-collapsed]) > .gaia-brand { transition: opacity 150ms ease, visibility 150ms ease; }
+}
+/* The sidebar gives its own width, open or folded (GaiaSidebar): the work area takes the rest. */
+.gaia-shell .private-chat, .workspace-admin-frame { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100dvh; align-items: start; }
+.workspace-sidebar { position: sticky; top: 0; height: 100dvh; min-width: 0; }
+/* The open bar, in the frame that GaiaSidebar folds. */
+.workspace-sidebar-bar { display: flex; flex-direction: column; height: 100%; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%); border-inline-end: 1px solid #ebeef2; }
 .workspace-sidebar-body { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
 .workspace-destinations { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
 /* A focus ring is drawn 4 px around its control (2 px away, 2 px wide), and the shadow of the row in progress
@@ -59,7 +79,8 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
 @media (max-width: 48rem) {
   .gaia-shell .private-chat, .workspace-admin-frame { display: flex; flex-direction: column; align-items: stretch; }
   .gaia-shell:has(.workspace-sidebar) > .gaia-brand { width: calc(100% - 8.5rem); height: 3.5rem; }
-  .workspace-sidebar { position: static; height: auto; padding: .375rem .75rem; border: 0; border-bottom: 1px solid #ebeef2; }
+  .workspace-sidebar { position: static; height: auto; }
+  .workspace-sidebar-bar { height: auto; padding: .375rem .75rem; border: 0; border-bottom: 1px solid #ebeef2; }
   .workspace-navigation-toggle { align-self: end; display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding-inline: .625rem; border: 0; background: transparent; color: inherit; }
   .workspace-sidebar-body { display: none; }
   .workspace-sidebar-body[data-open] { display: flex; max-height: 65dvh; margin-block: 0; padding-block: .5rem; }

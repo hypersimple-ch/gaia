@@ -13,12 +13,13 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 }
 
 export default async function AdministrationPage() {
-  const { member, history } = await loadTenantPanelContext({ requireAdmin: true });
+  const { member, history, sidebarCollapsed } = await loadTenantPanelContext({ requireAdmin: true });
 
   return (
     <WorkspacePanelShell
       member={member}
       history={history}
+      sidebarCollapsed={sidebarCollapsed}
       section="administration"
       wrapperClassName="tenant-admin"
       headingId="administration-heading"

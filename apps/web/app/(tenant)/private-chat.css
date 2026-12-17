@@ -133,6 +133,12 @@
   .chat-history-search[data-active]:not(.chat-history-search-inline) { display: none; }
   .chat-history-search-inline { display: flex; margin: 16px 16px 0; border: 1px solid var(--field-border); }
 }
+/* The bar folded into its rail (#333): the field of the page « Recherche » is the one that shows, as on a phone,
+   lined up with the results under it. */
+@media (width > 48rem) {
+  .private-chat:has(.workspace-sidebar[data-collapsed]) .chat-history-search-inline { display: flex; max-width: 760px; margin: 30px 40px 0; border: 1px solid var(--field-border); }
+  .private-chat:has(.workspace-sidebar[data-collapsed]) .chat-history-search-inline + .chat-search-results { padding-top: 20px; }
+}
 @media (max-width: 700px) {
   .chat-header { padding-inline: 16px; }
   .chat-header > .gaia-title-field { margin-inline: -10px; }

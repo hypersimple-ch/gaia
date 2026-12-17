@@ -278,17 +278,18 @@ test('disconnect, duplicate admission and hard backend death never replay an int
   assert.equal(await f.consumed(), 6);
 });
 
-test('web: navigation replaces the chat and restores the selected conversation variant', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+// A free port for the application of a web recipe, and its origin.
+async function freeOrigin() {
   const probe = createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
-  const origin = `http://localhost:${port}`;
-  const f = await fixture(t, { origin });
-  const original = await f.complete('Message original');
-  const branch = await f.complete('Message modifié', { editId: original.messages[0].id });
-  assert.equal(branch.status, 'complete');
-  assert.deepEqual(texts(branch), ['Message modifié', 'Réponse fictive 2']);
+  return { port, origin: `http://localhost:${port}` };
+}
+
+// The application served for a web recipe, in front of the espace of the fixture, and a page of Google Chrome
+// signed in as its member.
+async function signedInPage(t, f, { port, origin }) {
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(port)], {
     cwd: fileURLToPath(new URL('../../../', import.meta.url)), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${f.port}` },
@@ -308,6 +309,17 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await context.addCookies(f.cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
+  return page;
+}
+
+test('web: navigation replaces the chat and restores the selected conversation variant', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const original = await f.complete('Message original');
+  const branch = await f.complete('Message modifié', { editId: original.messages[0].id });
+  assert.equal(branch.status, 'complete');
+  assert.deepEqual(texts(branch), ['Message modifié', 'Réponse fictive 2']);
+  const page = await signedInPage(t, f, { port, origin });
   // The tab of the browser names the page, and follows the conversation and the tab of the administration
   // without a new page (#280).
   const tabTitle = expected => page.waitForFunction(title => document.title === title, expected);
@@ -443,6 +455,126 @@ test('web: navigation replaces the chat and restores the selected conversation v
 });
 
 // The send button under the mouse takes the hover of the primary button of the espace (DESIGN.md, survol-principal).
+// The sidebar folded into its rail (#333): the browser keeps it folded in a cookie the server reads, so that each
+// page arrives folded; a command of the rail does its work without showing the bar again.
+test('web: folded into its rail, the sidebar stays folded across pages and reloads, and its commands act without showing it again', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  assert.equal((await f.complete('Message original')).status, 'complete');
+  const page = await signedInPage(t, f, { port, origin });
+  const bar = page.getByRole('complementary', { name: 'Navigation principale' });
+  const barWidth = async () => (await bar.boundingBox()).width;
+  // Once what the last press started is over: the bar at its width.
+  const settled = () => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+  const fold = page.getByRole('button', { name: 'Replier la barre latérale' });
+  const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
+  const history = page.getByRole('log');
+  const hasFocus = locator => locator.evaluate(element => new Promise(resolve => {
+    const answer = () => resolve(document.activeElement === element);
+    if (document.activeElement === element) answer(); else setTimeout(answer, 500);
+  }));
+  // What the server renders for this browser, before any script: the page as it arrives.
+  const arrives = async path => {
+    const html = await (await page.context().request.get(`${origin}${path}`)).text();
+    return html.includes('aria-label="Afficher la barre latérale"') ? 'repliée' : html.includes('aria-label="Replier la barre latérale"') ? 'ouverte' : 'sans bouton';
+  };
+
+  // A first visit: the bar is open, with its button.
+  await page.goto(`${origin}/?thread=${f.id}`);
+  await history.getByText('Message original', { exact: true }).waitFor();
+  assert.equal(await arrives('/'), 'ouverte');
+  assert.equal(await barWidth(), 280);
+  assert.equal(await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).count(), 1);
+  await page.getByRole('banner').getByText('Variants', { exact: true }).waitFor();
+  // Folding asks nothing of the espace: the browser alone keeps it.
+  const asked = [];
+  const listen = request => { if (!['GET', 'HEAD'].includes(request.method())) asked.push(`${request.method()} ${new URL(request.url()).pathname}`); };
+  page.on('request', listen);
+  await fold.click();
+  await show.waitFor();
+  await settled();
+  assert.equal(await barWidth(), 64);
+  assert.deepEqual(asked, []);
+  page.off('request', listen);
+
+  // After a reload the page arrives folded, on the conversation it showed.
+  for (const path of ['/', '/administration', '/reglages']) assert.equal(await arrives(path), 'repliée', path);
+  await page.reload();
+  await history.getByText('Message original', { exact: true }).waitFor();
+  await show.waitFor();
+  assert.equal(await fold.count(), 0);
+  assert.equal(await barWidth(), 64);
+  // The rail shows neither the brand nor the conversations.
+  assert.equal(await page.getByRole('navigation', { name: 'Historique privé' }).count(), 0);
+  assert.equal(await page.getByRole('banner').count(), 0);
+
+  // The loupe opens the page « Recherche », the cursor in its only field; the bar stays folded.
+  await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+  await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
+  const search = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
+  assert.equal(await search.count(), 1);
+  assert.equal(await hasFocus(search), true);
+  assert.equal(await page.getByRole('button', { name: 'Rechercher', exact: true }).getAttribute('aria-current'), 'page');
+  await page.keyboard.type('Message original');
+  await page.getByText(/1 conversation contient/).waitFor();
+  assert.equal(await barWidth(), 64);
+
+  // « + » opens a new conversation, the cursor in « Écrivez votre demande ».
+  const message = page.getByRole('textbox', { name: 'Votre message' });
+  await page.getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(await message.getAttribute('placeholder'), 'Écrivez votre demande');
+  assert.equal(await hasFocus(message), true);
+  assert.equal(new URL(page.url()).search, '?new=1');
+  assert.equal(await barWidth(), 64);
+
+  // Administration and Réglages open folded, their command in relief; « Espace de travail » comes with them.
+  assert.equal(await page.getByRole('link', { name: 'Espace de travail' }).count(), 0);
+  for (const [name, path] of [['Administration', '/administration'], ['Réglages', '/reglages']]) {
+    await page.getByRole('link', { name, exact: true }).click();
+    await page.getByRole('heading', { name, exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, path);
+    await show.waitFor();
+    assert.equal(await barWidth(), 64);
+    assert.equal(await page.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await page.getByRole('link', { name: 'Espace de travail', exact: true }).count(), 1);
+  }
+  // From there, the loupe and « + » lead to the chat, the cursor in their field, the bar still folded.
+  await page.getByRole('link', { name: 'Rechercher', exact: true }).click();
+  await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
+  assert.equal(await hasFocus(search), true);
+  assert.equal(await barWidth(), 64);
+  await page.getByRole('link', { name: 'Réglages', exact: true }).click();
+  await page.getByRole('heading', { name: 'Réglages', exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Nouvelle conversation', exact: true }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'Écrivez votre demande');
+  assert.equal(await barWidth(), 64);
+
+  // The initials open the menu of the account, with what the open bar shows on this page.
+  // From the keyboard: served by `next dev`, the page has the indicator of Next.js over its bottom left corner.
+  await page.getByRole('button', { name: `Compte : ${email}` }).press('Enter');
+  const account = page.getByRole('dialog', { name: 'Compte' });
+  await account.getByText(email, { exact: true }).waitFor();
+  await account.getByRole('button', { name: 'Se déconnecter' }).waitFor();
+  const credits = /\d+ % de crédits consommés/;
+  const creditsInMenu = credits.exec(await account.innerText())?.[0];
+  await page.keyboard.press('Escape');
+  await account.waitFor({ state: 'detached' });
+
+  // Only the button shows the bar again; open, it stays so after a reload.
+  await show.click();
+  await fold.waitFor();
+  await settled();
+  assert.equal(await barWidth(), 280);
+  assert.equal(await arrives('/'), 'ouverte');
+  await page.reload();
+  await fold.waitFor();
+  assert.equal(await barWidth(), 280);
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Message original', exact: true }).waitFor();
+  assert.equal(credits.exec(await page.locator('.workspace-account summary').innerText())?.[0], creditsInMenu);
+});
+
 async function assertPrimaryHover(button) {
   await button.hover();
   await button.page().waitForTimeout(300);
