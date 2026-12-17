@@ -743,6 +743,9 @@ export const screens = [
           const dialog = await invitationDialog(page, 'nouvelle.personne@example.test');
           await dialog.getByRole('heading', { name: 'Invitation créée.' }).waitFor();
           await dialog.getByRole('button', { name: 'Copier le lien' }).waitFor();
+          // Behind the dialog the list loads again, its actions waiting (aria-disabled) the while: the state is
+          // seen once it is loaded, not at a moment that depends on the speed of the machine.
+          await page.locator('.tenant-admin-toolbar .gaia-action-button[aria-haspopup="dialog"]:not([aria-disabled="true"])').waitFor({ state: 'attached' });
         },
       },
       {

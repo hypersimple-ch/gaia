@@ -16,6 +16,8 @@ export function brandingTheme(color: string): CSSProperties {
     "--gaia-sidebar-bottom": shade("#f7f9fb"),
     "--gaia-user-bubble": shade("#dde4ec"),
     "--gaia-field-border": shade("#757d89"),
+    "--gaia-secondary-hover": shade("#dde4ec"),
+    "--gaia-sidebar-hover": shade("#d0d8e1"),
     "--gaia-accent-text": foreground,
     "--gaia-primary-hover": hover,
     "--auth-neutral-surface": neutralSurface,

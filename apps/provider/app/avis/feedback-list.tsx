@@ -1,6 +1,6 @@
 'use client';
 
-import { Cell, Column, GaiaEmptyState, GaiaTable, RefreshButton, Row, TableBody, TableHeader } from '@gaia/ui';
+import { ActionText, Cell, Column, GaiaEmptyState, GaiaTable, RefreshButton, Row, TableBody, TableHeader } from '@gaia/ui';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
@@ -31,7 +31,7 @@ export function FeedbackList({ feedback, silentSpaces }: { feedback: Feedback[];
               {feedback.map(entry => (
                 <Row key={entry.id} id={entry.id} textValue={`${entry.workspace}, ${entry.date}`}>
                   <Cell><time dateTime={entry.createdAt}>{entry.date}</time></Cell>
-                  <Cell><a className="gaia-table-action" href={entry.href}>{entry.workspace}</a></Cell>
+                  <Cell><a className="gaia-table-action" href={entry.href}><ActionText>{entry.workspace}</ActionText></a></Cell>
                   <Cell data-label="Personne">{entry.email}</Cell>
                   <Cell data-label="Page">{entry.page}</Cell>
                   <Cell className="feedback-message">{entry.message}</Cell>

@@ -115,3 +115,291 @@ test('the hidden buttons that close a menu or a list are named « Fermer »', as
   await page.getByText('Un administrateur gère les membres.').waitFor();
   assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
 });
+
+// A colour as CSS computes it (« rgb(71, 91, 130) »), as a hex code; with its opacity when it has one.
+const hex = (computed) => {
+  if (!computed.startsWith('rgb')) return computed;
+  const [red, green, blue, alpha] = computed.match(/[\d.]+/g).map(Number);
+  const code = `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+  return alpha === undefined || alpha === 1 ? code : `${code} à ${alpha}`;
+};
+
+// What an element paints, once the transitions its state started are over (a spinner turns for ever: it is left
+// aside).
+async function paint(locator) {
+  await locator.page().waitForFunction(() => document.getAnimations()
+    .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+  return locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { fond: style.backgroundColor, bord: style.borderTopColor, police: style.fontSize };
+  });
+}
+
+// Hue and lightness of a colour given as a hex code, by the definition of HSL.
+function hueAndLightness(code) {
+  const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(code.slice(at, at + 2), 16) / 255);
+  const [high, low] = [Math.max(red, green, blue), Math.min(red, green, blue)];
+  const spread = high - low;
+  const sixth = !spread ? 0 : high === red ? ((green - blue) / spread + 6) % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
+  return { hue: sixth * 60, lightness: (high + low) / 2 };
+}
+
+// Under the mouse: a field takes the border gris-texte and the background fond-neutre; the primary button the
+// couleur primaire mixed at 15 % toward its text; the secondary button and a link of the sidebar soft shades
+// of the navy, which take the hue of the couleur primaire under another apparence (DESIGN.md, survols).
+test('under the mouse a field, the primary and the secondary button and a link of the sidebar take the hovers of DESIGN.md', async (t) => {
+  const page = await openBench(browser, '/survols');
+  t.after(() => page.close());
+  const hovered = async (screen, target) => {
+    const element = page.getByRole('region', { name: screen }).locator(target);
+    await element.hover();
+    return paint(element);
+  };
+  const hovers = async (screen) => ({
+    champ: await hovered(screen, 'input'),
+    principal: (await hovered(screen, 'button:text("Enregistrer")')).fond,
+    secondaire: (await hovered(screen, 'button:text("Annuler")')).fond,
+    barre: (await hovered(screen, 'a:text("Espaces")')).fond,
+    lienPrincipal: (await hovered(screen, 'a:text("Nouvel espace")')).fond,
+    lienSecondaire: (await hovered(screen, 'a:text("Voir le registre")')).fond,
+  });
+
+  const gaia = await hovers('Gaia par défaut');
+  assert.deepEqual([hex(gaia.champ.bord), hex(gaia.champ.fond), hex(gaia.principal), hex(gaia.secondaire), hex(gaia.barre)],
+    ['#5b6270', '#f1f4f8', '#475b82', '#dde4ec', '#d0d8e1']);
+  // A link drawn as a button takes the hover of its button.
+  assert.deepEqual([hex(gaia.lienPrincipal), hex(gaia.lienSecondaire)], ['#475b82', '#dde4ec']);
+
+  const jaune = await hovers('Jaune');
+  assert.deepEqual([hex(jaune.champ.bord), hex(jaune.champ.fond), hex(jaune.principal)], ['#5b6270', '#f1f4f8', '#ceab41']);
+  const yellow = hueAndLightness('#F2C94C').hue;
+  for (const [hover, navyShade] of [[jaune.secondaire, '#dde4ec'], [jaune.barre, '#d0d8e1']]) {
+    const shade = hueAndLightness(hex(hover));
+    assert.ok(Math.abs(shade.hue - yellow) < 15, `${hex(hover)} ne prend pas la teinte du jaune`);
+    assert.ok(Math.abs(shade.lightness - hueAndLightness(navyShade).lightness) <= 1 / 255, `${hex(hover)} n’a pas la clarté de ${navyShade}`);
+  }
+});
+
+// The same hover for every field of a form: text, several lines, search, date and list (DESIGN.md).
+test('under the mouse every kind of field takes the border gris-texte and the background fond-neutre', async (t) => {
+  const page = await openBench(browser, '/survols');
+  t.after(() => page.close());
+  const form = page.getByRole('form', { name: 'Champs de saisie' });
+  const fields = {
+    'Nom de l’espace': form.getByLabel('Nom de l’espace'),
+    'Votre message': form.getByLabel('Votre message'),
+    'Rechercher un espace': form.getByLabel('Rechercher un espace'),
+    'Fin de l’accès': form.locator('.gaia-date-field:not([data-readonly]) .gaia-date-input'),
+    'État': form.getByRole('button', { name: /État/ }),
+  };
+  const found = {};
+  for (const [name, field] of Object.entries(fields)) {
+    await field.hover();
+    const { bord, fond } = await paint(field);
+    found[name] = `${hex(bord)} ${hex(fond)}`;
+  }
+  assert.deepEqual(found, Object.fromEntries(Object.keys(fields).map((name) => [name, '#5b6270 #f1f4f8'])));
+
+  // A field that can only be read keeps its look under the mouse, a date field as well.
+  const readOnly = { 'Identifiant': form.getByLabel('Identifiant'), 'Début du cycle': form.locator('.gaia-date-field[data-readonly] .gaia-date-input') };
+  for (const [name, field] of Object.entries(readOnly)) {
+    await page.mouse.move(0, 0);
+    const rest = await paint(field);
+    await field.hover();
+    assert.deepEqual(await paint(field), rest, name);
+  }
+});
+
+// The size of the text typed in each field of the page: inputs, fields of several lines, and the segments of a
+// date field; by the name of the field. What assistive technologies do not reach is left out (React Aria's own
+// hidden input under a date field), and so is what can only be read.
+const typedSizes = (page) => page.locator('input:not([type="hidden"], [readonly]), textarea, [role="spinbutton"]:not([aria-readonly="true"])').evaluateAll((fields) =>
+  Object.fromEntries(fields.filter((field) => !field.closest('[aria-hidden="true"]')).map((field) => [
+    field.getAttribute('aria-label') ?? field.labels?.[0]?.textContent.trim() ?? field.closest('[role="group"]')?.getAttribute('aria-labelledby'),
+    getComputedStyle(field).fontSize,
+  ])));
+
+// Under 16 px, Safari on an iPhone zooms the page at each tap in a field (DESIGN.md).
+test('on a touch screen every field one types in is at 16 px, sign-in included; with a mouse a field stays at 15 px', async (t) => {
+  const touch = await openBench(browser, '/survols', { hasTouch: true });
+  t.after(() => touch.close());
+  const touched = await typedSizes(touch);
+  assert.ok(Object.keys(touched).length >= 8, JSON.stringify(touched));
+  assert.deepEqual(Object.entries(touched).filter(([, size]) => size !== '16px'), []);
+
+  const mouse = await openBench(browser, '/survols');
+  t.after(() => mouse.close());
+  const form = mouse.getByRole('form', { name: 'Champs de saisie' });
+  const sizes = await Promise.all([form.getByLabel('Nom de l’espace'), form.getByLabel('Votre message'), mouse.getByLabel('Adresse e-mail')]
+    .map((field) => field.evaluate((element) => getComputedStyle(element).fontSize)));
+  assert.deepEqual(sizes, ['15px', '15px', '15px']);
+});
+
+// The button that deletes is pale red with a red text under every apparence (DESIGN.md, button-destructive): the
+// couleur primaire of the espace does not reach it, at rest nor under the mouse.
+test('the button that deletes has the same colours under every apparence, at rest and under the mouse', async (t) => {
+  const page = await openBench(browser, '/suppression');
+  t.after(() => page.close());
+  const colours = {};
+  for (const name of ['Gaia par défaut', 'Jaune', 'Presque noir', 'Rouge', 'Gris']) {
+    const button = page.getByRole('region', { name }).getByRole('button', { name: 'Supprimer' });
+    const look = async () => button.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.backgroundColor, style.color, style.borderTopColor];
+    });
+    await page.mouse.move(0, 0);
+    const rest = (await look()).map(hex);
+    await button.hover();
+    await paint(button);
+    colours[name] = { rest, hovered: (await look()).map(hex) };
+  }
+  for (const [name, { rest }] of Object.entries(colours)) assert.deepEqual(rest, ['#faebea', '#b9453b', '#d4574e'], name);
+  const hovers = new Set(Object.values(colours).map(({ hovered }) => hovered.join(' ')));
+  assert.equal(hovers.size, 1, JSON.stringify(colours));
+});
+
+test('a dialog of deletion opens with the focus on « Annuler »', async (t) => {
+  const page = await openBench(browser, '/suppression');
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent.trim()), 'Annuler');
+});
+
+// An underlined action (DESIGN.md, button-tertiary) is obsidienne and underlined; under the mouse its line goes to
+// 2 px and its text from Geist 500 to 650, in the room kept for it: the action keeps its width, and the word after
+// it stays where it was. While it waits, it is at 65 %. A link of a table row does the same.
+test('an underlined action thickens under the mouse without moving anything, and waits at 65 %', async (t) => {
+  const page = await openBench(browser, '/actions');
+  t.after(() => page.close());
+  const actions = {
+    'Réessayer': page.getByRole('button', { name: 'Réessayer' }),
+    'Modifier les droits': page.getByRole('button', { name: 'Modifier les droits' }),
+    'Supprimer gpt-4o': page.getByRole('button', { name: 'Supprimer gpt-4o' }),
+    'Reprendre l’invitation': page.getByRole('link', { name: 'Reprendre l’invitation' }),
+    'Afficher le lien': page.getByRole('region', { name: 'Console' }).getByRole('button', { name: 'Afficher le lien' }),
+    'Modifier': page.getByRole('region', { name: 'Connexion' }).getByRole('button', { name: 'Modifier' }),
+  };
+  const look = (action) => action.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const after = element.parentElement.lastChild;
+    const range = document.createRange();
+    range.selectNodeContents(after);
+    return {
+      colour: style.color, line: style.textDecorationLine, thickness: style.textDecorationThickness, weight: style.fontWeight,
+      width: element.getBoundingClientRect().width, next: element.nextSibling ? range.getBoundingClientRect().left : null,
+    };
+  });
+  for (const [name, action] of Object.entries(actions)) {
+    await page.mouse.move(0, 0);
+    await paint(action);
+    const rest = await look(action);
+    assert.deepEqual([hex(rest.colour), rest.line, rest.weight], ['#0f1115', 'underline', '500'], name);
+    await action.hover();
+    await paint(action);
+    const hovered = await look(action);
+    assert.deepEqual([hovered.thickness, hovered.weight], ['2px', '650'], name);
+    assert.equal(hovered.width, rest.width, `${name} : largeur`);
+    assert.equal(hovered.next, rest.next, `${name} : le mot qui suit a bougé`);
+  }
+  const waiting = page.getByRole('button', { name: /^(Renvoyer|Envoi…)$/ });
+  assert.equal(await waiting.evaluate((element) => getComputedStyle(element).opacity), '0.65');
+
+  // An action that waits for its table stays at 65 % and does not thicken under the mouse.
+  const disabled = page.getByRole('button', { name: 'Renvoyer l’invitation' });
+  await disabled.hover();
+  await paint(disabled);
+  const held = await look(disabled);
+  assert.equal(held.weight, '500');
+  assert.equal(await disabled.evaluate((element) => getComputedStyle(element).opacity), '0.65');
+});
+
+// The help of a checkbox follows its label 4 px under it (DESIGN.md, ligne-de-liste), its text lined up on the
+// label's, after the box.
+test('the help of a checkbox follows its label 4 px under it, lined up on its text', async (t) => {
+  const page = await openBench(browser, '/case');
+  t.after(() => page.close());
+  const checkbox = page.getByRole('checkbox', { name: 'Designer' });
+  assert.equal(await checkbox.getAttribute('aria-describedby') !== null, true);
+  const { gap, offset } = await page.evaluate(() => {
+    const label = document.querySelector('input[type="checkbox"]').closest('label');
+    const help = document.getElementById(document.querySelector('input[type="checkbox"]').getAttribute('aria-describedby'));
+    const textStart = (element) => {
+      const text = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return range.getBoundingClientRect().left;
+    };
+    return { gap: help.getBoundingClientRect().top - label.getBoundingClientRect().bottom, offset: textStart(help) - textStart(label) };
+  });
+  assert.equal(gap, 4);
+  assert.ok(Math.abs(offset) < 0.5, `l’aide commence ${offset} px à côté du libellé`);
+  // Its label still offers a target 32 px high: a press 16 px above or under its middle lands on it.
+  const reached = await checkbox.evaluate((input) => {
+    const label = input.labels[0];
+    const box = label.getBoundingClientRect();
+    const middle = box.top + box.height / 2;
+    return [middle - 15.5, middle + 15.5].map((y) => label.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+  });
+  assert.deepEqual(reached, [true, true]);
+
+  // The description a page gives a checkbox stays, beside its help.
+  const described = await page.getByRole('checkbox', { name: 'Administrateur' }).evaluate((input) =>
+    (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent));
+  assert.deepEqual(described.sort(), ['Gère les membres et les crédits.', 'Les droits valent dès la prochaine page.']);
+});
+
+// Each button and each field of the page, by its name, with the contours that draw it: the sides of a border and
+// the outlines that paint (a style, a width, a colour that is not transparent), its own and those of what it
+// contains; for a field, also those of the boxes just around it, no taller than half again the field, as a field
+// with an action beside it is drawn. A checkbox or a switch, its input hidden, is drawn by its label.
+const contours = (page) => page.evaluate(() => {
+  const roles = 'button, input:not([type="hidden"]), textarea, [role="button"], [role="combobox"], [role="group"]:has(> [role="spinbutton"])';
+  const reached = (element) => element.checkVisibility() && !element.closest('[aria-hidden="true"], [inert]');
+  const painted = (style) => [
+    ...['Top', 'Right', 'Bottom', 'Left'].filter((side) => style[`border${side}Style`] !== 'none' && Number.parseFloat(style[`border${side}Width`]) > 0
+      && style[`border${side}Color`] !== 'rgba(0, 0, 0, 0)').map((side) => `bord ${style[`border${side}Color`]}`),
+    ...(style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)' ? [`contour ${style.outlineColor}`] : []),
+  ];
+  const found = {};
+  for (const control of document.querySelectorAll(roles)) {
+    if (!reached(control) && !['checkbox', 'switch'].includes(control.type ?? '')) continue;
+    if (control.closest('[aria-hidden="true"]') && !control.closest('label')) continue;
+    const subject = control.matches('input[type="checkbox"]') ? control.closest('label') : control;
+    if (!subject || !reached(subject)) continue;
+    const labelledBy = (control.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ');
+    const name = subject.getAttribute('aria-label') ?? (labelledBy || control.labels?.[0]?.textContent.trim() || subject.textContent.trim());
+    const boxes = [subject, ...subject.querySelectorAll('*')];
+    if (subject.matches('input, textarea, [role="group"]')) {
+      const { height } = subject.getBoundingClientRect();
+      for (let node = subject.parentElement; node !== document.body && node.getBoundingClientRect().height <= height * 1.5; node = node.parentElement) boxes.push(node);
+    }
+    const place = subject.closest('section[aria-label]')?.getAttribute('aria-label');
+    found[`${place ? `${place} : ` : ''}${subject.tagName.toLowerCase()} ${name}`] = boxes.flatMap((box) => painted(getComputedStyle(box)));
+  }
+  return found;
+});
+
+// In forced colours a border or an outline is all that still draws a control (DESIGN.md): each button and each
+// field has one, the locked address of an invitation and the one of the sign-in card included. Out of that
+// mode, nothing changes: the controls drawn without a contour still have none.
+test('in forced colours each button and each field has a contour, and out of that mode the ones without keep none', async (t) => {
+  const page = await openBench(browser, '/controles');
+  t.after(() => page.close());
+  const ordinary = await contours(page);
+  const withoutContour = Object.keys(ordinary).filter((name) => ordinary[name].length === 0);
+  await page.emulateMedia({ forcedColors: 'active' });
+  const forced = await contours(page);
+  assert.ok(Object.keys(forced).length >= 20, Object.keys(forced).join(', '));
+  assert.deepEqual(Object.keys(forced).filter((name) => forced[name].length === 0), []);
+  for (const name of ['Invitation : input Adresse e-mail', 'Connexion : input Adresse e-mail', 'Connexion : button Modifier']) {
+    assert.ok(Object.hasOwn(forced, name), `${name} manque à la page`);
+  }
+  assert.deepEqual(withoutContour.sort(), [
+    'button Réessayer', 'button Modifier les droits', 'button Actualiser', 'button À propos du rôle', 'button Actions du membre',
+    'button Effacer la recherche', 'button Afficher : mot de passe', 'button Copier', 'label Connexion Google',
+    'Invitation : input Adresse e-mail', 'Connexion : button Modifier',
+  ].sort());
+});

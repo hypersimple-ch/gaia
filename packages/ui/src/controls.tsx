@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger } from "react-aria-components";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { Button, Checkbox, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger, type CheckboxProps } from "react-aria-components";
+import { Children, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
 import { createCopyController, type CopyState } from "./copy-controller";
@@ -408,6 +408,28 @@ export function GaiaSwitch({ children, isPending, isReadOnly, onKeyDown, ...prop
   );
 }
 
+/** A checkbox of Gaia; with a help, the help follows its label 4 px under it, lined up on its text (DESIGN.md). */
+export function GaiaCheckbox({ label, description, ...props }: Omit<CheckboxProps, "children" | "className"> & {
+  label: ReactNode;
+  description?: ReactNode;
+}) {
+  const descriptionId = useId();
+  const checkbox = (
+    <Checkbox {...props} className="gaia-checkbox"
+      aria-describedby={[props["aria-describedby"], description && descriptionId].filter(Boolean).join(" ") || undefined}>
+      <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
+      {label}
+    </Checkbox>
+  );
+  if (!description) return checkbox;
+  return (
+    <div className="gaia-checkbox-option">
+      {checkbox}
+      <p id={descriptionId} className="gaia-checkbox-description">{description}</p>
+    </div>
+  );
+}
+
 export function GaiaSpinner({ className }: { className?: string }) {
   return <span className={`gaia-spinner${className ? ` ${className}` : ""}`} aria-hidden="true" />;
 }
@@ -454,6 +476,22 @@ export function RefreshButton({ className, isPending, type = "button", ...props 
 
 type ButtonSize = "sm" | "md" | "lg";
 
+// The words of a label, without what it holds in elements (the rest of its name, hidden for a screen reader).
+const wordsOf = (children: ReactNode) =>
+  Children.toArray(children).filter(child => typeof child === "string" || typeof child === "number").join("");
+
+/**
+ * The text of an underlined action (a ghost button, a link of a table row): it keeps under it the room of its words
+ * in Geist 650, so that it thickens under the mouse without anything moving (DESIGN.md, button-tertiary).
+ */
+export function ActionText({ children }: { children: ReactNode }) {
+  return <span className="gaia-action-text" data-text={wordsOf(children)}><span>{children}</span></span>;
+}
+
+// The label of an ActionButton or an ActionLink: a ghost one keeps the room of its thicker words.
+const labelOf = (children: ReactNode, variant: string) =>
+  variant === "ghost" && wordsOf(children) ? <ActionText>{children}</ActionText> : children;
+
 export function ActionButton({
   children, className, isPending, pendingLabel, size = "md", variant = "secondary", fullWidth = false, ...props
 }: Omit<ComponentProps<typeof Button>, "children"> & {
@@ -474,10 +512,10 @@ export function ActionButton({
         : `gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
       isPending={isPending}
     >
-      {isPending === undefined && !pendingLabel ? children : (
+      {isPending === undefined && !pendingLabel ? labelOf(children, variant) : (
         <span className="gaia-action-content">
-          <span className="gaia-action-label" aria-hidden={Boolean(isPending && pendingLabel) || undefined}>{children}</span>
-          {pendingLabel && <span className="gaia-action-label" aria-hidden={!isPending || undefined}>{pendingLabel}</span>}
+          <span className="gaia-action-label" aria-hidden={Boolean(isPending && pendingLabel) || undefined}>{labelOf(children, variant)}</span>
+          {pendingLabel && <span className="gaia-action-label" aria-hidden={!isPending || undefined}>{labelOf(pendingLabel, variant)}</span>}
           <span className="gaia-action-progress" aria-hidden="true">
             {isPending && <GaiaSpinner />}
           </span>
@@ -504,7 +542,7 @@ export function ActionLink({
       data-full-width={fullWidth}
       className={`gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
     >
-      {children}
+      {labelOf(children, variant)}
     </a>
   );
 }

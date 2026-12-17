@@ -411,6 +411,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await privateHistory.getByRole('button', { name: 'Actions sur Historique renommé' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
   await page.getByText(/Votre mémoire personnelle et vos documents externes ne sont pas touchés/).waitFor();
+  await assertDeletionDialog(page, 'Supprimer cette conversation ?');
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversation supprimée/).waitFor();
   await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).fill('Message original');
@@ -420,12 +421,43 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
   assert.equal(await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).count(), 0);
   await page.getByRole('textbox', { name: 'Votre message' }).fill('Pour tout supprimer');
+  await assertPrimaryHover(page.getByRole('button', { name: 'Envoyer' }));
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await privateHistory.getByRole('button', { name: 'Pour tout supprimer', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
+  await assertDeletionDialog(page, 'Supprimer toutes les conversations ?');
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversations supprimées/).waitFor();
 });
+
+// The send button under the mouse takes the hover of the primary button of the espace (DESIGN.md, survol-principal).
+async function assertPrimaryHover(button) {
+  await button.hover();
+  await button.page().waitForTimeout(300);
+  const [background, hover] = await button.evaluate(element => {
+    const probe = document.createElement('span');
+    probe.style.background = 'var(--gaia-primary-hover, var(--survol-principal))';
+    element.parentElement.append(probe);
+    const colours = [getComputedStyle(element).backgroundColor, getComputedStyle(probe).backgroundColor];
+    probe.remove();
+    return colours;
+  });
+  assert.equal(background, hover);
+}
+
+// A dialog of the chat that deletes opens with the focus on « Annuler », and its « Supprimer » is the button that
+// deletes: pale red, with a red text and a red contour (DESIGN.md, button-destructive).
+async function assertDeletionDialog(page, title) {
+  const dialog = page.getByRole('dialog', { name: title });
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent.trim()), 'Annuler', title);
+  const colours = await dialog.getByRole('button', { name: 'Supprimer', exact: true }).evaluate((button) => {
+    const style = getComputedStyle(button);
+    return [style.backgroundColor, style.color, style.borderTopColor];
+  });
+  assert.deepEqual(colours, ['rgb(250, 235, 234)', 'rgb(185, 69, 59)', 'rgb(212, 87, 78)'], title);
+}
 
 test('POST /api/chat/threads replays the same requestId across a full backend restart without duplicating the thread or inference', { timeout: 60_000 }, async t => {
   const f = await fixture(t);
