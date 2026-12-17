@@ -285,6 +285,9 @@ components:
     textColor: "{colors.nuit}"
     rounded: "{rounded.cercle}"
     height: "17px"
+  brand-name:
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.headline}"
   sidebar-item:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
@@ -538,6 +541,7 @@ selecteurs:
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
   source-number: prevue
+  brand-name: [".gaia-brand-name"]
   sidebar-item: [".chat-history-row:not([data-selected], [data-editing])", ".workspace-nav-link:not([aria-current])", '.gaia-sidebar-item:not([data-current="true"])']
   sidebar-item-selected: [".chat-history-row[data-selected]:not([data-editing])", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
   sidebar-item-field: [".gaia-title-field[data-multiline] .gaia-title-field-input:not([readonly])"]
@@ -622,7 +626,7 @@ console. C’est la seule ligne de la barre qui porte une ombre.
 logo de l'entreprise s'affiche seul. Le nom de l'entreprise ne s'affiche que si elle n'a
 pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
 place, et une entreprise sans logo n'affiche que son nom, sans initiales ni logo de Gaia.
-Le nom suit `typography.headline` ; il tient sur deux lignes au plus sur ordinateur, sur
+Le nom suit `typography.headline` (fiche `brand-name`) ; il tient sur deux lignes au plus sur ordinateur, sur
 une ligne sur téléphone, et ne finit par « … » que s'il ne tient pas. Quand le logo
 s'affiche, le nom reste lu par les lecteurs d'écran.
 
