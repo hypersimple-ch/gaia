@@ -283,19 +283,82 @@ async function replay(page) {
     }
   }
 
-  async function assertEnterpriseSignInBrand(name, logoUrl) {
+  // The logo of an espace (#232–#234), on its page Apparence: a file refused under its field, a white logo that
+  // Gaia shows at the couleur des actions, and a logo for a light background; saved, the espace serves them at
+  // its own address, shows the logo for a light background in their place, and forgets them once removed.
+  async function assertLogos(branding, origin) {
+    const notifications = page.getByRole('region', {name:'Notifications'});
+    const saved = notifications.getByText('Apparence enregistrée.', {exact:true});
+    await page.clock.fastForward(6000);
+    await saved.waitFor({state:'hidden'});
+    const logo = branding.getByRole('group', {name:'Logo (facultatif)', exact:true});
+    const lightLogo = branding.getByRole('group', {name:'Logo pour fond clair (facultatif)', exact:true});
+    const drawing = fill => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">`
+      + `<circle cx="48" cy="48" r="32" fill="${fill}"/><rect x="96" y="34" width="128" height="28" rx="14" fill="${fill}"/></svg>`);
+    const choose = (field, name, mimeType, buffer) => field.locator('input[type="file"]').setInputFiles({name, mimeType, buffer});
+    await choose(logo, 'photo.webp', 'image/webp', Buffer.from('RIFF\0\0\0\0WEBPVP8 '));
+    await logo.getByText('Ce fichier n’est pas une image SVG ou PNG.', {exact:true}).waitFor();
+    await choose(logo, 'blanc.svg', 'image/svg+xml', drawing('#FFFFFF'));
+    await logo.getByText('blanc.svg', {exact:true}).waitFor();
+    await logo.getByText('Ce logo est blanc : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.', {exact:true}).waitFor();
+    equal(await logo.getByRole('alert').count(), 0, 'Erreur du fichier refusé effacée par le fichier suivant');
+    await choose(lightLogo, 'nuit.svg', 'image/svg+xml', drawing('#1F2A44'));
+    await lightLogo.getByText('nuit.svg', {exact:true}).waitFor();
+    await lightLogo.getByText('Affiché à la place du logo, qui est trop clair.', {exact:true}).waitFor();
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error('Défilement horizontal de la page Apparence avec ses logos');
+    await branding.getByRole('button', {name:'Enregistrer l’apparence', exact:true}).click();
+    await saved.waitFor();
+    // Read back from the espace: the thumbnails now come from it, through the console.
+    for (const [field, variant] of [[logo, 'logo'], [lightLogo, 'light-logo']]) {
+      await page.waitForFunction(({element, variant}) => {
+        const image = element.querySelector('img');
+        return new RegExp(`/branding/logos/${variant}\\?v=[0-9a-f]{16}$`).test(image?.getAttribute('src') ?? '') && image.complete && image.naturalWidth > 0;
+      }, {element:await field.elementHandle(), variant});
+    }
+    await page.clock.fastForward(6000);
+    await saved.waitFor({state:'hidden'});
+
+    const brandingPage = page.url();
+    await page.goto(origin);
+    // The logo is too clear: the espace shows the logo for a light background in its place.
+    await page.waitForFunction(() => {
+      const image = document.querySelector('.gaia-brand img');
+      return /^\/api\/branding\/light-logo\?v=[0-9a-f]{16}$/.test(image?.getAttribute('src') ?? '') && image.complete && image.naturalWidth > 0;
+    });
+    const served = await page.evaluate(async () => {
+      const response = await fetch('/api/branding/logo');
+      return {status:response.status, type:response.headers.get('content-type'), policy:response.headers.get('content-security-policy'),
+        sniff:response.headers.get('x-content-type-options'), etag:response.headers.get('etag'), body:await response.text()};
+    });
+    equal(served.status, 200, 'Logo servi par l’espace');
+    equal(served.type, 'image/svg+xml', 'Type du logo servi');
+    equal(served.policy, 'default-src \'none\'; sandbox', 'Logo servi dans un bac à sable');
+    equal(served.sniff, 'nosniff', 'Type du logo imposé');
+    if (!/^"[0-9a-f]{64}"$/.test(served.etag ?? '') || !served.body.includes('#FFFFFF')) throw Error('Logo servi sans son empreinte ou sans son dessin');
+
+    // Removed, the logos leave the espace.
+    await page.goto(brandingPage);
+    for (const field of [logo, lightLogo]) await field.getByRole('button', {name:'Retirer', exact:true}).click();
+    await branding.getByRole('button', {name:'Enregistrer l’apparence', exact:true}).click();
+    await saved.waitFor();
+    for (const field of [logo, lightLogo]) await field.getByText('Ajouter un logo', {exact:true}).waitFor();
+    await page.clock.fastForward(6000);
+    await saved.waitFor({state:'hidden'});
+    await page.goto(origin);
+    await page.locator('.gaia-brand').getByText('Atelier du Léman', {exact:true}).waitFor();
+    equal(await page.locator('.gaia-brand img').count(), 0, 'Logo retiré de l’espace');
+    equal(await page.evaluate(async () => (await fetch('/api/branding/logo')).status), 404, 'Logo retiré plus servi');
+    await page.goto(brandingPage);
+    await branding.getByLabel('Nom affiché').waitFor();
+    console.log('OK : logo refusé, logo blanc annoncé, logo pour fond clair affiché à sa place, servis par l’espace puis retirés.');
+  }
+
+  // An espace without a logo shows its name in its place (its logo is checked by assertLogos).
+  async function assertEnterpriseSignInBrand(name) {
     const header = page.locator('.gaia-brand');
     await header.getByText(name, {exact:true}).waitFor();
     await page.getByText(`Espace de ${name}`, {exact:true}).waitFor();
-    const logo = header.locator('img');
-    equal(await logo.count(), logoUrl ? 1 : 0, `Logo de l’espace ${name}`);
-    if (logoUrl) {
-      equal(await logo.getAttribute('src'), logoUrl, `Source du logo de l’espace ${name}`);
-      await page.waitForFunction(() => {
-        const image = document.querySelector('.gaia-brand img');
-        return image?.complete && image.naturalWidth > 0;
-      });
-    }
+    equal(await header.locator('img').count(), 0, `Logo de l’espace ${name}`);
   }
 
   await assertProviderSignInBrand({desktop:true});
@@ -1047,7 +1110,7 @@ async function replay(page) {
           equal(await form.getByRole('alert').count(), 0, 'Pas d’erreur avant la tentative de création');
           await submit.focus();
           await page.evaluate(() => window.scrollTo(0, 0));
-          const stable = await preserveGeometry(form, ...fields.map(([field]) => field), form.getByLabel('Logo (facultatif)'), submit, cancel);
+          const stable = await preserveGeometry(form, ...fields.map(([field]) => field), submit, cancel);
           await submit.press('Enter');
           await waitForFocus(slugField);
           for (const [field, , , message] of fields) {
@@ -1083,7 +1146,6 @@ async function replay(page) {
     const firstAddress = needsCorrection ? 'direction-erronee@example.invalid' : email;
     await form.getByLabel('Adresse e-mail').fill(firstAddress);
     await form.getByLabel('Couleur des actions').fill(color);
-    await form.getByLabel('Logo (facultatif)').fill('/gaia.svg');
     async function serverFieldRejection(field, invalid, corrected, fieldName) {
       await field.fill(invalid);
       const [response] = await Promise.all([
@@ -1110,7 +1172,6 @@ async function replay(page) {
     }
     if (needsCorrection) {
       await serverFieldRejection(form.getByLabel('Nom de l’entreprise'), '   ', name, 'name');
-      await serverFieldRejection(form.getByLabel('Logo (facultatif)'), 'http://example.test/logo.svg', '/gaia.svg', 'logoUrl');
     } else {
       await serverFieldRejection(form.getByLabel('Identifiant de l’espace'), correctionTenant.slug, slug, 'slug');
     }
@@ -1549,16 +1610,13 @@ async function replay(page) {
     }
     await page.goto(origin);
     await page.getByRole('heading', {name:'Connexion'}).waitFor();
-    await assertEnterpriseSignInBrand(name, '/gaia.svg');
+    await assertEnterpriseSignInBrand(name);
     if (!needsCorrection && await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
       throw Error('Défilement horizontal de la connexion de l’espace sur mobile');
     }
     if (needsCorrection) await assertSlowFontReload(origin, await assertWarmFonts(origin));
     await page.goto(invitation);
-    await page.waitForFunction(() => {
-      const logo = document.querySelector('header img');
-      return logo?.complete && logo.naturalWidth > 0;
-    });
+    await page.locator('.gaia-brand').getByText(name, {exact:true}).waitFor();
     const lockedAddress = page.getByLabel('Adresse e-mail');
     const passwordField = page.getByLabel('Choisissez un mot de passe', {exact:true});
     const confirmation = page.locator('input[name=confirmation]');
@@ -1721,7 +1779,7 @@ async function replay(page) {
     await address.fill(email);
     await continueButton.click();
     await signInPassword.waitFor();
-    await assertEnterpriseSignInBrand(name, '/gaia.svg');
+    await assertEnterpriseSignInBrand(name);
     await signInPassword.fill(password);
     const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
     await reveal.click();
@@ -1783,13 +1841,12 @@ async function replay(page) {
       const title = branding.getByLabel('Nom affiché');
       const notifications = page.getByRole('region', {name:'Notifications'});
       const endpoint = `${supplier}/api/workspaces/${slug}/branding`;
-      const logo = branding.getByLabel('Adresse du logo');
+      const logo = branding.getByRole('group', {name:'Logo (facultatif)', exact:true});
       const accent = branding.getByLabel('Couleur des actions');
       let savedColor = color;
       for (const width of [resolution.width, 390]) {
         await page.setViewportSize({width, height:900});
         await title.fill('Atelier du Léman');
-        await logo.clear();
         await accent.fill('inval');
         await save.focus();
         await page.evaluate(() => window.scrollTo(0, 0));
@@ -1803,7 +1860,6 @@ async function replay(page) {
           for (const {field, invalid, corrected, message} of [
             {field:accent, invalid:'inval', corrected:'#263e6c', message:'Saisissez la couleur au format #RRGGBB.'},
             {field:title, invalid:'   ', corrected:'Atelier du Léman', message:'Saisissez le nom affiché.'},
-            {field:logo, invalid:'http://example.test/logo.svg', corrected:'', message:'URL HTTPS sans identifiants ou chemin local, sans espace.'},
           ]) {
             await field.fill(invalid);
             await save.press('Enter');
@@ -1843,7 +1899,7 @@ async function replay(page) {
             await stable('Champ corrigé');
           }
           if (width === 390) {
-            const logoTop = await logo.evaluate(input => input.getBoundingClientRect().top + scrollY);
+            const logoTop = await logo.evaluate(group => group.getBoundingClientRect().top + scrollY);
             await title.fill(' ');
             await save.press('Enter');
             const alert = branding.getByRole('alert');
@@ -1862,12 +1918,12 @@ async function replay(page) {
             }
             await title.fill('Atelier du Léman');
             await alert.waitFor({state:'hidden'});
-            const logoInput = await logo.elementHandle();
+            const logoGroup = await logo.elementHandle();
             try {
-              await page.waitForFunction(({input, top}) =>
-                Math.abs(input.getBoundingClientRect().top + scrollY - top) <= 0.75, {input:logoInput, top:logoTop});
+              await page.waitForFunction(({group, top}) =>
+                Math.abs(group.getBoundingClientRect().top + scrollY - top) <= 0.75, {group:logoGroup, top:logoTop});
             } finally {
-              await logoInput.dispose();
+              await logoGroup.dispose();
             }
           }
           equal(invalidPost.length, 0, 'Aucun POST lors de la saisie invalide');
@@ -1888,7 +1944,7 @@ async function replay(page) {
           await stableVerify('Échec de vérification de l’apparence');
           await waitForFocus(verify);
           equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec de vérification');
-          equal(await logo.inputValue(), '', 'Logo conservé après échec de vérification');
+          await logo.getByText('Ajouter un logo', {exact:true}).waitFor();
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec de vérification');
           await page.clock.fastForward(6000);
           if (!await failed.isVisible()) throw Error('Erreur de vérification non persistante');
@@ -1908,7 +1964,6 @@ async function replay(page) {
           await confirmed.waitFor({state:'hidden'});
         });
         await title.fill('Atelier du Léman');
-        await logo.clear();
         await accent.fill('#263e6c');
         const refusedMessage = 'Impossible d’enregistrer ces réglages : vérifiez le nom, le logo et la couleur, puis réessayez sans quitter l’éditeur.';
         await save.focus();
@@ -1924,7 +1979,7 @@ async function replay(page) {
           await stableSave('Refus d’enregistrement de l’apparence');
           await waitForFocus(save);
           equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec d’enregistrement');
-          equal(await logo.inputValue(), '', 'Logo conservé après échec d’enregistrement');
+          await logo.getByText('Ajouter un logo', {exact:true}).waitFor();
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec d’enregistrement');
           await page.clock.fastForward(6000);
           if (!await notifications.getByText(refusedMessage, {exact:true}).isVisible()) throw Error('Erreur d’enregistrement non persistante');
@@ -1947,6 +2002,7 @@ async function replay(page) {
       }
       const sample = preview.getByText('Continuer', {exact:true});
       await assertContrast('Aperçu de l’action de connexion', 4.5, sample, 'color', sample);
+      await assertLogos(branding, origin);
     }
   }
   await page.setViewportSize(resolution);
@@ -2058,7 +2114,7 @@ async function replay(page) {
   const addressField = page.getByLabel('Adresse e-mail');
   const submit = page.getByRole('button', {name:'Continuer', exact:true});
   await submit.waitFor();
-  await assertEnterpriseSignInBrand('Atelier du Léman', '');
+  await assertEnterpriseSignInBrand('Atelier du Léman');
   // The couleur primaire corrigée: an almost white colour is darkened until white sets it off at 1.30:1, hue
   // and saturation kept (#FFDAC2 is 1.308:1 on white), and no border of another tint goes around it.
   const paleFill = rgb(255, 218, 194);
@@ -2074,7 +2130,7 @@ async function replay(page) {
   await submit.click();
   const modifyAddress = page.getByRole('button', {name:'Modifier', exact:true});
   await modifyAddress.waitFor();
-  await assertEnterpriseSignInBrand('Atelier du Léman', '');
+  await assertEnterpriseSignInBrand('Atelier du Léman');
   await assertContrast('Action soulignée Modifier', 4.5, modifyAddress, 'color',
     page.locator('.gaia-readonly-control', { has: modifyAddress }));
   await page.goto(`${origins[0]}/invitation`);

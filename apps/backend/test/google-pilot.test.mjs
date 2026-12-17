@@ -196,7 +196,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     const invitations = new Map();
     const spaces = [];
     for (const tenant of tenants) {
-      const { origin, invitation, refusal } = await createWorkspaceInvitation(operator, supplier, tenant, email, '/icons.svg',
+      const { origin, invitation, refusal } = await createWorkspaceInvitation(operator, supplier, tenant, email,
         deploymentRefusal, spaces[0]?.origin, 180_000);
       assert.equal(refusal, undefined);
       spaces.push({ ...tenant, origin });
