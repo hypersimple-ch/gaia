@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
 import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
@@ -785,6 +786,41 @@ test('the browser holds or answers the requests a state names, lets the others t
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
 });
 
+test('an answer made by a function reads the request it answers: its method, its address and the JSON it sends', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  await answerRequests(page, {
+    'POST /api/echo': answered(202, (espace, { method, url, body }) => ({ from: espace.name, method, query: url.searchParams.get('x'), body })),
+    'GET /api/echo': answered(200, (espace, { body }) => ({ body })),
+  }, { name: 'préparé' });
+  await page.goto('https://espace.invalid/');
+  const results = await page.evaluate(async () => Promise.all([
+    fetch('/api/echo?x=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Bonjour' }) }),
+    fetch('/api/echo'),
+  ].map(async (response) => { const answer = await response; return [answer.status, await answer.json()]; })));
+  assert.deepEqual(results, [
+    [202, { from: 'préparé', method: 'POST', query: '1', body: { message: 'Bonjour' } }],
+    [200, { body: null }],
+  ]);
+});
+
+test('a * in the path of a request named stands for any one segment; a request named in full is answered first', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => (new URL(route.request().url()).pathname === '/'
+    ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' })
+    : route.fulfill({ json: ['serveur'] })));
+  await answerRequests(page, {
+    'GET /api/threads/*/events': answered(200, (espace, { url }) => [url.pathname.split('/')[3]]),
+    'GET /api/threads/fixe/events': answered(200, ['nommée']),
+  }, {});
+  await page.goto('https://espace.invalid/');
+  const results = await page.evaluate(() => Promise.all(['/api/threads/abc/events', '/api/threads/fixe/events', '/api/threads/abc',
+    '/api/threads/a/b/events', '/api/threads//events'].map(async (path) => (await fetch(path)).json())));
+  assert.deepEqual(results, [['abc'], ['nommée'], ['serveur'], ['serveur'], ['serveur']]);
+});
+
 test('a request answered with a text is answered as text, as a server answers an unexpected error', async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
@@ -878,6 +914,47 @@ test('an event stream is answered with its events and stays open, as a server th
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
 });
 const EventSourceOpen = 1;
+
+test('an event stream made when it opens gives its events at their own pace, and stops being read once closed', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const opened = [];
+  const stopped = [];
+  await answerRequests(page, {
+    'GET /api/threads/*/events': streamed((espace, { url, signal }) => {
+      const id = url.pathname.split('/')[3];
+      opened.push(id);
+      return (async function* events() {
+        try {
+          yield ['snapshot', { id, from: espace.name }];
+          await delay(400, undefined, { signal });
+          yield ['delta', { id, text: 'suite' }];
+          await delay(5000, undefined, { signal });
+          yield ['delta', { id, text: 'jamais lue' }];
+        } finally { stopped.push(id); }
+      })();
+    }),
+  }, { name: 'préparé' });
+  await page.goto('https://espace.invalid/');
+  const seen = await page.evaluate(() => new Promise((resolve) => {
+    const seen = { early: [], late: [] };
+    const sources = ['un', 'deux'].map((id) => {
+      const source = new EventSource(`/api/threads/${id}/events`);
+      for (const type of ['snapshot', 'delta']) source.addEventListener(type, (event) => seen.late.push([type, JSON.parse(event.data)]));
+      return source;
+    });
+    setTimeout(() => { seen.early = [...seen.late]; }, 200);
+    setTimeout(() => { sources.forEach((source) => source.close()); resolve(seen); }, 1000);
+  }));
+  const sorted = (events) => events.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  assert.deepEqual(sorted(seen.early), sorted([['snapshot', { id: 'un', from: 'préparé' }], ['snapshot', { id: 'deux', from: 'préparé' }]]));
+  assert.deepEqual(sorted(seen.late), sorted([...seen.early, ['delta', { id: 'un', text: 'suite' }], ['delta', { id: 'deux', text: 'suite' }]]));
+  assert.deepEqual(opened.toSorted(), ['deux', 'un']);
+  // Closed in the page, the stream is no longer read: its last event never comes.
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  assert.deepEqual(stopped.toSorted(), ['deux', 'un']);
+});
 
 test('once its timers are held, a page never fires those of a second or more it starts, but still fires shorter ones', async (t) => {
   const page = await browser.newPage();
