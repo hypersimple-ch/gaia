@@ -406,8 +406,8 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
   du thème Gaia. Dans l’espace, la couleur principale enregistrée sert aux actions et à leurs
   états (bouton principal, lien, focus) ainsi qu’aux nuances du fond et de l’ombre de panneau.
 - **Nuit doux** (`nuit-doux`) : le fond des petites marques liées à une action : numéro de
-  source, étiquette « À confirmer ». Avec la couleur d'un client, cette teinte doit en être
-  dérivée ; la règle n'est pas encore fixée.
+  source, étiquette « À confirmer ». Dans un espace, c'est une nuance de marque : elle garde
+  sa clarté et prend la teinte de l'entreprise.
 
 ### Secondary
 - **Rouge** (`rouge`) : cadre et pictogramme des erreurs et des signalements. 3,98:1 sur blanc
@@ -1202,7 +1202,7 @@ l'entreprise ne les modifie pas.
 |---|---|---|
 | **Nom** | Gaia | Écran de connexion ; sous le nom de l'utilisateur, en bas de la barre de gauche |
 | **Logo** | Logo horizontal de Gaia | En haut de la barre de gauche ; au-dessus de la carte de connexion |
-| **Couleur principale** | `nuit` dans la console et dans un espace sans couleur enregistrée | Bouton principal et marques de sélection ; nuances de marque de l’espace (dégradé, ombre des panneaux, barre latérale, bulle, bords des champs, pastille d’initiales) |
+| **Couleur primaire** | `nuit` dans la console et dans un espace sans couleur enregistrée | Bouton principal et marques de sélection ; nuances de marque de l’espace (dégradé, ombre des panneaux, barre latérale, bulle, bords des champs, pastille d’initiales) |
 
 **Ce qui reste Gaia dans tous les espaces** (« Gaia en signature », Gilbert, 23.11.2026) :
 l'assistant s'appelle Gaia ; Outfit et Geist ; l'obsidienne, le blanc et les gris du texte et des

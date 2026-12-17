@@ -331,8 +331,8 @@
       },
       {
         "name": "ligne-choisie",
-        "value": "0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)",
-        "purpose": "La conversation ouverte dans la barre de gauche."
+        "value": "0 1px 2px rgba(15,17,21,.20), 0 3px 8px rgba(15,17,21,.14)",
+        "purpose": "La ligne en cours d’une barre latérale (conversation ouverte, page ouverte), pastille blanche au contour gris-contour."
       }
     ],
     "motion": [],
@@ -352,7 +352,7 @@
       "name": "Bouton principal",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "L'action principale d'une vue ; un seul par vue. Le bouton nuit sur blanc reste sans bordure. Pour tout contrôle normalement sans bordure et rempli de la couleur du client, mesurer le contraste du fond avec la surface qui l’entoure quand le contrôle est disponible, hors survol. À partir de 3:1, garder le contrôle sans bordure. Sous 3:1, ajouter une bordure de 1 px dans une teinte plus sombre de la couleur du client qui atteint au moins 3:1 sur cette même surface. La bordure ne change pas au survol. Les bordures prévues, le focus et les états désactivés restent inchangés ; le contraste du texte et des pictogrammes se vérifie séparément.",
+      "description": "L'action principale d'une vue ; un seul par vue. Dans un espace, il est rempli de la couleur primaire corrigée, sans bordure d’une autre teinte : trop pâle, la couleur est assombrie jusqu’à 1,30:1 de contraste avec le blanc, teinte et saturation gardées ; grise (moins de 16 % de saturation), elle est amenée à la clarté de `#404040`, avec un texte blanc. Le focus et les états désactivés restent inchangés ; le contraste du texte et des pictogrammes se vérifie séparément.",
       "html": "<button class=\"ds-btn-primary\">Créer le brouillon</button>",
       "css": ".ds-btn-primary { font-family: Geist, system-ui, sans-serif; font-weight: 500; font-size: 14px; min-height: 40px; padding: 6px 16px; border: 1px solid transparent; border-radius: 12px; background: #263E6C; color: #FFFFFF; cursor: pointer; } .ds-btn-primary:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px; }\n@supports (corner-shape: squircle) { .ds-btn-primary { border-radius: 999px; corner-shape: squircle; } }"
     },
@@ -458,7 +458,7 @@
     "rules": [
       {
         "name": "La règle « une seule couleur »",
-        "body": "La couleur principale sert aux actions. Dans l’espace, seuls le premier arrêt du dégradé de page et l’ombre des panneaux reçoivent aussi une nuance de cette couleur. Garder les titres, les pictogrammes décoratifs, les panneaux blancs et la fin neutre du fond hors de la teinte.",
+        "body": "La couleur primaire sert au bouton principal de la vue et aux marques de sélection. Dans l’espace, les nuances de marque reçoivent aussi sa teinte, à clarté fixe : le premier arrêt du dégradé de page, l’ombre des panneaux, la barre latérale, la bulle du message envoyé, les bords des champs et la pastille d’initiales. Garder les titres, le texte et ses gris, les pictogrammes décoratifs, les panneaux blancs et la fin neutre du fond hors de la teinte.",
         "section": "colors"
       },
       {
@@ -552,7 +552,7 @@
       "Don't proposer un réglage d'arrondi par client.",
       "Don't appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales, interrupteur, numéro de source).",
       "Don't cacher l'action principale d'une ligne derrière trois points.",
-      "Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et l’ombre des panneaux de l’espace. Les titres restent neutres.",
+      "Don't étendre la couleur primaire au-delà du bouton principal, des marques de sélection et des nuances de marque de l’espace. Les titres et les gris du texte restent neutres.",
       "Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.",
       "Don't agrandir un pictogramme de bouton au survol."
     ]
