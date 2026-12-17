@@ -1,4 +1,4 @@
-import { GaiaSpinner, Pictogram } from '@gaia/ui';
+import { ActionText, GaiaSpinner, Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceStatusTone } from '../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
@@ -25,15 +25,15 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
     <InvitationAction action="handoff" slug={slug} name={name} csrf={csrf} label={workspaceActionLabel('handoff', workspace)} />
   ) : recovery ? (
     <WorkspaceSheetLink slug={slug} recovery className="gaia-table-action" aria-describedby={`espace-${slug}`}>
-      {workspaceActionLabel(recovery, workspace)}
+      <ActionText>{workspaceActionLabel(recovery, workspace)}</ActionText>
     </WorkspaceSheetLink>
   ) : primary === 'reissue' ? (
     <WorkspaceSheetLink slug={slug} section="access" className="gaia-table-action" aria-describedby={`espace-${slug}`}>
-      Voir les accès
+      <ActionText>Voir les accès</ActionText>
     </WorkspaceSheetLink>
   ) : brandingUnconfirmed ? (
     <WorkspaceSheetLink slug={slug} className="gaia-table-action" aria-describedby={`espace-${slug}`}>
-      Vérifier l’apparence
+      <ActionText>Vérifier l’apparence</ActionText>
     </WorkspaceSheetLink>
   ) : null;
 

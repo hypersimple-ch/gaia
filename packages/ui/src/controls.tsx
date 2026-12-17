@@ -454,6 +454,18 @@ export function RefreshButton({ className, isPending, type = "button", ...props 
 
 type ButtonSize = "sm" | "md" | "lg";
 
+/**
+ * The text of an underlined action (a ghost button, a link of a table row): it keeps under it the room of the same
+ * text in Geist 650, so that it thickens under the mouse without anything moving (DESIGN.md, button-tertiary).
+ */
+export function ActionText({ children }: { children: string }) {
+  return <span className="gaia-action-text" data-text={children}>{children}</span>;
+}
+
+// The label of an ActionButton or an ActionLink: a ghost one keeps the room of its thicker text.
+const labelOf = (children: ReactNode, variant: string) =>
+  variant === "ghost" && typeof children === "string" ? <ActionText>{children}</ActionText> : children;
+
 export function ActionButton({
   children, className, isPending, pendingLabel, size = "md", variant = "secondary", fullWidth = false, ...props
 }: Omit<ComponentProps<typeof Button>, "children"> & {
@@ -474,10 +486,10 @@ export function ActionButton({
         : `gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
       isPending={isPending}
     >
-      {isPending === undefined && !pendingLabel ? children : (
+      {isPending === undefined && !pendingLabel ? labelOf(children, variant) : (
         <span className="gaia-action-content">
-          <span className="gaia-action-label" aria-hidden={Boolean(isPending && pendingLabel) || undefined}>{children}</span>
-          {pendingLabel && <span className="gaia-action-label" aria-hidden={!isPending || undefined}>{pendingLabel}</span>}
+          <span className="gaia-action-label" aria-hidden={Boolean(isPending && pendingLabel) || undefined}>{labelOf(children, variant)}</span>
+          {pendingLabel && <span className="gaia-action-label" aria-hidden={!isPending || undefined}>{labelOf(pendingLabel, variant)}</span>}
           <span className="gaia-action-progress" aria-hidden="true">
             {isPending && <GaiaSpinner />}
           </span>
@@ -504,7 +516,7 @@ export function ActionLink({
       data-full-width={fullWidth}
       className={`gaia-button gaia-action-button${className ? ` ${className}` : ""}`}
     >
-      {children}
+      {labelOf(children, variant)}
     </a>
   );
 }

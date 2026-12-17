@@ -387,8 +387,15 @@ body {
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
-.gaia-action-button[data-variant="ghost"]:where(:not(.gaia-readonly-trailing *)):where([data-hovered]:not([data-pending])) {
-  text-decoration-thickness: 2px;
+/* The text of an underlined action keeps, in a hidden line of no height under it, the room of the same text
+   in Geist 650. Screen readers leave that copy aside (its alternative text is empty). */
+.gaia-action-text { display: inline-grid; }
+.gaia-action-text::after {
+  content: attr(data-text) / "";
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 650;
 }
 
 .gaia-action-button[data-variant="destructive"] {
@@ -426,6 +433,14 @@ body {
 
 @supports (corner-shape: squircle) {
   .gaia-action-button[data-size] { border-radius: 999px; corner-shape: squircle; }
+}
+
+/* An underlined action under the mouse: its line goes to 2 px and its text to Geist 650, in the room its text
+   keeps for it (.gaia-action-text), so that its width does not change (DESIGN.md, button-tertiary). Written
+   after the console's buttons and weighed above the sign-in card's, which set Geist 500. */
+.gaia-button.gaia-action-button[data-variant="ghost"]:where([data-hovered]:not([data-pending])) {
+  text-decoration-thickness: 2px;
+  font-weight: 650;
 }
 
 .gaia-label { font-size: 0.875rem; line-height: 1.25rem; }
@@ -1469,6 +1484,8 @@ body:has(.auth-panel) .gaia-action-toast-close {
 :is(.gaia-table-action, .gaia-inline-action) .gaia-action-progress:not(:empty) { margin-inline-start: 0.375rem; }
 
 :is(a, button).gaia-table-action:hover { text-decoration-thickness: 2px; }
+/* A link of a table row thickens as its buttons do (DESIGN.md, button-tertiary): its ActionText keeps the room. */
+a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 :is(a, button).gaia-table-action[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
 
 @media (forced-colors: active) {

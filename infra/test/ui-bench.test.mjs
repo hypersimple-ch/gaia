@@ -124,9 +124,11 @@ const hex = (computed) => {
   return alpha === undefined || alpha === 1 ? code : `${code} à ${alpha}`;
 };
 
-// What an element paints, once the transitions its state started are over.
+// What an element paints, once the transitions its state started are over (a spinner turns for ever: it is left
+// aside).
 async function paint(locator) {
-  await locator.page().waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+  await locator.page().waitForFunction(() => document.getAnimations()
+    .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
   return locator.evaluate((element) => {
     const style = getComputedStyle(element);
     return { fond: style.backgroundColor, bord: style.borderTopColor, police: style.fontSize };
@@ -251,4 +253,43 @@ test('a dialog of deletion opens with the focus on « Annuler »', async (t) => 
   await dialog.waitFor();
   await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
   assert.equal(await page.evaluate(() => document.activeElement?.textContent.trim()), 'Annuler');
+});
+
+// An underlined action (DESIGN.md, button-tertiary) is obsidienne and underlined; under the mouse its line goes to
+// 2 px and its text from Geist 500 to 650, in the room kept for it: the action keeps its width, and the word after
+// it stays where it was. While it waits, it is at 65 %. A link of a table row does the same.
+test('an underlined action thickens under the mouse without moving anything, and waits at 65 %', async (t) => {
+  const page = await openBench(browser, '/actions');
+  t.after(() => page.close());
+  const actions = {
+    'Réessayer': page.getByRole('button', { name: 'Réessayer' }),
+    'Modifier les droits': page.getByRole('button', { name: 'Modifier les droits' }),
+    'Reprendre l’invitation': page.getByRole('link', { name: 'Reprendre l’invitation' }),
+    'Afficher le lien': page.getByRole('region', { name: 'Console' }).getByRole('button', { name: 'Afficher le lien' }),
+    'Modifier': page.getByRole('region', { name: 'Connexion' }).getByRole('button', { name: 'Modifier' }),
+  };
+  const look = (action) => action.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const after = element.parentElement.lastChild;
+    const range = document.createRange();
+    range.selectNodeContents(after);
+    return {
+      colour: style.color, line: style.textDecorationLine, thickness: style.textDecorationThickness, weight: style.fontWeight,
+      width: element.getBoundingClientRect().width, next: element.nextSibling ? range.getBoundingClientRect().left : null,
+    };
+  });
+  for (const [name, action] of Object.entries(actions)) {
+    await page.mouse.move(0, 0);
+    await paint(action);
+    const rest = await look(action);
+    assert.deepEqual([hex(rest.colour), rest.line, rest.weight], ['#0f1115', 'underline', '500'], name);
+    await action.hover();
+    await paint(action);
+    const hovered = await look(action);
+    assert.deepEqual([hovered.thickness, hovered.weight], ['2px', '650'], name);
+    assert.equal(hovered.width, rest.width, `${name} : largeur`);
+    assert.equal(hovered.next, rest.next, `${name} : le mot qui suit a bougé`);
+  }
+  const waiting = page.getByRole('button', { name: /Renvoyer|Envoi/ });
+  assert.equal(await waiting.evaluate((element) => getComputedStyle(element).opacity), '0.65');
 });
