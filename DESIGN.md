@@ -571,13 +571,17 @@ sur iPhone agrandit la page à chaque appui dans un champ. Ailleurs, ils restent
 
 Un bouton qui supprime ou qui coupe (`destructive`) est rouge pâle à texte rouge :
 fond `rouge-bouton-fond`, texte `rouge-texte`, contour `rouge` (`#D4574E`), à la
-hauteur des autres boutons (36 px, 40 px sur téléphone).
+hauteur des autres boutons (36 px, 40 px sur téléphone). Ses couleurs sont les mêmes sous
+toutes les apparences de l’espace. Un dialogue de suppression s’ouvre avec le focus sur
+« Annuler ».
 Dans un menu, les entrées qui suppriment ou qui coupent sont en `rouge-texte`
 (leur pictogramme en `rouge`), en dernier, après un trait quand d’autres entrées
 les précèdent ; `GaiaDropdown` les y place. « … » en fin de libellé dit seulement
 qu’une action est en cours (« Suppression… ») : une commande n’en porte jamais, même
 si elle ouvre un dialogue.
-En couleurs forcées, les boutons ⓘ, ⟳ et « … » ont un contour.
+En couleurs forcées, chaque bouton et chaque champ a un contour, y compris le champ
+d’adresse verrouillé de l’invitation et l’adresse affichée à la connexion. Hors de ce
+mode, rien ne change.
 En couleurs forcées, un pictogramme prend la couleur du texte à côté ; la coche d’un
 choix sélectionné prend la couleur de sélection du système (Highlight).
 Un pictogramme placé devant un texte garde sa taille quand le texte passe à la ligne,
@@ -761,6 +765,7 @@ affichée en `rouge-texte` (`#B9453B`), à la place de l’aide facultative (`de
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
 L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
 erreur tant que le champ n’est pas invalide.
+Le texte d’aide d’une case à cocher suit son libellé à 4 px (`ligne-de-liste`), aligné sur lui.
 Le rouge canonique (`#D4574E`) n’est jamais un texte : il dessine le contour du
 bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse,
 d’un statut en problème de la liste « Espaces » ou d’un modèle disparu dans
@@ -783,7 +788,10 @@ Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné : le trait suit la taille du texte, décalé de
 0,15 em (environ 2 px pour un texte de 15 px). Pour agir sans naviguer avec le même
 aspect, utiliser `ActionButton variant="ghost"` : il reste un bouton, souligné et sans
-fond dans tous ses états. Les libellés de bouton sont en Geist 500.
+fond dans tous ses états. Les libellés de bouton sont en Geist 500. Au survol, le trait
+passe à 2 px et le texte de Geist 500 à 650 ; la place du texte épais est réservée, si bien
+que la largeur du bouton ne change pas. En attente, il passe à 65 %. Une action de tableau
+qui est un lien fait de même.
 
 Dans la console fournisseur, réduire le texte visible au strict minimum : un
 paragraphe explicatif ou un texte d’information au-dessus d’un écran, d’un
