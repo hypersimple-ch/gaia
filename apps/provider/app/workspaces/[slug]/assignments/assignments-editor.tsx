@@ -1,7 +1,7 @@
 'use client';
 
-import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaInfoButton, GaiaModal, GaiaModalPresence, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField } from '@gaia/ui';
-import { useId, useState, type FormEvent } from 'react';
+import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaInfoButton, GaiaModal, GaiaModalPresence, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField, restoreTriggerFocus } from '@gaia/ui';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
@@ -180,6 +180,15 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
   const rows = available ? buildRouteRows(available, services) : [];
   const readFailed = !assignments;
   const routesDisabled = refreshing || readFailed;
+  // The dialog of a new assignment gives the focus back to « Affecter un modèle », which the refresh that follows a
+  // success disables for a moment: the focus goes back once the dialog has left and the button is enabled again.
+  const assignButton = useRef<HTMLButtonElement>(null);
+  const [focusBack, setFocusBack] = useState(false);
+  useEffect(() => {
+    if (!focusBack || routesDisabled) return;
+    setFocusBack(false);
+    restoreTriggerFocus(assignButton.current);
+  }, [focusBack, routesDisabled]);
 
   return <>
     {available ? <>
@@ -196,7 +205,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
             </GaiaInfoButton>
           </div>
           <div className="provider-form-actions">
-            <ActionButton variant="primary" isDisabled={routesDisabled} onPress={() => setAssignOpen(true)}>
+            <ActionButton ref={assignButton} variant="primary" isDisabled={routesDisabled} onPress={() => setAssignOpen(true)}>
               Affecter un modèle
             </ActionButton>
             <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les affectations'} isPending={refreshing} onPress={refresh} />
@@ -252,7 +261,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
 
       {/* The dialog of a new assignment starts afresh when the data is refreshed while it is open; closed, it keeps
           its last opening while it leaves, so that the refresh that follows a success does not cut its exit. */}
-      <GaiaModalPresence value={assignOpen ? refreshVersion : null}>{() => (
+      <GaiaModalPresence value={assignOpen ? refreshVersion : null} onExited={() => setFocusBack(true)}>{() => (
         <AssignmentCreateModal
           slug={slug}
           workspaceName={workspaceName}
