@@ -8,6 +8,7 @@ export {
 export { GaiaDateField } from "./date-field";
 export { GaiaDisclosure } from "./disclosure";
 export { TextField } from "./field-error";
+export { GaiaTitleField, type GaiaTitleFieldClose } from "./title-field";
 export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaEmptyState } from "./empty-state";
 export { Popover } from "./hidden-close";

@@ -414,10 +414,31 @@ async function conversationMenu(page, item) {
   if (item) await menu.getByRole('menuitem', { name: item }).click();
 }
 
-// The title of the open conversation in edition.
-async function renaming(page) {
+// The title of the open conversation in edition, in its row of the history: from the menu « … » of the row (on
+// a phone, in the menu « Navigation », which stays open). Returns the field.
+async function renamingInRow(page) {
+  await openConversation(page);
+  await openNavigation(page);
+  const history = page.getByRole('navigation', { name: 'Historique privé' });
+  await history.getByRole('button', { name: `Actions sur ${chat.conversation.title}` }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Renommer' }).click();
+  const field = history.getByRole('textbox', { name: 'Titre de la conversation' });
+  await field.waitFor();
+  return field;
+}
+
+// A new title typed in the row of the open conversation, and saved with Enter.
+async function renamedInRow(page) {
+  const field = await renamingInRow(page);
+  await field.fill('Synthèse du rapport annuel 2026');
+  await field.press('Enter');
+  return field;
+}
+
+// The title of the open conversation in edition, in the header, from its menu « … ».
+async function renamingInHeader(page) {
   await conversationMenu(page, 'Renommer');
-  await page.getByRole('textbox', { name: 'Titre' }).waitFor();
+  await page.locator('.chat-header').getByRole('textbox', { name: 'Titre de la conversation' }).waitFor();
 }
 
 // The dialog that deletes the open conversation.
@@ -859,7 +880,8 @@ export const screens = [
           await page.locator('.chat-results-list mark').filter({ hasText: chat.searchQuery }).first().waitFor();
         },
       },
-      { etat: 'repos', variante: 'renommage', path: conversationPath, reponses: withConversation, reached: renaming },
+      { etat: 'repos', variante: 'renommage', path: conversationPath, reponses: withConversation, reached: renamingInRow },
+      { etat: 'repos', variante: 'renommage dans l’en-tête', path: conversationPath, reponses: withConversation, reached: renamingInHeader },
       { etat: 'repos', variante: 'avis de crédits', session: 'administrateur', reponses: withHistory, reached: creditNotice },
       {
         // The pointer on the copy of Gaia's answer: its tooltip, which the pointer keeps open.
@@ -919,6 +941,16 @@ export const screens = [
         async reached(page) {
           await searched(page);
           await page.getByText('Recherche…', { exact: true }).waitFor();
+        },
+      },
+      {
+        // The new title is being saved: the field stays in place, read-only.
+        etat: 'attente', variante: 'renommage',
+        path: conversationPath,
+        reponses: { ...withConversation, [renameRequest]: held },
+        async reached(page) {
+          const field = await renamedInRow(page);
+          await field.and(page.locator('[readonly]')).waitFor();
         },
       },
       {
@@ -990,8 +1022,7 @@ export const screens = [
         path: conversationPath,
         reponses: { ...withConversation, [renameRequest]: answered(409, chat.busy) },
         async reached(page) {
-          await renaming(page);
-          await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+          await renamedInRow(page);
           await page.getByRole('alert').getByText('Renommage non confirmé. Réessayez.').waitFor();
         },
       },

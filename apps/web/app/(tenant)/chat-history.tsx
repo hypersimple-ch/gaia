@@ -1,17 +1,22 @@
 "use client";
 
-import { ActionButton, ActionToast, Button, GaiaModal, GaiaSpinner, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, Separator, TextField } from '@gaia/ui';
-import { useEffect, useRef, useState } from 'react';
+import { ActionToast, Button, GaiaModal, GaiaSpinner, GaiaTitleField, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, Separator, type GaiaTitleFieldClose } from '@gaia/ui';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { groupHistory, historyDate, type HistoryThread } from './history-groups';
 import { sessionFetch } from '../../lib/session-fetch';
 export type { HistoryThread } from './history-groups';
-export type HistoryAction = { kind: 'rename' | 'delete'; thread: HistoryThread } | { kind: 'all' };
+export type HistoryAction = { kind: 'delete'; thread: HistoryThread } | { kind: 'all' };
 
-export function HistoryActions({ thread, onAction, disabled }: { thread: HistoryThread; onAction: (action: HistoryAction) => void; disabled?: boolean }) {
+/** The field that renames a conversation where its title is shown, in its row or in the header (DESIGN.md). */
+export function ConversationTitleField({ title, multiline, onSave, onClose }: { title: string; multiline?: boolean; onSave: (title: string) => Promise<void>; onClose: (how: GaiaTitleFieldClose) => void }) {
+  return <GaiaTitleField title={title} label="Titre de la conversation" errorMessage="Renommage non confirmé. Réessayez." multiline={multiline} onSave={onSave} onClose={onClose} />;
+}
+
+export function HistoryActions({ thread, onRename, onDelete, disabled, triggerRef }: { thread: HistoryThread; onRename: () => void; onDelete: () => void; disabled?: boolean; triggerRef?: RefObject<HTMLButtonElement | null> }) {
   return <MenuTrigger>
-    <Button className="chat-history-menu" aria-label={`Actions sur ${thread.title || 'Sans titre'}`} isDisabled={disabled}><Pictogram name="plus3" /></Button>
-    <Popover className="chat-history-popover"><Menu onAction={key => onAction({ kind: key === 'rename' ? 'rename' : 'delete', thread })}>
+    <Button ref={triggerRef} className="chat-history-menu" aria-label={`Actions sur ${thread.title || 'Sans titre'}`} isDisabled={disabled}><Pictogram name="plus3" /></Button>
+    <Popover className="chat-history-popover"><Menu onAction={key => { if (key === 'rename') onRename(); else onDelete(); }}>
       <MenuItem id="rename"><Pictogram name="crayon" />Renommer</MenuItem>
       <Separator className="gaia-dropdown-separator" />
       <MenuItem id="delete" data-destructive><Pictogram name="corbeille" />Supprimer</MenuItem>
@@ -68,38 +73,36 @@ export function ChatSearch({ query, threads, navigate, disabled }: { query: stri
   </div>;
 }
 
-export function HistoryRename({ thread, onClose, onRename }: { thread: HistoryThread; onClose: () => void; onRename: (id: string, title: string) => void }) {
-  const [title, setTitle] = useState(thread.title || '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function apply() {
-    if (busy) return;
-    const newTitle = title.trim() || 'Sans titre';
-    setBusy(true); setError('');
-    try {
-      const response = await sessionFetch(`/api/chat/threads/${thread.id}`, {
-        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: newTitle }),
-      });
-      if (!response.ok) throw new Error();
-      onRename(thread.id, newTitle);
-      onClose();
-    } catch { setError('Renommage non confirmé. Réessayez.'); }
-    finally { setBusy(false); }
-  }
-  return <form className="chat-rename-form" onSubmit={event => { event.preventDefault(); void apply(); }} onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.preventDefault(); onClose(); } }}>
-    <TextField className="chat-rename-field" value={title} onChange={setTitle} isReadOnly={busy}>
-      <Label className="chat-visually-hidden">Titre</Label><Input autoFocus maxLength={160} />
-    </TextField>
-    <ActionButton variant="secondary" size="sm" type="button" onPress={onClose} isDisabled={busy}>Annuler</ActionButton>
-    <ActionButton variant="primary" size="sm" type="submit" isPending={busy} pendingLabel="En cours…">Enregistrer</ActionButton>
-    {error && <p role="alert">{error}</p>}
-  </form>;
+// A row of the history: the title that opens the conversation and its menu, or, while it is renamed, the field
+// in its place. Closed by Enter or Escape, the field gives the focus back to the title.
+function HistoryRow({ thread, selected, disabled, navigate, renaming, onRename, onRenameClose, onDelete, rename }: {
+  thread: HistoryThread; selected: boolean; disabled: boolean; navigate: (id?: string) => void; renaming: boolean;
+  onRename: () => void; onRenameClose: () => void; onDelete: () => void; rename: (id: string, title: string) => Promise<void>;
+}) {
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (renaming || !refocus.current) return;
+    refocus.current = false;
+    titleButton.current?.focus();
+  }, [renaming]);
+  return <div className="chat-history-row" data-selected={selected || undefined} data-sidebar-current={selected && !renaming || undefined} data-editing={renaming || undefined}>
+    {renaming
+      ? <ConversationTitleField multiline title={thread.title || ''} onSave={title => rename(thread.id, title)} onClose={how => { refocus.current = how === 'keyboard'; onRenameClose(); }} />
+      : <>
+        <Button ref={titleButton} aria-current={selected ? 'page' : undefined} onPress={() => navigate(thread.id)} isDisabled={disabled}>{thread.title || 'Sans titre'}</Button>
+        <HistoryActions thread={thread} onRename={onRename} onDelete={onDelete} disabled={disabled} />
+      </>}
+  </div>;
 }
 
-export function ChatHistory({ threads, selected, disabled, navigate, refresh, onRemove, action, setAction }: {
+export function ChatHistory({ threads, selected, disabled, navigate, refresh, onRemove, action, setAction, renaming, onRename, onRenameClose, rename }: {
   threads: HistoryThread[]; selected?: string; disabled: boolean; navigate: (id?: string) => void;
   refresh: () => Promise<void>; onRemove: (id?: string) => void;
   action?: HistoryAction; setAction: (action?: HistoryAction) => void;
+  /** The conversation renamed in its row, if one is. */
+  renaming?: string; onRename: (thread: HistoryThread) => void; onRenameClose: (id: string) => void;
+  rename: (id: string, title: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -108,7 +111,7 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
     if (action) { setError(''); setFeedback(''); }
   }, [action]);
   async function apply() {
-    if (!action || action.kind === 'rename' || busy) return;
+    if (!action || busy) return;
     setBusy(true); setError('');
     try {
       const id = action.kind === 'all' ? undefined : action.thread.id;
@@ -127,16 +130,15 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
       <nav aria-label="Historique privé">
       {groupHistory(threads).map(group => <section key={group.label}>
         <h2>{group.label}</h2>
-        {group.threads.map(thread => <div className="chat-history-row" key={thread.id} data-selected={selected === thread.id || undefined} data-sidebar-current={selected === thread.id || undefined}>
-          <Button aria-current={selected === thread.id ? 'page' : undefined} onPress={() => navigate(thread.id)} isDisabled={disabled || busy}>{thread.title || 'Sans titre'}</Button>
-          <HistoryActions thread={thread} onAction={setAction} disabled={disabled || busy} />
-        </div>)}
+        {group.threads.map(thread => <HistoryRow key={thread.id} thread={thread} selected={selected === thread.id} disabled={disabled || busy} navigate={navigate}
+          renaming={renaming === thread.id} onRename={() => onRename(thread)} onRenameClose={() => onRenameClose(thread.id)}
+          onDelete={() => setAction({ kind: 'delete', thread })} rename={rename} />)}
       </section>)}
       </nav>
     </div>
     <Button className="chat-delete-all" isDisabled={!threads.length || disabled || busy} onPress={() => setAction({ kind: 'all' })}>Supprimer toutes les conversations</Button>
     <ActionToast title={feedback || undefined} description="Votre mémoire et vos documents ne sont pas touchés." onDismiss={() => setFeedback('')} />
-    {action && action.kind !== 'rename' && <GaiaModal title={action.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
+    {action && <GaiaModal title={action.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
       subject={action.kind === 'all' ? undefined : action.thread.title || 'Sans titre'}
       description="Les conversations concernées, leurs variantes et leurs pièces jointes disparaissent tout de suite. C’est définitif. Votre mémoire personnelle et vos documents externes ne sont pas touchés. Purge des données actives sous 30 jours maximum. Les exports locaux excluent les conversations."
       isPending={busy} onClose={() => setAction(undefined)}
