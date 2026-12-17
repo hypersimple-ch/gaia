@@ -926,3 +926,84 @@ test('a command of the rail whose page is above the page shown is in relief too,
   assert.deepEqual(await look(above), ['rgb(255, 255, 255)', '1px rgb(195, 204, 215)', 'rgba(15, 17, 21, 0.2) 0px 1px 2px 0px, rgba(15, 17, 21, 0.14) 0px 3px 8px 0px']);
   assert.equal(await page.getByRole('link', { name: 'Service IA' }).getAttribute('aria-current'), null);
 });
+
+// Where one was (#335): what of the rule lives in the bar itself. The application decides where a second
+// press leads; the bar tells it each link followed, lets it keep the page, and never folds on Escape.
+test('the bar tells its application each link followed by a plain press, of the rail as of the open bar, and lets it keep the page', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  const hash = () => page.evaluate(() => window.location.hash);
+  // Another page: the application is told, and the browser goes on.
+  await page.getByRole('link', { name: 'Réglages' }).click();
+  await page.getByText('Lien suivi : #reglages').waitFor();
+  assert.equal(await hash(), '#reglages');
+  // The page in progress, pressed again, here from the keyboard: the application keeps the page (it leads
+  // where one was).
+  await page.getByRole('link', { name: 'Administration' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByText('Lien suivi : #administration').waitFor();
+  assert.equal(await hash(), '#reglages');
+  // Back on a page that is not a conversation, the focus goes on its title, without a ring; the title keeps
+  // its ring for another focus.
+  const title = page.getByRole('heading', { name: 'Zone de travail' });
+  assert.deepEqual(await title.evaluate((heading) => [document.activeElement === heading, getComputedStyle(heading).outlineStyle]), [true, 'none']);
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await title.evaluate((heading) => [document.activeElement === heading, heading.style.outline]), [false, '']);
+  await page.getByRole('link', { name: 'Espace de travail' }).click();
+  await page.getByText('Lien suivi : #espace').waitFor();
+  assert.equal(await hash(), '#espace');
+  // A press that opens the link elsewhere (a new tab) leaves this page where it is: nothing is told.
+  await page.getByRole('link', { name: 'Réglages' }).evaluate((link) => {
+    window.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }));
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 1 }));
+  });
+  await page.getByText('Lien suivi : #espace').waitFor();
+  // A command that is not a link tells nothing.
+  await page.getByRole('button', { name: 'Rechercher' }).click();
+  await page.getByText('Dernière commande : Rechercher').waitFor();
+  await page.getByText('Lien suivi : #espace').waitFor();
+
+  // Open, the bar tells the links it holds the same way.
+  const open = await openBench(browser, '/barre');
+  t.after(() => open.close());
+  await open.getByRole('link', { name: 'Historique' }).click();
+  await open.getByText('Lien suivi : #historique').waitFor();
+  assert.equal(await open.evaluate(() => window.location.hash), '#historique');
+});
+
+test('a second press on the initials closes the menu of the account, and leaves the focus on them', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  const initials = page.getByRole('button', { name: 'Compte : lea.martin@example.test' });
+  const menu = page.getByRole('dialog', { name: 'Compte' });
+  await initials.click();
+  await menu.waitFor();
+  // Where the initials are: under their open menu, the rest of the page is out of reach of anything but a press.
+  const { x, y, width, height } = await initials.boundingBox();
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await menu.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte : lea.martin@example.test');
+  // The press that closed the menu does not open it again.
+  await page.waitForTimeout(400);
+  assert.equal(await menu.count(), 0);
+  assert.equal(await initials.getAttribute('aria-expanded'), 'false');
+  assert.equal((await box(bar(page))).width, 64);
+});
+
+test('Escape never folds the bar nor shows it again, wherever the focus is', async (t) => {
+  for (const [path, width, name] of [['/barre', 280, 'Replier la barre latérale'], ['/barre-repliee', 64, 'Afficher la barre latérale']]) {
+    const page = await openBench(browser, path);
+    t.after(() => page.close());
+    // On the button of the bar (the first Escape closes its tooltip), then in the page.
+    await page.getByRole('button', { name }).focus();
+    for (let press = 0; press < 3; press += 1) await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Action de la page' }).focus();
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert.equal((await box(bar(page))).width, width, path);
+    assert.equal(await page.getByRole('button', { name }).getAttribute('aria-expanded'), String(width === 280), path);
+    await page.getByText('État dit à l’application : rien').waitFor();
+  }
+});
