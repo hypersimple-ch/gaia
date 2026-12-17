@@ -115,6 +115,49 @@ spacing:
   marge-de-page: "24px"
   dans-un-dialogue: "24px"
   dans-la-carte-de-connexion: "32px"
+# Chaque durée et chaque courbe du code porte un de ces noms (pnpm check:design le vérifie). entree et sortie : le
+# ressort d'Apple sans rebond (réponse 0,35 s à l'entrée, 0,2 s à la sortie), écrit en cubic-bezier.
+motion:
+  changement:
+    duration: 150ms
+    delay: 0ms
+    timingFunction: ease
+  apparition:
+    duration: 150ms
+    delay: 0ms
+    timingFunction: ease-out
+  appui:
+    duration: 100ms
+    delay: 0ms
+    timingFunction: ease-out
+  section:
+    duration: 200ms
+    delay: 0ms
+    timingFunction: ease
+  entree:
+    duration: 500ms
+    delay: 0ms
+    timingFunction: "cubic-bezier(0.29, 0.52, 0.06, 1)"
+  sortie:
+    duration: 300ms
+    delay: 0ms
+    timingFunction: "cubic-bezier(0.29, 0.52, 0.06, 1)"
+  anneau:
+    duration: 700ms
+    delay: 0ms
+    timingFunction: linear
+  pulsation:
+    duration: 1500ms
+    delay: 0ms
+    timingFunction: ease-in-out
+  reflexion:
+    duration: 1600ms
+    delay: 0ms
+    timingFunction: ease-in-out
+  curseur:
+    duration: 1000ms
+    delay: 0ms
+    timingFunction: steps(1)
 # borderColor et borderWidth : le vérificateur @google/design.md (0.5.0) ne connaît pas ces deux propriétés et les signale. Ces avertissements sont connus : les ignorer. Le robot du design, lui, les compare à l'écran.
 components:
   button-primary:
