@@ -150,6 +150,14 @@ process.exitCode = 1;
     await delay(50, undefined, { signal: t.signal });
   }
 
+  // The tab icons may stay in the browser cache: an icon answered no-store keeps Chrome from restoring a page
+  // from its back-forward cache (#280). Every other answer stays out of it.
+  for (const icon of ['/icon.svg', '/apple-icon.png']) {
+    const answer = await request(icon);
+    await expectStatus(answer, 200, `${icon} should be served`);
+    assert.doesNotMatch(answer.headers.get('cache-control') ?? '', /no-store/i, `${icon} must not be answered no-store`);
+  }
+
   async function signIn() {
     const login = await post('/api/login', { ...credentials, email: '  OPS/SUPPORT@EXAMPLE.CH  ' });
     assert.equal(login.status, 204);
