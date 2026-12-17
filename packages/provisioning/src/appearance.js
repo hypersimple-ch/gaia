@@ -108,7 +108,8 @@ export function brandContrast(primary) {
   return { foreground, ratio: contrastRatio(light, foreground) };
 }
 
-const hoverWeight = 5;
+// Under the mouse the primary button mixes its colour at 15 % toward its text (DESIGN.md, survol-principal).
+const hoverWeight = 15;
 
 function hoverFill(channels, foreground) {
   const mix = (target) => channels.map((value) =>

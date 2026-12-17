@@ -918,7 +918,14 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     if (await onlyAdmin.isEnabled() || !await onlyAdmin.isChecked()) throw Error('Le dernier administrateur n’est pas protégé.');
     const designer = dialog.getByRole('checkbox', { name: 'Designer', exact: true });
     await expectFocus(designer, 'Ouverture des droits du dernier administrateur');
-    if (!await designer.evaluate(input => input.labels[0].getBoundingClientRect().height >= 32)) {
+    // The target of a checkbox is 32 px high, even when its help follows it 4 px under its label: the label reaches
+    // over its text (DESIGN.md), so a press 16 px above or under its middle still lands on it.
+    if (!await designer.evaluate(input => {
+      const label = input.labels[0];
+      const box = label.getBoundingClientRect();
+      const middle = box.top + box.height / 2;
+      return [middle - 15.5, middle + 15.5].every(y => label.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    })) {
       throw Error('La cible de la case Designer fait moins de 32 px.');
     }
     if (await actionColor(button(dialog, 'Enregistrer')) !== workspaceActionColor) {

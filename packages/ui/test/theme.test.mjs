@@ -76,8 +76,19 @@ const nuances = {
   '--gaia-user-bubble': '#dde4ec',
   '--gaia-field-border': '#757d89',
   '--gaia-accent-soft': '#e5e8ed',
+  // The hovers of the secondary button and of a link of the sidebar (DESIGN.md, survol-secondaire, survol-barre).
+  '--gaia-secondary-hover': '#dde4ec',
+  '--gaia-sidebar-hover': '#d0d8e1',
 };
 const hueDistance = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+
+// Under the mouse the primary button takes its colour mixed at 15 % toward the colour of its text (DESIGN.md,
+// survol-principal): values of the ticket, drawn for the Gaia navy under a white text and for « Jaune » under a
+// black one.
+test('the hovered primary button is #475B82 under the Gaia navy and #CEAB41 under « Jaune »', () => {
+  assert.equal(brandingTheme('#263E6C')['--gaia-primary-hover'], '#475b82');
+  assert.equal(brandingTheme('#F2C94C')['--gaia-primary-hover'], '#ceab41');
+});
 
 test('the nuances de marque are today’s blue-greys under the Gaia navy', () => {
   const theme = brandingTheme('#263e6c');

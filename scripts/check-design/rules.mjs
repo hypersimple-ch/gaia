@@ -107,8 +107,8 @@ function colourRule({ text, component, shared, design: { colours } }) {
 // The custom properties of the apparence de l'espace theme, as packages/ui/src/theme.ts computes them from
 // the client's colour.
 const themeProperties = new Set(['--gaia-accent', '--gaia-accent-text', '--gaia-accent-soft', '--gaia-primary-hover',
-  '--gaia-gradient-top', '--gaia-panel-shadow', '--gaia-sidebar-top', '--gaia-sidebar-bottom', '--gaia-user-bubble',
-  '--gaia-field-border', '--auth-neutral-surface', '--auth-modifier-text']);
+  '--gaia-secondary-hover', '--gaia-sidebar-hover', '--gaia-gradient-top', '--gaia-panel-shadow', '--gaia-sidebar-top',
+  '--gaia-sidebar-bottom', '--gaia-user-bubble', '--gaia-field-border', '--auth-neutral-surface', '--auth-modifier-text']);
 
 // Styling belongs to CSS and @gaia/ui. A component may only pass the theme of the apparence de l'espace,
 // computed (`style={theme}`) or spread and completed with theme properties.

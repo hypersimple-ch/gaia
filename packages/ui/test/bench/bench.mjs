@@ -27,9 +27,10 @@ export async function buildBench() {
   if (code !== 0) throw Error(`Construction du banc d’essai : arrêt ${code}\n${output}`);
 }
 
-// A new page of the browser, on the page of the bench at `path` (« /champs »), once its scripts have run.
-export async function openBench(browser, path, { width = 1366, height = 768 } = {}) {
-  const page = await browser.newPage({ viewport: { width, height } });
+// A new page of the browser, on the page of the bench at `path` (« /champs »), once its scripts have run;
+// `hasTouch` gives it a touch screen, whose pointer is coarse and does not hover.
+export async function openBench(browser, path, { width = 1366, height = 768, hasTouch = false } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, hasTouch });
   await page.route(`${origin}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
     const file = pathname === '/' ? 'index.html' : extname(pathname) ? pathname : `${pathname}.html`;

@@ -193,8 +193,6 @@
   font-weight: 600;
 }
 
-.tenant-admin-options .gaia-checkbox-description { margin-inline-start: 1.625rem; }
-
 .tenant-admin-dialog .secondary {
   color: var(--muted);
   font-size: 0.875rem;

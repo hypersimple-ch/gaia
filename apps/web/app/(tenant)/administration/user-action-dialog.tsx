@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox, CopyableField, GaiaModal, Input, Label, Pictogram, TextField, type CheckboxProps } from "@gaia/ui";
+import { CopyableField, GaiaCheckbox, GaiaModal, Input, Label, TextField } from "@gaia/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { sessionFetch } from "../../../lib/session-fetch";
@@ -71,22 +71,6 @@ function Feedback({ id, message, reserve = [], error = false, field = false }: {
       <div id={id} role={field ? "alert" : "status"}>
         {message && <p className={className} data-error={error || undefined}>{message}</p>}
       </div>
-    </div>
-  );
-}
-
-function RightOption({ label, description, ...checkbox }: {
-  label: string;
-  description: string;
-} & Pick<CheckboxProps, "name" | "defaultSelected" | "isDisabled" | "autoFocus">) {
-  const descriptionId = useId();
-  return (
-    <div className="gaia-checkbox-option">
-      <Checkbox {...checkbox} className="gaia-checkbox" aria-describedby={descriptionId}>
-        <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
-        {label}
-      </Checkbox>
-      <p id={descriptionId} className="gaia-checkbox-description secondary">{description}</p>
     </div>
   );
 }
@@ -267,11 +251,11 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
           )}
           {editRights && <fieldset className="tenant-admin-options" disabled={busy}>
             <legend>Droits</legend>
-            <RightOption name="administrator" label="Administrateur" defaultSelected={target?.role === "admin"}
+            <GaiaCheckbox name="administrator" label="Administrateur" defaultSelected={target?.role === "admin"}
               isDisabled={busy || lastAdmin} autoFocus={action.kind !== "create" && !lastAdmin}
               description={lastAdmin ? "C’est le dernier administrateur. Nommez d’abord une autre personne administrateur pour retirer ce droit."
                 : "Peut gérer les invitations et les droits d’accès."} />
-            <RightOption name="designer" label="Designer" defaultSelected={target?.designer}
+            <GaiaCheckbox name="designer" label="Designer" defaultSelected={target?.designer}
               isDisabled={busy} autoFocus={lastAdmin} description="Peut modifier la charte et les modèles de documents." />
           </fieldset>}
           <Feedback error message={!error?.email ? error?.message : undefined} />
