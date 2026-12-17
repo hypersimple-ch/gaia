@@ -93,6 +93,17 @@ export const runningConversation = {
   unattachedContexts: [],
 };
 
+// The same conversation before the first word of the answer: Gaia thinks, the stream still open.
+export const thinkingConversation = { ...runningConversation, messages: [question] };
+
+// The same conversation while Gaia writes its answer from a condensed context: the start of the conversation,
+// summarised before the answer (event « context_stage »), shown above it.
+const condensedContext = {
+  id: '7e1b5c93-4d2a-4f86-a0c8-9b3e6d1f2a57', model: answerModel,
+  summary: 'La conversation porte sur le rapport annuel : chiffre d’affaires, formation, équipe et informatique.',
+};
+export const condensedRunningConversation = { ...runningConversation, context: condensedContext, unattachedContexts: [condensedContext] };
+
 // The same conversation once « Arrêter » stopped Gaia: the start of the answer, kept with the model that gave
 // it, as the espace keeps an answer it stopped.
 export const stoppedConversation = {

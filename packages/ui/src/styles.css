@@ -530,6 +530,73 @@ body {
   .gaia-spinner { animation: gaia-spinner-pale 1500ms ease-in-out infinite; }
 }
 @keyframes gaia-spinner-pale { 50% { opacity: 0.35; } }
+
+/* Gaia's work indicator: its symbol, flat. While Gaia thinks, the small arc takes its run-up, jumps outwards
+   and falls back with a bounce, as « L vive » draws it (#255). The spring is drawn frame by frame in the
+   keyframes, the curve between them is linear (DESIGN.md, motion : reflexion). */
+.gaia-work-indicator {
+  display: inline-block;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+  overflow: visible;
+  color: var(--accent);
+  fill: currentColor;
+}
+.gaia-work-indicator-arc { transform-box: view-box; transform-origin: 117.5px 116px; }
+@media (prefers-reduced-motion: no-preference) {
+  .gaia-work-indicator-arc { animation: gaia-work-indicator-reflexion 1200ms linear infinite; }
+}
+/* Under reduced motion it stays still and pales, as the loading ring does (pulsation). */
+@media (prefers-reduced-motion: reduce) {
+  .gaia-work-indicator { animation: gaia-spinner-pale 1500ms ease-in-out infinite; }
+}
+@media (forced-colors: active) {
+  .gaia-work-indicator { color: CanvasText; }
+}
+@keyframes gaia-work-indicator-reflexion {
+  0% { transform: rotate(0deg) translate(0px, 0px); }
+  3% { transform: rotate(1.87deg) translate(-1.14px, 0.51px); }
+  6% { transform: rotate(2.92deg) translate(-1.78px, 0.79px); }
+  7% { transform: rotate(3deg) translate(-1.83px, 0.81px); }
+  9% { transform: rotate(2.7deg) translate(-1.65px, 0.73px); }
+  12% { transform: rotate(1.3deg) translate(-0.79px, 0.35px); }
+  14% { transform: rotate(0deg) translate(0px, 0px); }
+  15% { transform: rotate(-1.56deg) translate(1.31px, -0.59px); }
+  16% { transform: rotate(-2.99deg) translate(2.52px, -1.12px); }
+  18% { transform: rotate(-5.48deg) translate(4.62px, -2.06px); }
+  20% { transform: rotate(-7.52deg) translate(6.34px, -2.82px); }
+  21% { transform: rotate(-8.38deg) translate(7.07px, -3.15px); }
+  22% { transform: rotate(-9.15deg) translate(7.71px, -3.43px); }
+  24% { transform: rotate(-10.42deg) translate(8.79px, -3.91px); }
+  26% { transform: rotate(-11.37deg) translate(9.59px, -4.27px); }
+  27% { transform: rotate(-11.75deg) translate(9.91px, -4.41px); }
+  28% { transform: rotate(-12.06deg) translate(10.17px, -4.53px); }
+  30% { transform: rotate(-12.52deg) translate(10.56px, -4.7px); }
+  32% { transform: rotate(-12.8deg) translate(10.79px, -4.8px); }
+  33% { transform: rotate(-12.88deg) translate(10.86px, -4.84px); }
+  34% { transform: rotate(-12.94deg) translate(10.91px, -4.86px); }
+  36% { transform: rotate(-12.99deg) translate(10.96px, -4.88px); }
+  38% { transform: rotate(-13deg) translate(10.96px, -4.88px); }
+  39% { transform: rotate(-11.84deg) translate(9.98px, -4.44px); }
+  42% { transform: rotate(-7.52deg) translate(6.34px, -2.82px); }
+  45% { transform: rotate(-3.16deg) translate(2.67px, -1.19px); }
+  48% { transform: rotate(0.24deg) translate(-0.21px, 0.09px); }
+  51% { transform: rotate(2.29deg) translate(-1.64px, 0.73px); }
+  54% { transform: rotate(3.03deg) translate(-1.64px, 0.73px); }
+  57% { transform: rotate(2.8deg) translate(-1.64px, 0.73px); }
+  60% { transform: rotate(2.03deg) translate(-1.64px, 0.73px); }
+  63% { transform: rotate(1.09deg) translate(-0.92px, 0.41px); }
+  66% { transform: rotate(0.27deg) translate(-0.22px, 0.1px); }
+  69% { transform: rotate(-0.3deg) translate(0.26px, -0.11px); }
+  72% { transform: rotate(-0.58deg) translate(0.49px, -0.22px); }
+  75% { transform: rotate(-0.63deg) translate(0.53px, -0.23px); }
+  78% { transform: rotate(-0.51deg) translate(0.43px, -0.19px); }
+  81% { transform: rotate(-0.32deg) translate(0.27px, -0.12px); }
+  84% { transform: rotate(-0.13deg) translate(0.11px, -0.05px); }
+  87% { transform: rotate(0.01deg) translate(-0.01px, 0px); }
+  100% { transform: none; }
+}
 @media (forced-colors: active) {
   .gaia-button:is(:focus-visible, [data-focus-visible]), .gaia-input:focus { outline-color: Highlight; }
   .gaia-spinner { border-color: ButtonText; border-inline-end-color: transparent; }
