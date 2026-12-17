@@ -89,6 +89,11 @@ typography:
     fontSize: "0.8125rem"
     fontWeight: 500
     lineHeight: 1.3
+  code:
+    fontFamily: "Geist Mono, ui-monospace, monospace"
+    fontSize: "0.84375rem"
+    fontWeight: 400
+    lineHeight: 1.5
 rounded:
   controle: "999px"
   cercle: "999px"
@@ -521,6 +526,14 @@ components:
     height: "16px"
   text-link:
     typography: "{typography.body}"
+  code-block:
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.code}"
+  quote:
+    textColor: "{colors.gris-texte}"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "0 0 0 1px"
+    typography: "{typography.body}"
 selecteurs:
   button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"])']
   button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
@@ -588,6 +601,8 @@ selecteurs:
   switch: [".gaia-switch:not([data-selected]) .gaia-switch-indicator"]
   switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
   text-link: [".gaia-markdown a"]
+  code-block: [".gaia-markdown-pre code"]
+  quote: [".gaia-markdown blockquote"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
@@ -925,7 +940,7 @@ un lien de retour.
 <!-- impeccable:design-map -->
 Name: Gaia — application
 Colors: primary: nuit #263E6C; secondary: rouge #D4574E; neutral: obsidienne #0F1115; primary: nuit-doux #E5E8ED; secondary: rouge-fond #FDF5F4; neutral: blanc #FFFFFF; neutral: gris-texte #5B6270 (+11 more in the sidecar)
-Fonts: Outfit (display, headline, title, subtitle, figure); Geist (body, body-small, label, table-header)
+Fonts: Outfit (display, headline, title, subtitle, figure); Geist (body, body-small, label, table-header); Geist Mono (code)
 Spacing: ligne-de-liste 4px, entre-controles 8px, dans-un-encadre 12px, entre-echanges 18px, marge-de-page 24px, dans-un-dialogue 24px, dans-la-carte-de-connexion 32px
 Radius: controle 999px, cercle 999px, saisie 34px, surface 26px, encadre 19px, element-de-menu 16px, bulle 28px, case 4px
 North Star: "La page de travail"

@@ -186,8 +186,9 @@ async function replay(page) {
     const coldDocument = await documentIdentity();
     const preloads = await page.locator('link[rel=preload][as=font][type="font/woff2"][crossorigin]')
       .evaluateAll(links => links.map(link => link.href));
-    if (new Set(preloads).size !== 2 || preloads.some(url => !url.startsWith(`${origin}/_next/static/media/`) || !url.endsWith('.woff2'))) {
-      throw Error(`Deux polices locales versionnées doivent être préchargées : ${preloads.join(', ')}`);
+    // Geist, Geist Mono (the code of the chat's answers, #318) and Outfit.
+    if (new Set(preloads).size !== 3 || preloads.some(url => !url.startsWith(`${origin}/_next/static/media/`) || !url.endsWith('.woff2'))) {
+      throw Error(`Trois polices locales versionnées doivent être préchargées : ${preloads.join(', ')}`);
     }
     for (const url of preloads) {
       const response = assets.get(url);

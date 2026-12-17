@@ -70,6 +70,8 @@ export const conversation = {
       '| Budget formation | +12 % | Plan validé en comité |',
       '| Budget informatique | Stable | Migration via `cloud-2026` |',
       '',
+      '> Les comptes 2026 montrent une progression de 4 % du chiffre d’affaires, portée par trois nouveaux mandats.',
+      '',
       'Les annexes financières sont publiées sur [le portail du conseil](https://intranet.exemple.ch/rapport-annuel) avec la référence `RA-2026`.',
       '',
       '```text',

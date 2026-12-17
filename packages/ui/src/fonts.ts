@@ -9,6 +9,14 @@ const geist = localFont({
   adjustFontFallback: false,
   variable: '--gaia-font-geist',
 });
+// The code of the chat's answers (DESIGN.md, typography.code).
+const geistMono = localFont({
+  src: '../public/geist-mono-variable.woff2',
+  weight: '100 900',
+  display: 'optional',
+  adjustFontFallback: false,
+  variable: '--gaia-font-geist-mono',
+});
 const outfit = localFont({
   src: '../public/outfit-variable.woff2',
   weight: '100 900',
@@ -17,4 +25,4 @@ const outfit = localFont({
   variable: '--gaia-font-outfit',
 });
 
-export const gaiaFontClasses = `${geist.variable} ${outfit.variable}`;
+export const gaiaFontClasses = `${geist.variable} ${geistMono.variable} ${outfit.variable}`;
