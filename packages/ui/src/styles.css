@@ -2047,7 +2047,8 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   transition: transform 100ms ease-out, background-color 150ms ease;
 }
 .gaia-sidebar-rail-item > svg { pointer-events: none; }
-.gaia-sidebar-rail-item[data-pressed] { transform: scale(0.97); }
+/* The initials stay « pressed » for React Aria while their menu is open: they keep their size under it. */
+.gaia-sidebar-rail-item[data-pressed]:not([aria-expanded="true"]) { transform: scale(0.97); }
 .gaia-sidebar-rail-item[data-disabled] { opacity: 0.45; cursor: default; }
 /* Under the mouse, the hover of a line of the bar (DESIGN.md, survol-barre); the page in progress keeps its white. */
 .gaia-sidebar-rail-item:where([data-hovered]:not([aria-current])) { background-color: var(--gaia-sidebar-hover, var(--survol-barre)); }

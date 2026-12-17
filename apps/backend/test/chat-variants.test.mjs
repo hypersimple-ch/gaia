@@ -461,6 +461,8 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
   assert.equal((await f.complete('Message original')).status, 'complete');
+  // The espace collects avis d’utilisateur: « Donner votre avis » shows.
+  assert.equal((await f.request('/api/feedback/setting', { enabled: true }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
   const page = await signedInPage(t, f, { port, origin });
   const bar = page.getByRole('complementary', { name: 'Navigation principale' });
   const barWidth = async () => (await bar.boundingBox()).width;
@@ -561,6 +563,15 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   const creditsInMenu = credits.exec(await account.innerText())?.[0];
   await page.keyboard.press('Escape');
   await account.waitFor({ state: 'detached' });
+
+  // « Donner votre avis » opens its fenêtre directly, and takes the focus back when it closes.
+  const opinion = page.getByRole('button', { name: 'Donner votre avis', exact: true });
+  await opinion.press('Enter');
+  await page.getByRole('dialog').getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.equal(await hasFocus(opinion), true);
+  assert.equal(await barWidth(), 64);
 
   // Only the button shows the bar again; open, it stays so after a reload.
   await show.click();

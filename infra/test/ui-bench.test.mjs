@@ -740,6 +740,10 @@ test('the initials open the menu of the account on the right of the rail; Escape
   assert.equal(surface.x, 72);
   assert.ok(surface.y + surface.height <= 768 - 12, `bas du menu à ${surface.y + surface.height}`);
   assert.equal(await page.getByRole('tooltip').count(), 0);
+  // Under their open menu the initials keep their size: the press that opened it is over.
+  await settled(page);
+  const { width, height } = await initials.evaluate((element) => element.getBoundingClientRect());
+  assert.deepEqual([width, height], [40, 40]);
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
   // The focus comes back once the menu has left the page.

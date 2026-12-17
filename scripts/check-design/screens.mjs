@@ -476,12 +476,16 @@ async function searched(page) {
 }
 
 // The sidebar folded into its rail from its button, on a laptop (#333): the rail at its width, once the bar
-// has left. The browser alone keeps it folded: nothing is asked of the espace.
+// has left it (under reduced motion the width changes at once, and the bar still fades). The browser alone
+// keeps it folded: nothing is asked of the espace.
 const folded = (shown) => async (page) => {
   await shown(page);
   await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
   await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
-  await page.waitForFunction(() => document.querySelector('aside[aria-label="Navigation principale"]').getBoundingClientRect().width === 64);
+  await page.waitForFunction(() => {
+    const bar = document.querySelector('aside[aria-label="Navigation principale"]');
+    return bar.getBoundingClientRect().width === 64 && bar.getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running');
+  });
 };
 
 // The navigation of the chat, opened on a phone, where it is folded.
