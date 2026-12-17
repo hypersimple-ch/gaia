@@ -242,15 +242,15 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     return () => window.removeEventListener('popstate', listen);
   }, []);
   // Back where one was (#335): a second press on the loupe or on « + », the cross of the search, Escape. What
-  // decides is lib/return-rule: nothing happens while a typed message would be lost, nor, by Escape, on a new
-  // conversation one did not come to from elsewhere. True when the page leads back.
+  // decides is lib/return-rule: nothing happens while a message typed or on its way would be lost, nor, by
+  // Escape, on a new conversation one did not come to from elsewhere. True when the page leads back.
   function goBack(page: 'search' | 'new', by: 'press' | 'escape' = 'press') {
     const cameFrom = workspaceTrail.back(page);
     // A press again while the page before is on its way (through the history of the browser, or as a new page)
     // does nothing more. Until the history is read, the page only leads back where one was: it does not know
     // yet what it shows.
     if (workspaceTrail.leaving || !ready && !cameFrom) return false;
-    const to = whereBack({ page, by, cameFrom, unsaved: { message: Boolean(draft.trim()) }, conversations: ready ? threads.map(thread => thread.id) : undefined, shown: selected });
+    const to = whereBack({ page, by, cameFrom, unsaved: { message: Boolean(draft.trim()) || pending }, conversations: ready ? threads.map(thread => thread.id) : undefined, shown: selected });
     if (!to) return false;
     workspaceTrail.leave(page);
     if (new URL(to, window.location.href).pathname !== '/') {
