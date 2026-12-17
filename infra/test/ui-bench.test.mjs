@@ -115,3 +115,107 @@ test('the hidden buttons that close a menu or a list are named « Fermer »', as
   await page.getByText('Un administrateur gère les membres.').waitFor();
   assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
 });
+
+// A colour as CSS computes it (« rgb(71, 91, 130) »), as a hex code; with its opacity when it has one.
+const hex = (computed) => {
+  if (!computed.startsWith('rgb')) return computed;
+  const [red, green, blue, alpha] = computed.match(/[\d.]+/g).map(Number);
+  const code = `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+  return alpha === undefined || alpha === 1 ? code : `${code} à ${alpha}`;
+};
+
+// What an element paints, once the transitions its state started are over.
+async function paint(locator) {
+  await locator.page().waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+  return locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { fond: style.backgroundColor, bord: style.borderTopColor, police: style.fontSize };
+  });
+}
+
+// Hue and lightness of a colour given as a hex code, by the definition of HSL.
+function hueAndLightness(code) {
+  const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(code.slice(at, at + 2), 16) / 255);
+  const [high, low] = [Math.max(red, green, blue), Math.min(red, green, blue)];
+  const spread = high - low;
+  const sixth = !spread ? 0 : high === red ? ((green - blue) / spread + 6) % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
+  return { hue: sixth * 60, lightness: (high + low) / 2 };
+}
+
+// Under the mouse: a field takes the border gris-texte and the background fond-neutre; the primary button the
+// couleur primaire mixed at 15 % toward its text; the secondary button and a link of the sidebar soft shades
+// of the navy, which take the hue of the couleur primaire under another apparence (DESIGN.md, survols).
+test('under the mouse a field, the primary and the secondary button and a link of the sidebar take the hovers of DESIGN.md', async (t) => {
+  const page = await openBench(browser, '/survols');
+  t.after(() => page.close());
+  const hovered = async (screen, target) => {
+    const element = page.getByRole('region', { name: screen }).locator(target);
+    await element.hover();
+    return paint(element);
+  };
+  const hovers = async (screen) => ({
+    champ: await hovered(screen, 'input'),
+    principal: (await hovered(screen, 'button:text("Enregistrer")')).fond,
+    secondaire: (await hovered(screen, 'button:text("Annuler")')).fond,
+    barre: (await hovered(screen, 'a:text("Espaces")')).fond,
+  });
+
+  const gaia = await hovers('Gaia par défaut');
+  assert.deepEqual([hex(gaia.champ.bord), hex(gaia.champ.fond), hex(gaia.principal), hex(gaia.secondaire), hex(gaia.barre)],
+    ['#5b6270', '#f1f4f8', '#475b82', '#dde4ec', '#d0d8e1']);
+
+  const jaune = await hovers('Jaune');
+  assert.deepEqual([hex(jaune.champ.bord), hex(jaune.champ.fond), hex(jaune.principal)], ['#5b6270', '#f1f4f8', '#ceab41']);
+  const yellow = hueAndLightness('#F2C94C').hue;
+  for (const [hover, navyShade] of [[jaune.secondaire, '#dde4ec'], [jaune.barre, '#d0d8e1']]) {
+    const shade = hueAndLightness(hex(hover));
+    assert.ok(Math.abs(shade.hue - yellow) < 15, `${hex(hover)} ne prend pas la teinte du jaune`);
+    assert.ok(Math.abs(shade.lightness - hueAndLightness(navyShade).lightness) <= 1 / 255, `${hex(hover)} n’a pas la clarté de ${navyShade}`);
+  }
+});
+
+// The same hover for every field of a form: text, several lines, search, date and list (DESIGN.md).
+test('under the mouse every kind of field takes the border gris-texte and the background fond-neutre', async (t) => {
+  const page = await openBench(browser, '/survols');
+  t.after(() => page.close());
+  const form = page.getByRole('form', { name: 'Champs de saisie' });
+  const fields = {
+    'Nom de l’espace': form.getByLabel('Nom de l’espace'),
+    'Votre message': form.getByLabel('Votre message'),
+    'Rechercher un espace': form.getByLabel('Rechercher un espace'),
+    'Fin de l’accès': form.locator('.gaia-date-input'),
+    'État': form.getByRole('button', { name: /État/ }),
+  };
+  const found = {};
+  for (const [name, field] of Object.entries(fields)) {
+    await field.hover();
+    const { bord, fond } = await paint(field);
+    found[name] = `${hex(bord)} ${hex(fond)}`;
+  }
+  assert.deepEqual(found, Object.fromEntries(Object.keys(fields).map((name) => [name, '#5b6270 #f1f4f8'])));
+});
+
+// The size of the text typed in each field of the page: inputs, fields of several lines, and the segments of a
+// date field; by the name of the field. What assistive technologies do not reach is left out (React Aria's own
+// hidden input under a date field).
+const typedSizes = (page) => page.locator('input:not([type="hidden"]), textarea, [role="spinbutton"]').evaluateAll((fields) =>
+  Object.fromEntries(fields.filter((field) => !field.closest('[aria-hidden="true"]')).map((field) => [
+    field.getAttribute('aria-label') ?? field.labels?.[0]?.textContent.trim() ?? field.closest('[role="group"]')?.getAttribute('aria-labelledby'),
+    getComputedStyle(field).fontSize,
+  ])));
+
+// Under 16 px, Safari on an iPhone zooms the page at each tap in a field (DESIGN.md).
+test('on a touch screen every field one types in is at 16 px, sign-in included; with a mouse a field stays at 15 px', async (t) => {
+  const touch = await openBench(browser, '/survols', { hasTouch: true });
+  t.after(() => touch.close());
+  const touched = await typedSizes(touch);
+  assert.ok(Object.keys(touched).length >= 8, JSON.stringify(touched));
+  assert.deepEqual(Object.entries(touched).filter(([, size]) => size !== '16px'), []);
+
+  const mouse = await openBench(browser, '/survols');
+  t.after(() => mouse.close());
+  const form = mouse.getByRole('form', { name: 'Champs de saisie' });
+  const sizes = await Promise.all([form.getByLabel('Nom de l’espace'), form.getByLabel('Votre message'), mouse.getByLabel('Adresse e-mail')]
+    .map((field) => field.evaluate((element) => getComputedStyle(element).fontSize)));
+  assert.deepEqual(sizes, ['15px', '15px', '15px']);
+});

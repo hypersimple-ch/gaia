@@ -1,6 +1,8 @@
 .chat-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all { border-radius: 10px; }
 .chat-new { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 40px; padding: 0 14px; background: var(--surface); border: 1px solid var(--muted); font-weight: 500; }
+/* A secondary button (DESIGN.md, button-secondary) under the mouse: survol-secondaire. */
+.chat-new:where([data-hovered]:not([data-disabled])) { background: var(--gaia-secondary-hover, var(--survol-secondaire)); }
 .chat-history-search { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; color: var(--muted); background: var(--surface); border: 1px solid #c3ccd7; margin-bottom: 8px; }
 .chat-history-search[data-active], .chat-history-search:focus-within { border-color: var(--field-border); }
 .chat-history-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--foreground); outline: none; }
@@ -90,6 +92,8 @@
 .chat-field textarea { display: block; width: 100%; min-height: 32px; max-height: 12rem; resize: vertical; border: 0; outline: none; background: transparent; padding: 0 4px; line-height: 1.55; }
 @supports (field-sizing: content) { .chat-field textarea { field-sizing: content; resize: none; } }
 .chat-field textarea::placeholder { color: var(--muted); }
+/* On a touch screen a field one types in is at 16 px: under it, Safari on an iPhone zooms the page (DESIGN.md). */
+@media (pointer: coarse) { .chat-field textarea, .chat-history-search input, .chat-rename-field input { font-size: 1rem; } }
 .chat-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chat-send { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 36px; height: 36px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-foreground); border-radius: 10px; }
 .chat-send svg { width: 20px; height: 20px; }

@@ -25,6 +25,12 @@
   --sidebar-bottom: #f7f9fb;
   --neutral-surface: #f1f4f8;
   --nuit: #263e6c;
+  /* The hovers of the primary and the secondary button and of a link of a sidebar (DESIGN.md, survol-principal,
+     survol-secondaire, survol-barre), under the Gaia navy. A themed screen draws them from its couleur primaire
+     (--gaia-primary-hover, --gaia-secondary-hover, --gaia-sidebar-hover). */
+  --survol-principal: #475b82;
+  --survol-secondaire: #dde4ec;
+  --survol-barre: #d0d8e1;
   --blanc: #fff;
   /* Default height of a control; the console and the panels set their own. */
   --gaia-control-height: 2.75rem;
@@ -362,7 +368,8 @@ body {
   color: var(--accent-foreground);
 }
 .gaia-action-button[data-variant="primary"]:where([data-hovered]:not([data-pending])) {
-  background: var(--gaia-primary-hover, var(--accent));
+  border-color: var(--gaia-primary-hover, var(--survol-principal));
+  background: var(--gaia-primary-hover, var(--survol-principal));
 }
 
 .gaia-action-button[data-variant="secondary"] {
@@ -371,7 +378,7 @@ body {
   color: var(--foreground);
 }
 .gaia-action-button[data-variant="secondary"]:where([data-hovered]:not([data-pending])) {
-  background: var(--auth-neutral-surface, var(--neutral-surface));
+  background: var(--gaia-secondary-hover, var(--survol-secondaire));
 }
 
 .gaia-action-button[data-variant="ghost"] {
@@ -447,15 +454,25 @@ body {
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 .gaia-input::placeholder { color: var(--muted); }
+/* A field under the mouse (DESIGN.md): the border gris-texte and the background fond-neutre, whatever the
+   apparence. One with the focus, one in error, one that is off or that can only be read keeps its look. A date
+   field is no input: it counts as one; so does the button of a list, which outweighs its own rule below. */
 @media (hover: hover) {
-  .gaia-input:where(:hover:not(:focus, :read-only, :disabled, [aria-invalid="true"])) {
-    background-color: color-mix(in oklab, var(--surface) 90%, var(--foreground) 2%);
-    border-color: color-mix(in oklab, var(--field-border) 88%, var(--foreground) 10%);
+  :is(.gaia-input:not(:read-only), .gaia-date-input):where(:hover:not(:focus, :focus-within, :disabled, [aria-invalid="true"], [data-invalid], [data-disabled])),
+  .gaia-button.gaia-select-trigger:where([data-hovered]:not([data-pending], [data-disabled])) {
+    background-color: var(--neutral-surface);
+    border-color: var(--muted);
   }
 }
 .gaia-input:focus {
   outline: 1px solid var(--focus, currentColor);
   outline-offset: 0;
+}
+/* On a touch screen a field one types in is at 16 px, sign-in included: under it, Safari on an iPhone zooms the
+   page at each tap in a field (DESIGN.md). The sign-in card's selector sits in :is() for its weight, which
+   carries the rule over every size a field is given. */
+@media (pointer: coarse) {
+  :is(.gaia-input, .auth-panel .gaia-form .gaia-input):not([readonly]) { font-size: 1rem; }
 }
 .gaia-input[aria-invalid="true"] { border-color: var(--rouge-texte); }
 .gaia-input:disabled { opacity: 0.5; }
@@ -1772,9 +1789,9 @@ body:has(.auth-panel) .gaia-action-toast-close {
   transition: background-color 150ms ease;
 }
 
-.gaia-sidebar-item:hover {
-  background: var(--surface);
-  text-decoration: none;
+.gaia-sidebar-item:hover { text-decoration: none; }
+@media (hover: hover) {
+  .gaia-sidebar-item:not([data-current="true"]):hover { background: var(--gaia-sidebar-hover, var(--survol-barre)); }
 }
 
 .gaia-sidebar-item[data-current="true"] {
