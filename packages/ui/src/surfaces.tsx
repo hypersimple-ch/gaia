@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import { ScreenThemeProvider } from "./screen-theme";
 import { brandingTheme } from "./theme";
 
+type GaiaScreenBranding = { color: string } & (
+  { kind: "provider" } | { kind: "enterprise"; name: string; logoUrl?: string | null }
+);
+
 export function GaiaScreen({ branding, children }: {
-  branding?: { color: string } & (
-    { kind: "provider" } | { kind: "enterprise"; name: string; logoUrl?: string | null }
-  );
+  branding?: GaiaScreenBranding;
   children: ReactNode;
 }) {
   const theme = branding ? brandingTheme(branding.color) : undefined;
@@ -54,15 +56,17 @@ export function GaiaPanel({ headingId, title, description, variant, children }: 
 }
 
 // A page that only says where one stands, with one way on: « Page introuvable », « Espace indisponible »,
-// « Console indisponible ». A card in the middle, without the sidebar; its action is the first stop of Tab.
-export function GaiaStatusPage({ headingId, title, message, action }: {
+// « Console indisponible ». A card in the middle, without the sidebar, under the apparence of the espace when
+// it can be read; its action is the first stop of Tab.
+export function GaiaStatusPage({ headingId, title, message, action, branding }: {
   headingId: string;
   title: string;
   message: string;
   action: ReactNode;
+  branding?: GaiaScreenBranding;
 }) {
   return (
-    <GaiaScreen>
+    <GaiaScreen branding={branding}>
       <main>
         <GaiaPanel headingId={headingId} title={title}>
           <p>{message}</p>
