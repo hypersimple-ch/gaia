@@ -24,7 +24,8 @@ const isStep = (value: unknown): value is Step =>
  *   leads where one was before entering it the first time; a page without a name forgets the trail. True when
  *   this arrival is a return: the page then puts the focus where DESIGN.md says.
  * - `back(page)`: where a second press on the command of `page` leads; nowhere for a page reached directly.
- * - `leave(page)`: the second press is followed: the arrival that comes next is a return.
+ * - `leave(page)`: the second press is followed: the arrival that comes next is a return. Until then the trail
+ *   is `leaving`: a press in between (a double press, Escape twice) must do nothing, or it would lead elsewhere.
  *
  * A browser that keeps nothing leads back nowhere: the application then does what it does for a page reached
  * directly.
@@ -48,11 +49,16 @@ export function createReturnTrail(key: string, storage: () => Pick<Storage, "get
     }
   }
   const leadsBack = (trail: readonly Step[], page: string) => trail.at(-1)?.page === page;
+  let leaving = false;
   return {
+    get leaving() {
+      return leaving;
+    },
     enter(page: string, from: string) {
       write({ trail: [...read().trail, { page, from }] });
     },
     arrive(page: string | undefined): boolean {
+      leaving = false;
       const { trail, returned } = read();
       const last = page === undefined ? -1 : trail.findLastIndex(step => step.page === page);
       write({ trail: trail.slice(0, last + 1) });
@@ -65,6 +71,7 @@ export function createReturnTrail(key: string, storage: () => Pick<Storage, "get
     leave(page: string) {
       const { trail } = read();
       write({ trail: leadsBack(trail, page) ? trail.slice(0, -1) : trail, returned: true });
+      leaving = true;
     },
   };
 }

@@ -120,3 +120,13 @@ test('the trail keeps the last pages only: an old one leads back nowhere', () =>
   for (let i = 39; trail.back(i % 2 ? 'reglages' : 'administration'); i--) { trail.leave(i % 2 ? 'reglages' : 'administration'); steps++; }
   assert.equal(steps, 20);
 });
+
+test('from a second press followed until the page it leads to shows, the trail is leaving: a press in between must do nothing', () => {
+  const trail = trailOf(tab());
+  trail.enter('reglages', '/?thread=a');
+  assert.equal(trail.leaving, false);
+  trail.leave('reglages');
+  assert.equal(trail.leaving, true);
+  trail.arrive(undefined);
+  assert.equal(trail.leaving, false);
+});
