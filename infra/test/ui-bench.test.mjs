@@ -219,3 +219,36 @@ test('on a touch screen every field one types in is at 16 px, sign-in included; 
     .map((field) => field.evaluate((element) => getComputedStyle(element).fontSize)));
   assert.deepEqual(sizes, ['15px', '15px', '15px']);
 });
+
+// The button that deletes is pale red with a red text under every apparence (DESIGN.md, button-destructive): the
+// couleur primaire of the espace does not reach it, at rest nor under the mouse.
+test('the button that deletes has the same colours under every apparence, at rest and under the mouse', async (t) => {
+  const page = await openBench(browser, '/suppression');
+  t.after(() => page.close());
+  const colours = {};
+  for (const name of ['Gaia par défaut', 'Jaune', 'Presque noir', 'Rouge', 'Gris']) {
+    const button = page.getByRole('region', { name }).getByRole('button', { name: 'Supprimer' });
+    const look = async () => button.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.backgroundColor, style.color, style.borderTopColor];
+    });
+    await page.mouse.move(0, 0);
+    const rest = (await look()).map(hex);
+    await button.hover();
+    await paint(button);
+    colours[name] = { rest, hovered: (await look()).map(hex) };
+  }
+  for (const [name, { rest }] of Object.entries(colours)) assert.deepEqual(rest, ['#faebea', '#b9453b', '#d4574e'], name);
+  const hovers = new Set(Object.values(colours).map(({ hovered }) => hovered.join(' ')));
+  assert.equal(hovers.size, 1, JSON.stringify(colours));
+});
+
+test('a dialog of deletion opens with the focus on « Annuler »', async (t) => {
+  const page = await openBench(browser, '/suppression');
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent.trim()), 'Annuler');
+});
