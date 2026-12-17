@@ -529,6 +529,11 @@ components:
   code-block:
     textColor: "{colors.obsidienne}"
     typography: "{typography.code}"
+  quote:
+    textColor: "{colors.gris-texte}"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "0 0 0 1px"
+    typography: "{typography.body}"
 selecteurs:
   button-primary: ['.gaia-action-button[data-variant="primary"]:not([data-size="lg"])']
   button-primary-large: ['.gaia-action-button[data-variant="primary"][data-size="lg"]']
@@ -597,6 +602,7 @@ selecteurs:
   switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
   text-link: [".gaia-markdown a"]
   code-block: [".gaia-markdown-pre code"]
+  quote: [".gaia-markdown blockquote"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
