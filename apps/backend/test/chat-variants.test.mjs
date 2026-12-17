@@ -317,7 +317,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   assert.equal(await history.getByText('Message modifié', { exact: true }).count(), 0);
   await page.getByRole('link', { name: 'Administration' }).click();
   await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
-  assert.equal(await page.getByRole('region', { name: 'Chat privé' }).count(), 0);
+  assert.equal(await page.getByRole('main', { name: 'Chat privé' }).count(), 0);
   await page.getByRole('link', { name: /Espace de travail/ }).click();
   await history.getByText('Message original', { exact: true }).waitFor();
   await page.reload();

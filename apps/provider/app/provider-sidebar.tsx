@@ -11,11 +11,13 @@ function initialsOf(email: string): string {
   return (clean.slice(0, 2) || 'GA').toUpperCase();
 }
 
+// The page shown, among the destinations of the sidebar: « Espaces » when none is named (the list and the fiches
+// d’espace), none for an address that leads nowhere (`introuvable`).
 export function ProviderSidebar({ csrf, email, home, section }: {
   csrf: string;
   email?: string;
   home?: boolean;
-  section?: 'service-ia' | 'avis';
+  section?: 'service-ia' | 'avis' | 'introuvable';
 }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);

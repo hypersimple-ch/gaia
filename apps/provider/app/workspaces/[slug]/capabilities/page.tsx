@@ -1,10 +1,12 @@
 import { GaiaEmptyState, GaiaInfoButton } from '@gaia/ui';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
-import { requireWorkspace } from '../require-workspace';
+import { requireWorkspace, workspaceSheetMetadata } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { FeedbackSettingEditor } from './feedback-setting-editor';
 import { GoogleToolsEditor } from './google-tools-editor';
+
+export const generateMetadata = workspaceSheetMetadata('capabilities');
 
 export default async function CapabilitiesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);

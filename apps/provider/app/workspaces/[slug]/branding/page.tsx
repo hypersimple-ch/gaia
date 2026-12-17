@@ -1,9 +1,11 @@
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
-import { requireWorkspace } from '../require-workspace';
+import { requireWorkspace, workspaceSheetMetadata } from '../require-workspace';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { BrandingEditor } from './branding-editor';
 import './branding.css';
+
+export const generateMetadata = workspaceSheetMetadata('branding');
 
 export default async function BrandingPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);

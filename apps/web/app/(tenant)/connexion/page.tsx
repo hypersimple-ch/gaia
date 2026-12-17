@@ -1,10 +1,14 @@
 import { GaiaPanel, Notice } from "@gaia/ui";
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getBranding, getMember, googleLoginEnabled } from "../../../lib/backend";
 import { SignInForm } from "./sign-in-form";
 import { GoogleLoginButton } from "../google-login-button";
 import { GoogleRefusal } from "../google-refusal";
+import { tabTitle } from "../../../lib/page-title";
+
+export const metadata: Metadata = { title: tabTitle("Connexion") };
 
 export default async function SignInPage({ searchParams }: {
   searchParams: Promise<{ invitation?: string; google?: string; session?: string }>;
@@ -15,6 +19,7 @@ export default async function SignInPage({ searchParams }: {
   const [{ name }, googleEnabled] = await Promise.all([getBranding(), googleLoginEnabled()]);
 
   return (
+    <main>
     <GaiaPanel headingId="sign-in-heading" title="Connexion" description={`Espace de ${name}`} variant="auth">
       {invitation === "acceptee" && <Notice>Votre accès a été activé. Vous pouvez vous connecter.</Notice>}
       {/* Sent here by the chat when its interfaces no longer know the session (sessionExpiredPath). */}
@@ -27,5 +32,6 @@ export default async function SignInPage({ searchParams }: {
         </>
       } />
     </GaiaPanel>
+    </main>
   );
 }

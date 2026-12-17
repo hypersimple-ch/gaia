@@ -4,6 +4,9 @@ import { requireProviderSession } from '../lib/session';
 import { ProviderConsole } from './provider-console';
 import { InventoryViewPanel } from './inventory-view-panel';
 import { WorkspaceRow } from './workspace-inventory';
+import { consoleTabTitle } from '../src/page-title';
+
+export const metadata = { title: consoleTabTitle('Espaces') };
 
 export default async function ConsolePage() {
   const { auth, runtime } = await requireProviderSession();

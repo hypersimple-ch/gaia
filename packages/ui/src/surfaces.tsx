@@ -9,8 +9,10 @@ export function GaiaScreen({ branding, children }: {
   children: ReactNode;
 }) {
   const theme = branding ? brandingTheme(branding.color) : undefined;
+  // The page puts its own <main> around its content: the brand above it, and a sidebar beside it, stay out
+  // of the main landmark, so that a screen reader does not announce them as the content (#280).
   return (
-    <main className="gaia-screen" style={theme}>
+    <div className="gaia-screen" style={theme}>
       <div className={branding?.kind === "provider" ? "gaia-shell gaia-shell-provider" : "gaia-shell"}>
         {branding && (
           <header className="gaia-brand">
@@ -29,7 +31,7 @@ export function GaiaScreen({ branding, children }: {
         )}
         <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
       </div>
-    </main>
+    </div>
   );
 }
 

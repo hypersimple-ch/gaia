@@ -4,14 +4,12 @@ import { providerRuntime } from '../../../lib/runtime';
 import { listServicesWithConnections } from '../../../src/ai-services';
 import { workspaceSheetStatus } from '../../../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../../../src/workspaces';
-import { workspaceSheetBack, workspaceSheetHref, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
+import { workspaceSheetBack, workspaceSheetHref, workspaceSectionLabels, workspaceSheetProvenance, type WorkspaceSearchParams, type WorkspaceSection } from '../../../src/workspace-sheet';
 import { ProviderConsole } from '../../provider-console';
 import { hasWorkspaceRecovery, WorkspaceRecovery } from '../../recovery-actions';
 import './workspace-sheet.css';
 
-const labels: Record<WorkspaceSection, string> = {
-  branding: 'Apparence', access: 'Accès', capabilities: 'Capacités', catalogue: 'Routes IA', credits: 'Crédits IA',
-};
+const labels = workspaceSectionLabels;
 // Assistance returns with the assistance itself (#56, #205).
 const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits'] as const;
 

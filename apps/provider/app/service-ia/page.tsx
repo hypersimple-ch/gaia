@@ -1,9 +1,12 @@
 import { requireProviderSession } from '../../lib/session';
 import { listServicesWithConnections } from '../../src/ai-services';
 import { selectedConnection } from '../../src/service-ia';
+import { consoleTabTitle } from '../../src/page-title';
 import { ProviderConsole } from '../provider-console';
 import { ServiceIaEditor } from './service-ia-editor';
 import './service-ia.css';
+
+export const metadata = { title: consoleTabTitle('Service IA') };
 
 export default async function ServiceIaPage({ searchParams }: {
   searchParams?: Promise<{ connexion?: string | string[] }>;

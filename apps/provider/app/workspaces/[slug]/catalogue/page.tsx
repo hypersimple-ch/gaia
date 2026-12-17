@@ -3,9 +3,11 @@ import { listServicesWithConnections } from '../../../../src/ai-services';
 import { canEditWorkspaceSettings } from '../../../../src/workspaces';
 import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { AssignmentsEditor } from '../assignments/assignments-editor';
-import { requireWorkspace } from '../require-workspace';
+import { requireWorkspace, workspaceSheetMetadata } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 import '../assignments/assignments.css';
+
+export const generateMetadata = workspaceSheetMetadata('catalogue');
 
 export default async function CataloguePage({ params, searchParams }: {
   params: Promise<{ slug: string }>;

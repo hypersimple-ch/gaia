@@ -4,6 +4,11 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCreditStatus, getMember } from "../../lib/backend";
 import { CreditNotices } from "./credit-notice";
+import type { Metadata } from "next";
+import { chatTabTitle } from "../../lib/page-title";
+
+// The conversation opened is only known in the browser (address or last one shown): the chat names it there.
+export const metadata: Metadata = { title: chatTabTitle(undefined) };
 
 export default async function WorkspacePage() {
   const cookie = (await headers()).get("cookie");

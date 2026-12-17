@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { tabTitle } from "../../../lib/page-title";
 import { loadTenantPanelContext, WorkspacePanelShell } from "../workspace-panel-shell";
 import { GoogleToolsSettings } from "./google-tools-settings";
 import "./reglages.css";
 
-export const metadata: Metadata = { title: "Réglages" };
+export const metadata: Metadata = { title: tabTitle("Réglages") };
 
 export default async function SettingsPage() {
   const { member, history } = await loadTenantPanelContext();

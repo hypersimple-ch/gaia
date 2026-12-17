@@ -2,7 +2,8 @@
 
 import { GaiaTabNavigation } from "@gaia/ui";
 import { useSearchParams } from "next/navigation";
-import type { MouseEvent } from "react";
+import { useEffect, type MouseEvent } from "react";
+import { administrationTabTitle } from "../../../lib/page-title";
 import { AdminCredits } from "./admin-credits";
 import { AdminAccessBoundary, AdminDataProvider } from "./admin-data";
 import { CreditDraftProvider } from "./admin-credit-draft";
@@ -20,6 +21,7 @@ function navigate(event: MouseEvent<HTMLElement>) {
 
 export function AdminNavigation({ currentEmail }: { currentEmail: string }) {
   const active = activeAdminTab(useSearchParams());
+  useEffect(() => { document.title = administrationTabTitle(active.label); }, [active.label]);
   return (
     <>
       <GaiaTabNavigation aria-label="Administration" onClick={navigate}>

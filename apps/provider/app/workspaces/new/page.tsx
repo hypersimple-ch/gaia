@@ -1,9 +1,12 @@
 import { GaiaBreadcrumb } from '@gaia/ui';
 import { slugPattern } from '../../../src/workspaces';
 import { requireProviderSession } from '../../../lib/session';
+import { consoleTabTitle } from '../../../src/page-title';
 import { ProviderConsole } from '../../provider-console';
 import { NewWorkspaceForm } from './new-workspace-form';
 import './new-workspace.css';
+
+export const metadata = { title: consoleTabTitle('Nouvel espace') };
 
 export default async function NewWorkspacePage() {
   const { auth } = await requireProviderSession();

@@ -10,6 +10,7 @@ import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } fr
 import { formatCreditLabel } from '../../lib/credit-display';
 import { WorkspaceSidebar } from './workspace-sidebar';
 import { sessionFetch } from '../../lib/session-fetch';
+import { chatTabTitle } from '../../lib/page-title';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
 type SnapshotMessage = { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage };
@@ -107,6 +108,11 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   const running = snapshot?.status === 'running';
   const visibleMessages = (snapshot?.messages ?? []).filter(message => message.role === 'user' || message.role === 'assistant');
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
+  // The tab of the browser names the conversation shown, from its row of the history while it is read, and
+  // follows a rename or another conversation without a new page.
+  const shownTitle = search || !selected ? undefined
+    : snapshot?.id === selected ? snapshot.title : threads.find(thread => thread.id === selected)?.title;
+  useEffect(() => { document.title = chatTabTitle(shownTitle); }, [shownTitle]);
 
   async function refreshThreads() {
     const seq = ++threadsRequestSeq.current;
@@ -342,7 +348,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
         onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename}
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     </WorkspaceSidebar>
-    <section className={`chat-workspace${empty && !search ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
+    <main className={`chat-workspace${empty && !search ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
       {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={closeSearch} inline /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
       <header className="chat-header">
         {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
@@ -379,6 +385,6 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
       </div>
       {composer}
       </>}
-    </section>
+    </main>
   </div>;
 }
