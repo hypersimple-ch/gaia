@@ -375,19 +375,20 @@ test('web: navigation replaces the chat and restores the selected conversation v
   }
   // Escape gives back the title before, and the focus to it.
   await renameFromRow();
-  await titleField.fill('Titre abandonné');
+  await page.keyboard.type('Titre abandonné');
   await titleField.press('Escape');
   await originalTitle.waitFor();
   assert.equal(await isFocused(originalTitle), true);
   // An empty title keeps the title before, without asking the espace.
   await renameFromRow();
-  await titleField.fill('   ');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('   ');
   await titleField.press('Enter');
   await originalTitle.waitFor();
   assert.deepEqual(renames, []);
-  // Enter saves; a line break typed or pasted becomes a space.
+  // Enter saves; a line break pasted becomes a space.
   await renameFromRow();
-  await titleField.fill('Historique\nrenommé');
+  await page.keyboard.insertText('Historique\nrenommé');
   await titleField.press('Enter');
   const renamedTitle = privateHistory.getByRole('button', { name: 'Historique renommé', exact: true });
   await renamedTitle.waitFor();

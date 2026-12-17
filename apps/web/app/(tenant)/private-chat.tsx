@@ -137,8 +137,11 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     })().catch(() => { if (!disposed) setError('Historique indisponible.'); }).finally(() => { if (!disposed) setReady(true); });
     return () => { disposed = true; };
   }, [selectionKey]);
+  // The header leaves the page with what replaces the conversation: its title is no longer renamed there.
+  const stopRenamingInHeader = () => setRenaming(current => current?.place === 'header' ? undefined : current);
   function openSearch() {
     if (search) return;
+    stopRenamingInHeader();
     setSearch(true);
     replaceUrl(selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
   }
@@ -153,7 +156,8 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     if (!response.ok) throw new Error();
     setThreads(previous => previous.map(thread => thread.id === id ? { ...thread, title } : thread));
     setSnapshot(previous => previous?.id === id ? { ...previous, title } : previous);
-    void refreshThreads().catch(() => setError('Historique indisponible.'));
+    // The history is not asked again: renamed, a conversation counts as changed and would move to the top,
+    // under the focus given back to its title. It moves there at the next refresh.
   }
   // Closed by Enter or Escape, the field of the header gives the focus back to the menu of the header.
   useEffect(() => {
@@ -164,8 +168,8 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
   function navigate(id?: string) {
     setSearch(false); setQuery('');
     replaceUrl(id ? `/?thread=${encodeURIComponent(id)}` : '/?new=1', true);
+    stopRenamingInHeader();
     if (id && id === selected) return;
-    setRenaming(current => current?.place === 'header' ? undefined : current);
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
     if (id) localStorage.setItem(selectionKey, id);
@@ -343,7 +347,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
       <header className="chat-header">
         {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
           ? <ConversationTitleField title={snapshot.title || ''} onSave={title => rename(snapshot.id, title)}
-            onClose={how => { refocusHeaderMenu.current = how === 'keyboard'; setRenaming(current => current?.place === 'header' ? undefined : current); }} />
+            onClose={how => { refocusHeaderMenu.current = how === 'keyboard'; stopRenamingInHeader(); }} />
           : <><h1>{snapshot?.title || 'Conversation privée'}</h1>
             {snapshot && <HistoryActions thread={snapshot} triggerRef={headerMenu} disabled={pending} onRename={() => setRenaming({ id: snapshot.id, place: 'header' })} onDelete={() => setHistoryAction({ kind: 'delete', thread: snapshot })} />}</>}
       </header>

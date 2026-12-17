@@ -795,7 +795,7 @@ le reste.
 
 ### Inputs / Fields
 - **Style :** fond blanc, bordure de 1 px en gris champ, rayon de contrôle, 44 px de haut (42 px
-  dans un dialogue, 36 px pour chercher dans une liste ou renommer). Étiquette au-dessus en
+  dans un dialogue, 36 px pour chercher dans une liste). Étiquette au-dessus en
   Geist 500 14 px, aide en 13 px gris texte.
 - **Plusieurs lignes :** rayon de surface au lieu du rayon de contrôle.
 - **Focus :** anneau nuit de 2 px, décalé de 2 px.
@@ -934,8 +934,14 @@ prévoient ni cette recherche ni ce filtre : demandés par Gilbert le 25.11.2026
 Mateo. Le journal n'en a pas.
 
 ### Renommer une conversation
-Le titre de l'en-tête devient un champ de 36 px, à sa place, suivi de « Annuler » et
-« Enregistrer » en petit. Entrée enregistre, Échap annule. Le texte du champ est en Geist.
+Là où le titre est affiché, sans l'ouvrir et sans boutons (#261) : depuis le « … » d'une ligne
+de l'historique, la ligne devient un champ de 34 px au moins, dont le texte passe à la ligne
+comme le titre ; depuis le « … » de l'en-tête, le titre devient un champ de 40 px sur une
+ligne, dans la typographie du titre. Le texte reste où était le titre. Entrée enregistre,
+Échap annule, quitter le champ enregistre ; un titre vide ou inchangé garde le titre d'avant.
+Pendant l'enregistrement, le champ est grisé ; refusé, il garde son texte, avec le message
+sous lui en rouge texte (fiches `sidebar-item-field`, `sidebar-item-field-pending` et
+`title-field` de `DESIGN.md`).
 
 ### Lignes de réglage
 Pour les réglages personnels : une ligne par réglage, séparées par un filet, 16 px au-dessus et

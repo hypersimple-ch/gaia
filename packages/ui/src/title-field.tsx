@@ -55,7 +55,8 @@ export function GaiaTitleField({ title, label, errorMessage, onSave, onClose, mu
     setRefused(false);
     try {
       await onSave(next);
-      close(how);
+      // The focus goes back only from a field that still has it: left while it was saved, it stays where it went.
+      close(how === "keyboard" && document.activeElement !== field.current ? "leave" : how);
     } catch {
       if (!closed.current) setRefused(true);
     } finally {
@@ -68,9 +69,11 @@ export function GaiaTitleField({ title, label, errorMessage, onSave, onClose, mu
     if (event.key === "Enter") {
       event.preventDefault();
       void save("keyboard");
-    } else if (event.key === "Escape" && !busy.current) {
+    } else if (event.key === "Escape") {
+      // Escape belongs to the field: what holds it (the drawer of a phone) stays open.
       event.preventDefault();
-      close("keyboard");
+      event.stopPropagation();
+      if (!busy.current) close("keyboard");
     }
   }
   const control = { ref: field, className: "gaia-title-field-input", maxLength, onKeyDown, onBlur: () => void save("leave") };
