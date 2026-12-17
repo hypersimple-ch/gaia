@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { buildBench, openBench } from '../../packages/ui/test/bench/bench.mjs';
+import { movingProperties } from '../../scripts/check-design/motion.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
 
 let browser;
@@ -405,7 +406,6 @@ test('in forced colours each button and each field has a contour, and out of tha
 });
 
 // What moves or changes size, as CSS writes it: a transform, a position, a size or a margin.
-const movingProperties = /^(transform|translate|scale|rotate|inset.*|top|left|right|bottom|width|height|(min-|max-)?(inline|block)-size|margin.*)$/;
 
 // Records, from now on, every animation and transition the page starts: the element (its role or class) and the
 // properties it changes. `recorded(page)` gives them, as « element : properties ».

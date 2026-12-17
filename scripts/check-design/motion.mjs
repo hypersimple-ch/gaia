@@ -1,6 +1,8 @@
 // The movements of a stylesheet, read against the motion list of DESIGN.md: every duration, delay and curve the
 // code writes in `transition` and `animation` (shorthands and longhands) is one of a movement the list names.
 // The list is read by readMotion (design.mjs): durations and delays in milliseconds, curves as written there.
+// And, for the rendered check, the movements a page plays under reduced motion, of which none may move an
+// element or change its size.
 
 // A CSS time, in milliseconds: « 150ms », « .15s », « 1.5s ».
 const time = /^([+-]?(?:\d+\.?\d*|\.\d+))(ms|s)$/i;
@@ -123,3 +125,65 @@ export const scriptedFinding = {
   value: '.animate(',
   message: 'mouvement écrit en JavaScript (element.animate) : la liste motion de DESIGN.md ne peut pas le vérifier ; autorisé : une animation ou une transition de la feuille de styles, avec une durée et une courbe de la liste.',
 };
+
+// Under reduced motion nothing moves or changes size (DESIGN.md): an animation or a transition may change
+// opacity and colours only. The properties that move an element or change its size.
+export const movingProperties = /^(transform|translate|scale|rotate|offset-.*|inset.*|top|left|right|bottom|(min-|max-)?(width|height)|(min-|max-)?(inline|block)-size|margin.*|padding.*|grid-template-.*)$/;
+
+// Runs in the page, before its scripts (an init script of the rendered check): records every animation and
+// transition the page starts, with what it animates, in `window.__gaiaMotions`. The rendered check reads them
+// with `movementsOf`, under reduced motion.
+export function recordMotion() {
+  if (window.__gaiaMotions) return;
+  const seen = (window.__gaiaMotions = []);
+  const onStart = (event) => {
+    const pseudo = event.pseudoElement || null;
+    const ofTarget = document.getAnimations().filter((animation) =>
+      animation.effect?.target === event.target && (animation.effect.pseudoElement ?? null) === pseudo);
+    const animation = event.type === 'transitionrun'
+      ? ofTarget.find((candidate) => candidate instanceof CSSTransition && candidate.transitionProperty === event.propertyName)
+      : ofTarget.find((candidate) => candidate instanceof CSSAnimation && candidate.animationName === event.animationName);
+    if (animation) seen.push(animation);
+  };
+  addEventListener('animationstart', onStart, true);
+  addEventListener('transitionrun', onStart, true);
+}
+
+// Runs in the page. Every animation and transition the page has started since `recordMotion` and still runs,
+// once: the element it animates (described as the findings name elements), and the properties it animates.
+export function movementsOf() {
+  const all = new Set([...(window.__gaiaMotions ?? []), ...document.getAnimations()]);
+  const kebab = (name) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  const describe = (element, pseudo) => {
+    if (!(element instanceof Element)) return 'élément retiré';
+    const classes = [...element.classList].slice(0, 3).map((name) => `.${name}`).join('');
+    return `${element.localName}${classes}${pseudo ?? ''}`;
+  };
+  const found = new Map();
+  for (const animation of all) {
+    const effect = animation.effect;
+    if (!effect) continue;
+    const properties = animation instanceof CSSTransition ? [animation.transitionProperty]
+      : [...new Set(effect.getKeyframes().flatMap((frame) => Object.keys(frame)))]
+        .filter((key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key)).map(kebab);
+    const label = describe(effect.target, effect.pseudoElement);
+    const name = animation instanceof CSSAnimation ? animation.animationName : null;
+    const key = `${label} ${name ?? ''} ${properties.join(',')}`;
+    if (!found.has(key)) found.set(key, { label, name, properties });
+  }
+  return [...found.values()];
+}
+
+// The findings of the movements of a page under reduced motion: one for each animation or transition that
+// moves an element or changes its size.
+export function reducedMotionFindings(movements, { apparence }) {
+  return movements.flatMap(({ label, name, properties }) => {
+    const moving = properties.filter((property) => movingProperties.test(property));
+    if (!moving.length) return [];
+    const what = name ? `l’animation « ${name} »` : 'une transition';
+    return [{
+      rule: 'mouvement-reduit', element: label, apparence: apparence.nom, found: moving.join(', '), expected: 'opacité ou couleur seulement',
+      message: `en mouvement réduit, ${what} déplace ou redimensionne ${label} (${moving.join(', ')}) : rien ne se déplace ni ne change de taille, seuls les fondus restent.`,
+    }];
+  });
+}

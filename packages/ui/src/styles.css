@@ -1180,6 +1180,9 @@ body {
 }
 .gaia-switch[data-selected] .gaia-switch-indicator { background: var(--accent); }
 .gaia-switch[data-selected] .gaia-switch-thumb { background: var(--accent-foreground); transform: translateX(0.75rem); }
+@media (prefers-reduced-motion: reduce) {
+  .gaia-switch-thumb { transition: none; }
+}
 @media (hover: hover) {
   .gaia-switch[data-hovered] .gaia-switch-indicator { background: var(--muted); }
   .gaia-switch[data-selected][data-hovered] .gaia-switch-indicator { background: var(--gaia-primary-hover, var(--accent)); }

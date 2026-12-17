@@ -10,6 +10,7 @@
 // command refuses the others, but for the reads the console makes with POST (consoleReaders).
 import { answered, held, kept } from './answers.mjs';
 import * as fournisseur from './console.mjs';
+import { dialogLeft } from './screens.mjs';
 
 // Who a console screen can be shown to, signed in.
 export const consoleSessions = ['fournisseur'];
@@ -770,9 +771,10 @@ export const consoleScreens = [
         etat: 'réussite',
         reponses: { [`POST ${api}/google-login`]: answered(200, { google: false, revision: fournisseur.connexionGoogle.revision + 1 }) },
         async reached(page) {
-          await disabled(page);
+          const dialog = await disabled(page);
           await page.getByText('Connexion Google : Désactivée').waitFor();
-          await page.getByRole('dialog').waitFor({ state: 'detached' });
+          // The same button now enables it again.
+          await dialogLeft(page, dialog, page.getByRole('button', { name: 'Activer la connexion Google' }));
         },
       },
       {
@@ -1054,7 +1056,10 @@ export const consoleScreens = [
       {
         etat: 'réussite',
         reponses: { [`POST ${api}/assignments`]: answered(201, {}) },
-        ...withKeptToast('Affectation poussée vers l’espace.', assignmentPushed),
+        ...withKeptToast('Affectation poussée vers l’espace.', async (page) => {
+          await assignmentPushed(page);
+          await dialogLeft(page, page.getByRole('dialog'), page.getByRole('button', { name: 'Affecter un modèle' }));
+        }),
       },
       {
         etat: 'menu ouvert', variante: 'modèle préenregistré',
@@ -1204,7 +1209,10 @@ export const consoleScreens = [
       {
         etat: 'réussite', variante: 'service déclaré',
         reponses: { 'POST /api/ai-services': answered(201, { id: 'f5a7b9c1d3e5f7a9b1c3d5e7', label: 'Service C', endpoint: 'https://service-c.example.test/v1' }) },
-        ...withKeptToast('Service IA déclaré.', serviceDeclare),
+        ...withKeptToast('Service IA déclaré.', async (page) => {
+          await serviceDeclare(page);
+          await dialogLeft(page, page.getByRole('dialog'), page.getByRole('button', { name: 'Déclarer un service IA' }));
+        }),
       },
       {
         // A connection asked for its models: those it discovered are offered, and those the operator
@@ -1296,6 +1304,8 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Supprimer memo-v1', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
           await connectionNamed(page, 'clé 2 · aucun espace').getByText('Aucun modèle préenregistré.', { exact: true }).waitFor();
+          // The model deleted, its button went with it.
+          await dialogLeft(page, page.getByRole('dialog'), null);
           // Its confirmation leaves by itself: the state is the connection, not the toast.
           await page.locator('.gaia-action-toast').waitFor({ state: 'detached' });
         },
@@ -1340,6 +1350,7 @@ export const consoleScreens = [
           await serviceIaShown(page);
           await page.getByRole('button', { name: 'Supprimer memo-v1', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await dialogLeft(page, page.getByRole('dialog'), null);
         }),
       },
       {
@@ -1351,6 +1362,7 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Actions de la connexion « clé 2 »', exact: true }).click();
           await page.getByRole('menuitem', { name: 'Supprimer la connexion « clé 2 »', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+          await dialogLeft(page, page.getByRole('dialog'), null);
         }),
       },
       {
