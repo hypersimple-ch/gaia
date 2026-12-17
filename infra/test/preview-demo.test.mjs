@@ -32,18 +32,18 @@ const call = (page, method, path, body) => page.evaluate(async ({ method, path, 
 
 // The events a conversation's stream gives, as the chat reads them, until a snapshot says it is no longer
 // running; `whileRunning` is called once, in the page, after the first words of the answer.
-const read = (page, id, whileRunning) => page.evaluate(({ id, whileRunning }) => new Promise((resolve) => {
+const read = (page, id, whileRunning, after = 3) => page.evaluate(({ id, whileRunning, after }) => new Promise((resolve) => {
   const events = [];
   const source = new EventSource(`/api/chat/threads/${id}/events`);
   for (const type of ['snapshot', 'delta']) {
     source.addEventListener(type, (event) => {
       const data = JSON.parse(event.data);
       events.push([type, data]);
-      if (events.length === 3 && whileRunning) void fetch(whileRunning, { method: 'POST' });
+      if (events.length === after && whileRunning) void fetch(whileRunning, { method: 'POST' });
       if (type === 'snapshot' && data.status !== 'running') { source.close(); resolve(events); }
     });
   }
-}), { id, whileRunning });
+}), { id, whileRunning, after });
 
 const threads = async (page) => (await call(page, 'GET', '/api/chat/threads'))[1];
 
@@ -110,6 +110,40 @@ test('« Arrêter » stops Gaia: the answer begun is kept with its model, the co
   assert.equal(answer.role, 'assistant');
   assert.ok(answer.text.length < robotAnswer.text.length && robotAnswer.text.startsWith(answer.text));
   assert.deepEqual(answer.model, robotAnswer.model);
+});
+
+test('« Arrêter » while Gaia thinks stops it at once, before its first word', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Chat</p>' }));
+  await answerRequests(page, demoChat({ thinking: 60_000, word: 1 }), {});
+  await page.goto('https://espace.invalid/');
+  await call(page, 'POST', `/api/agent-controller/gaia-chat/sessions/${chat.conversationId}/messages`,
+    { message: 'Une autre question ?', requestId: 'r5', variantId: chat.conversationId });
+  const events = await read(page, chat.conversationId, `/api/agent-controller/gaia-chat/sessions/${chat.conversationId}/abort`, 1);
+  assert.deepEqual(events.map(([type, data]) => [type, data.status]), [['snapshot', 'running'], ['snapshot', 'stopped']]);
+  assert.deepEqual(events.at(-1)[1].messages.at(-1).text, 'Une autre question ?');
+});
+
+test('a conversation left while Gaia writes keeps its answer whole, and is not answered twice', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Chat</p>' }));
+  await answerRequests(page, demoChat({ thinking: 50, word: 20 }), {});
+  await page.goto('https://espace.invalid/');
+  await call(page, 'POST', `/api/agent-controller/gaia-chat/sessions/${chat.conversationId}/messages`,
+    { message: 'Et le cinquième ?', requestId: 'r4', variantId: chat.conversationId });
+  // As the chat closes the stream of a conversation it leaves for another, once Gaia has begun to write.
+  await page.evaluate((id) => new Promise((resolve) => {
+    const source = new EventSource(`/api/chat/threads/${id}/events`);
+    let count = 0;
+    source.addEventListener('delta', () => { count += 1; if (count === 2) { source.close(); resolve(); } });
+  }), chat.conversationId);
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  const [[type, opened], ...more] = await read(page, chat.conversationId);
+  assert.deepEqual([type, more], ['snapshot', []]);
+  assert.equal(opened.status, 'complete');
+  assert.deepEqual(opened.messages.slice(-2).map(({ role, text }) => [role, text]), [['user', 'Et le cinquième ?'], ['assistant', robotAnswer.text]]);
 });
 
 test('the history is searched, renamed and emptied of a conversation, as the espace would', async (t) => {

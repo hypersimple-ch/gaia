@@ -20,12 +20,19 @@ export const answered = (status, body) => Object.freeze({ status, body });
 // The body of an answer, for this prepared espace and this request: JSON, or a text.
 export const bodyOf = (answer, espace, request) => (typeof answer.body === 'function' ? answer.body(espace, request) : answer.body);
 
-// A request as an answer made by a function reads it: its method, its address (a URL) and the JSON it sends
-// (null if it sends none, or something else).
-function requestOf(request) {
-  let body = null;
-  try { body = request.postDataJSON() ?? null; } catch { /* Not JSON: none. */ }
-  return { method: request.method(), url: new URL(request.url()), body };
+// A request as an answer made by a function reads it, answered under the name `name` (see answerFor): its
+// method, its address (a URL), the segments of its path that the `*` of the name stand for (`params`, in order),
+// the JSON it sends (null if it sends none, or something else) and, for a stream, a signal aborted once the
+// page closes it.
+function requestOf(name, { method, url, body = null, signal }) {
+  const pattern = name.slice(name.indexOf(' ') + 1).split('?')[0].split('/');
+  const params = url.pathname.split('/').filter((segment, index) => pattern[index] === '*');
+  return { method, url, params, body, ...(signal && { signal }) };
+}
+
+// The JSON a request of Playwright sends, or null.
+function jsonOf(request) {
+  try { return request.postDataJSON() ?? null; } catch { return null; }
 }
 
 // An event stream answered with these events (`[type, data]`, the data as JSON), or with those this function
@@ -40,24 +47,21 @@ export const streamed = (events) => Object.freeze({ events });
 
 // What replaces EventSource in the page, given the names of the streams answered (« GET /path?query » for
 // that query, « GET /path » for any, where a `*` stands for one segment, as in answerFor), and the bindings
-// that open a stream (`opened`, which says which streams the page opened), give its next event, or nothing
-// once it has given them all (`next`), and close it (`closed`).
-function answerStreams({ names, opened, next, closed }) {
+// that open a stream (`opened`, which says which streams the page opened, and from which document), give its
+// next event, or nothing once it has given them all (`next`), and close it (`closed`); `matches` is
+// pathMatches.
+function answerStreams({ names, opened, next, closed }, matches) {
   const Native = window.EventSource;
   const states = { CONNECTING: 0, OPEN: 1, CLOSED: 2 };
   const handled = ['open', 'message', 'error'];
-  // As pathMatches, which the page cannot import.
-  const matches = (pattern, pathname) => {
-    const expected = pattern.split('/');
-    const given = pathname.split('/');
-    return expected.length === given.length && expected.every((segment, index) => segment === given[index] || (segment === '*' && given[index] !== ''));
-  };
+  // This document, as the streams it opens tell it.
+  const documentId = `${Date.now()}-${Math.random()}`;
   class AnsweredEventSource extends EventTarget {
     constructor(url, key) {
       super();
       Object.assign(this, states, { url: new URL(url, location.href).href, withCredentials: false, readyState: states.CONNECTING,
         onopen: null, onmessage: null, onerror: null });
-      this.stream = window[opened](key, this.url);
+      this.stream = window[opened](key, this.url, documentId);
       void this.read();
     }
     async read() {
@@ -145,11 +149,20 @@ export async function answerRequests(page, answers, espace) {
     const open = new Map();
     let count = 0;
     const bindings = { opened: '__gaiaDesignCheckStreamOpened', next: '__gaiaDesignCheckStreamNext', closed: '__gaiaDesignCheckStreamClosed' };
-    await page.exposeFunction(bindings.opened, (key, href) => {
+    // A stream is no longer read once closed: what it waits for is aborted, and it ends where it stands.
+    const close = (stream) => {
+      const { events, controller } = open.get(stream) ?? {};
+      open.delete(stream);
+      controller?.abort();
+      void events?.return().catch(() => {});
+    };
+    await page.exposeFunction(bindings.opened, (key, href, document) => {
       record(key);
+      // A page that loads another document leaves the streams of the one before without closing them.
+      for (const [stream, each] of open) if (each.document !== document) close(stream);
       const controller = new AbortController();
-      const events = eventsOf(expected.get(key), espace, { method: 'GET', url: new URL(href), body: null, signal: controller.signal });
-      open.set(++count, { events, controller });
+      const events = eventsOf(expected.get(key), espace, requestOf(key, { method: 'GET', url: new URL(href), signal: controller.signal }));
+      open.set(++count, { events, controller, document });
       return count;
     });
     await page.exposeFunction(bindings.next, async (stream) => {
@@ -159,11 +172,9 @@ export async function answerRequests(page, answers, espace) {
       const { done, value } = await events.next().catch(() => ({ done: true }));
       return done ? null : value;
     });
-    await page.exposeFunction(bindings.closed, (stream) => {
-      open.get(stream)?.controller.abort();
-      open.delete(stream);
-    });
-    await page.addInitScript(answerStreams, { names, ...bindings });
+    await page.exposeFunction(bindings.closed, close);
+    // Written out whole, so that the page gets pathMatches too.
+    await page.addInitScript(`(${answerStreams})(${JSON.stringify({ names, ...bindings })}, ${pathMatches});`);
   }
   await page.route('**/*', (route) => {
     const request = route.request();
@@ -172,16 +183,17 @@ export async function answerRequests(page, answers, espace) {
     const answer = expected.get(key);
     record(key);
     if (answer === held) return undefined;
+    const asked = requestOf(key, { method: request.method(), url: new URL(request.url()), body: jsonOf(request) });
     // A stream fetched rather than opened with EventSource: its events, whole.
     if (answer.events) {
       return (async () => {
         let body = '';
-        for await (const [type, data] of eventsOf(answer, espace, { ...requestOf(request), signal: AbortSignal.timeout(30_000) })) body += `event: ${type}\ndata: ${data}\n\n`;
+        for await (const [type, data] of eventsOf(answer, espace, { ...asked, signal: AbortSignal.timeout(30_000) })) body += `event: ${type}\ndata: ${data}\n\n`;
         await route.fulfill({ status: 200, contentType: 'text/event-stream', body });
-      })();
+      })().catch(() => route.abort('failed').catch(() => {}));
     }
     if (answer.kept) return route.fulfill({ status: 204 });
-    const body = bodyOf(answer, espace, requestOf(request));
+    const body = bodyOf(answer, espace, asked);
     if (typeof body === 'string') return route.fulfill({ status: answer.status, contentType: 'text/plain; charset=UTF-8', body });
     return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(body) });
   });

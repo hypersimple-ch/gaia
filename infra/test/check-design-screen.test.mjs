@@ -812,13 +812,16 @@ test('a * in the path of a request named stands for any one segment; a request n
     ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' })
     : route.fulfill({ json: ['serveur'] })));
   await answerRequests(page, {
-    'GET /api/threads/*/events': answered(200, (espace, { url }) => [url.pathname.split('/')[3]]),
+    'GET /api/threads/*/events': answered(200, (espace, { params }) => params),
+    'POST /api/threads/*/variants/*': answered(200, (espace, { params }) => params),
     'GET /api/threads/fixe/events': answered(200, ['nommée']),
   }, {});
   await page.goto('https://espace.invalid/');
   const results = await page.evaluate(() => Promise.all(['/api/threads/abc/events', '/api/threads/fixe/events', '/api/threads/abc',
     '/api/threads/a/b/events', '/api/threads//events'].map(async (path) => (await fetch(path)).json())));
+  // What each * stands for is given to the answer, in order.
   assert.deepEqual(results, [['abc'], ['nommée'], ['serveur'], ['serveur'], ['serveur']]);
+  assert.deepEqual(await page.evaluate(async () => (await fetch('/api/threads/abc/variants/v2', { method: 'POST' })).json()), ['abc', 'v2']);
 });
 
 test('a request answered with a text is answered as text, as a server answers an unexpected error', async (t) => {
@@ -954,6 +957,37 @@ test('an event stream made when it opens gives its events at their own pace, and
   // Closed in the page, the stream is no longer read: its last event never comes.
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   assert.deepEqual(stopped.toSorted(), ['deux', 'un']);
+});
+
+test('a stream closed between two events, or left by a page that reloads, stops being read at once', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
+  const stopped = [];
+  await answerRequests(page, {
+    // Its events come at once, with no pause the closing could abort: the stream waits at its next event.
+    'GET /api/threads/*/events': streamed((espace, { url }) => (async function* events() {
+      try {
+        for (let n = 1; ; n += 1) yield ['delta', { n }];
+      } finally { stopped.push(url.pathname.split('/')[3]); }
+    })()),
+  }, {});
+  await page.goto('https://espace.invalid/');
+  await page.evaluate(() => new Promise((resolve) => {
+    const source = new EventSource('/api/threads/ferme/events');
+    source.addEventListener('delta', () => { source.close(); resolve(); });
+  }));
+  await page.evaluate(() => new Promise((resolve) => {
+    const source = new EventSource('/api/threads/recharge/events');
+    source.addEventListener('delta', () => resolve(), { once: true });
+  }));
+  await page.reload();
+  // The page of the new document opens its own stream: those of the old one are no longer read.
+  await page.evaluate(() => new Promise((resolve) => {
+    new EventSource('/api/threads/nouvelle/events').addEventListener('delta', () => resolve(), { once: true });
+  }));
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  assert.deepEqual(stopped.toSorted(), ['ferme', 'recharge']);
 });
 
 test('once its timers are held, a page never fires those of a second or more it starts, but still fires shorter ones', async (t) => {

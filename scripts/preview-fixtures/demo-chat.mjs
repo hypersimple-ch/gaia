@@ -49,7 +49,8 @@ export function demoChat({ now = Date.now(), thinking = 1500, word = 45 } = {}) 
     if (!regenerateId) conversation.messages.push({ id: randomUUID(), role: 'user', text: message });
     if (model) conversation.preferredModel = model;
     conversation.status = 'running';
-    runs.set(id, { model: conversation.preferredModel, stopped: false });
+    // « Arrêter » aborts `stop`: Gaia stops at once, while it thinks as while it writes.
+    runs.set(id, { model: conversation.preferredModel, stop: new AbortController() });
     threads.find((thread) => thread.id === id).updatedAt = new Date().toISOString();
   }
 
@@ -68,28 +69,36 @@ export function demoChat({ now = Date.now(), thinking = 1500, word = 45 } = {}) 
     }
     const answer = { id: randomUUID(), role: 'assistant', text: '' };
     const pieces = words(robotAnswer.text);
+    const stopped = () => run.stop.signal.aborted;
+    // A pause of Gaia, cut short by « Arrêter »; the stream closed by the page ends it.
+    const pause = (ms) => delay(ms, undefined, { signal: AbortSignal.any([signal, run.stop.signal]) })
+      .catch((error) => { if (!stopped() || signal.aborted) throw error; });
     try {
       yield ['snapshot', structuredClone(conversation)];
-      await delay(thinking, undefined, { signal });
-      if (!run.stopped) {
+      await pause(thinking);
+      if (!stopped()) {
         conversation.messages.push(answer);
         yield ['delta', { type: 'message_added', message: { ...answer } }];
       }
-      while (pieces.length && !run.stopped) {
-        await delay(word, undefined, { signal });
+      while (pieces.length && !stopped()) {
+        await pause(word);
+        if (stopped()) break;
         const delta = pieces.shift();
         answer.text += delta;
         yield ['delta', { type: 'text_delta', messageId: answer.id, delta }];
       }
     } finally {
       // Left before the end, the answer is written whole, as the espace goes on without the page.
-      if (!run.stopped && pieces.length) {
+      if (!stopped() && pieces.length) {
         if (!conversation.messages.includes(answer)) conversation.messages.push(answer);
         answer.text = robotAnswer.text;
       }
       if (conversation.messages.includes(answer)) answer.model = answerModel(run.model);
-      conversation.status = run.stopped ? 'stopped' : 'complete';
-      runs.delete(id);
+      // A message sent meanwhile has its own answer to come.
+      if (runs.get(id) === run) {
+        conversation.status = stopped() ? 'stopped' : 'complete';
+        runs.delete(id);
+      }
     }
     yield ['snapshot', structuredClone(conversation)];
   }
@@ -105,12 +114,13 @@ export function demoChat({ now = Date.now(), thinking = 1500, word = 45 } = {}) 
     });
   }
 
-  const idIn = (url, index) => decodeURIComponent(url.pathname.split('/')[index]);
+  // The conversation an address names, where its name has a `*`.
+  const idOf = ({ params }) => decodeURIComponent(params[0]);
   return {
     'GET /api/chat/threads': answered(200, () => history()),
     'GET /api/chat/threads?q': answered(200, (espace, { url }) => search(url.searchParams.get('q') ?? '')),
     'GET /api/chat/models': answered(200, chat.catalogue),
-    'GET /api/chat/threads/*/events': streamed((espace, { url, signal }) => events(idIn(url, 4), signal)),
+    'GET /api/chat/threads/*/events': streamed((espace, request) => events(idOf(request), request.signal)),
     'POST /api/chat/threads': answered(202, (espace, { body }) => {
       const id = randomUUID();
       const title = titleOf(body?.message ?? '');
@@ -122,25 +132,24 @@ export function demoChat({ now = Date.now(), thinking = 1500, word = 45 } = {}) 
       send(id, body ?? {});
       return { id, status: 'running' };
     }),
-    'POST /api/agent-controller/gaia-chat/sessions/*/messages': answered(202, (espace, { url, body }) => {
-      send(idIn(url, 5), body ?? {});
+    'POST /api/agent-controller/gaia-chat/sessions/*/messages': answered(202, (espace, request) => {
+      send(idOf(request), request.body ?? {});
       return { status: 'running' };
     }),
-    'POST /api/agent-controller/gaia-chat/sessions/*/abort': answered(204, (espace, { url }) => {
-      const run = runs.get(idIn(url, 5));
-      if (run) run.stopped = true;
+    'POST /api/agent-controller/gaia-chat/sessions/*/abort': answered(204, (espace, request) => {
+      runs.get(idOf(request))?.stop.abort();
     }),
-    'POST /api/chat/threads/*/variants/*/select': answered(204, (espace, { url }) => {
-      const conversation = conversations.get(idIn(url, 4));
-      if (conversation) conversation.variantId = idIn(url, 6);
+    'POST /api/chat/threads/*/variants/*/select': answered(204, (espace, { params: [id, variant] }) => {
+      const conversation = conversations.get(decodeURIComponent(id));
+      if (conversation) conversation.variantId = decodeURIComponent(variant);
     }),
-    'PATCH /api/chat/threads/*': answered(204, (espace, { url, body }) => {
-      const id = idIn(url, 4);
-      const title = body?.title?.trim();
+    'PATCH /api/chat/threads/*': answered(204, (espace, request) => {
+      const id = idOf(request);
+      const title = request.body?.title?.trim();
       for (const each of [threads.find((thread) => thread.id === id), conversations.get(id)]) if (each && title) each.title = title;
     }),
-    'DELETE /api/chat/threads/*': answered(204, (espace, { url }) => {
-      const id = idIn(url, 4);
+    'DELETE /api/chat/threads/*': answered(204, (espace, request) => {
+      const id = idOf(request);
       const index = threads.findIndex((thread) => thread.id === id);
       if (index >= 0) threads.splice(index, 1);
       conversations.delete(id);
