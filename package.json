@@ -8,6 +8,7 @@
     "local:init": "node scripts/init-local.mjs",
     "local:update-web": "node infra/provision-local.mjs update-web",
     "preview:tenant": "node scripts/preview-tenant.mjs",
+    "preview:demo": "node scripts/preview-demo.mjs",
     "typecheck": "pnpm -r run typecheck",
     "check:design": "node scripts/check-design.mjs",
     "check:design:screen": "node scripts/check-design-screen.mjs",
