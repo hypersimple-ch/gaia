@@ -35,10 +35,7 @@ export function GaiaTableModalTrigger({ label, describedBy, children }: {
   // Each opening renders its dialog afresh.
   const [opening, setOpening] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => {
-    setOpen(false);
-    restoreTriggerFocus(trigger.current);
-  }, []);
+  const close = useCallback(() => setOpen(false), []);
 
   return (
     <>
@@ -50,7 +47,9 @@ export function GaiaTableModalTrigger({ label, describedBy, children }: {
       }}>
         {label}
       </GaiaTableAction>
-      <GaiaModalPresence value={open ? opening : null}>{() => children(close)}</GaiaModalPresence>
+      <GaiaModalPresence value={open ? opening : null} onExited={() => restoreTriggerFocus(trigger.current)}>
+        {() => children(close)}
+      </GaiaModalPresence>
     </>
   );
 }
@@ -60,10 +59,13 @@ export function GaiaTableModalTrigger({ label, describedBy, children }: {
  * `false`), and keeps rendering it with its last value while its GaiaModal plays its exit: the screen may forget the
  * value as soon as the dialog closes. Once the window has left the page, the dialog is unmounted. Each new value
  * renders a fresh dialog. The GaiaModal inside is open while `value` is given, without being told with isOpen.
+ * `onExited` is called once the window has left, as its focus scope gives the focus back: the moment to correct
+ * where the focus went (restoreTriggerFocus).
  */
-export function GaiaModalPresence<T>({ value, children }: {
+export function GaiaModalPresence<T>({ value, children, onExited: exited }: {
   value: T | null | undefined | false;
   children: (value: T) => ReactNode;
+  onExited?: () => void;
 }) {
   const given = value !== undefined && value !== null && value !== false;
   const [shown, setShown] = useState<{ value?: T; open: boolean; opening: number }>({ open: false, opening: 0 });
@@ -72,7 +74,13 @@ export function GaiaModalPresence<T>({ value, children }: {
   if (given && (!shown.open || value !== shown.value)) setShown({ value, open: true, opening: shown.opening + 1 });
   else if (!given && shown.open) setShown({ ...shown, open: false });
   // Called by the GaiaModal once its window has left; an opening meanwhile keeps the dialog.
-  const onExited = useCallback(() => setShown(current => (current.open ? current : { opening: current.opening, open: false })), []);
+  const latest = useRef({ given, exited });
+  useEffect(() => { latest.current = { given, exited }; });
+  const onExited = useCallback(() => {
+    if (latest.current.given) return;
+    setShown(current => (current.open ? current : { opening: current.opening, open: false }));
+    latest.current.exited?.();
+  }, []);
   if (shown.value === undefined) return null;
   return (
     <ModalPresence value={{ isOpen: given, onExited }}>
