@@ -14,8 +14,11 @@ export type GaiaSidebarCommand = {
   id: string;
   label: string;
   icon: PictogramName;
-  /** The page in progress: the pill in relief of the bar. */
-  current?: boolean;
+  /**
+   * The page in progress: the pill in relief of the bar. « section » when the page shown is a page under this
+   * one (a fiche d’espace under « Espaces »): the same relief, without naming the command the page itself.
+   */
+  current?: boolean | "section";
   /** « new »: white and circled, as « Nouvelle conversation » in the bar. */
   variant?: "new";
   disabled?: boolean;
@@ -37,7 +40,7 @@ function RailCommand({ command }: { command: GaiaSidebarCommand }) {
   const shared = {
     className: command.variant === "new" ? "gaia-sidebar-rail-item gaia-sidebar-rail-new" : "gaia-sidebar-rail-item",
     "aria-label": command.label,
-    "aria-current": command.current ? "page" as const : undefined,
+    "aria-current": command.current === "section" ? "true" as const : command.current ? "page" as const : undefined,
     isDisabled: command.disabled,
   };
   const { href, onPress } = command;
@@ -81,12 +84,14 @@ function RailAccount({ account }: { account: GaiaSidebarAccount }) {
  * progress, the account. One button, at the same height in both states, folds the bar and shows it again; the
  * focus stays on it. The bar opens folded when `defaultCollapsed` says so (the application reads it where it
  * keeps it) and tells each change to `onCollapsedChange`. Under the width where the bar goes on top of the
- * page, nothing folds: no button, no rail.
+ * page (`topBarUnder`), nothing folds: no button, no rail.
  */
-export function GaiaSidebar({ label, className, defaultCollapsed = false, onCollapsedChange, rail, children }: {
+export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCollapsed = false, onCollapsedChange, rail, children }: {
   /** The name of the landmark, « Navigation principale ». */
   label: string;
   className?: string;
+  /** The width under which its application puts the bar on top of the page: 48rem (the application), 60rem (the console). */
+  topBarUnder?: "48rem" | "60rem";
   defaultCollapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
   rail: { top: readonly GaiaSidebarCommand[]; bottom: readonly GaiaSidebarCommand[]; account: GaiaSidebarAccount };
@@ -96,7 +101,7 @@ export function GaiaSidebar({ label, className, defaultCollapsed = false, onColl
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const name = collapsed ? "Afficher la barre latérale" : "Replier la barre latérale";
   return (
-    <aside className={className ? `gaia-sidebar ${className}` : "gaia-sidebar"} aria-label={label} data-collapsed={collapsed || undefined}>
+    <aside className={className ? `gaia-sidebar ${className}` : "gaia-sidebar"} aria-label={label} data-collapsed={collapsed || undefined} data-top-bar-under={topBarUnder}>
       <TooltipTrigger delay={tooltipDelay}>
         {/* One button for both states, so that the focus follows it: open, a pictogram button of the bar
             (button-icon); folded, the first button of the rail. */}

@@ -2122,12 +2122,18 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   .gaia-sidebar-rail-item[aria-current] { border: 2px solid Highlight; }
 }
 
-/* Under the width where the application puts its bar on top of the page, nothing changes: no button, no rail,
-   and the bar in the flow of the page, even for a browser that kept it folded on a computer. */
+/* Under the width where its application puts the bar on top of the page, nothing changes: no button, no rail,
+   and the bar in the flow of the page, even for a browser that kept it folded on a computer. That width is
+   48rem for the application and 60rem for the console, which says so (GaiaSidebar, topBarUnder). */
 @media (width <= 48rem) {
   .gaia-sidebar, .gaia-sidebar[data-collapsed] { inline-size: auto; transition: none; }
   .gaia-sidebar > .gaia-sidebar-panel, .gaia-sidebar[data-collapsed] > .gaia-sidebar-panel { position: static; inline-size: auto; opacity: 1; visibility: visible; transition: none; }
   .gaia-sidebar-toggle, .gaia-sidebar-rail { display: none; }
+}
+@media (width <= 60rem) {
+  .gaia-sidebar[data-top-bar-under="60rem"], .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] { inline-size: auto; transition: none; }
+  .gaia-sidebar[data-top-bar-under="60rem"] > .gaia-sidebar-panel, .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] > .gaia-sidebar-panel { position: static; inline-size: auto; opacity: 1; visibility: visible; transition: none; }
+  .gaia-sidebar[data-top-bar-under="60rem"] > :is(.gaia-sidebar-toggle, .gaia-sidebar-rail) { display: none; }
 }
 
 /* A title renamed where it is shown (GaiaTitleField; DESIGN.md, sidebar-item-field, sidebar-item-field-pending

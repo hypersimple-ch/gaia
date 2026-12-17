@@ -889,3 +889,40 @@ test('at 390 px there is no rail and no button of the bar, even for a browser th
     assert.ok((await box(page.getByRole('link', { name: 'Historique' }))).width > 0, path);
   }
 });
+
+test('a bar that its application puts on top of the page under 60rem has no rail and no button there; above, it folds as the other', async (t) => {
+  // At 900 px, between the two widths: the bar of the console (/barre-console) is on top of the page and shows
+  // what it holds, even for a browser that kept it folded; the bar of the application still folds.
+  const onTop = await openBench(browser, '/barre-console', { width: 900, height: 768 });
+  t.after(() => onTop.close());
+  assert.equal(await onTop.getByRole('button', { name: /barre latérale/ }).count(), 0);
+  assert.equal(await bar(onTop).getByRole('button').count(), 0);
+  assert.equal(await bar(onTop).getByRole('link', { name: 'Espaces' }).count(), 0);
+  assert.ok((await box(onTop.getByRole('link', { name: 'Historique' }))).width > 0);
+  const application = await openBench(browser, '/barre-repliee', { width: 900, height: 768 });
+  t.after(() => application.close());
+  await application.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+  assert.equal((await box(bar(application))).width, 64);
+
+  // Above 60rem the bar of the console is folded into its rail: the button, three pages, the initials.
+  const page = await openBench(browser, '/barre-console', { width: 1024, height: 768 });
+  t.after(() => page.close());
+  assert.equal((await box(bar(page))).width, 64);
+  const commands = await bar(page).getByRole('button').or(bar(page).getByRole('link')).all();
+  assert.deepEqual(await Promise.all(commands.map((command) => command.getAttribute('aria-label'))),
+    ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', 'Compte : lea.martin@example.test']);
+  assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 0);
+});
+
+test('a command of the rail whose page is above the page shown is in relief too, and says so without naming itself the page', async (t) => {
+  const page = await openBench(browser, '/barre-console');
+  t.after(() => page.close());
+  const look = (locator) => locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.backgroundColor, `${style.borderTopWidth} ${style.borderTopColor}`, style.boxShadow];
+  });
+  const above = page.getByRole('link', { name: 'Espaces' });
+  assert.equal(await above.getAttribute('aria-current'), 'true');
+  assert.deepEqual(await look(above), ['rgb(255, 255, 255)', '1px rgb(195, 204, 215)', 'rgba(15, 17, 21, 0.2) 0px 1px 2px 0px, rgba(15, 17, 21, 0.14) 0px 3px 8px 0px']);
+  assert.equal(await page.getByRole('link', { name: 'Service IA' }).getAttribute('aria-current'), null);
+});
