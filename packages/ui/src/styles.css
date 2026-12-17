@@ -214,6 +214,30 @@ body {
   object-fit: contain;
 }
 
+/* A logo too clear for the light backgrounds (#234). Of a single colour, its image keeps its room and the colour Gaia
+   keeps for it shows through its shape (a CSS mask). Of several colours, it sits on a plate of the couleur primaire,
+   at the height of a logo. */
+.gaia-brand-logo { position: relative; display: block; min-inline-size: 0; max-inline-size: 100%; }
+.gaia-brand-logo[data-correction="mask"] > img { visibility: hidden; }
+.gaia-brand-mask {
+  position: absolute;
+  inset: 0;
+  background: var(--gaia-logo-color);
+  mask: var(--gaia-logo-mask) center / contain no-repeat;
+}
+.gaia-brand-logo[data-correction="plate"] {
+  padding: 0.375rem 0.75rem;
+  border-radius: 10px;
+  background: var(--gaia-logo-plate);
+}
+.gaia-brand .gaia-brand-logo[data-correction="plate"] > img { height: 2rem; }
+@supports (corner-shape: squircle) {
+  .gaia-brand-logo[data-correction="plate"] { border-radius: 16px; corner-shape: squircle; }
+}
+@media (forced-colors: active) {
+  .gaia-brand-mask, .gaia-brand-logo[data-correction="plate"] { forced-color-adjust: none; }
+}
+
 .gaia-shell-provider .gaia-brand img {
   width: 9.375rem;
   max-width: 100%;
@@ -2460,4 +2484,89 @@ h2 + .gaia-settings-row {
     color: ButtonText;
     background: Canvas;
   }
+}
+
+/* The field of a logo file (DESIGN.md, logo-drop and logo-file, #232). Empty, the whole zone is one button: an
+   empty thumbnail where the logo will appear, its title and its formats. Pointed at or a file held over it, it
+   takes the hover of a field; a file held over it turns its border solid. Chosen, the file shows its thumbnail,
+   its name, its type and its weight, with « Remplacer » and « Retirer ». */
+.gaia-logo-field { display: grid; gap: 0.375rem; min-inline-size: 0; }
+.gaia-logo-field > .gaia-label { font-weight: 600; }
+.gaia-logo-field .gaia-optional { color: var(--muted); font-weight: 400; }
+.gaia-logo-drop-frame { display: grid; min-inline-size: 0; }
+.gaia-logo-drop {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  inline-size: 100%;
+  padding: 0.75rem;
+  border: 1px dashed var(--field-border);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.gaia-logo-drop[data-hovered], .gaia-logo-drop[data-drop-target] { border-color: var(--muted); background: var(--neutral-surface); }
+.gaia-logo-drop[data-drop-target] { border-style: solid; color: var(--foreground); }
+.gaia-logo-drop[data-invalid] { border-color: var(--rouge-texte); }
+.gaia-logo-drop[data-uploading] { cursor: progress; }
+.gaia-logo-drop-text { display: grid; gap: 0.125rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.gaia-logo-drop-text strong, .gaia-logo-meta strong { color: var(--foreground); font-size: 0.9375rem; font-weight: 500; }
+.gaia-logo-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 7.5rem;
+  block-size: 3.75rem;
+  border-radius: 10px;
+  background: var(--neutral-surface);
+  color: var(--foreground);
+}
+.gaia-logo-drop:is([data-hovered], [data-drop-target]) .gaia-logo-tile { background: var(--blanc); }
+.gaia-logo-tile img { max-inline-size: 6rem; max-block-size: 2.5rem; }
+.gaia-logo-file {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+.gaia-logo-meta { display: grid; gap: 0.25rem; min-inline-size: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 0.875rem; }
+.gaia-logo-analysis, .gaia-logo-buttons { grid-column: 1 / -1; }
+.gaia-logo-analysis { display: flex; gap: 0.5rem; align-items: start; margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.25rem; }
+.gaia-logo-analysis > svg { flex: none; inline-size: 1.125rem; block-size: 1.125rem; }
+.gaia-logo-analysis p { margin: 0; }
+.gaia-logo-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.gaia-logo-note { margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.25rem; }
+/* The colour Gaia shows a logo in, beside its code. */
+.gaia-logo-swatch {
+  display: inline-block;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  margin-inline-end: 0.25rem;
+  vertical-align: -0.0625rem;
+  border-radius: 4px;
+  background: var(--swatch);
+}
+@supports (corner-shape: squircle) {
+  .gaia-logo-drop, .gaia-logo-file { border-radius: 26px; corner-shape: squircle; }
+  .gaia-logo-tile { border-radius: 16px; corner-shape: squircle; }
+}
+@media (width < 48rem) {
+  .gaia-logo-tile { inline-size: 6rem; block-size: 3rem; }
+  .gaia-logo-tile img { max-inline-size: 4.75rem; max-block-size: 2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaia-logo-drop { transition: none; }
+}
+@media (forced-colors: active) {
+  .gaia-logo-drop[data-drop-target] { border-color: Highlight; }
+  .gaia-logo-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
 }

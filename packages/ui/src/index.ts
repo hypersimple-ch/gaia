@@ -1,5 +1,6 @@
 export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
+export { GaiaBrand, type GaiaBrandLogo } from "./brand";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export {
   ActionButton, ActionLink, ActionText, CopyableField, EmailField, FieldFeedback, GaiaCheckbox, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea, GaiaWorkIndicator,
@@ -13,6 +14,7 @@ export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaEmptyState } from "./empty-state";
 export { Popover } from "./hidden-close";
 export { GaiaInfoButton } from "./info-popover";
+export { GaiaLogoField, logoWeight, type GaiaLogoFile } from "./logo-field";
 export { GaiaMarkdown, type GaiaMarkdownProps } from "./markdown";
 export { markdownToPlainText } from "./markdown-plain-text";
 export { GaiaModal, type GaiaModalAction, GaiaModalPresence, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
