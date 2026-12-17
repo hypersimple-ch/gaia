@@ -38,6 +38,8 @@
 .chat-rename-form { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chat-rename-field { min-width: 100px; flex: 1; }
 .chat-rename-field input { width: 100%; min-height: 36px; border: 1px solid var(--field-border); border-radius: 10px; padding: 0 12px; }
+/* The title being renamed is a field like the others: under the mouse, without the focus, it takes their hover (DESIGN.md). */
+@media (hover: hover) { .chat-rename-field input:hover:not(:focus, :read-only) { border-color: var(--muted); background-color: var(--neutral-surface); } }
 .chat-rename-form p { flex-basis: 100%; color: var(--muted); font-size: 13.5px; }
 /* On a phone, the title takes the whole line; its two buttons go under it, on the right. */
 @media (max-width: 48rem) { .chat-rename-form { justify-content: flex-end; } .chat-rename-field { flex-basis: 100%; } }
@@ -97,6 +99,11 @@
 .chat-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chat-send { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 36px; height: 36px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-foreground); border-radius: 10px; }
 .chat-send svg { width: 20px; height: 20px; }
+/* « Envoyer » and « Arrêter » are the primary button of the chat: under the mouse they take its hover (DESIGN.md). */
+.chat-send:where([data-hovered]:not([data-disabled], [data-pending])) {
+  border-color: var(--gaia-primary-hover, var(--survol-principal));
+  background: var(--gaia-primary-hover, var(--survol-principal));
+}
 .chat-tooltip { max-width: min(260px, calc(100vw - 24px)); background: #0f1115; color: white; border-radius: 10px; padding: 6px 10px; font-size: 13px; }
 .chat-search-panel { min-height: 0; overflow-y: auto; }
 .chat-history-search-inline { display: none; }

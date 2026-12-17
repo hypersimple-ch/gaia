@@ -357,7 +357,9 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await rename.waitFor();
   assert.equal(await rename.evaluate(element => document.activeElement === element), true);
   await rename.press('Enter');
-  await page.getByRole('textbox', { name: 'Titre' }).fill('Historique renommé');
+  const title = page.getByRole('textbox', { name: 'Titre' });
+  await title.fill('Historique renommé');
+  await assertFieldHover(title);
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await privateHistory.getByRole('button', { name: 'Historique renommé', exact: true }).waitFor();
   await privateHistory.getByRole('button', { name: 'Actions sur Historique renommé' }).click();
@@ -373,6 +375,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
   assert.equal(await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).count(), 0);
   await page.getByRole('textbox', { name: 'Votre message' }).fill('Pour tout supprimer');
+  await assertPrimaryHover(page.getByRole('button', { name: 'Envoyer' }));
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await privateHistory.getByRole('button', { name: 'Pour tout supprimer', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
@@ -380,6 +383,32 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversations supprimées/).waitFor();
 });
+
+// A field of the chat under the mouse, when it has not the focus, takes the border gris-texte and the background
+// fond-neutre (DESIGN.md), as the fields of @gaia/ui do.
+async function assertFieldHover(field) {
+  await field.evaluate(element => element.blur());
+  await field.hover();
+  await field.page().waitForTimeout(300);
+  const look = await field.evaluate(element => [getComputedStyle(element).borderTopColor, getComputedStyle(element).backgroundColor]);
+  assert.deepEqual(look, ['rgb(91, 98, 112)', 'rgb(241, 244, 248)']);
+  await field.focus();
+}
+
+// The send button under the mouse takes the hover of the primary button of the espace (DESIGN.md, survol-principal).
+async function assertPrimaryHover(button) {
+  await button.hover();
+  await button.page().waitForTimeout(300);
+  const [background, hover] = await button.evaluate(element => {
+    const probe = document.createElement('span');
+    probe.style.background = 'var(--gaia-primary-hover, var(--survol-principal))';
+    element.parentElement.append(probe);
+    const colours = [getComputedStyle(element).backgroundColor, getComputedStyle(probe).backgroundColor];
+    probe.remove();
+    return colours;
+  });
+  assert.equal(background, hover);
+}
 
 // A dialog of the chat that deletes opens with the focus on « Annuler », and its « Supprimer » is the button that
 // deletes: pale red, with a red text and a red contour (DESIGN.md, button-destructive).

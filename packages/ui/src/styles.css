@@ -380,6 +380,15 @@ body {
 .gaia-action-button[data-variant="secondary"]:where([data-hovered]:not([data-pending])) {
   background: var(--gaia-secondary-hover, var(--survol-secondaire));
 }
+/* A link drawn as a button (ActionLink) gets no data-hovered from React Aria: it takes the hover of its button by
+   :hover, with a mouse only. */
+@media (hover: hover) {
+  a.gaia-action-button[data-variant="primary"]:hover {
+    border-color: var(--gaia-primary-hover, var(--survol-principal));
+    background: var(--gaia-primary-hover, var(--survol-principal));
+  }
+  a.gaia-action-button[data-variant="secondary"]:hover { background: var(--gaia-secondary-hover, var(--survol-secondaire)); }
+}
 
 .gaia-action-button[data-variant="ghost"] {
   background: transparent;
@@ -438,7 +447,7 @@ body {
 /* An underlined action under the mouse: its line goes to 2 px and its text to Geist 650, in the room its text
    keeps for it (.gaia-action-text), so that its width does not change (DESIGN.md, button-tertiary). Written
    after the console's buttons and weighed above the sign-in card's, which set Geist 500. */
-.gaia-button.gaia-action-button[data-variant="ghost"]:where([data-hovered]:not([data-pending])) {
+.gaia-button.gaia-action-button[data-variant="ghost"]:where([data-hovered]:not([data-pending], [aria-disabled="true"])) {
   text-decoration-thickness: 2px;
   font-weight: 650;
 }
@@ -471,9 +480,10 @@ body {
 .gaia-input::placeholder { color: var(--muted); }
 /* A field under the mouse (DESIGN.md): the border gris-texte and the background fond-neutre, whatever the
    apparence. One with the focus, one in error, one that is off or that can only be read keeps its look. A date
-   field is no input: it counts as one; so does the button of a list, which outweighs its own rule below. */
+   field is no input: it counts as one, read only when its field says so; so does the button of a list, which
+   outweighs its own rule below. */
 @media (hover: hover) {
-  :is(.gaia-input:not(:read-only), .gaia-date-input):where(:hover:not(:focus, :focus-within, :disabled, [aria-invalid="true"], [data-invalid], [data-disabled])),
+  :is(.gaia-input:not(:read-only), .gaia-date-input:not([data-readonly] *)):where(:hover:not(:focus, :focus-within, :disabled, [aria-invalid="true"], [data-invalid], [data-disabled])),
   .gaia-button.gaia-select-trigger:where([data-hovered]:not([data-pending], [data-disabled])) {
     background-color: var(--neutral-surface);
     border-color: var(--muted);

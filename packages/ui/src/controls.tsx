@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Checkbox, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger, type CheckboxProps } from "react-aria-components";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { Children, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
 import { createCopyController, type CopyState } from "./copy-controller";
@@ -415,7 +415,8 @@ export function GaiaCheckbox({ label, description, ...props }: Omit<CheckboxProp
 }) {
   const descriptionId = useId();
   const checkbox = (
-    <Checkbox {...props} className="gaia-checkbox" aria-describedby={description ? descriptionId : props["aria-describedby"]}>
+    <Checkbox {...props} className="gaia-checkbox"
+      aria-describedby={[props["aria-describedby"], description && descriptionId].filter(Boolean).join(" ") || undefined}>
       <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
       {label}
     </Checkbox>
@@ -475,17 +476,21 @@ export function RefreshButton({ className, isPending, type = "button", ...props 
 
 type ButtonSize = "sm" | "md" | "lg";
 
+// The words of a label, without what it holds in elements (the rest of its name, hidden for a screen reader).
+const wordsOf = (children: ReactNode) =>
+  Children.toArray(children).filter(child => typeof child === "string" || typeof child === "number").join("");
+
 /**
- * The text of an underlined action (a ghost button, a link of a table row): it keeps under it the room of the same
- * text in Geist 650, so that it thickens under the mouse without anything moving (DESIGN.md, button-tertiary).
+ * The text of an underlined action (a ghost button, a link of a table row): it keeps under it the room of its words
+ * in Geist 650, so that it thickens under the mouse without anything moving (DESIGN.md, button-tertiary).
  */
-export function ActionText({ children }: { children: string }) {
-  return <span className="gaia-action-text" data-text={children}>{children}</span>;
+export function ActionText({ children }: { children: ReactNode }) {
+  return <span className="gaia-action-text" data-text={wordsOf(children)}><span>{children}</span></span>;
 }
 
-// The label of an ActionButton or an ActionLink: a ghost one keeps the room of its thicker text.
+// The label of an ActionButton or an ActionLink: a ghost one keeps the room of its thicker words.
 const labelOf = (children: ReactNode, variant: string) =>
-  variant === "ghost" && typeof children === "string" ? <ActionText>{children}</ActionText> : children;
+  variant === "ghost" && wordsOf(children) ? <ActionText>{children}</ActionText> : children;
 
 export function ActionButton({
   children, className, isPending, pendingLabel, size = "md", variant = "secondary", fullWidth = false, ...props

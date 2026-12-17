@@ -1,8 +1,9 @@
 "use client";
 
-import { ActionButton, EmailField, GaiaDateField, GaiaSearchField, GaiaSelect, GaiaTextArea, Input, Label, TextField, brandingTheme } from "../../../../src";
+import { ActionButton, ActionLink, EmailField, GaiaDateField, GaiaSearchField, GaiaSelect, GaiaTextArea, Input, Label, TextField, brandingTheme } from "../../../../src";
 
-// A field, the primary and the secondary button and a link of the sidebar, under the apparence « Gaia par défaut »
+// A field, the primary and the secondary button, the same two as links, and a link of the sidebar, under the
+// apparence « Gaia par défaut »
 // and under « Jaune », each in its own screen, themed as the screens are; then the fields one types in, and the
 // one of the sign-in card.
 const apparences = [["Gaia par défaut", "#263E6C"], ["Jaune", "#F2C94C"]];
@@ -19,6 +20,8 @@ export default function Hovers() {
           </TextField>
           <ActionButton variant="primary">Enregistrer</ActionButton>
           <ActionButton variant="secondary">Annuler</ActionButton>
+          <ActionLink variant="primary" href="#nouveau">Nouvel espace</ActionLink>
+          <ActionLink variant="secondary" href="#registre">Voir le registre</ActionLink>
           <a className="gaia-sidebar-item" href="#espaces" style={{ inlineSize: "auto" }}>Espaces</a>
         </section>
       ))}
@@ -31,6 +34,11 @@ export default function Hovers() {
         <GaiaSearchField label="Rechercher un espace" placeholder="Nom, identifiant ou domaine" value="" onChange={() => {}} />
         <GaiaDateField name="end" label="Fin de l’accès" value="" onChange={() => {}} />
         <GaiaSelect label="État" items={states} selectedKey="Tous les états" onSelectionChange={() => {}} renderItem={(state) => state.id} />
+        <TextField className="gaia-text-field" name="identifier" isReadOnly defaultValue="alpe">
+          <Label className="gaia-label">Identifiant</Label>
+          <Input className="gaia-input" />
+        </TextField>
+        <GaiaDateField name="start" label="Début du cycle" value="2026-12-01" onChange={() => {}} isReadOnly />
       </form>
       <div className="gaia-screen" style={{ minHeight: 0 }}>
         <section className="gaia-panel auth-panel" aria-label="Connexion">

@@ -160,11 +160,15 @@ test('under the mouse a field, the primary and the secondary button and a link o
     principal: (await hovered(screen, 'button:text("Enregistrer")')).fond,
     secondaire: (await hovered(screen, 'button:text("Annuler")')).fond,
     barre: (await hovered(screen, 'a:text("Espaces")')).fond,
+    lienPrincipal: (await hovered(screen, 'a:text("Nouvel espace")')).fond,
+    lienSecondaire: (await hovered(screen, 'a:text("Voir le registre")')).fond,
   });
 
   const gaia = await hovers('Gaia par défaut');
   assert.deepEqual([hex(gaia.champ.bord), hex(gaia.champ.fond), hex(gaia.principal), hex(gaia.secondaire), hex(gaia.barre)],
     ['#5b6270', '#f1f4f8', '#475b82', '#dde4ec', '#d0d8e1']);
+  // A link drawn as a button takes the hover of its button.
+  assert.deepEqual([hex(gaia.lienPrincipal), hex(gaia.lienSecondaire)], ['#475b82', '#dde4ec']);
 
   const jaune = await hovers('Jaune');
   assert.deepEqual([hex(jaune.champ.bord), hex(jaune.champ.fond), hex(jaune.principal)], ['#5b6270', '#f1f4f8', '#ceab41']);
@@ -185,7 +189,7 @@ test('under the mouse every kind of field takes the border gris-texte and the ba
     'Nom de l’espace': form.getByLabel('Nom de l’espace'),
     'Votre message': form.getByLabel('Votre message'),
     'Rechercher un espace': form.getByLabel('Rechercher un espace'),
-    'Fin de l’accès': form.locator('.gaia-date-input'),
+    'Fin de l’accès': form.locator('.gaia-date-field:not([data-readonly]) .gaia-date-input'),
     'État': form.getByRole('button', { name: /État/ }),
   };
   const found = {};
@@ -195,12 +199,21 @@ test('under the mouse every kind of field takes the border gris-texte and the ba
     found[name] = `${hex(bord)} ${hex(fond)}`;
   }
   assert.deepEqual(found, Object.fromEntries(Object.keys(fields).map((name) => [name, '#5b6270 #f1f4f8'])));
+
+  // A field that can only be read keeps its look under the mouse, a date field as well.
+  const readOnly = { 'Identifiant': form.getByLabel('Identifiant'), 'Début du cycle': form.locator('.gaia-date-field[data-readonly] .gaia-date-input') };
+  for (const [name, field] of Object.entries(readOnly)) {
+    await page.mouse.move(0, 0);
+    const rest = await paint(field);
+    await field.hover();
+    assert.deepEqual(await paint(field), rest, name);
+  }
 });
 
 // The size of the text typed in each field of the page: inputs, fields of several lines, and the segments of a
 // date field; by the name of the field. What assistive technologies do not reach is left out (React Aria's own
-// hidden input under a date field).
-const typedSizes = (page) => page.locator('input:not([type="hidden"]), textarea, [role="spinbutton"]').evaluateAll((fields) =>
+// hidden input under a date field), and so is what can only be read.
+const typedSizes = (page) => page.locator('input:not([type="hidden"], [readonly]), textarea, [role="spinbutton"]:not([aria-readonly="true"])').evaluateAll((fields) =>
   Object.fromEntries(fields.filter((field) => !field.closest('[aria-hidden="true"]')).map((field) => [
     field.getAttribute('aria-label') ?? field.labels?.[0]?.textContent.trim() ?? field.closest('[role="group"]')?.getAttribute('aria-labelledby'),
     getComputedStyle(field).fontSize,
@@ -264,6 +277,7 @@ test('an underlined action thickens under the mouse without moving anything, and
   const actions = {
     'Réessayer': page.getByRole('button', { name: 'Réessayer' }),
     'Modifier les droits': page.getByRole('button', { name: 'Modifier les droits' }),
+    'Supprimer gpt-4o': page.getByRole('button', { name: 'Supprimer gpt-4o' }),
     'Reprendre l’invitation': page.getByRole('link', { name: 'Reprendre l’invitation' }),
     'Afficher le lien': page.getByRole('region', { name: 'Console' }).getByRole('button', { name: 'Afficher le lien' }),
     'Modifier': page.getByRole('region', { name: 'Connexion' }).getByRole('button', { name: 'Modifier' }),
@@ -290,8 +304,16 @@ test('an underlined action thickens under the mouse without moving anything, and
     assert.equal(hovered.width, rest.width, `${name} : largeur`);
     assert.equal(hovered.next, rest.next, `${name} : le mot qui suit a bougé`);
   }
-  const waiting = page.getByRole('button', { name: /Renvoyer|Envoi/ });
+  const waiting = page.getByRole('button', { name: /^(Renvoyer|Envoi…)$/ });
   assert.equal(await waiting.evaluate((element) => getComputedStyle(element).opacity), '0.65');
+
+  // An action that waits for its table stays at 65 % and does not thicken under the mouse.
+  const disabled = page.getByRole('button', { name: 'Renvoyer l’invitation' });
+  await disabled.hover();
+  await paint(disabled);
+  const held = await look(disabled);
+  assert.equal(held.weight, '500');
+  assert.equal(await disabled.evaluate((element) => getComputedStyle(element).opacity), '0.65');
 });
 
 // The help of a checkbox follows its label 4 px under it (DESIGN.md, ligne-de-liste), its text lined up on the
@@ -314,6 +336,10 @@ test('the help of a checkbox follows its label 4 px under it, lined up on its te
   });
   assert.equal(gap, 4);
   assert.ok(Math.abs(offset) < 0.5, `l’aide commence ${offset} px à côté du libellé`);
+  // The description a page gives a checkbox stays, beside its help.
+  const described = await page.getByRole('checkbox', { name: 'Administrateur' }).evaluate((input) =>
+    (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent));
+  assert.deepEqual(described.sort(), ['Gère les membres et les crédits.', 'Les droits valent dès la prochaine page.']);
 });
 
 // Each button and each field of the page, by its name, with the contours that draw it: the sides of a border and
