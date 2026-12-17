@@ -19,7 +19,7 @@
 /* A text button of the bar (DESIGN.md, button-secondary): 36 px on a computer, 40 px on a phone. */
 .workspace-admin-new { min-height: 2.5rem; }
 @media (width >= 48rem) { .workspace-admin-new { min-height: 2.25rem; } }
-.workspace-nav-link:hover { background: var(--gaia-accent-soft, #e5e8ed); }
+.workspace-nav-link:hover { background: var(--accent-soft, #e5e8ed); }
 button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; background: transparent; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; }
 /* Under forced colours a button shows that it is one by its outline; the links beside it need none. */
 @media (forced-colors: active) { button.workspace-nav-link { border: 1px solid ButtonText; } }
