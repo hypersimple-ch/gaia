@@ -574,7 +574,7 @@ console. C’est la seule ligne de la barre qui porte une ombre.
 logo de l'entreprise s'affiche seul. Le nom de l'entreprise ne s'affiche que si elle n'a
 pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
 place, et une entreprise sans logo n'affiche que son nom, sans initiales ni logo de Gaia.
-Le nom suit `typography.display` ; il tient sur deux lignes au plus sur ordinateur, sur
+Le nom suit `typography.headline` ; il tient sur deux lignes au plus sur ordinateur, sur
 une ligne sur téléphone, et ne finit par « … » que s'il ne tient pas. Quand le logo
 s'affiche, le nom reste lu par les lecteurs d'écran.
 

@@ -176,7 +176,7 @@ body {
   width: min(100%, 26.25rem);
 }
 
-/* The brand of an espace (DESIGN.md, #252): its logo alone, or its name, in typography.display, when it has no
+/* The brand of an espace (DESIGN.md, #252): its logo alone, or its name, in typography.headline, when it has no
    logo or when the logo fails. The name holds on two lines, then « … » ; on a phone, on one line. While the logo
    stands for it, the name stays for screen readers only. */
 .gaia-brand {
@@ -186,7 +186,7 @@ body {
   justify-content: center;
   gap: 0.5rem 0.875rem;
   text-align: center;
-  font: 600 1.875rem/1.15 var(--font-display);
+  font: 600 1.625rem/1.15 var(--font-display);
   font-size-adjust: 0.46;
   letter-spacing: -0.02em;
 }
