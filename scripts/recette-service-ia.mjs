@@ -47,9 +47,25 @@ let orionDown = false;
 const moreProductionModels = ['nova-1', 'nova-2', 'nova-3', 'vega-1', 'vega-2', 'lyra-1', 'lyra-2']
   .map(id => ({ id, owned_by: 'orion', capabilities: ['chat'] }));
 
+const email = 'service-ia-recipe@example.invalid';
+
+// The sidebar of the console and what it exposes (#334): the bar, or the rail it folds into on a computer.
+const sidebar = (page) => page.getByRole('complementary', { name: 'Navigation principale' });
+const sidebarCommands = (page) => sidebar(page).getByRole('button').or(sidebar(page).getByRole('link'))
+  .evaluateAll(commands => commands.map(command => command.getAttribute('aria-label') ?? command.innerText.trim()));
+const railCommands = ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', `Compte : ${email}`];
+// Once the bar is at its width and what the last press started is over.
+const sidebarWidth = async (page, width) => {
+  await page.waitForFunction((width) => {
+    const bar = document.querySelector('aside[aria-label="Navigation principale"]');
+    return bar.getBoundingClientRect().width === width && bar.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running');
+  }, width);
+};
+const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
+
 const harness = await startProviderRecetteHarness({
   prefix: 'gaia-service-ia-recipe-',
-  email: 'service-ia-recipe@example.invalid',
+  email,
   provisionSecret: 'service-ia-recipe-tenant-secret',
   spaces: [
     { slug: 'alpes', name: 'Alpes' },
@@ -145,6 +161,141 @@ try {
     ['Espaces', 'Service IA', 'Avis'],
   );
 
+  // The sidebar folds into a rail (#334). First visit: the bar is open, its button right of « Console
+  // fournisseur », at the height of the brand, 32 px.
+  assert.deepEqual(await sidebarCommands(page), ['Replier la barre latérale', 'Gaia — Console fournisseur', 'Espaces', 'Service IA', 'Avis', 'Se déconnecter']);
+  const fold = page.getByRole('button', { name: 'Replier la barre latérale' });
+  const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
+  const brand = await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).boundingBox();
+  const open = await fold.boundingBox();
+  assert.deepEqual([open.width, open.height], [32, 32]);
+  assert.ok(open.x >= brand.x + brand.width && open.y >= brand.y && open.y + open.height <= brand.y + brand.height,
+    `bouton de la barre ${JSON.stringify(open)}, marque ${JSON.stringify(brand)}`);
+  assert.equal((await page.getByRole('main').boundingBox()).x, 280);
+
+  // Folded: the same button at the same height, the three pages and the initials, 40 px each; the bar is no
+  // longer reached, and the work area starts after the rail.
+  await fold.click();
+  await show.waitFor();
+  await sidebarWidth(page, 64);
+  assert.equal(await focusedName(page), 'Afficher la barre latérale');
+  assert.deepEqual(await sidebarCommands(page), railCommands);
+  assert.equal(await page.getByRole('navigation', { name: 'Console fournisseur' }).count(), 0);
+  const folded = await show.boundingBox();
+  assert.deepEqual([folded.width, folded.height], [40, 40]);
+  assert.equal(folded.y + folded.height / 2, open.y + open.height / 2);
+  assert.equal((await page.getByRole('main').boundingBox()).x, 64);
+  const currentCommands = () => sidebar(page).locator('[aria-current]').evaluateAll(commands => commands.filter(command => command.checkVisibility({ visibilityProperty: true }))
+    .map(command => `${command.getAttribute('aria-label')} : ${command.getAttribute('aria-current')}`));
+  assert.deepEqual(await currentCommands(), ['Espaces : page']);
+
+  // Each page opens from the rail, the bar still folded, its own command in relief.
+  for (const [name, path] of [['Service IA', '/service-ia'], ['Avis', '/avis'], ['Espaces', '/']]) {
+    await sidebar(page).getByRole('link', { name, exact: true }).click();
+    await page.waitForURL(`${origin}${path}`);
+    await page.getByRole('heading', { name, level: 1 }).waitFor();
+    assert.deepEqual(await sidebarCommands(page), railCommands, name);
+    assert.equal((await sidebar(page).boundingBox()).width, 64, name);
+    assert.deepEqual(await currentCommands(), [`${name} : page`]);
+  }
+  // On the fiche of an espace « Espaces » stays in relief, without being the page; on an address that leads
+  // nowhere, nothing is.
+  await page.goto(`${origin}/workspaces/alpes/access`);
+  await page.getByRole('heading', { name: 'Alpes', level: 1 }).waitFor();
+  assert.deepEqual(await currentCommands(), ['Espaces : true']);
+  await page.goto(`${origin}/adresse-inconnue`);
+  await page.getByRole('heading', { name: 'Page introuvable', level: 1 }).waitFor();
+  assert.deepEqual(await sidebarCommands(page), railCommands);
+  assert.deepEqual(await currentCommands(), []);
+
+  // The console keeps the bar folded in a cookie of its own, which its server reads: after a reload the page
+  // arrives folded, and a browser without JavaScript gets it folded too. The cookie of the application is not written.
+  await page.goto(origin);
+  await page.reload();
+  await show.waitFor();
+  assert.deepEqual(await sidebarCommands(page), railCommands);
+  assert.deepEqual((await page.context().cookies()).filter(({ name }) => name.includes('sidebar')).map(({ name, value }) => `${name}=${value}`), ['gaia_provider_sidebar=collapsed']);
+  const served = await page.context().browser().newContext({ javaScriptEnabled: false, storageState: await page.context().storageState(), viewport: { width: 1366, height: 900 } });
+  try {
+    const arrived = await served.newPage();
+    await arrived.goto(origin);
+    await arrived.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+    assert.equal((await sidebar(arrived).boundingBox()).width, 64);
+    assert.equal((await arrived.getByRole('main').boundingBox()).x, 64);
+  } finally {
+    await served.close();
+  }
+
+  // A tooltip right of the rail names a page under the mouse and with the keyboard focus; the initials show the address.
+  await page.mouse.move(700, 400);
+  for (const [role, name, text] of [['link', 'Service IA', 'Service IA'], ['button', `Compte : ${email}`, email]]) {
+    const command = sidebar(page).getByRole(role, { name, exact: true });
+    await command.hover();
+    const tooltip = page.getByRole('tooltip');
+    await tooltip.waitFor();
+    assert.equal(await tooltip.textContent(), text);
+    const [shown, target] = [await tooltip.boundingBox(), await command.boundingBox()];
+    assert.ok(Math.abs(shown.x - (target.x + target.width + 8)) <= 0.5, `infobulle de « ${name} » à ${shown.x}`);
+    await page.mouse.move(700, 400);
+    await tooltip.waitFor({ state: 'detached' });
+  }
+  // Tab goes through the button, the three pages, the initials, then the page.
+  await page.getByRole('link', { name: 'Aller au contenu' }).focus();
+  const stops = [];
+  for (let stop = 0; stop < railCommands.length; stop += 1) {
+    await page.keyboard.press('Tab');
+    stops.push(await focusedName(page));
+  }
+  assert.deepEqual(stops, railCommands);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.getByRole('main').evaluate(main => main.contains(document.activeElement)), true);
+  await sidebar(page).getByRole('link', { name: 'Avis', exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.getByRole('tooltip').textContent(), 'Avis');
+
+  // The initials open the menu of the account right of the rail: the address, « Super administrateur » and the
+  // only « Se déconnecter » of the page. Escape closes it and gives the focus back to the initials.
+  const initials = page.getByRole('button', { name: `Compte : ${email}`, exact: true });
+  assert.equal(await initials.textContent(), 'SR');
+  await initials.click();
+  const account = page.getByRole('dialog', { name: 'Compte' });
+  await account.getByText(email, { exact: true }).waitFor();
+  await account.getByText('Super administrateur', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Se déconnecter' }).count(), 1);
+  assert.ok((await account.boundingBox()).x >= 72, `menu du compte à ${(await account.boundingBox()).x}`);
+  await page.keyboard.press('Escape');
+  await account.waitFor({ state: 'detached' });
+  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
+  assert.equal((await sidebar(page).boundingBox()).width, 64);
+
+  // Under 60rem nothing changes, even for a browser that kept the bar folded: no rail, no button of the bar,
+  // the navigation behind « Menu ».
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /barre latérale/ }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: `Compte : ${email}` }).count(), 0);
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  assert.deepEqual((await navLinks.allInnerTexts()).map(text => text.trim()), ['Espaces', 'Service IA', 'Avis']);
+  assert.equal(await page.getByRole('button', { name: 'Se déconnecter' }).count(), 1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
+  await page.setViewportSize({ width: 1366, height: 900 });
+
+  // Only its button shows the bar again, and the focus follows it; Escape never folds the bar. Open again, the
+  // console stays so after a reload, whatever the application kept for its own bar.
+  await show.click();
+  await fold.waitFor();
+  await sidebarWidth(page, 280);
+  assert.equal(await focusedName(page), 'Replier la barre latérale');
+  assert.deepEqual((await navLinks.allInnerTexts()).map(text => text.trim()), ['Espaces', 'Service IA', 'Avis']);
+  await page.keyboard.press('Escape');
+  assert.equal(await fold.count(), 1);
+  await page.context().addCookies([{ name: 'gaia_app_sidebar', value: 'collapsed', url: origin }]);
+  await page.reload();
+  await fold.waitFor();
+  assert.equal((await sidebar(page).boundingBox()).width, 280);
+
   // Legacy /modeles redirects to /service-ia.
   await page.goto(`${origin}/modeles`);
   await page.waitForURL(`${origin}/service-ia`);
@@ -156,6 +307,20 @@ try {
   await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v1`);
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
   await page.getByRole('heading', { name: 'Orion', level: 3 }).waitFor();
+
+  // The notification centres on the work area, which starts after the rail once the bar is folded (#334).
+  const notice = page.getByRole('alertdialog', { name: 'Service IA déclaré.' });
+  await notice.waitFor();
+  const noticeCentre = async () => {
+    const { x, width } = await notice.boundingBox();
+    return x + width / 2;
+  };
+  assert.ok(Math.abs(await noticeCentre() - (280 + (1366 - 280) / 2)) <= 0.5, `notification centrée à ${await noticeCentre()}, barre ouverte`);
+  await fold.click();
+  await sidebarWidth(page, 64);
+  assert.ok(Math.abs(await noticeCentre() - (64 + (1366 - 64) / 2)) <= 0.5, `notification centrée à ${await noticeCentre()}, barre repliée`);
+  await show.click();
+  await sidebarWidth(page, 280);
 
   const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 3 }) });
 
@@ -362,7 +527,15 @@ try {
   await page.getByText('Connexion d’inférence supprimée.').waitFor();
   await essaisConnection.waitFor({ state: 'detached' });
 
-  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, prix publié vs « — », Alpes/Jura et opérations #178.');
+  // « Se déconnecter », from the menu of the account of the rail, ends the session (#334).
+  await fold.click();
+  await page.getByRole('button', { name: `Compte : ${email}`, exact: true }).click();
+  await page.getByRole('dialog', { name: 'Compte' }).getByRole('button', { name: 'Se déconnecter' }).click();
+  await page.waitForURL(`${origin}/connexion`);
+  await page.goto(origin);
+  await page.waitForURL(`${origin}/connexion`);
+
+  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, prix publié vs « — », Alpes/Jura et opérations #178.');
 } finally {
   await harness.close();
 }

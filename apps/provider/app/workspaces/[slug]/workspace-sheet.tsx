@@ -15,7 +15,7 @@ const sections = ['branding', 'access', 'capabilities', 'catalogue', 'credits'] 
 export function WorkspaceSheet({ workspace, csrf, email, section, searchParams, children }: {
   workspace: Workspace;
   csrf: string;
-  email?: string;
+  email: string;
   section: WorkspaceSection;
   searchParams: WorkspaceSearchParams;
   children: ReactNode;
