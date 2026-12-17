@@ -180,7 +180,8 @@ body {
 
 /* The brand of an espace (DESIGN.md, #252): its logo alone, or its name, in typography.headline, when it has no
    logo or when the logo fails. The name holds on two lines, then « … » ; on a phone, on one line. While the logo
-   stands for it, the name stays for screen readers only. */
+   stands for it, the name stays for screen readers only. A word longer than the screen breaks where it must: it
+   never widens the page. */
 .gaia-brand {
   display: flex;
   flex-wrap: wrap;
@@ -199,7 +200,7 @@ body {
   -webkit-line-clamp: 2;
   min-inline-size: 0;
   overflow: hidden;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 @media (width < 48rem) {

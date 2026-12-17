@@ -8,7 +8,8 @@ const logo = drawing("#3B2F0B");
 // The brand of an espace in each of its states (#252): a logo that loads, a logo that fails (the bench answers
 // 404 to any file it does not hold), no logo with a short name, no logo with a name too long for two lines. Then a logo too clear for the light
 // backgrounds (#234): pale yellow, at the colour Gaia keeps for it; white, at the couleur primaire; of several
-// colours, on a plate; with a logo for a light background, which takes its place.
+// colours, on a plate; with a logo for a light background, which takes its place. Last, a name with a word longer
+// than any screen.
 const cases = [
   { id: "logo", name: "Boulangerie du Soleil", logo: { url: logo } },
   { id: "echec", name: "Carbone Architectes", logo: { url: "/logos/introuvable.png" } },
@@ -18,6 +19,7 @@ const cases = [
   { id: "blanc", name: "Neige SA", color: "#D00013", logo: { url: drawing("#FFFFFF"), correction: "primary" } },
   { id: "plaque", name: "Pastel & Cie", logo: { url: drawing("#FFFFFF", "#9CCDF1"), correction: "plate" } },
   { id: "fond-clair", name: "Pastel & Fils", logo: { url: drawing("#FFFFFF", "#9CCDF1"), correction: "plate" }, lightLogo: { url: logo } },
+  { id: "mot", name: `Atelier des Alpes ${"W".repeat(82)}` },
 ];
 
 export default function Marque() {
