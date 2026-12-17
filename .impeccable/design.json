@@ -311,6 +311,10 @@
       "table-header": {
         "displayName": "Table header",
         "purpose": "En-têtes de tableau et de groupe dans la barre de gauche."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Bouts et blocs de code des réponses du chat, en Geist Mono."
       }
     },
     "shadows": [

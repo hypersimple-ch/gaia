@@ -72,6 +72,11 @@ typography:
     fontSize: "0.8125rem"
     fontWeight: 500
     lineHeight: 1.3
+  code:
+    fontFamily: "Geist Mono, ui-monospace, monospace"
+    fontSize: "0.84375rem"
+    fontWeight: 400
+    lineHeight: 1.5
 rounded:
   controle: "999px"
   cercle: "999px"
@@ -496,8 +501,8 @@ exception qui ne couvre plus rien est signalée.
 **Body Font:** Geist (repli : system-ui, sans-serif), graisses 400 et 500
 
 **Character:** Outfit donne aux titres la voix de la marque, ronde et posée ; Geist porte tout
-le reste, neutre et très lisible en petit. Licence SIL OFL 1.1 pour les deux. Geist Mono, police
-des étiquettes de la marque, ne sert pas dans l'application. La typographie reste celle de Gaia
+le reste, neutre et très lisible en petit. Licence SIL OFL 1.1 pour les trois. Geist Mono, police
+des étiquettes de la marque, sert dans l'application au seul code des réponses du chat (#318). La typographie reste celle de Gaia
 dans l'espace de tous les clients.
 Si ces polices arrivent après le premier affichage, l’écran garde les polices de repli jusqu’à la navigation suivante.
 
@@ -518,6 +523,9 @@ Si ces polices arrivent après le premier affichage, l’écran garde les police
   barre de gauche. Sans capitales ni interlettrage.
   Exception pour les tableaux de consultation qui adoptent `GaiaTable` : la référence
   « Membres » conserve la graisse 600 (voir `DESIGN.md`).
+- **Code** (Geist Mono 400, 13,5 px, 1,5) : les blocs de code des réponses du chat. Un bout de code
+  dans une phrase prend 0,875 fois la taille de sa phrase. Une citation se signale par un trait
+  de 1 px à sa gauche, en gris texte et en italique.
 
 ### Named Rules
 **La règle « tout en rem ».** Les tailles sont données en `rem` : elles doivent suivre le

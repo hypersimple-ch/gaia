@@ -6,6 +6,8 @@
   --gaia-table-action-height: 2.5rem;
   --font-sans: var(--gaia-font-geist, Geist), system-ui, sans-serif;
   --font-display: var(--gaia-font-outfit, Outfit), var(--font-sans);
+  /* The code of the chat's answers (DESIGN.md, typography.code). */
+  --font-mono: var(--gaia-font-geist-mono, "Geist Mono"), ui-monospace, monospace;
   --foreground: #0f1115;
   --muted: #5b6270;
   --surface: #fff;
@@ -2199,11 +2201,13 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   vertical-align: middle;
 }
 
+/* A quotation: a 1 px line on its side, its text grey and in italics (#318). */
 .gaia-markdown blockquote {
   margin: 0 0 0.75em;
   padding: 0.25em 0 0.25em 0.875em;
-  border-inline-start: 3px solid var(--field-border);
+  border-inline-start: 1px solid var(--field-border);
   color: var(--muted);
+  font-style: italic;
 }
 
 .gaia-markdown blockquote > :last-child {
@@ -2216,8 +2220,10 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   border-block-start: 1px solid var(--border);
 }
 
+/* Code in a sentence: Geist Mono (DESIGN.md, typography.code), at 0.875 times the size of its sentence, so that it
+   keeps its place in a heading as in a paragraph. */
 .gaia-markdown code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.875em;
   background: var(--neutral-surface);
   padding: 0.125em 0.375em;
@@ -2296,9 +2302,12 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   overflow-wrap: normal;
 }
 
+/* A block of code (DESIGN.md, code-block): typography.code. */
 .gaia-markdown-pre code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.84375rem;
+  font-weight: 400;
+  line-height: 1.5;
   background: transparent;
   padding: 0;
   border-radius: 0;

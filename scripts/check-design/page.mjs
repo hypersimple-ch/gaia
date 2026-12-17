@@ -875,7 +875,9 @@ function drawnRadii(corners, width, height) {
 const continuous = ['squircle', 'superellipse(2)'];
 
 // The family a text is set in: the first of the list, whatever its quotes and letter case.
-const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').toLowerCase();
+// The first family of a list, compared without case nor spaces: next/font names a face after the variable that
+// loads it, « geistMono » for « Geist Mono ».
+const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, '').toLowerCase();
 
 // The colours of the displayed espace that nuit and the nuances de marque stand for, as expected colours.
 // Under Gaia par défaut, they are the tokens themselves, named as DESIGN.md names them.
