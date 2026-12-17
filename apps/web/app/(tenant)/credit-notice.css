@@ -14,5 +14,6 @@
   background: var(--auth-neutral-surface);
 }
 
-.credit-notice-content svg { flex: none; }
-.credit-notice-content p { flex: 1 1 14rem; }
+/* The pictogram and the text are one block, centred beside « Marquer comme lue » when it stays on their line:
+   the pictogram then sits on the first line of the text, however many lines it takes. */
+.credit-notice-content p { display: flex; gap: 0.75rem; flex: 1 1 14rem; }

@@ -17,16 +17,17 @@
 
 .tenant-settings-status {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.375rem;
   color: var(--foreground);
   overflow-wrap: anywhere;
 }
 
+/* The pictogram keeps its size and stays on the first line when the address wraps (.gaia-text-pictogram). */
 .tenant-settings-status svg {
-  flex: none;
-  inline-size: 0.9375rem;
-  block-size: 0.9375rem;
+  --gaia-pictogram-size: 0.9375rem;
+  inline-size: var(--gaia-pictogram-size);
+  block-size: var(--gaia-pictogram-size);
 }
 
 .tenant-settings-account {

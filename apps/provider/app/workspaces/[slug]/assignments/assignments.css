@@ -8,7 +8,6 @@
 .assignments-routes {
   display: grid;
   gap: 0.75rem;
-  inline-size: min(100%, 46rem);
 }
 
 .assignments-routes h3,
@@ -110,8 +109,8 @@
 }
 
 .assignments-missing .assignments-route-title strong { color: var(--rouge-texte); }
-.assignments-flag { display: flex; align-items: baseline; gap: 0.375rem; color: var(--muted); font-size: 0.875rem; }
-.assignments-flag .notice-icon { color: var(--rouge-texte); }
+.assignments-flag { display: flex; align-items: flex-start; gap: 0.375rem; color: var(--muted); font-size: 0.875rem; }
+.assignments-flag svg { color: var(--rouge-texte); }
 .assignments-approval { color: var(--muted); font-size: 0.875rem; }
 
 .assignments-preview { display: grid; gap: 1rem; min-inline-size: 0; }

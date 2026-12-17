@@ -233,7 +233,7 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
                 </span>
                 <span>Modèle : <GaiaCode>{row.modelId}</GaiaCode></span>
               </div>
-              {!row.available && <span className="assignments-flag"><Pictogram name="alerte" className="notice-icon" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
+              {!row.available && <span className="assignments-flag"><Pictogram name="alerte" className="gaia-text-pictogram" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
               <span className="assignments-route-tariffs">{row.inputCreditsPerMillion} / {row.outputCreditsPerMillion} crédits IA par million de tokens (entrée / sortie)</span>
               {row.approvedBy && <span className="assignments-approval">Approuvée par {row.approvedBy}{row.approvedAt ? ` le ${formatApprovalDate(row.approvedAt)}` : ''}</span>}
             </li>

@@ -661,6 +661,15 @@ body {
   flex: none;
 }
 
+/* DESIGN.md: under forced colours, a pictogram takes the colour of the text beside it, the one its reader
+   chose. Chromium keeps the colour a rule gives an svg (forced-color-adjust: preserve-parent-color, its
+   default, only replaces an inherited colour): this rule takes it back from every rule, here and in the
+   applications. The tick of a selected choice alone takes the selection colour of the system (Highlight),
+   with a rule of its own that is !important too. */
+@media (forced-colors: active) {
+  svg { color: inherit !important; }
+}
+
 .gaia-visually-hidden {
   position: absolute;
   inline-size: 1px;
@@ -1138,13 +1147,23 @@ body {
 
 .notice {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 0.5rem;
   border: 1px solid var(--field-border);
   border-radius: 12px;
   padding: 0.625rem 0.875rem;
   color: var(--foreground);
   font-size: 0.875rem;
+}
+
+/* DESIGN.md: a pictogram before a text keeps its size when the text wraps, and its middle lies on the middle
+   of the first line of the text. `1lh` is the line of the box that holds the pictogram, which the text beside
+   it shares. A pictogram of another size than 18 px gives it in --gaia-pictogram-size. An application gives
+   the class gaia-text-pictogram to a pictogram of its own that it places before a text. */
+:is(.notice-icon, .gaia-action-toast-indicator, .gaia-text-pictogram) {
+  flex: none;
+  align-self: flex-start;
+  margin-block-start: calc((1lh - var(--gaia-pictogram-size, 1.125rem)) / 2);
 }
 
 .notice[data-error] { border-color: var(--rouge-texte); background: var(--rouge-fond); }
@@ -1191,7 +1210,7 @@ body {
 .gaia-action-toast-message { flex: 1; min-width: 0; }
 .gaia-action-toast-title { display: block; font-weight: 600; }
 .gaia-action-toast-description { display: block; color: var(--muted); }
-.gaia-action-toast-indicator { flex: none; color: inherit; }
+.gaia-action-toast-indicator { color: inherit; }
 .gaia-action-toast[data-error] .gaia-action-toast-indicator { color: var(--rouge-texte); }
 
 .gaia-action-toast-close {
@@ -1249,12 +1268,10 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .auth-panel .notice {
-  align-items: flex-start;
   border-radius: var(--auth-notice-radius);
 }
 
 .auth-panel .notice-icon {
-  margin-block-start: calc((1lh - 1.125rem) / 2);
   color: var(--muted);
 }
 
@@ -1556,13 +1573,20 @@ body:has(.auth-panel) .gaia-action-toast-close {
 .gaia-heading-info {
   display: flex;
   flex-wrap: nowrap;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 0.375rem;
   min-inline-size: 0;
 }
 
 .gaia-heading-info > :first-child {
   min-inline-size: 0;
+}
+
+/* DESIGN.md: the ⓘ button that follows a heading has its middle on the middle of the first line of the heading.
+   `1lh` would be the line of the button, not that of the heading: whoever sets the font of a heading gives its
+   line in --gaia-heading-line (font size × line height). Without it, the button starts where the heading does. */
+.gaia-heading-info > .gaia-info-button {
+  margin-block: calc((var(--gaia-heading-line, 2rem) - 2rem) / 2);
 }
 
 .gaia-button.gaia-icon-button.gaia-info-button {

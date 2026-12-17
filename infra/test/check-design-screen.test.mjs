@@ -40,16 +40,17 @@ function designRoot(t, header) {
 // One run of the check over static pages, one after the other, given the component entries, the selectors
 // and the exceptions of a minimal DESIGN.md: the findings of the pages, then those of the whole run. The
 // pages are 1366 px wide unless `width` is given, and rendered under forced-colours emulation with
-// `forcedColours`. The findings of the rules that have tests of their own (contrast, distinction, errors,
-// overflow, forced colours, logo) are left out, unless `all` is set.
-async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false }) {
+// `forcedColours`, in the dark theme of the system with `colorScheme: 'dark'`. The findings of the rules
+// that have tests of their own (contrast, distinction, errors, overflow, forced colours, pictograms, logo)
+// are left out, unless `all` is set.
+async function run(t, { components, selecteurs, exceptions, pages, apparence = gaiaParDefaut, all = false, width = 1366, forcedColours = false, colorScheme = 'light' }) {
   const root = designRoot(t, { components, selecteurs, exceptions });
   const check = screenCheck(readHeader(root));
   const found = [];
   for (const body of pages) {
     const page = await browser.newPage({ viewport: { width, height: 768 } });
     t.after(() => page.close());
-    if (forcedColours) await page.emulateMedia({ forcedColors: 'active' });
+    if (forcedColours) await page.emulateMedia({ forcedColors: 'active', colorScheme });
     // The logo of the apparence is served at its fictitious address, as the command serves it.
     await page.route(`${logoOrigin}/**`, (route) => route.fulfill(logoResponse(route.request().url(), [apparence])));
     await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
@@ -1397,8 +1398,8 @@ test('contraste-focus: an indicator a framework shows only once a key is pressed
     </script>`, { rules: ['contraste-focus'] }), []);
 });
 
-// The rules of errors, overflow and forced colours, tested on their own; the tests above leave them out.
-const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees'];
+// The rules of errors, overflow, forced colours and pictograms, tested on their own; the tests above leave them out.
+const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees', 'pictogramme-ligne', 'pictogramme-taille'];
 
 // The findings of one of these rules for one static page, as « rule element ».
 async function screenRule(t, rule, body, { width = 390, ...options } = {}) {
@@ -1569,6 +1570,46 @@ test('couleurs-forcees: a read-only field the keyboard reaches is a control; one
   ]);
 });
 
+// A pictogram of 18 px, drawn in the colour of its text as those of @gaia/ui are, with the given class and style.
+const pictogram = (name, style = '', shape = 'fill="none" stroke="currentColor"') => `<svg class="${name}" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="${style}">
+  <path d="M5 12.5l4.5 4.5L19 7.5" ${shape} stroke-width="1.5"/></svg>`;
+
+test('couleurs-forcees: a pictogram in a colour of its own is reported; in the colour of the text beside it, in Highlight or under forced-color-adjust: none, it is silent', async (t) => {
+  const page = `<div style="color: #0F1115">
+    <p>${pictogram('rouge', 'color: #D4574E')} Erreur</p>
+    <p>${pictogram('trait-nuit', '', 'fill="#263E6C" stroke="#263E6C"')} Invitation prête</p>
+    <p>${pictogram('texte')} Information</p>
+    <p>${pictogram('herite', 'color: inherit')} Information</p>
+    <a href="/espaces" style="color: #263E6C">${pictogram('lien')} Espaces</a>
+    <button style="border: 1px solid; color: #5B6270">${pictogram('bouton')} Actualiser</button>
+    <p>${pictogram('selection', 'color: Highlight')} Modèle choisi</p>
+    <p style="forced-color-adjust: none">${pictogram('garde', 'color: #D4574E')} Aperçu de couleur</p>
+    <p>${pictogram('garde-lui-meme', 'color: #D4574E; forced-color-adjust: none')} Logo</p>
+    <p>${pictogram('absent', 'color: #D4574E; display: none')} Absent</p>
+    <p class="google">${pictogram('exempte', 'color: #D4574E')} Google</p>
+  </div>`;
+  const exceptions = [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }];
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', page, { forcedColours: true, exceptions }),
+    ['couleurs-forcees svg.rouge', 'couleurs-forcees svg.trait-nuit']);
+  // In the dark theme of the system, the text is white on black. The borders are measured against a white
+  // page, as the command renders it: only the pictograms are compared here.
+  const dark = await screenRule(t, 'couleurs-forcees', page, { forcedColours: true, colorScheme: 'dark', exceptions });
+  assert.deepEqual(dark.filter((finding) => finding.includes(' svg.')), ['couleurs-forcees svg.rouge', 'couleurs-forcees svg.trait-nuit']);
+  assert.deepEqual(await screenRule(t, 'couleurs-forcees', page, { exceptions }), [], 'hors couleurs forcées');
+});
+
+test('couleurs-forcees: a finding on a pictogram names the colour found and the colour of the text beside it', async (t) => {
+  const { findings } = await run(t, {
+    components: {}, selecteurs: {}, all: true, forcedColours: true,
+    pages: [`<p style="color: #0F1115">${pictogram('rouge', 'color: #D4574E')} Erreur</p>`],
+  });
+  assert.equal(findings.length, 1, JSON.stringify(findings));
+  const [{ rule, element, found, expected, message, box }] = findings;
+  assert.deepEqual({ rule, element, found, expected }, { rule: 'couleurs-forcees', element: 'svg.rouge', found: '#D4574E', expected: '#000000' });
+  assert.deepEqual({ width: box.width, height: box.height }, { width: 18, height: 18 });
+  assert.match(message, /pictogramme en #D4574E.*couleur du texte à côté \(#000000\).*Highlight/);
+});
+
 test('couleurs-forcees: under forced colours only this rule applies; otherwise it does not', async (t) => {
   const page = `<div style="width: 600px"><p style="color: #C3CCD7">Pâle</p>
     <input aria-label="Adresse" aria-invalid="true"><button class="piece" style="border: 0; background: #F1F4F8">Envoyer</button></div>`;
@@ -1578,6 +1619,90 @@ test('couleurs-forcees: under forced colours only this rule applies; otherwise i
   const usual = (await run(t, design)).findings.map((finding) => finding.rule);
   assert.ok(!usual.includes('couleurs-forcees'), JSON.stringify(usual));
   for (const rule of ['fond', 'sans-fiche', 'contraste-texte', 'erreur-sans-phrase', 'debordement']) assert.ok(usual.includes(rule), rule);
+});
+
+// A text of one to three lines.
+const linesOf = (count) => ['Impossible d’actualiser.', 'Les dernières données', 'sont affichées.'].slice(0, count).join('<br>');
+
+// An encadré as @gaia/ui draws it: a pictogram of 18 px, then its text of `lines` lines. With `delta`, the
+// middle of the pictogram is put `delta` px below the middle of the first line of the text, as the page
+// itself measures it, whatever the font of the machine; without, the encadré lays it out with `align`.
+const encadre = ({ delta, lines = 3, align = 'flex-start', icon = 'flex: none', text = linesOf(lines) } = {}) => `
+  <p class="encadre" style="display: flex; align-items: ${align}; gap: 8px; width: 300px; padding: 10px 14px; font: 14px/1.5 sans-serif">
+    ${pictogram('alerte', icon)}<span>${text}</span></p>
+  ${delta === undefined ? '' : `<script>
+    const range = document.createRange();
+    const text = document.querySelector('.encadre span').firstChild;
+    range.setStart(text, 0);
+    range.setEnd(text, 1);
+    const line = range.getClientRects()[0];
+    const icon = document.querySelector('.encadre svg');
+    const box = icon.getBoundingClientRect();
+    icon.style.marginTop = \`\${line.top + line.height / 2 - (box.top + box.height / 2) + ${delta}}px\`;
+  </script>`}`;
+
+test('pictogramme-ligne: a pictogram before a text whose middle is more than 1 px from the middle of the first line is reported', async (t) => {
+  for (const sign of [1, -1]) {
+    await fourLimits(t, 'pictogramme-ligne', {
+      violation: encadre({ delta: 4 * sign }), pass: encadre({ delta: 0 }), exact: encadre({ delta: sign }), past: encadre({ delta: 1.25 * sign }),
+    });
+  }
+  // Centred on its three lines, it is one line too low; on one line, the middle of the text is that of its first line.
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', encadre({ align: 'center' })), ['pictogramme-ligne svg.alerte']);
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', encadre({ align: 'center', lines: 1 })), []);
+  for (const lines of [1, 3]) assert.deepEqual(await screenRule(t, 'pictogramme-ligne', encadre({ delta: 0, lines }), { width: 1366 }), [], `${lines} ligne(s), à 1366 px`);
+});
+
+test('pictogramme-taille: a pictogram before a text that its box shrinks is reported; one that keeps its size is silent', async (t) => {
+  // Without `flex: none`, a text too long for its line takes the width of the pictogram.
+  const long = 'Impossible d’actualiser les crédits. Les dernières données disponibles sont affichées.';
+  const shrunk = encadre({ icon: '', text: long });
+  assert.deepEqual(await screenRule(t, 'pictogramme-taille', shrunk), ['pictogramme-taille svg.alerte']);
+  assert.deepEqual(await screenRule(t, 'pictogramme-taille', encadre({ icon: 'flex: none', text: long })), []);
+  assert.deepEqual(await screenRule(t, 'pictogramme-taille', encadre({ icon: '', lines: 1 })), [], 'un texte court ne rétrécit rien');
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, width: 390, pages: [shrunk] });
+  const [{ found, expected, message }] = findings.filter((finding) => finding.rule === 'pictogramme-taille');
+  assert.equal(expected, '18px × 18px');
+  assert.match(found, /^[\d.]+px × 18px$/);
+  assert.ok(Number.parseFloat(found) < 18, found);
+  assert.match(message, /pictogramme rétréci devant le texte « Impossible d’actualiser les crédits\. Les… »/);
+});
+
+test('pictogramme-taille: the page is left as it was', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 768 } });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html>${encadre({ icon: 'color: #D4574E', text: 'Impossible d’actualiser les crédits. Les dernières données disponibles sont affichées.' })}${encadre({ icon: '' })}`);
+  const before = await page.content();
+  await screenCheck(readHeader(designRoot(t, { components: {}, selecteurs: {} }))).inspect(page, gaiaParDefaut);
+  assert.equal(await page.content(), before);
+});
+
+// A heading of `lines` lines followed by the ⓘ button of @gaia/ui, 32 px high, laid out with `align`.
+const headingInfo = ({ align, lines = 1, margin = '0' }) => `<div style="display: flex; align-items: ${align}; gap: 6px; width: 300px">
+  <h3 style="font: 600 19px/1.3 sans-serif">${linesOf(lines)}</h3>
+  <button class="gaia-info-button" aria-label="Informations" style="flex: none; width: 32px; height: 32px; padding: 0; border: 0; margin-top: ${margin}">${pictogram('info')}</button></div>`;
+
+test('pictogramme-ligne: the ⓘ button that follows a heading is measured against the first line of the heading', async (t) => {
+  // 19 px at 1.3 is a line of 24.7 px: a button of 32 px sits 3.65 px above it to share its middle.
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', headingInfo({ align: 'flex-start', margin: '-3.65px' })), []);
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', headingInfo({ align: 'flex-start', margin: '-3.65px', lines: 2 })), []);
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', headingInfo({ align: 'center' })), []);
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', headingInfo({ align: 'center', lines: 2 })), ['pictogramme-ligne button.gaia-info-button « Informations »']);
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', headingInfo({ align: 'flex-start' })), ['pictogramme-ligne button.gaia-info-button « Informations »']);
+});
+
+test('pictogramme-ligne: a pictogram inside a control, hidden, exempted, or whose text does not start beside it is silent', async (t) => {
+  const off = 'display: flex; align-items: flex-start; gap: 8px; width: 300px; font: 14px/1.5 sans-serif';
+  const high = pictogram('alerte', 'flex: none; margin-top: -6px');
+  assert.deepEqual(await screenRule(t, 'pictogramme-ligne', `
+    <p class="temoin" style="${off}">${high}<span>Témoin</span></p>
+    <button style="${off}; border: 1px solid">${high}<span>Actualiser</span></button>
+    <a href="/espaces" style="${off}">${high}<span>Espaces</span></a>
+    <p style="${off}; display: none">${high}<span>Absent</span></p>
+    <p class="google" style="${off}">${high}<span>Google</span></p>
+    <div style="display: grid; justify-items: center; width: 300px; font: 14px/1.5 sans-serif">${high}<p>Aucun espace : le texte est sous le pictogramme.</p></div>
+    <p style="${off}"><span>Limite atteinte</span>${high}</p>`,
+  { exceptions: [{ selecteur: '.google', raison: 'Aspect imposé par Google.' }] }), ['pictogramme-ligne svg.alerte']);
 });
 
 // A page `height` px tall, on nuit, with a button at the bottom that shows a border under forced colours only:

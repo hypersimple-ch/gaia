@@ -85,7 +85,7 @@ export function GoogleToolsEditor({ slug, name, csrf, initialSetting, brokerConf
   }
 
   return (
-    <section className="gaia-form" aria-label="Réglages des outils métier Google">
+    <section className="gaia-form provider-prose" aria-label="Réglages des outils métier Google">
       {!brokerConfigured && (
         <p className="provider-muted">Les outils Google ne sont pas configurés chez le fournisseur.</p>
       )}
