@@ -60,7 +60,7 @@
 
 .branding-sample-action {
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--gaia-primary-border);
+  border: 1px solid var(--gaia-accent);
   border-radius: var(--field-radius);
   background: var(--gaia-accent);
   color: var(--gaia-accent-text);

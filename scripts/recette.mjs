@@ -833,7 +833,10 @@ async function replay(page) {
   const readTime = page.locator('.inventory-follow-up time');
   async function expectView(pending, anchor = '') {
     await page.waitForURL(`${supplier}/${pending ? '?vue=a-traiter' : ''}${anchor}`);
-    equal(await filter.innerText(), pending ? 'À traiter' : 'Tous les états', 'Filtre état');
+    // The address changes before the filter is drawn again: the filter is given the time to follow it.
+    const expected = pending ? 'À traiter' : 'Tous les états';
+    await filter.filter({hasText: expected}).waitFor().catch(() => {});
+    equal(await filter.innerText(), expected, 'Filtre état');
   }
   await expectView(false);
   const inventorySession = await fontSession(page);
@@ -2027,9 +2030,13 @@ async function replay(page) {
   const submit = page.getByRole('button', {name:'Continuer', exact:true});
   await submit.waitFor();
   await assertEnterpriseSignInBrand('Atelier du Léman', '');
-  equal(await rendered(submit, 'background-color'), rgb(255, 249, 245), 'Fond presque blanc conservé');
+  // The couleur primaire corrigée: an almost white colour is darkened until white sets it off at 1.30:1, hue
+  // and saturation kept (#FFDAC2 is 1.308:1 on white), and no border of another tint goes around it.
+  const paleFill = rgb(255, 218, 194);
+  equal(await rendered(submit, 'background-color'), paleFill, 'Fond presque blanc assombri');
+  equal(await rendered(submit, 'border-top-color'), paleFill, 'Bouton clair sans contour d’une autre teinte');
+  await assertContrast('Fond du bouton clair', 1.3, submit, 'background-color', signInPanel);
   await assertContrast('Libellé du bouton clair', 4.5, submit, 'color', submit);
-  await assertPaintedContrast('Bordure du bouton clair', submit, 'border-top', signInPanel);
   await assertPaintedContrast('Bordure du champ e-mail', addressField, 'border-top', signInPanel);
   await addressField.fill(email);
   await page.keyboard.press('Tab');

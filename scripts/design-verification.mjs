@@ -143,14 +143,14 @@ const measures = removedMeasures.map(({ id, title, commit, file, pattern, specim
   id, title, file, specimens, removed: removedItem(commit, file, pattern), commit: commitsOf(git('show', '-s', format, '--date=short', commit))[0],
 }));
 
-// The border of the fields: each value of --field-border in the style sheet of @gaia/ui, with the rule that
-// sets it, and gris-champ in DESIGN.md; with a screenshot of the connexion and of a field of the application.
+// The border of the fields: each value written for --field-border in the style sheet of @gaia/ui (or for
+// --gris-champ, which it reads since #250), with the rule that sets it, and gris-champ in DESIGN.md; with a screenshot of the connexion and of a field of the application.
 const sheet = 'packages/ui/src/styles.css';
 const sheetLines = readFileSync(join(root, sheet), 'utf8').split('\n');
 const borders = new Map();
 const add = (value, where) => borders.set(value.toUpperCase(), [...(borders.get(value.toUpperCase()) ?? []), where]);
 sheetLines.forEach((line, index) => {
-  const value = /--field-border:\s*(#[0-9a-f]{3,8})/i.exec(line)?.[1];
+  const value = /--(?:field-border|gris-champ):\s*(#[0-9a-f]{3,8})/i.exec(line)?.[1];
   if (!value) return;
   let rule = index;
   while (rule > 0 && !sheetLines[rule].includes('{')) rule -= 1;

@@ -39,9 +39,10 @@ export const drifts = [
   { rule: 'sans-fiche', element: 'a#derive-sans-fiche « Lien planté »', under: notForced },
   // A text clipped by its box, which the check measures at 390 px.
   { rule: 'texte-coupe', element: 'p#derive-texte « Texte planté trop long pour sa boîte »', under: notForced },
-  // A selection indicator drawn in the couleur primaire alone: #F2C94C on white is 1,6:1. Rouge (4,5:1) and
-  // Gris (3,4:1) stay above 3:1.
-  { rule: 'contraste-selection', element: 'span#derive-selection', under: (pass) => notForced(pass) && pass.apparence.nom === 'Jaune' },
+  // A selection indicator drawn in a couleur primaire of its own, paler than the theme of an espace lets one
+  // be: #FFF3B0 on white is 1,12:1, below 1,3:1. Drawn in the couleur primaire of the pass, it would be silent
+  // under every apparence: the palest, Jaune, is 1,58:1.
+  { rule: 'contraste-selection', element: 'span#derive-selection', under: notForced },
 ];
 
 // The findings the planted copy must add, over the passes of one part of the check.
@@ -53,11 +54,12 @@ export const expectedDrift = (passes) => passes.flatMap((pass) => drifts.filter(
 // The page the drift is planted in, from the root of a checkout: the connexion screen of the application.
 export const plantedPage = 'apps/web/app/(tenant)/connexion/page.tsx';
 
-// The drift as it is planted, at the end of the connexion panel: one element per drift (see `drifts`), and
-// a rule that rounds the large primary buttons of this panel only. In a block of its own: under the panel,
-// a link would take its links' look.
+// The drift as it is planted, at the end of the connexion panel: one element per drift (see `drifts`), a
+// rule that rounds the large primary buttons of this panel only, and one that passes a pale couleur primaire
+// to the selection indicator alone, as the theme of an espace passes its own to a screen. In a block of its
+// own: under the panel, a link would take its links' look.
 const plant = `      <div id="derive">
-        <style>{\`.auth-panel:has(#derive) .gaia-action-button[data-variant="primary"][data-size="lg"] { border-radius: 4px; }\`}</style>
+        <style>{\`.auth-panel:has(#derive) .gaia-action-button[data-variant="primary"][data-size="lg"] { border-radius: 4px; } #derive-selection { --gaia-accent: #FFF3B0; }\`}</style>
         <span id="derive-nuit" style={{ display: "block", height: 2, background: "#263E6C" }} />
         <a id="derive-sans-fiche" href="#derive" style={{ color: "inherit" }}>Lien planté</a>
         <p id="derive-texte" style={{ maxWidth: "4rem", overflow: "hidden", whiteSpace: "nowrap" }}>Texte planté trop long pour sa boîte</p>

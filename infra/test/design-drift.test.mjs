@@ -90,15 +90,17 @@ test('each part of the check expects the planted drift under its own apparences,
   const nuit = (apparence) => `apparence · connexion · span#derive-nuit · ${apparence}`;
   const link = (apparence) => `sans-fiche · connexion · a#derive-sans-fiche « Lien planté » · ${apparence}`;
   const clipped = (apparence) => `texte-coupe · connexion · p#derive-texte « Texte planté trop long pour sa boîte » · ${apparence}`;
-  const selection = 'contraste-selection · connexion · span#derive-selection · Jaune';
+  const selection = (apparence) => `contraste-selection · connexion · span#derive-selection · ${apparence}`;
   // Part 1: Gaia par défaut and Presque noir; part 2: Gaia par défaut with forced colours, and Rouge; part 3:
-  // Jaune and Gris. Under Gaia par défaut, nuit is the couleur primaire.
+  // Jaune and Gris. Under Gaia par défaut, nuit is the couleur primaire. The selection indicator is planted
+  // with a couleur primaire of its own, below 1.3:1 on white whatever the apparence.
   assert.deepEqual(keys('1/3'), [nuit('Presque noir'), radius('Gaia par défaut'), radius('Presque noir'),
-    link('Gaia par défaut'), link('Presque noir'), clipped('Gaia par défaut'), clipped('Presque noir')].sort());
-  assert.deepEqual(keys('2/3'), [nuit('Rouge'), radius('Rouge'), link('Rouge'), clipped('Rouge')].sort());
-  assert.deepEqual(keys('3/3'), [nuit('Jaune'), nuit('Gris'), selection, radius('Jaune'), radius('Gris'),
+    link('Gaia par défaut'), link('Presque noir'), clipped('Gaia par défaut'), clipped('Presque noir'),
+    selection('Gaia par défaut'), selection('Presque noir')].sort());
+  assert.deepEqual(keys('2/3'), [nuit('Rouge'), radius('Rouge'), link('Rouge'), clipped('Rouge'), selection('Rouge')].sort());
+  assert.deepEqual(keys('3/3'), [nuit('Jaune'), nuit('Gris'), selection('Jaune'), selection('Gris'), radius('Jaune'), radius('Gris'),
     link('Jaune'), link('Gris'), clipped('Jaune'), clipped('Gris')].sort());
-  assert.equal(expectedDrift(shardOf().passes).length, 5 + 4 + 5 + 5 + 1);
+  assert.equal(expectedDrift(shardOf().passes).length, 5 + 4 + 5 + 5 + 5);
 });
 
 test('the drift is planted in the connexion page of a copy, once, and only there', () => {
@@ -116,6 +118,10 @@ test('the drift is planted in the connexion page of a copy, once, and only there
     }
     // The large primary buttons of this screen only: the rule names the planted block.
     assert.match(planted, /\.auth-panel:has\(#derive\) \.gaia-action-button\[data-variant="primary"\]\[data-size="lg"\] \{ border-radius: 4px; \}/);
+    // The selection indicator is drawn in the couleur primaire in force on it, one of its own: #FFF3B0, which
+    // is 1.12:1 on white, below the 1.3:1 the theme of an espace keeps.
+    assert.match(planted, /#derive-selection \{ --gaia-accent: #FFF3B0; \}/);
+    assert.match(planted, /id="derive-selection" aria-current="true" style=\{\{[^}]*background: "var\(--gaia-accent\)"/);
     assert.equal(readFileSync(join(repository, plantedPage), 'utf8'), source);
   } finally {
     rmSync(root, { recursive: true, force: true });

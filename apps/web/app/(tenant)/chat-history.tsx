@@ -127,7 +127,7 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
       <nav aria-label="Historique privé">
       {groupHistory(threads).map(group => <section key={group.label}>
         <h2>{group.label}</h2>
-        {group.threads.map(thread => <div className="chat-history-row" key={thread.id} data-selected={selected === thread.id || undefined}>
+        {group.threads.map(thread => <div className="chat-history-row" key={thread.id} data-selected={selected === thread.id || undefined} data-sidebar-current={selected === thread.id || undefined}>
           <Button aria-current={selected === thread.id ? 'page' : undefined} onPress={() => navigate(thread.id)} isDisabled={disabled || busy}>{thread.title || 'Sans titre'}</Button>
           <HistoryActions thread={thread} onAction={setAction} disabled={disabled || busy} />
         </div>)}

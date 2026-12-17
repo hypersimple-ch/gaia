@@ -9,11 +9,14 @@ import {
 } from "react-aria-components";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pictogram } from "./notice";
+import { useScreenTheme } from "./screen-theme";
 
 type ActionResult = { title?: string; description?: string; error?: boolean; href?: string; linkLabel?: string };
 
 export function ActionToast({ title, description, error, href, linkLabel, onDismiss }: ActionResult & { onDismiss?: () => void }) {
   const visible = useRef<HTMLDivElement>(null);
+  // The region opens in a portal, outside the screen: it takes the theme of the espace with it.
+  const theme = useScreenTheme();
   const [queue] = useState(() => new ToastQueue<ActionResult>({
     maxVisibleToasts: 1,
     wrapUpdate(notify, action) {
@@ -39,7 +42,7 @@ export function ActionToast({ title, description, error, href, linkLabel, onDism
 
   if (!hasToasts) return null;
   return (
-    <ToastRegion queue={queue} className="gaia-action-toast-region" aria-label="Notifications">
+    <ToastRegion queue={queue} className="gaia-action-toast-region" style={theme} aria-label="Notifications">
       {({ toast }) => (
         <Toast ref={visible} toast={toast} className="gaia-action-toast" data-error={toast.content.error || undefined}>
           <Pictogram className="gaia-action-toast-indicator" name={toast.content.error ? "alerte" : "coche"} />
