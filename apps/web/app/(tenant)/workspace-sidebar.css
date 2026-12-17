@@ -4,7 +4,7 @@
 .gaia-shell:has(.workspace-sidebar) > .gaia-brand img { max-width: 8.25rem; max-height: 3rem; object-fit: contain; }
 .gaia-shell:has(.workspace-sidebar) > .gaia-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gaia-shell .private-chat, .workspace-admin-frame { display: grid; grid-template-columns: var(--workspace-rail) minmax(0, 1fr); min-height: 100dvh; align-items: start; }
-.workspace-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; min-width: 0; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, #eef2f6), var(--gaia-sidebar-bottom, #f7f9fb) 60%); border-inline-end: 1px solid #ebeef2; }
+.workspace-sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; min-width: 0; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%); border-inline-end: 1px solid #ebeef2; }
 .workspace-sidebar-body { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
 .workspace-destinations { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
 /* A focus ring is drawn 4 px around its control (2 px away, 2 px wide), and the shadow of the row in progress
@@ -19,7 +19,7 @@
 /* A text button of the bar (DESIGN.md, button-secondary): 36 px on a computer, 40 px on a phone. */
 .workspace-admin-new { min-height: 2.5rem; }
 @media (width >= 48rem) { .workspace-admin-new { min-height: 2.25rem; } }
-.workspace-nav-link:hover { background: var(--accent-soft, #e5e8ed); }
+.workspace-nav-link:hover { background: var(--gaia-accent-soft, #e5e8ed); }
 button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; background: transparent; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; }
 /* Under forced colours a button shows that it is one by its outline; the links beside it need none. */
 @media (forced-colors: active) { button.workspace-nav-link { border: 1px solid ButtonText; } }
@@ -39,8 +39,8 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
 .workspace-account summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* The title of a conversation is a rectangle in a rounded row: with the focus, the ring goes around the row. */
 @supports selector(:has(*)) {
-  .workspace-sidebar .chat-history-row:has(> button:first-child:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .workspace-sidebar .chat-history-row > button:first-child:focus-visible { outline: none; }
+  .workspace-sidebar .chat-history-row:has(> button:first-child:is(:focus-visible, [data-focus-visible])) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .workspace-sidebar .chat-history-row > button:first-child:is(:focus-visible, [data-focus-visible]) { outline: none; }
 }
 .workspace-avatar { display: grid; place-items: center; flex: none; border-radius: 50%; width: 1.75rem; height: 1.75rem; background: var(--gaia-user-bubble, #dde4ec); color: var(--foreground); font-weight: 600; }
 .workspace-identity { flex: 1; min-width: 0; display: grid; gap: .1rem; }

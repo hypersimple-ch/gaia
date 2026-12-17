@@ -20,7 +20,7 @@ function hsl(hex) {
 
 const paintedPrimary = (primary) => brandingTheme(primary)['--gaia-accent'];
 const textOnPrimary = (primary) => brandingTheme(primary)['--gaia-accent-text'];
-// One step of an 8-bit channel moves the lightness by half of 1/255.
+// One step of an 8-bit channel moves the lightness by half of 1/255: the room of two such steps.
 const lightnessStep = 1 / 255;
 
 test('a grey couleur primaire is painted at the lightness of #404040, under a white text', () => {

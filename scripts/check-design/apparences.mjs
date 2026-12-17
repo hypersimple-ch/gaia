@@ -114,7 +114,7 @@ export function consoleFailure(shown) {
 // the hue of the couleur primaire) the shade the apparence module derives from its couleur primaire at the
 // lightness of that colour, as the theme of the espace does (packages/ui/src/theme.ts). Under Gaia par défaut,
 // they are the palette colours themselves.
-export function shadesOf(couleurPrimaire, colors, nuances = ['nuit-doux']) {
+export function shadesOf(couleurPrimaire, colors, nuances) {
   const shades = { nuit: paintedPrimary(couleurPrimaire) };
   const shade = brandShades(couleurPrimaire);
   for (const token of nuances) {

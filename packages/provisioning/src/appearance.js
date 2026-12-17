@@ -24,14 +24,16 @@ function hexFromParts({ hue, chroma, lightness }) {
 
 const navy = colorParts(gaiaNavy);
 
+// The share of the lightness left for chroma: none at black and at white, all of it halfway.
+const chromaRoom = (lightness) => 1 - Math.abs(2 * lightness - 1);
+
 export function brandShades(primary) {
   const base = colorParts(primary);
   return (navyReference) => {
     // Keep the role's lightness and its hue/chroma relationship to Gaia navy.
     // Cap chroma to the sRGB gamut; an achromatic primary produces neutral shades.
     const reference = colorParts(navyReference);
-    const chroma = Math.min(reference.chroma * base.chroma / navy.chroma,
-      1 - Math.abs(2 * reference.lightness - 1));
+    const chroma = Math.min(reference.chroma * base.chroma / navy.chroma, chromaRoom(reference.lightness));
     return hexFromParts({ hue: base.hue + reference.hue - navy.hue, chroma, lightness: reference.lightness });
   };
 }
@@ -58,13 +60,10 @@ function contrastRatio(light, foreground) {
   return foreground === '#000' ? (light + 0.05) / 0.05 : 1.05 / (light + 0.05);
 }
 
-// The share of the lightness left for colour: none at black and at white, all of it halfway.
-const colourRoom = (lightness) => 1 - Math.abs(2 * lightness - 1);
-
 // The same hue and the same HSL saturation, at another lightness.
 function atLightness({ hue, chroma, lightness }, target) {
-  const saturation = chroma === 0 ? 0 : chroma / colourRoom(lightness);
-  return hexFromParts({ hue, chroma: saturation * colourRoom(target), lightness: target });
+  const saturation = chroma === 0 ? 0 : chroma / chromaRoom(lightness);
+  return hexFromParts({ hue, chroma: saturation * chromaRoom(target), lightness: target });
 }
 
 // Under 16 % of HSL saturation a primary colour counts as grey. Counted on the 8-bit channels, so that
@@ -81,7 +80,7 @@ const greyLightness = colorParts('#404040').lightness;
 
 // Whatever the primary colour paints stays visible on white: at least 1.30:1.
 const palestContrast = 1.3;
-const contrastWithWhite = (hex) => 1.05 / (luminance(srgbChannels(hex).map(linearChannel)) + 0.05);
+const contrastWithWhite = (hex) => contrastRatio(luminance(srgbChannels(hex).map(linearChannel)), '#fff');
 
 // The lightest shade of the colour that white still sets off. Measured on the 8-bit colour CSS will paint,
 // not on the fractional lightness: the shade returned is one that passed.
