@@ -64,7 +64,7 @@ async function tenant(t, { testOrigins = '' } = {}) {
 
 async function login(t, { envelope = 100, limit = envelope } = {}) {
   const email = 'credits@example.test', password = 'Credits-fiction-2026';
-  const invite = await t.request('/api/provision', { auth: true, body: { email, name: 'Fiction', logoUrl: '', color: '#315c49' } });
+  const invite = await t.request('/api/provision', { auth: true, body: { email, name: 'Fiction', color: '#315c49' } });
   assert.equal(invite.status, 200);
   const token = new URLSearchParams(new URL((await invite.json()).invitationUrl).hash.slice(1)).get('token');
   assert.equal((await t.request('/api/invitations/accept', { body: { token, password } })).status, 204);

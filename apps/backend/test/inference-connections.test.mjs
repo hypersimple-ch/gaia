@@ -42,7 +42,7 @@ async function tenant(t, origin) {
     ...(body && { body: JSON.stringify(body) }),
   });
   assert.equal((await request('/api/provision', { method: 'POST', headers: { authorization }, body: {
-    name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', email: 'ada@example.test',
+    name: 'Alpine', color: '#315c49', email: 'ada@example.test',
   } })).status, 200);
   return { db, request };
 }

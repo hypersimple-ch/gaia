@@ -13,7 +13,7 @@ import { email, googleIdentityFixture } from '../../provider/test/google-identit
 const secret = 'regression-only-auth-secret-shared-deliberately';
 const provisionSecret = 'regression-only-provision-secret';
 const password = 'Alpine-passphrase-one';
-const branding = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', email };
+const branding = { name: 'Alpine', color: '#315c49', email };
 
 const gaiaOrigin = 'https://gaia.test';
 const registered = new Set();

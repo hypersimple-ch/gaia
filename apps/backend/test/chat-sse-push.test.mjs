@@ -45,7 +45,6 @@ async function setupUserAndSession(db, app) {
   const store = tenantStore(db, origin, instanceSecret);
   const invitation = await store.provision({
     name: 'SSE Push',
-    logoUrl: '',
     color: '#315c49',
     email: 'sse@example.test',
   });
@@ -955,7 +954,7 @@ test('web: continuous SSE streaming receives deltas without reopening EventSourc
       body: body === undefined ? undefined : JSON.stringify(body),
     });
 
-  const prov = await api('/api/provision', { name: 'Web SSE', logoUrl: '', color: '#315c49', email: 'web-sse@example.test' }, 'POST', { authorization: `Bearer ${provisionSecret}` });
+  const prov = await api('/api/provision', { name: 'Web SSE', color: '#315c49', email: 'web-sse@example.test' }, 'POST', { authorization: `Bearer ${provisionSecret}` });
   assert.ok(prov.ok, await prov.clone().text());
   const token = new URLSearchParams(new URL((await prov.json()).invitationUrl).hash.slice(1)).get('token');
   const password = 'Web-sse-passphrase-2026';

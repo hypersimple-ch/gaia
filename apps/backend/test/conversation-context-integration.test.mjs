@@ -64,7 +64,7 @@ async function setupChatApp(t, transport) {
   });
 
   const store = tenantStore(db, origin, instanceSecret);
-  const invitation = await store.provision({ name: 'Alpes', logoUrl: '', color: '#315c49', email: 'ctx@example.test' });
+  const invitation = await store.provision({ name: 'Alpes', color: '#315c49', email: 'ctx@example.test' });
   const token = new URLSearchParams(new URL(invitation.invitationUrl).hash.slice(1)).get('token');
   await store.accept(token, 'Context-passphrase-2026');
   const session = await request('/api/auth/sign-in/email', { body: { email: 'ctx@example.test', password: 'Context-passphrase-2026' } });

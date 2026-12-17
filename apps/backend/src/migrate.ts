@@ -3,6 +3,7 @@ import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import { migrateFeedback, migrateFeedbackMessages } from './feedback.js';
 import { migrateGoogleTools } from './google-tools.js';
+import { migrateBrandLogos } from './logo.js';
 import type { TenantDatabase } from './store.js';
 import { migrateChatState } from './chat-store.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
@@ -31,7 +32,6 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
       await sql`create table gaia_workspace (
         singleton boolean primary key default true check (singleton),
         name text not null,
-        logo_url text not null,
         color text not null,
         admin_email text not null,
         invitation_nonce text not null,
@@ -161,6 +161,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateFeedback(transaction);
     await migrateFeedbackMessages(transaction);
     await migrateGoogleTools(transaction);
+    await migrateBrandLogos(transaction);
     const renewalMigrated = await migrateCreditRenewal(transaction);
     const limitsMigrated = await migrateCreditLimits(transaction);
     if (renewalMigrated || limitsMigrated) {
