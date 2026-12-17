@@ -10,7 +10,7 @@
 // command refuses the others, but for the reads the console makes with POST (consoleReaders).
 import { answered, held, kept } from './answers.mjs';
 import * as fournisseur from './console.mjs';
-import { dialogLeft } from './screens.mjs';
+import { dialogLeft, folded } from './screens.mjs';
 
 // Who a console screen can be shown to, signed in.
 export const consoleSessions = ['fournisseur'];
@@ -553,6 +553,17 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Menu', exact: true }).click();
           await page.getByRole('navigation', { name: 'Console fournisseur' }).getByRole('link', { name: 'Service IA' }).waitFor();
           await page.getByRole('button', { name: 'Fermer', exact: true }).waitFor();
+        },
+      },
+      // The sidebar folded into its rail (#334), which exists on a laptop only: « Espaces » in relief.
+      { etat: 'repos', variante: 'barre repliée', largeurs: [1366], reached: folded(listed) },
+      {
+        // The initials of the rail: the address, « Super administrateur » and « Se déconnecter ».
+        etat: 'menu ouvert', variante: 'compte depuis la bande', largeurs: [1366],
+        async reached(page) {
+          await folded(listed)(page);
+          await page.getByRole('button', { name: /^Compte : / }).click();
+          await page.getByRole('dialog', { name: 'Compte' }).getByRole('button', { name: 'Se déconnecter' }).waitFor();
         },
       },
     ],

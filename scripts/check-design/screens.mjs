@@ -477,8 +477,8 @@ async function searched(page) {
 
 // The sidebar folded into its rail from its button, on a laptop (#333): the rail at its width, once the bar
 // has left it (under reduced motion the width changes at once, and the bar still fades). The browser alone
-// keeps it folded: nothing is asked of the espace.
-const folded = (shown) => async (page) => {
+// keeps it folded: nothing is asked of the espace, nor of the console, whose bar folds the same way (#334).
+export const folded = (shown) => async (page) => {
   await shown(page);
   await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
   await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();

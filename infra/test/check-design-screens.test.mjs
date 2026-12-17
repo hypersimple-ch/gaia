@@ -74,7 +74,7 @@ test('the espaces of the console filter their list and open the invitation of a 
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
   for (const state of ['repos, à traiter', 'menu ouvert, filtre des états', 'vide, aucun résultat', 'dialogue ouvert, transmettre l’invitation', 'vide, undefined',
-    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu']) {
+    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'repos, barre repliée', 'menu ouvert, compte depuis la bande']) {
     assert.ok(shown('console espaces').includes(state), state);
   }
   for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
@@ -98,6 +98,8 @@ test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of 
     ['chat privé', 'menu ouvert', 'compte depuis la bande', [1366]],
     ['réglages', 'repos', 'barre repliée', [1366]],
     ['console espaces', 'menu ouvert', 'tiroir Menu', [390]],
+    ['console espaces', 'repos', 'barre repliée', [1366]],
+    ['console espaces', 'menu ouvert', 'compte depuis la bande', [1366]],
   ]);
   assert.match(coverageOf(screens).join('\n'), /repos, barre repliée \(1366 px seulement\)/);
   assert.match(coverageOf(consoleScreens).join('\n'), /menu ouvert, tiroir Menu \(390 px seulement\)/);
