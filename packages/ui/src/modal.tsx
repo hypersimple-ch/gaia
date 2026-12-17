@@ -1,7 +1,7 @@
 "use client";
 
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
-import { useCallback, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { createContext, Fragment, useCallback, useContext, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { ActionButton } from "./controls";
 import { nameHiddenCloseButtons } from "./hidden-close";
 import { useScreenTheme } from "./screen-theme";
@@ -20,12 +20,17 @@ export function restoreTriggerFocus(button: HTMLElement | null) {
   }));
 }
 
+// Whether the GaiaModal a trigger renders is open, for a GaiaModal that is not told with isOpen.
+const ModalOpen = createContext<boolean | undefined>(undefined);
+
 export function GaiaTableModalTrigger({ label, describedBy, children }: {
   label: string;
   describedBy: string;
   children: (onClose: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // Each opening renders its dialog afresh; closed, the dialog stays until it has played its exit.
+  const [opening, setOpening] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => {
     setOpen(false);
@@ -37,11 +42,12 @@ export function GaiaTableModalTrigger({ label, describedBy, children }: {
       <GaiaTableAction ref={trigger} aria-haspopup="dialog" aria-describedby={describedBy} onPress={() => {
         // Pointer activation doesn't focus buttons in every browser.
         trigger.current?.focus({ preventScroll: true });
+        setOpening(count => count + 1);
         setOpen(true);
       }}>
         {label}
       </GaiaTableAction>
-      {open && children(close)}
+      {opening > 0 && <ModalOpen value={open}><Fragment key={opening}>{children(close)}</Fragment></ModalOpen>}
     </>
   );
 }
@@ -59,7 +65,7 @@ export type GaiaModalAction = {
 
 export function GaiaModal({
   title, subject, description, children, actions, onClose, className, headingRef,
-  isPending = false, isOpen = true,
+  isPending = false, isOpen: isOpenGiven,
 }: {
   title: string;
   subject?: string;
@@ -68,36 +74,45 @@ export function GaiaModal({
   actions: readonly GaiaModalAction[];
   onClose: () => void;
   isPending?: boolean;
-  /** Closed, the window leaves in a fade, as a notification does. Unmounted instead, it leaves at once. */
+  /** Closed, the window plays its exit, then the focus goes back to the command that opened it. Unmounted
+   *  instead, it would leave at once: every dialog is closed this way. */
   isOpen?: boolean;
   className?: string;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
+  const openedByTrigger = useContext(ModalOpen);
+  const isOpen = isOpenGiven ?? openedByTrigger ?? true;
   const id = useId();
   const theme = useScreenTheme();
-  const describedBy = [subject && `${id}-subject`, description && `${id}-description`].filter(Boolean).join(" ") || undefined;
+  // While it leaves, the window shows what it showed open, even if the screen has already forgotten it (DESIGN.md:
+  // a dialog leaves with what it showed). It is inert then: a second click or Enter sends nothing more.
+  const current = { title, subject, description, children, actions, className };
+  const shown = useRef(current);
+  if (isOpen) shown.current = current;
+  const view = isOpen ? current : shown.current;
+  const describedBy = [view.subject && `${id}-subject`, view.description && `${id}-description`].filter(Boolean).join(" ") || undefined;
 
   function close() {
-    if (!isPending) onClose();
+    if (!isPending && isOpen) onClose();
   }
 
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={open => { if (!open) close(); }}
       className="gaia-modal-backdrop" isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
       <Modal ref={nameHiddenCloseButtons} className="gaia-modal-container" style={theme}>
-        <Dialog className={className ? `gaia-modal ${className}` : "gaia-modal"} aria-describedby={describedBy}>
+        <Dialog className={view.className ? `gaia-modal ${view.className}` : "gaia-modal"} aria-describedby={describedBy} inert={!isOpen}>
           <header className="gaia-modal-header">
             <Heading slot="title" className="gaia-modal-title" level={1} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
-              {title}
+              {view.title}
             </Heading>
-            {subject && <p id={`${id}-subject`}>{subject}</p>}
+            {view.subject && <p id={`${id}-subject`}>{view.subject}</p>}
           </header>
           <div className="gaia-modal-body">
-            {description && <p id={`${id}-description`}>{description}</p>}
-            {children}
+            {view.description && <p id={`${id}-description`}>{view.description}</p>}
+            {view.children}
           </div>
-          {actions.length > 0 && <footer className="gaia-modal-footer">
-            {actions.map(({ id, label, icon, onPress, form, ...button }) => (
+          {view.actions.length > 0 && <footer className="gaia-modal-footer">
+            {view.actions.map(({ id, label, icon, onPress, form, ...button }) => (
               <ActionButton key={id} {...button} size="sm" type={onPress ? "button" : "submit"} form={form}
                 aria-disabled={Boolean(onPress && isPending) || undefined} onPress={isPending ? undefined : onPress}>
                 {icon}{label}
