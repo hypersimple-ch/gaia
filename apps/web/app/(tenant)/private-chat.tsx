@@ -3,7 +3,7 @@
 import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { useRouter } from 'next/navigation';
-import { ActionButton, Button, GaiaMarkdown, GaiaSpinner, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
+import { ActionButton, Button, GaiaMarkdown, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { AnswerModelLabel, ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
@@ -321,7 +321,7 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
     onCancel: stop,
   });
   function submitDraft() { if (draft.trim() && !pending && !running && !exhausted && catalogue.available && !restoreOnRead.current) runtime.thread.append(draft.trim()); }
-  const status = snapshot?.status === 'context_incompatible' ? 'Contexte incompatible avec les routes approuvées. Votre brouillon est conservé.' : snapshot?.status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.' : snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? snapshot?.fallbackModel ? `Secours conversationnel : ${snapshot.fallbackModel.name}…` : snapshot?.context ? 'Contexte condensé. Gaia rédige…' : 'Gaia rédige…' : '';
+  const status = snapshot?.status === 'context_incompatible' ? 'Contexte incompatible avec les routes approuvées. Votre brouillon est conservé.' : snapshot?.status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.' : snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? snapshot?.fallbackModel ? `Secours conversationnel : ${snapshot.fallbackModel.name}…` : 'Gaia réfléchit…' : '';
 
   const empty = !selected && !snapshot || Boolean(snapshot && !snapshot.messages.length && !status);
   const activeVariant = snapshot?.variants.findIndex(variant => variant.id === snapshot.variantId) ?? -1;
@@ -374,7 +374,10 @@ export function PrivateChat({ email, admin, collectsFeedback, initialPercent, in
           </article>;
         })}
         {snapshot?.unattachedContexts.filter(stage => !snapshot.messages.some(message => message.context?.id === stage.id)).map(stage => <details className="chat-context" key={stage.id}><summary>Contexte condensé par Mastra</summary><p>{stage.summary}</p><AnswerModelLabel model={stage.model} /></details>)}
-        {running && <p className={writing && !snapshot?.fallbackModel && !snapshot?.context ? 'chat-visually-hidden' : 'chat-generation'} role="status">{!writing && <span className="chat-thinking" aria-hidden="true" />}{status}</p>}
+        {running && (writing && !snapshot?.fallbackModel
+          // From the first word the cursor shows that Gaia writes: the status says nothing more, true or false.
+          ? <p className="chat-visually-hidden" role="status" />
+          : <p className="chat-generation" role="status">{!writing && <GaiaWorkIndicator />}{status}</p>)}
         {snapshot?.fallbackModel && !running && !snapshot.messages.at(-1)?.fallback && <p role="status">Secours conversationnel : {snapshot.fallbackModel.name}</p>}
         {snapshot && snapshot.variants.length > 1 && <nav className="chat-variants" aria-label="Variantes de conversation">
           <Button className="chat-copy" aria-label="Variante précédente" isDisabled={pending || running || activeVariant < 1} onPress={() => selectVariant(snapshot.variants[activeVariant - 1].id)}><Pictogram name="gauche" /></Button>

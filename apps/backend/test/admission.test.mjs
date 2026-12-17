@@ -1139,7 +1139,9 @@ test('stopping one chat preserves its partial response and charges reported usag
 
 
 test('web recipe: a private chat submits free text, streams, stops and copies its result', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  // Gaia thinks a moment before its first word, then writes and holds the stream open until « Arrêter ».
   const inference = await syntheticInference(t, async (_input, res, chunk) => {
+    await new Promise(resolve => setTimeout(resolve, 2_000));
     chunk([{ index: 0, delta: { role: 'assistant', content: 'Résumé fictif.' }, finish_reason: null }]);
     chunk([], { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
     const timer = setTimeout(() => { chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]); res.end('data: [DONE]\n\n'); }, 15_000);
@@ -1175,7 +1177,15 @@ test('web recipe: a private chat submits free text, streams, stops and copies it
   page.setDefaultTimeout(12_000);
   await page.getByRole('textbox', { name: 'Votre message' }).fill('Résume une transcription fictive');
   await page.getByRole('button', { name: 'Envoyer' }).click();
+  // Before the first word, Gaia says it thinks, beside its work indicator; it never says it writes.
+  const thinking = page.locator('.chat-generation').filter({ hasText: 'Gaia réfléchit…' });
+  await thinking.waitFor();
+  assert.equal(await thinking.locator('.gaia-work-indicator').count(), 1);
+  assert.equal(await page.getByText('Résumé fictif.', { exact: true }).count(), 0, 'Gaia thinks before its first word');
   await page.getByText('Résumé fictif.', { exact: true }).waitFor();
+  await thinking.waitFor({ state: 'detached' });
+  // From the first word, the cursor shows that Gaia writes: no status says it thinks or writes, even unseen.
+  assert.equal(await page.getByText(/Gaia réfléchit…|Gaia rédige…/).count(), 0, 'no status says what Gaia does while it writes in the chat');
   await page.getByRole('button', { name: 'Arrêter' }).click();
   await page.getByText('Génération arrêtée.').waitFor();
   await page.getByRole('button', { name: 'Copier' }).click();

@@ -434,6 +434,22 @@ export function GaiaSpinner({ className }: { className?: string }) {
   return <span className={`gaia-spinner${className ? ` ${className}` : ""}`} aria-hidden="true" />;
 }
 
+// The ring and the small arc of Gaia's symbol: the paths of public/icon.svg, moved by (-32, -48) so that its box
+// starts at 0 0 and the arc turns about a point every browser reads the same way.
+const symbolRing = "M0 80C0 35.82 35.82 0 80 0C88.63 0 96.94 1.37 104.73 3.89L104.72 3.91C106.73 4.57 108.18 6.45 108.18 8.68C108.18 11.45 105.94 13.69 103.17 13.69C101.73 13.69 100.43 13.08 99.52 12.11C85.23 8.49 69.86 10.5 56.77 18.13C39.01 28.49 28.2 47.61 28.47 68.17C28.2 88.73 39.01 107.85 56.77 118.21C74.53 128.57 96.5 128.57 114.26 118.21C124.36 112.31 132.21 103.59 137.06 93.38C137.28 89.86 139.23 86.65 142.31 84.84C145.67 82.84 149.86 82.84 153.22 84.84C156.59 86.83 158.61 90.49 158.49 94.4C158.53 95.7 158.33 96.98 157.93 98.17C149.7 133.6 117.93 160 80 160C35.82 160 0 124.18 0 80Z";
+const symbolArc = "M124.68 24.49C124.68 21.56 127.05 19.19 129.98 19.19C131.34 19.19 132.59 19.71 133.53 20.55L133.53 20.55C146.52 32.25 155.65 48.15 158.8 66.1L158.79 66.11C158.87 66.57 158.91 67.05 158.91 67.54C158.91 72.09 155.22 75.78 150.67 75.78C146.12 75.78 142.43 72.09 142.43 67.54C142.43 67.06 142.47 66.59 142.55 66.13C142.24 52.41 137.01 39.44 128.1 29.45C126.1 28.69 124.68 26.75 124.68 24.49Z";
+
+/** Gaia's work indicator: its symbol, flat, whose small arc jumps and falls back while Gaia thinks (DESIGN.md,
+ * motion : reflexion). Under reduced motion it stays still and pales (pulsation). Its words say what Gaia does. */
+export function GaiaWorkIndicator({ className }: { className?: string }) {
+  return (
+    <svg className={`gaia-work-indicator${className ? ` ${className}` : ""}`} viewBox="0 0 160 160" aria-hidden="true" focusable="false">
+      <path d={symbolRing} />
+      <path className="gaia-work-indicator-arc" d={symbolArc} />
+    </svg>
+  );
+}
+
 export function GaiaSkeleton({ className }: { className?: string }) {
   return <span className={`gaia-skeleton${className ? ` ${className}` : ""}`} aria-hidden="true" />;
 }

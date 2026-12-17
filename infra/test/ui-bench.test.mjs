@@ -463,6 +463,21 @@ test('the loading ring turns once in 700 ms, linear: one ring for the whole of @
   assert.equal(ring, 'gaia-spin 0.7s linear infinite');
 });
 
+test('while Gaia thinks, the small arc of its work indicator jumps and falls back in 1,2 s, the ring stays still', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  const indicator = page.locator('.gaia-work-indicator');
+  const arc = await indicator.locator('.gaia-work-indicator-arc').evaluate((element) => {
+    const style = getComputedStyle(element);
+    return `${style.animationName} ${style.animationDuration} ${style.animationTimingFunction} ${style.animationIterationCount}`;
+  });
+  assert.equal(arc, 'gaia-work-indicator-reflexion 1.2s linear infinite');
+  const box = await indicator.boundingBox();
+  assert.deepEqual([box.width, box.height], [20, 20]);
+  assert.deepEqual(await indicator.evaluate((element) => element.getAnimations({ subtree: true })
+    .map((animation) => animation.effect.target.getAttribute('class'))), ['gaia-work-indicator-arc']);
+});
+
 test('a dialog enters from 96 % and leaves the same way, its veil fades, and the notification comes down from the top', async (t) => {
   const page = await openBench(browser, '/mouvements');
   t.after(() => page.close());
@@ -474,7 +489,7 @@ test('a dialog enters from 96 % and leaves the same way, its veil fades, and the
   }
 });
 
-test('under reduced motion, nothing moves nor changes size: the dialog and the notification fade, the ring pales', async (t) => {
+test('under reduced motion, nothing moves nor changes size: the dialog and the notification fade, the ring and the work indicator pale', async (t) => {
   const page = await openBench(browser, '/mouvements');
   t.after(() => page.close());
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -493,6 +508,10 @@ test('under reduced motion, nothing moves nor changes size: the dialog and the n
   assert.ok(movements.some((movement) => movement.startsWith('gaia-action-toast') && movement.endsWith('opacity')), movements.join(' | '));
   assert.ok(['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(pressed), pressed);
   assert.deepEqual(ring, [['opacity']]);
+  const indicator = await page.locator('.gaia-work-indicator').evaluate((element) => element.getAnimations({ subtree: true })
+    .map((animation) => `${animation.effect.target.getAttribute('class')} : ${Object.keys(animation.effect.getKeyframes()[1] ?? {})
+      .filter((key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key)).join(', ')}`));
+  assert.deepEqual(indicator, ['gaia-work-indicator : opacity'], 'under reduced motion the work indicator stays still and pales');
 });
 
 test('while a dialog leaves, it keeps what it showed and sends nothing more; then the focus is back on its command', async (t) => {

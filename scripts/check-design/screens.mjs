@@ -978,10 +978,40 @@ export const screens = [
         },
       },
       {
+        // Gaia thinks before the first word of its answer: its work indicator, and the action that stops it.
+        etat: 'attente', variante: 'réflexion',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.thinkingConversation]]) },
+        async reached(page) {
+          await page.getByRole('button', { name: 'Arrêter' }).waitFor();
+          await page.locator('.chat-generation').getByText('Gaia réfléchit…').waitFor();
+        },
+      },
+      {
+        // Gaia thinks from a condensed context: the summary, then its work indicator.
+        etat: 'attente', variante: 'réflexion, contexte condensé',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.condensedThinkingConversation]]) },
+        async reached(page) {
+          await page.getByRole('button', { name: 'Arrêter' }).waitFor();
+          await page.locator('.chat-generation').getByText('Gaia réfléchit…').waitFor();
+        },
+      },
+      {
         // Gaia writes its answer: the start of it, its cursor, and the action that stops it.
         etat: 'attente', variante: 'réponse en cours',
         path: conversationPath,
         reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.runningConversation]]) },
+        async reached(page) {
+          await page.getByRole('button', { name: 'Arrêter' }).waitFor();
+          await page.locator('.chat-writing-cursor').waitFor();
+        },
+      },
+      {
+        // Gaia writes its answer from a condensed context: the summary above it, the start of the answer.
+        etat: 'attente', variante: 'réponse en cours, contexte condensé',
+        path: conversationPath,
+        reponses: { ...withHistory, [eventsRequest]: streamed([['snapshot', chat.condensedRunningConversation]]) },
         async reached(page) {
           await page.getByRole('button', { name: 'Arrêter' }).waitFor();
           await page.locator('.chat-writing-cursor').waitFor();

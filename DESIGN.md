@@ -116,7 +116,8 @@ spacing:
   dans-un-dialogue: "24px"
   dans-la-carte-de-connexion: "32px"
 # Chaque durée et chaque courbe du code porte un de ces noms (pnpm check:design le vérifie). entree et sortie : le
-# ressort d'Apple sans rebond (réponse 0,35 s à l'entrée, 0,2 s à la sortie), écrit en cubic-bezier.
+# ressort d'Apple sans rebond (réponse 0,35 s à l'entrée, 0,2 s à la sortie), écrit en cubic-bezier. reflexion : le saut
+# du petit arc de l'indicateur de travail ; son élan et son rebond sont dessinés image par image dans l'animation, d'où linear.
 motion:
   changement:
     duration: 150ms
@@ -151,9 +152,9 @@ motion:
     delay: 0ms
     timingFunction: ease-in-out
   reflexion:
-    duration: 1600ms
+    duration: 1200ms
     delay: 0ms
-    timingFunction: ease-in-out
+    timingFunction: linear
   curseur:
     duration: 1000ms
     delay: 0ms
@@ -419,6 +420,9 @@ components:
   composer-status:
     textColor: "{colors.obsidienne}"
     padding: "0 14px"
+  work-indicator:
+    textColor: "{colors.nuit}"
+    size: "20px"
   table-row:
     textColor: "{colors.obsidienne}"
   settings-row:
@@ -563,6 +567,7 @@ selecteurs:
   search-highlight: [".chat-result mark"]
   alert-info: [".notice:not([data-error])"]
   composer-status: [".chat-composer-status:not([data-error])"]
+  work-indicator: [".gaia-work-indicator"]
   table-row: [".gaia-table tbody tr"]
   settings-row: [".gaia-settings-row"]
   action-confirmation: [".gaia-action-toast:not([data-error])"]
@@ -870,6 +875,18 @@ texte, sans cadre (`composer-status`) ; seule une erreur garde son cadre
 (`alert-grave`). Si la liste des modèles ne se charge pas, « Modèles indisponibles. »
 en `rouge-texte` prend la place du menu « Modèle », suivi de « Réessayer », bouton
 tertiaire ; le menu revient à sa place quand la liste arrive.
+
+Pendant que Gaia travaille, l’indicateur de travail (`work-indicator`) accompagne ce
+qu’elle fait : l’anneau de Gaia, à plat, à 20 px, dans la couleur de l’espace. Avant
+le premier mot de la réponse, « Gaia réfléchit… » : le petit arc prend son élan, saute
+vers l’extérieur et retombe avec un rebond (`reflexion`). Dès le premier mot, la ligne
+disparaît : le curseur suffit. Les autres états arriveront avec leur fonction :
+« Gaia cherche dans vos documents… » (une partie de l’anneau s’allonge et se
+raccourcit en tournant) ; « Gaia rédige… », réservé au moment où Gaia écrit un
+document à part, comme un PDF (l’anneau s’écrit vite et le petit arc claque à sa
+place) ; « Attend votre accord » (double battement). En mouvement réduit,
+l’indicateur reste immobile, pâlit et revient (`pulsation`), comme l’anneau de
+chargement.
 
 Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné : le trait suit la taille du texte, décalé de

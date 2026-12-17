@@ -61,12 +61,9 @@
 .chat-message-controls [role="status"] { position: absolute; inset-block-end: 100%; inset-inline-start: 0; background: var(--surface); padding: 2px 6px; border-radius: 6px; }
 .chat-message-controls [role="status"]:empty { display: none; }
 .chat-generation { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 14px; color: var(--muted); }
-.chat-thinking { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; border: 1px solid var(--muted); border-radius: 50%; }
-.chat-thinking::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: chat-pulse 1.6s ease-in-out infinite; }
 .chat-writing-cursor { display: inline-block; width: 2px; height: 1em; vertical-align: -2px; margin-left: 2px; background: var(--accent); animation: chat-blink 1s steps(1) infinite; }
-@keyframes chat-pulse { 0%,100% { transform: scale(.45); opacity: .5; } 50% { transform: scale(1); opacity: 1; } }
 @keyframes chat-blink { 50% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .chat-thinking::after, .chat-writing-cursor { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-writing-cursor { animation: none; } }
 .chat-message details, .chat-context { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 13.5px; color: var(--muted); }
 .chat-message details summary, .chat-context summary { cursor: pointer; }
 .chat-message details p, .chat-context p { margin-top: 8px; white-space: pre-wrap; }
@@ -77,7 +74,7 @@
 .chat-credit-notices .credit-notice-content { border-color: var(--rouge); background: var(--surface); border-radius: 12px; }
 .chat-credit-notices .credit-notice-content p > svg { color: var(--rouge); }
 .chat-composer-status { display: flex; align-items: flex-start; gap: 10px; color: var(--foreground); font-size: 14px; border: 1px solid var(--field-border); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }
-/* A state of the conversation (« Génération arrêtée. », « Gaia rédige… ») is a line of text, without a frame;
+/* A state of the conversation (« Génération arrêtée. ») is a line of text, without a frame;
    only an error keeps its frame. */
 .chat-composer-status:not([data-error]) { border: 0; padding-block: 0; }
 .chat-composer-status[data-error] { border-color: var(--rouge-texte); background: var(--rouge-fond); }
