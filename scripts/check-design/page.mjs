@@ -688,8 +688,9 @@ async function collect({ components, exceptions, interactive, properties, survey
   // The marks a box (an element or one of its pseudo-elements) paints, among `kinds`: its fill, the sides of
   // its border, its outline, its rings (shadows without blur that spread), its underline, its text and the
   // paint of an icon shape: `icône` when it is not in the colour of its text, `pictogramme` when it is, as the
-  // arrow of a button without text. A mark says whether it is drawn over the box's own fill and seen against
-  // it (inside) or against what is behind the box. `signature` tells a mark that changes.
+  // arrow of a button without text, drawn by its own shape or from a sprite. A mark says whether it is drawn
+  // over the box's own fill and seen against it (inside) or against what is behind the box. `signature` tells
+  // a mark that changes.
   function marksOf(element, pseudo, kinds) {
     const computed = getComputedStyle(element, pseudo || null);
     if (pseudo && (['none', 'normal'].includes(computed.content) || computed.display === 'none')) return [];
@@ -721,6 +722,9 @@ async function collect({ components, exceptions, interactive, properties, survey
       add(kindOf(computed.fill), computed.fill, { inside: true, side: 'fill' });
       if (Number.parseFloat(computed.strokeWidth) > 0) add(kindOf(computed.stroke), computed.stroke, { inside: true, side: 'stroke' });
     }
+    // The shapes of a pictogram taken from a sprite are out of reach: it counts as drawn in the colour of its
+    // text, as the sprites of the applications draw theirs (currentColor).
+    if (!pseudo && element instanceof SVGUseElement) add('pictogramme', computed.color, { inside: true, side: 'use' });
     return marks;
   }
 
