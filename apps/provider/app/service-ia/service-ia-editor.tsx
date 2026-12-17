@@ -609,7 +609,7 @@ function ModelTable({ labelledBy, connection, group, registering, onRegister, on
               action={<GaiaTableAction onPress={() => onDelete(model)}>Supprimer<span className="sr-only"> {model.modelId}</span></GaiaTableAction>} />,
             ...(warning ? [
               <WideRow key={`disparu-${model.id}`} id={`disparu-${model.id}`} className="service-ia-alert-row" textValue={warning}>
-                <span className="service-ia-flag"><Pictogram name="alerte" className="notice-icon" />{warning}</span>
+                <span className="service-ia-flag"><Pictogram name="alerte" className="gaia-text-pictogram" />{warning}</span>
               </WideRow>,
             ] : []),
           ];

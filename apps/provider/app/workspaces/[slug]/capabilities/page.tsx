@@ -19,7 +19,7 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
   }
   return (
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} email={auth.email} section="capabilities" searchParams={await searchParams}>
-      <section className="gaia-form provider-prose" aria-labelledby="feedback-title">
+      <section className="gaia-form" aria-labelledby="feedback-title">
         <div className="gaia-heading-info">
           <h3 id="feedback-title">Avis des utilisateurs</h3>
           {editable && (
@@ -29,9 +29,9 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
           )}
         </div>
         {editable ? <FeedbackSettingEditor key={slug} slug={slug} csrf={auth.session.csrf} initialSetting={feedback} />
-          : <p className="provider-muted">Recueil des avis indisponible : le provisionnement de l’espace n’est pas confirmé.</p>}
+          : <p className="provider-muted provider-prose">Recueil des avis indisponible : le provisionnement de l’espace n’est pas confirmé.</p>}
       </section>
-      <section className="gaia-form provider-prose" aria-labelledby="tools-title">
+      <section className="gaia-form" aria-labelledby="tools-title">
         <div className="gaia-heading-info">
           <h3 id="tools-title">Outils métier Google</h3>
           {editable && (
@@ -50,10 +50,10 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
             brokerConfigured={Boolean(runtime.googleToolsBroker)}
           />
         ) : (
-          <p className="provider-muted">Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>
+          <p className="provider-muted provider-prose">Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>
         )}
       </section>
-      <section className="gaia-form provider-prose" aria-labelledby="options-title">
+      <section className="gaia-form" aria-labelledby="options-title">
         <h3 id="options-title">Options métier de l’espace</h3>
         <GaiaEmptyState
           title="Réglage indisponible."

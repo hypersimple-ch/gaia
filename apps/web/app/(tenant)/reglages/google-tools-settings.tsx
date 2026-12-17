@@ -249,7 +249,7 @@ export function GoogleToolsSettings() {
           {data.status === "connected" && (
             <>
               <span className="tenant-settings-status">
-                <Pictogram name="coche" />
+                <Pictogram name="coche" className="gaia-text-pictogram" />
                 <span>Connecté : {data.accountEmail}</span>
               </span>
               <p>Outils autorisés : {formatCapabilityList(data.capabilities)}.</p>

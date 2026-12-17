@@ -545,7 +545,9 @@ dessiné. Petits écrans, tablette et téléphone : pas encore conçus.
   s'estompe derrière elle sur 40 px. Conversation vide : la phrase d'accueil et la saisie au
   milieu de l'écran.
 - **Administration :** une rangée d'onglets de 47 px sous l'en-tête, puis le contenu avec 40 px
-  de marge (24 px sous 1100 px de large) et 1040 px de large au plus.
+  de marge (24 px sous 1100 px de large), sur toute la largeur à côté de la barre latérale, sans plafond.
+  Rien n'y est étiré : seuls les tableaux et les filets vont jusqu'au bord ; les paragraphes, les formulaires
+  et les champs gardent leur propre largeur ; un encadré posé dans la page a la largeur de son texte.
 - **Mémoire :** deux onglets, « Ma mémoire » et « Mémoire de l'entreprise » ; l'interrupteur
   « Mémoire personnelle », avec sa portée écrite dessous, à droite du texte d'introduction ;
   puis un champ de recherche et un filtre ; puis les souvenirs dans un tableau.
@@ -1291,7 +1293,10 @@ cartes, menus, dialogues, signalements et angles continus avec leurs rayons de r
   Les espaces qui attendent l’opérateur passent en tête : problème à débloquer,
   lien à transmettre ou apparence à vérifier. Un renouvellement refusé est informatif.
   Le tableau partagé `GaiaTable` reprend le bandeau gris, les lignes et les actions de
-  « Membres ». Il s’aligne avec ses commandes sur une largeur maximale de 1040 px.
+  « Membres ». Il occupe toute la largeur du contenu ; la recherche fait 28 rem au plus,
+  le filtre d’état la suit et « Créer un espace » reste au bord droit. Dans toute la console, le contenu
+  va jusqu’au bord sans que rien soit étiré, comme dans l’administration ; ce choix reste un point à
+  améliorer, ce n’est pas une priorité, puisqu’il concerne surtout la console fournisseur.
   L’origine et le suivi peuvent passer sur plusieurs lignes. Sous `46rem` de largeur
   disponible, les cellules s’empilent sans masquer ces détails ni les actions. Ne pas reprendre le plancher de `900px` des maquettes
   de l’espace d’entreprise.

@@ -2,7 +2,6 @@
    screen like the inventory. */
 .feedback-list {
   inline-size: 100%;
-  max-inline-size: 65rem;
   display: grid;
   gap: 0.625rem;
 }

@@ -178,10 +178,17 @@ export function legibilityFindings(survey, { apparence, destructive }) {
   return findings;
 }
 
+// A computed colour as a finding shows it: #RRGGBB when it is opaque, as computed otherwise.
+function showComputed(text) {
+  const colour = renderedColour(text);
+  return colour?.alpha === 1 ? hexOf(colour.rgb) : text;
+}
+
 // The findings of the rule of forced colours for one surveyed page, rendered under forced-colours emulation:
 // a button or a field whose clearest border or outline stays below 3:1 against what is behind it, or that
-// shows none. Backgrounds and shadows are gone there: a border is what still draws a control.
-export function forcedColoursFindings({ nodes, controls }, { apparence }) {
+// shows none (backgrounds and shadows are gone there: a border is what still draws a control); and a
+// pictogram left in a colour of its own, when the text beside it takes the colour its reader chose.
+export function forcedColoursFindings({ nodes, controls, pictograms }, { apparence }) {
   const withNodes = withFills(nodes);
   const findings = [];
   for (const { label, marks } of controls) {
@@ -191,6 +198,13 @@ export function forcedColoursFindings({ nodes, controls }, { apparence }) {
     findings.push({
       rule: 'couleurs-forcees', element: label, apparence: apparence.nom, found, expected: showRatio(thresholds.marque),
       message: `en couleurs forcées, contour du bouton ou du champ, sa marque la plus nette : ${found}, attendu un contour à ${showRatio(thresholds.marque)} au moins ; élément ${label}.`,
+    });
+  }
+  for (const { label, box, colours, text } of pictograms) {
+    const [found, expected] = [colours.map(showComputed).join(', '), showComputed(text)];
+    findings.push({
+      rule: 'couleurs-forcees', element: label, box, apparence: apparence.nom, found, expected,
+      message: `en couleurs forcées, pictogramme en ${found}, attendu la couleur du texte à côté (${expected}) ou, pour la coche d’un choix sélectionné, la couleur de sélection du système (Highlight) ; élément ${label}.`,
     });
   }
   return findings;

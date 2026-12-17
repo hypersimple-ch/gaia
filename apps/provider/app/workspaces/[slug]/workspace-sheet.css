@@ -39,19 +39,9 @@
   block-size: 1rem;
 }
 
-/* The banner of a status that asks something, as the maquette draws it (Q89): its pictogram 18 px and centred on
-   the text, even on two lines. Without `flex: none`, the pictogram shrinks when the text wraps on a phone. Muted
-   for something to do or in progress; a problem keeps the red of the error box. `.provider-content` already
-   keeps the banner as narrow as the list of espaces. */
-.sheet-head + .notice {
-  align-items: center;
-}
-
-.sheet-head + .notice .notice-icon {
-  flex: none;
-  align-self: center;
-}
-
+/* The banner of a status that asks something: an encadré of @gaia/ui, its pictogram of 18 px on the first line
+   of the text, as everywhere. Muted for something to do or in progress; a problem keeps the red of the error
+   box. */
 .sheet-head + .notice:not([data-error]) .notice-icon {
   color: var(--muted);
 }

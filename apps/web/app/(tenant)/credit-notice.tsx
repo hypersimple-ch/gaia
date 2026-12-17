@@ -41,10 +41,12 @@ function CreditNotice({ alert: { id, startsOn, endsOn }, scope }: { alert: Credi
   return (
     <div className="credit-notice">
       <div className="credit-notice-content">
-        <Pictogram name="alerte" className="auth-pictogram" />
-        <p role="status">{creditNoticeMessage(scope)}{" "}
-          Cycle ouvert le <time dateTime={startsOn}>{cycleDate.format(new Date(startsOn))}</time>,
-          fin le <time dateTime={endsOn}>{cycleDate.format(new Date(endsOn))}</time>.</p>
+        <p role="status">
+          <Pictogram name="alerte" className="gaia-text-pictogram" />
+          <span>{creditNoticeMessage(scope)}{" "}
+            Cycle ouvert le <time dateTime={startsOn}>{cycleDate.format(new Date(startsOn))}</time>,
+            fin le <time dateTime={endsOn}>{cycleDate.format(new Date(endsOn))}</time>.</span>
+        </p>
         <ActionButton type="button" variant="secondary" size="md" isPending={pending} pendingLabel="Enregistrement…" onPress={acknowledge}>
           Marquer comme lue
         </ActionButton>
