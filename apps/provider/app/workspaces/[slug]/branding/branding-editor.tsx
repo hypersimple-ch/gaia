@@ -2,7 +2,7 @@
 
 import { brandingInput, type Branding } from '@gaia/provisioning';
 import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaSkeleton, Input, Label, Notice, RefreshButton, TextField, brandingTheme } from '@gaia/ui';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 type BrandingResult = { branding: Branding; confirmed: boolean };
@@ -238,7 +238,9 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
                 <Label className="gaia-label">Couleur des actions</Label>
                 <div className="branding-color-row">
                   <Input className="gaia-input branding-color-input" maxLength={7} autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-                  <span className="branding-color-swatch" style={brandingTheme(swatchColor)} aria-hidden="true" />
+                  {/* The colour as it is written: the swatch takes it as its accent, uncorrected. The preview
+                      shows the one the screens paint. */}
+                  <span className="branding-color-swatch" style={{ '--gaia-accent': swatchColor } as CSSProperties} aria-hidden="true" />
                 </div>
                 <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
               </TextField>

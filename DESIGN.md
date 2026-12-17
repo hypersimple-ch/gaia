@@ -22,6 +22,8 @@ colors:
   barre-filet: "#EBEEF2"
   connexion-haut: "#E6EBF1"
   connexion-milieu: "#F3F5F8"
+# Nuances de marque : dans un espace, ces couleurs gardent leur clarté et prennent la teinte de la couleur primaire.
+nuances: [nuit-doux, bulle-utilisateur, gris-champ, barre-haut, barre-bas]
 typography:
   display:
     fontFamily: "Outfit, system-ui, sans-serif"
@@ -241,6 +243,8 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
     height: "34px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
   confirmation-card:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -518,6 +522,20 @@ depuis `@gaia/ui`, qui fournit les contrôles Gaia et les primitives RAC de
 composition. Garder le HTML natif pour la structure, les champs cachés et les liens de destination.
 Les menus et dialogues ouverts dans un portail reprennent le thème de l’espace.
 
+Les écrans peignent la couleur primaire corrigée de l’espace : trop pâle, la couleur
+enregistrée est assombrie jusqu’à 1,30:1 de contraste avec le blanc, teinte et
+saturation gardées ; grise (moins de 16 % de saturation), elle est amenée à la clarté
+de `#404040`, avec un texte blanc. Dans les fiches, `{colors.nuit}` désigne cette
+couleur. Elle va au bouton principal de la vue, à « Envoyer » et aux marques de
+sélection (onglet choisi, case cochée, interrupteur), sans contour d’une autre teinte.
+Les nuances de marque (liste `nuances` de l’en-tête) gardent leur clarté et prennent
+la teinte de l’entreprise ; les gris du texte et les filets restent neutres.
+
+Dans une barre latérale, la ligne en cours (la conversation ouverte, la page ouverte) est
+une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « ligne
+choisie » (`0 1px 2px` à 20 %, `0 3px 8px` à 14 %), dans l’application comme dans la
+console. C’est la seule ligne de la barre qui porte une ombre.
+
 `ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`) de
 la taille. Un bouton à texte (principal, secondaire, dangereux) fait 36 px de haut sur
 ordinateur et 40 px sur téléphone, sous 48rem (fiches `-telephone`), dans
@@ -659,8 +677,8 @@ est une action de tableau sous le tableau ; son échec s’écrit juste dessous,
 expliquée une fois sous le titre de la page ; un lecteur d’écran entend « non
 communiqué ». Un modèle disparu chez le service a une ligne d’alerte sous la
 sienne : pictogramme `alerte` en `rouge`, texte de 13 px en `gris-texte`.
-Une connexion ciblée par un lien a un filet vertical de 3 px en couleur principale
-à sa gauche ; son nom passe en couleur principale.
+Une connexion ciblée par un lien a un filet vertical de 3 px en couleur primaire
+à sa gauche ; son nom passe en couleur primaire.
 
 Sur la fiche d’un espace, dans la console, une ligne discrète suit le fil
 d’Ariane, 4 px plus bas (`ligne-de-liste`) : l’identifiant de l’espace, en Geist
@@ -772,7 +790,7 @@ North Star: "La page de travail"
 Elevation:
 - Flottant: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05)
 - Posé au premier plan: 0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)
-- Ligne choisie: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)
+- Ligne choisie: 0 1px 2px rgba(15,17,21,.20), 0 3px 8px rgba(15,17,21,.14)
 Don't:
 - Don't écrire du texte en rouge, sauf pour les champs invalides, les boutons et les entrées de menu qui suppriment ou qui coupent, et les problèmes à corriger dans la console ; ce rouge est toujours `rouge-texte` (`#B9453B`).
 - Don't couper ni abréger un libellé de bouton ou d’entrée de menu : il revient à la ligne. Pas de « … » en fin de commande ; « … » dit seulement qu’une action est en cours.
@@ -786,7 +804,7 @@ Don't:
 - Don't proposer un réglage d'arrondi par client.
 - Don't appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales,
 - Don't cacher l'action principale d'une ligne derrière trois points.
-- Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et
+- Don't étendre la couleur primaire au-delà du bouton principal, des marques de sélection et des nuances de marque de l’espace.
 - Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - Don't agrandir un pictogramme de bouton au survol.
 - Don't afficher dans la console un paragraphe explicatif ou texte d’info en clair au-dessus d’un écran ou d’une section : le placer derrière GaiaInfoButton (@gaia/ui) en overlay ; dans l’application, décider au cas par cas.

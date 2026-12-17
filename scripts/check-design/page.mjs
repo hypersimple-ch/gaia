@@ -8,11 +8,11 @@
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
 import { writeFileSync } from 'node:fs';
-import { shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
+import { paintedPrimary, shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
-import { DesignError, readExceptions, screenRules } from './design.mjs';
+import { DesignError, readExceptions, readNuances, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 
 // The computed properties the comparison reads.
@@ -74,11 +74,12 @@ async function collect({ components, exceptions, interactive, properties, survey
   // The roles of the controls a text they show names: a button or a link that shows a text is found by it.
   // A field, a drop-down list, a checkbox or a switch is found by its box, whatever text goes with it.
   const rolesNamedByText = new Set(['button', 'link']);
-  // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks.
+  // The marks that draw a control's boundary, a selection indicator, a focus indicator, and all marks: these,
+  // the text and the drawing of a pictogram in the colour of the text.
   const boundaryKinds = new Set(['fond', 'contour', 'contour extérieur', 'anneau']);
   const selectionKinds = new Set([...boundaryKinds, 'icône']);
   const focusKinds = new Set([...selectionKinds, 'soulignement']);
-  const allKinds = new Set([...focusKinds, 'texte']);
+  const allKinds = new Set([...focusKinds, 'texte', 'pictogramme']);
   // What disables a control.
   const disabling = ['disabled', 'aria-disabled', 'data-disabled'];
   // A key that finds the same mark in another measure of the same page.
@@ -516,6 +517,10 @@ async function collect({ components, exceptions, interactive, properties, survey
       if (colour) texts.push({ label: describe(element), ...record.mark({ element, pseudo: '', kind: 'texte', colour, over: true, inside: true }) });
     }
 
+    // A mark with the couleur primaire in force where it is drawn: the accent property the theme of the espace
+    // passes down to what a screen shows (packages/ui/src/theme.ts), empty where no theme does.
+    const withPrimary = (mark) => ({ ...record.mark(mark), primaire: getComputedStyle(mark.element).getPropertyValue('--gaia-accent').trim() });
+
     // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
     // Only a control whose boundary is the only cue that it is one: not a control that a text it shows names,
     // nor a field one can only read.
@@ -524,7 +529,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       const subject = measuredControl(element);
       if (!subject || element.matches(selectedState) || subject.matches(selectedState)) continue;
       if (namedByText(element, subject)) continue;
-      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(record.mark) });
+      controls.push({ label: describe(subject), marks: marksAround(familyOf(subject), boundaryKinds).map(withPrimary) });
     }
 
     // Each selected element once, by what draws it, unless it lies in another one: with what it contains
@@ -539,7 +544,7 @@ async function collect({ components, exceptions, interactive, properties, survey
         || subject.parentElement?.closest(selectedState)) continue;
       const marks = [...marksAround(familyOf(subject), selectionKinds),
         ...(subject.parentElement ? marksAround([subject.parentElement], selectionKinds, ['::before', '::after']) : [])];
-      selections.push({ label: describe(subject), marks: marks.map(record.mark) });
+      selections.push({ label: describe(subject), marks: marks.map(withPrimary) });
     }
 
     // The primary actions, by their fill.
@@ -681,9 +686,11 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
 
   // The marks a box (an element or one of its pseudo-elements) paints, among `kinds`: its fill, the sides of
-  // its border, its outline, its rings (shadows without blur that spread), its underline and the paint of an
-  // icon shape that is not in the colour of its text. A mark says whether it is drawn over the box's own fill
-  // and seen against it (inside) or against what is behind the box. `signature` tells a mark that changes.
+  // its border, its outline, its rings (shadows without blur that spread), its underline, its text and the
+  // paint of an icon shape: `icône` when it is not in the colour of its text, `pictogramme` when it is, as the
+  // arrow of a button without text, drawn by its own shape or from a sprite. A mark says whether it is drawn
+  // over the box's own fill and seen against it (inside) or against what is behind the box. `signature` tells
+  // a mark that changes.
   function marksOf(element, pseudo, kinds) {
     const computed = getComputedStyle(element, pseudo || null);
     if (pseudo && (['none', 'normal'].includes(computed.content) || computed.display === 'none')) return [];
@@ -711,9 +718,13 @@ async function collect({ components, exceptions, interactive, properties, survey
     if (!pseudo && computed.textDecorationLine !== 'none' && textColour(element)) add('soulignement', computed.textDecorationColor, { inside: true });
     if (!pseudo && textColour(element)) add('texte', textColour(element), { inside: true });
     if (!pseudo && element instanceof SVGGeometryElement) {
-      if (computed.fill !== computed.color) add('icône', computed.fill, { inside: true, side: 'fill' });
-      if (Number.parseFloat(computed.strokeWidth) > 0 && computed.stroke !== computed.color) add('icône', computed.stroke, { inside: true, side: 'stroke' });
+      const kindOf = (paint) => (paint === computed.color ? 'pictogramme' : 'icône');
+      add(kindOf(computed.fill), computed.fill, { inside: true, side: 'fill' });
+      if (Number.parseFloat(computed.strokeWidth) > 0) add(kindOf(computed.stroke), computed.stroke, { inside: true, side: 'stroke' });
     }
+    // The shapes of a pictogram taken from a sprite are out of reach: it counts as drawn in the colour of its
+    // text, as the sprites of the applications draw theirs (currentColor).
+    if (!pseudo && element instanceof SVGUseElement) add('pictogramme', computed.color, { inside: true, side: 'use' });
     return marks;
   }
 
@@ -841,13 +852,13 @@ function drawnRadii(corners, width, height) {
 // The family a text is set in: the first of the list, whatever its quotes and letter case.
 const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').toLowerCase();
 
-// The colours of the displayed espace that nuit and nuit-doux stand for, as expected colours. Under Gaia par
-// défaut, they are the tokens themselves, named as DESIGN.md names them.
-function espaceColours(colors, apparence) {
-  const labels = { nuit: 'couleur primaire de l’espace', 'nuit-doux': 'teinte pâle de la couleur primaire' };
-  return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors)).map(([token, hex]) => {
+// The colours of the displayed espace that nuit and the nuances de marque stand for, as expected colours.
+// Under Gaia par défaut, they are the tokens themselves, named as DESIGN.md names them.
+function espaceColours(colors, nuances, apparence) {
+  const labelOf = (token) => (token === 'nuit' ? 'couleur primaire de l’espace' : 'nuance de la couleur primaire');
+  return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors, nuances)).map(([token, hex]) => {
     const own = typeof colors[token] === 'string' && colors[token].toUpperCase() === hex;
-    return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labels[token]} ${hex} (${token})` }];
+    return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labelOf(token)} ${hex} (${token})` }];
   }));
 }
 
@@ -1110,6 +1121,7 @@ export function screenCheck(header) {
   const oneRule = Map.groupBy(exceptions.filter(({ rule }) => rule), ({ rule }) => rule);
   const compared = components.filter((component) => !component.planned);
   const colors = header.tokens.colors ?? {};
+  const nuances = readNuances(header);
   // The primary actions, which must stay apart from the destructive action, by the background of its entry:
   // a colour it will have once built, while it is still prevue.
   const primarySelectors = compared.filter(({ name }) => name.startsWith('button-primary')).flatMap(({ selectors }) => selectors);
@@ -1119,7 +1131,7 @@ export function screenCheck(header) {
 
   async function inspect(page, apparence, { forcedColours = false } = {}) {
     await requirePassColours(page, { forcedColours });
-    const espace = espaceColours(colors, apparence);
+    const espace = espaceColours(colors, nuances, apparence);
     const onNuit = textOnNuit(colors, apparence);
     const nuitTokens = stayingNuit(colors, espace);
     // Roles are those Playwright computes, as `getByRole` finds them.
@@ -1194,7 +1206,7 @@ export function screenCheck(header) {
         });
       }
       // An element is reported once for each property it paints nuit or nuit-doux, whichever it shows first.
-      const primary = `couleur primaire de l’espace ${apparence.couleurPrimaire.toUpperCase()}, ou une couleur hors de nuit et nuit-doux`;
+      const primary = `couleur primaire de l’espace ${paintedPrimary(apparence.couleurPrimaire)}, ou une couleur hors de nuit et nuit-doux`;
       for (const { label, paint } of collected.painted) {
         const reported = new Set();
         for (const { property, value } of paint) {

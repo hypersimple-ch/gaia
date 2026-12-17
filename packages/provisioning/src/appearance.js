@@ -13,7 +13,19 @@ function colorParts(hex) {
   return { hue, chroma, lightness: (high + low) / 2 };
 }
 
+function hexFromParts({ hue, chroma, lightness }) {
+  const channel = (offset) => {
+    const k = ((offset + hue) % 6 + 6) % 6;
+    const value = lightness + chroma * (0.5 - Math.max(0, Math.min(k, 4 - k, 1)));
+    return Math.round(255 * value).toString(16).padStart(2, '0');
+  };
+  return `#${channel(5)}${channel(3)}${channel(1)}`;
+}
+
 const navy = colorParts(gaiaNavy);
+
+// The share of the lightness left for chroma: none at black and at white, all of it halfway.
+const chromaRoom = (lightness) => 1 - Math.abs(2 * lightness - 1);
 
 export function brandShades(primary) {
   const base = colorParts(primary);
@@ -21,15 +33,8 @@ export function brandShades(primary) {
     // Keep the role's lightness and its hue/chroma relationship to Gaia navy.
     // Cap chroma to the sRGB gamut; an achromatic primary produces neutral shades.
     const reference = colorParts(navyReference);
-    const chroma = Math.min(reference.chroma * base.chroma / navy.chroma,
-      1 - Math.abs(2 * reference.lightness - 1));
-    const hue = base.hue + reference.hue - navy.hue;
-    const channel = (offset) => {
-      const k = ((offset + hue) % 6 + 6) % 6;
-      const value = reference.lightness + chroma * (0.5 - Math.max(0, Math.min(k, 4 - k, 1)));
-      return Math.round(255 * value).toString(16).padStart(2, '0');
-    };
-    return `#${channel(5)}${channel(3)}${channel(1)}`;
+    const chroma = Math.min(reference.chroma * base.chroma / navy.chroma, chromaRoom(reference.lightness));
+    return hexFromParts({ hue: base.hue + reference.hue - navy.hue, chroma, lightness: reference.lightness });
   };
 }
 
@@ -55,6 +60,48 @@ function contrastRatio(light, foreground) {
   return foreground === '#000' ? (light + 0.05) / 0.05 : 1.05 / (light + 0.05);
 }
 
+// The same hue and the same HSL saturation, at another lightness.
+function atLightness({ hue, chroma, lightness }, target) {
+  const saturation = chroma === 0 ? 0 : chroma / chromaRoom(lightness);
+  return hexFromParts({ hue, chroma: saturation * chromaRoom(target), lightness: target });
+}
+
+// Under 16 % of HSL saturation a primary colour counts as grey. Counted on the 8-bit channels, so that
+// exactly 16 % stays a colour: the saturation is their spread over the room their lightness leaves.
+function isGrey([red, green, blue]) {
+  const high = Math.max(red, green, blue);
+  const low = Math.min(red, green, blue);
+  const room = high + low <= 255 ? high + low : 510 - high - low;
+  return high === low || (high - low) * 100 < 16 * room;
+}
+
+// A grey primary colour is painted no lighter than this.
+const greyLightness = colorParts('#404040').lightness;
+
+// Whatever the primary colour paints stays visible on white: at least 1.30:1.
+const palestContrast = 1.3;
+const contrastWithWhite = (hex) => contrastRatio(luminance(srgbChannels(hex).map(linearChannel)), '#fff');
+
+// The lightest shade of the colour that white still sets off. Measured on the 8-bit colour CSS will paint,
+// not on the fractional lightness: the shade returned is one that passed.
+function darkenedToContrast(parts) {
+  let passing = 0;
+  let failing = parts.lightness;
+  for (let step = 0; step < 24; step += 1) {
+    const middle = (passing + failing) / 2;
+    if (contrastWithWhite(atLightness(parts, middle)) >= palestContrast) passing = middle;
+    else failing = middle;
+  }
+  return atLightness(parts, passing);
+}
+
+/** The couleur primaire corrigée: the one colour the screens paint for a primary colour. */
+export function correctedPrimary(primary) {
+  const parts = colorParts(primary);
+  if (isGrey(srgbChannels(primary))) return parts.lightness <= greyLightness ? primary : atLightness(parts, greyLightness);
+  return contrastWithWhite(primary) < palestContrast ? darkenedToContrast(parts) : primary;
+}
+
 export function brandContrast(primary) {
   const light = luminance(srgbChannels(primary).map(linearChannel));
   const foreground = actionForeground(light);
@@ -62,8 +109,6 @@ export function brandContrast(primary) {
 }
 
 const hoverWeight = 5;
-// Primary actions sit on the white panel. Keep the darker contour at 3:1 or better.
-const primaryBorderLuminanceLimit = 1.05 / 3 - 0.05;
 
 function hoverFill(channels, foreground) {
   const mix = (target) => channels.map((value) =>
@@ -98,7 +143,6 @@ export function brandActionPalette(primary) {
   return {
     foreground,
     hover: hoverFill(channels, foreground),
-    border: darkerShade(rgb, Math.min(0.85, primaryBorderLuminanceLimit / light)),
     neutralSurface: authNeutralSurface,
     modifierText: light <= modifierLuminanceLimit ? primary : darkerShade(rgb, modifierLuminanceLimit / light),
   };
