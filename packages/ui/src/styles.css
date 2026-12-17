@@ -1066,7 +1066,21 @@ body {
 }
 .gaia-modal-footer > .gaia-action-button { flex: 1 1 auto; }
 
+/* A checkbox with its help (DESIGN.md): the help follows the label 4 px under it (ligne-de-liste), lined up on
+   its text, after the box and its gap. The label takes the height of its line; an invisible zone keeps its
+   target at 32 px, 44 px on a touch screen. */
 .gaia-checkbox-option { display: grid; gap: 0.25rem; }
+.gaia-checkbox-option > .gaia-checkbox { position: relative; min-block-size: 0; }
+.gaia-checkbox-option > .gaia-checkbox::before { content: ""; position: absolute; inset: min(0px, (100% - 2rem) / 2) 0; }
+@media (pointer: coarse) {
+  .gaia-checkbox-option > .gaia-checkbox::before { inset-block: min(0px, (100% - 2.75rem) / 2); }
+}
+.gaia-checkbox-description {
+  margin: 0;
+  margin-inline-start: 1.625rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
 .gaia-checkbox {
   display: flex;
   align-items: center;

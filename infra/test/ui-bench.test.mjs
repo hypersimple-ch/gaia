@@ -293,3 +293,25 @@ test('an underlined action thickens under the mouse without moving anything, and
   const waiting = page.getByRole('button', { name: /Renvoyer|Envoi/ });
   assert.equal(await waiting.evaluate((element) => getComputedStyle(element).opacity), '0.65');
 });
+
+// The help of a checkbox follows its label 4 px under it (DESIGN.md, ligne-de-liste), its text lined up on the
+// label's, after the box.
+test('the help of a checkbox follows its label 4 px under it, lined up on its text', async (t) => {
+  const page = await openBench(browser, '/case');
+  t.after(() => page.close());
+  const checkbox = page.getByRole('checkbox', { name: 'Designer' });
+  assert.equal(await checkbox.getAttribute('aria-describedby') !== null, true);
+  const { gap, offset } = await page.evaluate(() => {
+    const label = document.querySelector('input[type="checkbox"]').closest('label');
+    const help = document.getElementById(document.querySelector('input[type="checkbox"]').getAttribute('aria-describedby'));
+    const textStart = (element) => {
+      const text = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return range.getBoundingClientRect().left;
+    };
+    return { gap: help.getBoundingClientRect().top - label.getBoundingClientRect().bottom, offset: textStart(help) - textStart(label) };
+  });
+  assert.equal(gap, 4);
+  assert.ok(Math.abs(offset) < 0.5, `l’aide commence ${offset} px à côté du libellé`);
+});

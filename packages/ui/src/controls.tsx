@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger } from "react-aria-components";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { Button, Checkbox, FieldError, Input, Label, SearchField, SwitchButton, SwitchField, Text, TextArea, Tooltip, TooltipTrigger, type CheckboxProps } from "react-aria-components";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { TextField } from "./field-error";
 import { Pictogram } from "./notice";
 import { createCopyController, type CopyState } from "./copy-controller";
@@ -405,6 +405,27 @@ export function GaiaSwitch({ children, isPending, isReadOnly, onKeyDown, ...prop
         <span className="gaia-switch-progress" aria-hidden="true">{isPending && <GaiaSpinner />}</span>
       </SwitchButton>
     </SwitchField>
+  );
+}
+
+/** A checkbox of Gaia; with a help, the help follows its label 4 px under it, lined up on its text (DESIGN.md). */
+export function GaiaCheckbox({ label, description, ...props }: Omit<CheckboxProps, "children" | "className"> & {
+  label: ReactNode;
+  description?: ReactNode;
+}) {
+  const descriptionId = useId();
+  const checkbox = (
+    <Checkbox {...props} className="gaia-checkbox" aria-describedby={description ? descriptionId : props["aria-describedby"]}>
+      <span className="gaia-checkbox-indicator" aria-hidden="true"><Pictogram name="coche" /></span>
+      {label}
+    </Checkbox>
+  );
+  if (!description) return checkbox;
+  return (
+    <div className="gaia-checkbox-option">
+      {checkbox}
+      <p id={descriptionId} className="gaia-checkbox-description">{description}</p>
+    </div>
   );
 }
 
