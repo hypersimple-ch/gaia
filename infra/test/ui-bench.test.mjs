@@ -514,3 +514,26 @@ test('while a dialog leaves, it keeps what it showed and sends nothing more; the
   assert.equal(await page.getByText(/^Envois : /).textContent(), 'Envois : 1');
   await page.waitForFunction(() => document.activeElement?.textContent.trim() === 'Supprimer la conversation');
 });
+
+test('a notification centres on the work area a screen gives with --gaia-work-area-start, and on the page without it', async (t) => {
+  for (const [width, start, centre] of [[1366, null, 683], [1366, '17.5rem', 280 + (1366 - 280) / 2], [390, null, 195]]) {
+    const page = await openBench(browser, '/mouvements', { width });
+    t.after(() => page.close());
+    if (start) await page.evaluate((value) => document.documentElement.style.setProperty('--gaia-work-area-start', value), start);
+    await deleteOnce(page);
+    const box = await page.locator('.gaia-action-toast').boundingBox();
+    assert.ok(Math.abs(box.x + box.width / 2 - centre) <= 0.5, `${width} px, ${start ?? 'sans zone'} : centre ${box.x + box.width / 2}, attendu ${centre}`);
+  }
+});
+
+test('a page left with a dialog on it removes the dialog at once, without its exit', async (t) => {
+  const page = await openBench(browser, '/mouvements');
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
+  await page.locator('.gaia-modal').waitFor();
+  const left = await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    return document.querySelectorAll('.gaia-modal, .gaia-modal-backdrop').length;
+  });
+  assert.equal(left, 0);
+});

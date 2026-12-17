@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, restoreTriggerFocus } from '@gaia/ui';
+import { ActionButton, GaiaModalPresence, restoreTriggerFocus } from '@gaia/ui';
 import { useCallback, useRef, useState } from 'react';
 import { InvitationDialog } from '../../../invitation-dialog';
 
@@ -27,6 +27,8 @@ export function AccessInvitationActions({ slug, name, csrf, canHandoff, canReiss
           setAction(id);
         }}>{label}</ActionButton>)}
     </div>
-    {action && <InvitationDialog action={action} slug={slug} name={name} csrf={csrf} onClose={close} />}
+    <GaiaModalPresence value={action}>
+      {shown => <InvitationDialog action={shown} slug={slug} name={name} csrf={csrf} onClose={close} />}
+    </GaiaModalPresence>
   </>;
 }

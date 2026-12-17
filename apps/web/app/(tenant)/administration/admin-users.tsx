@@ -29,7 +29,9 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
 
   const close = useCallback(() => {
     const source = trigger.current;
-    // Unmount the focus scope (including its inert background) before restoring focus.
+    // Close the dialog before restoring focus: it then plays its exit, inert, and its focus scope gives the focus
+    // back to the trigger once it has left. A focus already lost (on the page, or on the row of the grid) goes back
+    // to the trigger at once.
     flushSync(() => setAction(undefined));
     if (!source?.isConnected || source.ownerDocument.hidden) return;
     const active = source.ownerDocument.activeElement;

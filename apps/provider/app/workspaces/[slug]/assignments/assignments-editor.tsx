@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaInfoButton, GaiaModal, GaiaModalPresence, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField } from '@gaia/ui';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
@@ -169,10 +169,6 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
   const [assignOpen, setAssignOpen] = useState(false);
   const [refreshing, startTransition] = useTransition();
   const [refreshVersion, setRefreshVersion] = useState(0);
-  // The dialog of a new assignment starts afresh when the data is refreshed while it is open; closed, it keeps its
-  // version, so that a refresh does not cut its exit.
-  const createVersion = useRef(refreshVersion);
-  if (assignOpen) createVersion.current = refreshVersion;
   const [lastRead, setLastRead] = useState({ slug, assignments, settings });
   if (assignments && (lastRead.slug !== slug || lastRead.assignments !== assignments)) setLastRead({ slug, assignments, settings });
   const available = assignments ?? (lastRead.slug === slug ? lastRead.assignments : undefined);
@@ -254,9 +250,10 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
         </ul>
       </section>
 
-      <GaiaModalPresence value={assignOpen}>{() => (
+      {/* The dialog of a new assignment starts afresh when the data is refreshed while it is open; closed, it keeps
+          its last opening while it leaves, so that the refresh that follows a success does not cut its exit. */}
+      <GaiaModalPresence value={assignOpen ? refreshVersion : null}>{() => (
         <AssignmentCreateModal
-          key={`${createVersion.current}`}
           slug={slug}
           workspaceName={workspaceName}
           csrf={csrf}
