@@ -1,11 +1,10 @@
 "use client";
 
-import { ActionButton, ActionLink, EmailField, GaiaDateField, GaiaSearchField, GaiaSelect, GaiaTextArea, Input, Label, TextField, brandingTheme } from "../../../../src";
+import { ActionButton, ActionLink, EmailField, GaiaDateField, GaiaTitleField, GaiaSearchField, GaiaSelect, GaiaTextArea, Input, Label, TextField, brandingTheme } from "../../../../src";
 
 // A field, the primary and the secondary button, the same two as links, and a link of the sidebar, under the
-// apparence « Gaia par défaut »
-// and under « Jaune », each in its own screen, themed as the screens are; then the fields one types in, and the
-// one of the sign-in card.
+// apparence « Gaia par défaut » and under « Jaune », each in its own screen, themed as the screens are; then the
+// fields one types in, a title renamed in its row of a history, and the field of the sign-in card.
 const apparences = [["Gaia par défaut", "#263E6C"], ["Jaune", "#F2C94C"]];
 const states = [{ id: "Tous les états" }, { id: "Prêt" }];
 
@@ -40,6 +39,10 @@ export default function Hovers() {
         </TextField>
         <GaiaDateField name="start" label="Début du cycle" value="2026-12-01" onChange={() => {}} isReadOnly />
       </form>
+      <nav className="gaia-screen" aria-label="Historique" style={{ minHeight: 0, maxWidth: 280 }}>
+        <GaiaTitleField title="Synthèse du rapport annuel" label="Titre de la conversation" errorMessage="Renommage non confirmé."
+          multiline onSave={async () => {}} onClose={() => {}} />
+      </nav>
       <div className="gaia-screen" style={{ minHeight: 0 }}>
         <section className="gaia-panel auth-panel" aria-label="Connexion">
           <form className="gaia-form"><EmailField /></form>

@@ -1927,6 +1927,11 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   resize: none;
 }
 .gaia-title-field-control > .gaia-title-field-input[aria-invalid="true"] { border-color: var(--rouge-texte); }
+/* On a touch screen the title of a row is typed at 16 px, as every field (DESIGN.md); its hidden copy follows, so
+   that the field keeps the height of its text. The title of a header is larger already. */
+@media (pointer: coarse) {
+  .gaia-title-field[data-multiline] .gaia-title-field-control { font-size: 1rem; }
+}
 .gaia-title-field-error {
   color: var(--rouge-texte);
   font-size: 13.5px;
