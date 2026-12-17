@@ -677,8 +677,8 @@ est une action de tableau sous le tableau ; son échec s’écrit juste dessous,
 expliquée une fois sous le titre de la page ; un lecteur d’écran entend « non
 communiqué ». Un modèle disparu chez le service a une ligne d’alerte sous la
 sienne : pictogramme `alerte` en `rouge`, texte de 13 px en `gris-texte`.
-Une connexion ciblée par un lien a un filet vertical de 3 px en couleur principale
-à sa gauche ; son nom passe en couleur principale.
+Une connexion ciblée par un lien a un filet vertical de 3 px en couleur primaire
+à sa gauche ; son nom passe en couleur primaire.
 
 Sur la fiche d’un espace, dans la console, une ligne discrète suit le fil
 d’Ariane, 4 px plus bas (`ligne-de-liste`) : l’identifiant de l’espace, en Geist
@@ -804,7 +804,7 @@ Don't:
 - Don't proposer un réglage d'arrondi par client.
 - Don't appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales,
 - Don't cacher l'action principale d'une ligne derrière trois points.
-- Don't étendre la couleur principale à d’autres surfaces que le haut du dégradé et
+- Don't étendre la couleur primaire au-delà du bouton principal, des marques de sélection et des nuances de marque de l’espace.
 - Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - Don't agrandir un pictogramme de bouton au survol.
 - Don't afficher dans la console un paragraphe explicatif ou texte d’info en clair au-dessus d’un écran ou d’une section : le placer derrière GaiaInfoButton (@gaia/ui) en overlay ; dans l’application, décider au cas par cas.
