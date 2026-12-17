@@ -1,8 +1,13 @@
 'use client';
 
-import { ActionButton, GaiaSidebar, Pictogram, type GaiaSidebarCommand } from '@gaia/ui';
+import { ActionButton, createReturnTrail, focusPageTitle, GaiaSidebar, Pictogram, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
 import { rememberSidebarCollapsed } from '../lib/sidebar-preference';
+import { consolePageOf, directReturnOf } from '../src/sidebar-return';
+
+// Where one was (#335), kept by the tab of the browser across the pages of the console: each tab its own,
+// until it closes. The application keeps its own, under another name.
+const trail = createReturnTrail('gaia-provider-return');
 
 function initialsOf(email: string): string {
   const local = email.split('@')[0] ?? '';
@@ -39,6 +44,30 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
+  // The page shows. After a return, the focus goes on its title, without a ring.
+  useEffect(() => {
+    if (trail.arrive(consolePageOf(window.location.pathname))) focusPageTitle(document.getElementById('main-title'));
+  }, []);
+
+  // A page of the bar or of its rail is pressed (src/sidebar-return). Another page: the console notes where one
+  // is, and the browser goes on. The page shown, pressed again: back where one was before entering it;
+  // reached directly, « Service IA » and « Avis » lead to « Espaces », and nothing happens on « Espaces ».
+  // The brand is not a command: it opens « Espaces », as before. Escape leaves no page.
+  function follow(link: HTMLAnchorElement, event: { preventDefault: () => void }) {
+    const page = link.origin === window.location.origin ? consolePageOf(link.pathname) : undefined;
+    if (!page) return;
+    if (page !== consolePageOf(window.location.pathname)) {
+      trail.enter(page, window.location.pathname + window.location.search);
+      return;
+    }
+    if (link.classList.contains('provider-brand')) return;
+    event.preventDefault();
+    const back = trail.back(page) ?? directReturnOf(page);
+    if (!back) return;
+    trail.leave(page);
+    window.location.assign(back);
+  }
+
   // The rail shows the three pages of the bar, in its order, with its pictograms and the same page in relief:
   // « Espaces » is the page on the list, and stands above the page on a fiche d’espace.
   const railTop: GaiaSidebarCommand[] = [
@@ -67,6 +96,7 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
       topBarUnder="60rem"
       defaultCollapsed={defaultCollapsed}
       onCollapsedChange={rememberSidebarCollapsed}
+      onFollow={follow}
       rail={{ top: railTop, bottom: [], account }}
     >
       <div className="provider-sidebar-open">

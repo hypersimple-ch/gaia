@@ -300,6 +300,94 @@ try {
   await page.reload();
   await fold.waitFor();
   assert.equal((await sidebar(page).boundingBox()).width, 280);
+
+  // Where one was (#335): a second press on the command of the page shown leads back to the page before, the
+  // focus on its title, without a ring; Escape leaves no page. Bar open, then folded into its rail.
+  const title = (name) => page.getByRole('heading', { name, level: 1 });
+  const command = (name) => sidebar(page).getByRole('link', { name, exact: true });
+  const shows = async (path, name) => {
+    await page.waitForURL(`${origin}${path}`);
+    await title(name).waitFor();
+  };
+  // Back on a page: its title has the focus, without a ring.
+  const backOn = async (path, name) => {
+    await shows(path, name);
+    await page.waitForFunction(() => document.activeElement === document.querySelector('h1'));
+    assert.equal(await title(name).evaluate(heading => getComputedStyle(heading).outlineStyle), 'none', `anneau sur le titre « ${name} »`);
+  };
+  // A press that leads nowhere leaves the page as it is: not even loaded again.
+  const staysOn = async (path, press) => {
+    await page.evaluate(() => { window.gaiaSamePage = true; });
+    await press();
+    await page.waitForTimeout(400);
+    assert.equal(page.url(), `${origin}${path}`);
+    assert.equal(await page.evaluate(() => window.gaiaSamePage), true, `la page ${path} a été quittée`);
+  };
+  const fiche = '/workspaces/alpes/access';
+  for (const [state, width] of [['ouverte', 280], ['repliée', 64]]) {
+    if (state === 'repliée') {
+      await fold.click();
+      await show.waitFor();
+      await sidebarWidth(page, 64);
+    }
+    // From the fiche of an espace, « Service IA »; Escape leaves no page and never folds the bar.
+    await page.goto(`${origin}${fiche}`);
+    await title('Alpes').waitFor();
+    await command('Service IA').click();
+    await shows('/service-ia', 'Service IA');
+    await staysOn('/service-ia', async () => {
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+    });
+    assert.equal((await sidebar(page).boundingBox()).width, width, state);
+    // Its command pressed again, here by Enter: back on the fiche.
+    await command('Service IA').focus();
+    await page.keyboard.press('Enter');
+    await backOn(fiche, 'Alpes');
+    // On a fiche, « Espaces » opens the list, as before. The brand is not its command: it opens the list
+    // again. « Espaces » pressed again leads back to the fiche.
+    await command('Espaces').click();
+    await shows('/', 'Espaces');
+    if (state === 'ouverte') {
+      await page.evaluate(() => { window.gaiaSamePage = true; });
+      await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).click();
+      await page.waitForFunction(() => window.gaiaSamePage === undefined);
+      await shows('/', 'Espaces');
+    }
+    await command('Espaces').click();
+    await backOn(fiche, 'Alpes');
+    // Pages entered one from the other are left one by one.
+    await page.goto(origin);
+    await command('Service IA').click();
+    await shows('/service-ia', 'Service IA');
+    await command('Avis').click();
+    await shows('/avis', 'Avis');
+    await command('Avis').click();
+    await backOn('/service-ia', 'Service IA');
+    await command('Service IA').click();
+    await backOn('/', 'Espaces');
+    // Reached directly (a link, a bookmark), « Avis » and « Service IA » lead back to « Espaces »; on
+    // « Espaces » nothing happens.
+    await staysOn('/', () => command('Espaces').click());
+    for (const [name, path] of [['Avis', '/avis'], ['Service IA', '/service-ia']]) {
+      await page.goto(`${origin}${path}`);
+      await title(name).waitFor();
+      await command(name).click();
+      await backOn('/', 'Espaces');
+    }
+    assert.equal((await sidebar(page).boundingBox()).width, width, state);
+  }
+  await show.click();
+  await fold.waitFor();
+  await sidebarWidth(page, 280);
+  // Under 60rem, the same rule for the pages behind « Menu ».
+  await page.setViewportSize({ width: 900, height: 900 });
+  for (const [path, name] of [['/service-ia', 'Service IA'], ['/', 'Espaces']]) {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await navLinks.filter({ hasText: 'Service IA' }).click();
+    await (path === '/' ? backOn : shows)(path, name);
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
   page.off('console', recordRefusal);
   assert.deepEqual(refused, []);
 
@@ -542,7 +630,7 @@ try {
   await page.goto(origin);
   await page.waitForURL(`${origin}/connexion`);
 
-  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, prix publié vs « — », Alpes/Jura et opérations #178.');
+  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), second appui qui ramène là où l’on était (#335), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, prix publié vs « — », Alpes/Jura et opérations #178.');
 } finally {
   await harness.close();
 }
