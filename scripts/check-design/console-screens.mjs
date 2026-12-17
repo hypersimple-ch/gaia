@@ -70,6 +70,12 @@ async function passwordStep(page) {
   await page.getByRole('button', { name: 'Se connecter', exact: true }).waitFor();
 }
 
+// « Page introuvable », in the frame of the console.
+async function notFoundShown(page) {
+  await page.getByRole('heading', { name: 'Page introuvable', level: 1 }).waitFor();
+  await page.getByRole('link', { name: 'Retour aux espaces' }).waitFor();
+}
+
 // The row of an espace in the list.
 const row = (page, espace) => page.getByRole('row').filter({ hasText: espace.nom });
 
@@ -1442,6 +1448,56 @@ export const consoleScreens = [
       réussite: 'aucune action ne s’y fait.',
       'accès retiré': sessionLapsed,
       'dialogue ouvert': noDialog,
+    },
+  },
+  {
+    // An unknown address (app/not-found.tsx), in the frame of the console, or an espace that does not exist.
+    nom: 'console page introuvable',
+    path: '/adresse-inconnue',
+    session: 'fournisseur',
+    statut: 404,
+    etats: [
+      { etat: 'repos', reached: notFoundShown },
+      { etat: 'repos', variante: 'espace inexistant', path: '/workspaces/espace-inexistant/access', reached: notFoundShown },
+    ],
+    exclus: {
+      chargement: serverRendered,
+      attente: 'rien ne s’y enregistre : un lien ramène aux espaces.',
+      'erreur sous un champ': 'aucun champ ne s’y remplit.',
+      vide: noList,
+      réussite: 'aucune action ne s’y fait.',
+      'accès retiré': 'sans session, une adresse inconnue mène à l’écran de connexion, vérifié dans son état « repos ».',
+      'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
+    },
+  },
+  {
+    // An unforeseen error (app/error.tsx): a card in the middle, without the sidebar. The apparence an espace
+    // answers without its fields makes the fiche fail as it shows it.
+    nom: 'console indisponible',
+    path: pageOf('branding'),
+    session: 'fournisseur',
+    // As « console apparence »: the read of the apparence holds the lock of the espace in the console process.
+    serie: true,
+    etats: [
+      {
+        etat: 'repos',
+        reponses: { [`POST ${api}/branding/verify`]: answered(200, {}) },
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Console indisponible', level: 1 }).waitFor();
+          await hydrated(page, '.gaia-panel button');
+        },
+      },
+    ],
+    exclus: {
+      chargement: 'l’écran remplace la page qui a échoué : il n’attend rien.',
+      attente: 'rien ne s’y enregistre : « Réessayer » recharge la page.',
+      'erreur sous un champ': 'aucun champ ne s’y remplit.',
+      vide: noList,
+      réussite: 'aucune action ne s’y fait.',
+      'accès retiré': 'l’écran ne lit aucune session : il remplace la page qui a échoué.',
+      'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
     },
   },
 ];

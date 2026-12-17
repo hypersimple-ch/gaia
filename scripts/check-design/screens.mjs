@@ -7,9 +7,10 @@
 // requests the browser answers in place of the espace (`reponses`, see answers.mjs). A state is shown at each
 // width of `viewports`, unless it names the only ones where it exists (`largeurs`). A state is inspected
 // with the pointer away from what `reached` clicked, unless the pointer holds it (`survol: true`), as it
-// keeps a toast open. A state never changes the espace d'entreprise: the command refuses any other request
-// that would. So every state starts from the same espace, prepared once, and the order of this list does not
-// matter.
+// keeps a toast open. A page answers 200, unless the screen or the state names the status it is shown with
+// (`statut`: 404 for « Page introuvable »). A state never changes the espace d'entreprise: the command refuses
+// any other request that would. So every state starts from the same espace, prepared once, and the order of
+// this list does not matter.
 //
 // The prepared espace (`espace`): the administrateur d'entreprise admin@example.test and the member
 // lea@example.test, each signed in (`espace.sessions`); Google sign-in enabled; a credit cycle in which both
@@ -143,7 +144,7 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
   const known = (session) => session === undefined || allowed.includes(session);
-  return list.flatMap(({ nom, path, session, serie = false, etats, exclus }) => {
+  return list.flatMap(({ nom, path, session, serie = false, statut, etats, exclus }) => {
     if (typeof nom !== 'string' || !nom) fail('un écran n’a pas de nom.');
     if (names.has(nom)) fail(`l’écran « ${nom} » figure deux fois.`);
     names.add(nom);
@@ -152,7 +153,7 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
     if (typeof serie !== 'boolean') fail(`l’écran « ${nom} » donne à serie une valeur qui n’est ni true ni false.`);
     const shown = new Set();
     const widths = viewports.map(({ width }) => width);
-    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, serie: serial = serie, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
+    const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, serie: serial = serie, statut: status = statut, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
       const label = `« ${stateLabel({ etat, variante })} »`;
       if (!states.includes(etat)) fail(`l’écran « ${nom} » a un état inconnu ${label}.`);
       if (shown.has(label)) fail(`l’écran « ${nom} » a deux fois l’état ${label}.`);
@@ -160,11 +161,14 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
       if (!known(whose)) fail(`l’écran « ${nom} » montre l’état ${label} à une session inconnue « ${whose} ».`);
       if (typeof survol !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} un survol qui n’est ni true ni false.`);
       if (typeof serial !== 'boolean') fail(`l’écran « ${nom} » donne à l’état ${label} une valeur de serie qui n’est ni true ni false.`);
+      if (status !== undefined && !(Number.isInteger(status) && status >= 100 && status < 600)) {
+        fail(`l’écran « ${nom} » attend pour l’état ${label} un statut HTTP inconnu « ${status} ».`);
+      }
       if (!Array.isArray(largeurs) || !largeurs.length || largeurs.some((width) => !widths.includes(width))) {
         fail(`l’écran « ${nom} » montre l’état ${label} à des largeurs inconnues ; connues : ${widths.join(' et ')} px.`);
       }
       shown.add(label);
-      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, serie: serial, reponses, espaceFictif, inventaire, largeurs };
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, serie: serial, statut: status, reponses, espaceFictif, inventaire, largeurs };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
     for (const [etat, raison] of Object.entries(exclus)) {
@@ -1251,6 +1255,31 @@ export const screens = [
       'menu ouvert': 'Aucun menu ne s’y ouvre.',
       // Like the chat's, the interfaces of the réglages send a lapsed session to /connexion?session=expiree (#249).
       'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
+    },
+  },
+  {
+    // An address no page answers (app/not-found.tsx), shown like « Espace indisponible » (#280).
+    nom: 'page introuvable',
+    path: '/adresse-inconnue',
+    statut: 404,
+    etats: [
+      {
+        etat: 'repos',
+        async reached(page) {
+          await page.getByRole('heading', { name: 'Page introuvable', level: 1 }).waitFor();
+          await page.getByRole('link', { name: 'Retour au chat' }).waitFor();
+        },
+      },
+    ],
+    exclus: {
+      chargement: 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.',
+      attente: 'rien ne s’y enregistre : un lien ramène au chat.',
+      'erreur sous un champ': 'aucun champ ne s’y remplit.',
+      vide: 'aucune liste ne s’y affiche.',
+      réussite: 'aucune action ne s’y fait.',
+      'accès retiré': 'l’écran ne lit aucune session : il est le même pour tous.',
+      'dialogue ouvert': noDialog,
+      'menu ouvert': noMenu,
     },
   },
 ];
