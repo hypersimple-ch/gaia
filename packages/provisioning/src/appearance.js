@@ -75,6 +75,9 @@ function isGrey([red, green, blue]) {
   return high === low || (high - low) * 100 < 16 * room;
 }
 
+/** Whether a #RRGGBB colour counts as grey: under 16 % of HSL saturation (a white or grey logo, a grey primary). */
+export const isGreyColour = (hex) => isGrey(srgbChannels(hex));
+
 // A grey primary colour is painted no lighter than this.
 const greyLightness = colorParts('#404040').lightness;
 
