@@ -794,6 +794,15 @@ animer tout changement de hauteur à l’ouverture comme à la fermeture, y comp
 pour un accordéon ou un message de validation. Avec `prefers-reduced-motion: reduce`,
 un changement de hauteur normalement animé peut être immédiat.
 
+Un bouton appuyé s’enfonce à 97 % (`appui`). Un dialogue entre en ressort, sans
+rebond (`entree`) : le voile s’assombrit et la fenêtre passe de 96 % à 100 % de sa
+taille. Il sort plus vite par le même chemin (`sortie`), en gardant ce qu’il
+affichait ; le focus revient ensuite sur la commande qui l’a ouvert. Une
+notification descend du haut (`entree`) et y remonte (`sortie`). En mouvement
+réduit, rien ne se déplace ni ne change de taille : le dialogue et la notification
+apparaissent en fondu de 200 ms et partent en fondu de 150 ms, et l’anneau de
+chargement pâlit et revient (`pulsation`) au lieu de tourner.
+
 **Onglets à contenu asynchrone.** Garder le cadre et la navigation en place.
 Sélectionner l’onglet immédiatement ; au premier chargement, afficher son titre et
 un squelette CSS Gaia qui reprend la forme du contenu, plutôt qu’un texte seul.
@@ -828,7 +837,8 @@ quand il existe. Elle reste visible
 jusqu’à ce que la valeur soit valide. Une erreur non liée à un champ peut utiliser
 une notification flottante (toast), sans y répéter une erreur de champ.
 Pour un résultat de page, utiliser `ActionToast` : Gaia y isole la file et les
-notifications RAC. La notification apparaît en haut au centre sans déplacer le
+notifications RAC. La notification apparaît en haut, centrée sur la zone de travail
+(à droite de la barre latérale, sur toute la largeur sur téléphone), sans déplacer le
 focus. Une confirmation disparaît après un délai suspendu au focus clavier ;
 une erreur reste jusqu’à sa fermeture ou au prochain essai.
 F6 mène à la notification visible ; sa fermeture rend le focus à la commande
