@@ -180,6 +180,8 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
     height: "34px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
   confirmation-card:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -425,7 +427,8 @@ Noir et blanc, une couleur principale propre à l’espace et un rouge de signal
 - **Gris clair** (`gris-clair`) : bouton d'envoi d'une saisie figée, bordure des étiquettes
   de droit.
 - **Gris contour** (`gris-contour`) : bordure du groupe adresse e-mail et « Modifier », des
-  suggestions de l’écran vide et des initiales ; curseur de défilement.
+  suggestions de l’écran vide et des initiales ; contour de la ligne en cours d’une barre
+  latérale ; curseur de défilement.
 - **Gris filet** (`gris-filet`) : filets de séparation, bordure des encadrés et des sources,
   piste des jauges.
 - **Fond neutre** (`fond-neutre`) : en-tête de la carte de confirmation, champ non modifiable,
@@ -587,8 +590,9 @@ menus, les dialogues, la carte de connexion, la confirmation d'une action réuss
   la saisie du chat, les menus et la confirmation d'une action réussie.
 - **Posé au premier plan** (`box-shadow: 0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)`) :
   les dialogues. La carte de connexion prend la même ombre, un peu plus légère (`.08`).
-- **Ligne choisie** (`box-shadow: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)`) :
-  la conversation ouverte dans la barre de gauche, sur fond blanc.
+- **Ligne choisie** (`box-shadow: 0 1px 2px rgba(15,17,21,.20), 0 3px 8px rgba(15,17,21,.14)`) :
+  la ligne en cours d’une barre latérale (conversation ouverte, page ouverte), pastille
+  blanche au contour `gris-contour`, dans l’application et dans la console.
 
 ### Named Rules
 **La règle « l'ombre veut dire que ça flotte ».** Pas d'ombre sur une carte posée dans la page,
@@ -821,7 +825,7 @@ le reste.
   déformé, quelle que soit sa proportion. Sans logo, le nom de l'entreprise le remplace (c'est
   ce que fait le code du 25.11).
 - **Barre de gauche :** lignes de 34 px au rayon de contrôle ; la ligne ouverte est blanche, en
-  graisse 500, avec l'ombre « ligne choisie ». « Nouvelle conversation » est un bouton
+  graisse 500, avec un contour `gris-contour` et l'ombre « ligne choisie ». « Nouvelle conversation » est un bouton
   secondaire de 38 px ; « Rechercher », un champ de 38 px.
 - **Bloc de l'utilisateur :** en bas de la barre, sous un filet : les initiales, le nom, le nom
   de l'entreprise en 12,5 px gris texte, deux chevrons à droite. C'est un bouton de 48 px ; il

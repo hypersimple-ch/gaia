@@ -243,6 +243,8 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
     height: "34px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
   confirmation-card:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -529,6 +531,11 @@ sélection (onglet choisi, case cochée, interrupteur), sans contour d’une aut
 Les nuances de marque (liste `nuances` de l’en-tête) gardent leur clarté et prennent
 la teinte de l’entreprise ; les gris du texte et les filets restent neutres.
 
+Dans une barre latérale, la ligne en cours (la conversation ouverte, la page ouverte) est
+une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « ligne
+choisie » (`0 1px 2px` à 20 %, `0 3px 8px` à 14 %), dans l’application comme dans la
+console. C’est la seule ligne de la barre qui porte une ombre.
+
 `ActionButton` sépare l’apparence (`primary`, `secondary`, `ghost`, `destructive`) de
 la taille. Un bouton à texte (principal, secondaire, dangereux) fait 36 px de haut sur
 ordinateur et 40 px sur téléphone, sous 48rem (fiches `-telephone`), dans
@@ -770,7 +777,7 @@ North Star: "La page de travail"
 Elevation:
 - Flottant: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05)
 - Posé au premier plan: 0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)
-- Ligne choisie: 0 1px 2px rgba(15,17,21,.07), 0 0 0 1px rgba(15,17,21,.04)
+- Ligne choisie: 0 1px 2px rgba(15,17,21,.20), 0 3px 8px rgba(15,17,21,.14)
 Don't:
 - Don't écrire du texte en rouge, sauf pour les champs invalides, les boutons et les entrées de menu qui suppriment ou qui coupent, et les problèmes à corriger dans la console ; ce rouge est toujours `rouge-texte` (`#B9453B`).
 - Don't couper ni abréger un libellé de bouton ou d’entrée de menu : il revient à la ligne. Pas de « … » en fin de commande ; « … » dit seulement qu’une action est en cours.
