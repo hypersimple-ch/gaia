@@ -109,6 +109,18 @@ async function replay(page) {
       return logo?.complete && logo.naturalWidth > 0;
     });
     await resource('/gaia.svg', /image\/svg\+xml/, 100);
+    // The tab icon: declared by the page, served, and allowed to stay in the browser cache. Answered
+    // no-store, it would keep Chrome from restoring a page from its back-forward cache (#280).
+    const icons = await page.locator('head link[rel="icon"], head link[rel="apple-touch-icon"]')
+      .evaluateAll(links => links.map(link => `${link.rel} ${link.getAttribute('href')} ${link.type}`));
+    equal(icons.join(' | '), 'icon /icon.svg image/svg+xml | apple-touch-icon /apple-icon.png ', 'Icônes d’onglet déclarées');
+    for (const [path, format] of [['/icon.svg', /image\/svg\+xml/], ['/apple-icon.png', /image\/png/]]) {
+      const icon = await page.request.get(`${supplier}${path}`);
+      const cache = icon.headers()['cache-control'] ?? '';
+      if (!icon.ok() || !format.test(icon.headers()['content-type']) || /\bno-store\b/.test(cache)) {
+        throw Error(`Icône d’onglet mal servie : ${path} (HTTP ${icon.status()}, ${cache})`);
+      }
+    }
     for (const [url, asset] of assets) {
       if (!url.startsWith(`${supplier}/_next/static/`)) continue;
       if (!asset.ok()) throw Error('Ressource Next.js non servie');

@@ -332,6 +332,18 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('link', { name: /Espace de travail/ }).click();
   await history.getByText('Message original', { exact: true }).waitFor();
   await tabTitle('Message original · Gaia');
+  // Renamed in the header, the open conversation gives its new title to the tab without a new page.
+  async function renameInHeader(from, to) {
+    await page.getByRole('main').getByRole('button', { name: `Actions sur ${from}` }).click();
+    await page.getByRole('menuitem', { name: 'Renommer' }).click();
+    const field = page.getByRole('main').getByRole('textbox', { name: 'Titre de la conversation' });
+    await field.fill(to);
+    await field.press('Enter');
+    await page.getByRole('main').getByRole('heading', { name: to, exact: true }).waitFor();
+    await tabTitle(`${to} · Gaia`);
+  }
+  await renameInHeader('Message original', 'Synthèse renommée');
+  await renameInHeader('Synthèse renommée', 'Message original');
   await page.reload();
   await history.getByText('Message original', { exact: true }).waitFor();
   await page.goto(`${origin}/?new=1`);
