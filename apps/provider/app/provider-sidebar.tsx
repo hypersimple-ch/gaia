@@ -44,9 +44,14 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
-  // The page shows. After a return, the focus goes on its title, without a ring.
+  // The page shows, or shows again as the browser kept it (the Back button). After a return, the focus goes
+  // on its title, without a ring.
   useEffect(() => {
-    if (trail.arrive(consolePageOf(window.location.pathname))) focusPageTitle(document.getElementById('main-title'));
+    const arrive = () => { if (trail.arrive(consolePageOf(window.location.pathname))) focusPageTitle(document.getElementById('main-title')); };
+    const shownAgain = (event: PageTransitionEvent) => { if (event.persisted) arrive(); };
+    arrive();
+    window.addEventListener('pageshow', shownAgain);
+    return () => window.removeEventListener('pageshow', shownAgain);
   }, []);
 
   // A page of the bar or of its rail is pressed (src/sidebar-return). Another page: the console notes where one
@@ -62,7 +67,8 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     }
     if (link.classList.contains('provider-brand')) return;
     event.preventDefault();
-    const back = trail.back(page) ?? directReturnOf(page);
+    // A press again while the page before is on its way does nothing more.
+    const back = trail.leaving ? undefined : trail.back(page) ?? directReturnOf(page);
     if (!back) return;
     trail.leave(page);
     window.location.assign(back);
