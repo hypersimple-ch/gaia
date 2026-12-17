@@ -315,3 +315,56 @@ test('the help of a checkbox follows its label 4 px under it, lined up on its te
   assert.equal(gap, 4);
   assert.ok(Math.abs(offset) < 0.5, `l’aide commence ${offset} px à côté du libellé`);
 });
+
+// Each button and each field of the page, by its name, with the contours that draw it: the sides of a border and
+// the outlines that paint (a style, a width, a colour that is not transparent), its own and those of what it
+// contains; for a field, also those of the boxes just around it, no taller than half again the field, as a field
+// with an action beside it is drawn. A checkbox or a switch, its input hidden, is drawn by its label.
+const contours = (page) => page.evaluate(() => {
+  const roles = 'button, input:not([type="hidden"]), textarea, [role="button"], [role="combobox"], [role="group"]:has(> [role="spinbutton"])';
+  const reached = (element) => element.checkVisibility() && !element.closest('[aria-hidden="true"], [inert]');
+  const painted = (style) => [
+    ...['Top', 'Right', 'Bottom', 'Left'].filter((side) => style[`border${side}Style`] !== 'none' && Number.parseFloat(style[`border${side}Width`]) > 0
+      && style[`border${side}Color`] !== 'rgba(0, 0, 0, 0)').map((side) => `bord ${style[`border${side}Color`]}`),
+    ...(style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)' ? [`contour ${style.outlineColor}`] : []),
+  ];
+  const found = {};
+  for (const control of document.querySelectorAll(roles)) {
+    if (!reached(control) && !['checkbox', 'switch'].includes(control.type ?? '')) continue;
+    if (control.closest('[aria-hidden="true"]') && !control.closest('label')) continue;
+    const subject = control.matches('input[type="checkbox"]') ? control.closest('label') : control;
+    if (!subject || !reached(subject)) continue;
+    const labelledBy = (control.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ');
+    const name = subject.getAttribute('aria-label') ?? (labelledBy || control.labels?.[0]?.textContent.trim() || subject.textContent.trim());
+    const boxes = [subject, ...subject.querySelectorAll('*')];
+    if (subject.matches('input, textarea, [role="group"]')) {
+      const { height } = subject.getBoundingClientRect();
+      for (let node = subject.parentElement; node !== document.body && node.getBoundingClientRect().height <= height * 1.5; node = node.parentElement) boxes.push(node);
+    }
+    const place = subject.closest('section[aria-label]')?.getAttribute('aria-label');
+    found[`${place ? `${place} : ` : ''}${subject.tagName.toLowerCase()} ${name}`] = boxes.flatMap((box) => painted(getComputedStyle(box)));
+  }
+  return found;
+});
+
+// In forced colours a border or an outline is all that still draws a control (DESIGN.md): each button and each
+// field has one, the locked address of an invitation and the one of the sign-in card included. Out of that
+// mode, nothing changes: the controls drawn without a contour still have none.
+test('in forced colours each button and each field has a contour, and out of that mode the ones without keep none', async (t) => {
+  const page = await openBench(browser, '/controles');
+  t.after(() => page.close());
+  const ordinary = await contours(page);
+  const withoutContour = Object.keys(ordinary).filter((name) => ordinary[name].length === 0);
+  await page.emulateMedia({ forcedColors: 'active' });
+  const forced = await contours(page);
+  assert.ok(Object.keys(forced).length >= 20, Object.keys(forced).join(', '));
+  assert.deepEqual(Object.keys(forced).filter((name) => forced[name].length === 0), []);
+  for (const name of ['Invitation : input Adresse e-mail', 'Connexion : input Adresse e-mail', 'Connexion : button Modifier']) {
+    assert.ok(Object.hasOwn(forced, name), `${name} manque à la page`);
+  }
+  assert.deepEqual(withoutContour.sort(), [
+    'button Réessayer', 'button Modifier les droits', 'button Actualiser', 'button À propos du rôle', 'button Actions du membre',
+    'button Effacer la recherche', 'button Afficher : mot de passe', 'button Copier', 'label Connexion Google',
+    'Invitation : input Adresse e-mail', 'Connexion : button Modifier',
+  ].sort());
+});

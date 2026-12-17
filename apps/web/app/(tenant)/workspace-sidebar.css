@@ -62,3 +62,5 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
   .workspace-sidebar-body { display: none; }
   .workspace-sidebar-body[data-open] { display: flex; max-height: 65dvh; margin-block: 0; padding-block: .5rem; }
 }
+/* In forced colours each button has a contour (DESIGN.md): « Navigation », drawn without one on a phone, gets it. */
+@media (forced-colors: active) { .workspace-navigation-toggle { border: 1px solid ButtonText; } }

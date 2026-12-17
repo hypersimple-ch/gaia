@@ -30,3 +30,5 @@
   .chat-model-popover { corner-shape: squircle; border-radius: 26px; }
   .chat-model-popover .react-aria-ListBoxItem { corner-shape: squircle; border-radius: 16px; }
 }
+/* In forced colours each button has a contour (DESIGN.md): the model menu's, drawn without one, gets it. */
+@media (forced-colors: active) { .chat-model-trigger { border: 1px solid ButtonText; } }

@@ -1669,9 +1669,14 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   outline-offset: 2px;
 }
 
-/* Forced colours drop the background that tells ⓘ, ⟳ and « … » apart: a border draws them. */
+/* In forced colours a border is all that still draws a control: each button and each field has one (DESIGN.md).
+   The buttons drawn without one get it: a pictogram alone (ⓘ, ⟳, copy, the eye of a password, clearing a
+   search) and the trigger of a menu (« … »); so does the locked address of an invitation. ⓘ sits in :is() for
+   its weight, which carries the rule over its own border: 0. */
 @media (forced-colors: active) {
-  .gaia-button.gaia-icon-button:is(.gaia-info-button, .gaia-refresh, .gaia-dropdown-trigger, .gaia-copy-button) { border: 1px solid ButtonText; }
+  :is(.gaia-button.gaia-icon-button.gaia-info-button, .gaia-button.gaia-icon-button, .gaia-dropdown-trigger) { border: 1px solid ButtonText; }
+  .gaia-readonly-control[data-borderless="true"][data-layout="overlay"] > .gaia-input,
+  .gaia-readonly-control[data-borderless="true"][data-layout="inline"] { border: 1px solid CanvasText; }
 }
 
 .gaia-info-popover {

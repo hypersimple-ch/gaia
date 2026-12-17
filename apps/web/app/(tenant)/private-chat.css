@@ -137,3 +137,9 @@
   .chat-composer, .chat-empty { padding-inline: 16px; }
   .chat-search-results { padding-inline: 16px; }
 }
+/* In forced colours a border is all that still draws a control: each button and each field has one (DESIGN.md).
+   The chat's buttons drawn without one get it, and so does its field, which the whole composer frames. */
+@media (forced-colors: active) {
+  .chat-copy, .chat-history-menu, .chat-history-search > button, .chat-delete-all, .chat-history-row > button:first-child { border: 1px solid ButtonText; }
+  .chat-field textarea { border: 1px solid CanvasText; }
+}
