@@ -243,26 +243,24 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   }, []);
   // Back where one was (#335): a second press on the loupe or on « + », the cross of the search, Escape. What
   // decides is lib/return-rule: nothing happens while a message typed or on its way would be lost, nor, by
-  // Escape, on a new conversation one did not come to from elsewhere. True when the page leads back.
+  // Escape, on a new conversation one did not come to from elsewhere; nor while the page before is on its way
+  // (through the history of the browser, or as a new page). True when the page leads back.
   function goBack(page: 'search' | 'new', by: 'press' | 'escape' = 'press') {
-    const cameFrom = workspaceTrail.back(page);
-    // A press again while the page before is on its way (through the history of the browser, or as a new page)
-    // does nothing more. Until the history is read, the page only leads back where one was: it does not know
-    // yet what it shows.
-    if (workspaceTrail.leaving || !ready && !cameFrom) return false;
-    const to = whereBack({ page, by, cameFrom, unsaved: { message: Boolean(draft.trim()) || pending }, conversations: ready ? threads.map(thread => thread.id) : undefined, shown: selected });
-    if (!to) return false;
-    workspaceTrail.leave(page);
-    if (new URL(to, window.location.href).pathname !== '/') {
-      // Another page (the Administration, the Réglages): it puts the focus on its title when it shows.
-      window.location.assign(to);
-    } else if (previousEntryIs(to)) {
-      window.history.back();
-    } else {
-      pushUrl(to);
-      showAddress();
-    }
-    return true;
+    return workspaceTrail.goBack(page, cameFrom => {
+      // Until the history is read, the page only leads back where one was: it does not know yet what it shows.
+      if (!ready && !cameFrom) return undefined;
+      return whereBack({ page, by, cameFrom, unsaved: { message: Boolean(draft.trim()) || pending }, conversations: ready ? threads.map(thread => thread.id) : undefined, shown: selected });
+    }, to => {
+      if (new URL(to, window.location.href).pathname !== '/') {
+        // Another page (the Administration, the Réglages): it puts the focus on its title when it shows.
+        window.location.assign(to);
+      } else if (previousEntryIs(to)) {
+        window.history.back();
+      } else {
+        pushUrl(to);
+        showAddress();
+      }
+    });
   }
   // « + »: a new conversation, with an entry in the history of the browser; pressed again on a new conversation,
   // back where one was.

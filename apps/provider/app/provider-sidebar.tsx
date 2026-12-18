@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, createReturnTrail, focusPageTitle, GaiaSidebar, Pictogram, type GaiaSidebarCommand } from '@gaia/ui';
+import { ActionButton, createReturnTrail, focusPageTitle, GaiaSidebar, Pictogram, useShownAgain, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
 import { sidebarPreference } from '../lib/sidebar-preference';
 import { consolePageOf, directReturnOf } from '../src/sidebar-return';
@@ -46,13 +46,9 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
 
   // The page shows, or shows again as the browser kept it (the Back button). After a return, the focus goes
   // on its title, without a ring.
-  useEffect(() => {
-    const arrive = () => { if (trail.arrive(consolePageOf(window.location.pathname))) focusPageTitle(document.getElementById('main-title')); };
-    const shownAgain = (event: PageTransitionEvent) => { if (event.persisted) arrive(); };
-    arrive();
-    window.addEventListener('pageshow', shownAgain);
-    return () => window.removeEventListener('pageshow', shownAgain);
-  }, []);
+  const arrive = () => { if (trail.arrive(consolePageOf(window.location.pathname))) focusPageTitle(document.getElementById('main-title')); };
+  useEffect(arrive, []);
+  useShownAgain(arrive);
 
   // A page of the bar or of its rail is pressed (src/sidebar-return). Another page: the console notes where one
   // is, and the browser goes on. The page shown, pressed again: back where one was before entering it;
@@ -67,11 +63,7 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     }
     if (link.classList.contains('provider-brand')) return;
     event.preventDefault();
-    // A press again while the page before is on its way does nothing more.
-    const back = trail.leaving ? undefined : trail.back(page) ?? directReturnOf(page);
-    if (!back) return;
-    trail.leave(page);
-    window.location.assign(back);
+    trail.goBack(page, cameFrom => cameFrom ?? directReturnOf(page), to => window.location.assign(to));
   }
 
   // The rail shows the three pages of the bar, in its order, with its pictograms and the same page in relief:

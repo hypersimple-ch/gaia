@@ -23,6 +23,7 @@ export { GaiaSidebar, type GaiaSidebarAccount, type GaiaSidebarCommand } from ".
 export { createSidebarPreference, type SidebarPreference } from "./sidebar-preference";
 export { createReturnTrail, type ReturnTrail } from "./return-trail";
 export { focusPageTitle } from "./return-focus";
+export { useShownAgain } from "./shown-again";
 export { GaiaPanel, GaiaScreen, GaiaStatusPage } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";
 export { GaiaTabNavigation } from "./tab-navigation";

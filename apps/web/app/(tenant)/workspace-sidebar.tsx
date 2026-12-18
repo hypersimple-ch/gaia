@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, focusPageTitle, GaiaSidebar, Pictogram, type GaiaSidebarCommand } from '@gaia/ui';
+import { Button, focusPageTitle, GaiaSidebar, Pictogram, useShownAgain, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { whereBack, workspacePageOf } from '../../lib/return-rule';
 import { sidebarPreference } from '../../lib/sidebar-preference';
@@ -34,11 +34,9 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
   // focus goes on the title of the page, without a ring.
   useEffect(() => {
     if (section !== 'chat' && workspaceTrail.arrive(section)) focusPageTitle(document.querySelector<HTMLElement>('main h1'));
-    // Shown again as the browser kept it (the Back button): where one was is read again for the page shown.
-    const shownAgain = (event: PageTransitionEvent) => { if (event.persisted) workspaceTrail.arrive(workspacePageOf(currentAddress())); };
-    window.addEventListener('pageshow', shownAgain);
-    return () => window.removeEventListener('pageshow', shownAgain);
   }, [section]);
+  // Shown again as the browser kept it (the Back button): where one was is read again for the page shown.
+  useShownAgain(() => { workspaceTrail.arrive(workspacePageOf(currentAddress())); });
 
   // A link of the bar or of its rail is pressed (#335, lib/return-rule). Another page a second press leaves:
   // the application notes where one is, and the browser goes on. The page shown, pressed again: back where one
@@ -52,11 +50,7 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
       return;
     }
     event.preventDefault();
-    // A press again while the page before is on its way does nothing more.
-    const back = workspaceTrail.leaving ? undefined : whereBack({ page, cameFrom: workspaceTrail.back(page), unsaved: unsavedText() });
-    if (!back) return;
-    workspaceTrail.leave(page);
-    window.location.assign(back);
+    workspaceTrail.goBack(page, cameFrom => whereBack({ page, cameFrom, unsaved: unsavedText() }), to => window.location.assign(to));
   }
 
   // Escape closes first what is open, and does one thing only (#335): what took it before it reaches the page
