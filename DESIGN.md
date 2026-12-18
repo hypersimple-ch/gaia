@@ -639,6 +639,12 @@ exceptions:
     raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
   - selecteur: ".chat-copy:hover, .chat-history-menu:hover, .chat-history-search > button:hover"
     raison: "Survol des boutons à pictogramme du chat : son fond pâle (#E5E8ED), sous 3:1 et qui ne suit pas la couleur de l'espace, est gardé par décision du responsable du design (#245)."
+  - selecteur: '.gaia-sidebar-item[data-current="true"], [data-sidebar-current], .gaia-sidebar-rail-item[aria-current]'
+    regle: "contraste-selection"
+    raison: "Ligne ou page en cours d'une barre latérale et de sa bande : pastille blanche en relief (contour gris-contour, sous 3:1), gardée par décision du responsable du design (#250, #326)."
+  - selecteur: ".gaia-sidebar-rail-item:hover"
+    regle: "contraste-controle"
+    raison: "Survol d'un bouton de la bande : même fond survol-barre que les lignes de la barre, sous 3:1, gardé par décision du responsable du design (#326)."
 ---
 
 # Design System: Gaia
