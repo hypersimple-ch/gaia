@@ -12,11 +12,13 @@ export const workspaceTrail = createReturnTrail("gaia-app-return");
 export const currentAddress = () => window.location.pathname + window.location.search;
 
 // What is typed and not saved in a page the sidebar does not hold (the Administration): the page says it here,
-// and the sidebar reads it when its command is pressed again.
-const typed = new Set<keyof UnsavedText>();
+// and the sidebar reads it when its command is pressed again. The chat holds its message and its sidebar: it
+// gives the message to lib/return-rule itself.
+type TypedElsewhere = Exclude<keyof UnsavedText, "message">;
+const typed = new Set<TypedElsewhere>();
 
 /** A page says that a text typed in it is not saved, for as long as it is so. */
-export function useUnsavedText(what: keyof UnsavedText, unsaved: boolean) {
+export function useUnsavedText(what: TypedElsewhere, unsaved: boolean) {
   useEffect(() => {
     if (!unsaved) return;
     typed.add(what);
@@ -25,6 +27,6 @@ export function useUnsavedText(what: keyof UnsavedText, unsaved: boolean) {
 }
 
 /** What is typed and not saved on the page, as its parts said it. */
-export function unsavedText(): UnsavedText {
-  return { message: typed.has("message"), creditLimit: typed.has("creditLimit"), invitation: typed.has("invitation") };
+export function unsavedText(): Pick<UnsavedText, TypedElsewhere> {
+  return { creditLimit: typed.has("creditLimit"), invitation: typed.has("invitation") };
 }
