@@ -35,6 +35,11 @@
 /* A text button of the bar (DESIGN.md, button-secondary): 36 px on a computer, 40 px on a phone. */
 .workspace-admin-new { min-height: 2.5rem; }
 @media (width >= 48rem) { .workspace-admin-new { min-height: 2.25rem; } }
+/* On a touch screen, « Nouveau » reaches 44 px by an invisible zone around it (DESIGN.md, Téléphone). */
+@media (pointer: coarse) {
+  .workspace-admin-new { position: relative; }
+  .workspace-admin-new::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2); }
+}
 /* A link of the bar under the mouse (DESIGN.md, survol-barre). The page in progress and « Rechercher », drawn as a
    field, keep their white: their rules come after this one. */
 @media (hover: hover) { .workspace-nav-link:hover { background: var(--gaia-sidebar-hover, var(--survol-barre)); } }

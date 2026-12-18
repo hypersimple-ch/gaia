@@ -118,6 +118,12 @@
 .chat-composer-box:has(textarea:focus-visible), .private-chat button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .chat-history-popover [data-focus-visible] { outline: 2px solid var(--gaia-accent, var(--nuit)); outline-offset: -2px; }
 @media (width >= 48rem) { .chat-new { min-height: 36px; } }
+/* On a touch screen, each command reaches 44 px by an invisible zone around it, its drawing unchanged (DESIGN.md,
+   Téléphone) : « Copier », « … » of a conversation, clearing the search, « Nouvelle conversation ». */
+@media (pointer: coarse) {
+  .chat-copy, .chat-history-menu, .chat-history-search > button, .chat-new { position: relative; }
+  :is(.chat-copy, .chat-history-menu, .chat-history-search > button, .chat-new)::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2); }
+}
 @supports (corner-shape: squircle) {
   .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all, .chat-history-search > button, .chat-history-menu, .chat-copy, .chat-send, .chat-ideas button { corner-shape: squircle; border-radius: 999px; }
   .chat-composer-box { corner-shape: squircle; border-radius: 34px; }
