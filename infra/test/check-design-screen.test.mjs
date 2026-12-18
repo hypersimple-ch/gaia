@@ -658,6 +658,37 @@ test('a selector exception that names one rule silences only that rule, on the e
   assert.deepEqual(coverage, []);
 });
 
+test('an exception that names one rule leaves the other elements of that rule measured as the page first shows them', async (t) => {
+  // As a menu that closes, or an option that loses the focus, once the focus moves: the option chosen loses
+  // its clear mark, and the pale field gets a clear border. Measuring the focus moves it.
+  const body = `
+    <div role="option" aria-selected="true" class="choisi" style="padding: 8px; background: #263E6C; color: #FFFFFF">Tous les états</div>
+    <input class="champ" aria-label="Recherche" style="height: 40px; border: 1px solid #F1F4F8">
+    <a class="ligne" aria-current="page" href="#ici" style="display: block; padding: 8px; border: 1px solid #C3CCD7; background: #FFFFFF; color: #0F1115">Espaces</a>
+    <input class="admis" aria-label="Admis" style="height: 40px; border: 1px solid #F1F4F8">
+    <script>
+      document.addEventListener('focusin', () => {
+        document.querySelector('.choisi').style.background = '#F1F4F8';
+        document.querySelector('.champ').style.borderColor = '#0F1115';
+      });
+    </script>`;
+  const exceptions = [
+    { selecteur: '.ligne', regle: 'contraste-selection', raison: 'Pastille en relief admise.' },
+    { selecteur: '.admis', regle: 'contraste-controle', raison: 'Champ pâle admis.' },
+  ];
+  const rules = ['contraste-controle', 'contraste-selection'];
+
+  // Without the exceptions, the pale field, the pale field to admit and the pale row in progress are reported.
+  assert.deepEqual((await legibility(t, body, { rules })).sort(), [
+    'contraste-controle input.admis « Admis »',
+    'contraste-controle input.champ « Recherche »',
+    'contraste-selection a.ligne « Espaces »',
+  ]);
+  // With them, only what they name is silent: the option chosen is not reported for the mark it lost when the
+  // focus was measured, and the pale field still is.
+  assert.deepEqual(await legibility(t, body, { rules, exceptions }), ['contraste-controle input.champ « Recherche »']);
+});
+
 test('an exception naming one rule that matches nothing is reported; an unknown rule, or a rule with fichier, stops the inspection', async (t) => {
   const { coverage } = await run(t, {
     ...known,
