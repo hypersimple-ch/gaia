@@ -105,6 +105,16 @@ export function correctedPrimary(primary) {
   return contrastWithWhite(primary) < palestContrast ? darkenedToContrast(parts) : primary;
 }
 
+/**
+ * Why the screens paint another colour than the primary colour written, and which (#235): too pale for white, or
+ * grey, which would look disabled. Null when they paint it as written.
+ */
+export function primaryCorrection(primary) {
+  const shown = correctedPrimary(primary);
+  if (shown.toLowerCase() === primary.toLowerCase()) return null;
+  return { reason: isGrey(srgbChannels(primary)) ? 'grey' : 'pale', shown: shown.toUpperCase() };
+}
+
 export function brandContrast(primary) {
   const light = luminance(srgbChannels(primary).map(linearChannel));
   const foreground = actionForeground(light);

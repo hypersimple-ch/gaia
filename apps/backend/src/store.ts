@@ -12,6 +12,7 @@ type Workspace = {
   singleton: Generated<boolean>;
   name: string;
   color: string;
+  show_name: Generated<boolean>;
   admin_email: string;
   invitation_nonce: string;
   invitation_expires_at: Generated<Date>;
@@ -66,8 +67,8 @@ export type TenantDatabase = CreditTables & ChatTables & BrandLogoTables & {
   gaia_schema_migration: { version: number };
 };
 
-const defaultBranding = { name: 'Gaia', color: '#263E6C' };
-const brandingColumns = ['name', 'color'] as const;
+const defaultBranding = { name: 'Gaia', color: '#263E6C', showName: false };
+const brandingColumns = ['name', 'color', 'show_name as showName'] as const;
 const invitationColumns = ['id', 'email', 'role', 'designer', 'sent_at as sentAt', 'expires_at as expiresAt'] as const;
 const now = sql<Date>`statement_timestamp()`;
 const invitationExpiration = sql<Date>`statement_timestamp() + interval '336 hours'`;
@@ -101,7 +102,7 @@ function members(executor: Kysely<TenantDatabase>) {
 }
 
 function brandingValues(input: BrandingFields) {
-  return { name: input.name, color: input.color };
+  return { name: input.name, color: input.color, show_name: input.showName };
 }
 
 export function tenantStore(database: Kysely<TenantDatabase>, origin: string, authSecret: string) {
@@ -243,7 +244,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       if (!invitation) {
         const current: Selectable<Workspace> | undefined = await pendingFirst(database).selectAll().executeTakeFirst();
         if (!current || current.admin_email !== values.admin_email || current.name !== values.name ||
-          current.color !== values.color) {
+          current.color !== values.color || current.show_name !== values.show_name) {
           return null;
         }
         invitation = current;

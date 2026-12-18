@@ -1,7 +1,8 @@
 // The logo of an espace (#232) and its logo for a light background (#234): the console sends the files with the
 // apparence, over the administration channel; the espace keeps them in its own database, with their type, their
 // hash and what Gaia does with a logo too clear (#233), and serves each at an address of its own, which nothing
-// in the file can run from. Every logo here is fictitious.
+// in the file can run from. Whether the name shows under the logo (#235) goes with them. Every logo here is
+// fictitious.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -50,7 +51,7 @@ async function espace(t, { provisioned = true, before } = {}) {
 
 const branding = async ({ request }) => (await request('/api/branding')).json();
 const update = ({ request }, body, headers = { authorization }) => request('/api/branding', { method: 'PATCH', headers, body });
-const apparence = (changes) => ({ name: 'Alpine', color: '#315c49', logo: null, lightLogo: null, ...changes });
+const apparence = (changes) => ({ name: 'Alpine', color: '#315c49', showName: false, logo: null, lightLogo: null, ...changes });
 
 test('the logo sent with the apparence is kept with its type, its hash and its correction, and served at its own address', async t => {
   const space = await espace(t);
@@ -153,7 +154,7 @@ test('only the administration channel changes the logo, and only once the espace
   const space = await espace(t, { provisioned: false });
   const change = apparence({ logo: { name: 'alpine.svg', content: base64(svg), correction: 'none' } });
   assert.equal((await update(space, change)).status, 409);
-  assert.deepEqual(await branding(space), { name: 'Gaia', color: '#263E6C', logo: null, lightLogo: null });
+  assert.deepEqual(await branding(space), { name: 'Gaia', color: '#263E6C', showName: false, logo: null, lightLogo: null });
   const provisioned = await espace(t);
   assert.equal((await update(provisioned, change, { authorization: 'Bearer incorrect' })).status, 401);
   assert.equal((await update(provisioned, change, {})).status, 401);
@@ -182,5 +183,31 @@ test('an espace installed with the address of a logo migrates without a manual s
   });
   const columns = await sql`select column_name from information_schema.columns where table_name = 'gaia_workspace'`.execute(space.db);
   assert.ok(!columns.rows.some(({ column_name }) => column_name === 'logo_url'));
-  assert.deepEqual(await branding(space), { name: 'Gaia', color: '#263E6C', logo: null, lightLogo: null });
+  assert.deepEqual(await branding(space), { name: 'Gaia', color: '#263E6C', showName: false, logo: null, lightLogo: null });
+});
+
+test('the name shown under the logo goes with the apparence, from the provisioning on, and comes back to the application', async t => {
+  // Chosen with the initial apparence of the espace.
+  const space = await espace(t, { provisioned: false });
+  const provision = await space.request('/api/provision', { headers: { authorization },
+    body: { name: 'Alpine', color: '#315c49', showName: true, email: 'ada@example.test' } });
+  assert.equal(provision.status, 200);
+  assert.deepEqual(await branding(space), apparence({ showName: true }));
+
+  // Changed with the apparence, the logo kept: what the espace answers is what the application reads.
+  assert.equal((await update(space, apparence({ showName: true, logo: { name: 'alpine.svg', content: base64(svg), correction: 'none' } }))).status, 200);
+  const { logo } = await branding(space);
+  const unchecked = await update(space, apparence({ showName: false, logo: { keep: logo.sha256 } }));
+  assert.equal(unchecked.status, 200);
+  assert.deepEqual(await unchecked.json(), apparence({ showName: false, logo }));
+  assert.deepEqual(await branding(space), apparence({ showName: false, logo }));
+
+  // An apparence sent without it leaves the name to the logo; anything but a yes or a no is refused.
+  assert.equal((await update(space, { name: 'Alpine', color: '#315c49', logo: { keep: logo.sha256 }, lightLogo: null })).status, 200);
+  assert.equal((await branding(space)).showName, false);
+  assert.equal((await update(space, apparence({ showName: 'oui', logo: { keep: logo.sha256 } }))).status, 400);
+
+  // Provisioned without it, an espace shows its logo alone.
+  const plain = await espace(t);
+  assert.equal((await branding(plain)).showName, false);
 });

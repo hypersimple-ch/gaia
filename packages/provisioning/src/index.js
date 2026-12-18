@@ -11,9 +11,12 @@ const colorError = 'Saisissez la couleur au format #RRGGBB.';
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const hexColor = z.string().regex(/^#[a-f\d]{6}$/i);
 
+// `showName`: the name shows under the logo too (#235), for a logo the employees would not recognise alone. An
+// apparence sent without it shows the logo alone.
 export const brandingFieldsInput = z.object({
   name: z.string().trim().min(1, nameError).max(100, nameError).refine((name) => !/\p{Cc}/u.test(name), nameError),
   color: z.string().regex(/^#[a-f\d]{6}$/i, colorError).toLowerCase(),
+  showName: z.boolean().default(false),
 }).strict();
 
 // The logo of an espace (#232) and its logo for a light background (#234), as the espace holds them: the

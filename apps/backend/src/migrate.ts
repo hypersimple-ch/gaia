@@ -3,7 +3,7 @@ import { type Kysely, sql } from 'kysely';
 import { authOptions } from './auth.js';
 import { migrateFeedback, migrateFeedbackMessages } from './feedback.js';
 import { migrateGoogleTools } from './google-tools.js';
-import { migrateBrandLogos } from './logo.js';
+import { migrateBrandLogos, migrateBrandShowName } from './logo.js';
 import type { TenantDatabase } from './store.js';
 import { migrateChatState } from './chat-store.js';
 import { migrateCreditRenewal } from './credit-renewal-migration.js';
@@ -162,6 +162,7 @@ export async function migrate(database: Kysely<TenantDatabase>, origin: string, 
     await migrateFeedbackMessages(transaction);
     await migrateGoogleTools(transaction);
     await migrateBrandLogos(transaction);
+    await migrateBrandShowName(transaction);
     const renewalMigrated = await migrateCreditRenewal(transaction);
     const limitsMigrated = await migrateCreditLimits(transaction);
     if (renewalMigrated || limitsMigrated) {

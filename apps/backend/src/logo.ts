@@ -41,6 +41,14 @@ export async function migrateBrandLogos(transaction: Transaction<TenantDatabase>
   )`.execute(transaction);
 }
 
+// Whether the name shows under the logo (#235): an espace installed before shows its logo alone.
+export async function migrateBrandShowName(transaction: Transaction<TenantDatabase>) {
+  const installed = await sql`insert into gaia_schema_feature_migration (name)
+    values ('brand-show-name') on conflict do nothing returning name`.execute(transaction);
+  if (!installed.rows.length) return;
+  await sql`alter table gaia_workspace add column if not exists show_name boolean not null default false`.execute(transaction);
+}
+
 // The address of a logo: the hash in it changes with the file, so that a browser may keep it for good.
 export const logoAddress = (variant: LogoVariant, sha256: string) => `/api/branding/${variant}?v=${sha256.slice(0, 16)}`;
 

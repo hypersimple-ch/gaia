@@ -164,7 +164,7 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   const leman = await launch('leman.test');
   const alpineBrand = { name: 'Alpine', color: '#315c49' };
   const lemanBrand = { name: 'Léman', color: '#226699' };
-  const noLogo = { logo: null, lightLogo: null };
+  const noLogo = { showName: false, logo: null, lightLogo: null };
 
   assert.equal((await alpine.request('/api/me')).status, 401);
   assert.equal((await provision(alpine, alpineBrand, email, 'Bearer incorrect')).status, 401);
@@ -260,12 +260,12 @@ test('supplier can correct the nominated address only before the first admin acc
 
 test('a workspace not yet provisioned shows Gaia in nuit', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('default-branding.test');
-  assert.deepEqual(await (await tenant.request('/api/branding')).json(), { name: 'Gaia', color: '#263E6C', logo: null, lightLogo: null });
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), { name: 'Gaia', color: '#263E6C', showName: false, logo: null, lightLogo: null });
 });
 
 test('supplier can edit an existing workspace’s branding without replacing its invitation or session', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('branding.test');
-  const noLogo = { logo: null, lightLogo: null };
+  const noLogo = { showName: false, logo: null, lightLogo: null };
   const original = { name: 'Alpine', color: '#315c49', ...noLogo };
   const pendingBrand = { name: 'Alpine Group', color: '#226699', ...noLogo };
   const activeBrand = { name: 'Alpine SA', color: '#226688', ...noLogo };
