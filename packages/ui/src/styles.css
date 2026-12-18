@@ -302,7 +302,7 @@ body {
 
 @media (width >= 48rem) { .gaia-button { height: 2.25rem; } }
 .gaia-button > svg { inline-size: 1.125rem; block-size: 1.125rem; flex: none; pointer-events: none; }
-.gaia-icon-button { inline-size: 2rem; block-size: 2rem; padding: 0; }
+.gaia-icon-button { inline-size: 2rem; block-size: 2rem; padding: 0; border-radius: 10px; }
 /* An icon-only button is 32 px everywhere (DESIGN.md, button-icon); on a touch screen, an invisible zone of
    44 px surrounds it. */
 @media (pointer: coarse) {
@@ -459,8 +459,10 @@ body {
   }
 }
 
+/* A button with a pictogram alone is a square with continuous corners too (DESIGN.md, Angles continus), its
+   fallback the rounded corner of a control (controle-repli, 10 px), not a circle. */
 @supports (corner-shape: squircle) {
-  .gaia-action-button[data-size] { border-radius: 999px; corner-shape: squircle; }
+  .gaia-action-button[data-size], .gaia-icon-button { border-radius: 999px; corner-shape: squircle; }
 }
 
 /* An underlined action under the mouse: its line goes to 2 px and its text to Geist 650, in the room its text
@@ -1346,8 +1348,6 @@ body {
 
 @supports (corner-shape: squircle) {
   .notice { border-radius: 19px; corner-shape: squircle; }
-  .gaia-action-toast-region { --toast-radius: 19px; }
-  .gaia-action-toast { corner-shape: squircle; }
 }
 
 .gaia-action-toast-region {
@@ -1378,6 +1378,13 @@ body {
   background: var(--surface);
   color: var(--foreground);
   overflow-wrap: anywhere;
+}
+
+/* With continuous corners, the rounded corner of a box (encadre, 19 px); without, its fallback (12 px), above.
+   After the notification's own rules, so that it wins over the fallback. */
+@supports (corner-shape: squircle) {
+  .gaia-action-toast-region { --toast-radius: 19px; }
+  .gaia-action-toast { corner-shape: squircle; }
 }
 
 /* A notification comes down from the top (DESIGN.md, motion : entree) and goes back up (sortie); under reduced
