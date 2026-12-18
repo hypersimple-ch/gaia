@@ -6,6 +6,7 @@ import { getCreditStatus, getMember } from "../../lib/backend";
 import { CreditNotices } from "./credit-notice";
 import type { Metadata } from "next";
 import { chatTabTitle } from "../../lib/page-title";
+import { sidebarPreference } from "../../lib/sidebar-preference";
 
 // The conversation opened is only known in the browser (address or last one shown): the chat names it there.
 export const metadata: Metadata = { title: chatTabTitle(undefined) };
@@ -19,7 +20,7 @@ export default async function WorkspacePage() {
   const { personal, company } = await getCreditStatus(cookie, admin);
 
   return (
-    <PrivateChat email={member.email} admin={admin} collectsFeedback={member.feedbackEnabled} initialPercent={personal?.percentUsed ?? null} initialExhausted={personal?.exhausted ?? false}>
+    <PrivateChat email={member.email} admin={admin} collectsFeedback={member.feedbackEnabled} sidebarCollapsed={sidebarPreference.collapsedIn(cookie)} initialPercent={personal?.percentUsed ?? null} initialExhausted={personal?.exhausted ?? false}>
       {personal && <CreditNotices alerts={personal.alerts} scope="individual" />}
       {company && <CreditNotices alerts={company.alerts} scope="company" />}
     </PrivateChat>

@@ -24,3 +24,11 @@ export function creditLimitChanges(draft: CreditDraft | null) {
     return limit === undefined || limit === previousLimit ? [] : [{ memberId, previousLimit, limit }];
   });
 }
+
+/**
+ * A credit limit is in progress: a value typed, valid or not, that leaving the page would lose. The limits
+ * opened to be changed with nothing typed yet lose nothing.
+ */
+export function creditLimitTyped(draft: CreditDraft | null) {
+  return draft !== null && Object.keys(draft.values).length > 0;
+}
