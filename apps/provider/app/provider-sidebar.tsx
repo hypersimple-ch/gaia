@@ -94,6 +94,7 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
       topBarUnder="60rem"
       defaultCollapsed={defaultCollapsed}
       onCollapsedChange={sidebarPreference.remember}
+      keptCollapsed={sidebarPreference.collapsed}
       onFollow={follow}
       rail={{ top: railTop, bottom: [], account }}
     >

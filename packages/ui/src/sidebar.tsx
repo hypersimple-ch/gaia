@@ -5,6 +5,7 @@ import { Button, Dialog, DialogTrigger, Link, Tooltip, TooltipTrigger } from "re
 import { Popover } from "./hidden-close";
 import { Pictogram, type PictogramName } from "./notice";
 import { useScreenTheme } from "./screen-theme";
+import { useShownAgain } from "./shown-again";
 
 /**
  * A command of the rail: a pictogram of 40 px named by the label its line has in the open bar. It goes to a
@@ -83,15 +84,16 @@ function RailAccount({ account }: { account: GaiaSidebarAccount }) {
  * application gives the open bar as children and what is its own in the rail: the commands, the page in
  * progress, the account. One button, at the same height in both states, folds the bar and shows it again; the
  * focus stays on it. The bar opens folded when `defaultCollapsed` says so (the application reads it where it
- * keeps it) and tells each change to `onCollapsedChange`. Under the width where the bar goes on top of the
- * page (`topBarUnder`), nothing folds: no button, no rail.
+ * keeps it) and tells each change to `onCollapsedChange`. Shown again by the browser as it kept the page (its
+ * Back button), the bar takes the state kept now (`keptCollapsed`). Under the width where the bar goes on top
+ * of the page (`topBarUnder`), nothing folds: no button, no rail.
  *
  * A second press on the command of the page shown leads back where one was (#335): the application knows
  * where. The bar tells it, by `onFollow`, each link followed in this page, of the rail as of the open bar,
  * before the browser leaves: the application notes where one is, or keeps the page (`preventDefault`) and
  * leads back itself. Escape closes the menu of the account and never folds the bar.
  */
-export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCollapsed = false, onCollapsedChange, onFollow, rail, children }: {
+export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCollapsed = false, onCollapsedChange, keptCollapsed, onFollow, rail, children }: {
   /** The name of the landmark, « Navigation principale ». */
   label: string;
   className?: string;
@@ -99,6 +101,11 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
   topBarUnder?: "48rem" | "60rem";
   defaultCollapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
+  /**
+   * Whether the browser keeps the bar folded, now: read when the browser shows the page again as it kept it
+   * (its Back button), for the bar may have been folded, or shown again, on another page since.
+   */
+  keptCollapsed?: () => boolean;
   /** A link of the bar or of its rail is followed in this page (not into a new tab): the link, and the way to keep the page. */
   onFollow?: (link: HTMLAnchorElement, event: { preventDefault: () => void }) => void;
   rail: { top: readonly GaiaSidebarCommand[]; bottom: readonly GaiaSidebarCommand[]; account: GaiaSidebarAccount };
@@ -106,6 +113,7 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
 }) {
   const panelId = useId();
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  useShownAgain(() => { if (keptCollapsed) setCollapsed(keptCollapsed()); });
   const name = collapsed ? "Afficher la barre latérale" : "Replier la barre latérale";
   // Before the link itself hears the press: a link of the rail keeps its press to itself.
   function follow(event: MouseEvent<HTMLElement>) {

@@ -1036,3 +1036,33 @@ test('Escape never folds the bar nor shows it again, wherever the focus is', asy
     await page.getByText('État dit à l’application : rien').waitFor();
   }
 });
+
+// A browser that shows a page again as it kept it (its Back button) runs no script again: the bar would show
+// the state it had when the page was left, whatever was pressed on another page since.
+test('shown again as the browser kept it, the bar takes the state the browser keeps now: folded or shown on another page since', async (t) => {
+  const page = await openBench(browser, '/barre');
+  t.after(() => page.close());
+  const shownAgain = (persisted) => page.evaluate((kept) => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: kept })); }, persisted);
+  await page.getByRole('button', { name: 'Replier sur une autre page' }).click();
+  // A page that only loads (not kept by the browser) arrives as the server rendered it: nothing is read again.
+  await shownAgain(false);
+  await page.waitForTimeout(300);
+  assert.equal((await box(bar(page))).width, 280);
+  await shownAgain(true);
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor({ timeout: 5000 });
+  await settled(page);
+  assert.equal((await box(bar(page))).width, 64);
+  assert.equal((await box(page.getByRole('main'))).x, 64);
+  // The application kept it itself: it is told nothing.
+  await page.getByText('État dit à l’application : rien').waitFor();
+  await page.getByRole('button', { name: 'Afficher sur une autre page' }).click();
+  await shownAgain(true);
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).waitFor({ timeout: 5000 });
+  await settled(page);
+  assert.equal((await box(bar(page))).width, 280);
+  // Nothing changed elsewhere: the bar stays as it is.
+  await shownAgain(true);
+  await page.waitForTimeout(300);
+  assert.equal((await box(bar(page))).width, 280);
+  await page.getByText('État dit à l’application : rien').waitFor();
+});

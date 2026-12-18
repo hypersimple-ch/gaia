@@ -87,6 +87,7 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     label="Navigation principale"
     defaultCollapsed={defaultCollapsed}
     onCollapsedChange={sidebarPreference.remember}
+    keptCollapsed={sidebarPreference.collapsed}
     onFollow={follow}
     // Its menu shows what the account of the open bar shows on the same page.
     rail={{ top: railTop, bottom: railBottom, account: { initials, address: email, detail: creditLabel, action: <SignOutForm /> } }}
