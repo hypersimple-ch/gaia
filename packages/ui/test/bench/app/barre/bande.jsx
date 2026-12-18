@@ -1,13 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { ActionButton, GaiaSidebar, focusPageTitle } from "../../../../src";
+import { useRef, useState } from "react";
+import { ActionButton, ActionToast, GaiaSidebar, focusPageTitle } from "../../../../src";
 
 // The bar that folds into a rail (#333), with a trial rail: the commands of the application, one page in
 // progress, and an account. The page says what a command did and what the bar told its application: its state,
 // and each link followed. As an application does for the page in progress (#335), it keeps the page when
-// « Administration » is pressed, and puts the focus on its title.
+// « Administration » is pressed, and puts the focus on its title. It keeps the state of the bar as a browser
+// does, for all its pages: another page may fold the bar or show it again (the two buttons that say so), and
+// the bar reads it when the browser shows this page again. « Action de la page » ends with a notification.
 export function Bande({ defaultCollapsed = false }) {
+  const kept = useRef(defaultCollapsed);
+  const [notice, setNotice] = useState("");
   const [done, setDone] = useState("aucune");
   const [told, setTold] = useState("rien");
   const [followed, setFollowed] = useState("aucun");
@@ -16,7 +20,8 @@ export function Bande({ defaultCollapsed = false }) {
       <GaiaSidebar
         label="Navigation principale"
         defaultCollapsed={defaultCollapsed}
-        onCollapsedChange={(collapsed) => setTold(collapsed ? "repliée" : "ouverte")}
+        onCollapsedChange={(collapsed) => { kept.current = collapsed; setTold(collapsed ? "repliée" : "ouverte"); }}
+        keptCollapsed={() => kept.current}
         onFollow={(link, event) => {
           setFollowed(link.hash);
           if (link.hash !== "#administration") return;
@@ -44,15 +49,19 @@ export function Bande({ defaultCollapsed = false }) {
       >
         <nav aria-label="Barre ouverte" style={{ display: "grid", gap: 8, padding: "88px 12px 14px" }}>
           <a href="#historique">Historique</a>
+          <input aria-label="Champ de la barre" />
         </nav>
       </GaiaSidebar>
       <main style={{ padding: 24 }}>
         <h1>Zone de travail</h1>
-        <ActionButton onPress={() => setDone("Action de la page")}>Action de la page</ActionButton>
+        <ActionButton onPress={() => { setDone("Action de la page"); setNotice("Action faite."); }}>Action de la page</ActionButton>
+        <ActionButton onPress={() => { kept.current = true; }}>Replier sur une autre page</ActionButton>
+        <ActionButton onPress={() => { kept.current = false; }}>Afficher sur une autre page</ActionButton>
         <p>Dernière commande : {done}</p>
         <p>État dit à l’application : {told}</p>
         <p>Lien suivi : {followed}</p>
       </main>
+      <ActionToast title={notice || undefined} onDismiss={() => setNotice("")} />
     </div>
   );
 }

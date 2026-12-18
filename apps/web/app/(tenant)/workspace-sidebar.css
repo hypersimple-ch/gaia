@@ -1,10 +1,4 @@
 .gaia-screen:has(.workspace-sidebar) { display: block; padding: 0; background: white; }
-/* A notification centres on the work area, right of the sidebar (DESIGN.md); on a phone the bar is on top. The width
-   is the one of --workspace-rail, or the one of the rail when the bar is folded (GaiaSidebar, #333). */
-@media (width > 48rem) {
-  :root:has(.workspace-sidebar) { --gaia-work-area-start: 17.5rem; }
-  :root:has(.workspace-sidebar[data-collapsed]) { --gaia-work-area-start: 4rem; }
-}
 .gaia-shell:has(.workspace-sidebar) { --workspace-rail: 17.5rem; position: relative; display: block; width: 100%; max-width: none; min-height: 100dvh; }
 /* The brand leaves, on its right, the room of the button that folds the bar: 12 + 32 + 8 px. */
 .gaia-shell:has(.workspace-sidebar) > .gaia-brand { position: absolute; z-index: 1; inset: 0 auto auto 0; width: calc(var(--workspace-rail) - 3.25rem); height: 5rem; padding: .5rem .75rem; justify-content: start; text-align: start; pointer-events: none; overflow: hidden; }

@@ -1354,7 +1354,8 @@ body {
   position: fixed;
   inset-block-start: 1rem;
   /* Centred on the work area, right of the sidebar (DESIGN.md): a screen with a sidebar on the left gives its width
-     as --gaia-work-area-start; without one, or on a phone, the work area is the page. */
+     as --gaia-work-area-start (GaiaSidebar gives its own, below); without one, or on a phone, the work area is
+     the page. */
   inset-inline: var(--gaia-work-area-start, 0px) 0;
   margin-inline: auto;
   width: min(24rem, calc(100% - var(--gaia-work-area-start, 0px) - 2rem));
@@ -2134,6 +2135,17 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   .gaia-sidebar[data-top-bar-under="60rem"], .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] { inline-size: auto; transition: none; }
   .gaia-sidebar[data-top-bar-under="60rem"] > .gaia-sidebar-panel, .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] > .gaia-sidebar-panel { position: static; inline-size: auto; opacity: 1; visibility: visible; transition: none; }
   .gaia-sidebar[data-top-bar-under="60rem"] > :is(.gaia-sidebar-toggle, .gaia-sidebar-rail) { display: none; }
+}
+/* The work area starts right of the bar, or of its rail once folded: a notification centres on it
+   (--gaia-work-area-start, .gaia-action-toast-region). Where the bar is on top of the page, the work area is the
+   page. */
+@media (width > 48rem) {
+  :root:has(.gaia-sidebar[data-top-bar-under="48rem"]) { --gaia-work-area-start: 17.5rem; }
+  :root:has(.gaia-sidebar[data-top-bar-under="48rem"][data-collapsed]) { --gaia-work-area-start: 4rem; }
+}
+@media (width > 60rem) {
+  :root:has(.gaia-sidebar[data-top-bar-under="60rem"]) { --gaia-work-area-start: 17.5rem; }
+  :root:has(.gaia-sidebar[data-top-bar-under="60rem"][data-collapsed]) { --gaia-work-area-start: 4rem; }
 }
 
 /* A title renamed where it is shown (GaiaTitleField; DESIGN.md, sidebar-item-field, sidebar-item-field-pending

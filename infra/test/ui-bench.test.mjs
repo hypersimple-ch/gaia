@@ -581,6 +581,35 @@ test('a notification centres on the work area a screen gives with --gaia-work-ar
   }
 });
 
+// With a bar of @gaia/ui on the page, the bar itself gives the start of the work area: its width, the width of
+// its rail once folded, nothing where its application puts it on top of the page (under 48rem, or under 60rem
+// for the console, /barre-console).
+test('a notification centres on the work area right of the bar: after the bar open, after its rail once folded, on the page where the bar is on top', async (t) => {
+  for (const [path, width, start] of [
+    ['/barre', 1366, 280], ['/barre-repliee', 1366, 64], ['/barre', 900, 280], ['/barre-repliee', 900, 64], ['/barre', 390, 0], ['/barre-repliee', 390, 0],
+    ['/barre-console', 1366, 64], ['/barre-console', 900, 0],
+  ]) {
+    const page = await openBench(browser, path, { width });
+    t.after(() => page.close());
+    await page.getByRole('button', { name: 'Action de la page' }).click();
+    await page.getByRole('region', { name: 'Notifications' }).getByText('Action faite.').waitFor();
+    await page.waitForTimeout(600);
+    const box = await page.locator('.gaia-action-toast').boundingBox();
+    const centre = start + (width - start) / 2;
+    assert.ok(Math.abs(box.x + box.width / 2 - centre) <= 0.5, `${path} à ${width} px : centre ${box.x + box.width / 2}, attendu ${centre}`);
+  }
+  // Folded while the notification shows, the bar takes it along.
+  const page = await openBench(browser, '/barre');
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Action de la page' }).click();
+  await page.getByRole('region', { name: 'Notifications' }).getByText('Action faite.').waitFor();
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+  await page.waitForTimeout(600);
+  const box = await page.locator('.gaia-action-toast').boundingBox();
+  assert.ok(Math.abs(box.x + box.width / 2 - (64 + (1366 - 64) / 2)) <= 0.5, `repliée ensuite : centre ${box.x + box.width / 2}`);
+});
+
 test('a page left with a dialog on it removes the dialog at once, without its exit', async (t) => {
   const page = await openBench(browser, '/mouvements');
   t.after(() => page.close());

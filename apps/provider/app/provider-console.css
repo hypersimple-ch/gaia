@@ -1,10 +1,3 @@
-/* A notification centres on the work area, right of the sidebar (DESIGN.md), or of its rail when the bar is
-   folded (GaiaSidebar, #334); under 60rem the bar is on top. */
-@media (width > 60rem) {
-  :root:has(.provider-sidebar) { --gaia-work-area-start: 17.5rem; }
-  :root:has(.provider-sidebar[data-collapsed]) { --gaia-work-area-start: 4rem; }
-}
-
 .gaia-screen.provider-console {
   --provider-control-height: 2.25rem;
   --gaia-control-height: var(--provider-control-height);
