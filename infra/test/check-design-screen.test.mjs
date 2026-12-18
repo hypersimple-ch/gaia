@@ -1086,8 +1086,8 @@ test('a state not reached says what its gesture looked for and the list of scree
 
 // A screen as GaiaScreen draws it (packages/ui/src/surfaces.tsx): the theme passes the couleur primaire to the
 // page as the accent property, and the bar shows the logo, if any, and the company name.
-const brandedScreen = ({ name, logo, accent }) => `<!doctype html><main class="gaia-screen" style="--gaia-accent: ${accent}">
-  <header class="gaia-brand">${logo ? `<img src="${logo}" alt="">` : ''}<span class="gaia-brand-name">${name}</span></header></main>`;
+const brandedScreen = ({ name, logo, accent, withName }) => `<!doctype html><main class="gaia-screen" style="--gaia-accent: ${accent}">
+  <header class="gaia-brand"${withName ? ' data-with-name' : ''}>${logo ? `<img src="${logo}" alt="">` : ''}<span class="gaia-brand-name">${name}</span></header></main>`;
 
 test('a screen that does not show the apparence of its pass fails, saying what it shows in its place', async (t) => {
   // A page on which the logos are served as the command serves them, or, with `failing`, all fail: a logo
@@ -1105,7 +1105,7 @@ test('a screen that does not show the apparence of its pass fails, saying what i
   };
   const [gaia, presqueNoir, gris] = ['Gaia par défaut', 'Presque noir', 'Gris'].map((nom) => apparences.find((apparence) => apparence.nom === nom));
   // A screen shows the couleur primaire corrigée of its espace: for Gris, #404040.
-  const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: shades[apparence.nom].nuit });
+  const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: shades[apparence.nom].nuit, withName: apparence.nomSousLogo });
 
   // Each apparence shown as it is, the failing logo of Gris included, passes.
   for (const apparence of apparences) assert.equal(apparenceFailure(await shown(as(apparence)), apparence), null, apparence.nom);
@@ -1121,6 +1121,11 @@ test('a screen that does not show the apparence of its pass fails, saying what i
   assert.equal(apparenceFailure(await shown({ ...as(gris), logo: presqueNoir.logo.url }), gris),
     'l’écran n’affiche pas l’apparence « Gris » : logo « https://logos.invalid/carre.svg », attendu « https://logos.invalid/introuvable.png ».');
   assert.equal(apparenceFailure(await shown(as(jaune), failing), jaune), 'l’écran n’affiche pas l’apparence « Jaune » : logo non chargé, attendu chargé.');
+  // The name of Presque noir shows under its logo (#235); the logo of Jaune shows alone.
+  assert.equal(apparenceFailure(await shown({ ...as(presqueNoir), withName: false }), presqueNoir),
+    'l’écran n’affiche pas l’apparence « Presque noir » : nom absent sous le logo.');
+  assert.equal(apparenceFailure(await shown({ ...as(jaune), withName: true }), jaune),
+    'l’écran n’affiche pas l’apparence « Jaune » : nom sous le logo, attendu le logo seul.');
   assert.equal(apparenceFailure(await shown({ ...as(jaune), name: 'Gaia', accent: '' }, failing), jaune),
     'l’écran n’affiche pas l’apparence « Jaune » : nom « Gaia », attendu « Boulangerie du Soleil », logo non chargé, attendu chargé, couleur primaire « absente », attendu « #F2C94C ».');
 

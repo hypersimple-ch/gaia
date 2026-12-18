@@ -36,6 +36,8 @@ async function replay(page) {
   });
   const email = 'direction@example.invalid';
   const [correctionTenant, renewalTenant] = tenants;
+  const initialLogo = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">'
+    + '<circle cx="48" cy="48" r="32" fill="#1F2A44"/><rect x="96" y="34" width="128" height="28" rx="14" fill="#1F2A44"/></svg>');
   const origins = [];
   const rgb = (red, green, blue) => `rgb(${red}, ${green}, ${blue})`;
   // DESIGN.md rouge-texte (#B9453B): an error under a field and the frame of an error written in red.
@@ -283,6 +285,59 @@ async function replay(page) {
     }
   }
 
+  // The fields of the page Apparence before they are saved (#235, #236): the colour Gaia paints for a pale or a grey
+  // one, said under the field; Gaia's colour put back; the preview following each change; « Annuler les
+  // modifications » coming back to the saved values; nothing saved before « Enregistrer l’apparence ».
+  async function assertBrandingDraft(branding, preview) {
+    const accent = branding.getByLabel('Couleur des actions');
+    const title = branding.getByLabel('Nom affiché');
+    const save = branding.getByRole('button', {name:'Enregistrer l’apparence', exact:true});
+    const cancel = branding.getByRole('button', {name:'Annuler les modifications'});
+    const reset = branding.getByRole('button', {name:'Remettre la couleur de Gaia'});
+    const painted = () => preview.locator('.gaia-preview-window').first().evaluate(element =>
+      getComputedStyle(element).getPropertyValue('--gaia-accent').trim().toUpperCase());
+    const saved = {name:await title.inputValue(), color:await accent.inputValue()};
+    // At Gaia's colour, there is nothing to put back, and nothing has changed.
+    equal(saved.color, '#263e6c', 'Couleur de Gaia avant les essais');
+    equal(await reset.count(), 0, '« Remettre la couleur de Gaia » à la couleur de Gaia');
+    equal(await cancel.count(), 0, '« Annuler les modifications » sans modification');
+    for (const [written, line, shown] of [
+      ['#FDF1B8', 'Trop pâle pour se voir sur le blanc : Gaia l’affiche en #FBE169.', '#FBE169'],
+      ['#8A8A8A', 'Grise, elle paraîtrait désactivée : Gaia l’affiche en #404040.', '#404040'],
+    ]) {
+      await accent.fill(written);
+      await branding.getByText(line, {exact:true}).waitFor();
+      equal(await accent.getAttribute('aria-invalid'), null, 'Couleur corrigée acceptée');
+      await page.waitForFunction(({element, shown}) =>
+        getComputedStyle(element).getPropertyValue('--gaia-accent').trim().toUpperCase() === shown,
+      {element:await preview.locator('.gaia-preview-window').first().elementHandle(), shown});
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error(`Défilement horizontal avec la couleur ${written}`);
+    }
+    await cancel.waitFor();
+    await reset.click();
+    await waitForFocus(accent);
+    equal(await accent.inputValue(), '#263e6c', 'Couleur de Gaia remise');
+    await reset.waitFor({state:'hidden'});
+    equal(await painted(), '#263E6C', 'Aperçu à la couleur de Gaia');
+    // Changed, the fields come back to what the espace holds.
+    await accent.fill('#D00013');
+    await title.fill('Atelier du Léman essai');
+    await preview.getByText('Atelier du Léman essai', {exact:true}).first().waitFor();
+    equal(await painted(), '#D00013', 'Aperçu à la couleur écrite');
+    await cancel.click();
+    await waitForFocus(save);
+    await cancel.waitFor({state:'hidden'});
+    equal(await accent.inputValue(), saved.color, 'Couleur remise par « Annuler les modifications »');
+    equal(await title.inputValue(), saved.name, 'Nom remis par « Annuler les modifications »');
+    // Nothing reaches the espace before the save: the page opened again shows what it holds.
+    await accent.fill('#D00013');
+    await page.reload();
+    await title.waitFor();
+    equal(await accent.inputValue(), saved.color, 'Couleur non enregistrée avant « Enregistrer l’apparence »');
+    equal(await cancel.count(), 0, 'Page rouverte sans modification');
+    console.log('OK : couleur pâle et grise corrigées sous le champ, couleur de Gaia remise, aperçu en direct, modifications annulées, rien enregistré avant l’enregistrement.');
+  }
+
   // The logo of an espace (#232–#234), on its page Apparence: a file refused under its field, a white logo that
   // Gaia shows at the couleur des actions, and a logo for a light background; saved, the espace serves them at
   // its own address, shows the logo for a light background in their place, and forgets them once removed.
@@ -306,8 +361,14 @@ async function replay(page) {
     await lightLogo.getByText('nuit.svg', {exact:true}).waitFor();
     await lightLogo.getByText('Affiché à la place du logo, qui est trop clair.', {exact:true}).waitFor();
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error('Défilement horizontal de la page Apparence avec ses logos');
+    // The logo is a symbol the employees may not recognise: the name shows under it (#235), in the preview first.
+    const showName = branding.getByRole('checkbox', {name:'Afficher aussi le nom de l’entreprise'});
+    await branding.getByText('Afficher aussi le nom de l’entreprise', {exact:true}).click();
+    if (!await showName.isChecked()) throw Error('Case « Afficher aussi le nom de l’entreprise » non cochée');
+    await page.getByRole('region', {name:'Aperçu', exact:true}).locator('.gaia-brand[data-with-name]').first().waitFor();
     await branding.getByRole('button', {name:'Enregistrer l’apparence', exact:true}).click();
     await saved.waitFor();
+    if (!await showName.isChecked()) throw Error('Case « Afficher aussi le nom de l’entreprise » non enregistrée');
     // Read back from the espace: the thumbnails now come from it, through the console.
     for (const [field, variant] of [[logo, 'logo'], [lightLogo, 'light-logo']]) {
       await page.waitForFunction(({element, variant}) => {
@@ -325,6 +386,20 @@ async function replay(page) {
       const image = document.querySelector('.gaia-brand img');
       return /^\/api\/branding\/light-logo\?v=[0-9a-f]{16}$/.test(image?.getAttribute('src') ?? '') && image.complete && image.naturalWidth > 0;
     });
+    // The name shows under the logo, whole, and nothing covers it.
+    const placed = await page.evaluate(() => {
+      const brand = document.querySelector('.gaia-brand[data-with-name]');
+      const name = brand?.querySelector('.gaia-brand-name');
+      if (!brand || !name) return 'nom absent sous le logo';
+      const logo = brand.querySelector('img').getBoundingClientRect();
+      const box = name.getBoundingClientRect();
+      if (box.top < logo.bottom - 1) return 'nom à côté du logo';
+      if (name.scrollWidth > name.clientWidth + 1) return 'nom tronqué';
+      const covering = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return name.contains(covering) || covering === name ? null : 'nom recouvert';
+    });
+    if (placed) throw Error(`Nom de l’entreprise sous le logo : ${placed}`);
+    equal(await page.locator('.gaia-brand-name').first().innerText(), 'Atelier du Léman', 'Nom affiché sous le logo');
     const served = await page.evaluate(async () => {
       const response = await fetch('/api/branding/logo');
       return {status:response.status, type:response.headers.get('content-type'), policy:response.headers.get('content-security-policy'),
@@ -339,6 +414,7 @@ async function replay(page) {
     // Removed, the logos leave the espace.
     await page.goto(brandingPage);
     for (const field of [logo, lightLogo]) await field.getByRole('button', {name:'Retirer', exact:true}).click();
+    await branding.getByText('Afficher aussi le nom de l’entreprise', {exact:true}).click();
     await branding.getByRole('button', {name:'Enregistrer l’apparence', exact:true}).click();
     await saved.waitFor();
     for (const field of [logo, lightLogo]) await field.getByText('Ajouter un logo', {exact:true}).waitFor();
@@ -350,7 +426,7 @@ async function replay(page) {
     equal(await page.evaluate(async () => (await fetch('/api/branding/logo')).status), 404, 'Logo retiré plus servi');
     await page.goto(brandingPage);
     await branding.getByLabel('Nom affiché').waitFor();
-    console.log('OK : logo refusé, logo blanc annoncé, logo pour fond clair affiché à sa place, servis par l’espace puis retirés.');
+    console.log('OK : logo refusé, logo blanc annoncé, logo pour fond clair affiché à sa place avec le nom dessous, servis par l’espace puis retirés.');
   }
 
   // An espace without a logo shows its name in its place (its logo is checked by assertLogos).
@@ -1095,7 +1171,7 @@ async function replay(page) {
       const fields = [
         [slugField, 'INVALIDE', slug, 'Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.'],
         [nameField, '', name, 'Saisissez le nom de l’entreprise.'],
-        [colorField, 'rouge', color, 'Utilisez le format #RRGGBB.'],
+        [colorField, 'rouge', color, 'Saisissez la couleur au format #RRGGBB.'],
         [address, 'invalide', email, 'Saisissez une adresse e-mail valide.'],
       ];
       let submissions = 0;
@@ -1146,6 +1222,15 @@ async function replay(page) {
     const firstAddress = needsCorrection ? 'direction-erronee@example.invalid' : email;
     await form.getByLabel('Adresse e-mail').fill(firstAddress);
     await form.getByLabel('Couleur des actions').fill(color);
+    if (!needsCorrection) {
+      // A logo chosen before the espace exists waits in the console, then goes to it with its initial apparence
+      // (#237); the preview shows it at once.
+      const logo = form.getByRole('group', {name:'Logo (facultatif)', exact:true});
+      await logo.locator('input[type="file"]').setInputFiles({name:'nuit.svg', mimeType:'image/svg+xml', buffer:initialLogo});
+      await logo.getByText('nuit.svg', {exact:true}).waitFor();
+      await form.getByRole('region', {name:'Aperçu', exact:true}).locator('.gaia-brand img').first().waitFor();
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error('Défilement horizontal de Nouvel espace avec son logo');
+    }
     async function serverFieldRejection(field, invalid, corrected, fieldName) {
       await field.fill(invalid);
       const [response] = await Promise.all([
@@ -1249,6 +1334,17 @@ async function replay(page) {
       }
     }
     const recoveredOrigin = await recoverExisting(slug, name, !needsCorrection);
+    if (!needsCorrection) {
+      // Once its invitation is ready, the espace holds the logo chosen with it (#237).
+      const deadline = Date.now() + 120_000;
+      let served;
+      while ((served = await page.request.get(`${recoveredOrigin}/api/branding/logo`, {failOnStatusCode:false})).status() !== 200) {
+        if (Date.now() > deadline) throw Error('Logo choisi à la création non servi par l’espace');
+        await page.waitForTimeout(650);
+      }
+      if (!(await served.text()).includes('#1F2A44')) throw Error('Logo servi différent de celui choisi à la création');
+      console.log('OK : logo choisi à la création gardé par la console, puis servi par l’espace avec son apparence initiale.');
+    }
     if (!needsCorrection) {
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
         throw Error('Défilement horizontal de l’inventaire sur mobile');
@@ -1835,8 +1931,9 @@ async function replay(page) {
       const branding = page.getByRole('form', {name:'Réglages de l’espace'});
       if (await branding.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable après création');
       equal(await branding.getByLabel('Couleur des actions').inputValue(), color, 'Couleur enregistrée dans la console');
-      const preview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'});
+      const preview = page.getByRole('region', {name:'Aperçu', exact:true});
       const verify = page.getByRole('button', {name:'Vérifier l’apparence'});
+      const cancel = branding.getByRole('button', {name:'Annuler les modifications'});
       const save = branding.getByRole('button', {name:/^(Enregistrer l’apparence|Enregistrement…)$/});
       const title = branding.getByLabel('Nom affiché');
       const notifications = page.getByRole('region', {name:'Notifications'});
@@ -1850,7 +1947,7 @@ async function replay(page) {
         await accent.fill('inval');
         await save.focus();
         await page.evaluate(() => window.scrollTo(0, 0));
-        const stable = await preserveGeometry(title, logo, accent, preview, verify, save);
+        const stable = await preserveGeometry(title, logo, accent, preview, save, cancel);
         const invalidPost = [];
         const recordInvalidPost = request => {
           if (request.url() === endpoint && request.method() === 'POST') invalidPost.push(request);
@@ -1858,7 +1955,7 @@ async function replay(page) {
         page.on('request', recordInvalidPost);
         try {
           for (const {field, invalid, corrected, message} of [
-            {field:accent, invalid:'inval', corrected:'#263e6c', message:'Saisissez la couleur au format #RRGGBB.'},
+            {field:accent, invalid:'inval', corrected:'#24624d', message:'Saisissez la couleur au format #RRGGBB.'},
             {field:title, invalid:'   ', corrected:'Atelier du Léman', message:'Saisissez le nom affiché.'},
           ]) {
             await field.fill(invalid);
@@ -1930,11 +2027,48 @@ async function replay(page) {
         } finally {
           page.off('request', recordInvalidPost);
         }
+        await title.fill('Atelier du Léman');
+        await accent.fill('#263e6c');
+        // « Vérifier l’apparence » shows only once a save is not confirmed (#236).
+        equal(await verify.count(), 0, 'Vérification proposée sans enregistrement non confirmé');
+        const refusedMessage = 'Impossible d’enregistrer ces réglages : vérifiez le nom, le logo et la couleur, puis réessayez sans quitter l’éditeur.';
+        await save.focus();
+        const stableSave = await preserveGeometry(title, logo, accent, preview, save);
+        await holdProviderPost(endpoint, async release => {
+          await save.press('Enter');
+          await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
+          await stableSave('Enregistrement de l’apparence en cours');
+          await waitForFocus(save);
+          await page.keyboard.press('Enter');
+          release();
+          await notifications.getByRole('alertdialog', {name:/Enregistrement refusé/}).getByText(refusedMessage, {exact:true}).waitFor();
+          await stableSave('Refus d’enregistrement de l’apparence');
+          await waitForFocus(save);
+          equal(await verify.count(), 0, 'Vérification proposée après un refus, qui ne change pas l’espace');
+          equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec d’enregistrement');
+          await logo.getByText('Ajouter un logo', {exact:true}).waitFor();
+          equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec d’enregistrement');
+          await page.clock.fastForward(6000);
+          if (!await notifications.getByText(refusedMessage, {exact:true}).isVisible()) throw Error('Erreur d’enregistrement non persistante');
+          await notifications.getByRole('button', {name:'Fermer la notification'}).click();
+        }, {status:400, body:refusedMessage});
+        // The espace may hold the change, but the console could not confirm it: « Vérifier l’apparence » shows.
+        await holdProviderPost(endpoint, async release => {
+          await save.press('Enter');
+          await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
+          release();
+          const failed = notifications.getByRole('alertdialog', {name:/Enregistrement non confirmé/});
+          await failed.getByText('Vérifiez l’apparence avant de réessayer.', {exact:true}).waitFor();
+          await verify.waitFor();
+          await waitForFocus(save);
+          equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après un enregistrement non confirmé');
+          await failed.getByRole('button', {name:'Fermer la notification'}).click();
+        }, {status:502, body:'La modification n’est pas confirmée.'});
         await verify.focus();
-        const stableVerify = await preserveGeometry(title, logo, accent, preview, verify, save);
+        const stableVerify = await preserveGeometry(title, logo, accent, preview, save, verify);
         await holdProviderPost(`${endpoint}/verify`, async release => {
           await verify.press('Enter');
-          await page.locator('.gaia-refresh[data-pending]').and(verify).waitFor();
+          await branding.getByRole('button', {name:'Vérifier l’apparence', exact:true}).and(page.locator('[data-pending]')).waitFor();
           await stableVerify('Vérification de l’apparence en cours');
           await waitForFocus(verify);
           await page.keyboard.press('Enter');
@@ -1948,42 +2082,24 @@ async function replay(page) {
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec de vérification');
           await page.clock.fastForward(6000);
           if (!await failed.isVisible()) throw Error('Erreur de vérification non persistante');
+          await failed.getByRole('button', {name:'Fermer la notification'}).click();
         }, {status:503, body:'{}', contentType:'application/json'});
         await holdProviderPost(`${endpoint}/verify`, async release => {
           await verify.press('Enter');
-          await page.locator('.gaia-refresh[data-pending]').and(verify).waitFor();
-          await stableVerify('Nouvelle vérification de l’apparence en cours');
-          await page.keyboard.press('Enter');
+          await branding.getByRole('button', {name:'Vérifier l’apparence', exact:true}).and(page.locator('[data-pending]')).waitFor();
           release();
           const confirmed = notifications.getByRole('alertdialog', {name:'Apparence confirmée'});
           await confirmed.waitFor();
-          await stableVerify('Confirmation de l’apparence');
-          await waitForFocus(verify);
+          // Confirmed, nothing is left to check: the button leaves, and the focus goes to the save.
+          await verify.waitFor({state:'hidden'});
+          await waitForFocus(save);
           equal(await accent.inputValue(), savedColor, 'Valeurs enregistrées rechargées');
           await page.clock.fastForward(6000);
           await confirmed.waitFor({state:'hidden'});
         });
         await title.fill('Atelier du Léman');
         await accent.fill('#263e6c');
-        const refusedMessage = 'Impossible d’enregistrer ces réglages : vérifiez le nom, le logo et la couleur, puis réessayez sans quitter l’éditeur.';
         await save.focus();
-        const stableSave = await preserveGeometry(title, logo, accent, preview, verify, save);
-        await holdProviderPost(endpoint, async release => {
-          await save.press('Enter');
-          await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
-          await stableSave('Enregistrement de l’apparence en cours');
-          await waitForFocus(save);
-          await page.keyboard.press('Enter');
-          release();
-          await notifications.getByText(refusedMessage, {exact:true}).waitFor();
-          await stableSave('Refus d’enregistrement de l’apparence');
-          await waitForFocus(save);
-          equal(await title.inputValue(), 'Atelier du Léman', 'Nom conservé après échec d’enregistrement');
-          await logo.getByText('Ajouter un logo', {exact:true}).waitFor();
-          equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec d’enregistrement');
-          await page.clock.fastForward(6000);
-          if (!await notifications.getByText(refusedMessage, {exact:true}).isVisible()) throw Error('Erreur d’enregistrement non persistante');
-        }, {status:400, body:refusedMessage});
         await holdProviderPost(endpoint, async release => {
           await save.press('Enter');
           await branding.getByRole('button', {name:'Enregistrement…', exact:true}).waitFor();
@@ -1991,15 +2107,17 @@ async function replay(page) {
           await page.keyboard.press('Enter');
           release();
           await notifications.getByText('Apparence enregistrée.', {exact:true}).waitFor();
-          await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
+          await preview.getByText('Atelier du Léman', {exact:true}).first().waitFor();
+          await cancel.waitFor({state:'hidden'});
           await page.getByRole('navigation', {name:'Fil d’Ariane'}).getByRole('link', {name:'Espaces', exact:true}).click();
           await workspace(slug).getByRole('rowheader').getByText('Atelier du Léman', {exact:true}).waitFor();
         });
         equal(await page.getByRole('searchbox').inputValue(), slug, 'Recherche conservée après modification');
         await workspace(slug).getByRole('rowheader').getByRole('link').click();
-        await preview.getByText('Atelier du Léman', {exact:true}).waitFor();
+        await preview.getByText('Atelier du Léman', {exact:true}).first().waitFor();
         savedColor = '#263e6c';
       }
+      await assertBrandingDraft(branding, preview);
       const sample = preview.getByText('Continuer', {exact:true});
       await assertContrast('Aperçu de l’action de connexion', 4.5, sample, 'color', sample);
       await assertLogos(branding, origin);
@@ -2156,7 +2274,7 @@ async function replay(page) {
   }
   await savePrimary(correctionTenant.slug, '#ffffff');
   await workspace(correctionTenant.slug).getByRole('rowheader').getByRole('link').click();
-  const whitePreview = page.getByRole('region', {name:'Aperçu de l’apparence enregistrée'}).getByText('Continuer', {exact:true});
+  const whitePreview = page.getByRole('region', {name:'Aperçu', exact:true}).getByText('Continuer', {exact:true});
   await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
   const providerDocument = await documentIdentity();
   await page.getByRole('button', {name:'Se déconnecter'}).click();

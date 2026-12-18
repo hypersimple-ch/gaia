@@ -34,7 +34,8 @@ const whiteOnTransparent = `<svg xmlns="http://www.w3.org/2000/svg" width="240" 
 // primaire, and its logo, if any: the name of its file, which the findings show, its address, what that
 // address answers (an SVG drawing, or nothing: a file that does not draw, HTTP 404 at the fictitious address)
 // and what Gaia does with it when it is too clear, as the console measures it (#233): the white logo of
-// « Rouge » is shown at the couleur primaire.
+// « Rouge » is shown at the couleur primaire. The square logo of « Presque noir » is a symbol: its name shows
+// under it (`nomSousLogo`, #235).
 export const apparences = [
   { nom: 'Gaia par défaut', entreprise: 'Gaia', couleurPrimaire: '#263E6C', logo: null },
   {
@@ -42,7 +43,7 @@ export const apparences = [
     logo: { name: 'banniere-large.svg', url: `${logoOrigin}/banniere-large.svg`, svg: wideBanner, correction: 'none' },
   },
   {
-    nom: 'Presque noir', entreprise: 'Carbone Architectes', couleurPrimaire: '#111111',
+    nom: 'Presque noir', entreprise: 'Carbone Architectes', couleurPrimaire: '#111111', nomSousLogo: true,
     logo: { name: 'carre.svg', url: `${logoOrigin}/carre.svg`, svg: square, correction: 'none' },
   },
   {
@@ -72,9 +73,9 @@ export function logoResponse(url, known = apparences) {
 // computes it (packages/ui/src/theme.ts), a pale or a grey one darkened. The others are painted as they are.
 export const paintedPrimary = (couleurPrimaire) => rgbToHex(hexToRgb(correctedPrimary(couleurPrimaire)));
 
-// What a screen shows of the apparence: the company name, the logo (its address, and whether it loaded, once
-// every image has finished loading or failing) and the couleur primaire corrigée, which the theme of the espace
-// passes to the page as the accent property (packages/ui/src/theme.ts).
+// What a screen shows of the apparence: the company name, whether it shows under the logo, the logo (its address,
+// and whether it loaded, once every image has finished loading or failing) and the couleur primaire corrigée,
+// which the theme of the espace passes to the page as the accent property (packages/ui/src/theme.ts).
 export const shownApparence = (page) => page.evaluate(async () => {
   await document.fonts.ready;
   const brand = document.querySelector('.gaia-brand');
@@ -82,6 +83,7 @@ export const shownApparence = (page) => page.evaluate(async () => {
   if (logo) await logo.decode().catch(() => {});
   return {
     name: brand?.querySelector('.gaia-brand-name')?.textContent.trim() ?? null,
+    nameUnderLogo: Boolean(brand?.hasAttribute('data-with-name')),
     logo: logo ? { src: logo.src, loaded: logo.complete && logo.naturalWidth > 0 } : null,
     accent: getComputedStyle(document.querySelector('.gaia-screen') ?? document.body).getPropertyValue('--gaia-accent').trim(),
   };
@@ -99,6 +101,9 @@ export function apparenceFailure(shown, apparence) {
   const expectedLogo = logo && (logo.svg || shown.logo) ? logo : null;
   if (expectedLogo && shown.logo?.src !== logo.url) problems.push(`logo « ${shown.logo?.src ?? 'absent'} », attendu « ${logo.url} »`);
   else if (expectedLogo && shown.logo.loaded !== Boolean(logo.svg)) problems.push(`logo ${shown.logo.loaded ? 'chargé' : 'non chargé'}, attendu ${logo.svg ? 'chargé' : 'en échec'}`);
+  // The name under the logo shows only with a logo that loads (#235).
+  const nameUnderLogo = Boolean(apparence.nomSousLogo && logo?.svg);
+  if (shown.nameUnderLogo !== nameUnderLogo) problems.push(nameUnderLogo ? 'nom absent sous le logo' : 'nom sous le logo, attendu le logo seul');
   const painted = paintedPrimary(apparence.couleurPrimaire);
   if (shown.accent.toUpperCase() !== painted) {
     const corrected = painted === apparence.couleurPrimaire.toUpperCase() ? '' : `, la couleur corrigée de « ${apparence.couleurPrimaire} »`;

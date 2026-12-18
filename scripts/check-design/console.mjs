@@ -26,7 +26,7 @@ export const premierAdministrateur = (espace) => `direction@${espace.slug}.examp
 
 // The apparence of an espace (GET /api/branding): Gaia's, with the espace's name, its colour written as the
 // espace stores it, in lower case, and no logo.
-export const branding = (espace) => ({ name: espace.nom, color: gaiaParDefaut.couleurPrimaire.toLowerCase(), logo: null, lightLogo: null });
+export const branding = (espace) => ({ name: espace.nom, color: gaiaParDefaut.couleurPrimaire.toLowerCase(), showName: false, logo: null, lightLogo: null });
 
 // The credits of an espace (GET /api/credits/provider): a cycle under way, with a supplement, and the next.
 export const credits = {

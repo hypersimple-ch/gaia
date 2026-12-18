@@ -123,6 +123,12 @@ async function newForm(page) {
   await hydrated(page, '.workspace-create-form');
 }
 
+// A logo chosen in « Nouvel espace » (#237), received by the console before the espace exists.
+const newLogoReceived = {
+  'POST /api/new-workspace/logos': answered(201, (espace, { headers }) => fournisseur.logoRecu(headers)),
+  'GET /api/new-workspace/logos/*': answered(200, (espace, { params: [id] }) => fournisseur.fichierLogo(id), 'image/svg+xml'),
+};
+
 // The new espace form, filled in and submitted.
 async function created(page) {
   await newForm(page);
@@ -132,10 +138,25 @@ async function created(page) {
   await page.getByRole('button', { name: 'Créer l’espace' }).click();
 }
 
-// The apparence of the espace, read.
+// The apparence of the espace, read, with its preview (#236).
 async function brandingShown(page) {
   await page.getByRole('heading', { name: 'Réglages de l’espace' }).waitFor();
-  await page.getByRole('heading', { name: 'Aperçu de l’apparence enregistrée' }).waitFor();
+  await page.getByRole('heading', { name: 'Aperçu', exact: true }).waitFor();
+}
+
+// A couleur des actions written, once React has hydrated its field, and what Gaia says under it (#235).
+const colorWritten = (color, said) => async (page) => {
+  await brandingShown(page);
+  await hydrated(page, '.gaia-color-input');
+  await page.getByRole('textbox', { name: 'Couleur des actions' }).fill(color);
+  if (said) await page.getByText(said, { exact: true }).waitFor();
+};
+
+// The box « Afficher aussi le nom de l’entreprise » ticked (#235), by its label, as a pointer ticks it.
+async function nameTicked(page) {
+  await hydrated(page, '.gaia-checkbox');
+  await page.getByText('Afficher aussi le nom de l’entreprise', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Afficher aussi le nom de l’entreprise' }).and(page.locator(':checked')).waitFor();
 }
 
 // A logo field of the page Apparence, by its label, once React has hydrated its zone: before, a file chosen is
@@ -597,6 +618,24 @@ export const consoleScreens = [
     etats: [
       { etat: 'repos', reached: newForm },
       {
+        // The apparence chosen with the espace (#237): its name, its logo with its name under it, and its colour,
+        // as the preview shows them.
+        etat: 'repos', variante: 'logo et aperçu', reponses: newLogoReceived,
+        async reached(page) {
+          await newForm(page);
+          await hydrated(page, '.gaia-logo-drop');
+          await page.getByLabel('Nom de l’entreprise').fill('Atelier de Neuchâtel');
+          const field = page.getByRole('group', { name: 'Logo (facultatif)', exact: true });
+          const { name, svg } = fournisseur.logos.lisible;
+          await field.locator('input[type="file"]').setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+          await field.getByText(name, { exact: true }).waitFor();
+          await nameTicked(page);
+          await page.getByRole('textbox', { name: 'Couleur des actions' }).fill('#FDF1B8');
+          await page.getByText('Trop pâle pour se voir sur le blanc : Gaia l’affiche en #FBE169.', { exact: true }).waitFor();
+          await page.locator('.gaia-branding-preview .gaia-brand[data-with-name] img').first().waitFor();
+        },
+      },
+      {
         etat: 'erreur sous un champ', variante: 'champs requis',
         async reached(page) {
           await newForm(page);
@@ -648,7 +687,34 @@ export const consoleScreens = [
           await page.getByRole('status', { name: 'Chargement de l’apparence…' }).waitFor();
         },
       },
+      // At rest, the couleur des actions is Gaia's: « Remettre la couleur de Gaia » is not shown.
       { etat: 'repos', reached: brandingShown },
+      {
+        etat: 'repos', variante: 'couleur pâle',
+        reached: colorWritten('#FDF1B8', 'Trop pâle pour se voir sur le blanc : Gaia l’affiche en #FBE169.'),
+      },
+      {
+        etat: 'repos', variante: 'couleur grise',
+        reached: colorWritten('#8A8A8A', 'Grise, elle paraîtrait désactivée : Gaia l’affiche en #404040.'),
+      },
+      {
+        // A logo the employees would not recognise alone: its name shows under it, in the preview (#235).
+        etat: 'repos', variante: 'case cochée', reponses: logoReceived,
+        async reached(page) {
+          await logoChosen(page, 'Logo', fournisseur.logos.lisible);
+          await nameTicked(page);
+          await page.locator('.gaia-branding-preview .gaia-brand[data-with-name] img').first().waitFor();
+        },
+      },
+      {
+        // A field changed and not saved (#236): the preview follows it, and « Annuler les modifications » shows.
+        etat: 'repos', variante: 'formulaire modifié',
+        async reached(page) {
+          await colorWritten('#D00013')(page);
+          await page.getByRole('button', { name: 'Remettre la couleur de Gaia' }).waitFor();
+          await page.getByRole('button', { name: 'Annuler les modifications' }).waitFor();
+        },
+      },
       {
         // The pointer on the empty zone of the logo.
         etat: 'repos', variante: 'survol du logo', survol: true,
@@ -709,11 +775,29 @@ export const consoleScreens = [
       {
         etat: 'erreur sous un champ',
         async reached(page) {
-          await brandingShown(page);
+          await colorWritten('bleu')(page);
           await page.getByLabel('Nom affiché').fill('');
-          await page.getByLabel('Couleur des actions').fill('bleu');
           await page.getByRole('button', { name: 'Enregistrer l’apparence' }).click();
           await page.getByText('Saisissez le nom affiché.').waitFor();
+        },
+      },
+      {
+        etat: 'erreur sous un champ', variante: 'format de la couleur',
+        async reached(page) {
+          await colorWritten('#D0001')(page);
+          await page.getByRole('button', { name: 'Enregistrer l’apparence' }).click();
+          await page.getByText('Saisissez la couleur au format #RRGGBB.', { exact: true }).waitFor();
+        },
+      },
+      {
+        // The espace did not confirm the change (#236): « Vérifier l’apparence » shows, and only then.
+        etat: 'erreur sous un champ', variante: 'enregistrement non confirmé',
+        reponses: { [`POST ${api}/branding`]: answered(503, {}) },
+        async reached(page) {
+          await colorWritten('#D00013')(page);
+          await page.getByRole('button', { name: 'Enregistrer l’apparence' }).click();
+          await page.locator('.gaia-action-toast').filter({ hasText: 'Enregistrement non confirmé' }).waitFor();
+          await page.getByRole('button', { name: 'Vérifier l’apparence' }).waitFor();
         },
       },
       {
@@ -735,11 +819,12 @@ export const consoleScreens = [
         },
       },
       {
-        // The apparence read again, as the espace confirms it.
+        // The apparence saved, and read again as the espace confirms it.
         etat: 'réussite',
-        ...withKeptToast('Apparence confirmée', async (page) => {
-          await brandingShown(page);
-          await page.getByRole('button', { name: 'Vérifier l’apparence' }).click();
+        reponses: { [`POST ${api}/branding`]: answered(204) },
+        ...withKeptToast('Apparence enregistrée.', async (page) => {
+          await colorWritten('#D00013')(page);
+          await page.getByRole('button', { name: 'Enregistrer l’apparence' }).click();
         }),
       },
       {

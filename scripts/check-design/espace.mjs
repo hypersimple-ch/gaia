@@ -58,8 +58,8 @@ async function collectFeedback(page, tenant) {
 // (#232). A logo that does not draw is a file whose first bytes say PNG, and nothing after them: the espace
 // takes it, the browser cannot draw it.
 const failingPng = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
-const brandingOf = ({ entreprise, couleurPrimaire, logo }) => ({
-  name: entreprise, color: couleurPrimaire, lightLogo: null,
+const brandingOf = ({ entreprise, couleurPrimaire, nomSousLogo = false, logo }) => ({
+  name: entreprise, color: couleurPrimaire, showName: nomSousLogo, lightLogo: null,
   logo: logo && { name: logo.name, content: (logo.svg ? Buffer.from(logo.svg) : failingPng).toString('base64'), correction: logo.correction },
 });
 const provisionOf = ({ entreprise, couleurPrimaire }, email) => ({ name: entreprise, color: couleurPrimaire, email });
