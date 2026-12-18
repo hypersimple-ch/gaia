@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { leftByEscape, whereBack, workspacePageOf } from '../lib/return-rule.ts';
+import { conversationAddress, leftByEscape, searchAddress, whereBack, workspacePageOf } from '../lib/return-rule.ts';
 
 test('the pages a second press on their command leaves: the search, a new conversation, the Réglages and the Administration', () => {
   assert.equal(workspacePageOf('/?search=1&thread=a'), 'search');
@@ -9,6 +9,17 @@ test('the pages a second press on their command leaves: the search, a new conver
   assert.equal(workspacePageOf('/?new=1'), 'new');
   assert.equal(workspacePageOf('/reglages'), 'reglages');
   assert.equal(workspacePageOf('/administration'), 'administration');
+});
+
+test('the search opens over the conversation shown, or over a new one: its address keeps which, and closing it leads back there', () => {
+  assert.equal(conversationAddress('a b'), '/?thread=a%20b');
+  assert.equal(conversationAddress(), '/?new=1');
+  assert.equal(searchAddress('a b'), '/?search=1&thread=a%20b');
+  assert.equal(searchAddress(), '/?search=1&new=1');
+  for (const shown of ['a b', undefined]) {
+    assert.equal(workspacePageOf(searchAddress(shown)), 'search');
+    assert.equal(whereBack({ page: 'search', shown }), conversationAddress(shown));
+  }
 });
 
 test('the Administration is one page, whatever its tab', () => {

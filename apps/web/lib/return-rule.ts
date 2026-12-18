@@ -23,6 +23,9 @@ export function workspacePageOf(address: string): WorkspacePage | undefined {
 /** The address of a conversation, or of a new one. */
 export const conversationAddress = (id?: string) => id ? `/?thread=${encodeURIComponent(id)}` : "/?new=1";
 
+/** The address of the search, opened over a conversation or over a new one: closing it shows that one again. */
+export const searchAddress = (id?: string) => conversationAddress(id).replace("/?", "/?search=1&");
+
 /** Escape leaves only what opens for a moment, never a whole page. */
 export function leftByEscape(page: WorkspacePage | undefined): page is "search" | "new" {
   return page === "search" || page === "new";

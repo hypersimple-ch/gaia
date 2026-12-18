@@ -11,7 +11,7 @@ import { formatCreditLabel } from '../../lib/credit-display';
 import { WorkspaceSidebar } from './workspace-sidebar';
 import { sessionFetch } from '../../lib/session-fetch';
 import { chatTabTitle } from '../../lib/page-title';
-import { conversationAddress, whereBack, workspacePageOf } from '../../lib/return-rule';
+import { conversationAddress, searchAddress, whereBack, workspacePageOf } from '../../lib/return-rule';
 import { currentAddress, workspaceTrail } from '../../lib/workspace-return';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
@@ -105,10 +105,11 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const refocusHeaderMenu = useRef(false);
   const [selected, setSelected] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [search, setSearchShown] = useState(false);
+  // Whether the page « Recherche » is open, in place of the conversation.
+  const [searchOpen, setSearchOpenState] = useState(false);
   // What the last press decided, before the page shows it: a field that takes the focus opens the search once.
-  const searching = useRef(false);
-  const setSearch = (shown: boolean) => { searching.current = shown; setSearchShown(shown); };
+  const searchOpenDecided = useRef(false);
+  const setSearchOpen = (open: boolean) => { searchOpenDecided.current = open; setSearchOpenState(open); };
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string>();
@@ -134,7 +135,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const askFocus = () => setFocusAsked(count => count + 1);
   useEffect(() => {
     if (!focusAsked) return;
-    if (!search) messageField.current?.focus();
+    if (!searchOpen) messageField.current?.focus();
     else if (searchField.current?.getClientRects().length) searchField.current.focus();
     else focusPageTitle(document.querySelector<HTMLElement>('.chat-workspace h1'));
     // Only a request for the focus moves it: the page shown is read as it is then.
@@ -150,7 +151,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
   // The tab of the browser names the conversation shown, from its row of the history while it is read, and
   // follows a rename or another conversation without a new page.
-  const shownTitle = search || !selected ? undefined
+  const shownTitle = searchOpen || !selected ? undefined
     : snapshot?.id === selected ? snapshot.title : threads.find(thread => thread.id === selected)?.title;
   useEffect(() => { document.title = chatTabTitle(shownTitle); }, [shownTitle]);
 
@@ -165,7 +166,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   useEffect(() => {
     let disposed = false;
     const params = new URLSearchParams(window.location.search);
-    setSearch(params.has('search'));
+    setSearchOpen(params.has('search'));
     returned.current ??= workspaceTrail.arrive(workspacePageOf(currentAddress()));
     void (async () => {
       const seq = ++threadsRequestSeq.current;
@@ -195,23 +196,23 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const stopRenamingInHeader = () => setRenaming(current => current?.place === 'header' ? undefined : current);
   // Where one is, as an address that leads back here: the conversation shown may come from what the browser
   // remembered, without being in the address.
-  const shownAddress = () => search ? (selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1') : conversationAddress(selected);
+  const addressOfShown = () => searchOpen ? searchAddress(selected) : conversationAddress(selected);
   // A command opens the search or a new conversation: where one is stays in the history of the browser and in
   // the trail, so that the Back button and a second press lead back to the same place (#335).
   function leaveFor(page: 'search' | 'new') {
-    const from = shownAddress();
+    const from = addressOfShown();
     if (currentAddress() !== from) replaceUrl(from, true);
     workspaceTrail.enter(page, from);
   }
   function openSearch() {
-    if (searching.current) return;
+    if (searchOpenDecided.current) return;
     stopRenamingInHeader();
     leaveFor('search');
-    setSearch(true);
-    pushUrl(selected ? `/?search=1&thread=${encodeURIComponent(selected)}` : '/?search=1&new=1');
+    setSearchOpen(true);
+    pushUrl(searchAddress(selected));
   }
   // The conversation shown changes, or a new one starts.
-  function show(id?: string) {
+  function showConversation(id?: string) {
     restoreOnRead.current = Boolean(id);
     if (!id) catalogue.restorePreference();
     if (id) localStorage.setItem(selectionKey, id);
@@ -220,9 +221,9 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     setError(''); setConnectionLost(false); request.current = undefined;
   }
   // The chat shows what the address says: after the Back or Forward button of the browser, and after a return.
-  function showAddress() {
+  function showWhatAddressSays() {
     const params = new URLSearchParams(window.location.search);
-    setSearch(params.has('search'));
+    setSearchOpen(params.has('search'));
     if (!params.has('search')) setQuery('');
     stopRenamingInHeader();
     // Until the history is read, the page opening shows the conversation of the address it opened at.
@@ -230,12 +231,12 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       const asked = params.has('new') ? undefined : params.get('thread') ?? selected;
       // A conversation deleted since shows a new one in its place, as when the page opens.
       const id = asked === selected || threads.some(thread => thread.id === asked) ? asked : undefined;
-      if (id !== selected) show(id);
+      if (id !== selected) showConversation(id);
     }
     if (workspaceTrail.arrive(workspacePageOf(currentAddress()))) askFocus();
   }
-  const onHistory = useRef(showAddress);
-  onHistory.current = showAddress;
+  const onHistory = useRef(showWhatAddressSays);
+  onHistory.current = showWhatAddressSays;
   useEffect(() => {
     const listen = () => onHistory.current();
     window.addEventListener('popstate', listen);
@@ -258,14 +259,14 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         window.history.back();
       } else {
         pushUrl(to);
-        showAddress();
+        showWhatAddressSays();
       }
     });
   }
   // « + »: a new conversation, with an entry in the history of the browser; pressed again on a new conversation,
   // back where one was.
   function pressNew() {
-    if (!selected && !search) return void goBack('new');
+    if (!selected && !searchOpen) return void goBack('new');
     leaveFor('new');
     navigate(undefined, 'push');
   }
@@ -286,14 +287,14 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     headerMenu.current?.focus();
   }, [renaming]);
   function navigate(id?: string, entry: 'replace' | 'push' = 'replace') {
-    setSearch(false); setQuery('');
+    setSearchOpen(false); setQuery('');
     if (entry === 'push') pushUrl(conversationAddress(id));
     else replaceUrl(conversationAddress(id), true);
     // A conversation is left by no second press: where one was is forgotten.
     workspaceTrail.arrive(id ? undefined : 'new');
     stopRenamingInHeader();
     if (id && id === selected) return;
-    show(id);
+    showConversation(id);
   }
   useEffect(() => {
     if (!selected) return;
@@ -307,7 +308,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         source.close();
         restoreOnRead.current = false;
         localStorage.removeItem(selectionKey);
-        replaceUrl('/?new=1', true);
+        replaceUrl(conversationAddress(), true);
         workspaceTrail.arrive('new');
         setSelected(undefined);
         setSnapshot(undefined);
@@ -397,7 +398,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       if (!selected) {
         const { id } = await response.json() as { id: string };
         localStorage.setItem(selectionKey, id);
-        replaceUrl(`/?thread=${encodeURIComponent(id)}`, true);
+        replaceUrl(conversationAddress(id), true);
         workspaceTrail.arrive(undefined);
         setSelected(id);
       } else {
@@ -456,21 +457,21 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   return <div className="private-chat">
     <WorkspaceSidebar email={email} admin={admin} collectsFeedback={collectsFeedback} creditLabel={formatCreditLabel(percent)} defaultCollapsed={sidebarCollapsed}
       // Escape leads back from what opens for a moment: the search, a new conversation still empty.
-      onEscape={() => search ? goBack('search', 'escape') : !selected && goBack('new', 'escape')}
+      onEscape={() => searchOpen ? goBack('search', 'escape') : !selected && goBack('new', 'escape')}
       railTop={[
-        { id: 'search', label: 'Rechercher', icon: 'loupe', current: search, onPress: () => { if (search) goBack('search'); else openSearch(); } },
-        { id: 'new', label: 'Nouvelle conversation', icon: 'plus', variant: 'new', disabled: !ready || pending, onPress: () => { const opens = Boolean(selected) || search; pressNew(); if (opens) askFocus(); } },
+        { id: 'search', label: 'Rechercher', icon: 'loupe', current: searchOpen, onPress: () => { if (searchOpen) goBack('search'); else openSearch(); } },
+        { id: 'new', label: 'Nouvelle conversation', icon: 'plus', variant: 'new', disabled: !ready || pending, onPress: () => { const opens = Boolean(selected) || searchOpen; pressNew(); if (opens) askFocus(); } },
       ]}>
       {/* Typing in the field, or pressing it while it has the focus, opens the search as taking the focus does. */}
-      <HistorySearchField query={query} active={search} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')} />
+      <HistorySearchField query={query} active={searchOpen} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')} />
       <Button className="chat-new" onPress={pressNew} isDisabled={!ready || pending}><Pictogram name="plus" />Nouvelle conversation</Button>
-      <ChatHistory threads={threads} selected={search ? undefined : selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
+      <ChatHistory threads={threads} selected={searchOpen ? undefined : selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
         renaming={renaming?.place === 'row' ? renaming.id : undefined} onRename={thread => setRenaming({ id: thread.id, place: 'row' })}
         onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename}
         onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     </WorkspaceSidebar>
-    <main className={`chat-workspace${empty && !search ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
-      {search ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={() => goBack('search')} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
+    <main className={`chat-workspace${empty && !searchOpen ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
+      {searchOpen ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={() => goBack('search')} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
       <header className="chat-header">
         {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
           ? <ConversationTitleField title={snapshot.title || ''} onSave={title => rename(snapshot.id, title)}
