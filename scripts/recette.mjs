@@ -400,8 +400,11 @@ async function replay(page) {
       const box = name.getBoundingClientRect();
       if (box.top < logo.bottom - 1) return 'nom à côté du logo';
       if (name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1) return 'nom tronqué';
+      // The brand lets the pointer through (pointer-events: none): it takes it for the time of the reading.
+      brand.style.pointerEvents = 'auto';
       const covering = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return name.contains(covering) || covering === name ? null : 'nom recouvert';
+      brand.style.pointerEvents = '';
+      return name.contains(covering) ? null : `nom recouvert par ${covering?.tagName.toLowerCase()}.${[...covering?.classList ?? []].join('.')}`;
     });
     if (placed) throw Error(`Nom de l’entreprise sous le logo : ${placed}`);
     equal(await page.locator('.gaia-brand-name').first().innerText(), 'Atelier du Léman', 'Nom affiché sous le logo');
@@ -434,12 +437,20 @@ async function replay(page) {
     console.log('OK : logo refusé, logo blanc annoncé, logo pour fond clair affiché à sa place avec le nom dessous, servis par l’espace puis retirés.');
   }
 
-  // An espace without a logo shows its name in its place (its logo is checked by assertLogos).
-  async function assertEnterpriseSignInBrand(name) {
+  // An espace without a logo shows its name in its place (its logo is checked by assertLogos); one whose logo was
+  // chosen at its creation (#237) shows it, its name kept for screen readers.
+  async function assertEnterpriseSignInBrand(name, {logo = false} = {}) {
     const header = page.locator('.gaia-brand');
-    await header.getByText(name, {exact:true}).waitFor();
+    await header.getByText(name, {exact:true}).waitFor({state:'attached'});
     await page.getByText(`Espace de ${name}`, {exact:true}).waitFor();
-    equal(await header.locator('img').count(), 0, `Logo de l’espace ${name}`);
+    if (logo) {
+      await page.waitForFunction(() => {
+        const image = document.querySelector('.gaia-brand img');
+        return /^\/api\/branding\/logo\?v=[0-9a-f]{16}$/.test(image?.getAttribute('src') ?? '') && image.complete && image.naturalWidth > 0;
+      });
+    } else {
+      equal(await header.locator('img').count(), 0, `Logo de l’espace ${name}`);
+    }
   }
 
   await assertProviderSignInBrand({desktop:true});
@@ -1711,7 +1722,7 @@ async function replay(page) {
     }
     await page.goto(origin);
     await page.getByRole('heading', {name:'Connexion'}).waitFor();
-    await assertEnterpriseSignInBrand(name);
+    await assertEnterpriseSignInBrand(name, {logo:!needsCorrection});
     if (!needsCorrection && await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
       throw Error('Défilement horizontal de la connexion de l’espace sur mobile');
     }
@@ -1880,7 +1891,7 @@ async function replay(page) {
     await address.fill(email);
     await continueButton.click();
     await signInPassword.waitFor();
-    await assertEnterpriseSignInBrand(name);
+    await assertEnterpriseSignInBrand(name, {logo:!needsCorrection});
     await signInPassword.fill(password);
     const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
     await reveal.click();
