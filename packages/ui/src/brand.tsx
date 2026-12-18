@@ -15,11 +15,13 @@ export type GaiaBrandLogo = { url: string; correction?: LogoCorrection; displayC
 // A logo too clear for the light backgrounds (#234) is shown, in this order: as the logo for a light background
 // the entreprise gave; at the colour Gaia keeps for it, through a CSS mask, when it has a single colour; on a
 // plate of the couleur primaire otherwise. Its file is never changed, and never put inline in the page.
-export function GaiaBrand({ name, logo, lightLogo, color }: {
+// `showName` (#235): the name shows under the logo too, for a logo the employees would not recognise alone.
+export function GaiaBrand({ name, logo, lightLogo, color, showName = false }: {
   name: string;
   logo?: GaiaBrandLogo | null;
   lightLogo?: { url: string } | null;
   color?: string;
+  showName?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   const correction = logo?.correction ?? "none";
@@ -36,8 +38,9 @@ export function GaiaBrand({ name, logo, lightLogo, color }: {
   const primary = color ?? gaiaNavy;
   const mask = url && logo && url === logo.url && (correction === "darken" || correction === "primary")
     ? logoColor({ correction, displayColor: logo.displayColor }, primary) : null;
+  const withName = Boolean(url) && showName;
   return (
-    <header className="gaia-brand">
+    <header className="gaia-brand" data-with-name={withName || undefined}>
       {url && (mask ? (
         // The image keeps the room of the logo; above it, the colour shows through the logo's shape.
         <span className="gaia-brand-logo" data-correction="mask">
@@ -50,7 +53,7 @@ export function GaiaBrand({ name, logo, lightLogo, color }: {
           {image}
         </span>
       ) : image)}
-      <span className={url ? "gaia-brand-name gaia-visually-hidden" : "gaia-brand-name"}>{name}</span>
+      <span className={url && !withName ? "gaia-brand-name gaia-visually-hidden" : "gaia-brand-name"}>{name}</span>
     </header>
   );
 }

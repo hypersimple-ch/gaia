@@ -4,7 +4,8 @@ import { ScreenThemeProvider } from "./screen-theme";
 import { brandingTheme } from "./theme";
 
 type GaiaScreenBranding = { color: string } & (
-  { kind: "provider" } | { kind: "enterprise"; name: string; logo?: GaiaBrandLogo | null; lightLogo?: { url: string } | null }
+  | { kind: "provider" }
+  | { kind: "enterprise"; name: string; logo?: GaiaBrandLogo | null; lightLogo?: { url: string } | null; showName?: boolean }
 );
 
 export function GaiaScreen({ branding, children }: {
@@ -23,7 +24,8 @@ export function GaiaScreen({ branding, children }: {
           </header>
         )}
         {branding?.kind === "enterprise" && (
-          <GaiaBrand name={branding.name} logo={branding.logo} lightLogo={branding.lightLogo} color={branding.color} />
+          <GaiaBrand name={branding.name} logo={branding.logo} lightLogo={branding.lightLogo} color={branding.color}
+            showName={branding.showName} />
         )}
         <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
       </div>

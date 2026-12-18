@@ -1,11 +1,13 @@
 export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
 export { GaiaBrand, type GaiaBrandLogo } from "./brand";
+export { GaiaBrandingPreview, type GaiaBrandingPreviewValue } from "./branding-preview";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export {
   ActionButton, ActionLink, ActionText, CopyableField, EmailField, FieldFeedback, GaiaCheckbox, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea, GaiaWorkIndicator,
   PasswordField, ReadOnlyEmail, ReadOnlyField, RefreshButton, SubmitButton,
 } from "./controls";
+export { GaiaColorField } from "./color-field";
 export { GaiaDateField } from "./date-field";
 export { GaiaDisclosure } from "./disclosure";
 export { TextField } from "./field-error";
