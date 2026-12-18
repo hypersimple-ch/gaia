@@ -130,3 +130,55 @@ test('from a second press followed until the page it leads to shows, the trail i
   trail.arrive(undefined);
   assert.equal(trail.leaving, false);
 });
+
+// What the tab kept is not trusted: anyone who writes in it would choose where a second press leads.
+test('an address kept that is not a path of the site leads back nowhere: the page is as reached directly', () => {
+  for (const from of ['https://ailleurs.example/', 'javascript:alert(1)', '//ailleurs.example/', '/\\ailleurs.example/', '/\t/ailleurs.example/', 'reglages', '']) {
+    const storage = tab();
+    storage.setItem('essai', JSON.stringify({ trail: [{ page: 'reglages', from }] }));
+    const trail = trailOf(storage);
+    assert.equal(trail.back('reglages'), undefined, JSON.stringify(from));
+    trail.enter('reglages', '/?thread=a');
+    assert.equal(trail.back('reglages'), '/?thread=a', JSON.stringify(from));
+  }
+  // A path of the site is kept, whatever follows « ? ».
+  const storage = tab();
+  storage.setItem('essai', JSON.stringify({ trail: [{ page: 'reglages', from: '/administration?onglet=credits&suite=//ailleurs' }] }));
+  assert.equal(trailOf(storage).back('reglages'), '/administration?onglet=credits&suite=//ailleurs');
+});
+
+test('a return that fails does not leave the second press dead: the page is as reached directly, and the next arrival is no return', () => {
+  const trail = trailOf(tab());
+  trail.enter('reglages', '/?thread=a');
+  assert.throws(() => trail.leave('reglages', () => { throw new Error('refusé'); }), /refusé/);
+  assert.equal(trail.leaving, false);
+  assert.equal(trail.back('reglages'), undefined);
+  assert.equal(trail.arrive('reglages'), false);
+});
+
+test('a return goes while the trail is leaving, once where one was is no longer kept', () => {
+  const trail = trailOf(tab());
+  trail.enter('reglages', '/?thread=a');
+  const seen = [];
+  trail.leave('reglages', () => seen.push([trail.leaving, trail.back('reglages')]));
+  assert.deepEqual(seen, [[true, undefined]]);
+});
+
+test('a second press goes where the application says, given where one was; nowhere when it says so, and nothing more while a return is on its way', () => {
+  const trail = trailOf(tab());
+  trail.enter('reglages', '/?thread=a');
+  const went = [];
+  const go = to => went.push(to);
+  // Nothing must happen (a typed text would be lost): where one was is kept.
+  assert.equal(trail.goBack('reglages', () => undefined, go), false);
+  assert.equal(trail.leaving, false);
+  assert.equal(trail.goBack('reglages', cameFrom => cameFrom, go), true);
+  assert.deepEqual(went, ['/?thread=a']);
+  // The page before is on its way: a press again does nothing more.
+  assert.equal(trail.goBack('reglages', () => '/ailleurs', go), false);
+  assert.deepEqual(went, ['/?thread=a']);
+  // The page shows again, as reached directly: the application says where that leads.
+  assert.equal(trail.arrive('reglages'), true);
+  assert.equal(trail.goBack('reglages', cameFrom => cameFrom ?? '/', go), true);
+  assert.deepEqual(went, ['/?thread=a', '/']);
+});
