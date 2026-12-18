@@ -786,6 +786,12 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     await stays('/administration?onglet=credits', limit);
     assert.equal(await limit.inputValue(), '40', state);
     await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+    // The focus goes back to « Modifier les limites » a moment later: the link is focused only then, or Enter
+    // would press that button.
+    await page.getByRole('button', { name: 'Modifier les limites' }).evaluate(button => new Promise(resolve => {
+      const back = () => document.activeElement === button ? resolve() : requestAnimationFrame(back);
+      back();
+    }));
     // « Administration » pressed again, here by Enter, leads back where one was before entering it, whatever
     // the tab opened since: the Réglages, the focus on their title.
     await link('Administration').focus();
