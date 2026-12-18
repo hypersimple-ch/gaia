@@ -667,9 +667,10 @@ s'affiche, le nom reste lu par les lecteurs d'écran.
 Un logo trop clair pour les fonds clairs (moins de 1,8:1 sur `connexion-haut`) n'est jamais
 modifié : l'espace montre à sa place le logo pour fond clair que l'entreprise a donné ;
 sinon, un logo d'une seule couleur prend, par un masque, la couleur que la console a retenue
-(la même teinte plus soutenue, ou la couleur primaire pour un logo blanc ou gris) ; un logo
-de plusieurs couleurs se pose sur une plaque à la couleur primaire corrigée, aux angles
-continus (`rounded.element-de-menu`), de la hauteur du logo.
+(la même couleur plus soutenue, gris compris, ou la couleur primaire pour un logo plus clair
+que `connexion-haut`, blanc ou presque) ; un logo de plusieurs couleurs se pose sur une plaque
+à la couleur primaire corrigée, aux angles continus (`rounded.element-de-menu`), de la hauteur
+du logo.
 
 **Zone du logo** (console, page Apparence, fiches `logo-drop`). Une vignette vide avec « + »
 à gauche, « Ajouter un logo » et sa consigne à droite : toute la zone est un seul bouton, qui

@@ -92,15 +92,32 @@ test('a coloured logo too clear keeps its hue and is darkened just enough', () =
   }
 });
 
-test('a white or grey logo takes the couleur primaire, and a logo at 16 % of saturation counts as coloured', () => {
-  // Just under 16 % of saturation (HSL, on the 8-bit channels): grey.
-  assert.deepEqual(logoReading(pixels(['#E9E6E2', 100])), { correction: 'primary' });
+test('a logo without hue lighter than the lightest background, white or nearly, takes the couleur primaire', () => {
   assert.deepEqual(logoReading(pixels(['#FFFFFF', 100])), { correction: 'primary' });
-  // At 16 %: coloured, darkened in its own hue.
-  assert.equal(logoReading(pixels(['#EAE6E2', 100])).correction, 'darken');
+  assert.deepEqual(logoReading(pixels(['#EEEEEE', 100])), { correction: 'primary' });
+  // Just lighter than #E6EBF1 takes the couleur primaire; just darker stays grey, darkened (next test).
+  assert.ok(luminance('#EBEBEB') > luminance(lightest) && luminance('#EAEAEA') < luminance(lightest));
+  assert.deepEqual(logoReading(pixels(['#EBEBEB', 100])), { correction: 'primary' });
+  assert.equal(logoReading(pixels(['#EAEAEA', 100])).correction, 'darken');
+  // Under 16 % of saturation (HSL, on the 8-bit channels) a logo has no hue: 15 % here. At 18 %, it is coloured,
+  // darkened in its own hue however light it is.
+  assert.deepEqual(logoReading(pixels(['#F4F0F0', 100])), { correction: 'primary' });
+  assert.equal(logoReading(pixels(['#F4EFEF', 100])).correction, 'darken');
 });
 
-test('a white or grey logo is shown in the couleur primaire, or in obsidienne when that colour is just under 1.8:1', () => {
+test('a grey logo darker than the lightest background stays grey, darkened just enough', () => {
+  for (const grey of ['#C4C4C4', '#E2E2E2', '#EAEAEA']) {
+    assert.deepEqual(logoReading(pixels([grey, 100])), { correction: 'darken', displayColor: '#B0B0B0' }, grey);
+  }
+  assert.ok(contrast('#B0B0B0', lightest) >= 1.8 && contrast('#B1B1B1', lightest) < 1.8);
+  // Just under 16 % of saturation, its faint tint stays.
+  const { correction, displayColor } = logoReading(pixels(['#E9E6E2', 100]));
+  assert.equal(correction, 'darken');
+  assert.ok(contrast(displayColor, lightest) >= 1.8, `${displayColor} atteint 1,8:1`);
+  assert.ok(Math.abs(hue(displayColor) - hue('#E9E6E2')) < 5, `${displayColor} garde la teinte de #E9E6E2`);
+});
+
+test('a white logo is shown in the couleur primaire, or in obsidienne when that colour is just under 1.8:1', () => {
   assert.equal(logoColor({ correction: 'primary' }, '#6EB8EC'), '#6EB8EC');
   assert.equal(logoColor({ correction: 'primary' }, '#6FB8EC'), '#0F1115');
   // The couleur primaire as the screens paint it: a grey one is shown at the lightness of #404040.

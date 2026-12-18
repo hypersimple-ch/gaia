@@ -97,12 +97,16 @@ function maximumChroma(lightness, hue) {
 
 // A colour too clear, darkened just enough to reach the contrast: in OKLCH, the same hue, the same relative chroma
 // (its chroma over the strongest sRGB can show at its lightness), a lower lightness. Measured on the 8-bit colour
-// the screens will paint: the colour returned is one that passed.
+// the screens will paint: the colour returned is one that passed. A grey without any tint (its chroma is only the
+// rounding of the conversion, far under that of one 8-bit step) stays exactly grey: its linear channels are all
+// the cube of its lightness.
+const noChroma = 1e-6;
 function darkened(rgb) {
   const { lightness, chroma, hue } = oklch(rgb);
   const room = maximumChroma(lightness, hue);
-  const relative = room > 0 ? Math.min(1, chroma / room) : 0;
-  const at = (target) => linearOf({ lightness: target, chroma: relative * maximumChroma(target, hue), hue }).map(toChannel);
+  const relative = room > 0 && chroma > noChroma ? Math.min(1, chroma / room) : 0;
+  const at = (target) => (relative === 0 ? Array(3).fill(toChannel(target ** 3))
+    : linearOf({ lightness: target, chroma: relative * maximumChroma(target, hue), hue }).map(toChannel));
   let passing = 0;
   let failing = lightness;
   for (let step = 0; step < 40; step += 1) {
@@ -115,8 +119,10 @@ function darkened(rgb) {
 
 /**
  * What Gaia does with a logo, from its pixels (RGBA, not premultiplied, as a canvas gives them): nothing for a logo
- * that stands out enough on the lightest background; for one too clear, darkened in its own hue when it has one
- * coloured colour, shown in the couleur primaire when it is white or grey, set on a plate when it has several.
+ * that stands out enough on the lightest background; for one too clear of one colour, darkened just enough in that
+ * colour, a grey staying grey, unless it has no hue and is lighter than that background (white or nearly: made for
+ * dark backgrounds, it has no colour to keep there), then shown in the couleur primaire; set on a plate when it has
+ * several colours.
  */
 export function logoReading({ data }) {
   let visible = 0;
@@ -140,12 +146,14 @@ export function logoReading({ data }) {
   const oneColour = high.every((channel, index) => channel - low[index] <= sameColourSpread);
   if (!oneColour) return { correction: 'plate' };
   const colour = hexOf(high.map((channel, index) => Math.round((channel + low[index]) / 2)));
-  return isGreyColour(colour) ? { correction: 'primary' } : { correction: 'darken', displayColor: darkened(channelsOf(colour)) };
+  const rgb = channelsOf(colour);
+  return isGreyColour(colour) && luminance(rgb) > lightestLuminance
+    ? { correction: 'primary' } : { correction: 'darken', displayColor: darkened(rgb) };
 }
 
 /**
  * The colour a logo of one colour is shown in, through a CSS mask: the colour found for it when it is darkened;
- * for a white or grey one, the couleur primaire as the screens paint it, or obsidienne when that colour does not
+ * for a white one (no hue, lighter than the lightest background), the couleur primaire as the screens paint it, or obsidienne when that colour does not
  * reach the contrast itself. Null for a logo shown as it is, or on a plate.
  */
 export function logoColor({ correction, displayColor }, primary) {
