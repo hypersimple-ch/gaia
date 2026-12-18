@@ -1037,6 +1037,57 @@ test('Escape never folds the bar nor shows it again, wherever the focus is', asy
   }
 });
 
+// « Entrée et Espace activent » (#326): a destination of the bar is a link, which a browser left alone only
+// follows by Enter, Space scrolling the page. The bar makes Space a plain press, second press included (#335).
+test('Space presses a link of the rail and of the open bar as a plain press does, the second press included, without scrolling the page; a field of the bar keeps its spaces', async (t) => {
+  const page = await openBench(browser, '/barre-repliee', { height: 400 });
+  t.after(() => page.close());
+  // A page long enough to scroll.
+  await page.evaluate(() => { document.body.style.minHeight = '300vh'; });
+  const hash = () => page.evaluate(() => window.location.hash);
+  // Another page: the application is told, and the browser goes on.
+  await page.getByRole('link', { name: 'Réglages' }).focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Lien suivi : #reglages').waitFor({ timeout: 5000 });
+  assert.equal(await hash(), '#reglages');
+  // The page in progress, pressed again: the application keeps the page, and puts the focus on its title.
+  await page.getByRole('link', { name: 'Administration' }).focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Lien suivi : #administration').waitFor({ timeout: 5000 });
+  assert.equal(await hash(), '#reglages');
+  assert.equal(await page.getByRole('heading', { name: 'Zone de travail' }).evaluate((heading) => document.activeElement === heading), true);
+  // Held, the key presses once and still scrolls nothing.
+  await page.getByRole('link', { name: 'Espace de travail' }).focus();
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await page.getByText('Lien suivi : #espace').waitFor({ timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  // A command that is a button is pressed as before, and tells nothing of a link.
+  await page.getByRole('button', { name: 'Rechercher' }).focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Dernière commande : Rechercher').waitFor();
+  await page.getByText('Lien suivi : #espace').waitFor();
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  // Out of the bar the key is the one of the browser: on the page, it scrolls.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.scrollY > 0);
+
+  // Open, the bar does the same for the links it holds, and leaves a field its spaces.
+  const open = await openBench(browser, '/barre');
+  t.after(() => open.close());
+  await open.getByRole('link', { name: 'Historique' }).focus();
+  await open.keyboard.press('Space');
+  await open.getByText('Lien suivi : #historique').waitFor({ timeout: 5000 });
+  assert.equal(await open.evaluate(() => window.location.hash), '#historique');
+  const field = open.getByRole('textbox', { name: 'Champ de la barre' });
+  await field.focus();
+  await open.keyboard.type('deux mots');
+  assert.equal(await field.inputValue(), 'deux mots');
+  await open.getByText('Lien suivi : #historique').waitFor();
+});
+
 // A browser that shows a page again as it kept it (its Back button) runs no script again: the bar would show
 // the state it had when the page was left, whatever was pressed on another page since.
 test('shown again as the browser kept it, the bar takes the state the browser keeps now: folded or shown on another page since', async (t) => {

@@ -344,9 +344,11 @@ try {
     await command('Service IA').focus();
     await page.keyboard.press('Enter');
     await backOn(fiche, 'Alpes');
-    // On a fiche, « Espaces » opens the list, as before. The brand is not its command: it opens the list
-    // again. « Espaces » pressed again leads back to the fiche.
-    await command('Espaces').click();
+    // On a fiche, « Espaces » opens the list, as before, here by Space: it follows a page of the bar as a
+    // press does. The brand is not its command: it opens the list again. « Espaces » pressed again leads
+    // back to the fiche.
+    await command('Espaces').focus();
+    await page.keyboard.press('Space');
     await shows('/', 'Espaces');
     if (state === 'ouverte') {
       await page.evaluate(() => { window.gaiaSamePage = true; });
@@ -364,7 +366,9 @@ try {
     await shows('/avis', 'Avis');
     await command('Avis').click();
     await backOn('/service-ia', 'Service IA');
-    await command('Service IA').click();
+    // The second press, by Space.
+    await command('Service IA').focus();
+    await page.keyboard.press('Space');
     await backOn('/', 'Espaces');
     // Reached directly (a link, a bookmark), « Avis » and « Service IA » lead back to « Espaces »; on
     // « Espaces » nothing happens.

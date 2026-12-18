@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type MouseEvent, type ReactNode } from "react";
+import { useId, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button, Dialog, DialogTrigger, Link, Tooltip, TooltipTrigger } from "react-aria-components";
 import { Popover } from "./hidden-close";
 import { Pictogram, type PictogramName } from "./notice";
@@ -91,7 +91,8 @@ function RailAccount({ account }: { account: GaiaSidebarAccount }) {
  * A second press on the command of the page shown leads back where one was (#335): the application knows
  * where. The bar tells it, by `onFollow`, each link followed in this page, of the rail as of the open bar,
  * before the browser leaves: the application notes where one is, or keeps the page (`preventDefault`) and
- * leads back itself. Escape closes the menu of the account and never folds the bar.
+ * leads back itself. Space follows a link of the bar or of its rail as a plain press does, this second press
+ * included. Escape closes the menu of the account and never folds the bar.
  */
 export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCollapsed = false, onCollapsedChange, keptCollapsed, onFollow, rail, children }: {
   /** The name of the landmark, « Navigation principale ». */
@@ -122,8 +123,18 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
     if (!link?.href || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
     onFollow(link, event);
   }
+  // Space presses a link of the bar or of its rail as a plain press does (DESIGN.md: « Entrée et Espace
+  // activent »): left alone, a browser follows a link by Enter only, and scrolls the page on Space. A field,
+  // a button, the line of a menu keep the key; held, it presses once.
+  function pressBySpace(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== " " || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target;
+    if (!(link instanceof HTMLAnchorElement) || !link.href) return;
+    event.preventDefault();
+    if (!event.repeat) link.click();
+  }
   return (
-    <aside className={className ? `gaia-sidebar ${className}` : "gaia-sidebar"} aria-label={label} data-collapsed={collapsed || undefined} data-top-bar-under={topBarUnder} onClickCapture={follow}>
+    <aside className={className ? `gaia-sidebar ${className}` : "gaia-sidebar"} aria-label={label} data-collapsed={collapsed || undefined} data-top-bar-under={topBarUnder} onClickCapture={follow} onKeyDown={pressBySpace}>
       <TooltipTrigger delay={tooltipDelay}>
         {/* One button for both states, so that the focus follows it: open, a pictogram button of the bar
             (button-icon); folded, the first button of the rail. */}

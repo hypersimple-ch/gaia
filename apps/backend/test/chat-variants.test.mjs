@@ -758,8 +758,10 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     await page.keyboard.press('Escape');
     await backInConversation();
 
-    // The Réglages and the Administration are whole pages: Escape never leaves them.
-    await link('Réglages').click();
+    // The Réglages and the Administration are whole pages: Escape never leaves them. Space follows a link of
+    // the bar as a press does.
+    await link('Réglages').focus();
+    await page.keyboard.press('Space');
     await heading('Réglages').waitFor();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -799,10 +801,10 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     await link('Nouvelle conversation').click();
     await newConversation.waitFor();
     await plus.click();
-    await heading('Réglages').waitFor();
-    assert.equal(address(), '/reglages', state);
-    // « Réglages » pressed again: back in the conversation.
-    await link('Réglages').click();
+    await backOnPage('Réglages', '/reglages');
+    // « Réglages » pressed again, here by Space: back in the conversation.
+    await link('Réglages').focus();
+    await page.keyboard.press('Space');
     await backInConversation();
 
     // Reached directly (a link, a bookmark), a page leads back to the last conversation.
