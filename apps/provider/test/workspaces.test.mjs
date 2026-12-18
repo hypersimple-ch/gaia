@@ -63,8 +63,8 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   legacyInventory(directory);
 
   const { email: initialEmail, ...initialFields } = provision;
-  const initialBranding = { ...initialFields, logo: null, lightLogo: null };
-  const editedBranding = { name: 'Maison rénovée', color: '#112233', logo: null, lightLogo: null };
+  const initialBranding = { ...initialFields, showName: false, logo: null, lightLogo: null };
+  const editedBranding = { name: 'Maison rénovée', color: '#112233', showName: false, logo: null, lightLogo: null };
   const delayedBranding = { ...editedBranding, name: 'Nouvelle maison' };
   const link = (token) => `${origin}/invitation#token=${token}`;
   const invitation = (token) => ({ invitationUrl: link(token), expiresAt: new Date(Date.now() + 60_000).toISOString() });
@@ -418,9 +418,11 @@ test('a logo chosen in the console stays in its inventory until the apparence ta
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   const sha256 = (content) => createHash('sha256').update(content).digest('hex');
   // The espace as the administration channel answers it: it keeps a logo by its hash, or takes a new file.
-  let applied = { name: provision.name, color: provision.color, logo: null, lightLogo: null };
+  let applied = { name: provision.name, color: provision.color, showName: false, logo: null, lightLogo: null };
   const sent = [];
   let tenantUnavailable = false;
+  // An espace that would keep its logo alone whatever it is sent.
+  let logoAlone = false;
   const stored = (variant, file, reading = {}) => {
     const content = Buffer.from(file.content, 'base64');
     const type = content[0] === 0x89 ? 'image/png' : 'image/svg+xml';
@@ -442,7 +444,7 @@ test('a logo chosen in the console stays in its inventory until the apparence ta
     const logo = apply('logo', applied.logo, change.logo);
     const lightLogo = apply('light-logo', applied.lightLogo, change.lightLogo);
     if (logo === undefined || lightLogo === undefined) return Response.json({ error: 'branding_conflict' }, { status: 409 });
-    applied = { name: change.name, color: change.color, logo, lightLogo };
+    applied = { name: change.name, color: change.color, showName: !logoAlone && change.showName, logo, lightLogo };
     return Response.json(applied);
   });
 
@@ -476,7 +478,7 @@ test('a logo chosen in the console stays in its inventory until the apparence ta
   // Sent with the apparence: the file, its name, and the colour Gaia shows a too clear logo in.
   await provider.updateBranding(slug, withLogos);
   assert.deepEqual(sent.at(-1), {
-    name: provision.name, color: provision.color,
+    name: provision.name, color: provision.color, showName: false,
     logo: { name: 'maison.svg', content: Buffer.from(svg).toString('base64'), correction: 'darken', displayColor: '#E5A42C' },
     lightLogo: { name: 'maison-fond-clair.png', content: png.toString('base64') },
   });
@@ -490,13 +492,124 @@ test('a logo chosen in the console stays in its inventory until the apparence ta
 
   // The name changes; the logo is kept by its hash, and the logo for a light background is removed.
   await provider.updateBranding(slug, brandingForm({ ...provision, name: 'Maison SA' }, { logo: `keep:${applied.logo.sha256}` }));
-  assert.deepEqual(sent.at(-1), { name: 'Maison SA', color: provision.color, logo: { keep: sha256(svg) }, lightLogo: null });
+  assert.deepEqual(sent.at(-1), { name: 'Maison SA', color: provision.color, showName: false, logo: { keep: sha256(svg) }, lightLogo: null });
   assert.equal(applied.lightLogo, null);
   assert.equal(applied.logo.sha256, sha256(svg));
   assert.equal(provider.list()[0].name, 'Maison SA');
   assert.ok(!provider.list()[0].brandingUnconfirmed);
 
+  // The name shown under the logo goes with the apparence, and is confirmed with it (#235).
+  const withName = brandingForm({ ...provision, name: 'Maison SA' }, { logo: `keep:${applied.logo.sha256}`, showName: 'on' });
+  await provider.updateBranding(slug, withName);
+  assert.equal(sent.at(-1).showName, true);
+  assert.equal((await provider.readBranding(slug)).branding.showName, true);
+  logoAlone = true;
+  await assert.rejects(provider.updateBranding(slug, withName), /n’est pas confirmée/);
+  assert.ok(provider.list()[0].brandingUnconfirmed);
+  logoAlone = false;
+  await provider.updateBranding(slug, withName);
+  assert.ok(!provider.list()[0].brandingUnconfirmed);
+
   // A logo to keep that the espace no longer holds is not confirmed.
   await assert.rejects(provider.updateBranding(slug, brandingForm(provision, { logo: `keep:${sha256('autre')}` })), /n’est pas confirmée/);
   assert.ok(provider.list()[0].brandingUnconfirmed);
+});
+
+test('a logo chosen for a new espace waits in the console, then goes to the espace with its initial apparence', { timeout: 15_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gaia-provider-new-logo-'));
+  const command = join(directory, 'provision.mjs');
+  const env = {
+    GAIA_PROVIDER_STATE_DIR: directory, GAIA_PROVIDER_STATE_KEY: key.toString('hex'),
+    GAIA_PROVISION_COMMAND: command, GAIA_TENANT_ORIGIN_SUFFIX: 'localhost',
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  t.after(async () => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin, provisionSecret: secret }))});\n`, { mode: 0o700 });
+
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#24624D"/></svg>';
+  const sha256 = (content) => createHash('sha256').update(content).digest('hex');
+  // The espace as it answers: provisioned with its name, its colour and the name under the logo; then its logo.
+  const provisioned = [];
+  const sent = [];
+  let applied;
+  let tenantRefuses = false;
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url === `${origin}/api/provision`) {
+      provisioned.push(JSON.parse(body));
+      const { name, color, showName } = provisionInput.parse(JSON.parse(body));
+      applied = { name, color, showName, logo: null, lightLogo: null };
+      return Response.json({ invitationUrl: `${origin}/invitation#token=t`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    }
+    if (url !== `${origin}/api/branding`) throw new Error(`Unexpected tenant URL: ${url}`);
+    if (method !== 'PATCH') return Response.json(applied);
+    const change = JSON.parse(body);
+    sent.push(change);
+    if (tenantRefuses) return new Response(null, { status: 503 });
+    const content = Buffer.from(change.logo.content, 'base64');
+    applied = { ...applied, name: change.name, color: change.color, showName: change.showName, logo: {
+      url: `/api/branding/logo?v=${sha256(content).slice(0, 16)}`, name: change.logo.name, type: 'image/svg+xml', size: content.length,
+      sha256: sha256(content), correction: change.logo.correction,
+    } };
+    return Response.json(applied);
+  });
+  const provider = openWorkspaces();
+  const until = async (condition) => {
+    const deadline = Date.now() + 3_000;
+    while (!condition() && Date.now() < deadline) await delay(10);
+    assert.ok(condition());
+  };
+
+  // Chosen before the espace exists: checked as on the page Apparence, and kept in the console.
+  await assert.rejects(provider.stageLogo(null, 'logo.webp', Buffer.from([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])),
+    { message: 'Ce fichier n’est pas une image SVG ou PNG.' });
+  const logo = await provider.stageLogo(null, 'maison.svg', Buffer.from(svg));
+  assert.deepEqual(Buffer.from((await provider.logoFile(null, logo.id)).content), Buffer.from(svg));
+  assert.equal(await provider.logoFile(slug, logo.id), undefined);
+
+  // A file the console no longer keeps stops the creation before anything starts.
+  const creation = (fields = {}) => new URLSearchParams({
+    slug, name: 'Maison', color: '#24624D', email: 'ada@example.test', showName: 'on',
+    logo: `upload:${logo.id}`, logoCorrection: 'none', lightLogo: '', ...fields,
+  });
+  assert.throws(() => provider.create(creation({ logo: 'upload:00000000-0000-4000-8000-000000000000' })), /n’est plus disponible/);
+  assert.deepEqual(provider.list(), []);
+
+  // Created: the espace is provisioned with its name, its colour and the name under the logo, then receives its
+  // logo over the channel of the apparence; confirmed, the console no longer keeps the file.
+  provider.create(creation());
+  await awaitStatus(provider, 'ready');
+  assert.deepEqual(provisioned, [{ name: 'Maison', color: '#24624d', showName: true, email: 'ada@example.test' }]);
+  await until(() => sent.length === 1 && !provider.list()[0].brandingUnconfirmed);
+  assert.deepEqual(sent[0], {
+    name: 'Maison', color: '#24624d', showName: true,
+    logo: { name: 'maison.svg', content: Buffer.from(svg).toString('base64'), correction: 'none' }, lightLogo: null,
+  });
+  assert.equal(applied.logo.sha256, sha256(svg));
+  assert.equal(await provider.logoFile(null, logo.id), undefined);
+  assert.equal(await provider.logoFile(slug, logo.id), undefined);
+
+  // An espace that does not confirm its logo is said unconfirmed, as an apparence would be.
+  const other = await provider.stageLogo(null, 'autre.svg', Buffer.from(svg));
+  tenantRefuses = true;
+  const second = 'maison-bis';
+  await writeFile(command, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ origin: `https://${second}.localhost`, provisionSecret: secret }))});\n`, { mode: 0o700 });
+  t.mock.method(globalThis, 'fetch', async (url, { method, body } = {}) => {
+    if (url === `https://${second}.localhost/api/provision`) {
+      return Response.json({ invitationUrl: `https://${second}.localhost/invitation#token=t`, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    }
+    if (url === `https://${second}.localhost/api/branding`) {
+      if (method === 'PATCH') sent.push(JSON.parse(body));
+      return method === 'PATCH' ? new Response(null, { status: 503 }) : Response.json({ name: 'Maison', color: '#24624d', showName: false, logo: null, lightLogo: null });
+    }
+    throw new Error(`Unexpected tenant URL: ${url}`);
+  });
+  provider.create(creation({ slug: second, logo: `upload:${other.id}`, showName: '' }));
+  await until(() => sent.length === 2 && provider.list().find((workspace) => workspace.slug === second)?.brandingUnconfirmed);
 });

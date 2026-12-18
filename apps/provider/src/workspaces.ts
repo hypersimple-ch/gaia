@@ -4,7 +4,8 @@ import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  brandingFieldsInput, brandingInput, brandingUpdateInput, emailInput, provisionInput, type Branding, type BrandingUpdate, type ProvisionInput,
+  brandingFieldsInput, brandingInput, brandingUpdateInput, emailInput, provisionInput, type Branding, type BrandingFields, type BrandingUpdate,
+  type ProvisionInput,
 } from '@gaia/provisioning';
 import { logoFormatMessage, logoSizeLimit, logoSizeMessage, type LogoCorrection, type LogoMediaType } from '@gaia/provisioning/logo';
 import { readLogoFile } from '@gaia/provisioning/logo-file';
@@ -29,7 +30,10 @@ type Status = 'deploying' | 'deployment_uncertain' | 'subnet_exhausted' | 'provi
   | 'ready' | 'complete' | 'expired' | 'reissuing' | 'reissue_uncertain' | 'invitation_closed';
 // `handoffUntil`: when the invitation link last issued expires, kept once it is handed off (the link is not).
 export type Workspace = { slug: string; name: string; origin: string | null; status: Status; brandingUnconfirmed: number; handoffUntil: number | null };
-type Pending = { input: ProvisionInput; secret?: string };
+// `logos`: the logos chosen with « Nouvel espace » (#237), as the form sent them; they go to the espace once it is
+// provisioned, over the channel of the apparence.
+type InitialLogos = { logo: string; lightLogo: string; logoCorrection?: string; logoDisplayColor?: string };
+type Pending = { input: ProvisionInput; secret?: string; logos?: InitialLogos };
 type Handoff = { email: string; invitationUrl: string };
 type InvitationRequest = { input: ProvisionInput } | { email?: string };
 type Deployment = { origin: string; provisionSecret: string };
@@ -57,8 +61,11 @@ export type LogoFile = { type: LogoMediaType; content: Uint8Array; sha256: strin
 // What the console expects the espace to hold once the apparence is applied: a logo by its hash, with the
 // name and the correction it was sent with.
 type ExpectedLogo = { sha256: string; name?: string; correction?: LogoCorrection; displayColor?: string };
-type ExpectedBranding = { name: string; color: string; logo: ExpectedLogo | null; lightLogo: ExpectedLogo | null };
+type ExpectedBranding = { name: string; color: string; showName?: boolean; logo: ExpectedLogo | null; lightLogo: ExpectedLogo | null };
 const uploadLifetime = 24 * 60 * 60 * 1000;
+// The logos chosen with « Nouvel espace » are kept under no espace until it is created.
+const newSpaceUploads = '';
+const notConfirmed = 'La modification n’est pas confirmée. Consultez l’apparence de l’espace avant de réessayer.';
 const uploadsPerSpace = 20;
 
 export type WorkspaceStore = {
@@ -67,13 +74,14 @@ export type WorkspaceStore = {
   create(form: URLSearchParams): string;
   resume(slug: string, form?: URLSearchParams): void;
   reissue(slug: string, form?: URLSearchParams): Promise<void>;
-  initialBranding(slug: string): { name: string; color: string } | undefined;
+  initialBranding(slug: string): BrandingFields | undefined;
   readBranding(slug: string): Promise<{ branding: Branding; confirmed: boolean }>;
   updateBranding(slug: string, form: URLSearchParams): Promise<void>;
-  // A logo file chosen on the page Apparence, checked and kept until the apparence is saved (#232).
-  stageLogo(slug: string, name: string, content: Uint8Array): Promise<StagedLogo>;
+  // A logo file chosen on the page Apparence (#232), or with « Nouvel espace » before the espace exists (null,
+  // #237), checked and kept until the apparence takes it to the espace.
+  stageLogo(slug: string | null, name: string, content: Uint8Array): Promise<StagedLogo>;
   // A logo file to show in the console: one chosen and not yet sent (its id), or one the espace holds.
-  logoFile(slug: string, reference: string): Promise<LogoFile | undefined>;
+  logoFile(slug: string | null, reference: string): Promise<LogoFile | undefined>;
   readCredits(slug: string): Promise<ProviderCredits>;
   updateCredits(slug: string, form: URLSearchParams, actor: string): Promise<void>;
   readGoogleLoginSetting(slug: string): Promise<GoogleLoginSetting>;
@@ -123,9 +131,12 @@ export function canEditWorkspaceSettings({ origin, status }: Workspace) {
 
 export class InputError extends Error {
   readonly field?: string;
-  constructor(message: string, field?: string) {
+  /** The espace may have applied the change, but the console could not confirm it (#236). */
+  readonly unconfirmed: boolean;
+  constructor(message: string, field?: string, { unconfirmed = false } = {}) {
     super(message);
     this.field = field;
+    this.unconfirmed = unconfirmed;
   }
 }
 
@@ -139,10 +150,13 @@ function field(form: URLSearchParams, name: string) {
   return form.get(name)?.trim() ?? '';
 }
 
+// The fields of an apparence as a form sends them: the box « Afficher aussi le nom de l’entreprise » (#235) is
+// sent only when ticked.
 function brandingFields(form: URLSearchParams) {
   return {
     name: form.get('name') ?? '',
     color: form.get('color') ?? '',
+    showName: form.get('showName') === 'on',
   };
 }
 
@@ -458,8 +472,10 @@ function sameLogo(actual: Branding['logo'] | Branding['lightLogo'], expected: Ex
     (expected.correction === undefined || (reading.correction === expected.correction && reading.displayColor === expected.displayColor));
 }
 
+// An intent recorded before #235 says nothing of the name under the logo: it leaves it aside.
 function sameBranding(actual: Branding, expected: ExpectedBranding) {
   return actual.name === expected.name && actual.color === expected.color &&
+    (expected.showName === undefined || actual.showName === expected.showName) &&
     sameLogo(actual.logo, expected.logo) && sameLogo(actual.lightLogo, expected.lightLogo);
 }
 
@@ -595,7 +611,7 @@ export function openWorkspaces(): WorkspaceStore {
       const rows = database.prepare("SELECT slug FROM workspace WHERE status IN ('deployment_uncertain', 'invitation_pending')").all();
       for (const { slug } of rows as { slug: string }[]) {
         const { input: { name, color, email }, secret } = load<Pending>(slug, 'pending');
-        store(slug, 'pending', { input: { name, color, email }, secret });
+        store(slug, 'pending', { input: { name, color, showName: false, email }, secret });
       }
       database.exec(`
         UPDATE branding_intent SET requested = json_remove(requested, '$.radius');
@@ -637,24 +653,41 @@ export function openWorkspaces(): WorkspaceStore {
     }
   }
 
-  function claimInvitation(slug: string, target: Deployment, input: ProvisionInput) {
+  function claimInvitation(slug: string, target: Deployment, pending: Pending) {
     transaction(() => {
-      store(slug, 'pending', { input, secret: target.provisionSecret });
+      store(slug, 'pending', { ...pending, secret: target.provisionSecret });
       database.prepare("UPDATE workspace SET origin = ?, status = 'issuing' WHERE slug = ?").run(target.origin, slug);
     });
   }
 
-  async function runDeployment(slug: string, input: ProvisionInput) {
+  async function runDeployment(slug: string, pending: Pending) {
     let target: Deployment;
     try {
       const result = await provisionCommand(slug, 'provision');
       target = deployment(slug, result?.origin, result?.provisionSecret);
-      claimInvitation(slug, target, input);
+      claimInvitation(slug, target, pending);
     } catch (error) {
       change(slug, error instanceof ProvisionFailure ? error.status : 'deployment_uncertain');
       return;
     }
-    await issue(slug, target, { input });
+    await issue(slug, target, { input: pending.input });
+    await sendInitialLogos(slug, target, pending);
+  }
+
+  // The logos chosen with « Nouvel espace » (#237), sent once the espace is provisioned, with its initial apparence,
+  // as the page Apparence sends them. Not confirmed, the espace is said so in the inventory; the files stay in the
+  // console for a day, and the page Apparence shows what the espace holds.
+  async function sendInitialLogos(slug: string, target: Deployment, { input, logos }: Pending) {
+    if (!logos || (!logos.logo && !logos.lightLogo) || workspace(slug)?.status !== 'ready') return;
+    const { name, color, showName } = input;
+    inspecting.add(slug);
+    try {
+      await sendBranding(slug, target, prepareBranding(slug, { name, color, showName }, new URLSearchParams(logos)));
+    } catch {
+      providerLog('Logo initial non confirmé par l’espace.', 'error');
+    } finally {
+      inspecting.delete(slug);
+    }
   }
 
   function run(job: Promise<void>) {
@@ -710,6 +743,38 @@ export function openWorkspaces(): WorkspaceStore {
     return { change: { ...file, ...reading }, expected: { sha256: row.sha256, name: row.name, ...reading }, upload: id };
   }
 
+  // An apparence and its logos as the espace receives them, and what the console expects it to hold once applied.
+  function prepareBranding(slug: string, fields: BrandingFields, form: URLSearchParams) {
+    const logo = logoChange(slug, form, 'logo');
+    const lightLogo = logoChange(slug, form, 'lightLogo');
+    const parsed = brandingUpdateInput.safeParse({ ...fields, logo: logo.change, lightLogo: lightLogo.change });
+    if (!parsed.success) throw new InputError('Le logo n’a pas pu être lu. Choisissez le fichier de nouveau.');
+    const expected: ExpectedBranding = { ...fields, logo: logo.expected, lightLogo: lightLogo.expected };
+    return { branding: parsed.data, expected, uploads: [logo.upload, lightLogo.upload] };
+  }
+
+  // Sends an apparence to the espace and confirms it against what the espace holds. The intent is recorded before
+  // sending: the espace may apply it even if its answer is lost.
+  async function sendBranding(slug: string, target: Deployment, { branding, expected, uploads }: ReturnType<typeof prepareBranding>) {
+    database.prepare('INSERT OR REPLACE INTO branding_intent (slug, requested) VALUES (?, ?)').run(slug, JSON.stringify(expected));
+    let actual: Branding;
+    try {
+      actual = await requestBranding(target.origin, { branding, provisionSecret: target.provisionSecret });
+      if (!sameBranding(actual, expected)) throw new Error('Apparence inattendue.');
+    } catch {
+      try {
+        actual = await requestBranding(target.origin);
+      } catch {
+        throw new InputError(notConfirmed, undefined, { unconfirmed: true });
+      }
+    }
+    if (!recordBranding(slug, actual)) throw new InputError(notConfirmed, undefined, { unconfirmed: true });
+    // Sent and confirmed: the files chosen in the console have done their work.
+    for (const id of uploads) {
+      if (id) database.prepare('DELETE FROM logo_upload WHERE id = ? AND slug = ?').run(id, slug);
+    }
+  }
+
   // The mirror of the assignments of one espace (ticket #215): a full read replaces what the console knew of
   // that space; a confirmed push adds or replaces the one route it names. No key is held here.
   function recordAssignments(slug: string, routes: { routeId: string; connectionId: string; model: string; usage: string }[], full = true) {
@@ -740,11 +805,25 @@ export function openWorkspaces(): WorkspaceStore {
     create(form: URLSearchParams) {
       const { slug, input } = validate(form);
       if (workspace(slug)) throw new InputError('Cet identifiant existe déjà. Consultez son suivi dans l’inventaire.', 'slug');
+      // The logos chosen with the form (#237): files the console keeps for « Nouvel espace », which become the
+      // espace's own; a file it no longer keeps stops the creation.
+      const logos: InitialLogos = {
+        logo: form.get('logo') ?? '', lightLogo: form.get('lightLogo') ?? '',
+        ...(form.get('logoCorrection') && { logoCorrection: form.get('logoCorrection')! }),
+        ...(form.get('logoDisplayColor') && { logoDisplayColor: form.get('logoDisplayColor')! }),
+      };
+      const uploads = [logos.logo, logos.lightLogo].filter(Boolean).map((value) => /^upload:([0-9a-f-]{36})$/.exec(value)?.[1]);
+      const kept = database.prepare('SELECT id FROM logo_upload WHERE id = ? AND slug = ?');
+      if (uploads.some((id) => !id || !kept.get(id, newSpaceUploads))) {
+        throw new InputError('Le logo choisi n’est plus disponible. Choisissez le fichier de nouveau.');
+      }
+      const pending: Pending = { input, ...(uploads.length && { logos }) };
       transaction(() => {
         database.prepare("INSERT INTO workspace (slug, name, status) VALUES (?, ?, 'deploying')").run(slug, input.name);
-        store(slug, 'pending', { input });
+        for (const id of uploads) database.prepare('UPDATE logo_upload SET slug = ? WHERE id = ? AND slug = ?').run(slug, id!, newSpaceUploads);
+        store(slug, 'pending', pending);
       });
-      run(runDeployment(slug, input));
+      run(runDeployment(slug, pending));
       return slug;
     },
     resume(slug: string, form?: URLSearchParams) {
@@ -756,8 +835,8 @@ export function openWorkspaces(): WorkspaceStore {
       const target = form
         ? deployment(slug, current.origin ?? field(form, 'origin'), field(form, 'provisionSecret'))
         : deployment(slug, current.origin, pending.secret);
-      claimInvitation(slug, target, pending.input);
-      run(issue(slug, target, { input: pending.input }));
+      claimInvitation(slug, target, pending);
+      run(issue(slug, target, { input: pending.input }).then(() => sendInitialLogos(slug, target, pending)));
     },
     async reissue(slug: string, form?: URLSearchParams) {
       let email: string | undefined;
@@ -792,8 +871,8 @@ export function openWorkspaces(): WorkspaceStore {
       const current = workspace(slug);
       if (!current || canEditWorkspaceSettings(current)) return undefined;
       if (!canRecoverDeployment(current.status) && !['deploying', 'issuing', 'invitation_pending'].includes(current.status)) return undefined;
-      const { name, color } = load<Pending>(slug, 'pending').input;
-      return { name, color };
+      const { name, color, showName = false } = load<Pending>(slug, 'pending').input;
+      return { name, color, showName };
     },
     async readBranding(slug: string) {
       const origin = editableWorkspaceOrigin(slug);
@@ -811,12 +890,7 @@ export function openWorkspaces(): WorkspaceStore {
       const fields = brandingFieldsInput.safeParse(brandingFields(form));
       if (!fields.success) throw new InputError(fields.error.issues[0].message);
       const origin = editableWorkspaceOrigin(slug);
-      const logo = logoChange(slug, form, 'logo');
-      const lightLogo = logoChange(slug, form, 'lightLogo');
-      const parsed = brandingUpdateInput.safeParse({ ...fields.data, logo: logo.change, lightLogo: lightLogo.change });
-      if (!parsed.success) throw new InputError('Le logo n’a pas pu être lu. Choisissez le fichier de nouveau.');
-      const branding = parsed.data;
-      const expected: ExpectedBranding = { ...fields.data, logo: logo.expected, lightLogo: lightLogo.expected };
+      const prepared = prepareBranding(slug, fields.data, form);
       inspecting.add(slug);
       try {
         let target: Deployment;
@@ -825,53 +899,35 @@ export function openWorkspaces(): WorkspaceStore {
         } catch {
           throw new InputError('Impossible de vérifier le déploiement enregistré. L’apparence n’a pas été modifiée.');
         }
-        // Record the intent before sending: the tenant may commit even if the response is lost.
-        database.prepare('INSERT OR REPLACE INTO branding_intent (slug, requested) VALUES (?, ?)').run(slug, JSON.stringify(expected));
-        let actual: Branding;
-        try {
-          actual = await requestBranding(origin, { branding, provisionSecret: target.provisionSecret });
-          if (!sameBranding(actual, expected)) throw new Error('Apparence inattendue.');
-        } catch {
-          try {
-            actual = await requestBranding(origin);
-          } catch {
-            throw new InputError('La modification n’est pas confirmée. Consultez l’apparence de l’espace avant de réessayer.');
-          }
-        }
-        if (!recordBranding(slug, actual)) {
-          throw new InputError('La modification n’est pas confirmée. Consultez l’apparence de l’espace avant de réessayer.');
-        }
-        // Sent and confirmed: the files chosen in the console have done their work.
-        for (const id of [logo.upload, lightLogo.upload]) {
-          if (id) database.prepare('DELETE FROM logo_upload WHERE id = ? AND slug = ?').run(id, slug);
-        }
+        await sendBranding(slug, target, prepared);
       } finally {
         inspecting.delete(slug);
       }
     },
-    async stageLogo(slug: string, name: string, content: Uint8Array) {
+    async stageLogo(slug: string | null, name: string, content: Uint8Array) {
       const file = await readLogoFile(content);
       if ('error' in file) throw new InputError(file.error === 'size' ? logoSizeMessage : logoFormatMessage, 'logo');
-      editableWorkspaceOrigin(slug);
+      if (slug !== null) editableWorkspaceOrigin(slug);
+      const scope = slug ?? newSpaceUploads;
       const staged = { id: randomUUID(), name: logoName(name), type: file.type, size: file.content.length };
       const now = Date.now();
       transaction(() => {
         database.prepare('DELETE FROM logo_upload WHERE created_at <= ?').run(now - uploadLifetime);
         database.prepare(`DELETE FROM logo_upload WHERE slug = ? AND id NOT IN (
           SELECT id FROM logo_upload WHERE slug = ? ORDER BY created_at DESC, rowid DESC LIMIT ?
-        )`).run(slug, slug, uploadsPerSpace - 1);
+        )`).run(scope, scope, uploadsPerSpace - 1);
         database.prepare(`INSERT INTO logo_upload (id, slug, name, media_type, content, sha256, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(staged.id, slug, staged.name, file.type, file.content, file.sha256, now);
+          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(staged.id, scope, staged.name, file.type, file.content, file.sha256, now);
       });
       return staged;
     },
-    async logoFile(slug: string, reference: string) {
+    async logoFile(slug: string | null, reference: string) {
       if (reference === 'logo' || reference === 'light-logo') {
-        const origin = workspace(slug)?.origin;
+        const origin = slug === null ? null : workspace(slug)?.origin;
         return origin ? requestLogoFile(origin, reference).catch(() => undefined) : undefined;
       }
       const row = database.prepare('SELECT media_type, content, sha256 FROM logo_upload WHERE id = ? AND slug = ?')
-        .get(reference, slug) as { media_type: LogoMediaType; content: Uint8Array; sha256: string } | undefined;
+        .get(reference, slug ?? newSpaceUploads) as { media_type: LogoMediaType; content: Uint8Array; sha256: string } | undefined;
       return row && { type: row.media_type, content: row.content, sha256: row.sha256 };
     },
     async readCredits(slug: string) {

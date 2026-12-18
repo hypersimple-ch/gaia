@@ -258,6 +258,29 @@ process.exitCode = 1;
   await expectStatus(await request(`${logoPath}/logo`), 401, 'A logo is shown to a signed-in session only');
   await expectStatus(await request(`${logoPath}/logo`, { headers: { Cookie: cookie } }), 404, 'An espace without origin has no logo');
 
+  // A logo file chosen with « Nouvel espace » (#237), before the espace exists: the same checks, then kept by the
+  // console and shown to a signed-in session only.
+  const newLogoPath = '/api/new-workspace/logos';
+  const newUpload = (body, uploadHeaders) => request(newLogoPath, {
+    method: 'POST', body, headers: { Origin: providerOrigin, 'x-gaia-file-name': encodeURIComponent('logo été.svg'), ...uploadHeaders },
+  });
+  await expectStatus(await newUpload(svg, { 'x-gaia-csrf': csrf }), 401, 'new logo: signed out');
+  await expectStatus(await newUpload(svg, { Cookie: cookie }), 403, 'new logo: missing CSRF token');
+  await expectStatus(await newUpload(svg, { Cookie: cookie, 'x-gaia-csrf': csrf, Origin: foreignOrigin }), 403, 'new logo: foreign origin');
+  const newWebp = await newUpload(Buffer.from([0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]), { Cookie: cookie, 'x-gaia-csrf': csrf });
+  assert.equal(newWebp.status, 400);
+  assert.equal(await newWebp.text(), 'Ce fichier n’est pas une image SVG ou PNG.');
+  const staged = await newUpload(svg, { Cookie: cookie, 'x-gaia-csrf': csrf });
+  assert.equal(staged.status, 201);
+  const { id: stagedId, name: stagedName, type: stagedType } = await staged.json();
+  assert.deepEqual([stagedName, stagedType], ['logo été.svg', 'image/svg+xml']);
+  await expectStatus(await request(`${newLogoPath}/${stagedId}`), 401, 'A new logo is shown to a signed-in session only');
+  const shown = await request(`${newLogoPath}/${stagedId}`, { headers: { Cookie: cookie } });
+  assert.equal(shown.status, 200);
+  assert.equal(shown.headers.get('content-type'), 'image/svg+xml');
+  assert.equal(shown.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+  await expectStatus(await request(`${newLogoPath}/00000000-0000-4000-8000-000000000000`, { headers: { Cookie: cookie } }), 404, 'An unknown new logo');
+
   const signedOut = await post('/api/logout', { csrf }, headers);
   assert.equal(signedOut.status, 303);
   assert.equal(signedOut.headers.get('location'), '/connexion');
