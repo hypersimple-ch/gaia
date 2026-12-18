@@ -9,6 +9,10 @@ import { SignOutForm } from './sign-out-form';
 import { WorkspaceFeedback, type WorkspaceFeedbackHandle } from './workspace-feedback';
 import './workspace-sidebar.css';
 
+// Whether an element shows: not in a part of the page that is not displayed (the commands behind « Navigation »,
+// closed), nor hidden with the bar folded into its rail.
+const shows = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
+
 export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedback, children, creditLabel, defaultCollapsed, railTop, onEscape }: {
   email: string; admin: boolean; section?: 'chat' | 'administration' | 'reglages';
   children: ReactNode; creditLabel?: string;
@@ -56,14 +60,15 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
   // Escape closes first what is open, and does one thing only (#335): what took it before it reaches the page
   // (a dialog, a menu, a title being renamed), then the commands behind « Navigation » on a phone, then the
   // menu of the account, which gives the focus back to its line; only then does the chat lead back. It never
-  // folds the bar.
+  // folds the bar. A menu of the account left open and hidden since (« Navigation » closed, the bar folded)
+  // takes no Escape: nothing would be seen to close.
   const escape = useRef<(event: KeyboardEvent) => void>(undefined);
   escape.current = event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     if (open) {
       setOpen(false);
       toggleRef.current?.focus();
-    } else if (account.current?.open) {
+    } else if (account.current?.open && shows(account.current)) {
       account.current.open = false;
       account.current.querySelector('summary')?.focus();
     } else if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') || !onEscape?.()) return;
@@ -86,7 +91,11 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     className="workspace-sidebar"
     label="Navigation principale"
     defaultCollapsed={defaultCollapsed}
-    onCollapsedChange={sidebarPreference.remember}
+    // Folded, the bar closes the menu of its account: shown again, it shows it closed.
+    onCollapsedChange={collapsed => {
+      sidebarPreference.remember(collapsed);
+      if (collapsed && account.current) account.current.open = false;
+    }}
     keptCollapsed={sidebarPreference.collapsed}
     onFollow={follow}
     // Its menu shows what the account of the open bar shows on the same page.

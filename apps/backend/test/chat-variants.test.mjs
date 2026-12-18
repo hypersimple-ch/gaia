@@ -630,8 +630,23 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   for (const state of ['ouverte', 'repliée']) {
     const folded = state === 'repliée';
     if (folded) {
-      await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
-      await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+      // The menu of the account left open in the bar closes with it: the bar shown again shows it closed, and
+      // no Escape is spent on closing it under the rail.
+      const fold = page.getByRole('button', { name: 'Replier la barre latérale' });
+      const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
+      const signOut = page.locator('.workspace-account').getByRole('button', { name: 'Se déconnecter' });
+      await page.locator('.workspace-account summary').press('Enter');
+      await signOut.waitFor();
+      await fold.click();
+      await show.click();
+      await fold.waitFor();
+      // Once the bar has faded in: what it holds is hidden until then.
+      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+      assert.equal(await signOut.isVisible(), false, 'le menu du compte est resté ouvert sous la barre repliée');
+      await page.locator('.workspace-account summary').press('Enter');
+      await signOut.waitFor();
+      await fold.click();
+      await show.waitFor();
     }
     const plus = page.getByRole('button', { name: 'Nouvelle conversation', exact: true });
     const loupe = page.getByRole('button', { name: 'Rechercher', exact: true });
@@ -821,6 +836,18 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   await heading('Réglages').waitFor();
   await showCommands();
   await link('Réglages').click();
+  await backInConversation();
+  // Escape closes « Navigation » first. The menu of the account left open behind it is hidden with it, and
+  // takes no Escape: the next one leaves the new conversation.
+  await showCommands();
+  await page.locator('.workspace-account summary').press('Enter');
+  await page.locator('.workspace-account').getByRole('button', { name: 'Se déconnecter' }).waitFor();
+  await plus.click();
+  await newConversation.waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Navigation', expanded: false }).waitFor();
+  await stays('/?new=1', newConversation);
+  await page.keyboard.press('Escape');
   await backInConversation();
 });
 
