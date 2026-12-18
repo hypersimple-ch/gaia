@@ -529,6 +529,23 @@ components:
   code-block:
     textColor: "{colors.obsidienne}"
     typography: "{typography.code}"
+  # Zone du logo (console, page Apparence) : toute la zone est un seul bouton, contour pointillé.
+  logo-drop:
+    textColor: "{colors.gris-texte}"
+    rounded: "{rounded.surface}"
+    padding: "12px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  # Survolée, ou un fichier glissé au-dessus (contour plein).
+  logo-drop-active:
+    backgroundColor: "{colors.fond-neutre}"
+    rounded: "{rounded.surface}"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
+  logo-drop-invalid:
+    rounded: "{rounded.surface}"
+    borderColor: "{colors.rouge-texte}"
+    borderWidth: "1px"
   quote:
     textColor: "{colors.gris-texte}"
     borderColor: "{colors.gris-champ}"
@@ -603,6 +620,9 @@ selecteurs:
   text-link: [".gaia-markdown a"]
   code-block: [".gaia-markdown-pre code"]
   quote: [".gaia-markdown blockquote"]
+  logo-drop: ['.gaia-logo-drop:not([data-hovered], [data-drop-target], [data-invalid])']
+  logo-drop-active: ['.gaia-logo-drop:is([data-hovered], [data-drop-target]):not([data-invalid])']
+  logo-drop-invalid: [".gaia-logo-drop[data-invalid]"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
@@ -644,6 +664,21 @@ place, et une entreprise sans logo n'affiche que son nom, sans initiales ni logo
 Le nom suit `typography.headline` (fiche `brand-name`) ; il tient sur deux lignes au plus sur ordinateur, sur
 une ligne sur téléphone, et ne finit par « … » que s'il ne tient pas. Quand le logo
 s'affiche, le nom reste lu par les lecteurs d'écran.
+Un logo trop clair pour les fonds clairs (moins de 1,8:1 sur `connexion-haut`) n'est jamais
+modifié : l'espace montre à sa place le logo pour fond clair que l'entreprise a donné ;
+sinon, un logo d'une seule couleur prend, par un masque, la couleur que la console a retenue
+(la même teinte plus soutenue, ou la couleur primaire pour un logo blanc ou gris) ; un logo
+de plusieurs couleurs se pose sur une plaque à la couleur primaire corrigée, aux angles
+continus (`rounded.element-de-menu`), de la hauteur du logo.
+
+**Zone du logo** (console, page Apparence, fiches `logo-drop`). Une vignette vide avec « + »
+à gauche, « Ajouter un logo » et sa consigne à droite : toute la zone est un seul bouton, qui
+ouvre le choix du fichier et prend un fichier glissé. Survolée, ou un fichier au-dessus, elle
+prend le fond `fond-neutre` et un contour `gris-texte`, plein pour un fichier glissé, avec
+« Déposez le fichier pour l'envoyer » et une flèche vers le haut. Pendant l'envoi, la vignette
+tourne et la zone garde son dessin. Un fichier refusé met le contour en `rouge-texte`, avec sa
+phrase sous le champ ; le logo d'avant reste. Un logo choisi montre sa vignette, son nom, son
+format et son poids, puis « Remplacer » (secondaire) et « Retirer » (tertiaire), en petite taille.
 
 On renomme une conversation là où son titre est affiché, dans sa ligne ou dans l’en-tête,
 sans boutons : Entrée enregistre, Échap annule, quitter le champ enregistre.
