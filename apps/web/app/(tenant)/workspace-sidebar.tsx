@@ -3,7 +3,7 @@
 import { Button, focusPageTitle, GaiaSidebar, Pictogram, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { whereBack, workspacePageOf } from '../../lib/return-rule';
-import { rememberSidebarCollapsed } from '../../lib/sidebar-preference';
+import { sidebarPreference } from '../../lib/sidebar-preference';
 import { currentAddress, unsavedText, workspaceTrail } from '../../lib/workspace-return';
 import { SignOutForm } from './sign-out-form';
 import { WorkspaceFeedback, type WorkspaceFeedbackHandle } from './workspace-feedback';
@@ -92,7 +92,7 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     className="workspace-sidebar"
     label="Navigation principale"
     defaultCollapsed={defaultCollapsed}
-    onCollapsedChange={rememberSidebarCollapsed}
+    onCollapsedChange={sidebarPreference.remember}
     onFollow={follow}
     // Its menu shows what the account of the open bar shows on the same page.
     rail={{ top: railTop, bottom: railBottom, account: { initials, address: email, detail: creditLabel, action: <SignOutForm /> } }}

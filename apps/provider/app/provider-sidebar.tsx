@@ -2,7 +2,7 @@
 
 import { ActionButton, createReturnTrail, focusPageTitle, GaiaSidebar, Pictogram, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
-import { rememberSidebarCollapsed } from '../lib/sidebar-preference';
+import { sidebarPreference } from '../lib/sidebar-preference';
 import { consolePageOf, directReturnOf } from '../src/sidebar-return';
 
 // Where one was (#335), kept by the tab of the browser across the pages of the console: each tab its own,
@@ -101,7 +101,7 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
       // Under 60rem the bar of the console is on top of the page, behind « Menu »: nothing folds there.
       topBarUnder="60rem"
       defaultCollapsed={defaultCollapsed}
-      onCollapsedChange={rememberSidebarCollapsed}
+      onCollapsedChange={sidebarPreference.remember}
       onFollow={follow}
       rail={{ top: railTop, bottom: [], account }}
     >

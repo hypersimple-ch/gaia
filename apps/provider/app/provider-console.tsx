@@ -1,7 +1,7 @@
 import { GaiaInfoButton } from '@gaia/ui';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
-import { sidebarCollapsedIn } from '../lib/sidebar-preference';
+import { sidebarPreference } from '../lib/sidebar-preference';
 import { ProviderSidebar, type ProviderSection } from './provider-sidebar';
 import './provider-console.css';
 
@@ -17,7 +17,7 @@ export async function ProviderConsole({ title, titleInfo, titleInfoLabel, csrf, 
   children: ReactNode;
 }) {
   // The bar arrives folded into its rail for a browser that kept it so (lib/sidebar-preference).
-  const sidebarCollapsed = sidebarCollapsedIn((await headers()).get('cookie'));
+  const sidebarCollapsed = sidebarPreference.collapsedIn((await headers()).get('cookie'));
   return (
     <div className="gaia-screen provider-console">
       <a className="provider-skip" href="#main-title">Aller au contenu</a>

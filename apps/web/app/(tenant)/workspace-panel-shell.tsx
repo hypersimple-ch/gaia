@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { backendUrl, getMember } from "../../lib/backend";
-import { sidebarCollapsedIn } from "../../lib/sidebar-preference";
+import { sidebarPreference } from "../../lib/sidebar-preference";
 import { groupHistory, type HistoryThread } from "./history-groups";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import "./workspace-panel-shell.css";
@@ -24,7 +24,7 @@ export async function loadTenantPanelContext({ requireAdmin = false }: { require
     .then(async (response) => (response.ok ? await response.json() as HistoryThread[] : null))
     .catch(() => null);
 
-  return { member, history, sidebarCollapsed: sidebarCollapsedIn(cookie) };
+  return { member, history, sidebarCollapsed: sidebarPreference.collapsedIn(cookie) };
 }
 
 /**

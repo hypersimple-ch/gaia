@@ -20,6 +20,7 @@ export { Notice, Pictogram, type PictogramName } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";
 export { GaiaSettingsRow } from "./settings-row";
 export { GaiaSidebar, type GaiaSidebarAccount, type GaiaSidebarCommand } from "./sidebar";
+export { createSidebarPreference, type SidebarPreference } from "./sidebar-preference";
 export { createReturnTrail, type ReturnTrail } from "./return-trail";
 export { focusPageTitle } from "./return-focus";
 export { GaiaPanel, GaiaScreen, GaiaStatusPage } from "./surfaces";
