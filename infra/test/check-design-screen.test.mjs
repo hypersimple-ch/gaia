@@ -689,6 +689,34 @@ test('an exception that names one rule leaves the other elements of that rule me
   assert.deepEqual(await legibility(t, body, { rules, exceptions }), ['contraste-controle input.champ « Recherche »']);
 });
 
+test('an exception that names one rule does not read the page again a moment later', async (t) => {
+  // As a pictogram button whose colour settles a moment after the page is read: the page changes once, on
+  // the first task that follows its first reading. Every rule must see it as it was at that reading.
+  const body = `
+    <input class="champ" aria-label="Recherche" style="height: 40px; border: 1px solid #F1F4F8">
+    <a class="ligne" aria-current="page" href="#ici" style="display: block; padding: 8px; border: 1px solid #F1F4F8; background: #FFFFFF; color: #0F1115">Espaces</a>
+    <a class="admise" aria-current="page" href="#la" style="display: block; padding: 8px; border: 1px solid #F1F4F8; background: #FFFFFF; color: #0F1115">Avis</a>
+    <script>
+      let changed = false;
+      new MutationObserver(() => {
+        if (changed) return;
+        changed = true;
+        setTimeout(() => {
+          document.querySelector('.champ').style.borderColor = '#0F1115';
+          document.querySelector('.ligne').style.borderColor = '#0F1115';
+        }, 0);
+      }).observe(document.head, { childList: true });
+    </script>`;
+  const exceptions = [{ selecteur: '.admise', regle: 'contraste-selection', raison: 'Pastille en relief admise.' }];
+  const rules = ['contraste-controle', 'contraste-selection'];
+
+  // The pale field and the pale row in progress, both as the page first shows them.
+  assert.deepEqual((await legibility(t, body, { rules, exceptions })).sort(), [
+    'contraste-controle input.champ « Recherche »',
+    'contraste-selection a.ligne « Espaces »',
+  ]);
+});
+
 test('an exception naming one rule that matches nothing is reported; an unknown rule, or a rule with fichier, stops the inspection', async (t) => {
   const { coverage } = await run(t, {
     ...known,
