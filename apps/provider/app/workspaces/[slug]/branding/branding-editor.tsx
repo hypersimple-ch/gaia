@@ -93,7 +93,7 @@ async function measureLogo(src: string): Promise<LogoReading> {
 function logoAnalysis(reading: LogoReading) {
   switch (reading.correction) {
     case 'none': return null;
-    case 'primary': return 'Ce logo est blanc : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.';
+    case 'primary': return 'Ce logo est blanc ou gris clair : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.';
     case 'darken': return <>Un peu trop clair pour nos fonds : Gaia l’affiche un peu plus soutenu, en{' '}
       <span className="gaia-logo-swatch" style={logoTheme(reading.displayColor)} aria-hidden="true" />{reading.displayColor}.</>;
     case 'plate': return 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque à la couleur des actions. Ajoutez un logo pour fond clair pour l’éviter.';

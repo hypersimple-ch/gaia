@@ -684,7 +684,7 @@ export const consoleScreens = [
       },
       {
         etat: 'repos', variante: 'logo blanc', reponses: logoReceived,
-        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.blanc, 'Ce logo est blanc'),
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.blanc, 'Ce logo est blanc ou gris clair'),
       },
       {
         etat: 'repos', variante: 'logo trop clair de plusieurs couleurs', reponses: logoReceived,

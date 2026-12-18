@@ -300,7 +300,7 @@ async function replay(page) {
     await logo.getByText('Ce fichier n’est pas une image SVG ou PNG.', {exact:true}).waitFor();
     await choose(logo, 'blanc.svg', 'image/svg+xml', drawing('#FFFFFF'));
     await logo.getByText('blanc.svg', {exact:true}).waitFor();
-    await logo.getByText('Ce logo est blanc : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.', {exact:true}).waitFor();
+    await logo.getByText('Ce logo est blanc ou gris clair : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.', {exact:true}).waitFor();
     equal(await logo.getByRole('alert').count(), 0, 'Erreur du fichier refusé effacée par le fichier suivant');
     await choose(lightLogo, 'nuit.svg', 'image/svg+xml', drawing('#1F2A44'));
     await lightLogo.getByText('nuit.svg', {exact:true}).waitFor();
