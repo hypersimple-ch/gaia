@@ -7,7 +7,7 @@ import { GaiaCheckbox, GaiaColorField, GaiaLogoField, logoTheme, type GaiaBrandi
 import { useRef, useState } from 'react';
 
 // The fields of an apparence that the page Apparence and « Nouvel espace » share (#237): the logos, the name under
-// the logo, and the couleur des actions. Each page keeps its own name field, its own buttons and its own way of
+// the logo, and the couleur primaire. Each page keeps its own name field, its own buttons and its own way of
 // saving; this module holds what the fields show and what they send, and the preview of all of it.
 
 // A logo as the page holds it until the apparence is saved (#232): none, the one the espace holds (by its
@@ -137,6 +137,9 @@ export function useBrandingDraft({ logosAction, csrf, initial }: { logosAction: 
   const [values, setValues] = useState(initial);
   const now = useRef(initial);
   const uploads = useRef(new Set<Promise<void>>());
+  // Each field counts its changes: a file still on its way when its field is reset, emptied or given another file
+  // no longer changes it once it arrives.
+  const versions = useRef<Record<LogoKey, number>>({ logo: 0, lightLogo: 0 });
 
   function change(next: (previous: BrandingDraftValues) => BrandingDraftValues) {
     now.current = next(now.current);
@@ -149,9 +152,13 @@ export function useBrandingDraft({ logosAction, csrf, initial }: { logosAction: 
   // A file chosen or dropped: checked here for its size and its first bytes, sent to the console, which checks
   // it again and keeps it, then measured. Refused, it says why under the field, and the previous logo stays.
   function chooseLogo(key: LogoKey, file: File) {
+    const version = ++versions.current[key];
+    const current = (slot: (previous: LogoSlot) => LogoSlot) => {
+      if (versions.current[key] === version) changeLogo(key, slot);
+    };
     const upload = (async () => {
-      changeLogo(key, slot => ({ choice: slot.choice, uploading: file.name }));
-      const refuse = (error: string) => changeLogo(key, slot => ({ choice: slot.choice, error }));
+      current(slot => ({ choice: slot.choice, uploading: file.name }));
+      const refuse = (error: string) => current(slot => ({ choice: slot.choice, error }));
       if (file.size > logoSizeLimit) return refuse(logoSizeMessage);
       if (!logoMediaType(new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer()))) return refuse(logoFormatMessage);
       try {
@@ -167,7 +174,7 @@ export function useBrandingDraft({ logosAction, csrf, initial }: { logosAction: 
         // A file that does not draw is no image, whatever its first bytes say.
         const reading = await measureLogo(src).catch(() => undefined);
         if (!reading) return refuse(logoFormatMessage);
-        changeLogo(key, () => ({
+        current(() => ({
           choice: { kind: 'uploaded', id: staged.id, file: { src, name: staged.name, type: staged.type, size: staged.size }, reading: key === 'logo' ? reading : noCorrection },
         }));
       } catch {
@@ -185,18 +192,26 @@ export function useBrandingDraft({ logosAction, csrf, initial }: { logosAction: 
       await Promise.allSettled([...uploads.current]);
       return now.current;
     },
-    reset(next: BrandingDraftValues) { change(() => next); },
+    reset(next: BrandingDraftValues) {
+      versions.current.logo++;
+      versions.current.lightLogo++;
+      change(() => next);
+    },
     setColor(color: string) { change(previous => ({ ...previous, color })); },
     setShowName(showName: boolean) { change(previous => ({ ...previous, showName })); },
     chooseLogo,
-    removeLogo(key: LogoKey) { changeLogo(key, () => ({ choice: { kind: 'none' } })); },
+    removeLogo(key: LogoKey) {
+      versions.current[key]++;
+      changeLogo(key, () => ({ choice: { kind: 'none' } }));
+    },
   };
 }
 
 export type BrandingDraft = ReturnType<typeof useBrandingDraft>;
 
 /**
- * The logos, the box « Afficher aussi le nom de l’entreprise » (#235) and the couleur des actions, in that order.
+ * The logos, the box « Afficher aussi le nom de l’entreprise » (#235) and the couleur primaire (field « Couleur des
+ * actions »), in that order.
  * The box and the colour go to the form by their names (`showName`, `color`); the logos, by `brandingFormValues`.
  */
 export function BrandingFields({ draft, colorError, isDisabled }: { draft: BrandingDraft; colorError?: string; isDisabled?: boolean }) {

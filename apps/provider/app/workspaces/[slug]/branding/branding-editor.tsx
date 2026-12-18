@@ -215,11 +215,11 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
       setToVerify(Boolean(value && !value.confirmed));
       setFeedback(!value || value.confirmed ? savedToast : unconfirmed);
     } catch (failure) {
-      // Refused, the espace holds what it held; otherwise it may hold the change, which « Vérifier l’apparence »
-      // reads.
+      // Refused, the espace holds what it held, and a change still to check stays so; otherwise it may hold the
+      // change, which « Vérifier l’apparence » reads.
       const refused = failure instanceof Refused;
       setFeedback(refused ? { ...refusedError, description: failure.message } : saveError);
-      setToVerify(!refused);
+      if (!refused) setToVerify(true);
     } finally {
       submitting.current = false;
       setPending(null);

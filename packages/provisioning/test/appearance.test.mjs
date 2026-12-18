@@ -1,4 +1,4 @@
-// What Gaia says under the couleur des actions when the screens paint another colour (#235): the examples are
+// What Gaia says under the couleur primaire when the screens paint another colour (#235): the examples are
 // those of the screen sheet of the page Apparence.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

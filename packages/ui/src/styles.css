@@ -207,8 +207,9 @@ body {
   .gaia-brand-name { -webkit-line-clamp: 1; }
 }
 
-/* The name under the logo (#235): the logo, then the name, one under the other. */
+/* The name under the logo (#235): the logo, then the whole name, one under the other. */
 .gaia-brand[data-with-name] { flex-direction: column; flex-wrap: nowrap; gap: 0.375rem; }
+.gaia-brand[data-with-name] .gaia-brand-name { display: block; overflow: visible; }
 
 .gaia-brand img {
   display: block;
@@ -2576,7 +2577,7 @@ h2 + .gaia-settings-row {
   .gaia-logo-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
 }
 
-/* The couleur des actions (#235, DESIGN.md color-field): the swatch of the colour as written, which opens the
+/* The couleur primaire (#235, DESIGN.md color-field): the swatch of the colour as written, which opens the
    picker of the device; then its code; then « Remettre la couleur de Gaia », which goes under them on a phone. */
 .gaia-color-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .gaia-color-input { max-inline-size: 9rem; }

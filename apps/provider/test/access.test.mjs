@@ -278,7 +278,8 @@ process.exitCode = 1;
   const shown = await request(`${newLogoPath}/${stagedId}`, { headers: { Cookie: cookie } });
   assert.equal(shown.status, 200);
   assert.equal(shown.headers.get('content-type'), 'image/svg+xml');
-  assert.equal(shown.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+  assert.equal(shown.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(shown.headers.get('content-security-policy') ?? '', /^default-src 'none';/);
   await expectStatus(await request(`${newLogoPath}/00000000-0000-4000-8000-000000000000`, { headers: { Cookie: cookie } }), 404, 'An unknown new logo');
 
   const signedOut = await post('/api/logout', { csrf }, headers);

@@ -20,6 +20,8 @@
     grid-template-areas: "heading preview" "fields preview" "actions preview";
     column-gap: 2rem;
   }
+  /* Beside the fields, it stays in sight while they scroll, as on « Nouvel espace ». */
+  .branding-editor > .gaia-branding-preview { position: sticky; inset-block-start: 1.5rem; }
 }
 
 .branding-editor :is(fieldset), .branding-skeleton-column { display: grid; min-inline-size: 0; }

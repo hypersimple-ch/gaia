@@ -376,6 +376,11 @@ async function replay(page) {
         return new RegExp(`/branding/logos/${variant}\\?v=[0-9a-f]{16}$`).test(image?.getAttribute('src') ?? '') && image.complete && image.naturalWidth > 0;
       }, {element:await field.elementHandle(), variant});
     }
+    // Removed and not saved, the logos come back with « Annuler les modifications » (#236).
+    for (const field of [logo, lightLogo]) await field.getByRole('button', {name:'Retirer', exact:true}).click();
+    await branding.getByRole('button', {name:'Annuler les modifications'}).click();
+    for (const field of [logo, lightLogo]) await field.getByRole('button', {name:'Retirer', exact:true}).waitFor();
+    equal(await branding.getByRole('button', {name:'Annuler les modifications'}).count(), 0, 'Logos remis par « Annuler les modifications »');
     await page.clock.fastForward(6000);
     await saved.waitFor({state:'hidden'});
 
@@ -394,7 +399,7 @@ async function replay(page) {
       const logo = brand.querySelector('img').getBoundingClientRect();
       const box = name.getBoundingClientRect();
       if (box.top < logo.bottom - 1) return 'nom à côté du logo';
-      if (name.scrollWidth > name.clientWidth + 1) return 'nom tronqué';
+      if (name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1) return 'nom tronqué';
       const covering = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       return name.contains(covering) || covering === name ? null : 'nom recouvert';
     });
@@ -1163,7 +1168,7 @@ async function replay(page) {
     if (await form.getByLabel('Rayon des angles (px)', {exact:true}).count()) throw Error('Rayon encore configurable à la création');
     if (needsCorrection) {
       const slugField = form.getByLabel('Identifiant de l’espace');
-      const nameField = form.getByLabel('Nom de l’entreprise');
+      const nameField = form.getByLabel('Nom de l’entreprise', {exact:true});
       const colorField = form.getByLabel('Couleur des actions');
       const address = form.getByLabel('Adresse e-mail');
       const submit = form.getByRole('button', {name:'Créer l’espace'});
@@ -1218,7 +1223,7 @@ async function replay(page) {
       }
     }
     await form.getByLabel('Identifiant de l’espace').fill(slug);
-    await form.getByLabel('Nom de l’entreprise').fill(name);
+    await form.getByLabel('Nom de l’entreprise', {exact:true}).fill(name);
     const firstAddress = needsCorrection ? 'direction-erronee@example.invalid' : email;
     await form.getByLabel('Adresse e-mail').fill(firstAddress);
     await form.getByLabel('Couleur des actions').fill(color);
@@ -1256,7 +1261,7 @@ async function replay(page) {
       if (await field.getAttribute('aria-invalid') === 'true') throw Error(`Refus serveur non corrigé : ${fieldName}`);
     }
     if (needsCorrection) {
-      await serverFieldRejection(form.getByLabel('Nom de l’entreprise'), '   ', name, 'name');
+      await serverFieldRejection(form.getByLabel('Nom de l’entreprise', {exact:true}), '   ', name, 'name');
     } else {
       await serverFieldRejection(form.getByLabel('Identifiant de l’espace'), correctionTenant.slug, slug, 'slug');
     }
@@ -2050,7 +2055,6 @@ async function replay(page) {
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec d’enregistrement');
           await page.clock.fastForward(6000);
           if (!await notifications.getByText(refusedMessage, {exact:true}).isVisible()) throw Error('Erreur d’enregistrement non persistante');
-          await notifications.getByRole('button', {name:'Fermer la notification'}).click();
         }, {status:400, body:refusedMessage});
         // The espace may hold the change, but the console could not confirm it: « Vérifier l’apparence » shows.
         await holdProviderPost(endpoint, async release => {
@@ -2062,7 +2066,6 @@ async function replay(page) {
           await verify.waitFor();
           await waitForFocus(save);
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après un enregistrement non confirmé');
-          await failed.getByRole('button', {name:'Fermer la notification'}).click();
         }, {status:502, body:'La modification n’est pas confirmée.'});
         await verify.focus();
         const stableVerify = await preserveGeometry(title, logo, accent, preview, save, verify);
@@ -2082,7 +2085,6 @@ async function replay(page) {
           equal(await accent.inputValue(), '#263e6c', 'Couleur conservée après échec de vérification');
           await page.clock.fastForward(6000);
           if (!await failed.isVisible()) throw Error('Erreur de vérification non persistante');
-          await failed.getByRole('button', {name:'Fermer la notification'}).click();
         }, {status:503, body:'{}', contentType:'application/json'});
         await holdProviderPost(`${endpoint}/verify`, async release => {
           await verify.press('Enter');

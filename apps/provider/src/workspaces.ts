@@ -65,6 +65,9 @@ type ExpectedBranding = { name: string; color: string; showName?: boolean; logo:
 const uploadLifetime = 24 * 60 * 60 * 1000;
 // The logos chosen with « Nouvel espace » are kept under no espace until it is created.
 const newSpaceUploads = '';
+const logoGone = 'Le logo choisi n’est plus disponible. Choisissez le fichier de nouveau.';
+// The id of a file chosen in the console, as a form sends it ('upload:<id>').
+const uploadedLogoId = (value: string) => /^upload:([0-9a-f-]{36})$/.exec(value)?.[1];
 const notConfirmed = 'La modification n’est pas confirmée. Consultez l’apparence de l’espace avant de réessayer.';
 const uploadsPerSpace = 20;
 
@@ -731,10 +734,10 @@ export function openWorkspaces(): WorkspaceStore {
     if (!value) return { change: null, expected: null };
     const kept = /^keep:([0-9a-f]{64})$/.exec(value);
     if (kept) return { change: { keep: kept[1] }, expected: { sha256: kept[1] } };
-    const id = /^upload:([0-9a-f-]{36})$/.exec(value)?.[1];
+    const id = uploadedLogoId(value);
     const row = id && database.prepare('SELECT name, content, sha256 FROM logo_upload WHERE id = ? AND slug = ?')
       .get(id, slug) as { name: string; content: Uint8Array; sha256: string } | undefined;
-    if (!row) throw new InputError('Le logo choisi n’est plus disponible. Choisissez le fichier de nouveau.');
+    if (!row) throw new InputError(logoGone);
     const file = { name: row.name, content: Buffer.from(row.content).toString('base64') };
     if (field === 'lightLogo') return { change: file, expected: { sha256: row.sha256, name: row.name }, upload: id };
     const correction = form.get('logoCorrection') ?? '';
@@ -812,11 +815,9 @@ export function openWorkspaces(): WorkspaceStore {
         ...(form.get('logoCorrection') && { logoCorrection: form.get('logoCorrection')! }),
         ...(form.get('logoDisplayColor') && { logoDisplayColor: form.get('logoDisplayColor')! }),
       };
-      const uploads = [logos.logo, logos.lightLogo].filter(Boolean).map((value) => /^upload:([0-9a-f-]{36})$/.exec(value)?.[1]);
+      const uploads = [logos.logo, logos.lightLogo].filter(Boolean).map(uploadedLogoId);
       const kept = database.prepare('SELECT id FROM logo_upload WHERE id = ? AND slug = ?');
-      if (uploads.some((id) => !id || !kept.get(id, newSpaceUploads))) {
-        throw new InputError('Le logo choisi n’est plus disponible. Choisissez le fichier de nouveau.');
-      }
+      if (uploads.some((id) => !id || !kept.get(id, newSpaceUploads))) throw new InputError(logoGone);
       const pending: Pending = { input, ...(uploads.length && { logos }) };
       transaction(() => {
         database.prepare("INSERT INTO workspace (slug, name, status) VALUES (?, ?, 'deploying')").run(slug, input.name);

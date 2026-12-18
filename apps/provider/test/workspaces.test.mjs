@@ -118,7 +118,9 @@ test('an ambiguous tenant response never pairs a recipient with an unrelated lin
   assert.equal(queue().countPending, 0);
 
   tenantUnavailable = true;
-  await assert.rejects(provider.updateBranding(slug, brandingForm(delayedBranding)), /n’est pas confirmée/);
+  // The espace may hold the change: the console says so apart from a refusal, so that the page offers to check it (#236).
+  await assert.rejects(provider.updateBranding(slug, brandingForm(delayedBranding)),
+    (error) => /n’est pas confirmée/.test(error.message) && error.unconfirmed === true);
   assert.equal(provider.list()[0].name, editedBranding.name);
   assert.ok(provider.list()[0].brandingUnconfirmed);
   const pending = queue();
@@ -488,7 +490,8 @@ test('a logo chosen in the console stays in its inventory until the apparence ta
   // Confirmed by the espace: the console no longer keeps the files, and shows the ones the espace serves.
   assert.equal(await provider.logoFile(slug, logo.id), undefined);
   assert.equal(await provider.logoFile(slug, lightLogo.id), undefined);
-  await assert.rejects(provider.updateBranding(slug, withLogos), /n’est plus disponible/);
+  await assert.rejects(provider.updateBranding(slug, withLogos),
+    (error) => /n’est plus disponible/.test(error.message) && error.unconfirmed === false);
 
   // The name changes; the logo is kept by its hash, and the logo for a light background is removed.
   await provider.updateBranding(slug, brandingForm({ ...provision, name: 'Maison SA' }, { logo: `keep:${applied.logo.sha256}` }));

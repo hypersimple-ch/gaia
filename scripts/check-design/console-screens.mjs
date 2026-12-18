@@ -133,7 +133,7 @@ const newLogoReceived = {
 async function created(page) {
   await newForm(page);
   await page.getByLabel('Identifiant de l’espace').fill('atelier-neuchatel');
-  await page.getByLabel('Nom de l’entreprise').fill('Atelier de Neuchâtel');
+  await page.getByLabel('Nom de l’entreprise', { exact: true }).fill('Atelier de Neuchâtel');
   await page.getByLabel('Adresse e-mail').fill('direction@atelier-neuchatel.example.test');
   await page.getByRole('button', { name: 'Créer l’espace' }).click();
 }
@@ -144,7 +144,7 @@ async function brandingShown(page) {
   await page.getByRole('heading', { name: 'Aperçu', exact: true }).waitFor();
 }
 
-// A couleur des actions written, once React has hydrated its field, and what Gaia says under it (#235).
+// A couleur primaire written, once React has hydrated its field, and what Gaia says under it (#235).
 const colorWritten = (color, said) => async (page) => {
   await brandingShown(page);
   await hydrated(page, '.gaia-color-input');
@@ -624,7 +624,7 @@ export const consoleScreens = [
         async reached(page) {
           await newForm(page);
           await hydrated(page, '.gaia-logo-drop');
-          await page.getByLabel('Nom de l’entreprise').fill('Atelier de Neuchâtel');
+          await page.getByLabel('Nom de l’entreprise', { exact: true }).fill('Atelier de Neuchâtel');
           const field = page.getByRole('group', { name: 'Logo (facultatif)', exact: true });
           const { name, svg } = fournisseur.logos.lisible;
           await field.locator('input[type="file"]').setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
@@ -687,7 +687,7 @@ export const consoleScreens = [
           await page.getByRole('status', { name: 'Chargement de l’apparence…' }).waitFor();
         },
       },
-      // At rest, the couleur des actions is Gaia's: « Remettre la couleur de Gaia » is not shown.
+      // At rest, the couleur primaire is Gaia's: « Remettre la couleur de Gaia » is not shown.
       { etat: 'repos', reached: brandingShown },
       {
         etat: 'repos', variante: 'couleur pâle',
