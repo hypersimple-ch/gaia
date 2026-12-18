@@ -123,9 +123,9 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
     if (!link?.href || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
     onFollow(link, event);
   }
-  // Space presses a link of the bar or of its rail as a plain press does (DESIGN.md: « Entrée et Espace
-  // activent »): left alone, a browser follows a link by Enter only, and scrolls the page on Space. A field,
-  // a button, the line of a menu keep the key; held, it presses once.
+  // Space presses a link of the bar or of its rail as a plain press does (#326, « Entrée et Espace activent »):
+  // left alone, a browser follows a link by Enter only, and scrolls the page on Space. A field, a button, the
+  // line of a menu keep the key; held, it presses once.
   function pressBySpace(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== " " || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const link = event.target;
