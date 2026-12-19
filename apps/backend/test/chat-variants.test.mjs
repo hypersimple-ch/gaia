@@ -82,7 +82,7 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
-  const provision = await request('/api/provision', { name: 'Variants', logoUrl: '', color: '#315c49', email }, 'POST', { authorization: `Bearer ${secret}` });
+  const provision = await request('/api/provision', { name: 'Variants', color: '#315c49', email }, 'POST', { authorization: `Bearer ${secret}` });
   assert.ok(provision.ok, await provision.clone().text());
   const token = new URLSearchParams(new URL((await provision.json()).invitationUrl).hash.slice(1)).get('token');
   assert.equal((await request('/api/invitations/accept', { token, password })).status, 204);

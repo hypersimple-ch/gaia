@@ -73,7 +73,7 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
 
   const runtime = initializeProvider();
   for (const [slug, name] of [['alpes', 'Atelier des Alpes'], ['jura', 'Bureau du Jura']]) {
-    runtime.workspaces.create(new URLSearchParams({ slug, name, logoUrl: '', color: '#315c49', email: 'admin@example.test' }));
+    runtime.workspaces.create(new URLSearchParams({ slug, name, color: '#315c49', email: 'admin@example.test' }));
   }
   for (let n = 0; n < 200 && runtime.workspaces.list().filter((space) => space.status === 'ready').length < 2; n++) await delay(30);
   assert.equal(runtime.workspaces.list().filter((space) => space.status === 'ready').length, 2);

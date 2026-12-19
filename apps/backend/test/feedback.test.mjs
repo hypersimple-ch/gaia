@@ -45,7 +45,7 @@ async function tenant(t, origin, { provisioned = true, before } = {}) {
   let firstInvitation;
   if (provisioned) {
     const provision = await request('/api/provision', { headers: { authorization }, body: {
-      name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', email: administrator,
+      name: 'Alpine', color: '#315c49', email: administrator,
     } });
     assert.equal(provision.status, 200);
     firstInvitation = (await provision.json()).invitationUrl;

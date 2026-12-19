@@ -162,12 +162,14 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   const launch = tenantFixture(t);
   const alpine = await launch('alpine.test');
   const leman = await launch('leman.test');
-  const alpineBrand = { name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49' };
-  const lemanBrand = { name: 'Léman', logoUrl: 'https://assets.example.test/leman.svg', color: '#226699' };
+  const alpineBrand = { name: 'Alpine', color: '#315c49' };
+  const lemanBrand = { name: 'Léman', color: '#226699' };
+  const noLogo = { showName: false, logo: null, lightLogo: null };
 
   assert.equal((await alpine.request('/api/me')).status, 401);
   assert.equal((await provision(alpine, alpineBrand, email, 'Bearer incorrect')).status, 401);
-  assert.equal((await provision(alpine, { ...alpineBrand, logoUrl: '/team logo.svg' })).status, 400);
+  // The address of a logo is no longer part of the apparence: the espace holds its logo files (#232).
+  assert.equal((await provision(alpine, { ...alpineBrand, logoUrl: '/gaia.svg' })).status, 400);
   const signUp = await alpine.request('/api/auth/sign-up/email', {
     body: { name: 'Uninvited', email, password: alpinePassword, role: 'admin' },
   });
@@ -178,8 +180,8 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
   assert.deepEqual(await invitation(alpine, await provision(alpine, alpineBrand)), initialAlpine);
   assert.equal((await provision(alpine, lemanBrand)).status, 409);
   const { token: lemanToken } = await invitation(leman, await provision(leman, lemanBrand));
-  assert.deepEqual(await (await alpine.request('/api/branding')).json(), alpineBrand);
-  assert.deepEqual(await (await leman.request('/api/branding')).json(), lemanBrand);
+  assert.deepEqual(await (await alpine.request('/api/branding')).json(), { ...alpineBrand, ...noLogo });
+  assert.deepEqual(await (await leman.request('/api/branding')).json(), { ...lemanBrand, ...noLogo });
   assert.equal((await signIn(alpine, alpinePassword)).status, 401);
   const attemptedIdentityOverride = await alpine.request('/api/invitations/accept', {
     body: { token: alpineToken, password: alpinePassword, email: 'someone-else@example.test' },
@@ -235,7 +237,7 @@ test('supplier admits one nominated admin once; same-address accounts and sessio
 test('supplier can correct the nominated address only before the first admin accepts', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('corrected.test');
   const typo = 'daa@example.test';
-  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const brand = { name: 'Alpine', color: '#315c49' };
   const initial = await invitation(tenant, await provision(tenant, brand, typo));
 
   assert.equal((await reissue(tenant, 'Bearer incorrect', { email })).status, 401);
@@ -258,20 +260,22 @@ test('supplier can correct the nominated address only before the first admin acc
 
 test('a workspace not yet provisioned shows Gaia in nuit', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('default-branding.test');
-  assert.deepEqual(await (await tenant.request('/api/branding')).json(), { name: 'Gaia', logoUrl: '', color: '#263E6C' });
+  assert.deepEqual(await (await tenant.request('/api/branding')).json(), { name: 'Gaia', color: '#263E6C', showName: false, logo: null, lightLogo: null });
 });
 
 test('supplier can edit an existing workspace’s branding without replacing its invitation or session', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('branding.test');
-  const original = { name: 'Alpine', logoUrl: '', color: '#315c49' };
-  const pendingBrand = { name: 'Alpine Group', logoUrl: '/alpine.svg', color: '#226699' };
-  const activeBrand = { name: 'Alpine SA', logoUrl: 'https://assets.example.test/alpine.svg', color: '#226688' };
+  const noLogo = { showName: false, logo: null, lightLogo: null };
+  const original = { name: 'Alpine', color: '#315c49', ...noLogo };
+  const pendingBrand = { name: 'Alpine Group', color: '#226699', ...noLogo };
+  const activeBrand = { name: 'Alpine SA', color: '#226688', ...noLogo };
   assert.equal((await updateBranding(tenant, original)).status, 409);
-  const existing = await invitation(tenant, await provision(tenant, original));
+  const existing = await invitation(tenant, await provision(tenant, { name: original.name, color: original.color }));
 
   assert.equal((await updateBranding(tenant, pendingBrand, 'Bearer incorrect')).status, 401);
   assert.equal((await updateBranding(tenant, { ...pendingBrand, email: 'other@example.test' })).status, 400);
-  assert.equal((await updateBranding(tenant, { ...pendingBrand, logoUrl: '//assets.example.test/unsafe.svg' })).status, 400);
+  assert.equal((await updateBranding(tenant, { ...pendingBrand, logoUrl: '/alpine.svg' })).status, 400);
+  assert.equal((await updateBranding(tenant, { name: pendingBrand.name, color: pendingBrand.color })).status, 400);
   assert.equal((await updateBranding(tenant, { ...pendingBrand, radius: 48 })).status, 400);
   assert.deepEqual(await (await tenant.request('/api/branding')).json(), original);
 
@@ -279,7 +283,7 @@ test('supplier can edit an existing workspace’s branding without replacing its
   assert.equal(pendingEdit.status, 200);
   assert.deepEqual(await pendingEdit.json(), pendingBrand);
   assert.deepEqual(await (await tenant.request('/api/branding')).json(), pendingBrand);
-  assert.deepEqual(await invitation(tenant, await provision(tenant, pendingBrand)), existing);
+  assert.deepEqual(await invitation(tenant, await provision(tenant, { name: pendingBrand.name, color: pendingBrand.color })), existing);
   assert.equal((await accept(tenant, existing.token, alpinePassword)).status, 204);
 
   const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
@@ -298,7 +302,7 @@ test('company invitations bind one normalized address, rotate links, and activat
   const launch = tenantFixture(t);
   const tenant = await launch('invite.test');
   const other = await launch('other-invite.test');
-  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const brand = { name: 'Alpine', color: '#315c49' };
   const first = await invitation(tenant, await provision(tenant, brand));
   assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
   const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
@@ -379,7 +383,7 @@ test('company invitations bind one normalized address, rotate links, and activat
 
 test('administrator changes take effect on existing sessions without permitting concurrent removal of the last admin', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('admins.test');
-  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const brand = { name: 'Alpine', color: '#315c49' };
   const first = await invitation(tenant, await provision(tenant, brand));
   assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
   const initialCookie = await sessionCookie(await signIn(tenant, alpinePassword));
@@ -437,7 +441,7 @@ test('administrator changes take effect on existing sessions without permitting 
 
 test('expired and cancelled links cannot admit users, and the journal exposes only retained actions in the current company', { timeout: 45_000 }, async (t) => {
   const launch = tenantFixture(t);
-  const brand = { name: 'Alpine', logoUrl: '', color: '#315c49' };
+  const brand = { name: 'Alpine', color: '#315c49' };
   const activate = async (host, password) => {
     const tenant = await launch(host);
     const first = await invitation(tenant, await provision(tenant, brand));
@@ -501,7 +505,7 @@ test('expired and cancelled links cannot admit users, and the journal exposes on
 
 test('acceptance cannot claim a token that has concurrently been resent or cancelled', { timeout: 45_000 }, async (t) => {
   const tenant = await tenantFixture(t)('invitation-race.test');
-  const first = await invitation(tenant, await provision(tenant, { name: 'Alpine', logoUrl: '', color: '#315c49' }));
+  const first = await invitation(tenant, await provision(tenant, { name: 'Alpine', color: '#315c49' }));
   assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
   const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
   const path = '/api/admin/invitations';
@@ -541,7 +545,7 @@ test('acceptance cannot claim a token that has concurrently been resent or cance
 
 async function creditTeam(t, host, options) {
   const tenant = await tenantFixture(t)(host, options);
-  const first = await invitation(tenant, await provision(tenant, { name: 'Alpine', logoUrl: '', color: '#315c49' }));
+  const first = await invitation(tenant, await provision(tenant, { name: 'Alpine', color: '#315c49' }));
   assert.equal((await accept(tenant, first.token, alpinePassword)).status, 204);
   const cookie = await sessionCookie(await signIn(tenant, alpinePassword));
   const address = 'colleague@example.test';

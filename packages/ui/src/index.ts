@@ -1,10 +1,13 @@
 export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
+export { GaiaBrand, type GaiaBrandLogo } from "./brand";
+export { GaiaBrandingPreview, type GaiaBrandingPreviewValue } from "./branding-preview";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export {
   ActionButton, ActionLink, ActionText, CopyableField, EmailField, FieldFeedback, GaiaCheckbox, GaiaSearchField, GaiaSkeleton, GaiaSpinner, GaiaSwitch, GaiaTextArea, GaiaWorkIndicator,
   PasswordField, ReadOnlyEmail, ReadOnlyField, RefreshButton, SubmitButton,
 } from "./controls";
+export { GaiaColorField } from "./color-field";
 export { GaiaDateField } from "./date-field";
 export { GaiaDisclosure } from "./disclosure";
 export { TextField } from "./field-error";
@@ -13,6 +16,7 @@ export { GaiaDropdown, type GaiaDropdownItem } from "./dropdown";
 export { GaiaEmptyState } from "./empty-state";
 export { Popover } from "./hidden-close";
 export { GaiaInfoButton } from "./info-popover";
+export { GaiaLogoField, type GaiaLogoFile } from "./logo-field";
 export { GaiaMarkdown, type GaiaMarkdownProps } from "./markdown";
 export { markdownToPlainText } from "./markdown-plain-text";
 export { GaiaModal, type GaiaModalAction, GaiaModalPresence, GaiaTableModalTrigger, restoreTriggerFocus } from "./modal";
@@ -27,7 +31,7 @@ export { useShownAgain } from "./shown-again";
 export { GaiaPanel, GaiaScreen, GaiaStatusPage } from "./surfaces";
 export { GaiaTable, GaiaTableAction } from "./table";
 export { GaiaTabNavigation } from "./tab-navigation";
-export { brandingTheme } from "./theme";
+export { brandingTheme, logoTheme } from "./theme";
 export { TwoStepSignIn } from "./two-step-sign-in";
 export {
   Button, Cell, Checkbox, Column, Input, Label, ListBox, ListBoxItem,

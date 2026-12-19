@@ -68,7 +68,7 @@ test('recette: a model removed from a synthetic service is flagged, refused for 
   });
 
   const runtime = initializeProvider();
-  runtime.workspaces.create(new URLSearchParams({ slug: 'alpes', name: 'Atelier des Alpes', logoUrl: '', color: '#315c49', email: 'admin@example.test' }));
+  runtime.workspaces.create(new URLSearchParams({ slug: 'alpes', name: 'Atelier des Alpes', color: '#315c49', email: 'admin@example.test' }));
   for (let n = 0; n < 200 && runtime.workspaces.list()[0]?.status !== 'ready'; n++) await delay(30);
   assert.equal(runtime.workspaces.list()[0].status, 'ready');
 

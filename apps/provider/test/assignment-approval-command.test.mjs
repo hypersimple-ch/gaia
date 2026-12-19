@@ -122,7 +122,7 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost', provision
 
   const runtime = initializeProvider();
   for (const [slug, name] of [['alpes', 'Alpes'], ['jura', 'Jura']]) {
-    runtime.workspaces.create(new URLSearchParams({ slug, name, logoUrl: '', color: '#315c49', email: `${slug}@example.test` }));
+    runtime.workspaces.create(new URLSearchParams({ slug, name, color: '#315c49', email: `${slug}@example.test` }));
   }
   while (runtime.workspaces.list().some(w => w.status !== 'ready')) await delay(10);
 

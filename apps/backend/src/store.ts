@@ -5,13 +5,14 @@ import { adminJournalCutoff } from './journal-retention.js';
 import { type ChatTables } from './chat-store.js';
 import { type CreditTables } from './credits.js';
 import { lockWorkspace } from './workspace-lock.js';
-import type { Branding, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
+import { applyLogoChange, brandLogos, prepareLogoChange, type BrandLogoTables } from './logo.js';
+import type { Branding, BrandingFields, BrandingUpdate, ProvisionInput, ProvisionedInvitation } from '@gaia/provisioning';
 
 type Workspace = {
   singleton: Generated<boolean>;
   name: string;
-  logo_url: string;
   color: string;
+  show_name: Generated<boolean>;
   admin_email: string;
   invitation_nonce: string;
   invitation_expires_at: Generated<Date>;
@@ -39,7 +40,7 @@ type AdminAction = 'invitation_created' | 'invitation_resent' | 'invitation_canc
   'invitation_rights_changed' | 'invitation_accepted' | 'member_rights_changed' | 'member_limit_changed' |
   'credit_envelope_changed';
 
-export type TenantDatabase = CreditTables & ChatTables & {
+export type TenantDatabase = CreditTables & ChatTables & BrandLogoTables & {
   gaia_workspace: Workspace;
   gaia_member: { user_id: string; role: Rights['role']; designer: Generated<boolean>; google_subject: string | null; credit_limit: Generated<number | null> };
   gaia_invitation: InvitationRow;
@@ -66,8 +67,8 @@ export type TenantDatabase = CreditTables & ChatTables & {
   gaia_schema_migration: { version: number };
 };
 
-const defaultBranding = { name: 'Gaia', logoUrl: '', color: '#263E6C' };
-const brandingColumns = ['name', 'logo_url as logoUrl', 'color'] as const;
+const defaultBranding = { name: 'Gaia', color: '#263E6C', showName: false };
+const brandingColumns = ['name', 'color', 'show_name as showName'] as const;
 const invitationColumns = ['id', 'email', 'role', 'designer', 'sent_at as sentAt', 'expires_at as expiresAt'] as const;
 const now = sql<Date>`statement_timestamp()`;
 const invitationExpiration = sql<Date>`statement_timestamp() + interval '336 hours'`;
@@ -78,6 +79,9 @@ function changedRights(current: Rights, patch: RightsPatch): Rights | undefined 
   if (role === current.role && designer === current.designer) return;
   return { role, designer };
 }
+
+// A logo to keep that is no longer the one the espace holds: the whole change is rolled back.
+class LogoConflict extends Error {}
 
 function tokenHash(token: string) {
   return createHash('sha256').update(token).digest('hex');
@@ -97,8 +101,8 @@ function members(executor: Kysely<TenantDatabase>) {
   return executor.selectFrom('gaia_member as member').innerJoin('user', 'user.id', 'member.user_id');
 }
 
-function brandingValues(input: Branding) {
-  return { name: input.name, logo_url: input.logoUrl, color: input.color };
+function brandingValues(input: BrandingFields) {
+  return { name: input.name, color: input.color, show_name: input.showName };
 }
 
 export function tenantStore(database: Kysely<TenantDatabase>, origin: string, authSecret: string) {
@@ -139,6 +143,12 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       if (!actor) return 'forbidden' as const;
       return work(transaction, actor.email);
     });
+  }
+
+  async function currentBranding(): Promise<Branding> {
+    const row = await database.selectFrom('gaia_workspace')
+      .select(brandingColumns).executeTakeFirst();
+    return { ...(row ?? defaultBranding), ...await brandLogos(database) };
   }
 
   async function acceptInvitation(transaction: Transaction<TenantDatabase>, token: string, credential: string | { email: string; subject: string }) {
@@ -200,15 +210,28 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       });
     },
 
-    async branding(): Promise<Branding> {
-      const row = await database.selectFrom('gaia_workspace')
-        .select(brandingColumns).executeTakeFirst();
-      return row ?? defaultBranding;
-    },
+    branding: currentBranding,
 
-    async updateBranding(input: Branding): Promise<Branding | undefined> {
-      return database.updateTable('gaia_workspace')
-        .set(brandingValues(input)).returning(brandingColumns).executeTakeFirst();
+    // The apparence and its logos, changed together: a logo refused or a logo to keep that changed meanwhile
+    // leaves everything as it was.
+    async updateBranding(input: BrandingUpdate): Promise<Branding | 'invalid_logo' | 'branding_conflict'> {
+      const logo = await prepareLogoChange(input.logo);
+      const lightLogo = await prepareLogoChange(input.lightLogo);
+      if (logo === 'invalid' || lightLogo === 'invalid') return 'invalid_logo';
+      const changed = await database.transaction().setIsolationLevel('read committed').execute(async (transaction) => {
+        await lockWorkspace(transaction, true);
+        const updated = await transaction.updateTable('gaia_workspace')
+          .set(brandingValues(input)).returning(brandingColumns).executeTakeFirst();
+        if (!updated) return false;
+        if (await applyLogoChange(transaction, 'logo', logo) || await applyLogoChange(transaction, 'light-logo', lightLogo)) {
+          throw new LogoConflict();
+        }
+        return true;
+      }).catch((error: unknown) => {
+        if (error instanceof LogoConflict) return false;
+        throw error;
+      });
+      return changed ? currentBranding() : 'branding_conflict';
     },
 
     async provision(input: ProvisionInput): Promise<ProvisionedInvitation | null> {
@@ -221,7 +244,7 @@ export function tenantStore(database: Kysely<TenantDatabase>, origin: string, au
       if (!invitation) {
         const current: Selectable<Workspace> | undefined = await pendingFirst(database).selectAll().executeTakeFirst();
         if (!current || current.admin_email !== values.admin_email || current.name !== values.name ||
-          current.logo_url !== values.logo_url || current.color !== values.color) {
+          current.color !== values.color || current.show_name !== values.show_name) {
           return null;
         }
         invitation = current;

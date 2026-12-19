@@ -14,20 +14,20 @@ export const kept = Object.freeze({ status: 204, kept: true });
 
 // A request answered with this status and this JSON body, or with the body this function gives from the
 // prepared espace d'entreprise and the request it answers (see requestOf). A body that is a string is answered
-// as text, as a server answers an unexpected error.
-export const answered = (status, body) => Object.freeze({ status, body });
+// as text, as a server answers an unexpected error, or as the type given (an image).
+export const answered = (status, body, contentType) => Object.freeze({ status, body, ...(contentType && { contentType }) });
 
 // The body of an answer, for this prepared espace and this request: JSON, or a text.
 export const bodyOf = (answer, espace, request) => (typeof answer.body === 'function' ? answer.body(espace, request) : answer.body);
 
 // A request as an answer made by a function reads it, answered under the name `name` (see answerFor): its
 // method, its address (a URL), the segments of its path that the `*` of the name stand for (`params`, in order),
-// the JSON it sends (null if it sends none, or something else) and, for a stream, a signal aborted once the
-// page closes it.
-function requestOf(name, { method, url, body = null, signal }) {
+// the JSON it sends (null if it sends none, or something else), its headers (names in lower case) and, for a
+// stream, a signal aborted once the page closes it.
+function requestOf(name, { method, url, body = null, headers = {}, signal }) {
   const pattern = name.slice(name.indexOf(' ') + 1).split('?')[0].split('/');
   const params = url.pathname.split('/').filter((segment, index) => pattern[index] === '*');
-  return { method, url, params, body, ...(signal && { signal }) };
+  return { method, url, params, body, headers, ...(signal && { signal }) };
 }
 
 // The JSON a request of Playwright sends, or null.
@@ -183,7 +183,7 @@ export async function answerRequests(page, answers, espace) {
     const answer = expected.get(key);
     record(key);
     if (answer === held) return undefined;
-    const asked = requestOf(key, { method: request.method(), url: new URL(request.url()), body: jsonOf(request) });
+    const asked = requestOf(key, { method: request.method(), url: new URL(request.url()), body: jsonOf(request), headers: request.headers() });
     // A stream fetched rather than opened with EventSource: its events, whole.
     if (answer.events) {
       return (async () => {
@@ -194,7 +194,7 @@ export async function answerRequests(page, answers, espace) {
     }
     if (answer.kept) return route.fulfill({ status: 204 });
     const body = bodyOf(answer, espace, asked);
-    if (typeof body === 'string') return route.fulfill({ status: answer.status, contentType: 'text/plain; charset=UTF-8', body });
+    if (typeof body === 'string') return route.fulfill({ status: answer.status, contentType: answer.contentType ?? 'text/plain; charset=UTF-8', body });
     return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(body) });
   });
   return {

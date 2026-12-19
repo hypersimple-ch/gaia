@@ -10,6 +10,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return new Response(null, { status: 204 });
   } catch (error) {
     if (!(error instanceof runtime.InputError)) throw error;
-    return new Response(error.message, { status: 400 });
+    // Refused, the espace has not changed; not confirmed, it may have: the page then offers to check it (#236).
+    return new Response(error.message, { status: error.unconfirmed ? 502 : 400 });
   }
 }

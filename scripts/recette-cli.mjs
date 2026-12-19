@@ -1,6 +1,6 @@
 // Shared browser provisioning path: password and Google acceptance differ only
 // after the provider issues its real nominative invitation.
-export async function createWorkspaceInvitation(page, supplier, tenant, email, logo, deploymentRefusal, previousOrigin, provisioningTimeout = 25 * 60_000 + 20_000 + 10_000) {
+export async function createWorkspaceInvitation(page, supplier, tenant, email, deploymentRefusal, previousOrigin, provisioningTimeout = 25 * 60_000 + 20_000 + 10_000) {
   const { slug, name, color } = tenant;
   const button = name => page.getByRole('button', { name, exact: true });
   await page.goto(supplier);
@@ -8,7 +8,7 @@ export async function createWorkspaceInvitation(page, supplier, tenant, email, l
   const form = page.getByRole('form', { name: 'Nouvel espace' });
   for (const [label, value] of [
     ['Identifiant de l’espace', slug], ['Nom de l’entreprise', name], ['Adresse e-mail', email],
-    ['Couleur des actions', color], ['Logo (facultatif)', logo],
+    ['Couleur des actions', color],
   ]) await form.getByLabel(label, { exact: true }).fill(value);
   await button('Créer l’espace').click();
   await page.getByRole('heading', { name: 'Espaces', exact: true }).waitFor();
@@ -44,7 +44,6 @@ export default async function replayCli(page, tenants, deploymentRefusal, provis
   const supplier = new URL(page.url()).origin;
   if (new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
   const email = 'direction@example.invalid';
-  const logo = '/icons.svg';
   const origins = new Map();
   const heading = name => page.getByRole('heading', { name, exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
@@ -60,17 +59,16 @@ export default async function replayCli(page, tenants, deploymentRefusal, provis
   for (const [index, tenant] of tenants.entries()) {
     const { slug, name, color, password } = tenant;
     const rgb = `rgb(${color.slice(1).match(/../g).map(hex => Number.parseInt(hex, 16)).join(', ')})`;
-    const { refusal, invitation, origin } = await provisionInvitation(page, supplier, tenant, email, logo, deploymentRefusal, origins.values().next().value);
+    const { refusal, invitation, origin } = await provisionInvitation(page, supplier, tenant, email, deploymentRefusal, origins.values().next().value);
     if (refusal) return { refusal };
     origins.set(slug, origin);
 
     await page.goto(origin);
     await heading('Connexion').waitFor();
     await page.getByText(`Espace de ${name}`, { exact: true }).waitFor();
-    await page.waitForFunction(src => {
-      const image = document.querySelector('.gaia-brand img');
-      return image?.getAttribute('src') === src && image.complete && image.naturalWidth > 0;
-    }, logo);
+    // A new espace has no logo: its name shows in its place.
+    await page.locator('.gaia-brand').getByText(name, { exact: true }).waitFor();
+    if (await page.locator('.gaia-brand img').count()) throw Error(`Logo inattendu : ${slug}`);
     await submitCredentials(password);
     await page.getByRole('alertdialog', { name: /mot de passe incorrect/i }).waitFor();
 

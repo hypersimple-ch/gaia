@@ -34,7 +34,7 @@ async function setupSpace(t, transport) {
 
   const store = tenantStore(db, origin, instanceSecret);
   const invitation = await store.provision({
-    name: 'Alpes', logoUrl: '', color: '#315c49', email: 'ada@example.test',
+    name: 'Alpes', color: '#315c49', email: 'ada@example.test',
   });
   assert.ok(invitation);
   const token = new URLSearchParams(new URL(invitation.invitationUrl).hash.slice(1)).get('token');
@@ -377,7 +377,7 @@ test('in-process tenantApp + privateChat with in-memory transport bills by displ
 
   const email = 'mem@example.test';
   const password = 'Memory-passphrase-2026';
-  const inv = await request('/api/provision', { auth: true, body: { name: 'Alpes', logoUrl: '', color: '#315c49', email } });
+  const inv = await request('/api/provision', { auth: true, body: { name: 'Alpes', color: '#315c49', email } });
   assert.equal(inv.status, 200);
   const token = new URLSearchParams(new URL((await inv.json()).invitationUrl).hash.slice(1)).get('token');
   assert.equal((await request('/api/invitations/accept', { body: { token, password } })).status, 204);

@@ -30,7 +30,7 @@ export async function signedInAdmin({ origin, provisionSecret, work, browserArgs
       return response.text;
     }
     const { invitationUrl } = JSON.parse(await send('/api/provision', {
-      name: 'Entreprise Démo', logoUrl: '', color: '#263E6C', email,
+      name: 'Entreprise Démo', color: '#263E6C', email,
     }, 200, `Bearer ${provisionSecret}`));
     // The espace collects avis d’utilisateur, as the console fournisseur sets it: « Donner votre avis » shows.
     await send('/api/feedback/setting', { enabled: true }, 200, `Bearer ${provisionSecret}`, 'PUT');

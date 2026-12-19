@@ -128,8 +128,11 @@ test('full end-to-end backup through Caddy + Unix socket agent and isolated rest
   const backend1 = await startBackend(t, `postgresql://gaia:${password}@${pg1Addr}/gaia`, '4000');
 
   queryPg(pg1, `
-    INSERT INTO public.gaia_workspace (name, logo_url, color, admin_email, invitation_nonce)
-    VALUES ('Espace Suisse SA', 'https://backup.localhost/logo.png', '#263E6C', 'admin@suisse.test', 'nonce-ch');
+    INSERT INTO public.gaia_workspace (name, color, admin_email, invitation_nonce)
+    VALUES ('Espace Suisse SA', '#263E6C', 'admin@suisse.test', 'nonce-ch');
+
+    INSERT INTO public.gaia_brand_logo (variant, name, media_type, content, sha256)
+    VALUES ('logo', 'suisse.svg', 'image/svg+xml', convert_to('<svg xmlns="http://www.w3.org/2000/svg"/>', 'UTF8'), repeat('a', 64));
 
     INSERT INTO public."user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
     VALUES ('user-ch-1', 'Marc', 'marc@suisse.test', true, now(), now());
@@ -298,6 +301,7 @@ test('full end-to-end backup through Caddy + Unix socket agent and isolated rest
 
   const backend2 = await startBackend(t, `postgresql://gaia:${password}@${pg2Addr}/gaia`, '0');
   assert.equal(queryPg(pg2, 'SELECT name FROM public.gaia_workspace;'), 'Espace Suisse SA');
+  assert.equal(queryPg(pg2, "SELECT name || ' ' || octet_length(content) FROM public.gaia_brand_logo;"), 'suisse.svg 41');
   assert.equal(queryPg(pg2, 'SELECT message FROM public.gaia_feedback;'), 'Feedback restaure');
   assert.equal(queryPg(pg2, 'SELECT count(*) FROM public.session;'), '0');
   assert.equal(queryPg(pg2, 'SELECT title FROM gaia_chat.mastra_threads;'), 'Conversation confidentielle CH');

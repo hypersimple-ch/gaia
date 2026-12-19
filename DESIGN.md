@@ -553,6 +553,36 @@ components:
   code-block:
     textColor: "{colors.obsidienne}"
     typography: "{typography.code}"
+  # Zone du logo (console, page Apparence) : toute la zone est un seul bouton, contour pointillé.
+  logo-drop:
+    textColor: "{colors.gris-texte}"
+    rounded: "{rounded.surface}"
+    padding: "12px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  # Survolée, ou un fichier glissé au-dessus (contour plein).
+  logo-drop-active:
+    backgroundColor: "{colors.fond-neutre}"
+    rounded: "{rounded.surface}"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
+  logo-drop-invalid:
+    rounded: "{rounded.surface}"
+    borderColor: "{colors.rouge-texte}"
+    borderWidth: "1px"
+  # Pastille du champ « Couleur des actions » (console, page Apparence et Nouvel espace) : la couleur écrite,
+  # à la hauteur d'un champ ; elle ouvre le sélecteur de couleur de l'appareil.
+  color-swatch:
+    rounded: "{rounded.controle}"
+    size: "44px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  # Fenêtre de l'aperçu de l'apparence : un écran de l'espace, dessiné à sa taille puis réduit.
+  branding-preview:
+    backgroundColor: "{colors.blanc}"
+    rounded: "{rounded.surface}"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
   quote:
     textColor: "{colors.gris-texte}"
     borderColor: "{colors.gris-champ}"
@@ -631,6 +661,11 @@ selecteurs:
   text-link: [".gaia-markdown a"]
   code-block: [".gaia-markdown-pre code"]
   quote: [".gaia-markdown blockquote"]
+  logo-drop: ['.gaia-logo-drop:not([data-hovered], [data-drop-target], [data-invalid])']
+  logo-drop-active: ['.gaia-logo-drop:is([data-hovered], [data-drop-target]):not([data-invalid])']
+  logo-drop-invalid: [".gaia-logo-drop[data-invalid]"]
+  color-swatch: [".gaia-color-swatch"]
+  branding-preview: [".gaia-preview-window"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
@@ -674,12 +709,45 @@ console. C’est la seule ligne de la barre qui porte une ombre.
 **Barre latérale repliée.** Sur ordinateur, dans l’application comme dans la console, un bouton à pictogramme seul (`barre`), en haut à droite de la barre à la hauteur de la marque, replie la barre en une bande de 64 px ; son nom et son infobulle disent « Replier la barre latérale » ou « Afficher la barre latérale ». La bande garde les commandes de la barre, dans son ordre, en boutons de 40 px : en haut ce même bouton, puis « Rechercher » et « Nouvelle conversation », blanc et cerclé comme dans la barre ; en bas « Espace de travail », « Administration », « Réglages », « Donner votre avis » et les initiales du compte. Dans la console : « Espaces », « Service IA » et « Avis », puis les initiales. La bande ne montre pas de logo. Chaque commande fait son travail sans rouvrir la barre ; seul le bouton `barre` la rouvre, et le focus le suit quand il change de place. Une infobulle à droite de la bande donne le libellé de chaque commande (l’adresse pour les initiales) ; les initiales ouvrent le menu du compte à droite de la bande. La page en cours porte la pastille en relief de la barre. Barre ouverte ou repliée, un second appui sur la commande de la page ou de ce qui est ouvert ramène là où l’on était ; Échap fait de même pour ce qui s’ouvre un moment (la recherche, une nouvelle conversation encore vide, le menu du compte, un dialogue), jamais pour une page entière, et ne replie jamais la barre. Rien ne ramène en arrière si un texte non enregistré se perdrait. De retour dans une conversation, le curseur est dans la zone de saisie ; sur une autre page, le focus va sur son titre ; un menu et un dialogue le rendent à leur commande. La barre est ouverte à la première visite et garde son état d’une visite à l’autre. Elle se replie en `sortie` et s’ouvre en `entree`, la barre et la bande se remplaçant en fondu de 150 ms ; en mouvement réduit, la largeur change d’un coup et seul le fondu reste (200 ms à l’ouverture, 150 ms à la fermeture). Sur téléphone, rien ne change : la barre reste en haut. En couleurs forcées, chaque bouton de la bande a son contour, et la page en cours un contour de 2 px dans la couleur de sélection.
 
 **Marque de l'espace.** Sur la page de connexion comme en haut de la barre latérale, le
-logo de l'entreprise s'affiche seul. Le nom de l'entreprise ne s'affiche que si elle n'a
-pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
+logo de l'entreprise s'affiche seul, sauf si la case « Afficher aussi le nom de
+l'entreprise » est cochée : le nom entier passe alors sous le logo, à 6 px, et l'en-tête
+de la marque perd sa hauteur fixe. Sinon, le nom de l'entreprise ne s'affiche que si elle
+n'a pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
 place, et une entreprise sans logo n'affiche que son nom, sans initiales ni logo de Gaia.
 Le nom suit `typography.headline` (fiche `brand-name`) ; il tient sur deux lignes au plus sur ordinateur, sur
 une ligne sur téléphone, et ne finit par « … » que s'il ne tient pas. Quand le logo
 s'affiche, le nom reste lu par les lecteurs d'écran.
+Un logo trop clair pour les fonds clairs (moins de 1,8:1 sur `connexion-haut`) n'est jamais
+modifié : l'espace montre à sa place le logo pour fond clair que l'entreprise a donné ;
+sinon, un logo d'une seule couleur prend, par un masque, la couleur que la console a retenue
+(la même couleur plus soutenue, gris compris, ou la couleur primaire pour un logo plus clair
+que `connexion-haut`, blanc ou presque) ; un logo de plusieurs couleurs se pose sur une plaque
+à la couleur primaire corrigée, aux angles continus (`rounded.element-de-menu`), de la hauteur
+du logo.
+
+**Zone du logo** (console, page Apparence, fiches `logo-drop`). Une vignette vide avec « + »
+à gauche, « Ajouter un logo » et sa consigne à droite : toute la zone est un seul bouton, qui
+ouvre le choix du fichier et prend un fichier glissé. Survolée, ou un fichier au-dessus, elle
+prend le fond `fond-neutre` et un contour `gris-texte`, plein pour un fichier glissé, avec
+« Déposez le fichier pour l'envoyer » et une flèche vers le haut. Pendant l'envoi, la vignette
+tourne et la zone garde son dessin. Un fichier refusé met le contour en `rouge-texte`, avec sa
+phrase sous le champ ; le logo d'avant reste. Un logo choisi montre sa vignette, son nom, son
+format et son poids, puis « Remplacer » (secondaire) et « Retirer » (tertiaire), en petite taille.
+
+**Couleur des actions** (console, page Apparence et Nouvel espace, fiche `color-swatch`). Une
+pastille de la couleur écrite, à la hauteur d'un champ, ouvre le sélecteur de couleur de
+l'appareil ; à côté, la couleur en #RRGGBB, puis « Remettre la couleur de Gaia » (tertiaire,
+petite taille), qui passe dessous sur téléphone et disparaît à la couleur de Gaia. Quand les
+écrans peignent une autre couleur (couleur primaire corrigée), une ligne d'information sous
+le champ le dit, avec une pastille de la couleur peinte ; elle n'empêche pas l'enregistrement.
+
+**Aperçu de l'apparence** (console, page Apparence et Nouvel espace, fiche
+`branding-preview`). L'application puis la page de connexion, dessinées à leur taille
+(1024 × 640 px) puis réduites à la largeur de leur fenêtre, avec la marque et le thème des
+écrans : couleur primaire corrigée, logo recoloré, sur plaque ou remplacé, nom sous le logo.
+À droite des champs sur ordinateur, où il reste en vue ; entre les champs et les boutons sur
+téléphone. C'est une image : il ne prend pas le focus, les lecteurs d'écran ne le lisent pas,
+et il change sans mouvement.
 
 On renomme une conversation là où son titre est affiché, dans sa ligne ou dans l’en-tête,
 sans boutons : Entrée enregistre, Échap annule, quitter le champ enregistre.

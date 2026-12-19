@@ -52,7 +52,7 @@ async function tenant(t, { testOrigins }) {
 
 async function login(request) {
   const email = 'direction@alpes.example.test', password = 'Alpes-fiction-2026';
-  const invite = await request('/api/provision', { auth: true, body: { email, name: 'Alpes', logoUrl: '', color: '#315c49' } });
+  const invite = await request('/api/provision', { auth: true, body: { email, name: 'Alpes', color: '#315c49' } });
   assert.equal(invite.status, 200);
   const token = new URLSearchParams(new URL((await invite.json()).invitationUrl).hash.slice(1)).get('token');
   assert.equal((await request('/api/invitations/accept', { body: { token, password } })).status, 204);

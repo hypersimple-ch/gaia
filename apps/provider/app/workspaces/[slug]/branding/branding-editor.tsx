@@ -1,57 +1,59 @@
 'use client';
 
-import { brandingInput, type Branding } from '@gaia/provisioning';
-import { ActionButton, ActionToast, FieldFeedback, GaiaInfoButton, GaiaSkeleton, Input, Label, Notice, RefreshButton, TextField, brandingTheme } from '@gaia/ui';
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { brandingFieldsInput, type Branding } from '@gaia/provisioning';
+import { gaiaNavy } from '@gaia/provisioning/appearance';
+import {
+  ActionButton, ActionToast, FieldFeedback, GaiaBrandingPreview, GaiaInfoButton, GaiaSkeleton, Input, Label, Notice, TextField,
+} from '@gaia/ui';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
+import {
+  BrandingFields, brandingFormValues, changedFrom, newBranding, previewOf, savedBranding, useBrandingDraft, type BrandingDraftValues,
+} from '../../branding-fields';
 
 type BrandingResult = { branding: Branding; confirmed: boolean };
 
 type Operation = 'load' | 'verify' | 'save';
 type Feedback = { title: string; description?: string; error?: boolean };
 
-type FieldName = keyof Branding;
+type FieldName = 'name' | 'color';
 type FieldErrors = Partial<Record<FieldName, string>>;
 
-function readFields(form: HTMLFormElement): Branding {
-  const data = new FormData(form);
-  return {
-    name: String(data.get('name') ?? ''),
-    logoUrl: String(data.get('logoUrl') ?? ''),
-    color: String(data.get('color') ?? ''),
-  };
-}
+// The apparence the page holds as saved: what the espace answered, or what was just sent when its answer could
+// not be read back. The fields are « modifiés » while they differ from it.
+type Baseline = { name: string; values: BrandingDraftValues };
 
-function validateFields(fields: Branding): FieldErrors {
-  const result = brandingInput.safeParse(fields);
+function validateFields(name: string, color: string): FieldErrors {
+  const result = brandingFieldsInput.safeParse({ name, color });
   if (result.success) return {};
   const errors: FieldErrors = {};
   for (const issue of result.error.issues) {
     const field = issue.path[0];
-    if (field === 'name') errors.name ??= fields.name.trim() ? issue.message : 'Saisissez le nom affiché.';
-    if (field === 'logoUrl') errors.logoUrl ??= fields.logoUrl.length > 2048
-      ? 'Le logo est limité à 2 048 caractères.'
-      : 'URL HTTPS sans identifiants ou chemin local, sans espace.';
+    if (field === 'name') errors.name ??= name.trim() ? issue.message : 'Saisissez le nom affiché.';
     if (field === 'color') errors.color ??= issue.message;
   }
   return errors;
 }
+
+// A request the console refused: nothing reached the espace. Any other failure leaves the outcome unknown.
+class Refused extends Error {}
 
 async function post(action: string, body: URLSearchParams, fallback: string) {
   const response = await fetch(action, { method: 'POST', body }).catch(() => { throw new Error(fallback); });
   if (response.ok) return response;
   if (response.status === 400) {
     const message = await response.text();
-    if (message) throw new Error(message);
+    if (message) throw new Refused(message);
   }
   if (response.status === 401 || response.status === 403) {
-    throw new Error('La session n’est plus valide. Retournez à la console avant de réessayer.');
+    throw new Refused('La session n’est plus valide. Retournez à la console avant de réessayer.');
   }
   throw new Error(fallback);
 }
 
 const readError = { title: 'Chargement de l’apparence impossible', description: 'Réessayez dans quelques instants.', error: true };
 const saveError = { title: 'Enregistrement non confirmé', description: 'Vérifiez l’apparence avant de réessayer.', error: true };
+const refusedError = { title: 'Enregistrement refusé', error: true };
 const confirmation = { title: 'Apparence confirmée' };
 const savedToast = { title: 'Apparence enregistrée.' };
 const unconfirmed = { title: 'Modification non confirmée', description: 'L’aperçu montre les valeurs renvoyées par l’espace.', error: true };
@@ -67,24 +69,6 @@ function failureFeedback(failure: unknown, fallback: Feedback): Feedback {
 async function readSaved(action: string, csrf: string): Promise<BrandingResult> {
   const response = await post(`${action}/verify`, new URLSearchParams({ csrf }), readError.description);
   return response.json();
-}
-
-function BrandingPreview({ branding }: { branding: Branding }) {
-  return (
-    <section className="branding-preview" aria-labelledby="branding-preview-title">
-      <h3 id="branding-preview-title">Aperçu de l’apparence enregistrée</h3>
-      <div className="branding-sample" style={brandingTheme(branding.color)}>
-        <p className="branding-sample-name">{branding.name}</p>
-        <div className="branding-sample-panel gaia-preview-panel">
-          <p>Connexion</p>
-          <span className="branding-sample-action">Continuer</span>
-        </div>
-      </div>
-      <p className="provider-muted">{branding.logoUrl
-        ? 'Le logo est configuré mais n’est pas chargé dans la console.'
-        : 'Aucun logo n’est configuré.'}</p>
-    </section>
-  );
 }
 
 function BrandingLoadingSkeleton() {
@@ -105,18 +89,40 @@ function BrandingLoadingSkeleton() {
   );
 }
 
+/**
+ * The page Apparence of an espace (#235, #236): its fields, and beside them, or under them on a phone, the preview
+ * of the apparence as they are. Nothing reaches the espace before « Enregistrer l’apparence »; « Annuler les
+ * modifications » comes back to what it holds. « Vérifier l’apparence » shows only while a change is not confirmed.
+ */
 export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: string; verifying: boolean }) {
   const action = `/api/workspaces/${encodeURIComponent(slug)}/branding`;
-  const [saved, setSaved] = useState<BrandingResult>();
-  const [revision, setRevision] = useState(0);
-  const [colorDraft, setColorDraft] = useState('');
+  const logosAction = `${action}/logos`;
+  const [baseline, setBaseline] = useState<Baseline>();
+  const [name, setName] = useState('');
+  const draft = useBrandingDraft({ logosAction, csrf, initial: newBranding });
   const [pending, setPending] = useState<Operation | null>('load');
   const [feedback, setFeedback] = useState<Feedback>();
+  // A change the espace has not confirmed: « Vérifier l’apparence » reads what it holds.
+  const [toVerify, setToVerify] = useState(false);
   // Why the apparence could not be read when none is shown: said once, in the box that offers to read it
   // again, without a notification.
   const [readFailure, setReadFailure] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  // An apparence read that the page cannot show (an answer of another shape) is no refusal to explain in the
+  // box: the page fails, and the console says it is unavailable (app/error.tsx).
+  const [broken, setBroken] = useState<{ error: unknown }>();
   const submitting = useRef(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const verifyButton = useRef<HTMLButtonElement>(null);
+
+  function showSaved(value: BrandingResult) {
+    const values = savedBranding(logosAction, value.branding);
+    setBaseline({ name: value.branding.name, values });
+    setName(value.branding.name);
+    draft.reset(values);
+    setFieldErrors({});
+  }
+
   const initial = useRef<Promise<BrandingResult> | null>(null);
 
   useEffect(() => {
@@ -125,10 +131,16 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     let active = true;
     void result.then((value) => {
       if (active) {
-        setSaved(value);
-        setColorDraft(value.branding.color);
-        if (!value.confirmed) setFeedback(unconfirmed);
-        else if (verifying) setFeedback(confirmation);
+        try {
+          showSaved(value);
+        } catch (error) {
+          setBroken({ error });
+          return;
+        }
+        if (!value.confirmed) {
+          setFeedback(unconfirmed);
+          setToVerify(true);
+        } else if (verifying) setFeedback(confirmation);
       }
     }, (failure: unknown) => {
       if (active) setReadFailure(failureMessage(failure, readError));
@@ -145,37 +157,54 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     setFeedback(undefined);
     try {
       const value = await readSaved(action, csrf);
-      setSaved(value);
+      try {
+        showSaved(value);
+      } catch (error) {
+        setBroken({ error });
+        return;
+      }
       setReadFailure(undefined);
-      setColorDraft(value.branding.color);
-      setRevision((previous) => previous + 1);
-      setFieldErrors({});
+      setToVerify(!value.confirmed);
       setFeedback(value.confirmed ? confirmation : unconfirmed);
     } catch (failure) {
-      if (saved) setFeedback(failureFeedback(failure, readError));
+      if (baseline) setFeedback(failureFeedback(failure, readError));
       else setReadFailure(failureMessage(failure, readError));
     } finally {
       submitting.current = false;
-      setPending(null);
+      const focused = verifyButton.current !== null && verifyButton.current === document.activeElement;
+      flushSync(() => setPending(null));
+      // Confirmed, the change leaves nothing to check: « Vérifier l’apparence » leaves, and the focus goes to
+      // « Enregistrer l’apparence ».
+      if (focused && !verifyButton.current) saveButton.current?.focus();
     }
   }
 
-  function revalidate(event: FormEvent<HTMLFormElement>) {
-    if (!(event.target instanceof HTMLInputElement)) return;
-    const field = event.target.name;
-    if (field !== 'name' && field !== 'logoUrl' && field !== 'color') return;
-    if (!fieldErrors[field]) return;
-    const errors = validateFields(readFields(event.currentTarget));
-    setFieldErrors(previous => ({ ...previous, [field]: errors[field] }));
+  function changeName(value: string) {
+    setName(value);
+    if (fieldErrors.name) setFieldErrors(previous => ({ ...previous, name: validateFields(value, draft.values.color).name }));
+  }
+  function changeColor(value: string) {
+    draft.setColor(value);
+    if (fieldErrors.color) setFieldErrors(previous => ({ ...previous, color: validateFields(name, value).color }));
+  }
+
+  // Back to what the espace holds; the button leaves, and the focus goes to « Enregistrer l’apparence ».
+  function cancel() {
+    if (!baseline) return;
+    flushSync(() => {
+      setName(baseline.name);
+      draft.reset(baseline.values);
+      setFieldErrors({});
+    });
+    saveButton.current?.focus();
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || submitting.current) return;
     const form = event.currentTarget;
-    const fields = readFields(form);
-    const errors = validateFields(fields);
-    const firstInvalid = (['name', 'logoUrl', 'color'] as const).find(field => errors[field]);
+    const errors = validateFields(name, draft.values.color);
+    const firstInvalid = (['name', 'color'] as const).find(field => errors[field]);
     if (firstInvalid) {
       flushSync(() => {
         setFeedback(undefined);
@@ -186,76 +215,72 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     }
     setFieldErrors({});
     submitting.current = true;
-    const body = new URLSearchParams({ csrf, ...fields });
     setPending('save');
     setFeedback(undefined);
     try {
-      await post(action, body, saveError.description);
-      const value = await readSaved(action, csrf).catch(() => ({ branding: fields, confirmed: true }));
-      setSaved(value);
-      setColorDraft(value.branding.color);
-      setRevision((previous) => previous + 1);
-      setFeedback(value.confirmed ? savedToast : unconfirmed);
+      // A file still on its way is waited for: the apparence goes with it.
+      const values = await draft.settled();
+      await post(action, new URLSearchParams({ csrf, name, ...brandingFormValues(values) }), saveError.description);
+      // Confirmed by the espace: when its values cannot be read back, the page keeps the ones just sent.
+      const value = await readSaved(action, csrf).catch(() => undefined);
+      if (value) showSaved(value);
+      else setBaseline({ name, values });
+      setToVerify(Boolean(value && !value.confirmed));
+      setFeedback(!value || value.confirmed ? savedToast : unconfirmed);
     } catch (failure) {
-      setFeedback(failureFeedback(failure, saveError));
+      // Refused, the espace holds what it held, and a change still to check stays so; otherwise it may hold the
+      // change, which « Vérifier l’apparence » reads.
+      const refused = failure instanceof Refused;
+      setFeedback(refused ? { ...refusedError, description: failure.message } : saveError);
+      if (!refused) setToVerify(true);
     } finally {
       submitting.current = false;
       setPending(null);
     }
   }
 
-  const swatchColor = /^#[0-9a-fA-F]{6}$/.test(colorDraft) ? colorDraft : (saved?.branding.color ?? '#263e6c');
+  const changed = baseline !== undefined && (name !== baseline.name || changedFrom(draft.values, baseline.values));
+  const shownColor = baseline && /^#[0-9a-f]{6}$/i.test(baseline.values.color) ? baseline.values.color : gaiaNavy;
+  if (broken) throw broken.error;
 
   return (
     <>
       <ActionToast {...feedback} onDismiss={() => setFeedback(undefined)} />
-      {pending === 'load' && !saved ? (
+      {pending === 'load' && !baseline ? (
         <BrandingLoadingSkeleton />
-      ) : saved ? (
-        <div className="branding-editor">
-          <form className="gaia-form" action={action} method="post" noValidate onSubmit={save} onChange={revalidate} aria-labelledby="branding-edit-title">
-            <div className="gaia-heading-info">
-              <h3 id="branding-edit-title">Réglages de l’espace</h3>
-              <GaiaInfoButton label="Informations sur les réglages de l’espace">
-                <p>Ces réglages s’appliquent uniquement à l’espace « {slug} ». L’aperçu ne change pas tant que les modifications ne sont pas enregistrées.</p>
-              </GaiaInfoButton>
-            </div>
-            <input type="hidden" name="csrf" value={csrf} />
-            {/* Only the fields start again from the values read back: the buttons stay, and keep the focus. */}
-            <fieldset disabled={Boolean(pending)} key={revision}>
-              <legend className="sr-only">Nom, logo et couleur</legend>
-              <TextField className="gaia-text-field" name="name" defaultValue={saved.branding.name} isRequired validationBehavior="aria" isInvalid={Boolean(fieldErrors.name)}>
-                <Label className="gaia-label">Nom affiché</Label>
-                <Input className="gaia-input" maxLength={100} autoComplete="organization" />
-                <FieldFeedback reserveLine error={fieldErrors.name} />
-              </TextField>
-              <TextField className="gaia-text-field" name="logoUrl" defaultValue={saved.branding.logoUrl} validationBehavior="aria" isInvalid={Boolean(fieldErrors.logoUrl)}>
-                <Label className="gaia-label">Adresse du logo <span className="provider-muted">(facultatif)</span></Label>
-                <Input className="gaia-input" maxLength={2048} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-                <FieldFeedback reserveLine description="Une URL HTTPS ou un chemin dans l’espace, comme /logo.svg." error={fieldErrors.logoUrl} />
-              </TextField>
-              <TextField className="gaia-text-field" name="color" defaultValue={saved.branding.color} onChange={setColorDraft} isRequired pattern="#[a-fA-F0-9]{6}" validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
-                <Label className="gaia-label">Couleur des actions</Label>
-                <div className="branding-color-row">
-                  <Input className="gaia-input branding-color-input" maxLength={7} autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-                  {/* The colour as it is written: the swatch takes it as its accent, uncorrected. The preview
-                      shows the one the screens paint. */}
-                  <span className="branding-color-swatch" style={{ '--gaia-accent': swatchColor } as CSSProperties} aria-hidden="true" />
-                </div>
-                <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
-              </TextField>
-            </fieldset>
-            <div className="provider-form-actions">
-              <ActionButton type="submit" variant="primary" isDisabled={pending === 'verify'}
-                isPending={pending === 'save'} pendingLabel="Enregistrement…">Enregistrer l’apparence</ActionButton>
-              <RefreshButton aria-label="Vérifier l’apparence" isDisabled={pending === 'save'} isPending={pending === 'verify'} onPress={verify} />
-              <GaiaInfoButton label="Informations sur la vérification de l’apparence">
-                <p>La vérification recharge les valeurs enregistrées sans les modifier.</p>
-              </GaiaInfoButton>
-            </div>
-          </form>
-          <BrandingPreview branding={saved.branding} />
-        </div>
+      ) : baseline ? (
+        <form className="gaia-form branding-editor" action={action} method="post" noValidate onSubmit={save} aria-labelledby="branding-edit-title">
+          <div className="gaia-heading-info branding-heading">
+            <h3 id="branding-edit-title">Réglages de l’espace</h3>
+            <GaiaInfoButton label="Informations sur les réglages de l’espace">
+              <p>Ces réglages s’appliquent uniquement à l’espace « {slug} ». L’aperçu suit vos modifications ; l’espace ne change qu’après l’enregistrement.</p>
+            </GaiaInfoButton>
+          </div>
+          <input type="hidden" name="csrf" value={csrf} />
+          <fieldset className="branding-fields" disabled={Boolean(pending)}>
+            <legend className="sr-only">Nom, logo et couleur</legend>
+            <TextField className="gaia-text-field" name="name" value={name} onChange={changeName} isRequired validationBehavior="aria" isInvalid={Boolean(fieldErrors.name)}>
+              <Label className="gaia-label">Nom affiché</Label>
+              <Input className="gaia-input" maxLength={100} autoComplete="organization" />
+              <FieldFeedback reserveLine error={fieldErrors.name} />
+            </TextField>
+            <BrandingFields draft={{ ...draft, setColor: changeColor }} colorError={fieldErrors.color} isDisabled={Boolean(pending)} />
+          </fieldset>
+          {/* Between the fields and the buttons on a phone, beside the fields on a computer: it takes no focus. */}
+          <GaiaBrandingPreview branding={previewOf(name, draft.values, shownColor)} />
+          <div className="provider-form-actions branding-actions">
+            <ActionButton ref={saveButton} type="submit" variant="primary" isDisabled={pending === 'verify'}
+              isPending={pending === 'save'} pendingLabel="Enregistrement…">Enregistrer l’apparence</ActionButton>
+            {changed && (
+              <ActionButton variant="ghost" isDisabled={Boolean(pending)} onPress={cancel}>Annuler les modifications</ActionButton>
+            )}
+            {toVerify && (
+              <ActionButton ref={verifyButton} variant="secondary" isDisabled={pending === 'save'} isPending={pending === 'verify'} onPress={verify}>
+                Vérifier l’apparence
+              </ActionButton>
+            )}
+          </div>
+        </form>
       ) : (
         <div className="provider-read-failure">
           <Notice error>{readFailure ?? readError.description}</Notice>

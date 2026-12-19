@@ -37,7 +37,7 @@ async function tenant(t, origin) {
   }
   const request = await reload();
   assert.equal((await request('/api/provision', { authorization }, {
-    name: 'Alpine', logoUrl: '/gaia.svg', color: '#315c49', email: 'ada@example.test',
+    name: 'Alpine', color: '#315c49', email: 'ada@example.test',
   })).status, 200);
   return { db, reload, request };
 }

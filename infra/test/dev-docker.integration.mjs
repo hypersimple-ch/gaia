@@ -159,7 +159,7 @@ async function tenantReachable(tenant) {
 async function proveCredential(tenant) {
   const { state, ca, name, color } = tenant;
   const response = await request(state.origin, '/api/branding', { ca, method: 'PATCH', bearer: state.provisionSecret,
-    json: { name, color, logoUrl: '/gaia.svg' } });
+    json: { name, color, logo: null, lightLogo: null } });
   assert.equal(response.status, 200, `${tenant.slug} original provisioning credential remains valid`);
 }
 
@@ -173,7 +173,7 @@ async function inferenceRoutes(tenant) {
 
 async function provision(console, root, slug, name, color, session) {
   const created = await request(console.origin, '/api/workspaces', { cookie: console.cookie, method: 'POST',
-    form: { slug, name, color, logoUrl: '/gaia.svg', email: 'admin@example.test', csrf: console.csrf } });
+    form: { slug, name, color, email: 'admin@example.test', csrf: console.csrf } });
   assert.equal(created.status, 201, 'provider accepted fixture provisioning');
   return eventually(`provisioned ${name}`, async () => {
     const tenant = tenantAt(root, slug, name, color);

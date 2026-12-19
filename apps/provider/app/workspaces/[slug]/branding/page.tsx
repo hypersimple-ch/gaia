@@ -22,7 +22,6 @@ export default async function BrandingPage({ params, searchParams }: { params: P
           <p>Ces valeurs sont celles demandées lors de la création, pas les réglages effectifs de l’espace.</p>
           {initial && <dl>
             <dt>Nom affiché</dt><dd>{initial.name}</dd>
-            <dt>Adresse du logo</dt><dd>{initial.logoUrl || 'Aucun logo demandé'}</dd>
             <dt>Couleur des actions</dt><dd>{initial.color}</dd>
           </dl>}
         </div>
