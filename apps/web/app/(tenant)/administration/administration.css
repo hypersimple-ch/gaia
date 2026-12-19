@@ -222,7 +222,6 @@
 
 @supports (corner-shape: squircle) {
   .tenant-credit-totals { border-radius: 26px; corner-shape: squircle; }
-  .tenant-credit-field .gaia-input { border-radius: 999px; corner-shape: squircle; }
 }
 
 .tenant-credit-totals > div {
@@ -315,11 +314,20 @@
 
 .tenant-credit-field label { font-size: 0.875rem; }
 
+/* A field of one line (DESIGN.md, field): 44 px high, 16 px on the sides, a pill; 16 px text on a touch screen. */
 .tenant-credit-field .gaia-input {
   inline-size: 100%;
   min-block-size: 2.75rem;
+  padding-block: 0;
+  padding-inline: 1rem;
   border-radius: var(--field-radius);
-  font-size: max(1rem, 1em);
+  font-size: 0.9375rem;
+}
+@media (pointer: coarse) {
+  .tenant-credit-field .gaia-input { font-size: 1rem; }
+}
+@supports (corner-shape: squircle) {
+  .tenant-credit-field .gaia-input { border-radius: 999px; corner-shape: squircle; }
 }
 
 .tenant-credit-sr {

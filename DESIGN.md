@@ -237,6 +237,16 @@ components:
     padding: "0 16px"
     borderColor: "{colors.gris-champ}"
     borderWidth: "1px"
+  # Mot de passe : 48 px à droite, la place de l’œil.
+  field-password:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    height: "44px"
+    padding: "0 48px 0 16px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
   field-multiline:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -260,6 +270,13 @@ components:
     typography: "{typography.body}"
     rounded: "{rounded.controle}"
     height: "44px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  # L’adresse rappelée à la connexion, à côté de « Modifier » : le bord est celui de la boîte qui les entoure.
+  login-email:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.gris-texte}"
+    typography: "{typography.body}"
   chat-input:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -273,6 +290,28 @@ components:
     rounded: "{rounded.saisie}"
     padding: "14px 10px 8px 12px"
     borderColor: "{colors.nuit}"
+    borderWidth: "1px"
+  # La zone de texte, dans la zone de saisie du chat.
+  chat-input-text:
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    minHeight: "32px"
+    padding: "0 4px"
+  # Menu « Modèle », dans la zone de saisie du chat.
+  model-trigger:
+    textColor: "{colors.gris-texte}"
+    typography: "{typography.body-small}"
+    rounded: "{rounded.controle}"
+    minHeight: "32px"
+    padding: "4px 8px"
+  # Suggestions sous la zone de saisie d’une nouvelle conversation.
+  suggestion:
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body-small}"
+    rounded: "{rounded.controle}"
+    minHeight: "34px"
+    padding: "5px 13px"
+    borderColor: "{colors.gris-contour}"
     borderWidth: "1px"
   user-bubble:
     backgroundColor: "{colors.bulle-utilisateur}"
@@ -293,18 +332,49 @@ components:
   brand-name:
     textColor: "{colors.obsidienne}"
     typography: "{typography.headline}"
+  # Un titre long revient à la ligne : la ligne grandit.
   sidebar-item:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
-    height: "34px"
+    minHeight: "34px"
+    padding: "0 14px"
+  sidebar-item-telephone:
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    minHeight: "44px"
     padding: "0 14px"
   sidebar-item-selected:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
-    height: "34px"
+    minHeight: "34px"
     borderColor: "{colors.gris-contour}"
     borderWidth: "1px"
+  sidebar-item-selected-telephone:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    minHeight: "44px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
+  # Titre d’une conversation, dans sa ligne de l’historique.
+  history-title:
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+  history-title-selected:
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body-strong}"
+  # « Supprimer toutes les conversations », sous l’historique.
+  history-delete-all:
+    textColor: "{colors.gris-texte}"
+    typography: "{typography.body-small}"
+    rounded: "{rounded.controle}"
+    padding: "6px 14px"
+  # « Navigation », qui ouvre la barre latérale au téléphone.
+  navigation-toggle:
+    textColor: "{colors.obsidienne}"
+    minHeight: "44px"
+    padding: "0 10px"
   # Champ de renommage dans une ligne de l’historique.
   sidebar-item-field:
     backgroundColor: "{colors.blanc}"
@@ -402,6 +472,14 @@ components:
     padding: "10px 14px"
     borderColor: "{colors.rouge-texte}"
     borderWidth: "1px"
+  # Notification d’erreur : l’encadré d’erreur, avec à droite la place de la croix qui la ferme.
+  action-error:
+    backgroundColor: "{colors.rouge-fond}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.encadre}"
+    padding: "10px 28px 10px 14px"
+    borderColor: "{colors.rouge-texte}"
+    borderWidth: "1px"
   tooltip:
     backgroundColor: "{colors.obsidienne}"
     textColor: "{colors.blanc}"
@@ -439,6 +517,13 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.cercle}"
     size: "28px"
+  # Une conversation trouvée, dans la page Recherche.
+  search-result:
+    textColor: "{colors.obsidienne}"
+    minHeight: "48px"
+    padding: "14px 10px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "0 0 1px"
   search-highlight:
     backgroundColor: "{colors.nuit-doux}"
     textColor: "{colors.obsidienne}"
@@ -449,6 +534,19 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.encadre}"
     padding: "10px 14px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  # Note : une information de second plan, sur fond neutre (console).
+  alert-note:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.encadre}"
+    padding: "10px 14px"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
+  # Lien d’une notification (« Voir le journal ») : au texte de la notification, 32 px de haut.
+  action-link:
+    minHeight: "32px"
   composer-status:
     textColor: "{colors.obsidienne}"
     padding: "0 14px"
@@ -460,11 +558,12 @@ components:
   settings-row:
     textColor: "{colors.obsidienne}"
     padding: "16px 0"
+  # À droite, la place de la croix qui ferme la notification.
   action-confirmation:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.encadre}"
-    padding: "10px 16px 10px 14px"
+    padding: "10px 28px 10px 14px"
     borderColor: "{colors.gris-champ}"
     borderWidth: "1px"
   list-search-field:
@@ -538,6 +637,17 @@ components:
   empty-state-description:
     textColor: "{colors.gris-texte}"
     typography: "{typography.body}"
+  checkbox:
+    rounded: "{rounded.case}"
+    size: "18px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  checkbox-selected:
+    backgroundColor: "{colors.nuit}"
+    rounded: "{rounded.case}"
+    size: "18px"
+    borderColor: "{colors.nuit}"
+    borderWidth: "1px"
   switch:
     backgroundColor: "{colors.gris-champ}"
     rounded: "{rounded.cercle}"
@@ -598,19 +708,28 @@ selecteurs:
   button-icon: [".gaia-icon-button:not(.gaia-refresh)", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
   button-refresh: [".gaia-refresh"]
   button-close-hidden: [".gaia-hidden-close"]
-  field: ['input.gaia-input:not([readonly], .gaia-search-input, [aria-invalid="true"])']
+  field: ['input.gaia-input:not(.gaia-readonly-control > *, .password-entry > *, .gaia-search-input, [aria-invalid="true"])']
+  field-password: ['.password-entry > input.gaia-input:not([aria-invalid="true"])']
   field-multiline: ['textarea.gaia-input:not([aria-invalid="true"])']
-  field-invalid: ['input.gaia-input[aria-invalid="true"]:not([readonly], .gaia-search-input)', 'textarea.gaia-input[aria-invalid="true"]']
+  field-invalid: ['input.gaia-input[aria-invalid="true"]:not(.gaia-readonly-control > *, .gaia-search-input)', 'textarea.gaia-input[aria-invalid="true"]']
   field-readonly: [".locked-email .gaia-input"]
   field-copyable: [".gaia-copyable-input"]
+  login-email: ['.gaia-readonly-control[data-layout="inline"] > .gaia-input']
   chat-input: [".chat-composer-box:not(:focus-within)"]
   chat-input-focus: [".chat-composer-box:focus-within"]
+  chat-input-text: [".chat-field textarea"]
+  model-trigger: [".chat-model-trigger"]
+  suggestion: [".chat-ideas button"]
   user-bubble: [".chat-user .chat-message-text"]
   source-chip: prevue
   source-number: prevue
   brand-name: [".gaia-brand-name"]
-  sidebar-item: [".chat-history-row:not([data-selected], [data-editing])", ".workspace-nav-link:not([aria-current])", '.gaia-sidebar-item:not([data-current="true"])']
+  sidebar-item: [".chat-history-row:not([data-selected], [data-editing])", ".workspace-nav-link:not([aria-current], .workspace-destinations > *)", '.gaia-sidebar-item:not([data-current="true"])']
   sidebar-item-selected: [".chat-history-row[data-selected]:not([data-editing])", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
+  history-title: [".chat-history-row > button:first-child:not([aria-current])"]
+  history-title-selected: [".chat-history-row > button:first-child[aria-current]"]
+  history-delete-all: [".chat-delete-all"]
+  navigation-toggle: [".workspace-navigation-toggle"]
   sidebar-item-field: [".gaia-title-field[data-multiline] .gaia-title-field-input:not([readonly])"]
   sidebar-item-field-pending: [".gaia-title-field[data-multiline] .gaia-title-field-input[readonly]"]
   sidebar-rail: [".gaia-sidebar-rail"]
@@ -622,7 +741,8 @@ selecteurs:
   dialog: [".gaia-modal"]
   login-card: [".auth-panel"]
   alert: [".chat-credit-notices .credit-notice-content"]
-  alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]", ".gaia-action-toast[data-error]"]
+  alert-grave: [".notice[data-error]", ".chat-composer-status[data-error]"]
+  action-error: [".gaia-action-toast[data-error]"]
   tooltip: [".chat-tooltip", ".gaia-tooltip"]
   menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
@@ -639,14 +759,16 @@ selecteurs:
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
   avatar: [".workspace-avatar", ".gaia-sidebar-avatar"]
+  search-result: [".chat-result"]
   search-highlight: [".chat-result mark"]
-  alert-info: [".notice:not([data-error])"]
+  alert-info: [".notice:not([data-error], [data-note])"]
+  alert-note: [".notice[data-note]"]
   composer-status: [".chat-composer-status:not([data-error])"]
   work-indicator: [".gaia-work-indicator"]
   table-row: [".gaia-table tbody tr"]
   settings-row: [".gaia-settings-row"]
   action-confirmation: [".gaia-action-toast:not([data-error])"]
-  list-search-field: [".chat-history-search:not([data-active], :focus-within)"]
+  list-search-field: [".chat-history-search:not([data-active], :focus-within)", ".workspace-destinations > .workspace-nav-link"]
   list-search-field-active: [".chat-history-search:is([data-active], :focus-within)"]
   account-button: [".workspace-account summary"]
   info-popover: [".gaia-info-popover"]
@@ -656,9 +778,12 @@ selecteurs:
   date-field: [".gaia-date-input"]
   empty-state: [".gaia-empty-state-title"]
   empty-state-description: [".gaia-empty-state-description"]
+  checkbox: [".gaia-checkbox:not([data-selected]) .gaia-checkbox-indicator"]
+  checkbox-selected: [".gaia-checkbox[data-selected] .gaia-checkbox-indicator"]
   switch: [".gaia-switch:not([data-selected]) .gaia-switch-indicator"]
   switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
-  text-link: [".gaia-markdown a"]
+  text-link: [".gaia-markdown a", ".auth-panel > a"]
+  action-link: [".gaia-action-toast a"]
   code-block: [".gaia-markdown-pre code"]
   quote: [".gaia-markdown blockquote"]
   logo-drop: ['.gaia-logo-drop:not([data-hovered], [data-drop-target], [data-invalid])']
@@ -673,7 +798,8 @@ exceptions:
   - selecteur: ".google-login-button"
     raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
   - selecteur: ".chat-copy:hover, .chat-history-menu:hover, .chat-history-search > button:hover"
-    raison: "Survol des boutons à pictogramme du chat : son fond pâle (#E5E8ED), sous 3:1 et qui ne suit pas la couleur de l'espace, est gardé par décision du responsable du design (#245)."
+    regle: "contraste-controle"
+    raison: "Survol des boutons à pictogramme du chat : son fond pâle (nuit-doux de l'espace), sous 3:1, est gardé par décision du responsable du design (#245)."
   - selecteur: '.gaia-sidebar-item[data-current="true"], [data-sidebar-current], .gaia-sidebar-rail-item[aria-current]'
     regle: "contraste-selection"
     raison: "Ligne ou page en cours d'une barre latérale et de sa bande : pastille blanche en relief (contour gris-contour, sous 3:1), gardée par décision du responsable du design (#250, #326)."
@@ -817,7 +943,16 @@ l’agrandit le fait grandir vers le haut, sans déplacer ses actions.
 au téléphone les mêmes informations qu’à l’ordinateur : seule la mise en page
 s’adapte. La carte de connexion et les dialogues prennent la largeur de l’écran moins
 ses marges (351 et 358 px à 390 px), avec 20 px de marge intérieure. Chaque commande
-atteint 44 px de haut, par elle-même ou par sa zone de toucher.
+atteint 44 px de haut, par elle-même ou par sa zone de toucher. Les lignes d’une barre
+latérale (conversations de l’historique, liens), trop serrées pour une zone qui
+déborderait sur la voisine, font elles-mêmes 44 px de haut (fiches `sidebar-item-telephone`
+et `sidebar-item-selected-telephone`) ; un titre long y revient à la ligne.
+
+**Contrôle désactivé.** Un contrôle qui ne répond pas pour l’instant se voit : il est
+estompé (opacité de 45 à 50 %), comme « Annuler » d’un dialogue pendant « En cours… »,
+ou les suggestions et la zone de texte du chat pendant le chargement de l’historique.
+Seules les conversations de l’historique, bloquées le court instant où un message part,
+gardent leur aspect (décision du responsable du design, #317).
 
 **Angles continus.** Toute forme arrondie a un angle continu (G2) :
 `corner-shape: squircle` dans un `@supports`, avec le rayon de repli de `rounded`

@@ -12,14 +12,20 @@
 .chat-history { min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; }
 .chat-history h2 { font-size: 13px; line-height: 1.3; font-weight: 500; color: var(--muted); padding: 12px 14px 6px; }
 .chat-history nav { display: grid; gap: 4px; }
-.chat-history-row { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 34px; padding-right: 3px; border: 1px solid transparent; }
+/* A row of the history (DESIGN.md, sidebar-item): 34 px, 44 px on a phone (sidebar-item-telephone). Its title
+   button reaches its left edge and « … » sits 3 px from its right edge, over the padding of 14 px. */
+.chat-history-row { --history-row: 2.125rem; display: flex; align-items: center; gap: 4px; min-width: 0; min-height: var(--history-row); padding: 0 14px; border: 1px solid transparent; }
+@media (max-width: 48rem) { .chat-history-row { --history-row: 2.75rem; } }
 .chat-history-row[data-selected], .chat-history-row:hover { background: var(--surface); }
 /* The conversation in progress: the row in relief of @gaia/ui (data-sidebar-current), which carries its shadow. */
 .chat-history-row[data-selected] { font-weight: 500; border-color: var(--gris-contour); }
 /* A label is never cut nor shortened: a long title wraps (DESIGN.md). */
-.chat-history-row > button:first-child { flex: 1; min-width: 0; padding: 6px 0 6px 14px; overflow-wrap: anywhere; text-align: start; }
+/* One line of title gives the row its height (inside the row's border of 1 px on each side); a title of several
+   lines makes it grow. A browser without the unit lh keeps 6 px above and below. */
+.chat-history-row > button:first-child { flex: 1; min-width: 0; margin-inline-start: -14px; padding: 6px 0 6px 14px; padding-block: calc((var(--history-row) - 2px - 1lh) / 2); overflow-wrap: anywhere; text-align: start; }
+.chat-history-row .chat-history-menu { margin-inline-end: -11px; }
 /* Renamed, the row becomes its field (GaiaTitleField), across its whole width; the row draws nothing else. */
-.chat-history-row[data-editing] { padding-right: 0; border-color: transparent; background: none; }
+.chat-history-row[data-editing] { padding: 0; border-color: transparent; background: none; }
 @media (hover: hover) {
   .chat-history-row:not(:hover, :focus-within, [data-selected]) .chat-history-menu:not([aria-expanded="true"]) { opacity: 0; }
 }
@@ -32,8 +38,11 @@
 .chat-history-popover [role="menuitem"][data-destructive] { color: var(--rouge-texte); }
 .chat-history-popover [role="menuitem"][data-destructive] svg { color: var(--rouge); }
 .chat-delete-all, .chat-history-status { color: var(--muted); font-size: 13px; padding: 6px 14px; text-align: start; }
+/* DESIGN.md, history-delete-all: typography.body-small. */
+.chat-delete-all { font-size: 13.5px; line-height: 1.5; }
 .chat-delete-all[data-disabled], .chat-new[data-disabled], .chat-copy[data-disabled], .chat-send[data-disabled] { opacity: .45; }
-.chat-copy:not([data-disabled]):hover, .chat-history-menu:hover, .chat-history-search button:hover, .chat-delete-all:not([data-disabled]):hover { background: #e5e8ed; }
+/* Under the mouse, the pale nuance nuit-doux of the espace (DESIGN.md, nuances). */
+.chat-copy:not([data-disabled]):hover, .chat-history-menu:hover, .chat-history-search button:hover, .chat-delete-all:not([data-disabled]):hover { background: var(--gaia-accent-soft, #e5e8ed); }
 .chat-workspace { --chat-width: 720px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; background: var(--surface); min-width: 0; min-height: 0; }
 .chat-header { min-height: 56px; border-bottom: 1px solid var(--border); padding: 10px 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .chat-header h1 { font: 600 20px/1.2 var(--font-display); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -46,8 +55,10 @@
 .chat-empty h1 { font: 600 clamp(1.5rem, 1rem + 1vw, 1.875rem)/1.15 var(--font-display); letter-spacing: -.02em; margin-bottom: 22px; }
 .chat-empty .chat-composer { width: 100%; padding: 0; text-align: start; }
 .chat-ideas { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.chat-ideas button { min-height: 34px; border: 1px solid #c3ccd7; border-radius: 10px; padding: 5px 13px; font-size: 13.5px; color: var(--foreground); }
-.chat-ideas button:hover { color: var(--foreground); background: #f1f4f8; }
+.chat-ideas button { min-height: 34px; border: 1px solid var(--gris-contour); border-radius: 10px; padding: 5px 13px; font-size: 13.5px; line-height: 1.5; color: var(--foreground); }
+.chat-ideas button:not([data-disabled]):hover { color: var(--foreground); background: #f1f4f8; }
+/* Off while the history loads: faded, as the other controls that are off (DESIGN.md). */
+.chat-ideas button[data-disabled] { opacity: .45; }
 .chat-message { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .chat-message-text { white-space: pre-wrap; }
 .chat-message-markdown { white-space: normal; min-width: 0; }
@@ -88,6 +99,7 @@
 .chat-field textarea { display: block; width: 100%; min-height: 32px; max-height: 12rem; resize: vertical; border: 0; outline: none; background: transparent; padding: 0 4px; line-height: 1.55; }
 @supports (field-sizing: content) { .chat-field textarea { field-sizing: content; resize: none; } }
 .chat-field textarea::placeholder { color: var(--muted); }
+.chat-field[data-disabled] textarea { opacity: .45; }
 /* On a touch screen a field one types in is at 16 px: under it, Safari on an iPhone zooms the page (DESIGN.md). */
 @media (pointer: coarse) { .chat-field textarea, .chat-history-search input { font-size: 1rem; } }
 .chat-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -118,6 +130,12 @@
 .chat-composer-box:has(textarea:focus-visible), .private-chat button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .chat-history-popover [data-focus-visible] { outline: 2px solid var(--gaia-accent, var(--nuit)); outline-offset: -2px; }
 @media (width >= 48rem) { .chat-new { min-height: 36px; } }
+/* On a touch screen, each command reaches 44 px by an invisible zone around it, its drawing unchanged (DESIGN.md,
+   Téléphone) : « Copier », « … » of a conversation, clearing the search, « Nouvelle conversation ». */
+@media (pointer: coarse) {
+  .chat-copy, .chat-history-menu, .chat-history-search > button, .chat-new { position: relative; }
+  :is(.chat-copy, .chat-history-menu, .chat-history-search > button, .chat-new)::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2); }
+}
 @supports (corner-shape: squircle) {
   .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all, .chat-history-search > button, .chat-history-menu, .chat-copy, .chat-send, .chat-ideas button { corner-shape: squircle; border-radius: 999px; }
   .chat-composer-box { corner-shape: squircle; border-radius: 34px; }
