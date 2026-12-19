@@ -446,7 +446,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     <div className="chat-credit-notices">{children}</div>
     <div className="chat-composer-status" data-error={statusError || undefined} role="status">{composerStatus && <>{statusError && <Pictogram name="alerte" className="gaia-text-pictogram" />}<span>{composerStatus === 'Limites atteintes' ? <><strong>{composerStatus}</strong><small>Les crédits IA disponibles sont épuisés.</small></> : composerStatus}</span></>}</div>
     {editingId && <p className="chat-editing">Modification d’un message <ActionButton variant="ghost" size="sm" type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</ActionButton></p>}
-    <div className="chat-composer-box">
+    <div className="chat-composer-box gaia-floating">
       <TextField isDisabled={!ready} isReadOnly={exhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea ref={messageField} placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); submitDraft(); } }} /></TextField>
       <div className="chat-actions">
         <ModelPicker models={catalogue.models} selection={catalogue.selection} onSelection={catalogue.setSelection} loaded={catalogue.loaded} failed={catalogue.failed} refreshing={catalogue.refreshing} disabled={pending || running || exhausted || restoreOnRead.current || Boolean(selected && !snapshot)} onRefresh={catalogue.refresh} />

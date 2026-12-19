@@ -1,8 +1,5 @@
 {
-  "check:design": [
-    {"rule":"ombre","file":"apps/web/app/(tenant)/model-picker.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"},
-    {"rule":"ombre","file":"apps/web/app/(tenant)/private-chat.css","value":"0 14px 34px #0f11151c, 0 2px 6px #0f11150d"}
-  ],
+  "check:design": [],
   "check:design:screen": [
     {"rule":"contraste-controle","ecran":"console accès","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur les méthodes de connexi… »","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"contraste-controle","ecran":"console avis","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur Avis »","apparence":"Gaia par défaut","couleursForcees":false},

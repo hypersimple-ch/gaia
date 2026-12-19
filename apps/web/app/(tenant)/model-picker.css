@@ -12,7 +12,7 @@
   .chat-model-trigger::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2); }
 }
 .chat-model-trigger:focus-visible, .chat-model-popover .react-aria-ListBoxItem[data-focus-visible] { outline: 2px solid var(--gaia-accent, var(--nuit)); outline-offset: -2px; }
-.chat-model-popover { background: var(--surface, #fff); color: var(--foreground, #0f1115); border: 1px solid var(--border, #e2e7ed); border-radius: 16px; inline-size: min(360px, calc(100vw - 2rem)); max-block-size: 50vh; overflow: auto; padding: 6px; box-shadow: 0 14px 34px #0f11151c, 0 2px 6px #0f11150d; }
+.chat-model-popover { background: var(--surface, #fff); color: var(--foreground, #0f1115); border: 1px solid var(--border, #e2e7ed); border-radius: 16px; inline-size: min(360px, calc(100vw - 2rem)); max-block-size: 50vh; overflow: auto; padding: 6px; }
 .chat-model-popover .react-aria-ListBoxItem { display: grid; grid-template-columns: minmax(0, 1fr) 18px; gap: 0 10px; padding: 8px 10px; border-radius: 10px; cursor: default; overflow-wrap: anywhere; }
 .chat-model-popover .react-aria-ListBoxItem strong { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 500; }
 .chat-model-popover .react-aria-ListBoxItem small { grid-column: 1; color: var(--muted, #5b6270); font-size: 13px; line-height: 1.45; }

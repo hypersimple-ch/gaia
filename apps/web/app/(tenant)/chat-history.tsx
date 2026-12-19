@@ -16,7 +16,7 @@ export function ConversationTitleField({ title, multiline, onSave, onClose }: { 
 export function HistoryActions({ thread, onRename, onDelete, disabled, triggerRef }: { thread: HistoryThread; onRename: () => void; onDelete: () => void; disabled?: boolean; triggerRef?: RefObject<HTMLButtonElement | null> }) {
   return <MenuTrigger>
     <Button ref={triggerRef} className="chat-history-menu" aria-label={`Actions sur ${thread.title || 'Sans titre'}`} isDisabled={disabled}><Pictogram name="plus3" /></Button>
-    <Popover className="chat-history-popover"><Menu onAction={key => { if (key === 'rename') onRename(); else onDelete(); }}>
+    <Popover className="chat-history-popover gaia-floating"><Menu onAction={key => { if (key === 'rename') onRename(); else onDelete(); }}>
       <MenuItem id="rename"><Pictogram name="crayon" />Renommer</MenuItem>
       <Separator className="gaia-dropdown-separator" />
       <MenuItem id="delete" data-destructive><Pictogram name="corbeille" />Supprimer</MenuItem>
