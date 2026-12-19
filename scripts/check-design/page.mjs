@@ -34,11 +34,12 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
 // fields marked invalid without an error sentence; the pictograms placed before a text; when `narrow` is
 // set, the overflow of the document; the clipped texts, but for the name of the company (`entreprise`) when it
-// ends in « … » because it needs to; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
+// ends in « … » because it needs to, or sits beside the logo (`logo`, an address); with `decodeLogo`, the
+// images that show the logo, each decoded. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
 // pictograms that are not in the colour of the text beside them. A hidden element is not on screen: it is
 // left out. An exempted element is only counted. The focus indicators are measured only when `surveyFocus` is
 // set: measuring them moves the focus, and a page may change when it does.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, surveyFocus, primaries, narrow, forcedColours, logo, entreprise }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint, surveyFocus, primaries, narrow, forcedColours, logo, decodeLogo, entreprise }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -184,7 +185,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   return {
     components: componentsFound, surfaces: surfaces.nodes, exceptions: exceptionsFound, unknown, painted,
     legibility: await survey(), errors: invalidWithoutSentence(),
-    overflow: narrow ? overflowing() : null, clipped: clippedTexts(), logos: await logos(),
+    overflow: narrow ? overflowing() : null, clipped: clippedTexts(), logos: decodeLogo ? await logos() : [],
     pictograms: pictogramsBesideTexts(),
   };
 
@@ -832,9 +833,9 @@ async function collect({ components, exceptions, interactive, properties, survey
 
 // Runs in the page: collect, once for each reading, with what they share, one after the other in the same
 // task. Collect only waits for promises that are already settling, so the page does not run in between, but
-// for the logo it decodes and the focus it measures: the reading of the other rules gets the logo and does it
-// last of all it measures, and the focus is measured by the last reading. The function carries the text of collect, as the page
-// gets the text of the function it runs, not what it refers to.
+// when it decodes the logo or measures the focus: the readings that do come last, the focus last of all.
+// The function carries the text of collect, as the page gets the text of the function it runs, not what it
+// refers to.
 const collectEach = new Function('{ shared, readings }', `const collect = ${collect};
   return (async () => {
     const all = [];
@@ -1205,15 +1206,14 @@ export function screenCheck(header) {
         narrow,
         forcedColours,
         entreprise: apparence.entreprise ?? null,
+        logo: apparence.logo?.url ?? null,
       };
-      // Only the reading of the other rules, or of a rule of the logo, decodes the logo.
-      const logo = apparence.logo?.url ?? null;
       const all = await page.evaluate(collectEach, {
         shared,
-        readings: readings.map(({ rule, exempting, focus }) => ({
+        readings: readings.map(({ exempting, focus, decodeLogo }) => ({
           exceptions: exempting.map(({ selector }) => ({ selector })),
           surveyFocus: focus,
-          logo: rule === null || rule.startsWith('logo-') ? logo : null,
+          decodeLogo,
         })),
       });
       for (const [position, { exempting }] of readings.entries()) {
@@ -1233,19 +1233,24 @@ export function screenCheck(header) {
       // Measuring the focus moves it, and a page may change when it does (a menu closes, an option is no
       // longer the one in focus): one gathering measures it, the last, so that each sees the page as it was
       // first shown. It is the gathering of the rule of the focus, when exceptions name that rule.
+      // Decoding the logo lets the page run: the readings that decode it come after those that do not, the one of
+      // the other rules first, and the focus is measured last of all.
       const focusRule = 'contraste-focus';
+      const ofLogo = (rule) => rule.startsWith('logo-');
+      const ofRule = ([rule, own]) => ({ rule, exempting: [...everyRule, ...own], focus: false, decodeLogo: ofLogo(rule) });
       const ruled = [...oneRule].filter(([rule]) => rule !== focusRule);
+      const others = { rule: null, exempting: everyRule, focus: !oneRule.has(focusRule), decodeLogo: true };
       const readings = [
-        ...ruled.map(([rule, own]) => ({ rule, exempting: [...everyRule, ...own], focus: false })),
-        { rule: null, exempting: everyRule, focus: !oneRule.has(focusRule) },
-        ...(oneRule.has(focusRule) ? [{ rule: focusRule, exempting: [...everyRule, ...oneRule.get(focusRule)], focus: true }] : []),
+        ...ruled.filter(([rule]) => !ofLogo(rule)).map(ofRule),
+        others,
+        ...ruled.filter(([rule]) => ofLogo(rule)).map(ofRule),
+        ...(oneRule.has(focusRule) ? [{ ...ofRule([focusRule, oneRule.get(focusRule)]), focus: true }] : []),
       ];
-      const judged = (await gather(readings)).map((collected, index) => {
-        const { rule } = readings[index];
-        return judge(collected).filter((finding) => (rule ? finding.rule === rule : !oneRule.has(finding.rule)));
-      });
-      // Those of the gathering without them first, as each rule comes.
-      const findings = [judged[ruled.length], ...judged.slice(0, ruled.length), ...judged.slice(ruled.length + 1)].flat();
+      const gathered = await gather(readings);
+      const judged = new Map(readings.map((reading, index) => [reading, judge(gathered[index])
+        .filter((finding) => (reading.rule ? finding.rule === reading.rule : !oneRule.has(finding.rule)))]));
+      // Those of the gathering without them first, then each rule as exceptions name it.
+      const findings = [others, ...readings.filter((reading) => reading !== others)].flatMap((reading) => judged.get(reading));
       // A rule an exception could not name would be a rule no exception can silence.
       const unnamed = findings.find((finding) => !screenRules.includes(finding.rule));
       if (unnamed) throw Error(`règle « ${unnamed.rule} » absente de screenRules (scripts/check-design/design.mjs).`);

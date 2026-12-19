@@ -20,7 +20,8 @@
 /* The conversation in progress: the row in relief of @gaia/ui (data-sidebar-current), which carries its shadow. */
 .chat-history-row[data-selected] { font-weight: 500; border-color: var(--gris-contour); }
 /* A label is never cut nor shortened: a long title wraps (DESIGN.md). */
-/* One line of title gives the row its height; a title of several lines makes it grow. */
+/* One line of title gives the row its height (inside the row's border of 1 px on each side); a title of several
+   lines makes it grow. A browser without the unit lh keeps 6 px above and below. */
 .chat-history-row > button:first-child { flex: 1; min-width: 0; margin-inline-start: -14px; padding: 6px 0 6px 14px; padding-block: calc((var(--history-row) - 2px - 1lh) / 2); overflow-wrap: anywhere; text-align: start; }
 .chat-history-row .chat-history-menu { margin-inline-end: -11px; }
 /* Renamed, the row becomes its field (GaiaTitleField), across its whole width; the row draws nothing else. */
