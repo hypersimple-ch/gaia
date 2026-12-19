@@ -546,6 +546,19 @@ components:
     rounded: "{rounded.surface}"
     borderColor: "{colors.rouge-texte}"
     borderWidth: "1px"
+  # Pastille du champ « Couleur des actions » (console, page Apparence et Nouvel espace) : la couleur écrite,
+  # à la hauteur d'un champ ; elle ouvre le sélecteur de couleur de l'appareil.
+  color-swatch:
+    rounded: "{rounded.controle}"
+    size: "44px"
+    borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  # Fenêtre de l'aperçu de l'apparence : un écran de l'espace, dessiné à sa taille puis réduit.
+  branding-preview:
+    backgroundColor: "{colors.blanc}"
+    rounded: "{rounded.surface}"
+    borderColor: "{colors.gris-filet}"
+    borderWidth: "1px"
   quote:
     textColor: "{colors.gris-texte}"
     borderColor: "{colors.gris-champ}"
@@ -623,6 +636,8 @@ selecteurs:
   logo-drop: ['.gaia-logo-drop:not([data-hovered], [data-drop-target], [data-invalid])']
   logo-drop-active: ['.gaia-logo-drop:is([data-hovered], [data-drop-target]):not([data-invalid])']
   logo-drop-invalid: [".gaia-logo-drop[data-invalid]"]
+  color-swatch: [".gaia-color-swatch"]
+  branding-preview: [".gaia-preview-window"]
 exceptions:
   - fichier: "apps/web/app/(tenant)/google-login-button.tsx"
     valeurs: ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]
@@ -658,8 +673,10 @@ choisie » (`0 1px 2px` à 20 %, `0 3px 8px` à 14 %), dans l’application comm
 console. C’est la seule ligne de la barre qui porte une ombre.
 
 **Marque de l'espace.** Sur la page de connexion comme en haut de la barre latérale, le
-logo de l'entreprise s'affiche seul. Le nom de l'entreprise ne s'affiche que si elle n'a
-pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
+logo de l'entreprise s'affiche seul, sauf si la case « Afficher aussi le nom de
+l'entreprise » est cochée : le nom entier passe alors sous le logo, à 6 px, et l'en-tête
+de la marque perd sa hauteur fixe. Sinon, le nom de l'entreprise ne s'affiche que si elle
+n'a pas de logo, ou si son logo ne se charge pas : un logo en échec disparaît sans laisser de
 place, et une entreprise sans logo n'affiche que son nom, sans initiales ni logo de Gaia.
 Le nom suit `typography.headline` (fiche `brand-name`) ; il tient sur deux lignes au plus sur ordinateur, sur
 une ligne sur téléphone, et ne finit par « … » que s'il ne tient pas. Quand le logo
@@ -680,6 +697,21 @@ prend le fond `fond-neutre` et un contour `gris-texte`, plein pour un fichier gl
 tourne et la zone garde son dessin. Un fichier refusé met le contour en `rouge-texte`, avec sa
 phrase sous le champ ; le logo d'avant reste. Un logo choisi montre sa vignette, son nom, son
 format et son poids, puis « Remplacer » (secondaire) et « Retirer » (tertiaire), en petite taille.
+
+**Couleur des actions** (console, page Apparence et Nouvel espace, fiche `color-swatch`). Une
+pastille de la couleur écrite, à la hauteur d'un champ, ouvre le sélecteur de couleur de
+l'appareil ; à côté, la couleur en #RRGGBB, puis « Remettre la couleur de Gaia » (tertiaire,
+petite taille), qui passe dessous sur téléphone et disparaît à la couleur de Gaia. Quand les
+écrans peignent une autre couleur (couleur primaire corrigée), une ligne d'information sous
+le champ le dit, avec une pastille de la couleur peinte ; elle n'empêche pas l'enregistrement.
+
+**Aperçu de l'apparence** (console, page Apparence et Nouvel espace, fiche
+`branding-preview`). L'application puis la page de connexion, dessinées à leur taille
+(1024 × 640 px) puis réduites à la largeur de leur fenêtre, avec la marque et le thème des
+écrans : couleur primaire corrigée, logo recoloré, sur plaque ou remplacé, nom sous le logo.
+À droite des champs sur ordinateur, où il reste en vue ; entre les champs et les boutons sur
+téléphone. C'est une image : il ne prend pas le focus, les lecteurs d'écran ne le lisent pas,
+et il change sans mouvement.
 
 On renomme une conversation là où son titre est affiché, dans sa ligne ou dans l’en-tête,
 sans boutons : Entrée enregistre, Échap annule, quitter le champ enregistre.

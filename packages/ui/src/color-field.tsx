@@ -24,7 +24,7 @@ function correctionLine(color: string) {
 }
 
 /**
- * The couleur primaire of an espace (#235, DESIGN.md color-field): a swatch that opens the colour picker of the
+ * The couleur primaire of an espace (#235, DESIGN.md color-swatch): a swatch that opens the colour picker of the
  * device, the colour in #RRGGBB, and « Remettre la couleur de Gaia » while it is another colour. Under it, its
  * help; when the screens paint another colour, a line that says why and shows it, which does not stop the save;
  * or the error of the field. The swatch shows the colour as written (#250). Used up, « Remettre la couleur de

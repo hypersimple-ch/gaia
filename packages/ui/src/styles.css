@@ -2577,7 +2577,7 @@ h2 + .gaia-settings-row {
   .gaia-logo-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
 }
 
-/* The couleur primaire (#235, DESIGN.md color-field): the swatch of the colour as written, which opens the
+/* The couleur primaire (#235, DESIGN.md color-swatch): the swatch of the colour as written, which opens the
    picker of the device; then its code; then « Remettre la couleur de Gaia », which goes under them on a phone. */
 .gaia-color-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .gaia-color-input { max-inline-size: 9rem; }
