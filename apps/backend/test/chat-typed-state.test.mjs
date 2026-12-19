@@ -199,7 +199,7 @@ test('typed gaia_conversation / gaia_variant tables store all state with zero un
   };
 
   const store = tenantStore(db, origin, instanceSecret);
-  const firstInvite = await store.provision({ name: 'Typed', logoUrl: '', color: '#315c49', email: 'alice@example.test' });
+  const firstInvite = await store.provision({ name: 'Typed', color: '#315c49', email: 'alice@example.test' });
   const firstToken = new URLSearchParams(new URL(firstInvite.invitationUrl).hash.slice(1)).get('token');
   const userA = await store.accept(firstToken, 'Alice-passphrase-2026');
   assert.equal(typeof userA, 'string');

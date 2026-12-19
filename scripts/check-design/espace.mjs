@@ -54,8 +54,15 @@ async function collectFeedback(page, tenant) {
   if (status !== 200 || body?.enabled !== true) throw Error(`le recueil des avis n’a pas pu être allumé (/api/feedback/setting : HTTP ${status}).`);
 }
 
-// The apparence as the espace stores it.
-const brandingOf = (apparence) => ({ name: apparence.entreprise, logoUrl: apparence.logo?.url ?? '', color: apparence.couleurPrimaire });
+// The apparence as the espace stores it, with the file of its logo, sent as the console fournisseur sends it
+// (#232). A logo that does not draw is a file whose first bytes say PNG, and nothing after them: the espace
+// takes it, the browser cannot draw it.
+const failingPng = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+const brandingOf = ({ entreprise, couleurPrimaire, nomSousLogo = false, logo }) => ({
+  name: entreprise, color: couleurPrimaire, showName: nomSousLogo, lightLogo: null,
+  logo: logo && { name: logo.name, content: (logo.svg ? Buffer.from(logo.svg) : failingPng).toString('base64'), correction: logo.correction },
+});
+const provisionOf = ({ entreprise, couleurPrimaire }, email) => ({ name: entreprise, color: couleurPrimaire, email });
 
 // Signs in at the espace, in the context of this page, which then keeps the session.
 const signIn = (page, email, password) => succeed(`${email} n’a pas pu se connecter (POST /api/auth/sign-in/email)`,
@@ -79,7 +86,7 @@ async function prepare(page, member, tenant) {
   const password = randomBytes(24).toString('base64url');
   // With Gaia's apparence: a fresh espace has no apparence yet.
   const { invitationUrl } = await succeed('l’espace n’a pas pu être provisionné (POST /api/provision)',
-    provisioning(page, tenant, 'POST', '/api/provision', { ...brandingOf(gaiaParDefaut), email }));
+    provisioning(page, tenant, 'POST', '/api/provision', provisionOf(gaiaParDefaut, email)));
   const { token } = parseInvitation(invitationUrl, tenant.origin);
   await succeed('l’administrateur n’a pas pu accepter son invitation (POST /api/invitations/accept)',
     call(page, 'POST', '/api/invitations/accept', { body: { token, password } }));
@@ -130,10 +137,12 @@ async function prepare(page, member, tenant) {
   };
 }
 
-// Gives the espace an apparence through the branding interface the console fournisseur uses.
+// Gives the espace an apparence through the branding interface the console fournisseur uses. Its logo is then
+// at the address the espace serves it at, which the screens shown with this apparence look for.
 export async function setApparence(page, tenant, apparence) {
-  const { status } = await provisioning(page, tenant, 'PATCH', '/api/branding', brandingOf(apparence));
+  const { status, body } = await provisioning(page, tenant, 'PATCH', '/api/branding', brandingOf(apparence));
   if (status !== 200) throw Error(`l’apparence « ${apparence.nom} » n’a pas pu être réglée (/api/branding : HTTP ${status}).`);
+  if (apparence.logo) apparence.logo.url = new URL(body.logo.url, tenant.origin).href;
 }
 
 // The requests to the espace that change nothing, though they are not GET: reading an invitation.

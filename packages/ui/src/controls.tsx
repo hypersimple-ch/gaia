@@ -8,7 +8,7 @@ import { createCopyController, type CopyState } from "./copy-controller";
 import { handleSwitchEnterKey } from "./switch-keyboard";
 
 type FieldFeedbackProps = {
-  description?: string;
+  description?: ReactNode;
   error?: string;
   messages?: readonly string[];
   reserveLine?: boolean;

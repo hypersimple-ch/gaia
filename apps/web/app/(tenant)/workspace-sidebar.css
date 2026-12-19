@@ -87,5 +87,13 @@ button.workspace-nav-link { inline-size: 100%; border: 1px solid transparent; ba
   .workspace-sidebar-body { display: none; }
   .workspace-sidebar-body[data-open] { display: flex; max-height: 65dvh; margin-block: 0; padding-block: .5rem; }
 }
+/* With the name under the logo (#235), the brand takes the height of the logo and of its name, and the bar starts
+   under it: WorkspaceSidebar measures it on the open bar, 7 rem until then. On a phone, the bar is at least as high
+   as the brand. */
+.gaia-shell:has(.workspace-sidebar) > .gaia-brand[data-with-name] { height: auto; align-items: start; }
+.gaia-shell:has(> .gaia-brand[data-with-name]) .workspace-sidebar-bar { padding-top: calc(var(--workspace-brand-height, 7rem) + .5rem); }
+@media (max-width: 48rem) {
+  .gaia-shell:has(> .gaia-brand[data-with-name]) .workspace-sidebar-bar { min-height: var(--workspace-brand-height, 6rem); padding-top: .375rem; }
+}
 /* In forced colours each button has a contour (DESIGN.md): « Navigation », drawn without one on a phone, gets it. */
 @media (forced-colors: active) { .workspace-navigation-toggle { border: 1px solid ButtonText; } }

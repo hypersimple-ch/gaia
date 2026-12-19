@@ -75,6 +75,9 @@ function isGrey([red, green, blue]) {
   return high === low || (high - low) * 100 < 16 * room;
 }
 
+/** Whether a #RRGGBB colour counts as grey: under 16 % of HSL saturation (a white or grey logo, a grey primary). */
+export const isGreyColour = (hex) => isGrey(srgbChannels(hex));
+
 // A grey primary colour is painted no lighter than this.
 const greyLightness = colorParts('#404040').lightness;
 
@@ -100,6 +103,16 @@ export function correctedPrimary(primary) {
   const parts = colorParts(primary);
   if (isGrey(srgbChannels(primary))) return parts.lightness <= greyLightness ? primary : atLightness(parts, greyLightness);
   return contrastWithWhite(primary) < palestContrast ? darkenedToContrast(parts) : primary;
+}
+
+/**
+ * Why the screens paint another colour than the primary colour written, and which (#235): too pale for white, or
+ * grey, which would look disabled. Null when they paint it as written.
+ */
+export function primaryCorrection(primary) {
+  const shown = correctedPrimary(primary);
+  if (shown.toLowerCase() === primary.toLowerCase()) return null;
+  return { reason: isGrey(srgbChannels(primary)) ? 'grey' : 'pale', shown: shown.toUpperCase() };
 }
 
 export function brandContrast(primary) {

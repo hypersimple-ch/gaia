@@ -65,8 +65,8 @@ test('export-tenant-backup.sh dumps public (without session data) and gaia_chat,
 
   // Populate realistic rows across public, gaia_journal, and gaia_chat.
   query(`
-    INSERT INTO public.gaia_workspace (name, logo_url, color, admin_email, invitation_nonce)
-    VALUES ('Société A', 'https://backup.test/logo.png', '#263E6C', 'admin@societe-a.test', 'nonce-1');
+    INSERT INTO public.gaia_workspace (name, color, admin_email, invitation_nonce)
+    VALUES ('Société A', '#263E6C', 'admin@societe-a.test', 'nonce-1');
 
     INSERT INTO public."user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
     VALUES ('user-1', 'Alice', 'alice@societe-a.test', true, now(), now());

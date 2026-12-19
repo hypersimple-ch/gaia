@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
@@ -11,6 +14,14 @@
     "./appearance": {
       "types": "./src/appearance.d.ts",
       "default": "./src/appearance.js"
+    },
+    "./logo": {
+      "types": "./src/logo.d.ts",
+      "default": "./src/logo.js"
+    },
+    "./logo-file": {
+      "types": "./src/logo-file.d.ts",
+      "default": "./src/logo-file.js"
     },
     "./password": {
       "types": "./src/password.d.ts",
@@ -26,6 +37,8 @@
     }
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
+    "jsdom": "^27.4.0",
     "zod": "^4.5.4"
   }
 }

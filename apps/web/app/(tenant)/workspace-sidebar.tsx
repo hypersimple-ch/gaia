@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, focusPageTitle, GaiaSidebar, Pictogram, useShownAgain, type GaiaSidebarCommand } from '@gaia/ui';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { whereBack, workspacePageOf } from '../../lib/return-rule';
 import { sidebarPreference } from '../../lib/sidebar-preference';
 import { currentAddress, unsavedText, workspaceTrail } from '../../lib/workspace-return';
@@ -33,6 +33,21 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
   const toggleRef = useRef<HTMLButtonElement>(null);
   const feedback = useRef<WorkspaceFeedbackHandle>(null);
   const account = useRef<HTMLDetailsElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+
+  // The brand is laid over the open bar (workspace-sidebar.css). With the name under the logo (#235) it has no
+  // fixed height: the bar starts under it, at the height measured here.
+  useLayoutEffect(() => {
+    const frame = bar.current;
+    const brand = frame?.closest('.gaia-shell')?.querySelector<HTMLElement>(':scope > .gaia-brand');
+    if (!frame || !brand) return;
+    const observer = new ResizeObserver(() => frame.style.setProperty('--workspace-brand-height', `${brand.offsetHeight}px`));
+    observer.observe(brand);
+    return () => {
+      observer.disconnect();
+      frame.style.removeProperty('--workspace-brand-height');
+    };
+  }, []);
 
   // The Administration or the Réglages show (the chat says itself when it shows a page). After a return, the
   // focus goes on the title of the page, without a ring.
@@ -101,7 +116,7 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     // Its menu shows what the account of the open bar shows on the same page.
     rail={{ top: railTop, bottom: railBottom, account: { initials, address: email, detail: creditLabel, action: <SignOutForm /> } }}
   >
-    <div className="workspace-sidebar-bar">
+    <div ref={bar} className="workspace-sidebar-bar">
       <Button ref={toggleRef} className="workspace-navigation-toggle" aria-expanded={open} aria-controls={id} onPress={() => setOpen(!open)}>
         <Pictogram name={open ? 'croix' : 'conv'} /> Navigation
       </Button>

@@ -25,8 +25,8 @@ export const [espaceOuvert] = inventaire;
 export const premierAdministrateur = (espace) => `direction@${espace.slug}.example.test`;
 
 // The apparence of an espace (GET /api/branding): Gaia's, with the espace's name, its colour written as the
-// espace stores it, in lower case.
-export const branding = (espace) => ({ name: espace.nom, logoUrl: '', color: gaiaParDefaut.couleurPrimaire.toLowerCase() });
+// espace stores it, in lower case, and no logo.
+export const branding = (espace) => ({ name: espace.nom, color: gaiaParDefaut.couleurPrimaire.toLowerCase(), showName: false, logo: null, lightLogo: null });
 
 // The credits of an espace (GET /api/credits/provider): a cycle under way, with a supplement, and the next.
 export const credits = {
@@ -223,3 +223,35 @@ export const reponseConnexionPoussee = (connectionId, body) => ({
   id: connectionId, label: body.label, endpoint: body.endpoint, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z',
 });
 export const reponseRoutePoussee = (route) => ({ ...route, createdAt: '2026-12-09T08:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z' });
+
+// The logo files chosen on the page Apparence (#232–#234), drawn without text, so that no font changes their
+// look: each as the console keeps it once received (`id`, the name it gives it), with what the console then
+// says of it (#233). The browser answers in place of the console: no file is kept.
+const logoFile = (id, name, svg) => ({ id, name, svg, type: 'image/svg+xml', size: Buffer.byteLength(svg) });
+const drawing = (...shapes) => `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">${shapes.join('')}</svg>`;
+export const logos = {
+  // Dark: readable as it is.
+  lisible: logoFile('0b6f2d3a-8c41-4e57-9a1d-5e2f7c3b9a10', 'atelier-nuit.svg',
+    drawing('<circle cx="48" cy="48" r="32" fill="#1F2A44"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#1F2A44"/>')),
+  // One colour, a little too clear: shown darker, in #E5A42C.
+  uneCouleur: logoFile('1c7a3e4b-9d52-4f68-8b2e-6f3a8d4c0b21', 'soleil.svg',
+    drawing('<circle cx="48" cy="48" r="32" fill="#FBBC51"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FBBC51"/>')),
+  // White, without a hue: shown at the colour of the actions.
+  blanc: logoFile('4fad6b7e-c085-429b-9e5b-9c6db07f3e54', 'blanc.svg',
+    drawing('<circle cx="48" cy="48" r="32" fill="#FFFFFF"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FFFFFF"/>')),
+  // Several colours, all too clear: shown on a plate of the couleur primaire.
+  plusieursCouleurs: logoFile('2d8b4f5c-ae63-4079-9c3f-7a4b9e5d1c32', 'pastel.svg',
+    drawing('<circle cx="48" cy="48" r="32" fill="#9CCDF1"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FBBC51"/>')),
+  // The same drawing, in darker colours: the logo for a light background.
+  fondClair: logoFile('3e9c5a6d-bf74-418a-8d4a-8b5caf6e2d43', 'pastel-fond-clair.svg',
+    drawing('<circle cx="48" cy="48" r="32" fill="#1F5F8B"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#8A5A00"/>')),
+};
+
+// What the console answers once a logo file is received (POST …/branding/logos), from its name, and the file
+// itself, for its thumbnail (GET …/branding/logos/<id>).
+const logoNamed = (name) => Object.values(logos).find((logo) => logo.name === name);
+export const logoRecu = (headers) => {
+  const { id, name, type, size } = logoNamed(decodeURIComponent(headers['x-gaia-file-name'] ?? ''));
+  return { id, name, type, size };
+};
+export const fichierLogo = (id) => Object.values(logos).find((logo) => logo.id === id)?.svg ?? '';

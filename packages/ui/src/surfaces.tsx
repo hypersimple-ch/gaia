@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { GaiaBrand } from "./brand";
+import { GaiaBrand, type GaiaBrandLogo } from "./brand";
 import { ScreenThemeProvider } from "./screen-theme";
 import { brandingTheme } from "./theme";
 
 type GaiaScreenBranding = { color: string } & (
-  { kind: "provider" } | { kind: "enterprise"; name: string; logoUrl?: string | null }
+  | { kind: "provider" }
+  | { kind: "enterprise"; name: string; logo?: GaiaBrandLogo | null; lightLogo?: { url: string } | null; showName?: boolean }
 );
 
 export function GaiaScreen({ branding, children }: {
@@ -22,7 +23,10 @@ export function GaiaScreen({ branding, children }: {
             <img src="/gaia.svg" alt="Gaia" width={600} height={256} />
           </header>
         )}
-        {branding?.kind === "enterprise" && <GaiaBrand name={branding.name} logoUrl={branding.logoUrl} />}
+        {branding?.kind === "enterprise" && (
+          <GaiaBrand name={branding.name} logo={branding.logo} lightLogo={branding.lightLogo} color={branding.color}
+            showName={branding.showName} />
+        )}
         <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
       </div>
     </div>

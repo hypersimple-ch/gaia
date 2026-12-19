@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { brandingInput, provisionInput } from '@gaia/provisioning';
+import { brandingUpdateInput, provisionInput } from '@gaia/provisioning';
 import { googleToolsCapabilityUpdateInput } from '@gaia/provisioning/google-tools';
 import { betterAuth } from 'better-auth';
 import { Hono, type Context } from 'hono';
@@ -19,6 +19,7 @@ import {
   creditAlertIdInput, creditAlertInput, creditLimitsInput, creditCycleInput, creditAdjustmentInput,
   googleLoginSettingInput,
 } from './input.js';
+import { brandLogoFile, type LogoVariant } from './logo.js';
 import { tenantStore, type TenantDatabase } from './store.js';
 
 async function jsonBody(context: Context, text?: string): Promise<unknown> {
@@ -78,6 +79,26 @@ export function tenantApp(
 
   app.get('/api/branding', async (context) => context.json(await store.branding()));
 
+  // The logo files of the espace (#232, #234), each at its own address. They are only ever shown as an image
+  // or a CSS mask: served with a sandbox, nothing in them can run. The address carries the start of the hash
+  // of the file: when it matches, the browser keeps the file for good; otherwise it asks again each time.
+  for (const variant of ['logo', 'light-logo'] as const satisfies LogoVariant[]) {
+    app.get(`/api/branding/${variant}`, async (context) => {
+      const file = await brandLogoFile(database, variant);
+      if (!file) return context.json({ error: 'not_found' }, 404);
+      const etag = `"${file.sha256}"`;
+      context.header('Cache-Control', context.req.query('v') === file.sha256.slice(0, 16)
+        ? 'public, max-age=31536000, immutable' : 'no-cache');
+      context.header('ETag', etag);
+      context.header('Content-Security-Policy', "default-src 'none'; sandbox");
+      context.header('X-Content-Type-Options', 'nosniff');
+      context.header('Cross-Origin-Resource-Policy', 'same-origin');
+      if (context.req.header('If-None-Match')?.split(',').some((tag) => tag.trim() === etag)) return context.body(null, 304);
+      context.header('Content-Type', file.media_type);
+      return context.body(new Uint8Array(file.content), 200);
+    });
+  }
+
   const requireProvisionBearer = createMiddleware(async (context, next) => {
     const authorization = context.req.header('Authorization');
     if (!authorization || !timingSafeEqual(createHash('sha256').update(authorization).digest(), expectedAuthorization)) {
@@ -120,11 +141,13 @@ export function tenantApp(
     return setting ? context.json(setting) : context.json({ error: 'setting_conflict' }, 409);
   });
 
-  app.patch('/api/branding', requireProvisionBearer, limit, async (context) => {
-    const input = brandingInput.safeParse(await jsonBody(context));
+  // The apparence and its logos, sent together by the console (#232): two files of 1 Mo at most, in base64.
+  app.patch('/api/branding', requireProvisionBearer, bodyLimit({ maxSize: 3 * 1024 * 1024 }), async (context) => {
+    const input = brandingUpdateInput.safeParse(await jsonBody(context));
     if (!input.success) return context.json({ error: 'invalid_request' }, 400);
     const branding = await store.updateBranding(input.data);
-    if (!branding) return context.json({ error: 'branding_conflict' }, 409);
+    if (branding === 'invalid_logo') return context.json({ error: branding }, 400);
+    if (branding === 'branding_conflict') return context.json({ error: branding }, 409);
     return context.json(branding);
   });
 

@@ -2,16 +2,19 @@
 
 import { provisionInput, type ProvisionInput } from '@gaia/provisioning';
 import { gaiaNavy } from '@gaia/provisioning/appearance';
-import { ActionButton, ActionLink, ActionToast, FieldFeedback, Input, Label, TextField } from '@gaia/ui';
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent } from 'react';
+import { ActionButton, ActionLink, ActionToast, FieldFeedback, GaiaBrandingPreview, Input, Label, TextField } from '@gaia/ui';
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { BrandingFields, brandingFormValues, newBranding, previewOf, useBrandingDraft } from '../branding-fields';
 
 const action = '/api/workspaces';
+// The logos chosen before the espace exists wait in the console (#237).
+const logosAction = '/api/new-workspace/logos';
 const unconfirmed = { title: 'Création non confirmée', description: 'Consultez l’inventaire avant de réessayer.' };
 
 type FieldName = keyof ProvisionInput | 'slug';
 type FieldErrors = Partial<Record<FieldName, string>>;
-const fieldNames: readonly FieldName[] = ['slug', 'name', 'logoUrl', 'color', 'email'];
+const fieldNames: readonly FieldName[] = ['slug', 'name', 'color', 'email'];
 
 function businessError(field: FieldName, form: HTMLFormElement, slugPattern: string) {
   const data = new FormData(form);
@@ -23,7 +26,7 @@ function businessError(field: FieldName, form: HTMLFormElement, slugPattern: str
   }
   if (field === 'name' && !value('name').trim()) return 'Saisissez le nom de l’entreprise.';
   const result = provisionInput.safeParse({
-    name: value('name'), logoUrl: value('logoUrl'), color: value('color'), email: value('email'),
+    name: value('name'), color: value('color'), email: value('email'),
   });
   return result.success ? undefined : result.error.issues.find(issue => issue.path[0] === field)?.message;
 }
@@ -57,9 +60,12 @@ function Field({ name, label, help, invalidMessage, type, defaultValue, required
   );
 }
 
+// « Nouvel espace » (#237): the fields of the apparence are those of the page Apparence, with its preview, between the
+// fields and « Créer l’espace » on a phone, beside the fields on a computer.
 export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPattern: string }) {
   const [pending, setPending] = useState(false);
-  const [colorDraft, setColorDraft] = useState<string>(gaiaNavy);
+  const [nameDraft, setNameDraft] = useState('');
+  const draft = useBrandingDraft({ logosAction, csrf, initial: newBranding });
   const [error, setError] = useState<{ title: string; description?: string }>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const rejectedSlug = useRef<{ value: string; message: string } | undefined>(undefined);
@@ -77,23 +83,39 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
 
   function updateFeedback(field: FieldName, control: HTMLInputElement, nativeError?: string) {
     if (!control.form) return;
-    if (field === 'color') setColorDraft(control.value);
     const duplicate = field === 'slug' && rejectedSlug.current?.value === control.value.trim() ? rejectedSlug.current.message : undefined;
     const message = nativeError ?? businessError(field, control.form, slugPattern) ?? duplicate;
     setFieldErrors(previous => ({ ...previous, [field]: message }));
   }
 
+  // The colour is checked as on the page Apparence, with the other fields the browser checks.
+  function colorError(color: string) {
+    return provisionInput.safeParse({ name: 'x', color, email: 'x@example.test' }).error?.issues.find(issue => issue.path[0] === 'color')?.message;
+  }
+  function changeColor(color: string) {
+    draft.setColor(color);
+    if (fieldErrors.color) setFieldErrors(previous => ({ ...previous, color: colorError(color) }));
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
-    submitting.current = true;
     const form = event.currentTarget;
+    const invalidColor = colorError(draft.values.color);
+    if (invalidColor) {
+      flushSync(() => setFieldErrors(previous => ({ ...previous, color: invalidColor })));
+      (form.elements.namedItem('color') as HTMLInputElement).focus();
+      return;
+    }
+    submitting.current = true;
+    setError(undefined);
+    setPending(true);
     const body = new URLSearchParams();
     for (const [name, value] of new FormData(form)) {
       if (typeof value === 'string') body.append(name, value);
     }
-    setError(undefined);
-    setPending(true);
+    // A logo still on its way is waited for: it goes with the espace.
+    for (const [name, value] of Object.entries(brandingFormValues(await draft.settled()))) body.set(name, value);
     let navigating = false;
     let rejectedField: FieldName | undefined;
     try {
@@ -114,7 +136,8 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
         setFieldErrors({});
         rejectedSlug.current = undefined;
         form.reset();
-        setColorDraft(gaiaNavy);
+        setNameDraft('');
+        draft.reset(newBranding);
         setError({ title: 'Formulaire trop volumineux ou illisible', description: 'Saisissez de nouveau les informations.' });
       } else if (response.status === 401) {
         window.location.assign('/connexion');
@@ -135,63 +158,47 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
     }
   }
 
-  const swatchColor = /^#[0-9a-fA-F]{6}$/.test(colorDraft) ? colorDraft : gaiaNavy;
-
   return (
-    <form className="gaia-form workspace-create-form" aria-labelledby="main-title" action={action} method="post" onSubmit={submit}>
-      <ActionToast {...error} error />
-      <input type="hidden" name="csrf" value={csrf} />
-      <section className="workspace-create-section" aria-labelledby="create-section-space">
-        <h3 id="create-section-space">Espace</h3>
-        <fieldset disabled={pending}>
-          <legend className="sr-only">Espace</legend>
-          <Field name="slug" error={fieldErrors.slug} onFeedback={updateFeedback} label="Identifiant de l’espace" help="1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre."
-            invalidMessage="Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre."
-            pattern={slugPattern} maxLength={30} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
-        </fieldset>
-      </section>
-      <section className="workspace-create-section" aria-labelledby="create-section-appearance">
-        <h3 id="create-section-appearance">Apparence</h3>
-        <fieldset disabled={pending}>
-          <legend className="sr-only">Apparence</legend>
-          <Field name="name" error={fieldErrors.name} onFeedback={updateFeedback} label="Nom de l’entreprise" maxLength={100} autoComplete="organization" required invalidMessage="Saisissez le nom de l’entreprise." />
-          <Field name="logoUrl" error={fieldErrors.logoUrl} onFeedback={updateFeedback} label="Adresse du logo (facultatif)" help="Une URL HTTPS ou un chemin dans l’espace, par exemple /gaia.svg."
-            invalidMessage="Le logo est limité à 2 048 caractères." maxLength={2048} autoComplete="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-          <TextField id="workspace-create-color" className="gaia-text-field" name="color" defaultValue={gaiaNavy} onChange={setColorDraft} isRequired pattern="#[0-9A-Fa-f]{6}"
-            validationBehavior="aria" isInvalid={Boolean(fieldErrors.color)}>
-            <Label className="gaia-label">Couleur des actions</Label>
-            <div className="workspace-create-color-row">
-              <Input className="gaia-input workspace-create-color-input" required maxLength={7} autoComplete="off" spellCheck={false}
-                onInvalid={event => {
-                  event.preventDefault();
-                  updateFeedback('color', event.currentTarget, 'Utilisez le format #RRGGBB.');
-                  const control = event.currentTarget;
-                  if (control.form?.querySelector('input:invalid') === control) control.focus();
-                }}
-                onInput={event => {
-                  setColorDraft(event.currentTarget.value);
-                  if (fieldErrors.color) updateFeedback('color', event.currentTarget, event.currentTarget.validity.valid ? undefined : 'Utilisez le format #RRGGBB.');
-                }} />
-              {/* The colour as it is written: the swatch takes it as its accent, uncorrected. */}
-              <span className="workspace-create-color-swatch" style={{ '--gaia-accent': swatchColor } as CSSProperties} aria-hidden="true" />
-            </div>
-            <FieldFeedback reserveLine description="Au format #RRGGBB, par exemple #263E6C." error={fieldErrors.color} />
-          </TextField>
-        </fieldset>
-      </section>
-      <section className="workspace-create-section" aria-labelledby="create-section-admin">
-        <h3 id="create-section-admin">Premier administrateur</h3>
-        <fieldset disabled={pending}>
-          <legend className="sr-only">Premier administrateur</legend>
-          <Field name="email" error={fieldErrors.email} onFeedback={updateFeedback} label="Adresse e-mail" help="Vous lui transmettrez le lien d’invitation après le déploiement."
-            invalidMessage="Saisissez une adresse e-mail valide."
-            type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
-        </fieldset>
-      </section>
-      <div className="provider-form-actions">
-        <ActionButton type="submit" variant="primary" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
-        <ActionLink href="/" variant="secondary">Annuler</ActionLink>
-      </div>
-    </form>
+    <div className="workspace-create">
+      <form className="gaia-form workspace-create-form" aria-labelledby="main-title" action={action} method="post" onSubmit={submit}
+        onInvalidCapture={() => setFieldErrors(previous => ({ ...previous, color: colorError(draft.values.color) }))}
+        onInput={event => {
+          if (event.target instanceof HTMLInputElement && event.target.name === 'name') setNameDraft(event.target.value);
+        }}>
+        <ActionToast {...error} error />
+        <input type="hidden" name="csrf" value={csrf} />
+        <section className="workspace-create-section" aria-labelledby="create-section-space">
+          <h3 id="create-section-space">Espace</h3>
+          <fieldset disabled={pending}>
+            <legend className="sr-only">Espace</legend>
+            <Field name="slug" error={fieldErrors.slug} onFeedback={updateFeedback} label="Identifiant de l’espace" help="1 à 30 caractères : lettres minuscules, chiffres et tirets. Commencez par une lettre."
+              invalidMessage="Utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre."
+              pattern={slugPattern} maxLength={30} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+          </fieldset>
+        </section>
+        <section className="workspace-create-section" aria-labelledby="create-section-appearance">
+          <h3 id="create-section-appearance">Apparence</h3>
+          <fieldset disabled={pending}>
+            <legend className="sr-only">Apparence</legend>
+            <Field name="name" error={fieldErrors.name} onFeedback={updateFeedback} label="Nom de l’entreprise" maxLength={100} autoComplete="organization" required invalidMessage="Saisissez le nom de l’entreprise." />
+            <BrandingFields draft={{ ...draft, setColor: changeColor }} colorError={fieldErrors.color} isDisabled={pending} />
+          </fieldset>
+        </section>
+        <section className="workspace-create-section" aria-labelledby="create-section-admin">
+          <h3 id="create-section-admin">Premier administrateur</h3>
+          <fieldset disabled={pending}>
+            <legend className="sr-only">Premier administrateur</legend>
+            <Field name="email" error={fieldErrors.email} onFeedback={updateFeedback} label="Adresse e-mail" help="Vous lui transmettrez le lien d’invitation après le déploiement."
+              invalidMessage="Saisissez une adresse e-mail valide."
+              type="email" autoComplete="off" maxLength={254} autoCorrect="off" spellCheck={false} required />
+          </fieldset>
+        </section>
+        <GaiaBrandingPreview branding={previewOf(nameDraft.trim() ? nameDraft : 'Nom de l’entreprise', draft.values, gaiaNavy)} />
+        <div className="provider-form-actions">
+          <ActionButton type="submit" variant="primary" isPending={pending} pendingLabel="Création en cours…">Créer l’espace</ActionButton>
+          <ActionLink href="/" variant="secondary">Annuler</ActionLink>
+        </div>
+      </form>
+    </div>
   );
 }

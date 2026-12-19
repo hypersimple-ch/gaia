@@ -428,6 +428,7 @@ const brands = (page) => page.evaluate(() => Object.fromEntries([...document.que
 
 test('the brand shows the logo alone; the name only without a logo or when the logo fails, on two lines then « … » on a computer, one on a phone', async (t) => {
   const long = 'Fiduciaire et Gérance du Léman SA, succursale de Lausanne, de la Riviera, du Chablais vaudois et de la Broye fribourgeoise';
+  const word = `Atelier des Alpes ${'W'.repeat(82)}`;
   for (const [width, lines] of [[1366, 2], [390, 1]]) {
     const page = await openBench(browser, '/marque', { width });
     t.after(() => page.close());
@@ -437,8 +438,49 @@ test('the brand shows the logo alone; the name only without a logo or when the l
       echec: { logo: false, room: false, name: 'Carbone Architectes', lines: 1, cut: false, read: 'Carbone Architectes' },
       court: { logo: false, room: false, name: 'Rouge Conseil', lines: 1, cut: false, read: 'Rouge Conseil' },
       long: { logo: false, room: false, name: long, lines, cut: true, read: long },
+      mot: { logo: false, room: false, name: word, lines, cut: true, read: word },
+      ...Object.fromEntries([['jaune', 'Miel du Jura'], ['blanc', 'Neige SA'], ['plaque', 'Pastel & Cie'], ['fond-clair', 'Pastel & Fils']]
+        .map(([id, read]) => [id, { logo: true, room: true, name: null, lines: 0, cut: false, read }])),
     }, `à ${width} px`);
   }
+});
+
+test('a name with a word longer than the screen breaks it, on one line then « … », and never widens the page, even at 320 px', async (t) => {
+  const page = await openBench(browser, '/marque', { width: 320 });
+  t.after(() => page.close());
+  assert.deepEqual(await page.evaluate(() => {
+    const name = document.querySelector('[data-cas="mot"] .gaia-brand-name');
+    return { scrolls: document.documentElement.scrollWidth > innerWidth, inside: name.getBoundingClientRect().right <= innerWidth };
+  }), { scrolls: false, inside: true });
+});
+
+// A logo too clear for the light backgrounds (#234), as the brand shows it: the file shown, through a mask at the
+// colour Gaia keeps for it, on a plate, or as it is, and the colour of the mask or of the plate.
+test('a logo too clear shows the logo for a light background, else its single colour through a mask, else a plate of the couleur primaire', async (t) => {
+  const page = await openBench(browser, '/marque', { width: 1366 });
+  t.after(() => page.close());
+  const shown = await page.evaluate(() => Object.fromEntries(['logo', 'jaune', 'blanc', 'plaque', 'fond-clair'].map((id) => {
+    const brand = document.querySelector(`[data-cas="${id}"] .gaia-brand`);
+    const wrapper = brand.querySelector('.gaia-brand-logo');
+    const mask = brand.querySelector('.gaia-brand-mask');
+    const image = brand.querySelector('img');
+    return [id, {
+      correction: wrapper?.dataset.correction ?? 'none',
+      colour: mask ? getComputedStyle(mask).backgroundColor : wrapper ? getComputedStyle(wrapper).backgroundColor : null,
+      masked: mask ? getComputedStyle(mask).maskImage === `url("${image.src}")` : null,
+      // The mask and the plate keep the room of a logo: the height of a logo.
+      height: Math.round((wrapper ?? image).getBoundingClientRect().height),
+      file: image.src.includes(encodeURIComponent('#3B2F0B')) ? 'pour fond clair ou lisible' : 'logo',
+    }];
+  })));
+  assert.deepEqual(shown, {
+    logo: { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' },
+    jaune: { correction: 'mask', colour: 'rgb(229, 164, 44)', masked: true, height: 44, file: 'logo' },
+    // The couleur primaire, corrected as the screens paint it.
+    blanc: { correction: 'mask', colour: 'rgb(208, 0, 19)', masked: true, height: 44, file: 'logo' },
+    plaque: { correction: 'plate', colour: 'rgb(38, 62, 108)', masked: null, height: 44, file: 'logo' },
+    'fond-clair': { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' },
+  });
 });
 
 // What moves or changes size, as CSS writes it: a transform, a position, a size or a margin.
