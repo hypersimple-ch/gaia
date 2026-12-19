@@ -1027,3 +1027,39 @@ test('editing the first message of an existing conversation never purges the roo
   const rootSnapshot = await f.select(initial.variantId);
   assert.deepEqual(texts(rootSnapshot), ['Message initial conservé', 'Réponse fictive 1']);
 });
+
+// On a phone with a touch screen (#317): each isolated command of the chat keeps its look and reaches 44 px by
+// an invisible zone; the rows of the history and the links of the bar, too close to each other for such a zone,
+// are 44 px high themselves. On a computer, a row of one line of title is 34 px high, as a link of the bar.
+test('web: on a touch screen of a phone, the commands of the chat reach 44 px and the rows of the bar are 44 px high', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  assert.equal((await f.complete('Message original')).status, 'complete');
+  const page = await signedInPage(t, f, { port, origin });
+  const rowOf = (title) => title.locator('xpath=..');
+  const height = async (locator) => Math.round((await locator.boundingBox()).height);
+  await page.goto(`${origin}/?thread=${f.id}`);
+  const title = page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Message original', exact: true });
+  await title.waitFor();
+  assert.equal(await height(rowOf(title)), 34, 'Ligne de l’historique sur ordinateur');
+  assert.equal(await height(page.getByRole('link', { name: 'Réglages' })), 34, 'Lien de la barre sur ordinateur');
+  const { withTouchPage, assertTouchZones } = await import('../../../scripts/recette-touch-zone.mjs');
+  await withTouchPage(page, `${origin}/?thread=${f.id}`, async (touch) => {
+    touch.setDefaultTimeout(15_000);
+    await touch.getByRole('log').getByText('Réponse fictive 1', { exact: true }).waitFor();
+    await assertTouchZones([
+      [touch.getByRole('button', { name: 'Copier', exact: true }), 32],
+      [touch.getByRole('button', { name: /^Modèle/ }), 32],
+    ]);
+    await touch.getByRole('button', { name: 'Navigation' }).click();
+    const history = touch.getByRole('navigation', { name: 'Historique privé' });
+    const touchTitle = history.getByRole('button', { name: 'Message original', exact: true });
+    await touchTitle.waitFor();
+    assert.equal(await height(rowOf(touchTitle)), 44, 'Ligne de l’historique au téléphone');
+    assert.equal(await height(touch.getByRole('link', { name: 'Réglages' })), 44, 'Lien de la barre au téléphone');
+    await assertTouchZones([
+      [history.getByRole('button', { name: 'Actions sur Message original' }), 32],
+      [touch.getByRole('button', { name: /Nouvelle conversation/ }), 40],
+    ]);
+  });
+});
