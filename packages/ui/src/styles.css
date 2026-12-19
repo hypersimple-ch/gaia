@@ -396,7 +396,7 @@ body {
   background: var(--surface);
   color: var(--foreground);
 }
-.gaia-action-button[data-variant="secondary"]:where([data-hovered]:not([data-pending])) {
+.gaia-action-button[data-variant="secondary"]:where([data-hovered]:not([data-pending], [aria-disabled="true"])) {
   background: var(--gaia-secondary-hover, var(--survol-secondaire));
 }
 /* A link drawn as a button (ActionLink) gets no data-hovered from React Aria: it takes the hover of its button by
@@ -495,7 +495,7 @@ body {
   border-radius: var(--field-radius);
   background: var(--surface);
   color: var(--foreground);
-  line-height: 1.5;
+  line-height: 1.55;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 .gaia-input::placeholder { color: var(--muted); }
@@ -1172,6 +1172,8 @@ body {
   font: inherit;
 }
 
+/* An action that waits for the one in progress (aria-disabled) is faded, as a control that is off. */
+.gaia-modal-footer > .gaia-button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .gaia-modal-footer {
   display: flex;
   flex-wrap: wrap;
@@ -1218,6 +1220,9 @@ body {
   border: 1px solid var(--field-border);
   border-radius: 4px;
   color: var(--accent-foreground);
+}
+@supports (corner-shape: squircle) {
+  .gaia-checkbox-indicator { corner-shape: squircle; }
 }
 .gaia-checkbox-indicator svg { inline-size: 0.875rem; block-size: 0.875rem; visibility: hidden; }
 .gaia-checkbox[data-selected] .gaia-checkbox-indicator { background: var(--accent); border-color: var(--accent); }
@@ -1962,7 +1967,7 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   align-items: center;
   gap: 0.625rem;
   inline-size: 100%;
-  block-size: 2.125rem;
+  min-block-size: 2.125rem;
   padding: 0 0.875rem;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -2137,6 +2142,8 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   .gaia-sidebar, .gaia-sidebar[data-collapsed] { inline-size: auto; transition: none; }
   .gaia-sidebar > .gaia-sidebar-panel, .gaia-sidebar[data-collapsed] > .gaia-sidebar-panel { position: static; inline-size: auto; opacity: 1; visibility: visible; transition: none; }
   .gaia-sidebar-toggle, .gaia-sidebar-rail { display: none; }
+  /* A line of the bar is 44 px high on a phone (DESIGN.md, sidebar-item-telephone). */
+  .gaia-sidebar-item { min-block-size: 2.75rem; }
 }
 @media (width <= 60rem) {
   .gaia-sidebar[data-top-bar-under="60rem"], .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] { inline-size: auto; transition: none; }
