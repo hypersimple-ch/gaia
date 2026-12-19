@@ -1124,6 +1124,11 @@ affichée en `rouge-texte` (`#B9453B`), à la place de l’aide facultative (`de
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
 L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
 erreur tant que le champ n’est pas invalide.
+Quand un refus vaut pour tout un groupe de champs (par exemple les réglages du chat
+d’un espace), utiliser `GaiaFieldGroup` de `@gaia/ui` : une seule phrase en
+`rouge-texte`, sous le groupe, sur une ligne réservée. Chaque champ du groupe passe en
+erreur et désigne cette phrase ; après le refus, le focus va au premier champ du groupe.
+La phrase s’efface dès qu’on modifie le réglage.
 Le texte d’aide d’une case à cocher suit son libellé à 4 px (`ligne-de-liste`), aligné sur lui.
 Le rouge canonique (`#D4574E`) n’est jamais un texte : il dessine le contour du
 bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse,
