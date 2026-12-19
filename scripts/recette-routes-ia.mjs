@@ -262,6 +262,78 @@ try {
   await page.goto(`${origin}/workspaces/jura/catalogue`);
   await page.locator('.assignments-route-row', { hasText: 'Courant' }).getByText('600 / 900 crédits IA par million de tokens (entrée / sortie)').waitFor();
 
+  // Réglages du chat de l’espace (#315): the console refuses one of the three settings; its sentence shows under
+  // the group, each control of the group points to it as its error, and the focus goes to the first one. The form
+  // cannot send what the console refuses: the settings are changed on their way, so the refusal is the console's.
+  const chatSettings = page.getByRole('form', { name: 'Réglages du chat de l’espace' });
+  const saveChatSettings = chatSettings.getByRole('button', { name: 'Enregistrer les réglages du chat' });
+  async function chatSettingsShown() {
+    await page.goto(`${origin}/workspaces/alpes/catalogue`);
+    await saveChatSettings.waitFor();
+    // Hydrated: before that, a press would send the form without the console's script.
+    await page.waitForFunction(button => Object.keys(button).some(key => key.startsWith('__reactProps$')), await saveChatSettings.elementHandle());
+  }
+  // Each element of the form announced invalid, as « name → the text its aria-errormessage points to », when that
+  // text shows under every element announced invalid; « name → aucun message » otherwise.
+  const announcedErrors = () => chatSettings.evaluate(form => {
+    const nameOf = element => element.getAttribute('aria-label')
+      ?? ((element.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ')
+      || element.labels?.[0]?.textContent.trim() || element.tagName);
+    const invalid = [...form.querySelectorAll('[aria-invalid="true"]')];
+    const bottom = Math.max(...invalid.map(element => (element.closest('label') ?? element).getBoundingClientRect().bottom));
+    return invalid.map(element => {
+      const message = document.getElementById(element.getAttribute('aria-errormessage') ?? '');
+      const under = message?.checkVisibility() && message.getBoundingClientRect().top >= bottom - 1;
+      return `${nameOf(element)} → ${under ? message.textContent.trim() : 'aucun message'}`;
+    });
+  });
+  for (const { field, change, sentence, invalid, focused, modify } of [
+    {
+      field: 'descriptions',
+      change: settings => ({ ...settings, descriptions: { [settings.defaultRouteId]: 'x'.repeat(301) } }),
+      sentence: 'Chaque description compte au plus 300 caractères et nomme une affectation de chat.',
+      invalid: ['Description de Rapide'],
+      focused: chatSettings.getByRole('textbox', { name: 'Description de Rapide', exact: true }),
+      modify: control => control.fill('Réponses courtes.'),
+    },
+    {
+      field: 'defaultRouteId',
+      change: settings => ({ ...settings, defaultRouteId: 'inconnu!' }),
+      sentence: 'Le modèle par défaut nomme une affectation de chat.',
+      invalid: ['Modèle de chat par défaut'],
+      focused: chatSettings.getByRole('radio', { name: 'Rapide', exact: true }),
+    },
+    {
+      field: 'fallbackOrder',
+      change: settings => ({ ...settings, fallbackOrder: [settings.defaultRouteId, settings.defaultRouteId] }),
+      sentence: 'L’ordre des secours nomme des affectations de chat distinctes.',
+      invalid: ['Rapide'],
+      focused: chatSettings.getByRole('checkbox', { name: 'Rapide', exact: true }),
+      modify: control => control.press('Space'),
+    },
+  ]) {
+    await chatSettingsShown();
+    await page.route(`${origin}/api/workspaces/alpes/assignments/chat`, route => {
+      const form = new URLSearchParams(route.request().postData() ?? '');
+      form.set('settings', JSON.stringify(change(JSON.parse(form.get('settings')))));
+      return route.continue({ postData: form.toString() });
+    }, { times: 1 });
+    const [refusal] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${origin}/api/workspaces/alpes/assignments/chat`),
+      saveChatSettings.click(),
+    ]);
+    assert.equal(refusal.status(), 400, `Refus de la console : ${field}`);
+    assert.equal((await refusal.json()).field, field, `Réglage refusé par la console : ${field}`);
+    await chatSettings.getByText(sentence, { exact: true }).waitFor();
+    assert.deepEqual(await announcedErrors(), invalid.map(name => `${name} → ${sentence}`), `Erreur de ${field} sous son groupe`);
+    assert.ok(await focused.evaluate(element => element === document.activeElement), `Focus sur le premier réglage en erreur : ${field}`);
+    if (modify) {
+      await modify(focused);
+      await chatSettings.getByText(sentence, { exact: true }).waitFor({ state: 'detached' });
+      assert.deepEqual(await announcedErrors(), [], `Erreur de ${field} effacée après modification`);
+    }
+  }
+
   // Round-trip: Alpes › Routes IA -> click Production -> /service-ia?connexion=... under Console fournisseur
   // -> click Alpes -> GaiaBreadcrumb (Espaces › Alpes › Routes IA) + Retour à Orion / Production -> click back.
   await page.goto(`${origin}/workspaces/alpes/catalogue`);
@@ -307,7 +379,7 @@ try {
   assert.equal(blockedContent.includes(prodKey), false);
   assert.equal(blockedContent.includes(essaisKey), false);
 
-  console.log('OK : Routes IA (#203) — redirection /assignments, lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, aller-retour Service IA, retour Espaces filtré et espace bloqué.');
+  console.log('OK : Routes IA (#203) — redirection /assignments, lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, refus des réglages du chat sous leur groupe (#315), aller-retour Service IA, retour Espaces filtré et espace bloqué.');
 } finally {
   await harness.close();
 }
