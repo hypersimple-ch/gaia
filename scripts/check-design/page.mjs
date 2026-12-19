@@ -34,11 +34,12 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
 // fields marked invalid without an error sentence; the pictograms placed before a text; when `narrow` is
 // set, the overflow of the document; the clipped texts, but for the name of the company (`entreprise`) when it
-// ends in « … » because it needs to; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
+// ends in « … » because it needs to, or sits beside the logo (`logo`, an address); with `decodeLogo`, the
+// images that show the logo, each decoded. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
 // pictograms that are not in the colour of the text beside them. A hidden element is not on screen: it is
 // left out. An exempted element is only counted. The focus indicators are measured only when `surveyFocus` is
 // set: measuring them moves the focus, and a page may change when it does.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, surveyFocus, primaries, narrow, forcedColours, logo, logoName, entreprise }) {
+async function collect({ components, exceptions, interactive, properties, surveyPaint, surveyFocus, primaries, narrow, forcedColours, logo, logoName, decodeLogo, entreprise }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -184,7 +185,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   return {
     components: componentsFound, surfaces: surfaces.nodes, exceptions: exceptionsFound, unknown, painted,
     legibility: await survey(), errors: invalidWithoutSentence(),
-    overflow: narrow ? overflowing() : null, clipped: clippedTexts(), logos: await logos(),
+    overflow: narrow ? overflowing() : null, clipped: clippedTexts(), logos: decodeLogo ? await logos() : [],
     pictograms: pictogramsBesideTexts(),
   };
 
@@ -849,6 +850,18 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
 }
 
+// Runs in the page: collect, once for each reading, with what they share, one after the other in the same
+// task. Collect only waits for promises that are already settling, so the page does not run in between, but
+// when it decodes the logo or measures the focus: the readings that do come last, the focus last of all.
+// The function carries the text of collect, as the page gets the text of the function it runs, not what it
+// refers to.
+const collectEach = new Function('{ shared, readings }', `const collect = ${collect};
+  return (async () => {
+    const all = [];
+    for (const reading of readings) all.push(await collect({ ...shared, ...reading }));
+    return all;
+  })();`);
+
 // Lengths are compared in pixels. The tolerance absorbs the rounding of layout, far below what an eye or a
 // 1px drift can show.
 const layoutTolerance = 0.05;
@@ -1162,8 +1175,8 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 // colours of pictograms. A page that is not under forced colours with `forcedColours`, or is under them
 // without, stops the inspection. The rule of overflow, and the phone variants of the component entries,
 // apply when the page is at most 390 px wide. A selector exception that names one rule exempts its elements
-// from that rule only: the page is gathered once more for each rule such exceptions name, before the focus
-// is measured, which may change the page. Each finding names
+// from that rule only: the page is gathered once more for each rule such exceptions name, at the same moment as
+// the first gathering, and before the focus is measured, which may change the page. Each finding names
 // its rule, the element, the value found and what is expected; a component finding also names its component,
 // its selector and what it compares (`property`). A finding on an element with or without an entry gives its
 // box (`box`, see boxOf in collect). Height, width and size are those of the element's border box as it is
@@ -1199,29 +1212,38 @@ export function screenCheck(header) {
       .map((element) => ({ element, role }))))).flat();
     const narrow = isNarrow(page);
     const pageWidth = page.viewportSize()?.width;
-    // What the page shows, gathered once, with the given selector exceptions exempting the elements they match;
-    // with `focus`, the focus indicators too.
-    async function gather(exempting, { focus }) {
-      const collected = await page.evaluate(collect, {
+    // What the page shows, gathered once for each of `readings`, with its selector exceptions (`exempting`)
+    // exempting the elements they match; with `focus`, the focus indicators too. All the gatherings are made in
+    // one go, without letting the page run in between: each sees the page at the same moment.
+    async function gather(readings) {
+      const shared = {
         components: compared.map(({ selectors }) => ({ selectors })),
-        exceptions: exempting.map(({ selector }) => ({ selector })),
         interactive,
         properties,
         surveyPaint: nuitTokens.length > 0,
-        surveyFocus: focus,
         primaries: primarySelectors,
         narrow,
         forcedColours,
         logo: apparence.logo?.url ?? null,
         logoName: apparence.logo?.name ?? null,
         entreprise: apparence.entreprise ?? null,
+      };
+      const all = await page.evaluate(collectEach, {
+        shared,
+        readings: readings.map(({ exempting, focus, decodeLogo }) => ({
+          exceptions: exempting.map(({ selector }) => ({ selector })),
+          surveyFocus: focus,
+          decodeLogo,
+        })),
       });
-      for (const [index, exception] of exempting.entries()) {
-        const { unreadable, matched } = collected.exceptions[index];
-        if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
-        if (matched) usedExceptions.add(exception);
+      for (const [position, { exempting }] of readings.entries()) {
+        for (const [index, exception] of exempting.entries()) {
+          const { unreadable, matched } = all[position].exceptions[index];
+          if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
+          if (matched) usedExceptions.add(exception);
+        }
       }
-      return collected;
+      return all;
     }
     // Under reduced motion, what the page has moved since it opened, and still moves.
     const movements = forcedColours ? await page.evaluate(movementsOf) : [];
@@ -1231,15 +1253,24 @@ export function screenCheck(header) {
       // Measuring the focus moves it, and a page may change when it does (a menu closes, an option is no
       // longer the one in focus): one gathering measures it, the last, so that each sees the page as it was
       // first shown. It is the gathering of the rule of the focus, when exceptions name that rule.
+      // Decoding the logo lets the page run: the readings that decode it come after those that do not, the one of
+      // the other rules first, and the focus is measured last of all.
       const focusRule = 'contraste-focus';
-      const ofRule = async (rule, own, focus) => judge(await gather([...everyRule, ...own], { focus })).filter((finding) => finding.rule === rule);
-      const exempted = [];
-      for (const [rule, own] of oneRule) if (rule !== focusRule) exempted.push(...await ofRule(rule, own, false));
-      const findings = [
-        ...judge(await gather(everyRule, { focus: !oneRule.has(focusRule) })).filter((finding) => !oneRule.has(finding.rule)),
-        ...exempted,
-        ...(oneRule.has(focusRule) ? await ofRule(focusRule, oneRule.get(focusRule), true) : []),
+      const ofLogo = (rule) => rule.startsWith('logo-');
+      const ofRule = ([rule, own]) => ({ rule, exempting: [...everyRule, ...own], focus: false, decodeLogo: ofLogo(rule) });
+      const ruled = [...oneRule].filter(([rule]) => rule !== focusRule);
+      const others = { rule: null, exempting: everyRule, focus: !oneRule.has(focusRule), decodeLogo: true };
+      const readings = [
+        ...ruled.filter(([rule]) => !ofLogo(rule)).map(ofRule),
+        others,
+        ...ruled.filter(([rule]) => ofLogo(rule)).map(ofRule),
+        ...(oneRule.has(focusRule) ? [{ ...ofRule([focusRule, oneRule.get(focusRule)]), focus: true }] : []),
       ];
+      const gathered = await gather(readings);
+      const judged = new Map(readings.map((reading, index) => [reading, judge(gathered[index])
+        .filter((finding) => (reading.rule ? finding.rule === reading.rule : !oneRule.has(finding.rule)))]));
+      // Those of the gathering without them first, then each rule as exceptions name it.
+      const findings = [others, ...readings.filter((reading) => reading !== others)].flatMap((reading) => judged.get(reading));
       // A rule an exception could not name would be a rule no exception can silence.
       const unnamed = findings.find((finding) => !screenRules.includes(finding.rule));
       if (unnamed) throw Error(`règle « ${unnamed.rule} » absente de screenRules (scripts/check-design/design.mjs).`);
