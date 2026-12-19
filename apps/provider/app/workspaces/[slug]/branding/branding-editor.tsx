@@ -108,6 +108,9 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
   // again, without a notification.
   const [readFailure, setReadFailure] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  // An apparence read that the page cannot show (an answer of another shape) is no refusal to explain in the
+  // box: the page fails, and the console says it is unavailable (app/error.tsx).
+  const [broken, setBroken] = useState<{ error: unknown }>();
   const submitting = useRef(false);
   const saveButton = useRef<HTMLButtonElement>(null);
   const verifyButton = useRef<HTMLButtonElement>(null);
@@ -128,7 +131,12 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     let active = true;
     void result.then((value) => {
       if (active) {
-        showSaved(value);
+        try {
+          showSaved(value);
+        } catch (error) {
+          setBroken({ error });
+          return;
+        }
         if (!value.confirmed) {
           setFeedback(unconfirmed);
           setToVerify(true);
@@ -149,7 +157,12 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
     setFeedback(undefined);
     try {
       const value = await readSaved(action, csrf);
-      showSaved(value);
+      try {
+        showSaved(value);
+      } catch (error) {
+        setBroken({ error });
+        return;
+      }
       setReadFailure(undefined);
       setToVerify(!value.confirmed);
       setFeedback(value.confirmed ? confirmation : unconfirmed);
@@ -228,6 +241,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
 
   const changed = baseline !== undefined && (name !== baseline.name || changedFrom(draft.values, baseline.values));
   const shownColor = baseline && /^#[0-9a-f]{6}$/i.test(baseline.values.color) ? baseline.values.color : gaiaNavy;
+  if (broken) throw broken.error;
 
   return (
     <>
