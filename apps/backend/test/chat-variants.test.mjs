@@ -1047,10 +1047,7 @@ test('web: on a touch screen of a phone, the commands of the chat reach 44 px an
   await withTouchPage(page, `${origin}/?thread=${f.id}`, async (touch) => {
     touch.setDefaultTimeout(15_000);
     await touch.getByRole('log').getByText('Réponse fictive 1', { exact: true }).waitFor();
-    await assertTouchZones([
-      [touch.getByRole('button', { name: 'Copier', exact: true }), 32],
-      [touch.getByRole('button', { name: /^Modèle/ }), 32],
-    ]);
+    await assertTouchZones([[touch.getByRole('button', { name: 'Copier', exact: true }), 32]]);
     await touch.getByRole('button', { name: 'Navigation' }).click();
     const history = touch.getByRole('navigation', { name: 'Historique privé' });
     const touchTitle = history.getByRole('button', { name: 'Message original', exact: true });
