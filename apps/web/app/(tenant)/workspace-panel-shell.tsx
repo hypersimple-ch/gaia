@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { backendUrl, getMember } from "../../lib/backend";
+import { sidebarPreference } from "../../lib/sidebar-preference";
 import { groupHistory, type HistoryThread } from "./history-groups";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import "./workspace-panel-shell.css";
@@ -23,7 +24,7 @@ export async function loadTenantPanelContext({ requireAdmin = false }: { require
     .then(async (response) => (response.ok ? await response.json() as HistoryThread[] : null))
     .catch(() => null);
 
-  return { member, history };
+  return { member, history, sidebarCollapsed: sidebarPreference.collapsedIn(cookie) };
 }
 
 /**
@@ -33,6 +34,7 @@ export async function loadTenantPanelContext({ requireAdmin = false }: { require
 export function WorkspacePanelShell({
   member,
   history,
+  sidebarCollapsed,
   section,
   wrapperClassName,
   headingId,
@@ -41,6 +43,8 @@ export function WorkspacePanelShell({
 }: {
   member: { email: string; role: string; feedbackEnabled: boolean };
   history: HistoryThread[] | null;
+  /** The bar arrives folded into its rail: what the browser kept (loadTenantPanelContext). */
+  sidebarCollapsed: boolean;
   section: "administration" | "reglages";
   wrapperClassName: string;
   headingId: string;
@@ -54,6 +58,12 @@ export function WorkspacePanelShell({
         admin={member.role === "admin"}
         section={section}
         collectsFeedback={member.feedbackEnabled}
+        defaultCollapsed={sidebarCollapsed}
+        // Folded, the same two destinations as the top of the open bar.
+        railTop={[
+          { id: "search", label: "Rechercher", icon: "loupe", href: "/?search=1" },
+          { id: "new", label: "Nouvelle conversation", icon: "plus", variant: "new", href: "/?new=1" },
+        ]}
       >
         <a className="workspace-nav-link" href="/?search=1"><Pictogram name="loupe" />Rechercher</a>
         <a className="workspace-admin-new" href="/?new=1"><Pictogram name="plus" />Nouvelle conversation</a>

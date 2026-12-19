@@ -7,12 +7,13 @@ import "./reglages.css";
 export const metadata: Metadata = { title: tabTitle("Réglages") };
 
 export default async function SettingsPage() {
-  const { member, history } = await loadTenantPanelContext();
+  const { member, history, sidebarCollapsed } = await loadTenantPanelContext();
 
   return (
     <WorkspacePanelShell
       member={member}
       history={history}
+      sidebarCollapsed={sidebarCollapsed}
       section="reglages"
       wrapperClassName="tenant-settings"
       headingId="reglages-heading"

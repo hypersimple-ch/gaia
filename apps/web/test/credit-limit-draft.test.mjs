@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { creditLimitChanges, parseCreditLimit } from '../app/(tenant)/administration/credit-limit-draft.ts';
+import { creditLimitChanges, creditLimitTyped, parseCreditLimit } from '../app/(tenant)/administration/credit-limit-draft.ts';
 
 test('parseCreditLimit treats blank as null, accepts non-negative 32-bit integers, and rejects invalid inputs', () => {
   assert.equal(parseCreditLimit(''), null);
@@ -37,4 +37,12 @@ test('creditLimitChanges detects setting, updating, and clearing limits while ig
     { memberId: 'b', previousLimit: 100, limit: null },
     { memberId: 'c', previousLimit: null, limit: 0 },
   ]);
+});
+
+test('creditLimitTyped says a limit is in progress once a value is typed, valid or not, until the draft is saved or dropped', () => {
+  const draft = { cycleId: 'c', previousLimits: {}, values: {}, pending: false, error: '' };
+  assert.equal(creditLimitTyped(null), false);
+  assert.equal(creditLimitTyped(draft), false);
+  assert.equal(creditLimitTyped({ ...draft, previousLimits: { a: null }, values: { a: '40' } }), true);
+  assert.equal(creditLimitTyped({ ...draft, previousLimits: { a: 40 }, values: { a: 'abc' } }), true);
 });

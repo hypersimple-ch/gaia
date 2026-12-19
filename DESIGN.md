@@ -320,6 +320,30 @@ components:
     rounded: "{rounded.controle}"
     minHeight: "34px"
     padding: "5px 13px"
+  # Bande de la barre latérale repliée. Fond : celui de la barre, de `barre-haut` à `barre-bas`.
+  sidebar-rail:
+    width: "64px"
+    borderColor: "{colors.barre-filet}"
+    borderWidth: "0 1px 0 0"
+  sidebar-rail-item:
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    size: "40px"
+  sidebar-rail-item-selected:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    size: "40px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
+  # « + » de la bande, comme « Nouvelle conversation ».
+  sidebar-rail-new:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    size: "40px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
   # Champ de renommage du titre, dans l’en-tête de la conversation.
   title-field:
     backgroundColor: "{colors.blanc}"
@@ -589,6 +613,10 @@ selecteurs:
   sidebar-item-selected: [".chat-history-row[data-selected]:not([data-editing])", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
   sidebar-item-field: [".gaia-title-field[data-multiline] .gaia-title-field-input:not([readonly])"]
   sidebar-item-field-pending: [".gaia-title-field[data-multiline] .gaia-title-field-input[readonly]"]
+  sidebar-rail: [".gaia-sidebar-rail"]
+  sidebar-rail-item: [".gaia-sidebar-rail-item:not([aria-current], .gaia-sidebar-rail-new)"]
+  sidebar-rail-item-selected: [".gaia-sidebar-rail-item[aria-current]"]
+  sidebar-rail-new: [".gaia-sidebar-rail-new"]
   title-field: [".gaia-title-field:not([data-multiline]) .gaia-title-field-input:not([readonly])"]
   confirmation-card: prevue
   dialog: [".gaia-modal"]
@@ -610,7 +638,7 @@ selecteurs:
   menu-item-destructive: [".gaia-dropdown-item[data-destructive]", '.chat-history-popover [role="menuitem"][data-destructive]']
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
-  avatar: [".workspace-avatar"]
+  avatar: [".workspace-avatar", ".gaia-sidebar-avatar"]
   search-highlight: [".chat-result mark"]
   alert-info: [".notice:not([data-error])"]
   composer-status: [".chat-composer-status:not([data-error])"]
@@ -646,6 +674,12 @@ exceptions:
     raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
   - selecteur: ".chat-copy:hover, .chat-history-menu:hover, .chat-history-search > button:hover"
     raison: "Survol des boutons à pictogramme du chat : son fond pâle (#E5E8ED), sous 3:1 et qui ne suit pas la couleur de l'espace, est gardé par décision du responsable du design (#245)."
+  - selecteur: '.gaia-sidebar-item[data-current="true"], [data-sidebar-current], .gaia-sidebar-rail-item[aria-current]'
+    regle: "contraste-selection"
+    raison: "Ligne ou page en cours d'une barre latérale et de sa bande : pastille blanche en relief (contour gris-contour, sous 3:1), gardée par décision du responsable du design (#250, #326)."
+  - selecteur: ".gaia-sidebar-rail-item:hover"
+    regle: "contraste-controle"
+    raison: "Survol d'un bouton de la bande : même fond survol-barre que les lignes de la barre, sous 3:1, gardé par décision du responsable du design (#326)."
 ---
 
 # Design System: Gaia
@@ -671,6 +705,8 @@ Dans une barre latérale, la ligne en cours (la conversation ouverte, la page ou
 une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « ligne
 choisie » (`0 1px 2px` à 20 %, `0 3px 8px` à 14 %), dans l’application comme dans la
 console. C’est la seule ligne de la barre qui porte une ombre.
+
+**Barre latérale repliée.** Sur ordinateur, dans l’application comme dans la console, un bouton à pictogramme seul (`barre`), en haut à droite de la barre à la hauteur de la marque, replie la barre en une bande de 64 px ; son nom et son infobulle disent « Replier la barre latérale » ou « Afficher la barre latérale ». La bande garde les commandes de la barre, dans son ordre, en boutons de 40 px : en haut ce même bouton, puis « Rechercher » et « Nouvelle conversation », blanc et cerclé comme dans la barre ; en bas « Espace de travail », « Administration », « Réglages », « Donner votre avis » et les initiales du compte. Dans la console : « Espaces », « Service IA » et « Avis », puis les initiales. La bande ne montre pas de logo. Chaque commande fait son travail sans rouvrir la barre ; seul le bouton `barre` la rouvre, et le focus le suit quand il change de place. Une infobulle à droite de la bande donne le libellé de chaque commande (l’adresse pour les initiales) ; les initiales ouvrent le menu du compte à droite de la bande. La page en cours porte la pastille en relief de la barre. Barre ouverte ou repliée, un second appui sur la commande de la page ou de ce qui est ouvert ramène là où l’on était ; Échap fait de même pour ce qui s’ouvre un moment (la recherche, une nouvelle conversation encore vide, le menu du compte, un dialogue), jamais pour une page entière, et ne replie jamais la barre. Rien ne ramène en arrière si un texte non enregistré se perdrait. De retour dans une conversation, le curseur est dans la zone de saisie ; sur une autre page, le focus va sur son titre ; un menu et un dialogue le rendent à leur commande. La barre est ouverte à la première visite et garde son état d’une visite à l’autre. Elle se replie en `sortie` et s’ouvre en `entree`, la barre et la bande se remplaçant en fondu de 150 ms ; en mouvement réduit, la largeur change d’un coup et seul le fondu reste (200 ms à l’ouverture, 150 ms à la fermeture). Sur téléphone, rien ne change : la barre reste en haut. En couleurs forcées, chaque bouton de la bande a son contour, et la page en cours un contour de 2 px dans la couleur de sélection.
 
 **Marque de l'espace.** Sur la page de connexion comme en haut de la barre latérale, le
 logo de l'entreprise s'affiche seul, sauf si la case « Afficher aussi le nom de
@@ -723,8 +759,9 @@ l’application comme dans la console, dans les dialogues aussi ; sur écran tac
 zone de toucher invisible de 44 px l’entoure sans changer son dessin (décision du
 12.12.2026). Les cartes de connexion et d’invitation gardent leurs boutons `lg` de
 44 px, comme leurs champs. Un bouton à pictogramme seul fait 32 px partout, pictogramme
-en `gris-texte` (en `obsidienne` pour l’actualisation, `button-refresh`), dans la même
-zone de 44 px sur écran tactile.
+en `gris-texte` (en `obsidienne` pour l’actualisation, `button-refresh`), sauf dans la
+bande de la barre repliée : 40 px et pictogramme en `obsidienne`, comme les lignes de la
+barre qu’il remplace, dans la même zone de 44 px sur écran tactile.
 La console se signale à la racine de son document (`.gaia-console` sur `<html>`), pour
 que ses dialogues et ses menus, ouverts dans un portail, en relèvent aussi : ses
 écrans ne choisissent pas de taille, et ses boutons ont la hauteur de ceux de

@@ -36,8 +36,9 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // set, the overflow of the document; the clipped texts, but for the name of the company (`entreprise`) when it
 // ends in « … » because it needs to; when `logo` (an address) is set, the images that show it. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
 // pictograms that are not in the colour of the text beside them. A hidden element is not on screen: it is
-// left out. An exempted element is only counted.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, primaries, narrow, forcedColours, logo, logoName, entreprise }) {
+// left out. An exempted element is only counted. The focus indicators are measured only when `surveyFocus` is
+// set: measuring them moves the focus, and a page may change when it does.
+async function collect({ components, exceptions, interactive, properties, surveyPaint, surveyFocus, primaries, narrow, forcedColours, logo, logoName, entreprise }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -609,7 +610,7 @@ async function collect({ components, exceptions, interactive, properties, survey
         disabled.push({ label: describe(subject), disabled: asDisabled, enabled: asEnabled });
       }
     });
-    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled, focus: await focusIndicators() };
+    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled, focus: surveyFocus ? await focusIndicators() : [] };
   }
 
   // Each control that takes focus once, with the marks that change when it has keyboard focus, as they are
@@ -1161,7 +1162,8 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 // colours of pictograms. A page that is not under forced colours with `forcedColours`, or is under them
 // without, stops the inspection. The rule of overflow, and the phone variants of the component entries,
 // apply when the page is at most 390 px wide. A selector exception that names one rule exempts its elements
-// from that rule only: the page is gathered once more for each rule such exceptions name. Each finding names
+// from that rule only: the page is gathered once more for each rule such exceptions name, before the focus
+// is measured, which may change the page. Each finding names
 // its rule, the element, the value found and what is expected; a component finding also names its component,
 // its selector and what it compares (`property`). A finding on an element with or without an entry gives its
 // box (`box`, see boxOf in collect). Height, width and size are those of the element's border box as it is
@@ -1197,14 +1199,16 @@ export function screenCheck(header) {
       .map((element) => ({ element, role }))))).flat();
     const narrow = isNarrow(page);
     const pageWidth = page.viewportSize()?.width;
-    // What the page shows, gathered once, with the given selector exceptions exempting the elements they match.
-    async function gather(exempting) {
+    // What the page shows, gathered once, with the given selector exceptions exempting the elements they match;
+    // with `focus`, the focus indicators too.
+    async function gather(exempting, { focus }) {
       const collected = await page.evaluate(collect, {
         components: compared.map(({ selectors }) => ({ selectors })),
         exceptions: exempting.map(({ selector }) => ({ selector })),
         interactive,
         properties,
         surveyPaint: nuitTokens.length > 0,
+        surveyFocus: focus,
         primaries: primarySelectors,
         narrow,
         forcedColours,
@@ -1222,13 +1226,20 @@ export function screenCheck(header) {
     // Under reduced motion, what the page has moved since it opened, and still moves.
     const movements = forcedColours ? await page.evaluate(movementsOf) : [];
     try {
-      let findings = judge(await gather(everyRule));
       // The findings of a rule that exceptions name come from a gathering in which they exempt their elements,
       // as an exception of every rule would; those of the other rules, from the gathering without them.
-      for (const [rule, own] of oneRule) {
-        const exempted = judge(await gather([...everyRule, ...own])).filter((finding) => finding.rule === rule);
-        findings = [...findings.filter((finding) => finding.rule !== rule), ...exempted];
-      }
+      // Measuring the focus moves it, and a page may change when it does (a menu closes, an option is no
+      // longer the one in focus): one gathering measures it, the last, so that each sees the page as it was
+      // first shown. It is the gathering of the rule of the focus, when exceptions name that rule.
+      const focusRule = 'contraste-focus';
+      const ofRule = async (rule, own, focus) => judge(await gather([...everyRule, ...own], { focus })).filter((finding) => finding.rule === rule);
+      const exempted = [];
+      for (const [rule, own] of oneRule) if (rule !== focusRule) exempted.push(...await ofRule(rule, own, false));
+      const findings = [
+        ...judge(await gather(everyRule, { focus: !oneRule.has(focusRule) })).filter((finding) => !oneRule.has(finding.rule)),
+        ...exempted,
+        ...(oneRule.has(focusRule) ? await ofRule(focusRule, oneRule.get(focusRule), true) : []),
+      ];
       // A rule an exception could not name would be a rule no exception can silence.
       const unnamed = findings.find((finding) => !screenRules.includes(finding.rule));
       if (unnamed) throw Error(`règle « ${unnamed.rule} » absente de screenRules (scripts/check-design/design.mjs).`);

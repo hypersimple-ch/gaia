@@ -356,6 +356,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await users.getByText(cachedAddress, { exact: true }).waitFor();
     });
     await link(target, 'Espace de travail').click();
+    // The chat is loaded, its styles too: before them, the bar and its rail (#326) both name « Administration ».
+    await target.waitForURL(new URL('/', url).href);
     await delayed(target, usersApi, null, async release => {
       await link(target, 'Administration').click();
       await target.getByText('Chargement des membres et des invitations…', { exact: true }).waitFor();

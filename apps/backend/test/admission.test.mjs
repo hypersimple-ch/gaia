@@ -1413,7 +1413,13 @@ test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is a
   await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
   assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(await textbox.inputValue(), '');
+  // Pressed again on the new conversation still empty, « Nouvelle conversation » leads back where one was (#335),
+  // the search, still without creating a conversation; pressed from there, it opens a new one again.
   await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(threadCreates, 0);
   await page.reload();
   await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();

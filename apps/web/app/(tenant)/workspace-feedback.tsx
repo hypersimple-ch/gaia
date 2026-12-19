@@ -2,7 +2,7 @@
 
 import { ActionToast, Button, GaiaModal, GaiaTextArea, Pictogram, restoreTriggerFocus } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { sessionFetch } from '../../lib/session-fetch';
 import { activeAdminTab } from './administration/admin-tabs';
 
@@ -13,13 +13,21 @@ const adminPages = { users: 'administration-utilisateurs', credits: 'administrat
 const emptyMessage = 'Écrivez votre message avant d’envoyer.';
 const notSent = 'Le message n’est pas parti. Votre texte est gardé : réessayez.';
 
-/** « Donner votre avis », the last entry above the account, and the fenêtre « Votre avis sur Gaia » (#224). */
-export function WorkspaceFeedback({ section = 'chat' }: {
+/** What opens the fenêtre from elsewhere: the command of the rail, which takes the focus back when it closes. */
+export type WorkspaceFeedbackHandle = { open: (trigger: HTMLElement) => void };
+
+/**
+ * « Donner votre avis », the last entry above the account, and the fenêtre « Votre avis sur Gaia » (#224).
+ * Folded, the bar opens the same fenêtre from its rail (#333), through `ref`.
+ */
+export function WorkspaceFeedback({ section = 'chat', ref }: {
   section?: 'chat' | 'administration' | 'reglages';
+  ref?: Ref<WorkspaceFeedbackHandle>;
 }) {
   const id = useId();
   const params = useSearchParams();
-  const trigger = useRef<HTMLButtonElement>(null);
+  // The command that opened the fenêtre: its entry of the bar, or the one of the rail.
+  const trigger = useRef<HTMLElement | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const request = useRef<AbortController | null>(null);
   const [open, setOpen] = useState(false);
@@ -29,6 +37,17 @@ export function WorkspaceFeedback({ section = 'chat' }: {
   const [sent, setSent] = useState(false);
 
   useEffect(() => () => request.current?.abort(), []);
+
+  function show(from: HTMLElement) {
+    trigger.current = from;
+    // Pointer activation doesn't focus buttons in every browser: the focus must come back here.
+    from.focus({ preventScroll: true });
+    setMessage('');
+    setError(undefined);
+    setSent(false);
+    setOpen(true);
+  }
+  useImperativeHandle(ref, () => ({ open: show }));
 
   function close() {
     if (request.current) return;
@@ -83,14 +102,7 @@ export function WorkspaceFeedback({ section = 'chat' }: {
   }
 
   return <>
-    <Button ref={trigger} className="workspace-nav-link" aria-haspopup="dialog" onPress={() => {
-      // Pointer activation doesn't focus buttons in every browser: the focus must come back here.
-      trigger.current?.focus({ preventScroll: true });
-      setMessage('');
-      setError(undefined);
-      setSent(false);
-      setOpen(true);
-    }}><Pictogram name="avis" />Donner votre avis</Button>
+    <Button className="workspace-nav-link" aria-haspopup="dialog" onPress={event => show(event.target as HTMLElement)}><Pictogram name="avis" />Donner votre avis</Button>
     <GaiaModal title="Votre avis sur Gaia" isOpen={open} isPending={busy} onClose={close}
       description="Un problème, une idée, une remarque : écrivez-nous. L’équipe Gaia lit chaque message."
       actions={[

@@ -1,26 +1,32 @@
-/* A notification centres on the work area, right of the sidebar (DESIGN.md); under 60rem the bar is on top. */
-@media (width > 60rem) { :root:has(.provider-sidebar) { --gaia-work-area-start: 17.5rem; } }
-
 .gaia-screen.provider-console {
   --provider-control-height: 2.25rem;
   --gaia-control-height: var(--provider-control-height);
   --gaia-field-height: 2.75rem;
   display: grid;
-  grid-template-columns: 17.5rem minmax(0, 1fr);
+  /* The sidebar gives its own width, open or folded (GaiaSidebar): the work area takes the rest. */
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   justify-items: stretch;
   padding: 0;
   background: var(--surface);
 }
 
+/* The frame that GaiaSidebar folds into its rail, as high as the window. */
 .provider-sidebar {
   position: sticky;
   inset-block-start: 0;
-  min-height: 100svh;
+  block-size: 100svh;
+  min-inline-size: 0;
+}
+
+/* The open bar, in that frame. */
+.provider-sidebar-open {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  block-size: 100%;
   padding: 1.25rem;
+  overflow-y: auto;
   background: linear-gradient(180deg, var(--sidebar-top), var(--sidebar-bottom) 60%);
   border-inline-end: 1px solid var(--border);
 }
@@ -271,11 +277,12 @@
 
 @media (width <= 60rem) {
   .gaia-screen.provider-console { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .provider-sidebar {
-    position: static;
-    min-height: auto;
+  .provider-sidebar { position: static; block-size: auto; }
+  .provider-sidebar-open {
+    block-size: auto;
     gap: 0.75rem;
     padding: 0.625rem clamp(1rem, 3vw, 2rem);
+    overflow-y: visible;
     border-inline-end: 0;
     border-block-end: 1px solid var(--border);
   }

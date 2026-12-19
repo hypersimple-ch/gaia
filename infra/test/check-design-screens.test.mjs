@@ -74,7 +74,7 @@ test('the espaces of the console filter their list and open the invitation of a 
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
   for (const state of ['repos, à traiter', 'menu ouvert, filtre des états', 'vide, aucun résultat', 'dialogue ouvert, transmettre l’invitation', 'vide, undefined',
-    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu']) {
+    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'repos, barre repliée', 'menu ouvert, compte depuis la bande']) {
     assert.ok(shown('console espaces').includes(state), state);
   }
   for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
@@ -88,10 +88,20 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
-test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of the console, which exists on a phone only', () => {
+test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of the console, which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
-  assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]),
-    [['console espaces', 'menu ouvert', 'tiroir Menu', [390]]]);
+  assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [
+    ['administration utilisateurs', 'repos', 'barre repliée', [1366]],
+    ['chat privé', 'repos', 'barre repliée', [1366]],
+    ['chat privé', 'repos', 'recherche depuis la bande', [1366]],
+    ['chat privé', 'repos', 'infobulle de la bande', [1366]],
+    ['chat privé', 'menu ouvert', 'compte depuis la bande', [1366]],
+    ['réglages', 'repos', 'barre repliée', [1366]],
+    ['console espaces', 'menu ouvert', 'tiroir Menu', [390]],
+    ['console espaces', 'repos', 'barre repliée', [1366]],
+    ['console espaces', 'menu ouvert', 'compte depuis la bande', [1366]],
+  ]);
+  assert.match(coverageOf(screens).join('\n'), /repos, barre repliée \(1366 px seulement\)/);
   assert.match(coverageOf(consoleScreens).join('\n'), /menu ouvert, tiroir Menu \(390 px seulement\)/);
   assert.deepEqual(planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', largeurs: [1366], reached: reach }] })])[0].largeurs, [1366]);
   for (const largeurs of [[], [1024], [390, 1280], '390']) {
@@ -114,10 +124,10 @@ test('every loading and pending state holds a server response in the browser, ke
   }
 });
 
-test('a state is inspected with the pointer away from its controls, but for the tooltip of the chat, the zone of the logo and the success toasts of the console, which the pointer keeps', () => {
+test('a state is inspected with the pointer away from its controls, but for the two tooltips of the chat, the zone of the logo and the success toasts of the console, which the pointer keeps', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['chat privé, repos', 'console apparence, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
+    ['chat privé, repos', 'chat privé, repos', 'console apparence, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
       'console service ia, réussite', 'console service ia, réussite', 'console service ia, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);

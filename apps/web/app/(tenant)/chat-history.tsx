@@ -24,15 +24,24 @@ export function HistoryActions({ thread, onRename, onDelete, disabled, triggerRe
   </MenuTrigger>;
 }
 
-export function HistorySearchField({ query, active, onChange, onOpen, onClose, inline = false, disabled }: { query: string; active: boolean; onChange: (query: string) => void; onOpen: () => void; onClose: () => void; inline?: boolean; disabled?: boolean }) {
-  const input = useRef<HTMLInputElement>(null);
+export function HistorySearchField({ query, active, onChange, onOpen, onClose, inline = false, disabled, inputRef }: { query: string; active: boolean; onChange: (query: string) => void; onOpen: () => void; onClose: () => void; inline?: boolean; disabled?: boolean; inputRef?: RefObject<HTMLInputElement | null> }) {
+  const ownRef = useRef<HTMLInputElement>(null);
+  const input = inputRef ?? ownRef;
+  // The field of the page « Recherche » takes the cursor where the page shows it: on a phone, and on a computer
+  // when the bar is folded into its rail (private-chat.css). Elsewhere it is not displayed, and the cursor
+  // stays in the field of the bar.
   useEffect(() => {
-    if (inline && window.matchMedia('(max-width: 48rem)').matches) input.current?.focus();
-  }, [inline]);
+    if (inline) input.current?.focus();
+  }, [inline, input]);
   return <SearchField className={`chat-history-search${inline ? ' chat-history-search-inline' : ''}`} value={query} onChange={onChange} data-active={active || undefined} isDisabled={disabled}>
     <Label className="chat-visually-hidden">Rechercher une conversation</Label>
     <Pictogram name="loupe" />
-    <Input ref={input} placeholder="Rechercher" onFocus={onOpen} />
+    {/* Escape closes the search (#335), with what was typed in it: the text of a search is not kept. */}
+    <Input ref={input} placeholder="Rechercher" onFocus={onOpen} onClick={onOpen} onKeyDown={event => {
+      if (event.key !== 'Escape' || !active || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      onClose();
+    }} />
     {active && <Button slot={null} aria-label="Effacer la recherche" onPress={onClose}><Pictogram name="croix" /></Button>}
   </SearchField>;
 }

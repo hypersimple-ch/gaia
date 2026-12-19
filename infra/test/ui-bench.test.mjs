@@ -623,6 +623,35 @@ test('a notification centres on the work area a screen gives with --gaia-work-ar
   }
 });
 
+// With a bar of @gaia/ui on the page, the bar itself gives the start of the work area: its width, the width of
+// its rail once folded, nothing where its application puts it on top of the page (under 48rem, or under 60rem
+// for the console, /barre-console).
+test('a notification centres on the work area right of the bar: after the bar open, after its rail once folded, on the page where the bar is on top', async (t) => {
+  for (const [path, width, start] of [
+    ['/barre', 1366, 280], ['/barre-repliee', 1366, 64], ['/barre', 900, 280], ['/barre-repliee', 900, 64], ['/barre', 390, 0], ['/barre-repliee', 390, 0],
+    ['/barre-console', 1366, 64], ['/barre-console', 900, 0],
+  ]) {
+    const page = await openBench(browser, path, { width });
+    t.after(() => page.close());
+    await page.getByRole('button', { name: 'Action de la page' }).click();
+    await page.getByRole('region', { name: 'Notifications' }).getByText('Action faite.').waitFor();
+    await page.waitForTimeout(600);
+    const box = await page.locator('.gaia-action-toast').boundingBox();
+    const centre = start + (width - start) / 2;
+    assert.ok(Math.abs(box.x + box.width / 2 - centre) <= 0.5, `${path} à ${width} px : centre ${box.x + box.width / 2}, attendu ${centre}`);
+  }
+  // Folded while the notification shows, the bar takes it along.
+  const page = await openBench(browser, '/barre');
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Action de la page' }).click();
+  await page.getByRole('region', { name: 'Notifications' }).getByText('Action faite.').waitFor();
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+  await page.waitForTimeout(600);
+  const box = await page.locator('.gaia-action-toast').boundingBox();
+  assert.ok(Math.abs(box.x + box.width / 2 - (64 + (1366 - 64) / 2)) <= 0.5, `repliée ensuite : centre ${box.x + box.width / 2}`);
+});
+
 test('a page left with a dialog on it removes the dialog at once, without its exit', async (t) => {
   const page = await openBench(browser, '/mouvements');
   t.after(() => page.close());
@@ -633,4 +662,500 @@ test('a page left with a dialog on it removes the dialog at once, without its ex
     return document.querySelectorAll('.gaia-modal, .gaia-modal-backdrop').length;
   });
   assert.equal(left, 0);
+});
+
+// The bar that folds into a rail (#333, /barre and /barre-repliee): what a user meets of it. The bar is the
+// landmark « Navigation principale »; its commands are the buttons and links it exposes.
+const bar = (page) => page.getByRole('complementary', { name: 'Navigation principale' });
+const box = async (locator) => {
+  const { x, y, width, height } = await locator.boundingBox();
+  return { x, y, width, height };
+};
+// Once what the last press started is over: the bar at its width, the rail or the bar faded in.
+const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
+
+test('the button of the bar folds it into a rail of 64 px and shows it again: it says which, stays at the same height and keeps the focus', async (t) => {
+  const page = await openBench(browser, '/barre');
+  t.after(() => page.close());
+  const fold = page.getByRole('button', { name: 'Replier la barre latérale' });
+  assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+  assert.equal((await box(bar(page))).width, 280);
+  // Open: 32 px, at the top right of the bar, 12 px from its edge, its middle 40 px from the top.
+  assert.deepEqual(await box(fold), { x: 280 - 12 - 32, y: 24, width: 32, height: 32 });
+  assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 1);
+  assert.equal(await bar(page).getByRole('button', { name: 'Rechercher' }).count(), 0);
+
+  await fold.focus();
+  await page.keyboard.press('Enter');
+  const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
+  await show.waitFor();
+  await settled(page);
+  assert.equal(await show.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.getByRole('button', { name: 'Replier la barre latérale' }).count(), 0);
+  assert.equal(await focusedName(page), 'Afficher la barre latérale');
+  assert.equal((await box(bar(page))).width, 64);
+  // Folded: 40 px, in the middle of the rail, its middle still 40 px from the top.
+  assert.deepEqual(await box(show), { x: 12, y: 20, width: 40, height: 40 });
+  // Each command of the rail is a button of 40 px; what the open bar showed is no longer reached.
+  const commands = await bar(page).getByRole('button').or(bar(page).getByRole('link')).all();
+  assert.equal(commands.length, 8);
+  for (const command of commands) {
+    const { width, height } = await box(command);
+    assert.deepEqual([width, height], [40, 40], await command.getAttribute('aria-label'));
+    assert.equal((await box(command)).x, 12, await command.getAttribute('aria-label'));
+  }
+  assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 0);
+  // The work area starts after the rail, and the application is told.
+  assert.equal((await box(page.getByRole('main'))).x, 64);
+  await page.getByText('État dit à l’application : repliée').waitFor();
+
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).waitFor();
+  await settled(page);
+  assert.equal(await focusedName(page), 'Replier la barre latérale');
+  assert.equal((await box(bar(page))).width, 280);
+  assert.equal((await box(page.getByRole('main'))).x, 280);
+  await page.getByText('État dit à l’application : ouverte').waitFor();
+});
+
+test('folded, Tab goes through the button, the commands of the top, those of the bottom, then the page', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  const order = [];
+  for (let stop = 0; stop < 9; stop += 1) {
+    await page.keyboard.press('Tab');
+    order.push(await focusedName(page));
+  }
+  assert.deepEqual(order, [
+    'Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation',
+    'Espace de travail', 'Administration', 'Réglages', 'Donner votre avis', 'Compte : lea.martin@example.test',
+    'Action de la page',
+  ]);
+  // Enter and Space press a command; a destination is a link.
+  await page.getByRole('button', { name: 'Rechercher' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByText('Dernière commande : Rechercher').waitFor();
+  await page.getByRole('button', { name: 'Donner votre avis' }).focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Dernière commande : Donner votre avis').waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Réglages' }).getAttribute('href'), '#reglages');
+  // A command does its work without showing the bar again.
+  assert.equal((await box(bar(page))).width, 64);
+});
+
+// The tooltip shown, with its text and its box.
+const tooltip = async (page) => {
+  const shown = page.getByRole('tooltip');
+  await shown.waitFor();
+  return { text: await shown.textContent(), ...await box(shown) };
+};
+
+test('a command of the rail shows its label in a tooltip on its right, under the mouse and with the keyboard focus, not at a touch', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  // Under the mouse, once it has moved: the label of the bar word for word, 8 px right of the button, at its height.
+  await page.mouse.move(700, 400);
+  for (const [role, name, text] of [
+    ['button', 'Afficher la barre latérale', 'Afficher la barre latérale'], ['button', 'Rechercher', 'Rechercher'],
+    ['link', 'Administration', 'Administration'], ['button', 'Compte : lea.martin@example.test', 'lea.martin@example.test'],
+  ]) {
+    const command = page.getByRole(role, { name });
+    await command.hover();
+    const shown = await tooltip(page);
+    const target = await box(command);
+    assert.equal(shown.text, text);
+    assert.ok(Math.abs(shown.x - (target.x + target.width + 8)) <= 0.5, `${name} : infobulle à ${shown.x}`);
+    assert.ok(Math.abs(shown.y + shown.height / 2 - (target.y + target.height / 2)) <= 0.5, `${name} : hauteur ${shown.y}`);
+    await page.mouse.move(700, 400);
+    await page.getByRole('tooltip').waitFor({ state: 'detached' });
+  }
+  // With the keyboard focus.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.equal((await tooltip(page)).text, 'Rechercher');
+
+  // Open, the tooltip of the button of the bar is under it.
+  const open = await openBench(browser, '/barre');
+  t.after(() => open.close());
+  const fold = open.getByRole('button', { name: 'Replier la barre latérale' });
+  await open.mouse.move(700, 400);
+  await fold.hover();
+  const under = await tooltip(open);
+  assert.equal(under.text, 'Replier la barre latérale');
+  assert.ok(under.y >= (await box(fold)).y + 32, `infobulle à ${under.y}`);
+
+  // At a touch, no tooltip: the command does its work.
+  const touch = await openBench(browser, '/barre-repliee', { hasTouch: true });
+  t.after(() => touch.close());
+  await touch.getByRole('button', { name: 'Rechercher' }).tap();
+  await touch.getByText('Dernière commande : Rechercher').waitFor();
+  await touch.waitForTimeout(600);
+  assert.equal(await touch.getByRole('tooltip').count(), 0);
+});
+
+test('the initials open the menu of the account on the right of the rail; Escape closes it and gives the focus back to them', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  const initials = page.getByRole('button', { name: 'Compte : lea.martin@example.test' });
+  assert.equal(await initials.textContent(), 'LM');
+  await initials.click();
+  const menu = page.getByRole('dialog', { name: 'Compte' });
+  await menu.waitFor();
+  assert.equal(await initials.getAttribute('aria-expanded'), 'true');
+  await menu.getByText('lea.martin@example.test').waitFor();
+  await menu.getByText('12 % de crédits consommés').waitFor();
+  await menu.getByRole('button', { name: 'Se déconnecter' }).waitFor();
+  // On the right of the rail, 8 px from it, and inside the page.
+  const surface = await box(page.locator('.gaia-dropdown'));
+  assert.equal(surface.x, 72);
+  assert.ok(surface.y + surface.height <= 768 - 12, `bas du menu à ${surface.y + surface.height}`);
+  assert.equal(await page.getByRole('tooltip').count(), 0);
+  // Under their open menu the initials keep their size: the press that opened it is over.
+  await settled(page);
+  const { width, height } = await initials.evaluate((element) => element.getBoundingClientRect());
+  assert.deepEqual([width, height], [40, 40]);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  // The focus comes back once the menu has left the page.
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte : lea.martin@example.test');
+  assert.equal((await box(bar(page))).width, 64);
+});
+
+test('the page in progress is the only command of the rail in relief: white, the contour gris-contour and the shadow « ligne choisie »', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  const look = (locator) => locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { fond: style.backgroundColor, bord: `${style.borderTopWidth} ${style.borderTopColor}`, ombre: style.boxShadow, texte: style.color };
+  });
+  const current = page.getByRole('link', { name: 'Administration' });
+  assert.equal(await current.getAttribute('aria-current'), 'page');
+  const relief = await look(current);
+  assert.deepEqual([hex(relief.fond), relief.bord, hex(relief.texte)], ['#ffffff', '1px rgb(195, 204, 215)', '#0f1115']);
+  assert.equal(relief.ombre, 'rgba(15, 17, 21, 0.2) 0px 1px 2px 0px, rgba(15, 17, 21, 0.14) 0px 3px 8px 0px');
+  for (const [role, name] of [['button', 'Rechercher'], ['link', 'Réglages'], ['link', 'Espace de travail'], ['button', 'Donner votre avis']]) {
+    const plain = await look(page.getByRole(role, { name }));
+    assert.deepEqual([plain.fond, plain.ombre, hex(plain.texte)], ['rgba(0, 0, 0, 0)', 'none', '#0f1115'], name);
+    assert.equal(await page.getByRole(role, { name }).getAttribute('aria-current'), null, name);
+  }
+  // « Nouvelle conversation »: white, circled in gris-texte, without relief.
+  const fresh = await look(page.getByRole('button', { name: 'Nouvelle conversation' }));
+  assert.deepEqual([hex(fresh.fond), fresh.bord, fresh.ombre], ['#ffffff', '1px rgb(91, 98, 112)', 'none']);
+});
+
+// Records, from now on, each transition the page starts: what changes (the name of a landmark or of a command,
+// else its class), the property, how long and on which curve.
+async function recordTransitions(page) {
+  await page.evaluate(() => {
+    window.transitions = [];
+    document.addEventListener('transitionrun', (event) => {
+      const transition = event.target.getAnimations().find((animation) => animation.transitionProperty === event.propertyName);
+      const { duration, easing } = transition.effect.getTiming();
+      window.transitions.push({
+        element: event.target.getAttribute('aria-label') ?? event.target.className, property: event.propertyName, duration, easing,
+      });
+    }, true);
+  });
+}
+const transitions = async (page) => {
+  const found = await page.evaluate(() => window.transitions.splice(0));
+  return { moving: found.filter(({ property }) => movingProperties.test(property)), fading: found.filter(({ property }) => property === 'opacity') };
+};
+const spring = 'cubic-bezier(0.29, 0.52, 0.06, 1)';
+
+test('the bar folds in sortie and opens in entree, the work area following; the bar and the rail replace each other in a fade of 150 ms', async (t) => {
+  const page = await openBench(browser, '/barre');
+  t.after(() => page.close());
+  await recordTransitions(page);
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+  // On its way: the bar narrows and the work area beside it widens at the same pace.
+  await page.waitForTimeout(100);
+  // Both read in the same frame: read one after the other, the bar would have moved in between.
+  const { width, start } = await page.evaluate(() => ({
+    width: document.querySelector('aside[aria-label="Navigation principale"]').getBoundingClientRect().width,
+    start: document.querySelector('main').getBoundingClientRect().x,
+  }));
+  assert.ok(width > 64 && width < 280, `largeur en chemin : ${width}`);
+  assert.ok(Math.abs(start - width) <= 1, `zone de travail à ${start}, barre large de ${width}`);
+  await settled(page);
+  const folding = await transitions(page);
+  assert.ok(folding.moving.some(({ element, property }) => element === 'Navigation principale' && property === 'width'), JSON.stringify(folding.moving));
+  assert.deepEqual(folding.moving.filter(({ duration, easing }) => duration !== 300 || easing !== spring), []);
+  assert.equal(folding.fading.length, 2, JSON.stringify(folding.fading));
+  assert.deepEqual(folding.fading.filter(({ duration }) => duration !== 150), []);
+
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await settled(page);
+  const opening = await transitions(page);
+  assert.ok(opening.moving.some(({ element, property }) => element === 'Navigation principale' && property === 'width'), JSON.stringify(opening.moving));
+  assert.deepEqual(opening.moving.filter(({ duration, easing }) => duration !== 500 || easing !== spring), []);
+  assert.equal(opening.fading.length, 2, JSON.stringify(opening.fading));
+  assert.deepEqual(opening.fading.filter(({ duration }) => duration !== 150), []);
+});
+
+test('under reduced motion the bar changes width at once: only the fade is left, 150 ms at the folding and 200 ms at the opening', async (t) => {
+  const page = await openBench(browser, '/barre');
+  t.after(() => page.close());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await recordTransitions(page);
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+  assert.equal((await box(bar(page))).width, 64);
+  assert.equal((await box(page.getByRole('main'))).x, 64);
+  await settled(page);
+  const folding = await transitions(page);
+  assert.deepEqual(folding.moving, []);
+  assert.deepEqual(folding.fading.map(({ duration, easing }) => `${duration} ${easing}`), ['150 ease', '150 ease']);
+
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).waitFor();
+  assert.equal((await box(bar(page))).width, 280);
+  await settled(page);
+  const opening = await transitions(page);
+  assert.deepEqual(opening.moving, []);
+  assert.deepEqual(opening.fading.map(({ duration, easing }) => `${duration} ${easing}`), ['200 ease', '200 ease']);
+});
+
+test('in forced colours each button of the rail has its contour, and the page in progress a contour of 2 px in the colour of the selection', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  await page.emulateMedia({ forcedColors: 'active' });
+  const selection = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('span'));
+    probe.style.color = 'Highlight';
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  const commands = await bar(page).getByRole('button').or(bar(page).getByRole('link')).all();
+  assert.equal(commands.length, 8);
+  for (const command of commands) {
+    const name = await command.getAttribute('aria-label');
+    const border = await command.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { style: style.borderTopStyle, width: style.borderTopWidth, colour: style.borderTopColor };
+    });
+    assert.equal(border.style, 'solid', name);
+    assert.notEqual(border.colour, 'rgba(0, 0, 0, 0)', name);
+    if (name === 'Administration') assert.deepEqual([border.width, border.colour], ['2px', selection], name);
+    else assert.equal(border.width, '1px', name);
+  }
+  // Open, the button of the bar has its contour too.
+  const open = await openBench(browser, '/barre');
+  t.after(() => open.close());
+  await open.emulateMedia({ forcedColors: 'active' });
+  const fold = await open.getByRole('button', { name: 'Replier la barre latérale' }).evaluate((element) => getComputedStyle(element).borderTopWidth);
+  assert.equal(fold, '1px');
+});
+
+test('at 390 px there is no rail and no button of the bar, even for a browser that kept the bar folded: the bar shows what it holds', async (t) => {
+  for (const path of ['/barre', '/barre-repliee']) {
+    const page = await openBench(browser, path, { width: 390, height: 844 });
+    t.after(() => page.close());
+    assert.equal(await page.getByRole('button', { name: /barre latérale/ }).count(), 0, path);
+    assert.equal(await bar(page).getByRole('button').count(), 0, path);
+    assert.equal(await bar(page).getByRole('link', { name: 'Administration' }).count(), 0, path);
+    await page.getByRole('link', { name: 'Historique' }).waitFor();
+    assert.ok((await box(page.getByRole('link', { name: 'Historique' }))).width > 0, path);
+  }
+});
+
+test('a bar that its application puts on top of the page under 60rem has no rail and no button there; above, it folds as the other', async (t) => {
+  // At 900 px, between the two widths: the bar of the console (/barre-console) is on top of the page and shows
+  // what it holds, even for a browser that kept it folded; the bar of the application still folds.
+  const onTop = await openBench(browser, '/barre-console', { width: 900, height: 768 });
+  t.after(() => onTop.close());
+  assert.equal(await onTop.getByRole('button', { name: /barre latérale/ }).count(), 0);
+  assert.equal(await bar(onTop).getByRole('button').count(), 0);
+  assert.equal(await bar(onTop).getByRole('link', { name: 'Espaces' }).count(), 0);
+  assert.ok((await box(onTop.getByRole('link', { name: 'Historique' }))).width > 0);
+  const application = await openBench(browser, '/barre-repliee', { width: 900, height: 768 });
+  t.after(() => application.close());
+  await application.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
+  assert.equal((await box(bar(application))).width, 64);
+
+  // Above 60rem the bar of the console is folded into its rail: the button, three pages, the initials.
+  const page = await openBench(browser, '/barre-console', { width: 1024, height: 768 });
+  t.after(() => page.close());
+  assert.equal((await box(bar(page))).width, 64);
+  const commands = await bar(page).getByRole('button').or(bar(page).getByRole('link')).all();
+  assert.deepEqual(await Promise.all(commands.map((command) => command.getAttribute('aria-label'))),
+    ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', 'Compte : lea.martin@example.test']);
+  assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 0);
+});
+
+test('a command of the rail whose page is above the page shown is in relief too, and says so without naming itself the page', async (t) => {
+  const page = await openBench(browser, '/barre-console');
+  t.after(() => page.close());
+  const look = (locator) => locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.backgroundColor, `${style.borderTopWidth} ${style.borderTopColor}`, style.boxShadow];
+  });
+  const above = page.getByRole('link', { name: 'Espaces' });
+  assert.equal(await above.getAttribute('aria-current'), 'true');
+  assert.deepEqual(await look(above), ['rgb(255, 255, 255)', '1px rgb(195, 204, 215)', 'rgba(15, 17, 21, 0.2) 0px 1px 2px 0px, rgba(15, 17, 21, 0.14) 0px 3px 8px 0px']);
+  assert.equal(await page.getByRole('link', { name: 'Service IA' }).getAttribute('aria-current'), null);
+});
+
+// Where one was (#335): what of the rule lives in the bar itself. The application decides where a second
+// press leads; the bar tells it each link followed, lets it keep the page, and never folds on Escape.
+test('the bar tells its application each link followed by a plain press, of the rail as of the open bar, and lets it keep the page', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  const hash = () => page.evaluate(() => window.location.hash);
+  // Another page: the application is told, and the browser goes on.
+  await page.getByRole('link', { name: 'Réglages' }).click();
+  await page.getByText('Lien suivi : #reglages').waitFor();
+  assert.equal(await hash(), '#reglages');
+  // The page in progress, pressed again, here from the keyboard: the application keeps the page (it leads
+  // where one was).
+  await page.getByRole('link', { name: 'Administration' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByText('Lien suivi : #administration').waitFor();
+  assert.equal(await hash(), '#reglages');
+  // Back on a page that is not a conversation, the focus goes on its title, without a ring; the title keeps
+  // its ring for another focus.
+  const title = page.getByRole('heading', { name: 'Zone de travail' });
+  assert.deepEqual(await title.evaluate((heading) => [document.activeElement === heading, getComputedStyle(heading).outlineStyle]), [true, 'none']);
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await title.evaluate((heading) => [document.activeElement === heading, heading.style.outline]), [false, '']);
+  await page.getByRole('link', { name: 'Espace de travail' }).click();
+  await page.getByText('Lien suivi : #espace').waitFor();
+  assert.equal(await hash(), '#espace');
+  // A press that opens the link elsewhere (a new tab) leaves this page where it is: nothing is told.
+  await page.getByRole('link', { name: 'Réglages' }).evaluate((link) => {
+    window.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }));
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 1 }));
+  });
+  await page.getByText('Lien suivi : #espace').waitFor();
+  // A command that is not a link tells nothing.
+  await page.getByRole('button', { name: 'Rechercher' }).click();
+  await page.getByText('Dernière commande : Rechercher').waitFor();
+  await page.getByText('Lien suivi : #espace').waitFor();
+
+  // Open, the bar tells the links it holds the same way.
+  const open = await openBench(browser, '/barre');
+  t.after(() => open.close());
+  await open.getByRole('link', { name: 'Historique' }).click();
+  await open.getByText('Lien suivi : #historique').waitFor();
+  assert.equal(await open.evaluate(() => window.location.hash), '#historique');
+});
+
+test('a second press on the initials closes the menu of the account, and leaves the focus on them', async (t) => {
+  const page = await openBench(browser, '/barre-repliee');
+  t.after(() => page.close());
+  const initials = page.getByRole('button', { name: 'Compte : lea.martin@example.test' });
+  const menu = page.getByRole('dialog', { name: 'Compte' });
+  await initials.click();
+  await menu.waitFor();
+  // Where the initials are: under their open menu, the rest of the page is out of reach of anything but a press.
+  const { x, y, width, height } = await initials.boundingBox();
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await menu.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte : lea.martin@example.test');
+  // The press that closed the menu does not open it again.
+  await page.waitForTimeout(400);
+  assert.equal(await menu.count(), 0);
+  assert.equal(await initials.getAttribute('aria-expanded'), 'false');
+  assert.equal((await box(bar(page))).width, 64);
+});
+
+test('Escape never folds the bar nor shows it again, wherever the focus is', async (t) => {
+  for (const [path, width, name] of [['/barre', 280, 'Replier la barre latérale'], ['/barre-repliee', 64, 'Afficher la barre latérale']]) {
+    const page = await openBench(browser, path);
+    t.after(() => page.close());
+    // On the button of the bar (the first Escape closes its tooltip), then in the page.
+    await page.getByRole('button', { name }).focus();
+    for (let press = 0; press < 3; press += 1) await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Action de la page' }).focus();
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert.equal((await box(bar(page))).width, width, path);
+    assert.equal(await page.getByRole('button', { name }).getAttribute('aria-expanded'), String(width === 280), path);
+    await page.getByText('État dit à l’application : rien').waitFor();
+  }
+});
+
+// « Entrée et Espace activent » (#326): a destination of the bar is a link, which a browser left alone only
+// follows by Enter, Space scrolling the page. The bar makes Space a plain press, second press included (#335).
+test('Space presses a link of the rail and of the open bar as a plain press does, the second press included, without scrolling the page; a field of the bar keeps its spaces', async (t) => {
+  const page = await openBench(browser, '/barre-repliee', { height: 400 });
+  t.after(() => page.close());
+  // A page long enough to scroll.
+  await page.evaluate(() => { document.body.style.minHeight = '300vh'; });
+  const hash = () => page.evaluate(() => window.location.hash);
+  // Another page: the application is told, and the browser goes on.
+  await page.getByRole('link', { name: 'Réglages' }).focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Lien suivi : #reglages').waitFor({ timeout: 5000 });
+  assert.equal(await hash(), '#reglages');
+  // The page in progress, pressed again: the application keeps the page, and puts the focus on its title.
+  await page.getByRole('link', { name: 'Administration' }).focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Lien suivi : #administration').waitFor({ timeout: 5000 });
+  assert.equal(await hash(), '#reglages');
+  assert.equal(await page.getByRole('heading', { name: 'Zone de travail' }).evaluate((heading) => document.activeElement === heading), true);
+  // Held, the key presses once and still scrolls nothing.
+  await page.getByRole('link', { name: 'Espace de travail' }).focus();
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await page.getByText('Lien suivi : #espace').waitFor({ timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  // A command that is a button is pressed as before, and tells nothing of a link.
+  await page.getByRole('button', { name: 'Rechercher' }).focus();
+  await page.keyboard.press('Space');
+  await page.getByText('Dernière commande : Rechercher').waitFor();
+  await page.getByText('Lien suivi : #espace').waitFor();
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  // Out of the bar the key is the one of the browser: on the page, it scrolls.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.scrollY > 0);
+
+  // Open, the bar does the same for the links it holds, and leaves a field its spaces.
+  const open = await openBench(browser, '/barre');
+  t.after(() => open.close());
+  await open.getByRole('link', { name: 'Historique' }).focus();
+  await open.keyboard.press('Space');
+  await open.getByText('Lien suivi : #historique').waitFor({ timeout: 5000 });
+  assert.equal(await open.evaluate(() => window.location.hash), '#historique');
+  const field = open.getByRole('textbox', { name: 'Champ de la barre' });
+  await field.focus();
+  await open.keyboard.type('deux mots');
+  assert.equal(await field.inputValue(), 'deux mots');
+  await open.getByText('Lien suivi : #historique').waitFor();
+});
+
+// A browser that shows a page again as it kept it (its Back button) runs no script again: the bar would show
+// the state it had when the page was left, whatever was pressed on another page since.
+test('shown again as the browser kept it, the bar takes the state the browser keeps now: folded or shown on another page since', async (t) => {
+  const page = await openBench(browser, '/barre');
+  t.after(() => page.close());
+  const shownAgain = (persisted) => page.evaluate((kept) => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: kept })); }, persisted);
+  await page.getByRole('button', { name: 'Replier sur une autre page' }).click();
+  // A page that only loads (not kept by the browser) arrives as the server rendered it: nothing is read again.
+  await shownAgain(false);
+  await page.waitForTimeout(300);
+  assert.equal((await box(bar(page))).width, 280);
+  await shownAgain(true);
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor({ timeout: 5000 });
+  await settled(page);
+  assert.equal((await box(bar(page))).width, 64);
+  assert.equal((await box(page.getByRole('main'))).x, 64);
+  // The application kept it itself: it is told nothing.
+  await page.getByText('État dit à l’application : rien').waitFor();
+  await page.getByRole('button', { name: 'Afficher sur une autre page' }).click();
+  await shownAgain(true);
+  await page.getByRole('button', { name: 'Replier la barre latérale' }).waitFor({ timeout: 5000 });
+  await settled(page);
+  assert.equal((await box(bar(page))).width, 280);
+  // Nothing changed elsewhere: the bar stays as it is.
+  await shownAgain(true);
+  await page.waitForTimeout(300);
+  assert.equal((await box(bar(page))).width, 280);
+  await page.getByText('État dit à l’application : rien').waitFor();
 });
