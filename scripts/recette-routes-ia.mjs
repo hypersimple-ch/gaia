@@ -317,7 +317,7 @@ try {
       const form = new URLSearchParams(route.request().postData() ?? '');
       form.set('settings', JSON.stringify(change(JSON.parse(form.get('settings')))));
       return route.continue({ postData: form.toString() });
-    }, { times: 1 });
+    }, { times: 2 });
     const [refusal] = await Promise.all([
       page.waitForResponse(response => response.url() === `${origin}/api/workspaces/alpes/assignments/chat`),
       saveChatSettings.click(),
@@ -327,6 +327,14 @@ try {
     await chatSettings.getByText(sentence, { exact: true }).waitFor();
     assert.deepEqual(await announcedErrors(), invalid.map(name => `${name} → ${sentence}`), `Erreur de ${field} sous son groupe`);
     assert.ok(await focused.evaluate(element => element === document.activeElement), `Focus sur le premier réglage en erreur : ${field}`);
+    // The sentence says what the console refused, not what the browser checks: sent again, unchanged, the same
+    // settings reach the console again.
+    const [again] = await Promise.all([
+      page.waitForResponse(response => response.url() === `${origin}/api/workspaces/alpes/assignments/chat`, { timeout: 5_000 }),
+      saveChatSettings.click(),
+    ]);
+    assert.equal(again.status(), 400, `Nouveau refus de la console : ${field}`);
+    await chatSettings.getByText(sentence, { exact: true }).waitFor();
     if (modify) {
       await modify(focused);
       await chatSettings.getByText(sentence, { exact: true }).waitFor({ state: 'detached' });

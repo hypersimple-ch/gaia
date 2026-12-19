@@ -111,7 +111,7 @@ export function partitionAssignmentError(
   return partitionFormError(refusal, inlineFields);
 }
 
-/** Routes chat settings 400 refusal errors either to an inline FieldFeedback slot or to a visible banner Notice. */
+/** Routes chat settings 400 refusal errors either to the sentence under their group of settings or to a visible banner Notice. */
 export function partitionChatSettingsError(refusal: { error: string; field?: string }) {
   return partitionFormError(refusal, chatSettingsInlineFields);
 }
