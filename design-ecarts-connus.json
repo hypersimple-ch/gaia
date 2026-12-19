@@ -1,5 +1,4 @@
 {
-  "check:design": [],
   "check:design:screen": [
     {"rule":"contraste-controle","ecran":"console accès","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur les méthodes de connexi… »","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"contraste-controle","ecran":"console avis","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur Avis »","apparence":"Gaia par défaut","couleursForcees":false},

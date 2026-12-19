@@ -235,7 +235,8 @@ test('the ratchet stops, in every mode, on what it cannot read: no findings, no 
     'no findings given': { list: listOf() },
     'no list': { code: [] },
     'unreadable list': { list: '{', code: [] },
-    'a list missing': { list: JSON.stringify({ 'check:design': [] }), code: [] },
+    'the findings of a check without a list': { list: JSON.stringify({ 'check:design:screen': [] }), code: [] },
+    'a list of no check': { list: JSON.stringify({ 'check:design': [], 'check:design:ecran': [] }), code: [] },
     'an entry with a line': { list: listOf({ code: [{ ...known, line: 12 }] }), code: [] },
     'an entry without its value': { list: listOf({ code: [{ rule: 'couleur', file: 'apps/web/app/page.tsx' }] }), code: [] },
     'an entry twice': { list: listOf({ code: [known, known] }), code: [] },
@@ -279,6 +280,35 @@ test('an entry the list of the base branch does not hold fails, found or not: th
   const shorter = ratchet(t, { list: listOf({ code: [known] }), design: '', base, code: [inCode()] });
   assert.equal(shorter.status, 0, shorter.summary);
   assert.match(shorter.summary, /Aucune entrée ajoutée/);
+});
+
+test('a check whose list is gone runs in --strict: the ratchet refuses its findings, judges the other, and the list never comes back', (t) => {
+  const list = JSON.stringify({ 'check:design:screen': [radius] });
+
+  const strict = ratchet(t, { list, code: [] });
+  assert.equal(strict.status, 2);
+  assert.match(strict.stderr, /pnpm check:design n’a plus de liste d’écarts connus dans design-ecarts-connus\.json : elle tourne en --strict, sans cliquet\./);
+
+  const other = ratchet(t, { list, screen: [onScreen()] });
+  assert.equal(other.status, 0, other.summary);
+  assert.match(other.summary, /aucun nouvel écart/);
+
+  // Against a base branch that still holds the list the branch removes: the list gets shorter.
+  const removed = ratchet(t, { list, design: '', base: { list: listOf({ code: [known], screen: [radius] }), design: '' } });
+  assert.equal(removed.status, 0, removed.summary);
+  assert.match(removed.summary, /Aucune entrée ajoutée/);
+
+  // A list the base branch no longer holds is a list that grows.
+  const back = ratchet(t, { list: listOf({ code: [known], screen: [radius] }), design: '', base: { list, design: '' } });
+  assert.equal(back.status, 1);
+  assert.match(back.summary, /1 entrée ajoutée/);
+  assert.match(back.summary, /`couleur · apps\/web\/app\/page\.tsx · #123456`/);
+
+  // --prune leaves the file without the list it no longer has.
+  const pruned = ratchet(t, { list: JSON.stringify({ 'check:design:screen': [radius, { ...radius, apparence: 'Rouge' }] }), screen: [onScreen()], prune: true });
+  assert.equal(pruned.status, 0, pruned.summary);
+  assert.equal(pruned.left, formatList({ screen: [radius] }));
+  assert.equal(pruned.left, `{\n  "check:design:screen": [\n    ${JSON.stringify(radius)}\n  ]\n}\n`);
 });
 
 test('a base branch without a list yet has nothing to compare: the list is being created', (t) => {
