@@ -4,16 +4,17 @@
 // avis it received (ADR 0002). Each half is tested alone elsewhere (apps/backend/test/feedback.test.mjs, the tests of
 // the console): here, the real console talks to the real espaces.
 
-// Fictitious and fixed. An avis is confidential (ADR 0002): the recette never prints it, not even in an error.
-export const feedbackMessage = 'Message fictif de la recette : le résumé de la conversation arrive après la réponse.\n'
-  + 'Il serait plus utile avant.';
+// Fictitious and fixed. An avis is confidential (ADR 0002): the recette never prints it, not even in an error; on
+// one line, so that no error can quote it escaped.
+export const feedbackMessage = 'Message fictif de la recette : le résumé de la conversation arrive après la réponse.';
 
 // `collecting` turns collection on then off; `silent` stays off. Each one is { slug, origin, name }, `name` being
 // the name the console holds for the espace; `email`, the address of the person signed in to both espaces.
 export default async function replayFeedback(page, { supplier, email, workspaces: [collecting, silent] }) {
   const opener = page.getByRole('button', { name: 'Donner votre avis', exact: true });
   const feedbackSwitch = page.getByRole('switch', { name: 'Recueillir les avis', exact: true });
-  const toggle = page.locator('.gaia-switch').filter({ hasText: 'Recueillir les avis' });
+  // The field of the interrupteur is visually hidden: its label is what a pointer reaches.
+  const feedbackSwitchLabel = page.locator('.gaia-switch').filter({ hasText: 'Recueillir les avis' });
   const capabilities = `${supplier}/workspaces/${collecting.slug}/capabilities`;
 
   // An element React has hydrated: before that, a click reaches the server-rendered markup only.
@@ -48,9 +49,9 @@ export default async function replayFeedback(page, { supplier, email, workspaces
   async function setCollection(enabled) {
     await page.goto(capabilities);
     await expectSwitch(!enabled, 'Avant le changement');
-    await hydrated(toggle);
-    await toggle.click();
-    await page.locator('.gaia-switch:not([data-pending])').filter({ hasText: 'Recueillir les avis' }).waitFor();
+    await hydrated(feedbackSwitchLabel);
+    await feedbackSwitchLabel.click();
+    // Shown only once the espace confirmed it.
     await expectSwitch(enabled, 'Après le changement');
     await page.reload();
     await expectSwitch(enabled, 'Après le rechargement');
