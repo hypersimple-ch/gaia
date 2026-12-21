@@ -1002,6 +1002,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       return discloseLink(close);
     };
     // An address typed and not saved (#343): neither Escape nor a click beside the dialog loses it or moves the focus.
+    // Written here and not taken from recette-unsaved-text.mjs: replay.sh serializes this scenario, which imports nothing.
     const keepsAddress = async (typed, checkpoint) => {
       const active = await page.evaluateHandle(() => document.activeElement);
       try {

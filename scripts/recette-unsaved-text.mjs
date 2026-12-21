@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
-// A dialog of the console with a text field (#344): a text typed and not saved holds it, and only « Annuler » closes
-// it; without one, it closes as any other dialog. What a field holds may be a key: compared, never quoted in an error.
+// A dialog with a text field, of the application or of the console (#342): a text typed and not saved holds it, and
+// only « Annuler » closes it; without one, it closes as any other dialog. What a field holds may be a key or the
+// message of an avis: compared, never quoted in an error.
 
 const gestures = {
   'Échap': dialog => dialog.page().keyboard.press('Escape'),
