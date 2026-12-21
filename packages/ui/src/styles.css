@@ -2161,6 +2161,9 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
    its menu stands to the pixel above it. */
 .gaia-account-identity > span { font-weight: 500; line-height: 1.3125rem; }
 .gaia-account-identity > small { color: var(--muted); font-size: 0.8125rem; line-height: 1.25rem; }
+/* On the background of its hover the line of detail takes the colour of the text, as the button that folds the
+   bar does: gris-texte on survol-barre is under 4,5:1. */
+.gaia-account-line:is([data-hovered], [aria-expanded="true"]) small { color: var(--foreground); }
 
 /* The menu of the account (DESIGN.md, menu and menu-item): the window and the lines of a GaiaDropdown. From the
    line of the account it is as wide as it; from the initials of the rail it keeps the width of a menu. In its

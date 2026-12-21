@@ -1258,6 +1258,7 @@ test('the foot of the open bar is the line of the account; a press opens its men
   assert.deepEqual([(await box(initials)).width, (await box(initials)).height], [28, 28]);
   assert.equal(await colourOf(initials, 'backgroundColor'), '#dde4ec');
   assert.equal(await colourOf(line, 'backgroundColor'), '#000000 à 0');
+  assert.equal(await colourOf(line.getByText('Super administrateur')), '#5b6270');
 
   await line.click();
   const menu = accountMenu(page);
@@ -1281,6 +1282,8 @@ test('the foot of the open bar is the line of the account; a press opens its men
   await page.mouse.move(700, 300);
   await settled(page);
   assert.equal(await colourOf(line, 'backgroundColor'), '#d0d8e1');
+  // On that background its line of detail is in the colour of the text: grey would be too pale to read.
+  assert.equal(await colourOf(line.getByText('Super administrateur')), '#0f1115');
   // Under the mouse an entry takes the background of a line of menu.
   await entries.first().hover();
   assert.equal(await colourOf(entries.first(), 'backgroundColor'), '#f1f4f8');
