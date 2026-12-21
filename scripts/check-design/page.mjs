@@ -1405,6 +1405,8 @@ export function screenCheck(header) {
   const encadreSelectors = compared.filter(({ expected }) => expected.rounded?.corners.every(({ token }) => token === 'encadre'))
     .flatMap(({ selectors }) => selectors);
   const destructive = components.find(({ name }) => name === 'button-destructive')?.expected.backgroundColor;
+  // The entry of each hover variant, by the name of the variant.
+  const entryOf = new Map(compared.filter(({ hover }) => hover).map(({ name, hover }) => [hover.name, name]));
   const shownComponents = new Set();
   const usedExceptions = new Set();
 
@@ -1485,7 +1487,18 @@ export function screenCheck(header) {
         others,
         ...ruled.filter(([rule]) => ofLogo(rule)).map(ofRule),
       ];
-      const gathered = await gather(readings);
+      // On a laptop's width, but not on a phone's nor on a large screen, and unless the pointer holds the state,
+      // each control is hovered after all the rest. Each is first read at rest here, in its own scope, with the
+      // page as it is first shown: measuring the focus leaves a ring on the one it comes back to.
+      const hovering = !forcedColours && !narrow && !wide && !survol;
+      const hoverReadings = readings.filter((reading) => !reading.decodeLogo || reading === others)
+        .map((reading) => ({ ...reading, decodeLogo: false }));
+      const controlsAtRest = hovering ? interactive.flatMap((_, hovered) => hoverReadings.map((reading) => ({ ...reading, hovered }))) : [];
+      // Before the first reading that decodes the logo, which lets the page run.
+      const decoding = readings.indexOf(others);
+      const all = await gather([...readings.slice(0, decoding), ...controlsAtRest, ...readings.slice(decoding)]);
+      const gathered = [...all.slice(0, decoding), ...all.slice(decoding + controlsAtRest.length)];
+      const atRest = all.slice(decoding, decoding + controlsAtRest.length);
       // Under forced colours, only their own rule applies.
       const focusExempting = focusRules.flatMap((rule) => oneRule.get(rule) ?? []);
       const [{ focus }] = forcedColours ? [{ focus: [] }] : await gather([{ exempting: everyRule, focusExempting, focusOnly: true }]);
@@ -1494,9 +1507,7 @@ export function screenCheck(header) {
       // the hover.
       const findings = [others, ...readings.filter((reading) => reading !== others)].flatMap((reading) => judged.get(reading));
       findings.push(...focusFindings(focus, { apparence }));
-      // On a laptop's width, but not on a phone's nor on a large screen, and unless the pointer holds the state.
-      const hoverReadings = readings.filter((reading) => !reading.decodeLogo || reading === others);
-      if (!forcedColours && !narrow && !wide && !survol) findings.push(...await hoverFindings(hoverReadings));
+      if (hovering) findings.push(...await hoverFindings(hoverReadings, atRest));
       // The control the pointer holds is measured as a hovered one: its pale fill is not its boundary if, at rest,
       // it paints nothing distinct. The pointer leaves it last, once all the rest is measured.
       const bareHeld = held >= 0 ? await bareAtRest(held, hoverReadings) : new Set();
@@ -1517,6 +1528,12 @@ export function screenCheck(header) {
 
     // The labels of the controls that paint nothing distinct in gatherings of one control: told by their text
     // alone, the fill they take under the pointer is no boundary (toldByText).
+    // The style of each element of an entry in gatherings, by label.
+    function stylesIn(gatherings) {
+      return new Map(gatherings.flatMap((gathering) => (gathering.skipped ? [] : gathering.components
+        .flatMap(({ selectors }) => selectors.flatMap(({ elements = [] }) => elements.map(({ label, style }) => [label, JSON.stringify(style)]))))));
+    }
+
     function bareIn(gatherings) {
       return new Set(gatherings.flatMap((gathering) => (gathering.skipped ? [] : [...toldByText(gathering.legibility)])));
     }
@@ -1525,7 +1542,7 @@ export function screenCheck(header) {
     // the corner: its label, if it then paints nothing distinct.
     async function bareAtRest(index, readings) {
       await page.mouse.move(0, 0);
-      return bareIn(await gather(readings.map((reading, position) => ({ ...reading, decodeLogo: false, hovered: index, settle: position === 0 }))));
+      return bareIn(await gather(readings.map((reading, position) => ({ ...reading, hovered: index, settle: position === 0 }))));
     }
 
     // With the pointer over each control in turn, what it changes: the findings of the component entries (their
@@ -1534,11 +1551,10 @@ export function screenCheck(header) {
     // a control that paints nothing distinct at rest is no boundary. Each reading measures the control as it does
     // the page, with its exceptions. The pointer goes over the middle of the box that draws the control, brought
     // into view; a control something else covers there is not hovered. The pointer is then put back in the corner.
-    async function hoverFindings(readings) {
-      const own = readings.map((reading) => ({ ...reading, decodeLogo: false }));
-      const keyOf = ({ rule, component, selector, element, property, found, expected }) => JSON.stringify([rule, component, selector, element, property, found, expected]);
-      // At rest, every control in one go.
-      const atRest = await gather(interactive.flatMap((_, hovered) => own.map((reading) => ({ ...reading, hovered }))));
+    async function hoverFindings(own, atRest) {
+      // A finding of a hover variant counts under the name of its entry: what it finds as the entry found it at
+      // rest is already reported.
+      const keyOf = ({ rule, component, selector, element, property, found, expected }) => JSON.stringify([rule, entryOf.get(component) ?? component, selector, element, property, found, expected]);
       const found = new Map();
       for (const [hovered, { element }] of interactive.entries()) {
         const rest = atRest.slice(hovered * own.length, (hovered + 1) * own.length);
@@ -1549,8 +1565,12 @@ export function screenCheck(header) {
         const over = await gather(own.map((reading, index) => ({ ...reading, hovered, settle: index === 0 })));
         const known = new Set([...judgedBy(own, rest).values()].flat().map(keyOf));
         const bare = bareIn(rest);
+        const [restStyles, overStyles] = [rest, over].map(stylesIn);
         for (const finding of [...judgedBy(own, over).values()].flat()) {
           if (finding.rule === 'contraste-controle' && bare.has(finding.element)) continue;
+          // An element the pointer does not change (a field with the focus, or one that can only be read) is
+          // what its entry already judged at rest: its hover variant does not apply to it.
+          if (entryOf.has(finding.component) && restStyles.get(finding.element) === overStyles.get(finding.element)) continue;
           const key = keyOf(finding);
           if (!known.has(key) && !found.has(key)) found.set(key, { ...finding, message: `au survol : ${finding.message}` });
         }

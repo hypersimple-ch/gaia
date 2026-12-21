@@ -1968,6 +1968,25 @@ test('survol: an entry <name>-survol replaces <name> on the control under the po
   assert.deepEqual(await fillsOf(t, { over: '#0F1115', width: 390 }), []);
 });
 
+test('survol: what a -survol entry finds as its entry found it at rest is not reported again', async (t) => {
+  const { findings } = await run(t, {
+    components: { bouton: { rounded: '{rounded.surface}' }, 'bouton-survol': { rounded: '{rounded.surface}' } },
+    selecteurs: { bouton: ['button'] }, all: true,
+    pages: ['<style>button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115; border-radius: 4px; corner-shape: squircle } button:hover { background: #F1F4F8 }</style><button>Bouton</button>'],
+  });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'rayon').map(({ component, message }) => `${component} ${message.startsWith('au survol')}`), ['bouton false']);
+});
+
+test('survol: a control the pointer does not change, as a field with the focus, keeps its entry', async (t) => {
+  const page = `<style>input { border: 1px solid #757D89; background: #FFFFFF; color: #0F1115 } input:hover:not(:focus) { border-color: #5B6270; background: #F1F4F8 }</style>
+    <input aria-label="Nom" value="Atelier" autofocus>`;
+  const { findings } = await run(t, {
+    components: { champ: { backgroundColor: '{colors.blanc}' }, 'champ-survol': { backgroundColor: '{colors.nuit-doux}' } },
+    selecteurs: { champ: ['input'] }, all: true, pages: [page],
+  });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'fond'), []);
+});
+
 test('survol: a -survol entry that no control under the pointer shows is reported on its DESIGN.md line; one of a prevue entry is prevue', async (t) => {
   const { coverage, planned, root } = await run(t, {
     components: {
