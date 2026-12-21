@@ -2,6 +2,7 @@
 
 import { useId, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button, Dialog, DialogTrigger, Link, Tooltip, TooltipTrigger } from "react-aria-components";
+import { AccountMenu, linkFollowed, SidebarAccountContext, tooltipDelay, type FollowLink, type GaiaAccount } from "./account-menu";
 import { Popover } from "./hidden-close";
 import { Pictogram, type PictogramName } from "./notice";
 import { useScreenTheme } from "./screen-theme";
@@ -25,17 +26,21 @@ export type GaiaSidebarCommand = {
   disabled?: boolean;
 } & ({ href: string; onPress?: never } | { href?: never; onPress: (trigger: HTMLElement) => void });
 
-/** The account at the foot of the rail: its initials open, right of the rail, a menu with what follows. */
-export type GaiaSidebarAccount = {
+/**
+ * The account of the bar. With its entries (`GaiaAccount`), the initials of the rail and the line of the account
+ * of the open bar (`GaiaAccountLine`) open the menu of the account (#345). The form before it, which the
+ * application keeps until it takes that menu in turn (#347): the initials open, right of the rail, a small
+ * dialog with who is signed in and an `action`.
+ */
+export type GaiaSidebarAccount = GaiaAccount | {
   initials: string;
   address: string;
   /** A line under the address: the credits used, a role. */
   detail?: string;
-  /** What the menu offers, « Se déconnecter ». */
+  /** What the dialog offers, « Se déconnecter ». */
   action: ReactNode;
+  entries?: never;
 };
-
-const tooltipDelay = 300;
 
 function RailCommand({ command }: { command: GaiaSidebarCommand }) {
   const shared = {
@@ -55,7 +60,8 @@ function RailCommand({ command }: { command: GaiaSidebarCommand }) {
   );
 }
 
-function RailAccount({ account }: { account: GaiaSidebarAccount }) {
+// The account of the rail in its form before the menu of the account (#347 takes it away).
+function RailAccountDialog({ account }: { account: Exclude<GaiaSidebarAccount, GaiaAccount> }) {
   const theme = useScreenTheme();
   return (
     <DialogTrigger>
@@ -92,7 +98,8 @@ function RailAccount({ account }: { account: GaiaSidebarAccount }) {
  * where. The bar tells it, by `onFollow`, each link followed in this page, of the rail as of the open bar,
  * before the browser leaves: the application notes where one is, or keeps the page (`preventDefault`) and
  * leads back itself. Space follows a link of the bar or of its rail as a plain press does, this second press
- * included. Escape closes the menu of the account and never folds the bar.
+ * included. Escape closes the menu of the account and never folds the bar. A link of the menu of the account
+ * is told the same way.
  */
 export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCollapsed = false, onCollapsedChange, keptCollapsed, onFollow, rail, children }: {
   /** The name of the landmark, « Navigation principale ». */
@@ -108,7 +115,7 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
    */
   keptCollapsed?: () => boolean;
   /** A link of the bar or of its rail is followed in this page (not into a new tab): the link, and the way to keep the page. */
-  onFollow?: (link: HTMLAnchorElement, event: { preventDefault: () => void }) => void;
+  onFollow?: FollowLink;
   rail: { top: readonly GaiaSidebarCommand[]; bottom: readonly GaiaSidebarCommand[]; account: GaiaSidebarAccount };
   children: ReactNode;
 }) {
@@ -118,10 +125,8 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
   const name = collapsed ? "Afficher la barre latérale" : "Replier la barre latérale";
   // Before the link itself hears the press: a link of the rail keeps its press to itself.
   function follow(event: MouseEvent<HTMLElement>) {
-    if (!onFollow || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const link = event.target instanceof Element ? event.target.closest("a") : null;
-    if (!link?.href || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
-    onFollow(link, event);
+    const link = onFollow && linkFollowed(event);
+    if (link) onFollow(link, event);
   }
   // Space presses a link of the bar or of its rail as a plain press does (#326, « Entrée et Espace activent »):
   // left alone, a browser follows a link by Enter only, and scrolls the page on Space. A field, a button, the
@@ -133,33 +138,40 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
     event.preventDefault();
     if (!event.repeat) link.click();
   }
+  const { account } = rail;
+  // What the line of the account of the open bar reads (GaiaAccountLine): the account, and to whom a link of
+  // its menu is told.
+  const shared = { account: account.entries ? account : undefined, onFollow };
   return (
-    <aside className={className ? `gaia-sidebar ${className}` : "gaia-sidebar"} aria-label={label} data-collapsed={collapsed || undefined} data-top-bar-under={topBarUnder} onClickCapture={follow} onKeyDown={pressBySpace}>
-      <TooltipTrigger delay={tooltipDelay}>
-        {/* One button for both states, so that the focus follows it: open, a pictogram button of the bar
-            (button-icon); folded, the first button of the rail. */}
-        <Button
-          className={collapsed ? "gaia-sidebar-rail-item gaia-sidebar-toggle" : "gaia-button gaia-icon-button gaia-sidebar-toggle"}
-          aria-label={name}
-          aria-expanded={!collapsed}
-          aria-controls={panelId}
-          onPress={() => {
-            setCollapsed(!collapsed);
-            onCollapsedChange?.(!collapsed);
-          }}
-        >
-          <Pictogram name="barre" />
-        </Button>
-        <Tooltip className="gaia-tooltip" placement={collapsed ? "right" : "bottom"} offset={collapsed ? 8 : 6}>{name}</Tooltip>
-      </TooltipTrigger>
-      <div className="gaia-sidebar-rail">
-        {rail.top.map(command => <RailCommand key={command.id} command={command} />)}
-        <div className="gaia-sidebar-rail-bottom">
-          {rail.bottom.map(command => <RailCommand key={command.id} command={command} />)}
-          <RailAccount account={rail.account} />
+    <SidebarAccountContext.Provider value={shared}>
+      <aside className={className ? `gaia-sidebar ${className}` : "gaia-sidebar"} aria-label={label} data-collapsed={collapsed || undefined} data-top-bar-under={topBarUnder} onClickCapture={follow} onKeyDown={pressBySpace}>
+        <TooltipTrigger delay={tooltipDelay}>
+          {/* One button for both states, so that the focus follows it: open, a pictogram button of the bar
+              (button-icon); folded, the first button of the rail. */}
+          <Button
+            className={collapsed ? "gaia-sidebar-rail-item gaia-sidebar-toggle" : "gaia-button gaia-icon-button gaia-sidebar-toggle"}
+            aria-label={name}
+            aria-expanded={!collapsed}
+            aria-controls={panelId}
+            onPress={() => {
+              setCollapsed(!collapsed);
+              onCollapsedChange?.(!collapsed);
+            }}
+          >
+            <Pictogram name="barre" />
+          </Button>
+          <Tooltip className="gaia-tooltip" placement={collapsed ? "right" : "bottom"} offset={collapsed ? 8 : 6}>{name}</Tooltip>
+        </TooltipTrigger>
+        <div className="gaia-sidebar-rail">
+          {rail.top.map(command => <RailCommand key={command.id} command={command} />)}
+          <div className="gaia-sidebar-rail-bottom">
+            {rail.bottom.map(command => <RailCommand key={command.id} command={command} />)}
+            {/* The menu of the account, 8 px right of the rail: the initials are 12 px from its edge. */}
+            {account.entries ? <AccountMenu account={account} from="rail" offset={20} /> : <RailAccountDialog account={account} />}
+          </div>
         </div>
-      </div>
-      <div className="gaia-sidebar-panel" id={panelId}>{children}</div>
-    </aside>
+        <div className="gaia-sidebar-panel" id={panelId}>{children}</div>
+      </aside>
+    </SidebarAccountContext.Provider>
   );
 }

@@ -2130,6 +2130,63 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 .gaia-sidebar-account-identity { display: grid; gap: 0.125rem; padding: 0.5rem 0.625rem 0.375rem; font-size: 0.875rem; overflow-wrap: anywhere; }
 .gaia-sidebar-account-identity > small { color: var(--muted); font-size: 0.8125rem; }
 
+/* The line of the account, at the foot of the open bar (DESIGN.md, account-button and « Menu du compte », #345):
+   the initials in their pill, the address over a line of detail, and `chevrons`. The pill is centred on the
+   pictograms of the lines of the bar (18 px, 15 px from their edge). Under the mouse the hover of a line of the
+   bar, which the line keeps while its menu is open: it shows what opened it. */
+.gaia-account-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  inline-size: 100%;
+  min-block-size: 3rem;
+  padding: 6px 8px 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  cursor: pointer;
+  /* DESIGN.md, motion : changement. */
+  transition: background-color 150ms ease;
+}
+.gaia-account-line:is([data-hovered], [aria-expanded="true"]) { background-color: var(--gaia-sidebar-hover, var(--survol-barre)); }
+.gaia-account-line > .gaia-sidebar-avatar { flex: none; }
+.gaia-account-line > svg { flex: none; color: var(--muted); pointer-events: none; }
+.gaia-account-identity { display: grid; flex: 1; gap: 1px; min-inline-size: 0; }
+.gaia-account-identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Lines of text of 21 and 20 px: the line of the account is 54 px high with its detail, a whole number, so that
+   its menu stands to the pixel above it. */
+.gaia-account-identity > span { font-weight: 500; line-height: 1.3125rem; }
+.gaia-account-identity > small { color: var(--muted); font-size: 0.8125rem; line-height: 1.25rem; }
+
+/* The menu of the account (DESIGN.md, menu and menu-item): the window and the lines of a GaiaDropdown. From the
+   line of the account it is as wide as it; from the initials of the rail it keeps the width of a menu. In its
+   head, in grey, who is signed in; each entry has its pictogram of 18 px in grey, or the ring while it waits.
+   Its lines of text are 1.4 high: an entry is 32 px. */
+.gaia-account-menu { line-height: 1.4; }
+.gaia-account-menu[data-from="line"] { inline-size: var(--trigger-width); }
+.gaia-account-menu-head {
+  display: grid;
+  gap: 1px;
+  margin-block-end: 2px;
+  padding: 0.5rem 0.625rem 0.375rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.gaia-account-menu-head > small { font-size: 0.8125rem; }
+.gaia-account-menu-item { gap: 0.625rem; }
+.gaia-account-menu-item > svg { flex: none; inline-size: 1.125rem; block-size: 1.125rem; color: var(--muted); }
+.gaia-account-menu-item > .gaia-spinner { flex: none; margin: 1px; }
+.gaia-account-menu-item[data-pending] { cursor: default; }
+/* On a phone an entry of the menu of the account is 44 px high (DESIGN.md, « Menu du compte »). */
+@media (width <= 48rem) {
+  .gaia-dropdown .gaia-account-menu-item { min-block-size: 2.75rem; }
+}
+
 /* The button that folds the bar and shows it again: one button, 12 px from the right edge of the frame, its
    middle 40 px from the top in both states, so that it only moves sideways. Open, a pictogram button of the
    bar (DESIGN.md, button-icon: 32 px, gris-texte); folded, the first button of the rail. */
@@ -2139,7 +2196,7 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 .gaia-sidebar[data-collapsed] > .gaia-sidebar-toggle { inset-block-start: 1.25rem; }
 
 @supports (corner-shape: squircle) {
-  .gaia-sidebar-rail-item, .gaia-sidebar-toggle { border-radius: 999px; corner-shape: squircle; }
+  .gaia-sidebar-rail-item, .gaia-sidebar-toggle, .gaia-account-line { border-radius: 999px; corner-shape: squircle; }
 }
 
 /* The bar folds in sortie and opens in entree (DESIGN.md, motion): the frame changes width, the work area
@@ -2172,6 +2229,8 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 @media (forced-colors: active) {
   .gaia-sidebar-rail-item { border: 1px solid ButtonText; }
   .gaia-sidebar-rail-item[aria-current] { border: 2px solid Highlight; }
+  /* The line of the account has its contour too, drawn inside it: its measures stay those of its entry. */
+  .gaia-account-line { outline: 1px solid ButtonText; outline-offset: -1px; }
 }
 
 /* Under the width where its application puts the bar on top of the page, nothing changes: no button, no rail,

@@ -24,6 +24,7 @@ export { GaiaModal, type GaiaModalAction, GaiaModalPresence, GaiaTableModalTrigg
 export { Notice, Pictogram, type PictogramName } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";
 export { GaiaSettingsRow } from "./settings-row";
+export { GaiaAccountLine, type GaiaAccount, type GaiaAccountEntry } from "./account-menu";
 export { GaiaSidebar, type GaiaSidebarAccount, type GaiaSidebarCommand } from "./sidebar";
 export { createSidebarPreference, type SidebarPreference } from "./sidebar-preference";
 export { createReturnTrail, type ReturnTrail } from "./return-trail";
