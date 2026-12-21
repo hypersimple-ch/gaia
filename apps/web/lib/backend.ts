@@ -39,9 +39,9 @@ export async function getMember(cookie: string): Promise<Member | null> {
 
 export type CreditAlert = { id: string; startsOn: string; endsOn: string };
 type PersonalCredits = { percentUsed: number | null; exhausted: boolean; alerts: CreditAlert[] };
-// What the chat shows of the credits, read by the server for the page then by the page after each answer: those of
-// the member (GET /api/credits/me) and, for an administrateur d’entreprise, the alerts of the enveloppe
-// (GET /api/admin/credits/alert). Null: not read.
+// What the chat shows of the credits, read by the server when the page opens, then by the page itself after an
+// answer and when a conversation opens: those of the member (GET /api/credits/me) and, for an administrateur
+// d’entreprise, the alerts of the enveloppe (GET /api/admin/credits/alert). Null: not read.
 export type CreditStatus = { personal: PersonalCredits | null; company: { alerts: CreditAlert[] } | null };
 
 export async function getCreditStatus(cookie: string, admin: boolean): Promise<CreditStatus> {

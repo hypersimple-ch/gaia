@@ -479,14 +479,17 @@ test('web: the search opened while the page updates after an answer keeps its te
   const history = page.getByRole('navigation', { name: 'Historique privé' });
   const search = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
   const notices = page.getByText(/atteint 80/);
+  // Opened on a new conversation, not on the address of one: the first message changes the address without a new
+  // page. That is what the router of Next.js refreshed badly; opened on the conversation, nothing was lost.
   await page.goto(`${origin}/?new=1`);
   await gauge(60);
   assert.equal(await notices.count(), 0);
 
-  // What the page asks of its server after the answer is held until the search is typed.
+  // What the page asks after the answer, of its server or of the interfaces, is held until the search is typed.
   let release;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route(url => url.origin === origin && url.pathname === '/', async route => { await held; await route.continue().catch(() => {}); });
+  await page.route(url => url.origin === origin && ['/', '/api/credits/me', '/api/admin/credits/alert'].includes(url.pathname),
+    async route => { await held; await route.continue().catch(() => {}); });
   const documents = [];
   const inFlight = new Set();
   let lastActivity = Date.now();
@@ -498,10 +501,10 @@ test('web: the search opened while the page updates after an answer keeps its te
   for (const event of ['requestfinished', 'requestfailed']) page.on(event, request => { lastActivity = Date.now(); inFlight.delete(request); });
 
   await page.getByRole('textbox', { name: 'Votre message' }).fill('Question posée');
+  const updating = page.waitForRequest(`${origin}/api/credits/me`);
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await log.getByText('Réponse fictive 3', { exact: true }).waitFor();
-  await gauge(90);
-  await history.getByRole('button', { name: 'Question posée', exact: true }).waitFor();
+  await updating;
   const conversation = new URL(page.url()).search;
   await search.fill('Question posée');
   const result = page.locator('.chat-search-results').getByRole('button', { name: /^Question posée/ });
@@ -512,6 +515,8 @@ test('web: the search opened while the page updates after an answer keeps its te
   assert.deepEqual(documents, [], 'la page s’est rechargée');
   assert.equal(await search.inputValue(), 'Question posée');
   assert.equal(await result.isVisible(), true);
+  await gauge(90);
+  await history.getByRole('button', { name: 'Question posée', exact: true }).waitFor();
 
   // Back in the conversation, each notice shows once.
   await search.press('Escape');
