@@ -1895,6 +1895,13 @@ test('contenu-etire: at 1920 px, an encadré set in the page and wider than its 
   assert.deepEqual(await stretched(t, notice().replace('Connexion désactivée en urgence.', 'Connexion désactivée en urgence. '.repeat(80))), []);
 });
 
+test('contenu-etire: an encadré whose title sits above its sentence, each on one line, is measured as one that holds a single line', async (t) => {
+  const stacked = (style = '') => `<div class="notice" role="alert" style="${style}"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="8"/></svg>
+    <div><strong style="display: block">Connexion désactivée en urgence</strong><span>Les espaces qui l’utilisent n’ont plus de modèle.</span></div></div>`;
+  assert.deepEqual((await stretched(t, stacked())).map(({ element }) => element), ['div.notice « Connexion désactivée en urgence Les espa… »']);
+  assert.deepEqual(await stretched(t, stacked('inline-size: fit-content')), []);
+});
+
 test('contenu-etire: an encadré in a form of 38 rem, a table and a rule going to the edge, and an encadré that floats above the page are silent', async (t) => {
   assert.deepEqual(await stretched(t, `<form style="display: grid; gap: 12px; max-inline-size: 38rem">${notice()}<input aria-label="Nom"></form>
     <table style="inline-size: 100%"><tr><td>Cabinet des Alpes</td><td>Actif</td></tr></table>

@@ -238,8 +238,8 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
   // page when each box around it, up to the main column (`main`, or the body), fills the one around it: inside a
   // box with a width of its own (a form of 38 rem, a column), it takes the width of that box. One that floats
   // above the page, in a dialog or in a box placed fixed or absolute, is not in the page. What it holds is its
-  // texts and the elements it draws (pictograms, controls); a text that wraps fills its lines. A hidden or
-  // exempted element is left out.
+  // texts and the elements it draws (pictograms, controls); a text that wraps fills its lines, while texts set
+  // one above the other (a title over its sentence) each hold one. A hidden or exempted element is left out.
   function stretchedContent() {
     const round = (value) => Math.round(value);
     const contentWidth = (box) => {
@@ -257,7 +257,7 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
       return true;
     };
     // The width of what an element holds, from the left of the first thing it draws to the right of the last;
-    // none (null) when its text wraps, as it fills its lines.
+    // none (null) when one of its texts wraps, as it fills its lines.
     const heldWidth = (element) => {
       let [left, right] = [Infinity, -Infinity];
       const add = (rect) => {
@@ -267,18 +267,14 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
       };
       const range = document.createRange();
       const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      const lines = [];
       for (let text = texts.nextNode(); text; text = texts.nextNode()) {
         if (!text.textContent.trim() || !shown(text.parentElement)) continue;
         range.selectNodeContents(text);
-        for (const rect of range.getClientRects()) {
-          if (rect.width <= 1) continue;
-          lines.push(rect);
-          add(rect);
-        }
+        const lines = [...range.getClientRects()].filter((rect) => rect.width > 1);
+        // A line of the text starts below the bottom of its first.
+        if (lines.some((rect) => rect.top >= lines[0].bottom - 1)) return null;
+        lines.forEach(add);
       }
-      // A line starts below the bottom of the first.
-      if (lines.some((rect) => rect.top >= lines[0].bottom - 1)) return null;
       for (const drawn of element.querySelectorAll('svg, img, canvas, video, input, select, textarea, button, a')) {
         if (shown(drawn)) add(drawn.getBoundingClientRect());
       }
