@@ -128,9 +128,9 @@ jobs:
       - uses: ./.github/actions/chromium
       # Annotates design drift (#177), without failing: the ratchet judges it.
       # The rendered check keeps the ratchet, not --strict, while the console
-      # fournisseur has known findings in design-ecarts-connus.json (#226).
-      # Once its list is empty, it runs in --strict and its list goes, as for
-      # pnpm check:design (#257).
+      # fournisseur has known findings in design-ecarts-connus.json (#226); the
+      # application has none since #257. Once its list is empty, it runs in
+      # --strict and its list goes, as for pnpm check:design (#257).
       # The findings go with the screenshots, in the artifact: the page of
       # verification of DESIGN.md (#247) reads both, from the three parts.
       - run: pnpm check:design:screen --shard=${{ matrix.shard }}/3 --json=captures/design-ecran/ecarts-design-ecran.json
