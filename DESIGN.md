@@ -313,10 +313,12 @@ components:
     padding: "5px 13px"
     borderColor: "{colors.gris-contour}"
     borderWidth: "1px"
+  # Bulle d’un message de la personne, dans le chat. Ses quatre coins dans l’ordre de CSS : en haut à gauche, en
+  # haut à droite, en bas à droite (6 px), en bas à gauche.
   user-bubble:
     backgroundColor: "{colors.bulle-utilisateur}"
     textColor: "{colors.obsidienne}"
-    rounded: "{rounded.bulle}"
+    rounded: "{rounded.bulle} {rounded.bulle} {rounded.bulle-coin} {rounded.bulle}"
     padding: "10px 16px"
   source-chip:
     backgroundColor: "{colors.blanc}"
@@ -812,6 +814,9 @@ exceptions:
   - selecteur: ".gaia-sidebar-rail-item:hover"
     regle: "contraste-controle"
     raison: "Survol d'un bouton de la bande : même fond survol-barre que les lignes de la barre, sous 3:1, gardé par décision du responsable du design (#326)."
+  - selecteur: ".chat-history-row > button:first-child"
+    regle: "distinction-desactive"
+    raison: "Conversations de l'historique, bloquées le court instant où un message part : elles gardent leur aspect, par décision du responsable du design (#317)."
 ---
 
 # Design System: Gaia

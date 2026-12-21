@@ -3,7 +3,9 @@
 // entry of the list no longer found is to be removed. The list only ever gets shorter, but for the inherited
 // findings of the rendered check: those it already holds on another screen.
 
-// The list of known findings, at the root of a checkout: one list per check, by the name of its command.
+// The list of known findings, at the root of a checkout: one list per check that still has known findings,
+// by the name of its command. A check whose list is gone has none left on main: it runs with --strict, which
+// fails on any finding, and the ratchet no longer judges it (#257).
 export const listName = 'design-ecarts-connus.json';
 export const checks = { code: 'check:design', screen: 'check:design:screen' };
 
@@ -42,16 +44,21 @@ const keyOf = (entry) => JSON.stringify(entry);
 
 const sameFields = (a, b) => keyOf(Object.entries(a).sort()) === keyOf(Object.entries(b).sort());
 
-// The entries of each check, read from the text of the list. An entry must read exactly as its check would
-// write it: anything else would never be found, and would stay in the list for ever.
+// The entries of each check that has a list, read from the text of the list; a check without one is left
+// out. An entry must read exactly as its check would write it: anything else would never be found, and would
+// stay in the list for ever. A list of no check would never be read.
 export function readList(text) {
   const fail = (message) => { throw new ListError(`${listName} : ${message}`); };
   let lists;
   try { lists = JSON.parse(text); } catch (error) { fail(`JSON illisible (${error.message}).`); }
-  if (lists === null || typeof lists !== 'object' || Array.isArray(lists)) fail('une table de deux listes est attendue.');
+  if (lists === null || typeof lists !== 'object' || Array.isArray(lists)) fail('une table de listes, une par vérification, est attendue.');
+  const names = Object.values(checks);
+  for (const key of Object.keys(lists)) {
+    if (!names.includes(key)) fail(`la liste « ${key} » n’est celle d’aucune vérification (${names.map((check) => `« ${check} »`).join(', ')}).`);
+  }
   const read = (check, entryOf) => {
     const entries = lists[check];
-    if (!Array.isArray(entries)) fail(`la liste « ${check} » manque.`);
+    if (!Array.isArray(entries)) fail(`la liste « ${check} » doit être une liste d’entrées.`);
     const seen = new Set();
     return entries.map((entry, index) => {
       const where = `entrée n° ${index + 1} de « ${check} »`;
@@ -65,7 +72,9 @@ export function readList(text) {
       return canonical;
     });
   };
-  return { code: read(checks.code, codeEntry), screen: read(checks.screen, screenEntry) };
+  const entryOf = { code: codeEntry, screen: screenEntry };
+  return Object.fromEntries(Object.entries(checks).filter(([, check]) => Object.hasOwn(lists, check))
+    .map(([name, check]) => [name, read(check, entryOf[name])]));
 }
 
 // What a run of a check changes to the list: the findings the list does not hold (`added`, each with the
@@ -116,13 +125,15 @@ export const screensOf = (entries) => [...new Set(entries.map(({ ecran }) => ecr
 // kind and those inherited.
 export const byInheritance = (missing) => ({ unknown: missing.filter(({ from }) => !from.length), inherited: missing.filter(({ from }) => from.length) });
 
-// The entries of a list the list of the base branch does not hold, over both checks. Those the base branch
+// The entries of a list the list of the base branch does not hold, over every check. Those the base branch
 // already holds on another screen are `inherited`, each with the entries it comes `from`; the list never gets
-// longer otherwise, so the others are `refused`.
+// longer otherwise, so the others are `refused`. A list the base branch no longer has holds nothing: one that
+// comes back is refused, entry by entry.
 export function addedEntries(lists, base) {
-  const added = Object.keys(checks).flatMap((name) => {
-    const held = new Set(base[name].map(keyOf));
-    return lists[name].filter((entry) => !held.has(keyOf(entry))).map((entry) => ({ entry, from: inheritedFrom(entry, base[name]) }));
+  const added = Object.keys(lists).flatMap((name) => {
+    const baseEntries = base[name] ?? [];
+    const held = new Set(baseEntries.map(keyOf));
+    return lists[name].filter((entry) => !held.has(keyOf(entry))).map((entry) => ({ entry, from: inheritedFrom(entry, baseEntries) }));
   });
   const { unknown, inherited } = byInheritance(added);
   return { inherited, refused: unknown.map(({ entry }) => entry) };
@@ -149,13 +160,13 @@ export function exceptionChanges(before, after) {
 }
 
 // The text of the list: one entry per line, in the order of what they read as, so that a pull request shows
-// the entries it removes, and nothing else.
+// the entries it removes, and nothing else. Only the checks that have a list are written.
 export function formatList(lists) {
   const ordered = (entries) => entries.map((entry) => [labelOf(entry), keyOf(entry)])
     .sort(([a, x], [b, y]) => (a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0)).map(([, key]) => `    ${key}`);
-  const written = Object.entries(checks).map(([name, check]) => {
+  const written = Object.entries(checks).filter(([name]) => lists[name] !== undefined).map(([name, check]) => {
     const lines = ordered(lists[name]);
     return `  ${JSON.stringify(check)}: [${lines.length ? `\n${lines.join(',\n')}\n  ` : ''}]`;
   });
-  return `{\n${written.join(',\n')}\n}\n`;
+  return written.length ? `{\n${written.join(',\n')}\n}\n` : '{}\n';
 }

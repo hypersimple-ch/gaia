@@ -35,9 +35,18 @@ function length(value, where) {
   return px;
 }
 
+// A radius as CSS writes it, from one to four: top left, top right, bottom right, bottom left, each a token of
+// rounded or a length. A circle is a radius whose corners are all the token cercle.
 function radius(tokens, value, where) {
-  const { token, value: text } = tokenOf(tokens, 'rounded', value, where);
-  return { px: length(text, where), label: named(token, text), token };
+  const parts = String(value).trim().split(/\s+/);
+  if (parts.length > 4) fail(`${where}, dans DESIGN.md, doit donner un à quatre rayons, reçu « ${value} ».`);
+  const read = parts.map((part) => {
+    const { token, value: text } = tokenOf(tokens, 'rounded', part, where);
+    return { px: length(text, where), label: named(token, text), token };
+  });
+  const [topLeft, topRight = topLeft, bottomRight = topLeft, bottomLeft = topRight] = read;
+  const corners = [topLeft, topRight, bottomRight, bottomLeft];
+  return { corners, label: read.map((corner) => corner.label).join(' '), circle: corners.every(({ token }) => token === 'cercle') };
 }
 
 const dimension = (value, where) => ({ px: length(value, where), label: String(value) });

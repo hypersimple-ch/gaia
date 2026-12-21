@@ -984,13 +984,13 @@ function* mismatches(expected, { style, width, height, through, button }, espace
   if (rounded) {
     const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((corner) => style[`border-${corner}-radius`]);
     const drawn = drawnRadii(corners, width, height);
-    const token = drawnRadii(corners.map(() => `${rounded.px}px`), width, height);
+    const token = drawnRadii(rounded.corners.map(({ px }) => `${px}px`), width, height);
     if (!drawn.every((radius, index) => near(radius, token[index]))) {
       const found = corners.every((corner) => corner === corners[0]) ? corners[0] : corners.join(' ');
       yield { rule: 'rayon', what: 'rayon', found, expected: rounded.label };
     }
     // Each corner the radius rounds has a continuous corner (G2), but a circle that is not a button (#256).
-    if (rounded.token !== 'cercle' || button) {
+    if (!rounded.circle || button) {
       const shapes = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((corner) => style[`corner-${corner}-shape`]);
       const arcs = shapes.filter((shape, index) => drawn[2 * index] > 0 && drawn[2 * index + 1] > 0 && !continuous.includes(shape));
       if (arcs.length) {

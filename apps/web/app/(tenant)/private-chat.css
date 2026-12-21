@@ -29,7 +29,7 @@
 @media (hover: hover) {
   .chat-history-row:not(:hover, :focus-within, [data-selected]) .chat-history-menu:not([aria-expanded="true"]) { opacity: 0; }
 }
-.chat-history-popover { border: 1px solid var(--border); background: var(--surface); color: var(--foreground); border-radius: 16px; padding: 6px; box-shadow: 0 14px 34px #0f11151c, 0 2px 6px #0f11150d; min-width: 10rem; }
+.chat-history-popover { border: 1px solid var(--border); background: var(--surface); color: var(--foreground); border-radius: 16px; padding: 6px; min-width: 10rem; }
 .chat-history-popover [role="menuitem"] { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
 .chat-history-popover [data-focused] { background: #f1f4f8; outline: none; }
 .chat-history-popover svg { color: var(--muted); }
@@ -94,7 +94,7 @@
 .chat-composer-status small { display: block; font-size: 13.5px; }
 .chat-composer-status:empty { display: none; }
 .chat-editing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: 13.5px; }
-.chat-composer-box { border: 1px solid var(--field-border); border-radius: 22px; padding: 14px 10px 8px 12px; box-shadow: 0 14px 34px #0f11151c, 0 2px 6px #0f11150d; }
+.chat-composer-box { border: 1px solid var(--field-border); border-radius: 22px; padding: 14px 10px 8px 12px; }
 .chat-composer-box:focus-within { border-color: var(--accent); }
 .chat-field textarea { display: block; width: 100%; min-height: 32px; max-height: 12rem; resize: vertical; border: 0; outline: none; background: transparent; padding: 0 4px; line-height: 1.55; }
 @supports (field-sizing: content) { .chat-field textarea { field-sizing: content; resize: none; } }

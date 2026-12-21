@@ -25,9 +25,6 @@ jobs:
           fetch-depth: 2
       - uses: ./.github/actions/install
       - run: pnpm typecheck
-      # Annotates design drift, without failing: the ratchet, last, judges it.
-      - id: design
-        run: pnpm check:design --json="$RUNNER_TEMP/ecarts-design.json"
       # Replay builds the provider and tenant web app. Journal retention needs
       # its own host backend binary and a disposable PostgreSQL image.
       - run: pnpm --filter '!gaia' --filter '!@gaia/provider' --filter '!@gaia/web' -r run build
@@ -38,17 +35,23 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
       - run: node --test infra/test/*.test.mjs
       - run: docker pull postgres:17-alpine && docker pull caddy:2.11.4-alpine && node --test infra/test/journal-retention.integration.mjs infra/test/backup-export.integration.mjs infra/test/backup-restore.integration.mjs
-      # The design ratchet (#241): fails on a finding design-ecarts-connus.json
-      # does not hold, on an entry no longer found, and on an entry the list of
-      # the base branch does not hold, unless that list already holds the same
-      # finding on another screen (#268). Its summary also lists every change of
-      # DESIGN.md since the base branch, for whoever merges. Last, and even when
-      # a step above failed, so that one run shows every failure.
+      # The design check of the code, in --strict (#257): main no longer knows
+      # any of its findings, so the least one fails, and it has no list in
+      # design-ecarts-connus.json. It and the ratchet run last, even when a step
+      # above failed, so that one run shows every failure.
+      - name: Vérification du design
+        if: ${{ !cancelled() }}
+        run: pnpm check:design --strict
+      # The design ratchet (#241), against the base branch: fails on an entry
+      # of design-ecarts-connus.json the list of the base branch does not hold,
+      # unless that list already holds the same finding on another screen
+      # (#268). Its summary also lists every change of DESIGN.md since the base
+      # branch, for whoever merges.
       - name: Cliquet du design
-        if: ${{ !cancelled() && steps.design.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
-          pnpm check:design:ratchet --code="$RUNNER_TEMP/ecarts-design.json" --base="$RUNNER_TEMP/base"
+          pnpm check:design:ratchet --base="$RUNNER_TEMP/base"
 
   backend:
     name: Backend et lanceur PostgreSQL
@@ -124,6 +127,10 @@ jobs:
       - uses: ./.github/actions/tenant-image
       - uses: ./.github/actions/chromium
       # Annotates design drift (#177), without failing: the ratchet judges it.
+      # The rendered check keeps the ratchet, not --strict, while the console
+      # fournisseur has known findings in design-ecarts-connus.json (#226); the
+      # application has none since #257. Once its list is empty, it runs in
+      # --strict and its list goes, as for pnpm check:design (#257).
       # The findings go with the screenshots, in the artifact: the page of
       # verification of DESIGN.md (#247) reads both, from the three parts.
       - run: pnpm check:design:screen --shard=${{ matrix.shard }}/3 --json=captures/design-ecran/ecarts-design-ecran.json
