@@ -80,6 +80,8 @@ async function notFoundShown(page) {
 
 // The row of an espace in the list.
 const row = (page, espace) => page.getByRole('row').filter({ hasText: espace.nom });
+// The menu of the account (#346), open above its line or right of the rail.
+const accountMenu = (page) => page.getByRole('menu', { name: 'Compte', exact: true });
 
 // The list of espaces, each with its follow-up, once React has hydrated its rows and the controls above them.
 async function listed(page) {
@@ -609,15 +611,27 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Fermer', exact: true }).waitFor();
         },
       },
+      {
+        // The line of the account, at the foot of the open bar (#346): its menu above it, with the address,
+        // « Super administrateur » and one line of menu, « Se déconnecter ». On a phone the bar is behind « Menu ».
+        etat: 'menu ouvert', variante: 'compte',
+        async reached(page) {
+          await listed(page);
+          const drawer = page.getByRole('button', { name: 'Menu', exact: true });
+          if (await drawer.isVisible()) await drawer.click();
+          await page.getByRole('button', { name: /^Compte : / }).click();
+          await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
+        },
+      },
       // The sidebar folded into its rail (#334), which exists on a laptop only: « Espaces » in relief.
       { etat: 'repos', variante: 'barre repliée', largeurs: [1366], reached: folded(listed) },
       {
-        // The initials of the rail: the address, « Super administrateur » and « Se déconnecter ».
+        // The initials of the rail open the same menu of the account, right of the rail.
         etat: 'menu ouvert', variante: 'compte depuis la bande', largeurs: [1366],
         async reached(page) {
           await folded(listed)(page);
           await page.getByRole('button', { name: /^Compte : / }).click();
-          await page.getByRole('dialog', { name: 'Compte' }).getByRole('button', { name: 'Se déconnecter' }).waitFor();
+          await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
         },
       },
     ],

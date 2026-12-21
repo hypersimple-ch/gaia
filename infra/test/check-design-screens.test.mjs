@@ -74,7 +74,7 @@ test('the espaces of the console filter their list and open the invitation of a 
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
   for (const state of ['repos, à traiter', 'menu ouvert, filtre des états', 'vide, aucun résultat', 'dialogue ouvert, transmettre l’invitation', 'vide, undefined',
-    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'repos, barre repliée', 'menu ouvert, compte depuis la bande']) {
+    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'menu ouvert, compte', 'repos, barre repliée', 'menu ouvert, compte depuis la bande']) {
     assert.ok(shown('console espaces').includes(state), state);
   }
   for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
