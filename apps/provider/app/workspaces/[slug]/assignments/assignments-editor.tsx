@@ -610,6 +610,11 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
   const selected = choices.find(choice => choice.registryId === model);
   const duplicate = isDuplicateName(name, assignments.filter(other => other.id !== assignment.id));
+  // Told from the texts of the opening, kept even if the page refreshes its data under the dialog. The preview keeps
+  // the texts of the form, still to be saved.
+  const texts = [name, description, inputTariff, outputTariff];
+  const [openingTexts] = useState(texts);
+  const hasUnsavedText = texts.some((text, index) => text.trim() !== openingTexts[index].trim());
   const canSave = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const preview = selected && canSave
     ? buildAssignmentPreview(assignment, { ...selected, modelRegistryId: selected.registryId }, {
@@ -649,7 +654,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
   if (step === 'preview' && preview) {
     return <GaiaModal title="Prévisualiser et approuver le changement" subject={assignment.name}
       description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; les réponses passées et les autres affectations restent inchangées."
-      onClose={onClose} isPending={pending}
+      onClose={onClose} isPending={pending} hasUnsavedText={hasUnsavedText}
       actions={[
         { id: 'back', label: 'Retour', variant: 'secondary', autoFocus: true, onPress: () => setStep('edit') },
         { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void save() },
@@ -665,7 +670,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
     description={isChat
       ? 'Le nom affiché, la description et les tarifs sont propres à cette affectation ; les autres affectations de l’espace ne changent pas.'
       : 'Le nom affiché et les tarifs sont propres à cette affectation ; les autres affectations de l’espace ne changent pas.'}
-    onClose={onClose} isPending={pending}
+    onClose={onClose} isPending={pending} hasUnsavedText={hasUnsavedText}
     actions={[
       { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: onClose },
       { id: 'preview', label: 'Prévisualiser le changement', variant: 'primary', isDisabled: !canSave || !preview?.hasChanges, onPress: () => { setApproved(false); setMessage(''); setStep('preview'); } },
