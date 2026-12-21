@@ -22,7 +22,8 @@ export const bodyOf = (answer, espace, request) => (typeof answer.body === 'func
 
 // A request as an answer made by a function reads it, answered under the name `name` (see answerFor): its
 // method, its address (a URL), the segments of its path that the `*` of the name stand for (`params`, in order),
-// the JSON it sends (null if it sends none, or something else), its headers (names in lower case) and, for a
+// the JSON it sends or the fields of the form it sends, as Playwright reads them (null if it sends none, or
+// something else), its headers (names in lower case) and, for a
 // stream, a signal aborted once the page closes it.
 function requestOf(name, { method, url, body = null, headers = {}, signal }) {
   const pattern = name.slice(name.indexOf(' ') + 1).split('?')[0].split('/');

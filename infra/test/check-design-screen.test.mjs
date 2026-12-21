@@ -59,7 +59,7 @@ async function run(t, { components, selecteurs, exceptions, pages, apparence = g
     found.push(...await check.inspect(page, apparence, { forcedColours }));
   }
   const { findings: coverage, planned } = check.finish();
-  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...screenRules, ...logoRules].includes(finding.rule));
+  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...ringRules, ...screenRules, ...logoRules].includes(finding.rule));
   return { findings, coverage, planned, root };
 }
 
@@ -475,11 +475,14 @@ test('a page is brought to rest before it is inspected: the pointer leaves the a
       </script>`);
     await page.getByRole('button').click();
     await atRest(page, options);
-    return (await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'fond').map(({ found }) => found);
+    return (await check.inspect(page, gaiaParDefaut, options)).filter(({ rule }) => rule === 'fond')
+      .map(({ found, message }) => `${message.startsWith('au survol : ') ? 'au survol ' : ''}${found}`);
   };
 
-  assert.deepEqual(await clicked(), []);
-  // Kept under the pointer, the action is inspected as it shows there, once its transition has ended.
+  // Away from the pointer, the action is inspected at rest; the pointer then goes over it, as over each control.
+  assert.deepEqual(await clicked(), ['au survol #314873']);
+  // Kept under the pointer, the action is inspected as it shows there, once its transition has ended, and the
+  // pointer stays.
   assert.deepEqual(await clicked({ survol: true }), ['#314873']);
 });
 
@@ -912,7 +915,7 @@ test('the browser holds or answers the requests a state names, lets the others t
   assert.deepEqual(await answers.notMade({ timeout: 200 }), ['GET /api/never']);
 });
 
-test('an answer made by a function reads the request it answers: its method, its address and the JSON it sends', async (t) => {
+test('an answer made by a function reads the request it answers: its method, its address and the JSON or the form it sends', async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.route('https://espace.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Page</p>' }));
@@ -924,10 +927,13 @@ test('an answer made by a function reads the request it answers: its method, its
   const results = await page.evaluate(async () => Promise.all([
     fetch('/api/echo?x=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Bonjour' }) }),
     fetch('/api/echo'),
+    fetch('/api/echo', { method: 'POST', body: new URLSearchParams({ csrf: 'jeton', connectionId: 'c2' }) }),
   ].map(async (response) => { const answer = await response; return [answer.status, await answer.json()]; })));
+  // A form sent is read field by field.
   assert.deepEqual(results, [
     [202, { from: 'préparé', method: 'POST', query: '1', body: { message: 'Bonjour' } }],
     [200, { body: null }],
+    [202, { from: 'préparé', method: 'POST', query: null, body: { csrf: 'jeton', connectionId: 'c2' } }],
   ]);
 });
 
@@ -1759,6 +1765,375 @@ test('contraste-focus: an indicator a framework shows only once a key is pressed
     </script>`, { rules: ['contraste-focus'] }), []);
 });
 
+// The rules of the place and of the origin of the focus ring (#320), tested on their own; the tests above
+// leave them out.
+const ringRules = ['focus-coupe', 'focus-navigateur'];
+
+test('focus-navigateur: a ring the browser draws (outline-style: auto) is reported; the ring of the application is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `<style>
+      button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 }
+      .appli:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }
+      .auto:focus-visible { outline: auto 2px #263E6C }
+    </style>
+    <button class="navigateur">Navigateur</button>
+    <button class="appli">Application</button>
+    <button class="auto">Auto</button>`, { rules: ['focus-navigateur'] }), [
+    'focus-navigateur button.navigateur « Navigateur »',
+    'focus-navigateur button.auto « Auto »',
+  ]);
+});
+
+// A list that scrolls, with `room` pixels of padding, holding a control whose focus ring, 2px wide and 2px
+// away from it, reaches 4px past it: it fits with 4px of room, and is cut by 1px with 3px.
+const scrolling = (room, control = '<button class="anneau">Nouvelle conversation</button>') => `<style>
+    button { display: block; width: 100%; border: 0; background: none; color: #0F1115 }
+    button:focus-visible { outline: none }
+    .anneau:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }
+  </style>
+  <nav class="liste" style="overflow-y: auto; width: 240px; height: 200px; padding: ${room}px">${control}</nav>`;
+
+test('focus-coupe: a ring that a box which scrolls cuts by 1px is reported; one that just fits is silent', async (t) => {
+  assert.deepEqual(await legibility(t, scrolling(3), { rules: ['focus-coupe'] }), ['focus-coupe button.anneau « Nouvelle conversation »']);
+  assert.deepEqual(await legibility(t, scrolling(4), { rules: ['focus-coupe'] }), []);
+});
+
+test('focus-coupe: a box around a list that scrolls sees only what shows through the list; the list cuts what it leaves no room for', async (t) => {
+  // A history that scrolls, 50px high, in a bar that scrolls too: its second row reaches past what the history
+  // shows, and the bar ends with the history.
+  const nested = (room) => `<style>
+      button { display: block; width: 100%; height: 30px; border: 0; background: none; color: #0F1115 }
+      button:focus-visible { outline: none }
+      .anneau:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }
+    </style>
+    <div class="barre" style="display: flex; flex-direction: column; overflow-y: auto; width: 260px; height: 58px; padding: 4px">
+      <nav class="historique" style="flex: none; overflow-y: auto; height: 50px; padding: ${room}px">
+        <button>Première conversation</button><button class="anneau">Deuxième conversation</button>
+      </nav>
+    </div>`;
+  const cut = async (room) => {
+    const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [nested(room)] });
+    return findings.filter(({ rule }) => rule === 'focus-coupe').map(({ found }) => found);
+  };
+  assert.deepEqual(await cut(4), []);
+  assert.deepEqual(await cut(3), ['coupé à gauche (1 px), à droite (1 px), en bas (1 px) par nav.historique']);
+});
+
+test('focus-coupe: a finding names the element, the box that cuts it and the sides cut', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [scrolling(3)] });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'focus-coupe').map(({ message, ...finding }) => finding), [{
+    rule: 'focus-coupe', element: 'button.anneau « Nouvelle conversation »', apparence: 'Gaia par défaut',
+    found: 'coupé à gauche (1 px), à droite (1 px), en haut (1 px) par nav.liste', expected: 'anneau entier',
+  }]);
+});
+
+test('focus-coupe: a ring drawn inward, a ring drawn by the row around its title, and a control outside any box that cuts are silent', async (t) => {
+  const row = (room) => `<style>
+      .ligne { overflow: hidden; white-space: nowrap }
+      .ligne:has(> button:focus-visible) { outline: 2px solid #263E6C; outline-offset: 2px }
+      .ligne > button:focus-visible { outline: none }
+    </style>
+    ${scrolling(room, '<div class="ligne"><button>Titre de la conversation</button></div>')}`;
+  assert.deepEqual(await legibility(t, `${scrolling(0, '<button class="dedans">Dedans</button>')}
+    <style>.dedans:focus-visible { outline: 2px solid #263E6C; outline-offset: -2px }</style>`, { rules: ['focus-coupe'] }), []);
+  // The row clips its title, not the ring it draws itself; the list around it cuts it when it leaves no room.
+  assert.deepEqual(await legibility(t, row(4), { rules: ['focus-coupe'] }), []);
+  assert.deepEqual(await legibility(t, row(3), { rules: ['focus-coupe'] }), ['focus-coupe button « Titre de la conversation »']);
+  assert.deepEqual(await legibility(t, `<style>.libre:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }</style>
+    <button class="libre" style="border: 0">Libre</button>
+    <div style="overflow: hidden; width: 100px; height: 40px">
+      <button class="libre" style="position: fixed; left: 0; bottom: 0; border: 0">Fixé</button>
+    </div>`, { rules: ['focus-coupe'] }), []);
+});
+
+test('focus-coupe, focus-navigateur: an exception that names one of them silences it alone, on the elements it matches', async (t) => {
+  const body = `${scrolling(3, '<button class="anneau admis">Admis</button><button class="anneau">Signalé</button>')}
+    <button class="navigateur" style="border: 1px solid #0F1115">Navigateur</button>`;
+  const exceptions = [
+    { selecteur: '.admis', regle: 'focus-coupe', raison: 'Anneau coupé admis.' },
+    { selecteur: '.navigateur', regle: 'focus-navigateur', raison: 'Anneau du navigateur admis.' },
+  ];
+  const { findings, coverage } = await run(t, { components: {}, selecteurs: {}, exceptions, all: true, pages: [body] });
+  assert.deepEqual(findings.filter(({ rule }) => ringRules.includes(rule)).map(({ rule, element }) => `${rule} ${element}`), [
+    'focus-coupe button.anneau « Signalé »',
+  ]);
+  assert.deepEqual(coverage, []);
+});
+
+test('focus-coupe: a ring drawn by a shadow without blur reaches as far as its spread', async (t) => {
+  const ring = (room) => `${scrolling(room, '<button class="ombre">Ombre</button>')}
+    <style>.ombre:focus-visible { box-shadow: 0 0 0 3px #263E6C }</style>`;
+  assert.deepEqual(await legibility(t, ring(2), { rules: ['focus-coupe'] }), ['focus-coupe button.ombre « Ombre »']);
+  assert.deepEqual(await legibility(t, ring(3), { rules: ['focus-coupe'] }), []);
+});
+
+// The findings of contenu-etire on pages `width` px wide (by default, the grand écran's 1920), in a page of the
+// console: a sidebar and a main column. An encadré is an element whose entry takes the radius `encadre`.
+async function stretched(t, body, { width = 1920, exceptions } = {}) {
+  const { findings } = await run(t, {
+    rounded: { ...tokens.rounded, encadre: '19px' },
+    components: { 'alert-info': { rounded: '{rounded.encadre}' } },
+    selecteurs: { 'alert-info': ['.notice'] },
+    exceptions, all: true, width,
+    pages: [`<style>
+        body { display: grid; grid-template-columns: 280px 1fr }
+        main { padding: 24px; display: grid; gap: 16px; align-content: start }
+        .notice { display: flex; gap: 8px; border: 1px solid #757D89; border-radius: 19px; padding: 10px 14px; font: 14px/1.5 sans-serif }
+        .notice svg { flex: none; width: 18px; height: 18px }
+      </style>
+      <nav>Barre</nav>
+      <main>${body}</main>`],
+  });
+  return findings.filter(({ rule }) => rule === 'contenu-etire');
+}
+
+const notice = (style = '') => `<p class="notice" role="alert" style="${style}"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="8"/></svg><span>Connexion désactivée en urgence.</span></p>`;
+
+test('contenu-etire: at 1920 px, an encadré set in the page and wider than its text is reported; one at the width of its text is silent', async (t) => {
+  assert.deepEqual((await stretched(t, `<section>${notice()}</section>`)).map(({ element }) => element), ['p.notice « Connexion désactivée en urgence. »']);
+  assert.deepEqual(await stretched(t, `<section>${notice('inline-size: fit-content')}</section>`), []);
+  // A text that fills its line does not stretch its encadré, however wide.
+  assert.deepEqual(await stretched(t, notice().replace('Connexion désactivée en urgence.', 'Connexion désactivée en urgence. '.repeat(80))), []);
+});
+
+test('contenu-etire: an encadré whose title sits above its sentence, each on one line, is measured as one that holds a single line', async (t) => {
+  const stacked = (style = '') => `<div class="notice" role="alert" style="${style}"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="8"/></svg>
+    <div><strong style="display: block">Connexion désactivée en urgence</strong><span>Les espaces qui l’utilisent n’ont plus de modèle.</span></div></div>`;
+  assert.deepEqual((await stretched(t, stacked())).map(({ element }) => element), ['div.notice « Connexion désactivée en urgence Les espa… »']);
+  assert.deepEqual(await stretched(t, stacked('inline-size: fit-content')), []);
+});
+
+test('contenu-etire: an encadré in a form of 38 rem, a table and a rule going to the edge, and an encadré that floats above the page are silent', async (t) => {
+  assert.deepEqual(await stretched(t, `<form style="display: grid; gap: 12px; max-inline-size: 38rem">${notice()}<input aria-label="Nom"></form>
+    <table style="inline-size: 100%"><tr><td>Cabinet des Alpes</td><td>Actif</td></tr></table>
+    <hr style="inline-size: 100%">
+    <div style="position: fixed; inset-inline: 0; top: 0">${notice()}</div>
+    <div role="dialog" style="position: fixed; inset: 10%">${notice()}</div>`), []);
+});
+
+test('contenu-etire: a finding gives the width of the encadré and that of its text', async (t) => {
+  const [finding] = await stretched(t, notice());
+  // The main column: 1920 − 280 px of sidebar − 2 × 24 px of padding.
+  assert.equal(finding.found.match(/^(\d+) px de large/)?.[1], '1592');
+  assert.match(finding.found, /^1592 px de large pour un texte de \d+ px$/);
+  assert.equal(finding.expected, 'la largeur de son texte');
+  assert.match(finding.message, /encadré p\.notice .* étiré à 1920 px/);
+});
+
+test('contenu-etire: a search wider than 28 rem is reported, one of 28 rem is silent', async (t) => {
+  const search = (width) => `<div style="display: flex; gap: 8px"><input type="search" aria-label="Rechercher un espace" style="inline-size: ${width}"></div>`;
+  assert.deepEqual((await stretched(t, search('calc(28rem + 1px)'))).map(({ element, found, expected }) => [element, found, expected]),
+    [['input « Rechercher un espace »', '449 px (28,1 rem)', '28 rem au plus']]);
+  assert.deepEqual(await stretched(t, search('28rem')), []);
+});
+
+test('contenu-etire: at 1366 px, nothing is measured', async (t) => {
+  assert.deepEqual(await stretched(t, `${notice()}<input type="search" aria-label="Rechercher un espace" style="inline-size: 40rem">`, { width: 1366 }), []);
+});
+
+test('contenu-etire: an exception that names it silences it on the elements it matches', async (t) => {
+  const exceptions = [{ selecteur: '.admis', regle: 'contenu-etire', raison: 'Encadré étiré admis.' }];
+  assert.deepEqual((await stretched(t, `${notice().replace('class="notice"', 'class="notice admis"')}${notice()}`, { exceptions }))
+    .map(({ element }) => element), ['p.notice « Connexion désactivée en urgence. »']);
+});
+
+// Two buttons, black on white at rest, white on a fill when the pointer is over them: #158484 holds 4.501:1
+// under white, #168484 4.499:1.
+const hovered = (extra = '') => `<style>
+    button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115; padding: 8px 12px }
+    .juste:hover { background: #158484; color: #FFFFFF }
+    .sous:hover { background: #168484; color: #FFFFFF }
+    ${extra}
+  </style>
+  <button class="juste">Juste</button>
+  <button class="sous">Sous</button>`;
+
+test('survol: at 1366 px, a text just under 4.5:1 on the fill of its hovered button is reported, one just at 4.5:1 is silent', async (t) => {
+  assert.deepEqual(await legibility(t, hovered(), { rules: ['contraste-texte'] }), ['contraste-texte button.sous « Sous »']);
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [hovered()] });
+  assert.match(findings.find(({ rule }) => rule === 'contraste-texte').message, /^au survol : /);
+});
+
+test('survol: at 390 px, nothing is hovered', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, width: 390, pages: [hovered()] });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'contraste-texte'), []);
+});
+
+test('survol: what is already reported at rest is not reported again on hover', async (t) => {
+  // #168484 under white at rest and on hover: one finding, at rest.
+  const body = `<style>button { border: 1px solid #0F1115; background: #168484; color: #FFFFFF } button:hover { border-color: #263E6C }</style>
+    <button>Toujours sous</button>`;
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [body] });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'contraste-texte').map(({ message }) => message.startsWith('au survol')), [false]);
+});
+
+test('survol: the entry whose selectors match the hovered control applies, and counts as shown', async (t) => {
+  const design = {
+    components: { bouton: { backgroundColor: '{colors.blanc}' }, 'bouton-actif': { backgroundColor: '{colors.nuit}' } },
+    selecteurs: { bouton: ['button:not(:hover)'], 'bouton-actif': ['button:hover'] },
+  };
+  const page = (fill) => `<style>button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 } button:hover { background: ${fill}; color: #FFFFFF }</style>
+    <button>Bouton</button>`;
+  const silent = await run(t, { ...design, all: true, pages: [page('#263E6C')] });
+  assert.deepEqual(silent.findings.filter(({ rule }) => rule === 'fond'), []);
+  assert.deepEqual(silent.coverage, []);
+  const off = await run(t, { ...design, all: true, pages: [page('#0F1115')] });
+  assert.deepEqual(off.findings.filter(({ rule }) => rule === 'fond').map(({ component, found }) => [component, found]), [['bouton-actif', '#0F1115']]);
+});
+
+// A button, white at rest, filled with `over` under the pointer: what the entry `bouton` and its variant
+// `bouton-survol` (nuit) find of its fill, « au survol » marking a finding of the hover.
+const fillsOf = async (t, { rest = '#FFFFFF', over, width = 1366 }) => (await run(t, {
+  components: { bouton: { backgroundColor: '{colors.blanc}' }, 'bouton-survol': { backgroundColor: '{colors.nuit}' } },
+  selecteurs: { bouton: ['button'] }, all: true, width,
+  pages: [`<style>button { border: 1px solid #0F1115; background: ${rest}; color: #0F1115 } button:hover { background: ${over}; color: #FFFFFF }</style>
+    <button>Bouton</button>`],
+})).findings.filter(({ rule }) => rule === 'fond').map(({ component, found, message }) => `${message.startsWith('au survol') ? 'au survol ' : ''}${component} ${found}`);
+
+test('survol: an entry <name>-survol replaces <name> on the control under the pointer, at 1366 px; <name> applies at rest', async (t) => {
+  assert.deepEqual(await fillsOf(t, { over: '#263E6C' }), []);
+  assert.deepEqual(await fillsOf(t, { over: '#0F1115' }), ['au survol bouton-survol #0F1115']);
+  assert.deepEqual(await fillsOf(t, { rest: '#263E6C', over: '#263E6C' }), ['bouton #263E6C']);
+  assert.deepEqual(await fillsOf(t, { over: '#0F1115', width: 390 }), []);
+});
+
+test('survol: what a -survol entry finds as its entry found it at rest is not reported again', async (t) => {
+  const { findings } = await run(t, {
+    components: { bouton: { rounded: '{rounded.surface}' }, 'bouton-survol': { rounded: '{rounded.surface}' } },
+    selecteurs: { bouton: ['button'] }, all: true,
+    pages: ['<style>button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115; border-radius: 4px; corner-shape: squircle } button:hover { background: #F1F4F8 }</style><button>Bouton</button>'],
+  });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'rayon').map(({ component, message }) => `${component} ${message.startsWith('au survol')}`), ['bouton false']);
+});
+
+test('survol: a control the pointer does not change, as a field with the focus, keeps its entry', async (t) => {
+  const page = `<style>input { border: 1px solid #757D89; background: #FFFFFF; color: #0F1115 } input:hover:not(:focus) { border-color: #5B6270; background: #F1F4F8 }</style>
+    <input aria-label="Nom" value="Atelier" autofocus>`;
+  const { findings } = await run(t, {
+    components: { champ: { backgroundColor: '{colors.blanc}' }, 'champ-survol': { backgroundColor: '{colors.nuit-doux}' } },
+    selecteurs: { champ: ['input'] }, all: true, pages: [page],
+  });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'fond'), []);
+});
+
+test('survol: a -survol entry that no control under the pointer shows is reported on its DESIGN.md line; one of a prevue entry is prevue', async (t) => {
+  const { coverage, planned, root } = await run(t, {
+    components: {
+      carte: { width: '420px' }, 'carte-survol': { width: '420px' },
+      future: { width: '10px' }, 'future-survol': { width: '10px' },
+    },
+    selecteurs: { carte: ['.carte'], future: 'prevue' },
+    pages: ['<div class="carte" style="width: 420px">Carte</div>'],
+  });
+
+  const lines = readFileSync(join(root, 'DESIGN.md'), 'utf8').split('\n');
+  assert.deepEqual(coverage.map(({ rule, component, line }) => [rule, component, lines[line - 1].trim()]),
+    [['non-affichee', 'carte-survol', 'carte-survol:']]);
+  assert.deepEqual(planned, ['future', 'future-survol']);
+});
+
+test('survol: a -survol entry in selecteurs, without the entry it varies, or varying a variant, stops the inspection', async (t) => {
+  const carte = { width: '1px' };
+  await unreadable(t, { components: { carte, 'carte-survol': carte }, selecteurs: { carte: ['.carte'], 'carte-survol': ['.carte:hover'] } });
+  await unreadable(t, { components: { 'carte-survol': carte }, selecteurs: {} });
+  await unreadable(t, { components: { carte, 'carte-telephone': carte, 'carte-telephone-survol': carte }, selecteurs: { carte: ['.carte'] } });
+  await unreadable(t, { components: { carte, 'carte-survol': carte, 'carte-survol-telephone': carte }, selecteurs: { carte: ['.carte'] } });
+});
+
+// A page whose control is held under the pointer, as a state that keeps it there (`survol`), inspected.
+async function heldUnder(t, header, body, selector) {
+  const check = screenCheck(readHeader(designRoot(t, header)));
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
+  await page.hover(selector);
+  return check.inspect(page, gaiaParDefaut, { survol: true });
+}
+
+test('survol: in a state the pointer holds, the control under it takes its -survol entry', async (t) => {
+  const header = { components: { bouton: { backgroundColor: '{colors.blanc}' }, 'bouton-survol': { backgroundColor: '{colors.nuit}' } }, selecteurs: { bouton: ['button'] } };
+  const page = (over) => `<style>button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 } .tenu:hover { background: ${over}; color: #FFFFFF }</style>
+    <button class="tenu">Tenu</button> <button>Libre</button>`;
+  const fills = async (over) => (await heldUnder(t, header, page(over), '.tenu')).filter(({ rule }) => rule === 'fond').map(({ component, found }) => `${component} ${found}`);
+  assert.deepEqual(await fills('#263E6C'), []);
+  assert.deepEqual(await fills('#0F1115'), ['bouton-survol #0F1115']);
+});
+
+// Two pictogram buttons, which show nothing but their pictogram at rest, and two whose readable border draws
+// them; under the pointer, each takes a pale fill (#F1F4F8, 1.1:1 on white), or its border goes pale (#C3CCD7).
+const square = '<svg width="16" height="16" aria-hidden="true"><rect width="16" height="16" fill="currentColor"/></svg>';
+const paleOnHover = `<style>
+    button { border: 0; background: transparent; color: #0F1115; padding: 8px }
+    .bord { border: 1px solid #8A92A0; background: #FFFFFF }
+    .fond:hover { background: #F1F4F8 }
+    .bord.fond:hover { border-color: #8A92A0 }
+    .pale:hover { border-color: #C3CCD7 }
+  </style>
+  <button class="fond" aria-label="Pictogramme au fond pâle">${square}</button>
+  <button class="fond pale" aria-label="Pictogramme seul">${square}</button>
+  <button class="bord fond" aria-label="Contour gardé">${square}</button>
+  <button class="bord pale" aria-label="Contour pâli">${square}</button>`;
+
+test('survol: the pale fill a control takes only under the pointer is a sign of hover, not its boundary; a boundary it has at rest is still measured', async (t) => {
+  assert.deepEqual(await legibility(t, paleOnHover, { rules: ['contraste-controle'] }), ['contraste-controle button.bord.pale « Contour pâli »']);
+});
+
+test('survol: in a state the pointer holds, the pale fill of the control under it is not its boundary either', async (t) => {
+  const controls = async (selector) => (await heldUnder(t, { components: {}, selecteurs: {} }, paleOnHover, selector))
+    .filter(({ rule }) => rule === 'contraste-controle').map(({ element }) => element);
+  assert.deepEqual(await controls('[aria-label="Pictogramme au fond pâle"]'), []);
+  assert.deepEqual(await controls('[aria-label="Contour pâli"]'), ['button.bord.pale « Contour pâli »']);
+});
+
+// survol-principal, the hover of a primary button, under each apparence: the couleur primaire corrigée mixed 15 %
+// towards the colour of its text, as the theme of the espace does (packages/provisioning/src/appearance.js),
+// written here by hand; the text on it is the one the theme sets on the couleur primaire.
+test('survol: a control the hover of the couleur primaire of its screen fills under the pointer is held to 1.3:1 on white, as that colour is', async (t) => {
+  // Under Jaune: the couleur primaire, #F2C94C, and its hover, #CEAB41 (2.2:1 on white), as the theme passes them.
+  const page = (hover) => `<style>button { border: 0; padding: 8px; color: #000000; background: var(--gaia-accent) } button:hover { background: ${hover} }</style>
+    <main class="gaia-screen" style="--gaia-accent: #F2C94C; --gaia-primary-hover: #CEAB41"><button aria-label="Envoyer">${square}</button></main>`;
+  assert.deepEqual(await legibility(t, page('var(--gaia-primary-hover)'), { rules: ['contraste-controle'] }), []);
+  assert.deepEqual(await legibility(t, page('#CEAB42'), { rules: ['contraste-controle'] }), ['contraste-controle button « Envoyer »']);
+});
+
+test('survol-principal stands for the hover of the primary button of the displayed espace, with its text', async (t) => {
+  const byName = Object.fromEntries(apparences.map((apparence) => [apparence.nom, apparence]));
+  const entry = { backgroundColor: '{colors.survol-principal}', textColor: '{colors.blanc}' };
+  const colors = { ...tokens.colors, 'survol-principal': '#475B82' };
+  for (const [nom, fill, text] of [
+    ['Gaia par défaut', '#475B82', '#FFFFFF'], ['Jaune', '#CEAB41', '#000000'], ['Presque noir', '#353535', '#FFFFFF'],
+    ['Rouge', '#D76158', '#000000'], ['Gris', '#5D5D5D', '#FFFFFF'],
+  ]) {
+    const findings = async (background, colour) => (await run(t, {
+      colors, components: { piece: entry }, selecteurs: { piece: ['.piece'] }, apparence: byName[nom],
+      pages: [`<div class="piece" style="background: ${background}; color: ${colour}">Texte</div>`],
+    })).findings.filter((finding) => finding.component === 'piece').map((finding) => finding.rule);
+    assert.deepEqual(await findings(fill, text), [], nom);
+    if (nom !== 'Gaia par défaut') assert.deepEqual(await findings('#475B82', text), ['fond'], nom);
+    assert.deepEqual(await findings(fill, text === '#FFFFFF' ? '#000000' : '#FFFFFF'), ['texte'], nom);
+  }
+});
+
+test('survol: an exception of DESIGN.md that names a hover silences its rule on hover', async (t) => {
+  const exceptions = [{ selecteur: '.sous:hover', regle: 'contraste-texte', raison: 'Survol pâle admis.' }];
+  const { findings, coverage } = await run(t, { components: {}, selecteurs: {}, exceptions, all: true, pages: [hovered()] });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'contraste-texte'), []);
+  assert.deepEqual(coverage, []);
+});
+
+test('survol: a state the pointer holds is not hovered, nor is a control something covers', async (t) => {
+  const root = designRoot(t, { components: {}, selecteurs: {} });
+  const check = screenCheck(readHeader(root));
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${hovered()}`);
+  const held = await check.inspect(page, gaiaParDefaut, { survol: true });
+  assert.deepEqual(held.filter(({ rule }) => rule === 'contraste-texte'), []);
+  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${hovered()}
+    <div style="position: fixed; inset: 0; background: rgb(255 255 255 / 0%)"></div>`);
+  const covered = await check.inspect(page, gaiaParDefaut);
+  assert.deepEqual(covered.filter(({ rule }) => rule === 'contraste-texte'), []);
+});
+
 // A continuous corner (G2) is drawn by corner-shape: squircle, on every corner the radius rounds (#256).
 test('angle-continu: an element whose entry gives a radius is reported without a continuous corner, silent with one', async (t) => {
   const box = 'width: 300px; height: 200px; border-radius: 26px';
@@ -1792,7 +2167,7 @@ test('angle-continu: a finding names the corners drawn as arcs and the continuou
 });
 
 // The rules of errors, overflow, forced colours and pictograms, tested on their own; the tests above leave them out.
-const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'couleurs-forcees', 'pictogramme-ligne', 'pictogramme-taille', 'mouvement-reduit'];
+const screenRules = ['erreur-sans-phrase', 'debordement', 'texte-coupe', 'contenu-etire', 'couleurs-forcees', 'pictogramme-ligne', 'pictogramme-taille', 'mouvement-reduit'];
 
 // The findings of one of these rules for one static page, as « rule element ».
 async function screenRule(t, rule, body, { width = 390, ...options } = {}) {

@@ -242,9 +242,9 @@ const screensOf = (occurrences) => [...new Set(occurrences.map(({ ecran }) => ec
 // The lines of disagreement between a component entry and the screen: one per entry and rule, and one per
 // line of DESIGN.md that a finding carries (an entry no screen shows, an exception without effect).
 function disagreements(findings, { components, captures, mockups, history }) {
-  // A phone variant is found under its own name, with the selectors of its entry.
+  // A phone or hover variant is found under its own name, with the selectors of its entry.
   const byEntry = new Map(components.flatMap((entry) => [[entry.name, entry],
-    ...(entry.phone ? [[entry.phone.name, { ...entry.phone, selectors: entry.selectors }]] : [])]));
+    ...[entry.phone, entry.hover].filter(Boolean).map((variant) => [variant.name, { ...variant, selectors: entry.selectors }])]));
   const groups = Map.groupBy(findings, ({ rule, component, selector }) => (component ? `${component}:${rule}` : `${rule}:${selector}`));
   return mostFoundFirst([...groups].map(([key, occurrences]) => {
     const [{ rule, component, selector }] = occurrences;

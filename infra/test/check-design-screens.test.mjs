@@ -16,7 +16,7 @@ import * as fournisseur from '../../scripts/check-design/console.mjs';
 import { consoleScreens, consoleSessions } from '../../scripts/check-design/console-screens.mjs';
 import { brandingInput } from '../../packages/provisioning/src/index.js';
 import { capturesConfig, concurrencyOf, defaultConcurrency, prepareCapturesDir, RunnerOptionError, runTasks } from '../../scripts/check-design/runner.mjs';
-import { captureName, coverageOf, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages } from '../../scripts/check-design/screens.mjs';
+import { captureName, coverageOf, grandEcran, pagesLeftOut, passes, planOf, ScreenListError, screens, selectScreens, sessions, shardOf, states, unopenedPages, viewportsOf } from '../../scripts/check-design/screens.mjs';
 import { withDisposableRun } from '../../scripts/disposable-console.mjs';
 
 const reach = async () => {};
@@ -107,6 +107,41 @@ test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of 
   for (const largeurs of [[], [1024], [390, 1280], '390']) {
     assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', largeurs, reached: reach }] })]), ScreenListError, String(largeurs));
   }
+});
+
+test('the screens of the console and of the administration are also shown at 1920 px, under Gaia par défaut only, in each state shown on a laptop', () => {
+  assert.deepEqual(grandEcran, { width: 1920, height: 1080 });
+  const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
+  const large = new Set(plan.filter(({ grandEcran: shown }) => shown).map(({ ecran }) => ecran));
+  assert.deepEqual([...large], ['administration utilisateurs', 'administration crédits', 'administration journal',
+    ...consoleScreens.map(({ nom }) => nom)]);
+  const [gaia, couleursForcees, autre] = [passes[0], passes[1], passes.find(({ apparence }) => apparence !== gaiaParDefaut)];
+  assert.equal(gaia.apparence, gaiaParDefaut);
+  assert.equal(couleursForcees.forcedColours, true);
+  const widths = (render, pass) => viewportsOf(render, pass).map(({ width }) => width);
+  const credits = plan.find(({ ecran, etat }) => ecran === 'administration crédits' && etat === 'repos');
+  assert.deepEqual(widths(credits, gaia), [390, 1366, 1920]);
+  assert.deepEqual(widths(credits, couleursForcees), [390, 1366]);
+  assert.deepEqual(widths(credits, autre), [390, 1366]);
+  // A state shown on a phone only is not shown on a large screen; one shown on a laptop only is.
+  assert.deepEqual(widths(plan.find(({ variante }) => variante === 'tiroir Menu'), gaia), [390]);
+  assert.deepEqual(widths(plan.find(({ ecran, variante }) => ecran === 'console espaces' && variante === 'barre repliée'), gaia), [1366, 1920]);
+  assert.deepEqual(widths(plan.find(({ ecran, etat }) => ecran === 'chat privé' && etat === 'repos'), gaia), [390, 1366]);
+  assert.match(coverageOf(consoleScreens).join('\n'), /^console service ia \(aussi à 1920 px, sous Gaia par défaut\) : /m);
+  assert.doesNotMatch(coverageOf(screens).join('\n'), /^chat privé \(aussi/m);
+  for (const bad of ['oui', 1]) {
+    assert.throws(() => planOf([screen('premier', ['repos'], { grandEcran: bad })]), ScreenListError, String(bad));
+  }
+});
+
+test('« console service ia » shows a connection disabled in an emergency, with its encadré, at every width of the screen', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const disabled = plan.find(({ ecran, variante }) => ecran === 'console service ia' && variante === 'connexion désactivée en urgence');
+  assert.equal(disabled?.etat, 'repos');
+  assert.deepEqual(disabled.largeurs, [390, 1366]);
+  assert.equal(disabled.grandEcran, true);
+  const [answer] = Object.entries(disabled.reponses);
+  assert.equal(answer[0], 'POST /api/ai-services/connections/disable');
 });
 
 test('a console screen is shown signed in as the fournisseur or to nobody, an espace screen never as the fournisseur', () => {

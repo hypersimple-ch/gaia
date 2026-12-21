@@ -119,3 +119,58 @@ test('nothing the couleur primaire paints gets a tinted contour', () => {
     assert.equal(Object.hasOwn(brandingTheme(primary), '--gaia-primary-border'), false, primary);
   }
 });
+
+// A full turn of the hues at full saturation, every 15°, as hsl(h 100% 50%): the most vivid colours an
+// entreprise can choose (#320). None of the five apparences of the design check is one of them.
+function vivid(hue) {
+  const channel = (offset) => {
+    const k = (offset + hue / 30) % 12;
+    return Math.round(255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return `#${[0, 8, 4].map((offset) => channel(offset).toString(16).padStart(2, '0')).join('')}`;
+}
+const vividHues = Array.from({ length: 24 }, (_, index) => index * 15);
+
+// WCAG contrast between two colours, written #RRGGBB or #RGB.
+function contrast(one, other) {
+  const long = (hex) => (hex.length === 4 ? `#${[...hex.slice(1)].map((digit) => digit + digit).join('')}` : hex);
+  const luminance = (hex) => 1.05 / contrastWithWhite(long(hex)) - 0.05;
+  const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+test('the turn of vivid hues runs from pure red through pure yellow and cyan', () => {
+  assert.deepEqual([0, 60, 180, 345].map(vivid), ['#ff0000', '#ffff00', '#00ffff', '#ff0040']);
+  assert.equal(vividHues.length, 24);
+});
+
+test('under every vivid couleur primaire, each colour of the theme holds its threshold', () => {
+  for (const hue of vividHues) {
+    const primary = vivid(hue);
+    const theme = brandingTheme(primary);
+    const accent = theme['--gaia-accent'];
+    assert.ok(contrastWithWhite(accent) >= 1.3, `${primary}: couleur primaire corrigée ${accent}, ${contrastWithWhite(accent).toFixed(2)}:1 sur blanc`);
+    for (const [state, fill] of [['au repos', accent], ['survolé', theme['--gaia-primary-hover']]]) {
+      const ratio = contrast(theme['--gaia-accent-text'], fill);
+      assert.ok(ratio >= 4.5, `${primary}: texte du bouton principal ${state}, ${theme['--gaia-accent-text']} sur ${fill}, ${ratio.toFixed(2)}:1`);
+    }
+    const border = theme['--gaia-field-border'];
+    assert.ok(contrastWithWhite(border) >= 3, `${primary}: bord des champs ${border}, ${contrastWithWhite(border).toFixed(2)}:1 sur blanc`);
+  }
+});
+
+test('the border of the fields is darkened just to 3:1 on white where it would fall below, at the hue of the couleur primaire', () => {
+  // Pure yellow: its nuance at the lightness of gris-champ is #A39F5B, at 2,74:1 (the ticket's figure).
+  assert.ok(Math.abs(contrastWithWhite('#A39F5B') - 2.74) < 0.005);
+  const border = brandingTheme('#FFFF00')['--gaia-field-border'];
+  assert.ok(contrastWithWhite(border) >= 3 && contrastWithWhite(border) < 3.05, `${border}: ${contrastWithWhite(border).toFixed(3)}:1`);
+  assert.ok(Math.abs(hsl(border).hue - hsl('#A39F5B').hue) < 1, `${border} changed hue`);
+  assert.ok(Math.abs(hsl(border).saturation - hsl('#A39F5B').saturation) < 0.02, `${border} changed saturation`);
+});
+
+test('the border of the fields does not move under the five apparences of the design check', () => {
+  // Their borders before #320. Jaune, the lowest, is at 3,48:1.
+  const today = { '#263E6C': '#757d89', '#F2C94C': '#978867', '#111111': '#7f7f7f', '#D0453B': '#946a6a', '#8A8A8A': '#7f7f7f' };
+  assert.ok(Math.abs(contrastWithWhite('#978867') - 3.48) < 0.005);
+  for (const [primary, border] of Object.entries(today)) assert.equal(brandingTheme(primary)['--gaia-field-border'], border, primary);
+});

@@ -7,7 +7,8 @@
 // fictitious espace answers it for the time of one state is named in `espaceFictif`, in the form of
 // `reponses` (see answers.mjs); by default, it answers what console.mjs describes. As for the espace, a state
 // changes nothing: the browser holds or answers every request that would change the console, and the
-// command refuses the others, but for the reads the console makes with POST (consoleReaders).
+// command refuses the others, but for the reads the console makes with POST (consoleReaders). Every screen of
+// the console is also shown on a large screen (`grandEcran`, see screens.mjs).
 import { answered, held, kept } from './answers.mjs';
 import * as fournisseur from './console.mjs';
 import { dialogLeft, folded } from './screens.mjs';
@@ -446,6 +447,7 @@ async function assignmentPushed(page) {
 export const consoleScreens = [
   {
     nom: 'console connexion',
+    grandEcran: true,
     path: '/connexion',
     etats: [
       { etat: 'repos', reached: addressStep },
@@ -488,6 +490,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console espaces',
+    grandEcran: true,
     path: '/',
     session: 'fournisseur',
     etats: [
@@ -624,6 +627,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console nouvel espace',
+    grandEcran: true,
     path: '/workspaces/new',
     session: 'fournisseur',
     etats: [
@@ -685,6 +689,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console apparence',
+    grandEcran: true,
     path: pageOf('branding'),
     session: 'fournisseur',
     // POST /api/workspaces/alpe-conseil/branding/verify (`readBranding`) holds the per-slug `inspecting`
@@ -854,6 +859,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console accès',
+    grandEcran: true,
     path: pageOf('access'),
     session: 'fournisseur',
     etats: [
@@ -1016,6 +1022,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console capacités',
+    grandEcran: true,
     path: pageOf('capabilities'),
     session: 'fournisseur',
     etats: [
@@ -1121,6 +1128,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console reprise',
+    grandEcran: true,
     path: pageOf('branding', enEchec),
     session: 'fournisseur',
     etats: [
@@ -1181,6 +1189,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console catalogue',
+    grandEcran: true,
     path: pageOf('catalogue'),
     session: 'fournisseur',
     etats: [
@@ -1318,6 +1327,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console crédits',
+    grandEcran: true,
     path: pageOf('credits'),
     session: 'fournisseur',
     etats: [
@@ -1377,6 +1387,7 @@ export const consoleScreens = [
   },
   {
     nom: 'console service ia',
+    grandEcran: true,
     path: '/service-ia',
     session: 'fournisseur',
     etats: [
@@ -1580,6 +1591,29 @@ export const consoleScreens = [
         }),
       },
       {
+        // A connection disabled in an emergency (A/clé 2, which no espace uses): its encadré says since when new
+        // calls are blocked, and its menu no longer offers to disable it. The console answers with the connection
+        // the form names.
+        etat: 'repos', variante: 'connexion désactivée en urgence',
+        reponses: {
+          'POST /api/ai-services/connections/disable': answered(200, (_, { body }) => ({
+            connection: { ...fournisseur.registreServices[0].connections[1], id: body.connectionId, disabledAt: '2026-12-03T10:00:00.000Z' },
+            confirmed: true, results: [],
+          })),
+        },
+        async reached(page) {
+          await serviceIaShown(page);
+          const actions = page.getByRole('button', { name: 'Actions de la connexion « clé 2 »', exact: true });
+          await actions.click();
+          await page.getByRole('menuitem', { name: 'Désactiver en urgence', exact: true }).click();
+          await page.getByRole('dialog').getByRole('button', { name: 'Confirmer la coupure d’urgence', exact: true }).click();
+          await connectionNamed(page, 'clé 2 · aucun espace').getByText(/^Connexion désactivée en urgence depuis le .+ : nouveaux appels bloqués\.$/).waitFor();
+          await dialogLeft(page, page.getByRole('dialog'), null);
+          // Its confirmation leaves by itself: the state is the connection, not the toast.
+          await page.locator('.gaia-action-toast').waitFor({ state: 'detached' });
+        },
+      },
+      {
         etat: 'menu ouvert', variante: 'actions de connexion',
         async reached(page) {
           await serviceIaShown(page);
@@ -1609,6 +1643,7 @@ export const consoleScreens = [
     // The avis d'utilisateur of every espace whose provisioning is confirmed, read at each display: fictitious
     // people and messages (console.mjs).
     nom: 'console avis',
+    grandEcran: true,
     path: '/avis',
     session: 'fournisseur',
     etats: [
@@ -1673,6 +1708,7 @@ export const consoleScreens = [
   {
     // An unknown address (app/not-found.tsx), in the frame of the console, or an espace that does not exist.
     nom: 'console page introuvable',
+    grandEcran: true,
     path: '/adresse-inconnue',
     session: 'fournisseur',
     statut: 404,
@@ -1695,6 +1731,7 @@ export const consoleScreens = [
     // An unforeseen error (app/error.tsx): a card in the middle, without the sidebar. The apparence an espace
     // answers without its fields makes the fiche fail as it shows it.
     nom: 'console indisponible',
+    grandEcran: true,
     path: pageOf('branding'),
     session: 'fournisseur',
     // As « console apparence »: the read of the apparence holds the lock of the espace in the console process.

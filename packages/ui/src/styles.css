@@ -460,8 +460,10 @@ body {
   background: var(--rouge-bouton-fond);
   color: var(--rouge-texte);
 }
+/* Under the pointer, paler than at rest: on a darker fill, its text would fall under 4.5:1 (DESIGN.md,
+   button-destructive-survol). */
 .gaia-action-button[data-variant="destructive"]:where([data-hovered]:not([data-pending])) {
-  background: color-mix(in srgb, var(--rouge) 12%, var(--rouge-bouton-fond));
+  background: var(--rouge-fond);
 }
 
 /* The console fournisseur marks its root (.gaia-console on <html>), so that its dialogs and menus, open in a
@@ -1540,11 +1542,12 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-table-scroll {
-  /* 4 px of room on each side, so that the scroll does not cut the focus ring of a field or a button at
-     the edge of the table; the table itself stays in place. */
-  max-inline-size: calc(100% + 0.5rem);
-  margin-inline: -0.25rem;
-  padding-inline: 0.25rem;
+  /* Room around the table, so that the scroll, which clips on both axes, does not cut the focus ring (2 px,
+     2 px away) of a field or a button at its edge: 8 px on each side, as a row action starts 4 px before its
+     column (.gaia-table-action), and 4 px above and below; the table itself stays in place. */
+  max-inline-size: calc(100% + 1rem);
+  margin: -0.25rem -0.5rem;
+  padding: 0.25rem 0.5rem;
   overflow-x: auto;
   container: gaia-table / inline-size;
 }

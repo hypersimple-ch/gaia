@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { paintedPrimary, shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
-import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
+import { focusFindings, focusRules, forcedColoursFindings, legibilityFindings, surfaceBehind, toldByText, withFills } from './contrast.mjs';
 import { DesignError, readExceptions, readNuances, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 import { movementsOf, reducedMotionFindings } from './motion.mjs';
@@ -33,13 +33,25 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // when `surveyPaint` is set, the colours every element paints, as computed; and what the
 // rules of contrast and distinction measure, `primaries` being the selectors of the primary actions; the
 // fields marked invalid without an error sentence; the pictograms placed before a text; when `narrow` is
-// set, the overflow of the document; the clipped texts, but for the name of the company (`entreprise`) when it
+// set, the overflow of the document; when `wide` is set, what is stretched (encadrés, `encadres` being their
+// selectors, and searches); the clipped texts, but for the name of the company (`entreprise`) when it
 // ends in « … » because it needs to, or sits beside the logo (`logo`, an address); with `decodeLogo`, the
 // images that show the logo, each decoded. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
 // pictograms that are not in the colour of the text beside them. A hidden element is not on screen: it is
-// left out. An exempted element is only counted. The focus indicators are measured only when `surveyFocus` is
-// set: measuring them moves the focus, and a page may change when it does.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, surveyFocus, primaries, narrow, forcedColours, logo, logoName, decodeLogo, entreprise }) {
+// left out. An exempted element is only counted. With `focusOnly`, only the focus indicators are measured, and
+// the exceptions of a rule of the focus (`focusExceptions`) are matched: measuring them moves the focus, and a
+// page may change when it does. With `hovered`, the index of a control of `interactive`, only what the pointer
+// over it may change is measured (`scope`): the box that draws it, what it contains and its ancestors, for the
+// component entries, the paint and the contrast of its texts and of its boundary; once the page shows the
+// pointer just moved (`settle`). A control the pointer is not measured over (hidden, disabled, exempted, out of
+// reach) is `skipped`.
+async function collect({ components, exceptions, focusExceptions = [], interactive, properties, surveyPaint, focusOnly, primaries, narrow, wide = false, encadres = [], hovered = null, settle = false, forcedColours, logo, logoName, decodeLogo, entreprise }) {
+  // The page under the pointer just moved, as it shows: React marks a hovered control at its next render, and a
+  // transition is played to its end.
+  if (settle) {
+    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+    for (const animation of document.getAnimations()) if (animation instanceof CSSTransition) animation.finish();
+  }
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -49,10 +61,11 @@ async function collect({ components, exceptions, interactive, properties, survey
     try { return [...document.querySelectorAll(selector)]; }
     catch { return null; }
   };
+  // An element by its tag, its id and its first two classes; `describe` adds its label or its text.
+  const nameOf = (element) => `${element.localName}${element.id ? `#${element.id}` : ''}${[...element.classList].slice(0, 2).map((name) => `.${name}`).join('')}`;
   const describe = (element) => {
-    const classes = [...element.classList].slice(0, 2).map((name) => `.${name}`).join('');
     const text = (element.getAttribute('aria-label') ?? element.innerText ?? '').trim().replace(/\s+/g, ' ');
-    const name = `${element.localName}${element.id ? `#${element.id}` : ''}${classes}`;
+    const name = nameOf(element);
     return text ? `${name} « ${text.length > 40 ? `${text.slice(0, 40)}…` : text} »` : name;
   };
   // Where an element is drawn, in pixels of the page, from the top left corner of the document: where a
@@ -105,13 +118,33 @@ async function collect({ components, exceptions, interactive, properties, survey
   // Under forced colours, only the borders of buttons and fields, and the colours of the pictograms, are measured.
   if (forcedColours) return { exceptions: exceptionsFound, forced: { ...forcedBorders(), pictograms: forcedPictograms() } };
 
+  // The elements each exception of a rule of the focus exempts from that rule, by rule.
+  const exemptFrom = new Map();
+  const focusExceptionsFound = focusExceptions.map(({ selector, rule }) => {
+    const candidates = matching(selector);
+    if (!candidates) return { unreadable: true };
+    const elements = candidates.filter(shown);
+    if (!exemptFrom.has(rule)) exemptFrom.set(rule, new Set());
+    for (const element of elements) exemptFrom.get(rule).add(element);
+    return { matched: elements.length > 0 };
+  });
+  if (focusOnly) return { exceptions: exceptionsFound, focusExceptions: focusExceptionsFound, focus: await focusIndicators() };
+
+  const scope = hovered === null ? null : hoverScope(interactive[hovered].element);
+  if (scope === undefined) return { exceptions: exceptionsFound, skipped: true };
+  // The elements a selector matches: in the page, or in the scope of a hovered control. Null when it cannot be read.
+  const matchingHere = (selector) => {
+    if (!scope) return matching(selector);
+    try { return [...scope].filter((element) => element.matches(selector)); } catch { return null; }
+  };
+
   const described = new Set();
   const surfaces = recorder();
   const componentsFound = components.map(({ selectors }) => {
     const seen = new Set();
     let matched = false;
     const bySelector = selectors.map((selector) => {
-      const candidates = matching(selector);
+      const candidates = matchingHere(selector);
       if (!candidates) return { selector, unreadable: true };
       const elements = [];
       for (const element of candidates) {
@@ -125,6 +158,7 @@ async function collect({ components, exceptions, interactive, properties, survey
         const style = Object.fromEntries(properties.map((property) => [property, computed.getPropertyValue(property)]));
         elements.push({
           label: describe(element), box: boxOf(element), width, height, style, node: surfaces.node(element), button: roles.get(element) === 'button',
+          hovered: element.matches(':hover'),
         });
       }
       return { selector, elements };
@@ -141,7 +175,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   };
   // An element with several roles is reported once, under the first.
   const reported = new Set();
-  const unknown = interactive.filter(({ element }) => !reported.has(element) && reported.add(element)
+  const unknown = scope ? [] : interactive.filter(({ element }) => !reported.has(element) && reported.add(element)
     && !described.has(element) && !drawnAsDescribed(element) && !exempt.has(element) && shown(element))
     .map(({ element, role }) => ({ role, label: describe(element), box: boxOf(element) }));
   // The colours an element or one of its pseudo-elements paints, each with what it colours. A colour that
@@ -169,7 +203,7 @@ async function collect({ components, exceptions, interactive, properties, survey
       }
       return found;
     };
-    for (const element of document.querySelectorAll('body *')) {
+    for (const element of scope ?? document.querySelectorAll('body *')) {
       if (exempt.has(element) || !shown(element) || element.matches('style, script')) continue;
       const shape = element instanceof SVGGeometryElement || element instanceof SVGTextContentElement;
       const found = coloursOf(getComputedStyle(element), { text: ownText(element), shape });
@@ -184,10 +218,88 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
   return {
     components: componentsFound, surfaces: surfaces.nodes, exceptions: exceptionsFound, unknown, painted,
-    legibility: await survey(), errors: invalidWithoutSentence(),
-    overflow: narrow ? overflowing() : null, clipped: clippedTexts(), logos: decodeLogo ? await logos() : [],
-    pictograms: pictogramsBesideTexts(),
+    legibility: await survey(), errors: scope ? [] : invalidWithoutSentence(),
+    overflow: narrow && !scope ? overflowing() : null, clipped: scope ? [] : clippedTexts(), logos: decodeLogo && !scope ? await logos() : [],
+    pictograms: scope ? [] : pictogramsBesideTexts(), stretched: wide && !scope ? stretchedContent() : { encadres: [], searches: [] },
   };
+
+  // What the pointer over a control may change: the box that draws it, what it contains and its ancestors, but
+  // the body and the root; undefined when the control is not measured (see measuredControl), or out of reach.
+  function hoverScope(element) {
+    const subject = measuredControl(element);
+    if (!subject || unseen(subject)) return undefined;
+    return new Set([element, ...subject.querySelectorAll('*'), ...ancestry(subject)]
+      .filter((node) => node !== document.body && node !== document.documentElement));
+  }
+
+  // At the width of a large screen, what is stretched (DESIGN.md: in the console and the administration, « rien n’y
+  // est étiré »): each encadré set in the page that is wider than what it holds, and each search wider than 28 rem,
+  // the width DESIGN.md gives the search of « Espaces ». An encadré is an element of `encadres`. It is set in the
+  // page when each box around it, up to the main column (`main`, or the body), fills the one around it: inside a
+  // box with a width of its own (a form of 38 rem, a column), it takes the width of that box. One that floats
+  // above the page, in a dialog or in a box placed fixed or absolute, is not in the page. What it holds is its
+  // texts and the elements it draws (pictograms, controls); a text that wraps fills its lines, while texts set
+  // one above the other (a title over its sentence) each hold one. A hidden or exempted element is left out.
+  function stretchedContent() {
+    const round = (value) => Math.round(value);
+    const contentWidth = (box) => {
+      const style = getComputedStyle(box);
+      return box.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    };
+    const floats = (box) => box.matches('dialog, [role="dialog"], [role="alertdialog"], [popover]')
+      || ['fixed', 'absolute'].includes(getComputedStyle(box).position);
+    const inPage = (element) => {
+      const column = element.closest('main, [role="main"]') ?? document.body;
+      for (let box = element; box !== column; box = box.parentElement) {
+        if (!box || floats(box)) return false;
+        if (box !== element && box.getBoundingClientRect().width < contentWidth(box.parentElement) - 1) return false;
+      }
+      return true;
+    };
+    // The width of what an element holds, from the left of the first thing it draws to the right of the last;
+    // none (null) when one of its texts wraps, as it fills its lines.
+    const heldWidth = (element) => {
+      let [left, right] = [Infinity, -Infinity];
+      const add = (rect) => {
+        if (rect.width <= 1) return;
+        left = Math.min(left, rect.left);
+        right = Math.max(right, rect.right);
+      };
+      const range = document.createRange();
+      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+        if (!text.textContent.trim() || !shown(text.parentElement)) continue;
+        range.selectNodeContents(text);
+        const lines = [...range.getClientRects()].filter((rect) => rect.width > 1);
+        // A line of the text starts below the bottom of its first.
+        if (lines.some((rect) => rect.top >= lines[0].bottom - 1)) return null;
+        lines.forEach(add);
+      }
+      for (const drawn of element.querySelectorAll('svg, img, canvas, video, input, select, textarea, button, a')) {
+        if (shown(drawn)) add(drawn.getBoundingClientRect());
+      }
+      return right > left ? right - left : 0;
+    };
+    const encadresFound = [];
+    const seen = new Set();
+    for (const selector of encadres) {
+      for (const element of matching(selector) ?? []) {
+        if (seen.has(element) || !shown(element) || exempt.has(element) || !inPage(element)) continue;
+        seen.add(element);
+        const style = getComputedStyle(element);
+        const frame = ['Left', 'Right'].reduce((sum, side) => sum + Number.parseFloat(style[`padding${side}`]) + Number.parseFloat(style[`border${side}Width`]), 0);
+        const { width } = element.getBoundingClientRect();
+        const held = heldWidth(element);
+        const needed = held + frame;
+        if (held !== null && width - needed > 1) encadresFound.push({ label: describe(element), box: boxOf(element), width: round(width), needed: round(needed) });
+      }
+    }
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const searches = [...document.querySelectorAll('input[type="search"], [role="searchbox"]')]
+      .filter((search) => shown(search) && !exempt.has(search) && search.getBoundingClientRect().width > 28 * rem + 0.5)
+      .map((search) => ({ label: describe(search), box: boxOf(search), width: round(search.getBoundingClientRect().width), rem: search.getBoundingClientRect().width / rem }));
+    return { encadres: encadresFound, searches, viewport: window.innerWidth };
+  }
 
   // Each pictogram (an svg) placed before a text, outside a control, and each ⓘ button of @gaia/ui that
   // follows a heading (`subject` says which): how far its middle lies below the middle of the first line of
@@ -546,26 +658,30 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
 
   // What the rules of contrast and distinction measure (see contrast.mjs): the boxes as nodes and the marks
-  // they paint, as computed. The focus indicators come last: giving focus can change the page.
+  // they paint, as computed. The focus indicators are measured on their own (focusIndicators).
   async function survey() {
     const record = recorder();
     const texts = [];
-    for (const element of document.querySelectorAll('body *')) {
+    for (const element of scope ?? document.querySelectorAll('body *')) {
       if (element instanceof SVGElement || element.matches('style, script') || !shown(element) || insideExempt(element)
         || inactive(element) || unseen(element) || tuckedAway(element)) continue;
       const colour = textColour(element);
       if (colour) texts.push({ label: describe(element), ...record.mark({ element, pseudo: '', kind: 'texte', colour, over: true, inside: true }) });
     }
 
-    // A mark with the couleur primaire in force where it is drawn: the accent property the theme of the espace
-    // passes down to what a screen shows (packages/ui/src/theme.ts), empty where no theme does.
-    const withPrimary = (mark) => ({ ...record.mark(mark), primaire: getComputedStyle(mark.element).getPropertyValue('--gaia-accent').trim() });
+    // A mark with the couleur primaire in force where it is drawn, and its hover: the properties the theme of the
+    // espace passes down to what a screen shows (packages/ui/src/theme.ts), empty where no theme does.
+    const withPrimary = (mark) => {
+      const computed = getComputedStyle(mark.element);
+      const primaires = ['--gaia-accent', '--gaia-primary-hover'].map((name) => computed.getPropertyValue(name).trim()).filter(Boolean);
+      return { ...record.mark(mark), primaires };
+    };
 
     // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
     // Only a control whose boundary is the only cue that it is one: not a control that a text it shows names,
     // nor a field one can only read.
     const controls = [];
-    for (const element of controlElements) {
+    for (const element of scope ? [interactive[hovered].element] : controlElements) {
       const subject = measuredControl(element);
       if (!subject || element.matches(selectedState) || subject.matches(selectedState)) continue;
       if (namedByText(element, subject)) continue;
@@ -576,7 +692,7 @@ async function collect({ components, exceptions, interactive, properties, survey
     // and the pseudo-elements of its parent, which may draw a sliding indicator under it.
     const selections = [];
     const subjects = new Set();
-    for (const element of document.querySelectorAll(selectedState)) {
+    for (const element of scope ? [] : document.querySelectorAll(selectedState)) {
       const subject = subjectOf(element);
       if (!subject || subjects.has(subject)) continue;
       subjects.add(subject);
@@ -589,7 +705,7 @@ async function collect({ components, exceptions, interactive, properties, survey
 
     // The primary actions, by their fill.
     const primaryFills = [];
-    for (const element of new Set(primaries.flatMap((selector) => matching(selector) ?? []))) {
+    for (const element of scope ? [] : new Set(primaries.flatMap((selector) => matching(selector) ?? []))) {
       if (!shown(element) || exempt.has(element) || inactive(element) || unseen(element)) continue;
       primaryFills.push({ label: describe(element), node: record.node(element) });
     }
@@ -597,7 +713,7 @@ async function collect({ components, exceptions, interactive, properties, survey
     // Each disabled control once, as it is and as it would be enabled: what disables it is taken away for
     // the time of a measure, then put back as it was. A pending action is left out.
     const disabled = [];
-    await withoutTransitions(() => {
+    if (!scope) await withoutTransitions(() => {
       for (const element of controlElements) {
         const subject = subjectOf(element);
         // A pending action shows that it waits by its label, not as a disabled control.
@@ -611,12 +727,14 @@ async function collect({ components, exceptions, interactive, properties, survey
         disabled.push({ label: describe(subject), disabled: asDisabled, enabled: asEnabled });
       }
     });
-    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled, focus: surveyFocus ? await focusIndicators() : [] };
+    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled };
   }
 
   // Each control that takes focus once, with the marks that change when it has keyboard focus, as they are
   // then: its own, those of what it contains, and those of its ancestors, which may draw the indicator for
-  // it. A field one can only read is not a control. The focus is then put back where it was.
+  // it; whether one of them is the ring the browser draws (outline-style: auto); the boxes that cut off part of
+  // a ring that changes (see cutsOf); and the rules of the focus its exceptions exempt it from. A field one can
+  // only read is not a control. The focus is then put back where it was.
   async function focusIndicators() {
     const candidates = [...controlElements].filter(measuredControl);
     const marksNear = (subject) => marksAround([...familyOf(subject), ...ancestry(subject).slice(1)], focusKinds);
@@ -661,13 +779,78 @@ async function collect({ components, exceptions, interactive, properties, survey
         const subject = subjectOf(element);
         const own = recorder();
         const changed = marksNear(subject).filter((mark) => atRest.get(element).get(keyOfMark(mark)) !== mark.signature);
-        found.push({ label: describe(subject), nodes: own.nodes, marks: changed.map(own.mark) });
+        const rings = changed.filter(({ kind }) => kind === 'contour extérieur');
+        found.push({
+          label: describe(subject), nodes: own.nodes, marks: changed.map(own.mark),
+          browser: rings.some(({ element: box, pseudo }) => getComputedStyle(box, pseudo || null).outlineStyle === 'auto'),
+          cuts: changed.flatMap(cutsOf),
+          exemptFrom: [...exemptFrom].filter(([, elements]) => elements.has(element) || elements.has(subject)).map(([rule]) => rule),
+        });
       }
       if (before && before !== document.body) before.focus({ preventScroll: true });
       else document.activeElement?.blur();
       await settle();
       return found;
     });
+  }
+
+  // How far a ring reaches past the border box of the element that draws it, on each side, in pixels: an
+  // outline by its offset and its width, a ring (a shadow without blur) by its spread and its offsets. Null
+  // for a mark that is no ring, a ring drawn inward, and one a pseudo-element draws, whose box is out of reach.
+  function reachOf({ element, pseudo, kind, side }) {
+    if (pseudo) return null;
+    const computed = getComputedStyle(element);
+    let reach = null;
+    if (kind === 'contour extérieur') {
+      const past = Number.parseFloat(computed.outlineOffset) + Number.parseFloat(computed.outlineWidth);
+      reach = { left: past, right: past, top: past, bottom: past };
+    } else if (kind === 'anneau') {
+      const shadow = computed.boxShadow.split(/,(?![^(]*\))/)[Number(side)] ?? '';
+      if (/\binset\b/.test(shadow)) return null;
+      const [x = 0, y = 0, , spread = 0] = [...shadow.matchAll(/(-?[\d.]+)px/g)].map(([, length]) => Number(length));
+      reach = { left: spread - x, right: spread + x, top: spread - y, bottom: spread + y };
+    }
+    return reach && Object.values(reach).some((past) => past > 0) ? reach : null;
+  }
+
+  // The boxes that cut off part of a ring, each with the sides it cuts and by how much, in pixels (more than
+  // half a pixel). A box cuts what is drawn past its padding box when its overflow is not visible: one that
+  // scrolls shows all it scrolls through, but never what lies past it (a ring does not widen what scrolls); one
+  // that clips shows what it shows. A box around it sees only what shows through it: a row a list scrolls past
+  // its edge is cut by the list alone, if at all. A box does not clip what it draws itself, nor an element out of
+  // flow whose containing block lies outside it. The root and the body, which scroll the page, are left out.
+  function cutsOf(mark) {
+    const reach = reachOf(mark);
+    if (!reach) return [];
+    const { left, right, top, bottom } = mark.element.getBoundingClientRect();
+    const ring = { left: left - reach.left, right: right + reach.right, top: top - reach.top, bottom: bottom + reach.bottom };
+    // What a box does to an element positioned fixed or absolute within it.
+    const holdsFixed = (style) => style.transform !== 'none' || style.perspective !== 'none' || style.filter !== 'none'
+      || style.backdropFilter !== 'none' || /paint|layout|strict|content/.test(style.contain) || /transform|perspective|filter/.test(style.willChange);
+    const cuts = [];
+    let position = getComputedStyle(mark.element).position;
+    for (let node = mark.element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (position === 'fixed' && !holdsFixed(style)) continue;
+      if (position === 'absolute' && style.position === 'static' && !holdsFixed(style)) continue;
+      position = style.position;
+      const [across, down] = [style.overflowX, style.overflowY].map((overflow) => overflow !== 'visible');
+      if (!across && !down) continue;
+      const scrolls = (overflow) => ['auto', 'scroll'].includes(overflow);
+      const box = node.getBoundingClientRect();
+      const [x, y] = [box.left + node.clientLeft - (scrolls(style.overflowX) ? node.scrollLeft : 0), box.top + node.clientTop - (scrolls(style.overflowY) ? node.scrollTop : 0)];
+      const [width, height] = [scrolls(style.overflowX) ? node.scrollWidth : node.clientWidth, scrolls(style.overflowY) ? node.scrollHeight : node.clientHeight];
+      const sides = [
+        ...(across ? [['gauche', x - ring.left], ['droite', ring.right - (x + width)]] : []),
+        ...(down ? [['haut', y - ring.top], ['bas', ring.bottom - (y + height)]] : []),
+      ].filter(([, past]) => past > 0.5).map(([side, past]) => ({ side, past: Math.round(past * 10) / 10 }));
+      if (sides.length) cuts.push({ by: nameOf(node), sides });
+      const [shownX, shownY] = [box.left + node.clientLeft, box.top + node.clientTop];
+      if (across) Object.assign(ring, { left: Math.max(ring.left, shownX), right: Math.min(ring.right, shownX + node.clientWidth) });
+      if (down) Object.assign(ring, { top: Math.max(ring.top, shownY), bottom: Math.min(ring.bottom, shownY + node.clientHeight) });
+      if (ring.left >= ring.right || ring.top >= ring.bottom) break;
+    }
+    return cuts;
   }
 
   // An element and its ancestors.
@@ -852,7 +1035,8 @@ async function collect({ components, exceptions, interactive, properties, survey
 
 // Runs in the page: collect, once for each reading, with what they share, one after the other in the same
 // task. Collect only waits for promises that are already settling, so the page does not run in between, but
-// when it decodes the logo or measures the focus: the readings that do come last, the focus last of all.
+// when it decodes the logo or measures the focus: the readings that decode it come last, and the focus is
+// measured on its own, after every reading at rest.
 // The function carries the text of collect, as the page gets the text of the function it runs, not what it
 // refers to.
 const collectEach = new Function('{ shared, readings }', `const collect = ${collect};
@@ -911,10 +1095,11 @@ const continuous = ['squircle', 'superellipse(2)'];
 // names a face after the variable that loads it: « geistMono » for « Geist Mono »).
 const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, '').toLowerCase();
 
-// The colours of the displayed espace that nuit and the nuances de marque stand for, as expected colours.
-// Under Gaia par défaut, they are the tokens themselves, named as DESIGN.md names them.
+// The colours of the displayed espace that nuit, survol-principal and the nuances de marque stand for, as
+// expected colours. Under Gaia par défaut, they are the tokens themselves, named as DESIGN.md names them.
 function espaceColours(colors, nuances, apparence) {
-  const labelOf = (token) => (token === 'nuit' ? 'couleur primaire de l’espace' : 'nuance de la couleur primaire');
+  const labels = { nuit: 'couleur primaire de l’espace', 'survol-principal': 'survol de la couleur primaire de l’espace' };
+  const labelOf = (token) => labels[token] ?? 'nuance de la couleur primaire';
   return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors, nuances)).map(([token, hex]) => {
     const own = typeof colors[token] === 'string' && colors[token].toUpperCase() === hex;
     return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labelOf(token)} ${hex} (${token})` }];
@@ -973,8 +1158,9 @@ function* mismatches(expected, { style, width, height, through, button }, espace
   const { rounded, typography, minHeight, size, padding } = expected;
   const [backgroundColor, borderColor] = [expected.backgroundColor, expected.borderColor]
     .map((colour) => (colour && espace[colour.token]) ?? colour);
-  // A text in blanc on nuit follows the espace too: blanc stands for the text its theme sets on its couleur primaire.
-  const textColor = expected.textColor?.token === 'blanc' && expected.backgroundColor?.token === 'nuit'
+  // A text in blanc on nuit, or on its hover, follows the espace too: blanc stands for the text its theme sets on
+  // its couleur primaire.
+  const textColor = expected.textColor?.token === 'blanc' && ['nuit', 'survol-principal'].includes(expected.backgroundColor?.token)
     ? onNuit : (expected.textColor && espace[expected.textColor.token]) ?? expected.textColor;
   const background = backgroundColor && otherBackground(style, through, backgroundColor);
   if (background) yield { rule: 'fond', what: 'fond', found: background, expected: backgroundColor.label };
@@ -1164,6 +1350,27 @@ const pictogramTolerance = 1;
 // the phone variants of the component entries apply.
 const phoneWidth = 390;
 const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidth;
+// Runs in the page, on a control: brings the box that draws it (the label of a visually hidden control) into
+// view, if it is not, and gives its middle, where the pointer goes; null when something else lies there, as the
+// backdrop of a dialog over the page.
+function placeOf(element) {
+  const tiny = ({ width, height }) => width <= 1 || height <= 1;
+  const subject = tiny(element.getBoundingClientRect()) ? element.labels?.[0] ?? element.closest('label') : element;
+  if (!subject) return null;
+  let box = subject.getBoundingClientRect();
+  if (box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth) {
+    subject.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    box = subject.getBoundingClientRect();
+  }
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+  const hit = document.elementFromPoint(x, y);
+  return hit && (subject.contains(hit) || element.contains(hit)) ? { x, y } : null;
+}
+
+// The width of a large screen (`grandEcran`, screens.mjs), at which what is stretched is measured.
+const wideWidth = 1920;
+const isWide = (page) => (page.viewportSize()?.width ?? 0) >= wideWidth;
 
 // The rendered design check of a DESIGN.md header (as `readHeader` returns it), for one run over several
 // pages. Reading the header checks it: an unreadable component entry, `selecteurs` key or exception is a
@@ -1176,7 +1383,8 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 // without, stops the inspection. The rule of overflow, and the phone variants of the component entries,
 // apply when the page is at most 390 px wide. A selector exception that names one rule exempts its elements
 // from that rule only: the page is gathered once more for each rule such exceptions name, at the same moment as
-// the first gathering, and before the focus is measured, which may change the page. Each finding names
+// the first gathering; the focus, which may change the page, is measured after them, once, where the
+// exceptions of a rule of the focus exempt their elements from it. Each finding names
 // its rule, the element, the value found and what is expected; a component finding also names its component,
 // its selector and what it compares (`property`). A finding on an element with or without an entry gives its
 // box (`box`, see boxOf in collect). Height, width and size are those of the element's border box as it is
@@ -1198,11 +1406,16 @@ export function screenCheck(header) {
   // The primary actions, which must stay apart from the destructive action, by the background of its entry:
   // a colour it will have once built, while it is still prevue.
   const primarySelectors = compared.filter(({ name }) => name.startsWith('button-primary')).flatMap(({ selectors }) => selectors);
+  // The encadrés: the elements of the entries whose corners all take the radius `encadre`.
+  const encadreSelectors = compared.filter(({ expected }) => expected.rounded?.corners.every(({ token }) => token === 'encadre'))
+    .flatMap(({ selectors }) => selectors);
   const destructive = components.find(({ name }) => name === 'button-destructive')?.expected.backgroundColor;
+  // The entry of each hover variant, by the name of the variant.
+  const entryOf = new Map(compared.filter(({ hover }) => hover).map(({ name, hover }) => [hover.name, name]));
   const shownComponents = new Set();
   const usedExceptions = new Set();
 
-  async function inspect(page, apparence, { forcedColours = false } = {}) {
+  async function inspect(page, apparence, { forcedColours = false, survol = false } = {}) {
     await requirePassColours(page, { forcedColours });
     const espace = espaceColours(colors, nuances, apparence);
     const onNuit = textOnNuit(colors, apparence);
@@ -1211,10 +1424,12 @@ export function screenCheck(header) {
     const interactive = (await Promise.all(interactiveRoles.map(async (role) => (await page.getByRole(role).elementHandles())
       .map((element) => ({ element, role }))))).flat();
     const narrow = isNarrow(page);
+    const wide = isWide(page);
     const pageWidth = page.viewportSize()?.width;
     // What the page shows, gathered once for each of `readings`, with its selector exceptions (`exempting`)
-    // exempting the elements they match; with `focus`, the focus indicators too. All the gatherings are made in
-    // one go, without letting the page run in between: each sees the page at the same moment.
+    // exempting the elements they match; with `focusOnly`, the focus indicators alone, the exceptions of a rule of
+    // the focus (`focusExempting`) exempting their elements from that rule. All the gatherings are made in one go,
+    // without letting the page run in between: each sees the page at the same moment.
     async function gather(readings) {
       const shared = {
         components: compared.map(({ selectors }) => ({ selectors })),
@@ -1223,6 +1438,8 @@ export function screenCheck(header) {
         surveyPaint: nuitTokens.length > 0,
         primaries: primarySelectors,
         narrow,
+        wide,
+        encadres: encadreSelectors,
         forcedColours,
         logo: apparence.logo?.url ?? null,
         logoName: apparence.logo?.name ?? null,
@@ -1230,53 +1447,146 @@ export function screenCheck(header) {
       };
       const all = await page.evaluate(collectEach, {
         shared,
-        readings: readings.map(({ exempting, focus, decodeLogo }) => ({
+        readings: readings.map(({ exempting, focusExempting = [], focusOnly = false, decodeLogo = false, hovered = null, settle = false }) => ({
           exceptions: exempting.map(({ selector }) => ({ selector })),
-          surveyFocus: focus,
+          focusExceptions: focusExempting.map(({ selector, rule }) => ({ selector, rule })),
+          focusOnly,
           decodeLogo,
+          hovered,
+          settle,
         })),
       });
-      for (const [position, { exempting }] of readings.entries()) {
-        for (const [index, exception] of exempting.entries()) {
-          const { unreadable, matched } = all[position].exceptions[index];
-          if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
-          if (matched) usedExceptions.add(exception);
+      for (const [position, { exempting, focusExempting = [] }] of readings.entries()) {
+        for (const [list, found] of [[exempting, all[position].exceptions], [focusExempting, all[position].focusExceptions ?? []]]) {
+          for (const [index, exception] of list.entries()) {
+            const { unreadable, matched } = found[index];
+            if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
+            if (matched) usedExceptions.add(exception);
+          }
         }
       }
       return all;
     }
     // Under reduced motion, what the page has moved since it opened, and still moves.
     const movements = forcedColours ? await page.evaluate(movementsOf) : [];
+    // In a state the pointer holds, the control it holds: the innermost control under it, read before anything moves.
+    const heldIndex = survol && !forcedColours ? await page.evaluate((elements) => {
+      const under = elements.map((element) => element.matches(':hover'));
+      return under.findIndex((hovered, index) => hovered
+        && !elements.some((other, position) => under[position] && other !== elements[index] && elements[index].contains(other)));
+    }, interactive.map(({ element }) => element)) : -1;
     try {
       // The findings of a rule that exceptions name come from a gathering in which they exempt their elements,
       // as an exception of every rule would; those of the other rules, from the gathering without them.
-      // Measuring the focus moves it, and a page may change when it does (a menu closes, an option is no
-      // longer the one in focus): one gathering measures it, the last, so that each sees the page as it was
-      // first shown. It is the gathering of the rule of the focus, when exceptions name that rule.
       // Decoding the logo lets the page run: the readings that decode it come after those that do not, the one of
-      // the other rules first, and the focus is measured last of all.
-      const focusRule = 'contraste-focus';
+      // the other rules first. Measuring the focus moves it, and a page may change when it does (a menu closes,
+      // an option is no longer the one in focus): it is measured once, after every reading at rest, so that each sees the
+      // page as it was first shown; the exceptions of a rule of the focus exempt their elements from that rule
+      // there.
       const ofLogo = (rule) => rule.startsWith('logo-');
-      const ofRule = ([rule, own]) => ({ rule, exempting: [...everyRule, ...own], focus: false, decodeLogo: ofLogo(rule) });
-      const ruled = [...oneRule].filter(([rule]) => rule !== focusRule);
-      const others = { rule: null, exempting: everyRule, focus: !oneRule.has(focusRule), decodeLogo: true };
+      const ofRule = ([rule, own]) => ({ rule, exempting: [...everyRule, ...own], decodeLogo: ofLogo(rule) });
+      const ruled = [...oneRule].filter(([rule]) => !focusRules.includes(rule));
+      const others = { rule: null, exempting: everyRule, decodeLogo: true };
       const readings = [
         ...ruled.filter(([rule]) => !ofLogo(rule)).map(ofRule),
         others,
         ...ruled.filter(([rule]) => ofLogo(rule)).map(ofRule),
-        ...(oneRule.has(focusRule) ? [{ ...ofRule([focusRule, oneRule.get(focusRule)]), focus: true }] : []),
       ];
-      const gathered = await gather(readings);
-      const judged = new Map(readings.map((reading, index) => [reading, judge(gathered[index])
-        .filter((finding) => (reading.rule ? finding.rule === reading.rule : !oneRule.has(finding.rule)))]));
-      // Those of the gathering without them first, then each rule as exceptions name it.
+      // On a laptop's width, but not on a phone's nor on a large screen, and unless the pointer holds the state,
+      // each control is hovered after all the rest. Each is first read at rest here, in its own scope, with the
+      // page as it is first shown: measuring the focus leaves a ring on the one it comes back to.
+      const hovering = !forcedColours && !narrow && !wide && !survol;
+      const hoverReadings = readings.filter((reading) => !reading.decodeLogo || reading === others)
+        .map((reading) => ({ ...reading, decodeLogo: false }));
+      const controlsAtRest = hovering ? interactive.flatMap((_, hovered) => hoverReadings.map((reading) => ({ ...reading, hovered }))) : [];
+      // Before the first reading that decodes the logo, which lets the page run.
+      const decoding = readings.indexOf(others);
+      const all = await gather([...readings.slice(0, decoding), ...controlsAtRest, ...readings.slice(decoding)]);
+      const gathered = [...all.slice(0, decoding), ...all.slice(decoding + controlsAtRest.length)];
+      const atRest = all.slice(decoding, decoding + controlsAtRest.length);
+      // Under forced colours, only their own rule applies.
+      const focusExempting = focusRules.flatMap((rule) => oneRule.get(rule) ?? []);
+      const [{ focus }] = forcedColours ? [{ focus: [] }] : await gather([{ exempting: everyRule, focusExempting, focusOnly: true }]);
+      const judged = judgedBy(readings, gathered);
+      // Those of the gathering without them first, then each rule as exceptions name it, then the focus, then
+      // the hover.
       const findings = [others, ...readings.filter((reading) => reading !== others)].flatMap((reading) => judged.get(reading));
+      findings.push(...focusFindings(focus, { apparence }));
+      if (hovering) findings.push(...await hoverFindings(hoverReadings, atRest));
+      // The control the pointer holds is measured as a hovered one: its pale fill is not its boundary if, at rest,
+      // it paints nothing distinct. The pointer leaves it last, once all the rest is measured.
+      const bareHeld = heldIndex >= 0 ? await bareAtRest(heldIndex, hoverReadings) : new Set();
+      const kept = findings.filter((finding) => !(finding.rule === 'contraste-controle' && bareHeld.has(finding.element)));
       // A rule an exception could not name would be a rule no exception can silence.
-      const unnamed = findings.find((finding) => !screenRules.includes(finding.rule));
+      const unnamed = kept.find((finding) => !screenRules.includes(finding.rule));
       if (unnamed) throw Error(`règle « ${unnamed.rule} » absente de screenRules (scripts/check-design/design.mjs).`);
-      return findings;
+      return kept;
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
+    }
+
+    // The findings of gatherings, by reading: each those of its rule, the one without them those of the others.
+    function judgedBy(list, all) {
+      return new Map(list.map((reading, index) => [reading, all[index].skipped ? [] : judge(all[index])
+        .filter((finding) => (reading.rule ? finding.rule === reading.rule : !oneRule.has(finding.rule)))]));
+    }
+
+    // The style of each element of an entry in gatherings, by label.
+    function stylesIn(gatherings) {
+      return new Map(gatherings.flatMap((gathering) => (gathering.skipped ? [] : gathering.components
+        .flatMap(({ selectors }) => selectors.flatMap(({ elements = [] }) => elements.map(({ label, style }) => [label, JSON.stringify(style)]))))));
+    }
+
+    // The labels of the controls that paint nothing distinct in gatherings of one control: told by their text
+    // alone, the fill they take under the pointer is no boundary (toldByText).
+    function bareIn(gatherings) {
+      return new Set(gatherings.flatMap((gathering) => (gathering.skipped ? [] : [...toldByText(gathering.legibility)])));
+    }
+
+    // The control of `interactive` at `index`, which the pointer holds, measured at rest, the pointer put back in
+    // the corner: its label, if it then paints nothing distinct.
+    async function bareAtRest(index, readings) {
+      await page.mouse.move(0, 0);
+      return bareIn(await gatherOne(index, readings));
+    }
+
+    // The readings of the control of `interactive` at `index`, in its own scope, once the page has settled.
+    function gatherOne(index, readings) {
+      return gather(readings.map((reading, position) => ({ ...reading, hovered: index, settle: position === 0 })));
+    }
+
+    // With the pointer over each control in turn, what it changes: the findings of the component entries (their
+    // -survol variants in their place), of the apparence and of the contrast of the texts and of the boundary of
+    // the control, as the hover shows them, which the same control did not give at rest (#320); the pale fill of
+    // a control that paints nothing distinct at rest is no boundary. Each reading measures the control as it does
+    // the page, with its exceptions. The pointer goes over the middle of the box that draws the control, brought
+    // into view; a control something else covers there is not hovered. The pointer is then put back in the corner.
+    async function hoverFindings(readings, atRest) {
+      // A finding of a hover variant counts under the name of its entry: what it finds as the entry found it at
+      // rest is already reported.
+      const keyOf = ({ rule, component, selector, element, property, found, expected }) => JSON.stringify([rule, entryOf.get(component) ?? component, selector, element, property, found, expected]);
+      const found = new Map();
+      for (const [hovered, { element }] of interactive.entries()) {
+        const rest = atRest.slice(hovered * readings.length, (hovered + 1) * readings.length);
+        if (rest.every(({ skipped }) => skipped)) continue;
+        const point = await element.evaluate(placeOf);
+        if (!point) continue;
+        await page.mouse.move(point.x, point.y);
+        const over = await gatherOne(hovered, readings);
+        const known = new Set([...judgedBy(readings, rest).values()].flat().map(keyOf));
+        const bare = bareIn(rest);
+        const [restStyles, overStyles] = [rest, over].map(stylesIn);
+        for (const finding of [...judgedBy(readings, over).values()].flat()) {
+          if (finding.rule === 'contraste-controle' && bare.has(finding.element)) continue;
+          // An element the pointer does not change (a field with the focus, or one that can only be read) is
+          // what its entry already judged at rest: its hover variant does not apply to it.
+          if (entryOf.has(finding.component) && restStyles.get(finding.element) === overStyles.get(finding.element)) continue;
+          const key = keyOf(finding);
+          if (!known.has(key) && !found.has(key)) found.set(key, { ...finding, message: `au survol : ${finding.message}` });
+        }
+      }
+      await page.mouse.move(0, 0);
+      return [...found.values()];
     }
 
     // The findings of one gathering of the page.
@@ -1285,15 +1595,18 @@ export function screenCheck(header) {
       const findings = [];
       const surfaces = withFills(collected.surfaces);
       for (const [index, component] of compared.entries()) {
-        // At a phone's width, the phone variant of an entry takes its place.
-        const applied = (narrow && component.phone) || component;
+        // At a phone's width, the phone variant of an entry takes its place; on an element under the pointer, its
+        // hover variant.
+        const atWidth = (narrow && component.phone) || component;
         if (collected.components[index].matched) {
           shownComponents.add(component);
-          shownComponents.add(applied);
+          shownComponents.add(atWidth);
         }
         for (const { selector, unreadable, elements } of collected.components[index].selectors) {
           if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
           for (const element of elements) {
+            const applied = (element.hovered && component.hover) || atWidth;
+            shownComponents.add(applied);
             const through = shownThrough(surfaces, element.node);
             for (const { rule, what, found, expected } of mismatches(applied.expected, { ...element, through }, espace, onNuit)) {
               findings.push({
@@ -1336,6 +1649,16 @@ export function screenCheck(header) {
         add('debordement', label, `${overflow.scroll}px`, '0px',
           `le document défile horizontalement de ${overflow.scroll} px à ${phoneWidth} px de large ; dépasse à droite : ${label}.`);
       }
+      const { stretched } = collected;
+      for (const { label, box, width, needed } of stretched.encadres) {
+        add('contenu-etire', label, `${width} px de large pour un texte de ${needed} px`, 'la largeur de son texte',
+          `encadré ${label} étiré à ${stretched.viewport} px : ${width} px de large pour un texte de ${needed} px ; un encadré posé dans la page a la largeur de son texte.`, box);
+      }
+      for (const { label, box, width, rem } of stretched.searches) {
+        const shown = `${width} px (${rem.toFixed(1).replace('.', ',')} rem)`;
+        add('contenu-etire', label, shown, '28 rem au plus',
+          `recherche ${label} étirée à ${stretched.viewport} px : ${shown} ; une recherche fait 28 rem au plus.`, box);
+      }
       for (const { label } of collected.clipped) {
         add('texte-coupe', label, 'texte coupé', 'texte entier',
           `texte coupé à ${pageWidth} px de large : ${label} ; une boîte qui ne défile pas en masque une partie.`);
@@ -1375,6 +1698,13 @@ export function screenCheck(header) {
         message: `fiche « ${phone.name} » : les sélecteurs de « ${name} » ne désignent aucun élément des écrans ouverts à ${phoneWidth} px ; à corriger, ou à retirer.`,
       });
     }
+    // A hover variant is shown when an element of its entry is under the pointer.
+    for (const { name, hover } of compared.filter((entry) => entry.hover && !shownComponents.has(entry.hover))) {
+      findings.push({
+        rule: 'non-affichee', component: hover.name, file: 'DESIGN.md', line: header.lineOf(['components', hover.name]),
+        message: `fiche « ${hover.name} » : aucun élément de « ${name} » n’a été survolé sur les écrans ouverts ; à corriger, ou à retirer.`,
+      });
+    }
     for (const exception of exceptions.filter((entry) => !usedExceptions.has(entry))) {
       findings.push({
         rule: 'exception', selector: exception.selector, file: 'DESIGN.md', line: exception.line,
@@ -1382,7 +1712,7 @@ export function screenCheck(header) {
       });
     }
     const planned = components.filter((component) => component.planned)
-      .flatMap((component) => [component.name, ...(component.phone ? [component.phone.name] : [])]);
+      .flatMap((component) => [component.name, ...[component.phone, component.hover].filter(Boolean).map(({ name }) => name)]);
     return { findings, planned };
   }
 
@@ -1424,7 +1754,7 @@ export async function inspectRenderedPage(page, check, {
   nothingLeft();
   const problem = failure(shown, apparence);
   if (problem) throw Error(problem);
-  const findings = await check.inspect(page, apparence, { forcedColours });
+  const findings = await check.inspect(page, apparence, { forcedColours, survol });
   nothingLeft();
   return findings;
 }

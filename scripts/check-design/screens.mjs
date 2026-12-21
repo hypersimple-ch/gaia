@@ -5,7 +5,8 @@
 // own), the states it is shown in and, for each of the nine states it does not take, why. Each state says
 // how a user brings the screen there (`reached`, which also waits for what shows the state) and which
 // requests the browser answers in place of the espace (`reponses`, see answers.mjs). A state is shown at each
-// width of `viewports`, unless it names the only ones where it exists (`largeurs`). A state is inspected
+// width of `viewports`, unless it names the only ones where it exists (`largeurs`), and also on a large screen
+// when its screen says so (`grandEcran`: the administration, as the console). A state is inspected
 // with the pointer away from what `reached` clicked, unless the pointer holds it (`survol: true`), as it
 // keeps a toast open. A page answers 200, unless the screen or the state names the status it is shown with
 // (`statut`: 404 for « Page introuvable »). A state never changes the espace d'entreprise: the command refuses
@@ -31,6 +32,18 @@ import * as connexion from './connexion.mjs';
 
 // A phone and a laptop: every state is shown at both widths, unless it exists at only one of them.
 export const viewports = [{ width: 390, height: 844 }, { width: 1366, height: 768 }];
+
+// A large screen, where the console and the administration must stretch nothing (DESIGN.md, #320): a screen
+// that says so (`grandEcran`) is also shown at its width, in each state shown on a laptop, under Gaia par
+// défaut without forced colours only.
+export const grandEcran = { width: 1920, height: 1080 };
+
+// The widths a state of the plan is shown at, in a pass.
+export function viewportsOf({ largeurs, grandEcran: large }, { apparence, forcedColours }) {
+  const shown = viewports.filter(({ width }) => largeurs.includes(width));
+  const laptop = viewports.at(-1).width;
+  return large && largeurs.includes(laptop) && apparence === gaiaParDefaut && !forcedColours ? [...shown, grandEcran] : shown;
+}
 
 // Every state a screen can take.
 export const states = ['repos', 'chargement', 'attente', 'erreur sous un champ', 'vide', 'réussite', 'accès retiré',
@@ -137,20 +150,22 @@ export function selectScreens({ screens: appList, consoleScreens: consoleList, e
 // and its session (the state's own, if it has one), among `sessions` (by default, the espace's), whether
 // the pointer holds it (`survol`, which it does not unless the state says so), whether it must run serially
 // (`serie`, which defaults to false and may be set at screen or state level), and the widths it is shown at
-// (`largeurs`, among those of `viewports`; by default, all of them). A screen must account for
+// (`largeurs`, among those of `viewports`; by default, all of them), and whether it is also shown on a large
+// screen (`grandEcran`, which it is not unless its screen says so; see viewportsOf). A screen must account for
 // each of the nine states once: shown in it, or left out with a reason. The console fournisseur's states may
 // also name their inventory and what its fictitious espaces answer (console-screens.mjs).
 export function planOf(list, { sessions: allowed = sessions } = {}) {
   const fail = (message) => { throw new ScreenListError(`liste des écrans : ${message}`); };
   const names = new Set();
   const known = (session) => session === undefined || allowed.includes(session);
-  return list.flatMap(({ nom, path, session, serie = false, statut, etats, exclus }) => {
+  return list.flatMap(({ nom, path, session, serie = false, grandEcran: large = false, statut, etats, exclus }) => {
     if (typeof nom !== 'string' || !nom) fail('un écran n’a pas de nom.');
     if (names.has(nom)) fail(`l’écran « ${nom} » figure deux fois.`);
     names.add(nom);
     if (typeof path !== 'string' && typeof path !== 'function') fail(`l’écran « ${nom} » n’a pas d’adresse.`);
     if (!known(session)) fail(`l’écran « ${nom} » est montré à une session inconnue « ${session} ».`);
     if (typeof serie !== 'boolean') fail(`l’écran « ${nom} » donne à serie une valeur qui n’est ni true ni false.`);
+    if (typeof large !== 'boolean') fail(`l’écran « ${nom} » donne à grandEcran une valeur qui n’est ni true ni false.`);
     const shown = new Set();
     const widths = viewports.map(({ width }) => width);
     const renders = etats.map(({ etat, variante, path: own, session: whose = session, reached, survol = false, serie: serial = serie, statut: status = statut, reponses = {}, espaceFictif = {}, inventaire, largeurs = widths }) => {
@@ -168,7 +183,7 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
         fail(`l’écran « ${nom} » montre l’état ${label} à des largeurs inconnues ; connues : ${widths.join(' et ')} px.`);
       }
       shown.add(label);
-      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, serie: serial, statut: status, reponses, espaceFictif, inventaire, largeurs };
+      return { ecran: nom, path: own ?? path, session: whose, etat, variante, reached, survol, serie: serial, statut: status, reponses, espaceFictif, inventaire, largeurs, grandEcran: large };
     });
     const covered = new Set(etats.map(({ etat }) => etat));
     for (const [etat, raison] of Object.entries(exclus)) {
@@ -182,12 +197,13 @@ export function planOf(list, { sessions: allowed = sessions } = {}) {
   });
 }
 
-// The lines that say, per screen, the states shown (with their width, when they are shown at only one) and
-// those left out with why.
+// The lines that say, per screen, whether it is also shown on a large screen, the states shown (with their
+// width, when they are shown at only one) and those left out with why.
 export function coverageOf(list) {
   const only = ({ largeurs }) => (largeurs && largeurs.length < viewports.length ? ` (${largeurs.join(' et ')} px seulement)` : '');
-  return list.flatMap(({ nom, etats, exclus }) => [
-    `${nom} : ${etats.map((etat) => `${stateLabel(etat)}${only(etat)}`).join(' ; ')}.`,
+  const large = ({ grandEcran: shown }) => (shown ? ` (aussi à ${grandEcran.width} px, sous ${gaiaParDefaut.nom})` : '');
+  return list.flatMap(({ nom, etats, exclus, ...screen }) => [
+    `${nom}${large(screen)} : ${etats.map((etat) => `${stateLabel(etat)}${only(etat)}`).join(' ; ')}.`,
     ...Object.entries(exclus).map(([etat, raison]) => `  sans « ${etat} » : ${raison}`),
   ]);
 }
@@ -704,6 +720,7 @@ export const screens = [
   },
   {
     nom: 'administration utilisateurs',
+    grandEcran: true,
     path: '/administration',
     session: 'administrateur',
     etats: [
@@ -800,6 +817,7 @@ export const screens = [
   },
   {
     nom: 'administration crédits',
+    grandEcran: true,
     path: '/administration?onglet=credits',
     session: 'administrateur',
     etats: [
@@ -861,6 +879,7 @@ export const screens = [
   },
   {
     nom: 'administration journal',
+    grandEcran: true,
     path: '/administration?onglet=journal',
     session: 'administrateur',
     etats: [
