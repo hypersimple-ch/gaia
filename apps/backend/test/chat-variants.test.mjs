@@ -11,7 +11,7 @@ const secret = 'regression-only-provisioning-secret';
 const email = 'variants@example.test';
 const password = 'Variant-regression-passphrase';
 
-async function fixture(t, { origin = 'https://variants.test' } = {}) {
+async function fixture(t, { origin = 'https://variants.test', envelope = 100 } = {}) {
   assert.ok(process.env.TEST_DATABASE_URL, 'Set TEST_DATABASE_URL to disposable PostgreSQL');
   const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
   const name = `gaia_variants_${randomUUID().replaceAll('-', '')}`;
@@ -92,7 +92,7 @@ async function fixture(t, { origin = 'https://variants.test' } = {}) {
   const { members } = await (await request('/api/admin/users')).json();
   const startsOn = new Date().toISOString().slice(0, 10);
   const endsOn = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
-  const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope: 100 }, 'POST', { authorization: `Bearer ${secret}` });
+  const initialized = await request('/api/credits/initialize', { startsOn, endsOn, envelope }, 'POST', { authorization: `Bearer ${secret}` });
   assert.equal(initialized.status, 200);
   const { cycleId } = await initialized.json();
   assert.equal((await request('/api/inference/connections/conn-variants', { label: 'Fixture', endpoint: `${inferenceOrigin}/v1`, key: 'cle-variants-test-0123456789' }, 'PUT', { authorization: `Bearer ${secret}` })).status, 200);
@@ -312,6 +312,13 @@ async function signedInPage(t, f, { port, origin }) {
   return page;
 }
 
+// An element React has hydrated: before that, a press reaches the server-rendered markup only, and does nothing.
+async function hydrated(locator) {
+  await locator.waitFor();
+  await locator.page().waitForFunction(element => Object.keys(element).some(key => key.startsWith('__reactProps$')),
+    await locator.elementHandle());
+}
+
 test('web: navigation replaces the chat and restores the selected conversation variant', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
@@ -336,7 +343,9 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
   assert.equal(await page.getByRole('main', { name: 'Chat privé' }).count(), 0);
   await tabTitle('Utilisateurs · Administration · Gaia');
-  await page.getByRole('link', { name: 'Journal', exact: true }).click();
+  const journal = page.getByRole('link', { name: 'Journal', exact: true });
+  await hydrated(journal);
+  await journal.click();
   await tabTitle('Journal · Administration · Gaia');
   // The sidebar stays out of the main landmark: only the page is announced as the content.
   assert.equal(await page.getByRole('main').getByRole('complementary').count(), 0);
@@ -454,6 +463,65 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByText(/Conversations supprimées/).waitFor();
 });
 
+// What the page updates after an answer (the gauge, the notices, the history) never costs what one does meanwhile
+// (#357): the search opened then changes the address, and the page used to reload whole, its text lost.
+test('web: the search opened while the page updates after an answer keeps its text, and the gauge, the notices and the history follow the answer', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  // Each answer costs 3 credits: the third one crosses 80 % of the envelope and of the limit of the member.
+  const f = await fixture(t, { origin, envelope: 10 });
+  const { cycle, members: [{ id: memberId }] } = await (await f.request('/api/admin/credits')).json();
+  assert.equal((await f.request('/api/admin/credits/limits', { cycleId: cycle.id, limits: [{ memberId, previousLimit: null, limit: 10 }] }, 'PUT')).status, 200);
+  await f.complete('Message original');
+  await f.complete('Deuxième message');
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('log');
+  const gauge = percent => page.locator('.workspace-account summary').getByText(`${percent} % de crédits consommés`, { exact: true }).waitFor();
+  const history = page.getByRole('navigation', { name: 'Historique privé' });
+  const search = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
+  const notices = page.getByText(/atteint 80/);
+  await page.goto(`${origin}/?new=1`);
+  await gauge(60);
+  assert.equal(await notices.count(), 0);
+
+  // What the page asks of its server after the answer is held until the search is typed.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(url => url.origin === origin && url.pathname === '/', async route => { await held; await route.continue().catch(() => {}); });
+  const documents = [];
+  const inFlight = new Set();
+  let lastActivity = Date.now();
+  page.on('request', request => {
+    lastActivity = Date.now();
+    inFlight.add(request);
+    if (request.isNavigationRequest()) documents.push(request.url());
+  });
+  for (const event of ['requestfinished', 'requestfailed']) page.on(event, request => { lastActivity = Date.now(); inFlight.delete(request); });
+
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Question posée');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await log.getByText('Réponse fictive 3', { exact: true }).waitFor();
+  await gauge(90);
+  await history.getByRole('button', { name: 'Question posée', exact: true }).waitFor();
+  const conversation = new URL(page.url()).search;
+  await search.fill('Question posée');
+  const result = page.locator('.chat-search-results').getByRole('button', { name: /^Question posée/ });
+  await result.waitFor();
+  release();
+  // Until the page asks nothing more: whatever the update started is over.
+  while (inFlight.size || Date.now() - lastActivity < 1_000) await delay(50);
+  assert.deepEqual(documents, [], 'la page s’est rechargée');
+  assert.equal(await search.inputValue(), 'Question posée');
+  assert.equal(await result.isVisible(), true);
+
+  // Back in the conversation, each notice shows once.
+  await search.press('Escape');
+  await log.getByText('Réponse fictive 3', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).search, conversation);
+  await page.getByText('Vous avez atteint 80\u00a0% de votre limite de crédits IA.').waitFor();
+  await page.getByText('L’entreprise a atteint 80\u00a0% de son enveloppe de crédits IA.').waitFor();
+  assert.equal(await notices.count(), 2);
+});
+
 // The send button under the mouse takes the hover of the primary button of the espace (DESIGN.md, survol-principal).
 // The sidebar folded into its rail (#333): the browser keeps it folded in a cookie the server reads, so that each
 // page arrives folded; a command of the rail does its work without showing the bar again.
@@ -536,7 +604,7 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
     await page.getByRole('link', { name, exact: true }).click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
     assert.equal(new URL(page.url()).pathname, path);
-    await show.waitFor();
+    await hydrated(show);
     assert.equal(await barWidth(), 64);
     assert.equal(await page.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
     assert.equal(await page.getByRole('link', { name: 'Espace de travail', exact: true }).count(), 1);
@@ -548,7 +616,9 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   assert.equal(await barWidth(), 64);
   await page.getByRole('link', { name: 'Réglages', exact: true }).click();
   await page.getByRole('heading', { name: 'Réglages', exact: true }).waitFor();
-  await page.getByRole('link', { name: 'Nouvelle conversation', exact: true }).click();
+  const newLink = page.getByRole('link', { name: 'Nouvelle conversation', exact: true });
+  await hydrated(newLink);
+  await newLink.click();
   await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'Écrivez votre demande');
   assert.equal(await barWidth(), 64);
@@ -604,6 +674,12 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   const heading = name => page.getByRole('heading', { name, exact: true });
   const link = name => page.getByRole('link', { name, exact: true });
   const newConversation = heading('Que voulez-vous faire ?');
+  // The Réglages or the Administration, a new page of the browser: its title comes from the server, before the
+  // page answers a press or Escape.
+  const arrivedOn = async name => {
+    await heading(name).waitFor();
+    await hydrated(link(name));
+  };
   const hasFocus = locator => locator.evaluate(element => document.activeElement === element);
   // Back in the conversation of before: its messages, its address, the cursor in « Écrivez votre demande ».
   const backInConversation = async (expected = conversation) => {
@@ -762,12 +838,12 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     // the bar as a press does.
     await link('Réglages').focus();
     await page.keyboard.press('Space');
-    await heading('Réglages').waitFor();
+    await arrivedOn('Réglages');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await stays('/reglages', heading('Réglages'));
     await link('Administration').click();
-    await heading('Administration').waitFor();
+    await arrivedOn('Administration');
     await link('Journal').click();
     await page.waitForURL(`${origin}/administration?onglet=journal`);
     await page.keyboard.press('Escape');
@@ -815,7 +891,7 @@ test('web: a second press and Escape lead back where one was, bar open and folde
 
     // Reached directly (a link, a bookmark), a page leads back to the last conversation.
     await page.goto(`${origin}/reglages`);
-    await heading('Réglages').waitFor();
+    await arrivedOn('Réglages');
     await link('Réglages').click();
     await backInConversation('/');
     await page.goto(`${origin}${conversation}`);
@@ -825,7 +901,10 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   // On a phone the bar is on top of the page, behind « Navigation »: the same rule for its commands.
   await page.setViewportSize({ width: 390, height: 844 });
   const navigation = page.getByRole('button', { name: 'Navigation' });
-  const showCommands = async () => { if (await navigation.getAttribute('aria-expanded') !== 'true') await navigation.click(); };
+  const showCommands = async () => {
+    await hydrated(navigation);
+    if (await navigation.getAttribute('aria-expanded') !== 'true') await navigation.click();
+  };
   const plus = page.getByRole('button', { name: 'Nouvelle conversation', exact: true });
   await showCommands();
   await plus.click();

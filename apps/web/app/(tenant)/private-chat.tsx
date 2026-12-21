@@ -2,11 +2,12 @@
 
 import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
-import { useRouter } from 'next/navigation';
 import { ActionButton, Button, focusPageTitle, GaiaMarkdown, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
+import { CreditNotices } from './credit-notice';
+import type { CreditStatus } from '../../lib/backend';
 import { formatCreditLabel } from '../../lib/credit-display';
 import { WorkspaceSidebar } from './workspace-sidebar';
 import { sessionFetch } from '../../lib/session-fetch';
@@ -92,8 +93,7 @@ function previousEntryIs(address: string) {
   return pathname + search === address;
 }
 
-export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, initialPercent, initialExhausted, children }: { email: string; admin: boolean; collectsFeedback: boolean; sidebarCollapsed: boolean; initialPercent: number | null; initialExhausted: boolean; children: ReactNode }) {
-  const router = useRouter();
+export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, initialCredits }: { email: string; admin: boolean; collectsFeedback: boolean; sidebarCollapsed: boolean; initialCredits: CreditStatus }) {
   const catalogue = useModelCatalogue();
   const restoreOnRead = useRef(false);
   const [ready, setReady] = useState(false);
@@ -121,8 +121,10 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const request = useRef<{ key: string; id: string; variantId: string }>(undefined);
   const threadsRequestSeq = useRef(0);
   const [connectionLost, setConnectionLost] = useState(false);
-  const [percent, setPercent] = useState(initialPercent);
-  const [exhausted, setExhausted] = useState(initialExhausted);
+  const [credits, setCredits] = useState(initialCredits);
+  const creditsRequestSeq = useRef(0);
+  const percent = credits.personal?.percentUsed ?? null;
+  const exhausted = credits.personal?.exhausted ?? false;
   const [copied, setCopied] = useState<string>();
   const end = useRef<HTMLDivElement>(null);
   // Folded, the bar sends the focus where its command leads (#333): the loupe to the field of the page
@@ -144,8 +146,6 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const returned = useRef<boolean>(undefined);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
-  useEffect(() => setPercent(initialPercent), [initialPercent]);
-  useEffect(() => setExhausted(initialExhausted), [initialExhausted]);
   const running = snapshot?.status === 'running';
   const visibleMessages = (snapshot?.messages ?? []).filter(message => message.role === 'user' || message.role === 'assistant');
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
@@ -161,6 +161,22 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     if (!response.ok) throw new Error();
     const next: Thread[] = await response.json();
     if (seq === threadsRequestSeq.current) setThreads(next);
+  }
+  // The gauge and the notices after an answer, asked by the page itself. Never by `router.refresh()`: the router
+  // does not know that the chat changes its address without a new page, and an address changed while it refreshes
+  // (the search opened, another conversation) makes it reload the page whole, with what is typed lost (#357).
+  async function refreshCredits() {
+    const seq = ++creditsRequestSeq.current;
+    // What cannot be read keeps what was last known.
+    async function read<Part extends keyof CreditStatus>(part: Part, path: string) {
+      try {
+        const response = await sessionFetch(path);
+        if (!response.ok) return;
+        const next: CreditStatus[Part] = await response.json();
+        if (seq === creditsRequestSeq.current) setCredits(current => ({ ...current, [part]: next }));
+      } catch { /* Keep the last known balance */ }
+    }
+    await Promise.all([read('personal', '/api/credits/me'), admin && read('company', '/api/admin/credits/alert')]);
   }
   const selectionKey = `gaia-chat-selection:${email}`;
   useEffect(() => {
@@ -301,7 +317,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     let disposed = false;
     let observedRun = false;
     const source = new EventSource(`/api/chat/threads/${selected}/events`);
-    source.addEventListener('snapshot', async event => {
+    source.addEventListener('snapshot', event => {
       if (disposed) return;
       const next: Snapshot = JSON.parse(event.data);
       if (next.discarded) {
@@ -320,16 +336,8 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         if (next.status === 'unavailable' || next.status === 'context_incompatible') void catalogue.resetDefault();
         threadsRequestSeq.current += 1;
         setThreads(previous => previous.filter(thread => thread.id !== next.id));
-        router.refresh();
         void refreshThreads().catch(() => setError('Historique indisponible.'));
-        try {
-          const balance = await sessionFetch('/api/credits/me');
-          if (!disposed && balance.ok) {
-            const me = await balance.json();
-            setPercent(me.percentUsed);
-            setExhausted(me.exhausted);
-          }
-        } catch { /* Keep the last known balance */ }
+        void refreshCredits();
         return;
       }
       if (restoreOnRead.current) {
@@ -343,15 +351,8 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       if (!pendingRef.current && (next.status === 'unavailable' || next.status === 'context_incompatible')) void catalogue.resetDefault();
       if (next.status !== 'running') {
         source.close();
-        if (observedRun) { router.refresh(); void refreshThreads().catch(() => setError('Historique indisponible.')); }
-        try {
-          const balance = await sessionFetch('/api/credits/me');
-          if (!disposed && balance.ok) {
-            const me = await balance.json();
-            setPercent(me.percentUsed);
-            setExhausted(me.exhausted);
-          }
-        } catch { /* Keep the last known balance */ }
+        if (observedRun) void refreshThreads().catch(() => setError('Historique indisponible.'));
+        void refreshCredits();
       }
     });
     source.addEventListener('delta', event => {
@@ -371,7 +372,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       if (source.readyState === EventSource.CLOSED) void sessionFetch('/api/credits/me').catch(() => {});
     };
     return () => { disposed = true; source.close(); };
-  }, [selected, streamGeneration, router]);
+  }, [selected, streamGeneration]);
   useEffect(() => { if (running) end.current?.scrollIntoView({ block: 'end' }); }, [snapshot, running]);
 
   async function send(content: string, action: { editId?: string; regenerateId?: string } = {}) {
@@ -443,7 +444,10 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const composerStatus = error || (connectionLost ? 'Connexion à la conversation interrompue.' : running ? '' : exhausted ? 'Limites atteintes' : status);
   const statusError = Boolean(error || connectionLost || snapshot?.status === 'error' || snapshot?.status === 'limited' || snapshot?.status === 'unavailable' || snapshot?.status === 'context_incompatible' || exhausted);
   const composer = <form className="chat-composer" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
-    <div className="chat-credit-notices">{children}</div>
+    <div className="chat-credit-notices">
+      {credits.personal && <CreditNotices alerts={credits.personal.alerts} scope="individual" />}
+      {credits.company && <CreditNotices alerts={credits.company.alerts} scope="company" />}
+    </div>
     <div className="chat-composer-status" data-error={statusError || undefined} role="status">{composerStatus && <>{statusError && <Pictogram name="alerte" className="gaia-text-pictogram" />}<span>{composerStatus === 'Limites atteintes' ? <><strong>{composerStatus}</strong><small>Les crédits IA disponibles sont épuisés.</small></> : composerStatus}</span></>}</div>
     {editingId && <p className="chat-editing">Modification d’un message <ActionButton variant="ghost" size="sm" type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</ActionButton></p>}
     <div className="chat-composer-box gaia-floating">
