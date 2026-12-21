@@ -59,7 +59,7 @@ async function run(t, { components, selecteurs, exceptions, pages, apparence = g
     found.push(...await check.inspect(page, apparence, { forcedColours }));
   }
   const { findings: coverage, planned } = check.finish();
-  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...focusRules, ...screenRules, ...logoRules].includes(finding.rule));
+  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...ringRules, ...screenRules, ...logoRules].includes(finding.rule));
   return { findings, coverage, planned, root };
 }
 
@@ -1767,7 +1767,7 @@ test('contraste-focus: an indicator a framework shows only once a key is pressed
 
 // The rules of the place and of the origin of the focus ring (#320), tested on their own; the tests above
 // leave them out.
-const focusRules = ['focus-coupe', 'focus-navigateur'];
+const ringRules = ['focus-coupe', 'focus-navigateur'];
 
 test('focus-navigateur: a ring the browser draws (outline-style: auto) is reported; the ring of the application is silent', async (t) => {
   assert.deepEqual(await legibility(t, `<style>
@@ -1795,6 +1795,27 @@ const scrolling = (room, control = '<button class="anneau">Nouvelle conversation
 test('focus-coupe: a ring that a box which scrolls cuts by 1px is reported; one that just fits is silent', async (t) => {
   assert.deepEqual(await legibility(t, scrolling(3), { rules: ['focus-coupe'] }), ['focus-coupe button.anneau « Nouvelle conversation »']);
   assert.deepEqual(await legibility(t, scrolling(4), { rules: ['focus-coupe'] }), []);
+});
+
+test('focus-coupe: a box around a list that scrolls sees only what shows through the list; the list cuts what it leaves no room for', async (t) => {
+  // A history that scrolls, 50px high, in a bar that scrolls too: its second row reaches past what the history
+  // shows, and the bar ends with the history.
+  const nested = (room) => `<style>
+      button { display: block; width: 100%; height: 30px; border: 0; background: none; color: #0F1115 }
+      button:focus-visible { outline: none }
+      .anneau:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }
+    </style>
+    <div class="barre" style="display: flex; flex-direction: column; overflow-y: auto; width: 260px; height: 58px; padding: 4px">
+      <nav class="historique" style="flex: none; overflow-y: auto; height: 50px; padding: ${room}px">
+        <button>Première conversation</button><button class="anneau">Deuxième conversation</button>
+      </nav>
+    </div>`;
+  const cut = async (room) => {
+    const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [nested(room)] });
+    return findings.filter(({ rule }) => rule === 'focus-coupe').map(({ found }) => found);
+  };
+  assert.deepEqual(await cut(4), []);
+  assert.deepEqual(await cut(3), ['coupé à gauche (1 px), à droite (1 px), en bas (1 px) par nav.historique']);
 });
 
 test('focus-coupe: a finding names the element, the box that cuts it and the sides cut', async (t) => {
@@ -1832,7 +1853,7 @@ test('focus-coupe, focus-navigateur: an exception that names one of them silence
     { selecteur: '.navigateur', regle: 'focus-navigateur', raison: 'Anneau du navigateur admis.' },
   ];
   const { findings, coverage } = await run(t, { components: {}, selecteurs: {}, exceptions, all: true, pages: [body] });
-  assert.deepEqual(findings.filter(({ rule }) => focusRules.includes(rule)).map(({ rule, element }) => `${rule} ${element}`), [
+  assert.deepEqual(findings.filter(({ rule }) => ringRules.includes(rule)).map(({ rule, element }) => `${rule} ${element}`), [
     'focus-coupe button.anneau « Signalé »',
   ]);
   assert.deepEqual(coverage, []);
@@ -2059,6 +2080,14 @@ test('survol: in a state the pointer holds, the pale fill of the control under i
 // survol-principal, the hover of a primary button, under each apparence: the couleur primaire corrigée mixed 15 %
 // towards the colour of its text, as the theme of the espace does (packages/provisioning/src/appearance.js),
 // written here by hand; the text on it is the one the theme sets on the couleur primaire.
+test('survol: a control the hover of the couleur primaire of its screen fills under the pointer is held to 1.3:1 on white, as that colour is', async (t) => {
+  // Under Jaune: the couleur primaire, #F2C94C, and its hover, #CEAB41 (2.2:1 on white), as the theme passes them.
+  const page = (hover) => `<style>button { border: 0; padding: 8px; color: #000000; background: var(--gaia-accent) } button:hover { background: ${hover} }</style>
+    <main class="gaia-screen" style="--gaia-accent: #F2C94C; --gaia-primary-hover: #CEAB41"><button aria-label="Envoyer">${square}</button></main>`;
+  assert.deepEqual(await legibility(t, page('var(--gaia-primary-hover)'), { rules: ['contraste-controle'] }), []);
+  assert.deepEqual(await legibility(t, page('#CEAB42'), { rules: ['contraste-controle'] }), ['contraste-controle button « Envoyer »']);
+});
+
 test('survol-principal stands for the hover of the primary button of the displayed espace, with its text', async (t) => {
   const byName = Object.fromEntries(apparences.map((apparence) => [apparence.nom, apparence]));
   const entry = { backgroundColor: '{colors.survol-principal}', textColor: '{colors.blanc}' };

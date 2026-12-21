@@ -1014,6 +1014,8 @@ test('variable-inconnue: a variable a stylesheet, the theme of the espace, a com
     'packages/ui/src/styles.css': ':root { --surface: #FFFFFF; }\n@property --anneau { syntax: "<color>"; inherits: true; initial-value: #0F1115; }\n',
     'packages/ui/src/theme.ts': 'export const theme = (accent: string) => ({ "--gaia-accent": accent, \'--gaia-accent-soft\': accent });\n',
     'apps/web/app/brand.tsx': "export const Brand = () => <header ref={(node) => node?.style.setProperty('--brand-height', '40px')} />;\n",
+    'packages/ui/package.json': '{ "name": "@gaia/ui" }\n',
+    'packages/ui/node_modules/react-aria-components/package.json': '{ "name": "react-aria-components" }\n',
     'packages/ui/node_modules/react-aria-components/dist/Popover.mjs': "const style = { '--trigger-width': width };\n",
     'apps/provider/app/console.css': [
       '.carte { background: var(--surface); outline-color: var(--anneau); }',

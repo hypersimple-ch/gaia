@@ -673,9 +673,13 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
       if (colour) texts.push({ label: describe(element), ...record.mark({ element, pseudo: '', kind: 'texte', colour, over: true, inside: true }) });
     }
 
-    // A mark with the couleur primaire in force where it is drawn: the accent property the theme of the espace
-    // passes down to what a screen shows (packages/ui/src/theme.ts), empty where no theme does.
-    const withPrimary = (mark) => ({ ...record.mark(mark), primaire: getComputedStyle(mark.element).getPropertyValue('--gaia-accent').trim() });
+    // A mark with the couleur primaire in force where it is drawn, and its hover: the properties the theme of the
+    // espace passes down to what a screen shows (packages/ui/src/theme.ts), empty where no theme does.
+    const withPrimary = (mark) => {
+      const computed = getComputedStyle(mark.element);
+      const primaires = ['--gaia-accent', '--gaia-primary-hover'].map((name) => computed.getPropertyValue(name).trim()).filter(Boolean);
+      return { ...record.mark(mark), primaires };
+    };
 
     // Each control once, by what draws it, unless it is selected: its selection indicator then speaks for it.
     // Only a control whose boundary is the only cue that it is one: not a control that a text it shows names,
@@ -816,8 +820,9 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
   // The boxes that cut off part of a ring, each with the sides it cuts and by how much, in pixels (more than
   // half a pixel). A box cuts what is drawn past its padding box when its overflow is not visible: one that
   // scrolls shows all it scrolls through, but never what lies past it (a ring does not widen what scrolls); one
-  // that clips shows what it shows. A box does not clip what it draws itself, nor an element out of flow whose
-  // containing block lies outside it. The root and the body, which scroll the page, are left out.
+  // that clips shows what it shows. A box around it sees only what shows through it: a row a list scrolls past
+  // its edge is cut by the list alone, if at all. A box does not clip what it draws itself, nor an element out of
+  // flow whose containing block lies outside it. The root and the body, which scroll the page, are left out.
   function cutsOf(mark) {
     const reach = reachOf(mark);
     if (!reach) return [];
@@ -844,6 +849,10 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
         ...(down ? [['haut', y - ring.top], ['bas', ring.bottom - (y + height)]] : []),
       ].filter(([, past]) => past > 0.5).map(([side, past]) => ({ side, past: Math.round(past * 10) / 10 }));
       if (sides.length) cuts.push({ by: nameOf(node), sides });
+      const [shownX, shownY] = [box.left + node.clientLeft, box.top + node.clientTop];
+      if (across) Object.assign(ring, { left: Math.max(ring.left, shownX), right: Math.min(ring.right, shownX + node.clientWidth) });
+      if (down) Object.assign(ring, { top: Math.max(ring.top, shownY), bottom: Math.min(ring.bottom, shownY + node.clientHeight) });
+      if (ring.left >= ring.right || ring.top >= ring.bottom) break;
     }
     return cuts;
   }
@@ -1031,7 +1040,7 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
 // Runs in the page: collect, once for each reading, with what they share, one after the other in the same
 // task. Collect only waits for promises that are already settling, so the page does not run in between, but
 // when it decodes the logo or measures the focus: the readings that decode it come last, and the focus is
-// measured on its own, after every reading.
+// measured on its own, after every reading at rest.
 // The function carries the text of collect, as the page gets the text of the function it runs, not what it
 // refers to.
 const collectEach = new Function('{ shared, readings }', `const collect = ${collect};
@@ -1465,7 +1474,7 @@ export function screenCheck(header) {
     // Under reduced motion, what the page has moved since it opened, and still moves.
     const movements = forcedColours ? await page.evaluate(movementsOf) : [];
     // In a state the pointer holds, the control it holds: the innermost control under it, read before anything moves.
-    const held = survol && !forcedColours ? await page.evaluate((elements) => {
+    const heldIndex = survol && !forcedColours ? await page.evaluate((elements) => {
       const under = elements.map((element) => element.matches(':hover'));
       return under.findIndex((hovered, index) => hovered
         && !elements.some((other, position) => under[position] && other !== elements[index] && elements[index].contains(other)));
@@ -1475,7 +1484,7 @@ export function screenCheck(header) {
       // as an exception of every rule would; those of the other rules, from the gathering without them.
       // Decoding the logo lets the page run: the readings that decode it come after those that do not, the one of
       // the other rules first. Measuring the focus moves it, and a page may change when it does (a menu closes,
-      // an option is no longer the one in focus): it is measured once, after every reading, so that each sees the
+      // an option is no longer the one in focus): it is measured once, after every reading at rest, so that each sees the
       // page as it was first shown; the exceptions of a rule of the focus exempt their elements from that rule
       // there.
       const ofLogo = (rule) => rule.startsWith('logo-');
@@ -1510,7 +1519,7 @@ export function screenCheck(header) {
       if (hovering) findings.push(...await hoverFindings(hoverReadings, atRest));
       // The control the pointer holds is measured as a hovered one: its pale fill is not its boundary if, at rest,
       // it paints nothing distinct. The pointer leaves it last, once all the rest is measured.
-      const bareHeld = held >= 0 ? await bareAtRest(held, hoverReadings) : new Set();
+      const bareHeld = heldIndex >= 0 ? await bareAtRest(heldIndex, hoverReadings) : new Set();
       const kept = findings.filter((finding) => !(finding.rule === 'contraste-controle' && bareHeld.has(finding.element)));
       // A rule an exception could not name would be a rule no exception can silence.
       const unnamed = kept.find((finding) => !screenRules.includes(finding.rule));
@@ -1526,14 +1535,14 @@ export function screenCheck(header) {
         .filter((finding) => (reading.rule ? finding.rule === reading.rule : !oneRule.has(finding.rule)))]));
     }
 
-    // The labels of the controls that paint nothing distinct in gatherings of one control: told by their text
-    // alone, the fill they take under the pointer is no boundary (toldByText).
     // The style of each element of an entry in gatherings, by label.
     function stylesIn(gatherings) {
       return new Map(gatherings.flatMap((gathering) => (gathering.skipped ? [] : gathering.components
         .flatMap(({ selectors }) => selectors.flatMap(({ elements = [] }) => elements.map(({ label, style }) => [label, JSON.stringify(style)]))))));
     }
 
+    // The labels of the controls that paint nothing distinct in gatherings of one control: told by their text
+    // alone, the fill they take under the pointer is no boundary (toldByText).
     function bareIn(gatherings) {
       return new Set(gatherings.flatMap((gathering) => (gathering.skipped ? [] : [...toldByText(gathering.legibility)])));
     }
@@ -1542,7 +1551,12 @@ export function screenCheck(header) {
     // the corner: its label, if it then paints nothing distinct.
     async function bareAtRest(index, readings) {
       await page.mouse.move(0, 0);
-      return bareIn(await gather(readings.map((reading, position) => ({ ...reading, hovered: index, settle: position === 0 }))));
+      return bareIn(await gatherOne(index, readings));
+    }
+
+    // The readings of the control of `interactive` at `index`, in its own scope, once the page has settled.
+    function gatherOne(index, readings) {
+      return gather(readings.map((reading, position) => ({ ...reading, hovered: index, settle: position === 0 })));
     }
 
     // With the pointer over each control in turn, what it changes: the findings of the component entries (their
@@ -1551,22 +1565,22 @@ export function screenCheck(header) {
     // a control that paints nothing distinct at rest is no boundary. Each reading measures the control as it does
     // the page, with its exceptions. The pointer goes over the middle of the box that draws the control, brought
     // into view; a control something else covers there is not hovered. The pointer is then put back in the corner.
-    async function hoverFindings(own, atRest) {
+    async function hoverFindings(readings, atRest) {
       // A finding of a hover variant counts under the name of its entry: what it finds as the entry found it at
       // rest is already reported.
       const keyOf = ({ rule, component, selector, element, property, found, expected }) => JSON.stringify([rule, entryOf.get(component) ?? component, selector, element, property, found, expected]);
       const found = new Map();
       for (const [hovered, { element }] of interactive.entries()) {
-        const rest = atRest.slice(hovered * own.length, (hovered + 1) * own.length);
+        const rest = atRest.slice(hovered * readings.length, (hovered + 1) * readings.length);
         if (rest.every(({ skipped }) => skipped)) continue;
         const point = await element.evaluate(placeOf);
         if (!point) continue;
         await page.mouse.move(point.x, point.y);
-        const over = await gather(own.map((reading, index) => ({ ...reading, hovered, settle: index === 0 })));
-        const known = new Set([...judgedBy(own, rest).values()].flat().map(keyOf));
+        const over = await gatherOne(hovered, readings);
+        const known = new Set([...judgedBy(readings, rest).values()].flat().map(keyOf));
         const bare = bareIn(rest);
         const [restStyles, overStyles] = [rest, over].map(stylesIn);
-        for (const finding of [...judgedBy(own, over).values()].flat()) {
+        for (const finding of [...judgedBy(readings, over).values()].flat()) {
           if (finding.rule === 'contraste-controle' && bare.has(finding.element)) continue;
           // An element the pointer does not change (a field with the focus, or one that can only be read) is
           // what its entry already judged at rest: its hover variant does not apply to it.

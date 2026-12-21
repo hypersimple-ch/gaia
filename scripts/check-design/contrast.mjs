@@ -228,7 +228,7 @@ export function toldByText(survey) {
   return new Set(survey.controls.filter(({ marks }) => !clearestOf(nodes, marks)).map(({ label }) => label));
 }
 
-// The rules of the focus indicator, measured on their own, after every other reading of a page.
+// The rules of the focus indicator, measured on their own, after every reading of a page at rest.
 export const focusRules = ['contraste-focus', 'focus-coupe', 'focus-navigateur'];
 
 // Where a ring is cut, as a finding says it.
@@ -328,12 +328,13 @@ function clearestOf(nodes, marks) {
 }
 
 // A mark carries the couleur primaire when it paints, opaque, the colour the theme of the espace passes to
-// its element (`primaire`, as the page read it): the colour itself, not one drawn from it, nor a fill under
-// an image.
-function carriesPrimary(nodes, { node, kind, colour, primaire }) {
-  const [paint, primary] = [colour, primaire ?? ''].map((text) => renderedColour(text));
-  if (!paint || !primary || paint.alpha !== 1 || primary.alpha !== 1) return false;
-  return sameRgb(paint.rgb, primary.rgb) && (kind !== 'fond' || nodes[node].image === 'none');
+// its element, or the hover of that colour (`primaires`, as the page read them): the colour itself, not one
+// drawn from it otherwise, nor a fill under an image. The hover mixes the couleur primaire corrigée with the
+// colour of its text, which keeps it as far from white (#320).
+function carriesPrimary(nodes, { node, kind, colour, primaires = [] }) {
+  const paint = renderedColour(colour);
+  if (!paint || paint.alpha !== 1 || (kind === 'fond' && nodes[node].image !== 'none')) return false;
+  return primaires.map((text) => renderedColour(text)).some((primary) => primary?.alpha === 1 && sameRgb(paint.rgb, primary.rgb));
 }
 
 // The mark in the couleur primaire that stands out most on white, among those that can be told from what is
