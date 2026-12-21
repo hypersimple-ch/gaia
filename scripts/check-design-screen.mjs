@@ -29,7 +29,7 @@ import { recordMotion } from './check-design/motion.mjs';
 import { inspectRenderedPage, screenCheck } from './check-design/page.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { capturesConfig, concurrencyOf, prepareCapturesDir, RunnerOptionError, runTasks } from './check-design/runner.mjs';
-import { captureName, coverageOf, notReached, planOf, ScreenListError, screens, selectScreens, shardOf, stateLabel, viewports } from './check-design/screens.mjs';
+import { captureName, coverageOf, notReached, planOf, ScreenListError, screens, selectScreens, shardOf, stateLabel, viewportsOf } from './check-design/screens.mjs';
 import { startDisposableConsoles, withDisposableRun } from './disposable-console.mjs';
 import { withDisposableTenant } from './disposable-tenant.mjs';
 import { launchPreviewBrowser } from './preview-browser.mjs';
@@ -184,8 +184,7 @@ async function startConsoles(run) {
 // Every state of a plan at each width, in one pass, each on the site `siteOf` gives for it.
 async function inspectPlan(browser, run, list, siteOf, pass) {
   const tasks = list.flatMap((render) =>
-    viewports
-      .filter(({ width }) => render.largeurs.includes(width))
+    viewportsOf(render, pass)
       .map((viewport) => ({
         render,
         viewport,

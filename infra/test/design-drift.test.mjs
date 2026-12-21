@@ -91,9 +91,11 @@ test('each part of the check expects the planted drift under its own apparences,
   const link = (apparence) => `sans-fiche · connexion · a#derive-sans-fiche « Lien planté » · ${apparence}`;
   const clipped = (apparence) => `texte-coupe · connexion · p#derive-texte « Texte planté trop long pour sa boîte » · ${apparence}`;
   const selection = (apparence) => `contraste-selection · connexion · span#derive-selection · ${apparence}`;
-  // The planted link also shows the ring of the browser, which the planted block cuts on its left.
+  // The planted link also shows the ring of the browser, which the planted block cuts on its left,
+  // and turns illegible under the pointer.
   const ring = (apparence) => [`focus-coupe · connexion · a#derive-sans-fiche « Lien planté » · ${apparence}`,
-    `focus-navigateur · connexion · a#derive-sans-fiche « Lien planté » · ${apparence}`];
+    `focus-navigateur · connexion · a#derive-sans-fiche « Lien planté » · ${apparence}`,
+    `contraste-texte · connexion · a#derive-sans-fiche « Lien planté » · ${apparence}`];
   // Part 1: Gaia par défaut and Presque noir; part 2: Gaia par défaut with forced colours, and Rouge; part 3:
   // Jaune and Gris. Under Gaia par défaut, nuit is the couleur primaire. The selection indicator is planted
   // with a couleur primaire of its own, below 1.3:1 on white whatever the apparence. The focus is not measured
@@ -104,7 +106,7 @@ test('each part of the check expects the planted drift under its own apparences,
   assert.deepEqual(keys('2/3'), [nuit('Rouge'), radius('Rouge'), link('Rouge'), clipped('Rouge'), selection('Rouge'), ...ring('Rouge')].sort());
   assert.deepEqual(keys('3/3'), [nuit('Jaune'), nuit('Gris'), selection('Jaune'), selection('Gris'), radius('Jaune'), radius('Gris'),
     link('Jaune'), link('Gris'), clipped('Jaune'), clipped('Gris'), ...ring('Jaune'), ...ring('Gris')].sort());
-  assert.equal(expectedDrift(shardOf().passes).length, 7 + 6 + 7 + 7 + 7);
+  assert.equal(expectedDrift(shardOf().passes).length, 8 + 7 + 8 + 8 + 8);
 });
 
 test('the drift is planted in the connexion page of a copy, once, and only there', () => {
@@ -128,6 +130,8 @@ test('the drift is planted in the connexion page of a copy, once, and only there
     assert.match(planted, /id="derive-selection" aria-current="true" style=\{\{[^}]*background: "var\(--gaia-accent\)"/);
     // The planted link shows the ring of the browser, and the planted block, which clips what passes it, cuts it.
     assert.match(planted, /#derive \{ overflow: hidden; \} #derive-sans-fiche:focus-visible \{ outline-style: auto; \}/);
+    // Under the pointer, it turns #FFF3B0, 1.12:1 on white.
+    assert.match(planted, /#derive-sans-fiche:hover \{ color: #FFF3B0; \}/);
     assert.equal(readFileSync(join(repository, plantedPage), 'utf8'), source);
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -48,6 +48,9 @@ export const drifts = [
   // under forced colours.
   { rule: 'focus-coupe', element: 'a#derive-sans-fiche « Lien planté »', under: notForced },
   { rule: 'focus-navigateur', element: 'a#derive-sans-fiche « Lien planté »', under: notForced },
+  // Under the pointer, the planted link turns #FFF3B0, 1,12:1 on white: an illegible hover. The pointer goes
+  // over each control at 1366 px, but not under forced colours.
+  { rule: 'contraste-texte', element: 'a#derive-sans-fiche « Lien planté »', under: notForced },
 ];
 
 // The findings the planted copy must add, over the passes of one part of the check.
@@ -61,11 +64,12 @@ export const plantedPage = 'apps/web/app/(tenant)/connexion/page.tsx';
 
 // The drift as it is planted, at the end of the connexion panel: one element per drift (see `drifts`), a
 // rule that rounds the large primary buttons of this panel only, one that passes a pale couleur primaire
-// to the selection indicator alone, as the theme of an espace passes its own to a screen, and two that give
-// the planted link the ring of the browser and make the planted block cut it. In a block of its own: under the
+// to the selection indicator alone, as the theme of an espace passes its own to a screen, two that give
+// the planted link the ring of the browser and make the planted block cut it, and one that makes the planted
+// link illegible under the pointer. In a block of its own: under the
 // panel, a link would take its links' look.
 const plant = `      <div id="derive">
-        <style>{\`.auth-panel:has(#derive) .gaia-action-button[data-variant="primary"][data-size="lg"] { border-radius: 4px; } #derive-selection { --gaia-accent: #FFF3B0; } #derive { overflow: hidden; } #derive-sans-fiche:focus-visible { outline-style: auto; }\`}</style>
+        <style>{\`.auth-panel:has(#derive) .gaia-action-button[data-variant="primary"][data-size="lg"] { border-radius: 4px; } #derive-selection { --gaia-accent: #FFF3B0; } #derive { overflow: hidden; } #derive-sans-fiche:focus-visible { outline-style: auto; } #derive-sans-fiche:hover { color: #FFF3B0; }\`}</style>
         <span id="derive-nuit" style={{ display: "block", height: 2, background: "#263E6C" }} />
         <a id="derive-sans-fiche" href="#derive" style={{ color: "inherit" }}>Lien planté</a>
         <p id="derive-texte" style={{ maxWidth: "4rem", overflow: "hidden", whiteSpace: "nowrap" }}>Texte planté trop long pour sa boîte</p>
