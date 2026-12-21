@@ -67,6 +67,13 @@ function isDuplicateName(name: string, assignments: AiAssignment[]): boolean {
   return normalized !== '' && assignments.some(assignment => assignment.name.trim().toLocaleLowerCase('fr') === normalized);
 }
 
+// Whether a text of an assignment dialog differs from that of its opening, spaces around it aside. The texts of the
+// opening are kept even if the page refreshes its data under the dialog.
+function useTextsChanged(texts: string[]): boolean {
+  const [openingTexts] = useState(texts);
+  return texts.some((text, index) => text.trim() !== openingTexts[index].trim());
+}
+
 function ScopeNotice({ workspaceName }: { workspaceName: string }) {
   return (
     <Notice note>
@@ -332,8 +339,8 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
   const replaced = singletonUsages.includes(usage) ? assignments.find(assignment => assignment.usage === usage) : undefined;
   const remaining = assignments.filter(assignment => assignment !== replaced);
   const duplicate = isDuplicateName(name, remaining);
-  // Every text opens empty. The preview keeps the texts of the form, still to be saved.
-  const hasUnsavedText = [name, description, inputTariff, outputTariff].some(text => text.trim() !== '');
+  // The preview keeps the texts of the form, still to be saved.
+  const hasUnsavedText = useTextsChanged([name, description, inputTariff, outputTariff]);
   const canPush = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const replacementPreview = replaced && selected && canPush
     ? buildAssignmentPreview(replaced, { ...selected, modelRegistryId: selected.registryId }, {
@@ -610,11 +617,8 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
   const selected = choices.find(choice => choice.registryId === model);
   const duplicate = isDuplicateName(name, assignments.filter(other => other.id !== assignment.id));
-  // Told from the texts of the opening, kept even if the page refreshes its data under the dialog. The preview keeps
-  // the texts of the form, still to be saved.
-  const texts = [name, description, inputTariff, outputTariff];
-  const [openingTexts] = useState(texts);
-  const hasUnsavedText = texts.some((text, index) => text.trim() !== openingTexts[index].trim());
+  // The preview keeps the texts of the form, still to be saved.
+  const hasUnsavedText = useTextsChanged([name, description, inputTariff, outputTariff]);
   const canSave = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const preview = selected && canSave
     ? buildAssignmentPreview(assignment, { ...selected, modelRegistryId: selected.registryId }, {

@@ -221,14 +221,14 @@ try {
   await assign.click();
   await chooseCondensation();
   await chooseModel(assignDialog, 'Essais');
-  const replacementTexts = [textLabels[0], ...textLabels.slice(2)];
-  for (const [index, text] of ['Condensation 2', '300', '700'].entries()) await fieldsOf(assignDialog, replacementTexts)[index].fill(text);
+  const labelsWithoutDescription = [textLabels[0], ...textLabels.slice(2)];
+  for (const [index, text] of ['Condensation 2', '300', '700'].entries()) await fieldsOf(assignDialog, labelsWithoutDescription)[index].fill(text);
   await assignDialog.getByRole('button', { name: 'Prévisualiser le remplacement' }).click();
   const replacementPreview = page.getByRole('dialog', { name: 'Prévisualiser et approuver le remplacement', exact: true });
   await replacementPreview.waitFor();
   await keepsUnsavedText(replacementPreview, [], 'Aperçu d’un remplacement');
   await replacementPreview.getByRole('button', { name: 'Retour', exact: true }).click();
-  assert.deepEqual(await Promise.all(fieldsOf(assignDialog, replacementTexts).map(field => field.inputValue())), ['Condensation 2', '300', '700']);
+  assert.deepEqual(await Promise.all(fieldsOf(assignDialog, labelsWithoutDescription).map(field => field.inputValue())), ['Condensation 2', '300', '700']);
   await closesOn('Annuler', assignDialog, assign, 'Retour de l’aperçu d’un remplacement');
 
   // Zero local Connexions section, zero password/key inputs, zero secret keys in page HTML/text.
@@ -265,7 +265,7 @@ try {
   ];
   for (const { name, title, labels, change } of [
     { name: 'Rapide', title: 'Modifier l’affectation de chat', labels: textLabels, change: text => `${text}1` },
-    { name: 'Condensation', title: 'Modifier l’affectation — Condensation du contexte', labels: replacementTexts, change: () => '' },
+    { name: 'Condensation', title: 'Modifier l’affectation — Condensation du contexte', labels: labelsWithoutDescription, change: () => '' },
   ]) {
     const [edit, editDialog] = editing(name, title);
     const fields = fieldsOf(editDialog, labels);
@@ -319,6 +319,9 @@ try {
   await dlg.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
   await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
   await dlg.getByRole('alert').getByText('Cette affectation a été modifiée entre-temps. Prévisualisez à nouveau avant d’approuver.').waitFor();
+  // Refused, the text changed is still to be saved: it holds the dialog (#344).
+  assert.equal(await dlg.getByLabel(textLabels[2], { exact: true }).inputValue(), '760');
+  await keepsUnsavedText(dlg, fieldsOf(dlg, textLabels), 'Modification refusée par l’espace');
   rapideRoute.revision = savedRevision;
   await dlg.getByRole('button', { name: 'Annuler', exact: true }).click();
   await dlg.waitFor({ state: 'detached' });
