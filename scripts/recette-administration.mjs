@@ -995,11 +995,27 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     } finally {
       await settledFocus.dispose();
     }
-    const invite = async (recipient) => {
+    const invite = async (recipient, close) => {
       await inviteButton.click();
       await address(dialog).fill(recipient);
       await address(dialog).press('Enter');
-      return discloseLink();
+      return discloseLink(close);
+    };
+    // An address typed and not saved (#343): neither Escape nor a click beside the dialog loses it or moves the focus.
+    const keepsAddress = async (typed, checkpoint) => {
+      const active = await page.evaluateHandle(() => document.activeElement);
+      try {
+        for (const [gesture, dismissal] of [['Échap', () => page.keyboard.press('Escape')], ['Clic à côté', () => page.mouse.click(1, 1)]]) {
+          await dismissal();
+          // Longer than the exit of a dialog.
+          await page.waitForTimeout(600);
+          if (!await dialog.isVisible()) throw Error(`${checkpoint} : ${gesture} ferme « Inviter une personne ».`);
+          if (await address(dialog).inputValue() !== typed) throw Error(`${checkpoint} : ${gesture} perd l’adresse tapée.`);
+          if (!await active.evaluate(element => element === document.activeElement)) throw Error(`${checkpoint} : ${gesture} déplace le focus.`);
+        }
+      } finally {
+        await active.dispose();
+      }
     };
     const invitationInput = dialog.getByRole('textbox', { name: 'Lien d’invitation', exact: true });
     const readInvitationLink = async () => {
@@ -1010,9 +1026,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       }
       return value;
     };
-    const discloseLink = async () => {
+    const discloseLink = async (close = () => button(dialog, 'Fermer').click()) => {
       const value = await readInvitationLink();
-      await button(dialog, 'Fermer').click();
+      await close();
+      await dialog.waitFor({ state: 'hidden' });
       return value;
     };
     const changeAdmin = async (address, enabled) => {
@@ -1038,7 +1055,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await link(guest, 'Retour à la connexion').waitFor();
       if (await address(guest).count()) throw Error('Adresse divulguée par un lien invalidé.');
     };
-    const wrongLink = await invite(typo);
+    // Once the link is shown, the address is saved: a click beside the dialog, then Escape for the next one, close it.
+    const wrongLink = await invite(typo, () => page.mouse.click(1, 1));
     await assertColumns(grid(page, 'Invitations'), ['Adresse e-mail', 'Droits prévus', 'Lien créé le', 'Expiration', 'Actions']);
     await page.setViewportSize({ width: 1000, height: 900 });
     const compactInvitations = grid(page, 'Invitations');
@@ -1068,7 +1086,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.waitForURL(administrationUrl);
     await rejectLink(wrongLink);
     await page.bringToFront();
-    await invite(typo);
+    await invite(typo, () => page.keyboard.press('Escape'));
     await cancelInvitation.click();
     await delayed(page, usersApi, null, async release => {
       await button(dialog, 'Annuler l’invitation').click();
@@ -1095,6 +1113,20 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const input = address(dialog);
     const submit = button(dialog, 'Créer l’invitation');
     const dismiss = button(dialog, 'Annuler');
+    await input.fill(email);
+    await keepsAddress(email, 'Adresse tapée');
+    await dismiss.click();
+    await dialog.waitFor({ state: 'hidden' });
+    await expectFocus(inviteButton, '« Annuler » d’une invitation commencée');
+    // Opened again, the field is empty; an address typed then erased no longer holds the dialog.
+    await inviteButton.click();
+    if (await input.inputValue()) throw Error('« Inviter une personne » se rouvre avec l’adresse abandonnée.');
+    await input.fill(email);
+    await input.fill('');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await expectFocus(inviteButton, 'Échap une fois l’adresse effacée');
+    await inviteButton.click();
     const invalidAddress = 'Saisissez une adresse e-mail valide.';
     async function checkEmailAlert(message) {
       const alert = dialog.getByRole('alert').filter({ hasText: message });
@@ -1113,6 +1145,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await submit.click();
     const fieldErrorId = await checkEmailAlert(invalidAddress);
     await unchanged('La validation native de l’adresse', before, input, submit, dismiss);
+    await keepsAddress('adresse-incomplète', 'Adresse refusée par la validation');
+    await unchanged('Le dialogue qui refuse de se fermer', before, input, submit, dismiss);
     await input.fill(email);
     await delayed(page, invitationsApi, { status: 409, json: { error: 'invitation_pending' } }, async (release, attempts) => {
       await submit.click();
@@ -1135,6 +1169,8 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       if (await dialog.getByRole('alert').filter({ hasText: invalidAddress }).isVisible()
         || attempts() !== 1) throw Error('Une seconde soumission a écrasé le refus de l’adresse valide.');
       await grewUpwards('Le refus de l’adresse dans le dialogue', before, input, submit, dismiss);
+      await keepsAddress(email, 'Invitation déjà en attente');
+      await checkEmailAlert(duplicateEmail);
     });
     await input.fill(`${email.replace('@', '+correction@')}`);
     await delayed(page, invitationsApi, { status: 503 }, async release => {
