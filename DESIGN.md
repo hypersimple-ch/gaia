@@ -176,8 +176,20 @@ components:
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
     minHeight: "40px"
+  # Survolée à la souris, une fiche <nom>-survol remplace <nom> sur le contrôle sous le pointeur et prend ses
+  # sélecteurs (le robot survole à 1366 px) ; ce qu’elle ne donne pas n’est pas fixé au survol.
+  button-primary-survol:
+    backgroundColor: "{colors.survol-principal}"
+    textColor: "{colors.blanc}"
+    rounded: "{rounded.controle}"
+    minHeight: "36px"
   button-primary-large:
     backgroundColor: "{colors.nuit}"
+    textColor: "{colors.blanc}"
+    rounded: "{rounded.controle}"
+    minHeight: "44px"
+  button-primary-large-survol:
+    backgroundColor: "{colors.survol-principal}"
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
     minHeight: "44px"
@@ -193,6 +205,13 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.controle}"
     minHeight: "40px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
+  button-secondary-survol:
+    backgroundColor: "{colors.survol-secondaire}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    minHeight: "36px"
     borderColor: "{colors.gris-texte}"
     borderWidth: "1px"
   button-tertiary:
@@ -212,6 +231,14 @@ components:
     minHeight: "40px"
     borderColor: "{colors.rouge}"
     borderWidth: "1px"
+  # Plus clair qu’au repos : sur un fond plus foncé, son texte passerait sous 4,5:1.
+  button-destructive-survol:
+    backgroundColor: "{colors.rouge-fond}"
+    textColor: "{colors.rouge-texte}"
+    rounded: "{rounded.controle}"
+    minHeight: "36px"
+    borderColor: "{colors.rouge}"
+    borderWidth: "1px"
   button-send:
     backgroundColor: "{colors.nuit}"
     textColor: "{colors.blanc}"
@@ -219,6 +246,10 @@ components:
     size: "36px"
   button-icon:
     textColor: "{colors.gris-texte}"
+    rounded: "{rounded.controle}"
+    size: "32px"
+  # Survolé, son pictogramme fonce ou garde sa couleur, selon le bouton : seule sa lisibilité est vérifiée.
+  button-icon-survol:
     rounded: "{rounded.controle}"
     size: "32px"
   button-refresh:
@@ -237,6 +268,15 @@ components:
     padding: "0 16px"
     borderColor: "{colors.gris-champ}"
     borderWidth: "1px"
+  field-survol:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    height: "44px"
+    padding: "0 16px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
   # Mot de passe : 48 px à droite, la place de l’œil.
   field-password:
     backgroundColor: "{colors.blanc}"
@@ -247,12 +287,28 @@ components:
     padding: "0 48px 0 16px"
     borderColor: "{colors.gris-champ}"
     borderWidth: "1px"
+  field-password-survol:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    height: "44px"
+    padding: "0 48px 0 16px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
   field-multiline:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.surface}"
     padding: "10px 14px"
     borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  field-multiline-survol:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.surface}"
+    padding: "10px 14px"
+    borderColor: "{colors.gris-texte}"
     borderWidth: "1px"
   field-invalid:
     backgroundColor: "{colors.blanc}"
@@ -508,6 +564,10 @@ components:
     textColor: "{colors.gris-texte}"
     typography: "{typography.label}"
     padding: "0 10px 11px"
+  # Survolé, son texte prend une teinte intermédiaire (voir plus bas) : seule sa lisibilité est vérifiée.
+  tab-survol:
+    typography: "{typography.label}"
+    padding: "0 10px 11px"
   tab-selected:
     textColor: "{colors.obsidienne}"
     typography: "{typography.label}"
@@ -613,6 +673,15 @@ components:
     padding: "6px 14px"
     borderColor: "{colors.gris-champ}"
     borderWidth: "1px"
+  select-survol:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    minHeight: "44px"
+    padding: "6px 14px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
   list-select:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -621,6 +690,15 @@ components:
     height: "36px"
     padding: "6px 14px"
     borderColor: "{colors.gris-champ}"
+    borderWidth: "1px"
+  list-select-survol:
+    backgroundColor: "{colors.fond-neutre}"
+    textColor: "{colors.obsidienne}"
+    typography: "{typography.body}"
+    rounded: "{rounded.controle}"
+    height: "36px"
+    padding: "6px 14px"
+    borderColor: "{colors.gris-texte}"
     borderWidth: "1px"
   date-field:
     backgroundColor: "{colors.blanc}"
@@ -803,15 +881,9 @@ exceptions:
     raison: "Couleurs de marque du logo Google, imposées par les règles d'usage du bouton de connexion Google."
   - selecteur: ".google-login-button"
     raison: "Bouton de connexion Google : son aspect est imposé par les règles d'usage de Google."
-  - selecteur: ".chat-copy:hover, .chat-history-menu:hover, .chat-history-search > button:hover"
-    regle: "contraste-controle"
-    raison: "Survol des boutons à pictogramme du chat : son fond pâle (nuit-doux de l'espace), sous 3:1, est gardé par décision du responsable du design (#245)."
   - selecteur: '.gaia-sidebar-item[data-current="true"], [data-sidebar-current], .gaia-sidebar-rail-item[aria-current]'
     regle: "contraste-selection"
     raison: "Ligne ou page en cours d'une barre latérale et de sa bande : pastille blanche en relief (contour gris-contour, sous 3:1), gardée par décision du responsable du design (#250, #326)."
-  - selecteur: ".gaia-sidebar-rail-item:hover"
-    regle: "contraste-controle"
-    raison: "Survol d'un bouton de la bande : même fond survol-barre que les lignes de la barre, sous 3:1, gardé par décision du responsable du design (#326)."
 ---
 
 # Design System: Gaia
@@ -910,7 +982,9 @@ le bord `gris-texte` et le fond `fond-neutre`, sauf la zone de saisie du chat et
 l’historique, qui gardent leur aspect ; le bouton principal prend `survol-principal`, la couleur
 primaire corrigée mélangée à 15 % vers la couleur de son texte (`#CEAB41` sous *Jaune*), ou dans
 l’autre sens si son texte n’y gardait pas 4,5:1 ; le bouton secondaire prend `survol-secondaire`,
-un lien de la barre latérale `survol-barre`. Le survol ne remplace pas l’anneau de focus.
+le bouton destructif `rouge-fond`, plus clair que son fond au repos, pour la même raison : son texte
+ne garderait pas 4,5:1 sur un fond plus foncé ; un lien de la barre latérale prend `survol-barre`.
+Le survol ne remplace pas l’anneau de focus.
 Sur écran tactile, les champs de saisie passent à 16 px (`typography.body-tactile`), connexion
 comprise : en dessous, Safari sur iPhone agrandit la page à chaque appui dans un champ. Ailleurs,
 ils gardent leur taille.

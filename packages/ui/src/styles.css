@@ -460,8 +460,10 @@ body {
   background: var(--rouge-bouton-fond);
   color: var(--rouge-texte);
 }
+/* Under the pointer, paler than at rest: on a darker fill, its text would fall under 4.5:1 (DESIGN.md,
+   button-destructive-survol). */
 .gaia-action-button[data-variant="destructive"]:where([data-hovered]:not([data-pending])) {
-  background: color-mix(in srgb, var(--rouge) 12%, var(--rouge-bouton-fond));
+  background: var(--rouge-fond);
 }
 
 /* The console fournisseur marks its root (.gaia-console on <html>), so that its dialogs and menus, open in a
