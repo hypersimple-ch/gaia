@@ -1,3 +1,5 @@
+import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
+
 // The whole trip of an avis d’utilisateur (#272), on the two espaces of the recette: the provider turns « Recueillir
 // les avis » on from the console, a person sends an avis from the espace, and the provider reads it on the page
 // « Avis ». The other espace, left off, shows neither the command nor a line. Turned off again, the espace keeps the
@@ -86,8 +88,41 @@ export default async function replayFeedback(page, { supplier, email, workspaces
   await hydrated(opener);
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'Votre avis sur Gaia', exact: true });
-  await dialog.getByRole('textbox', { name: 'Votre message', exact: true }).fill(feedbackMessage);
-  await dialog.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  const message = dialog.getByRole('textbox', { name: 'Votre message', exact: true });
+  const send = dialog.getByRole('button', { name: 'Envoyer', exact: true });
+  // Written and not sent, the message holds the dialog, which only « Annuler » closes (#343).
+  await message.fill(feedbackMessage);
+  await keepsUnsavedText(dialog, [message], 'Message tapé');
+  await closesOn('Annuler', dialog, opener, 'Message tapé');
+  // Opened again, the field is empty; spaces alone are no text to keep.
+  await opener.click();
+  if (await message.inputValue()) throw Error('« Votre avis sur Gaia » se rouvre avec le message abandonné');
+  await message.fill('   ');
+  await closesOn('Échap', dialog, opener, 'Espaces seuls');
+
+  // On a phone, « Navigation » stays open under the dialog, Escape included: the focus goes back to its command.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await opener.click();
+  await message.fill(feedbackMessage);
+  await keepsUnsavedText(dialog, [message], 'Message tapé à 390 px');
+  await closesOn('Annuler', dialog, opener, 'Message tapé à 390 px');
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await page.setViewportSize(viewport);
+
+  // A sending that fails, never reaching the espace, keeps the message; the next one leaves.
+  await opener.click();
+  await message.fill(feedbackMessage);
+  const failing = `${collecting.origin}/api/feedback`;
+  await page.route(failing, route => route.fulfill({ status: 503 }));
+  await send.click();
+  await dialog.getByText('Le message n’est pas parti. Votre texte est gardé : réessayez.', { exact: true }).waitFor();
+  await page.unroute(failing);
+  // The failure gives the focus back to the message.
+  await page.waitForFunction(element => element === document.activeElement, await message.elementHandle());
+  await keepsUnsavedText(dialog, [message], 'Envoi raté');
+  await send.click();
   await page.getByRole('region', { name: 'Notifications' }).getByText('Merci, votre message est envoyé.', { exact: true }).waitFor();
   await dialog.waitFor({ state: 'hidden' });
 

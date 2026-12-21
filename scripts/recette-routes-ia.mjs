@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
 // Browser acceptance for ticket #203 against the compiled provider console with an isolated SQLite
 // directory, a synthetic HTTP Orion service (Production & Essais), and synthetic HTTPS tenant instances
@@ -158,6 +159,7 @@ try {
   assert.equal(await options.filter({ hasText: 'Orion/Essais / atlas-v2' }).count(), 1);
   await options.filter({ hasText: 'Orion/Production / atlas-v2' }).click();
   await assignForm.getByLabel('Nom de modèle affiché').fill('Rapide');
+  await assignForm.getByLabel('Description').fill('Pour les questions simples.');
   await assignForm.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('500');
   await assignForm.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('800');
   await page.getByRole('button', { name: 'Affecter et pousser vers l’espace' }).click();
@@ -189,6 +191,46 @@ try {
   }
   await routesSection.locator('.assignments-route-unassigned', { hasText: 'Mémoire persistante' }).getByText('Non affectée').waitFor();
 
+  // A text typed in « Affecter un modèle préenregistré à un usage » holds the dialog, which only « Annuler » closes
+  // (#344); a model and a usage chosen do not.
+  const assign = page.getByRole('button', { name: 'Affecter un modèle' });
+  const assignDialog = page.getByRole('dialog', { name: 'Affecter un modèle préenregistré à un usage', exact: true });
+  const textLabels = ['Nom de modèle affiché', 'Description', 'Tarif d’entrée (crédits IA par million de tokens)', 'Tarif de sortie (crédits IA par million de tokens)'];
+  const fieldsOf = (dialog, labels) => labels.map(label => dialog.getByLabel(label, { exact: true }));
+  const chooseModel = async (dialog, connection) => {
+    const list = dialog.getByRole('button', { name: /Modèle préenregistré/ });
+    await list.click();
+    await page.getByRole('option').filter({ hasText: `Orion/${connection} / atlas-v2` }).click();
+    // The list gives the focus back just after it has left: an Escape before that reaches no dialog.
+    await page.waitForFunction(element => element === document.activeElement, await list.elementHandle());
+  };
+  const chooseCondensation = () => assignDialog.locator('label.react-aria-Radio', { hasText: 'Condensation du contexte' }).click();
+  await assign.click();
+  await chooseCondensation();
+  await chooseModel(assignDialog, 'Essais');
+  await closesOn('Échap', assignDialog, assign, 'Modèle et usage choisis, aucun texte');
+  await assign.click();
+  for (const [index, field] of fieldsOf(assignDialog, textLabels).entries()) {
+    await field.fill('700');
+    await keepsUnsavedText(assignDialog, fieldsOf(assignDialog, textLabels), `« ${textLabels[index]} » seul`);
+    await field.fill('');
+  }
+  await closesOn('Clic à côté', assignDialog, assign, 'Textes effacés');
+
+  // At the preview of a replacement the fields are no longer shown, but their texts are still to be saved.
+  await assign.click();
+  await chooseCondensation();
+  await chooseModel(assignDialog, 'Essais');
+  const labelsWithoutDescription = [textLabels[0], ...textLabels.slice(2)];
+  for (const [index, text] of ['Condensation 2', '300', '700'].entries()) await fieldsOf(assignDialog, labelsWithoutDescription)[index].fill(text);
+  await assignDialog.getByRole('button', { name: 'Prévisualiser le remplacement' }).click();
+  const replacementPreview = page.getByRole('dialog', { name: 'Prévisualiser et approuver le remplacement', exact: true });
+  await replacementPreview.waitFor();
+  await keepsUnsavedText(replacementPreview, [], 'Aperçu d’un remplacement');
+  await replacementPreview.getByRole('button', { name: 'Retour', exact: true }).click();
+  assert.deepEqual(await Promise.all(fieldsOf(assignDialog, labelsWithoutDescription).map(field => field.inputValue())), ['Condensation 2', '300', '700']);
+  await closesOn('Annuler', assignDialog, assign, 'Retour de l’aperçu d’un remplacement');
+
   // Zero local Connexions section, zero password/key inputs, zero secret keys in page HTML/text.
   assert.equal(await page.getByRole('heading', { name: /Connexions/i }).count(), 0);
   assert.equal(await page.locator('input[type="password"]').count(), 0);
@@ -213,6 +255,46 @@ try {
   // Edit Alpes chat route (Rapide) and condensation route (Condensation): verify "Alpes uniquement" before
   // validation, persistence on reload, and Jura tariffs unchanged.
   await page.goto(`${origin}/workspaces/alpes/catalogue`);
+
+  // « Modifier l’affectation » opens filled (#344): a text changed, even emptied, holds it, at the preview too. While
+  // each text is that of the opening, spaces around it aside, it closes, even with another model chosen.
+  const editPreview = page.getByRole('dialog', { name: 'Prévisualiser et approuver le changement', exact: true });
+  const editing = (name, title) => [
+    page.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: name }).getByRole('button', { name: 'Modifier', exact: true }),
+    page.getByRole('dialog', { name: title, exact: true }),
+  ];
+  for (const { name, title, labels, change } of [
+    { name: 'Rapide', title: 'Modifier l’affectation de chat', labels: textLabels, change: text => `${text}1` },
+    { name: 'Condensation', title: 'Modifier l’affectation — Condensation du contexte', labels: labelsWithoutDescription, change: () => '' },
+  ]) {
+    const [edit, editDialog] = editing(name, title);
+    const fields = fieldsOf(editDialog, labels);
+    await edit.click();
+    await closesOn('Échap', editDialog, edit, `${title}, rien de changé`);
+    await edit.click();
+    for (const [index, field] of fields.entries()) {
+      const opening = await field.inputValue();
+      assert.notEqual(opening, '', `« ${labels[index]} » déjà rempli`);
+      await field.fill(change(opening));
+      await keepsUnsavedText(editDialog, fields, `${title}, « ${labels[index]} » changé`);
+      await field.fill(` ${opening} `);
+    }
+    await closesOn('Clic à côté', editDialog, edit, `${title}, textes remis comme à l’ouverture`);
+    await edit.click();
+    await chooseModel(editDialog, 'Essais');
+    await editDialog.getByRole('button', { name: 'Prévisualiser le changement' }).click();
+    await editPreview.waitFor();
+    await closesOn('Échap', editPreview, edit, `${title}, aperçu d’un modèle changé seul`);
+    await edit.click();
+    await fields.at(-1).fill('950');
+    await editDialog.getByRole('button', { name: 'Prévisualiser le changement' }).click();
+    await editPreview.waitFor();
+    await keepsUnsavedText(editPreview, [], `${title}, aperçu d’un texte changé`);
+    await editPreview.getByRole('button', { name: 'Retour', exact: true }).click();
+    assert.equal(await fields.at(-1).inputValue(), '950');
+    await closesOn('Annuler', editDialog, edit, `${title}, retour de l’aperçu`);
+  }
+
   await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByRole('button', { name: 'Modifier', exact: true }).click();
   let dlg = page.getByRole('dialog');
   await dlg.getByText('Portée : Alpes uniquement').waitFor();
@@ -237,6 +319,9 @@ try {
   await dlg.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
   await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
   await dlg.getByRole('alert').getByText('Cette affectation a été modifiée entre-temps. Prévisualisez à nouveau avant d’approuver.').waitFor();
+  // Refused, the text changed is still to be saved: it holds the dialog (#344).
+  assert.equal(await dlg.getByLabel(textLabels[2], { exact: true }).inputValue(), '760');
+  await keepsUnsavedText(dlg, fieldsOf(dlg, textLabels), 'Modification refusée par l’espace');
   rapideRoute.revision = savedRevision;
   await dlg.getByRole('button', { name: 'Annuler', exact: true }).click();
   await dlg.waitFor({ state: 'detached' });
@@ -342,6 +427,29 @@ try {
     }
   }
 
+  // The chat settings answer while « Modifier l’affectation » is open: the page refreshes the description underneath.
+  // The dialog still tells its texts from those of its opening (#344): nothing typed, it closes.
+  await chatSettingsShown();
+  const settingsAnswer = Promise.withResolvers();
+  await page.route(`${origin}/api/workspaces/alpes/assignments/chat`, async route => {
+    await settingsAnswer.promise;
+    await route.continue();
+  }, { times: 1 });
+  await chatSettings.getByRole('textbox', { name: 'Description de Rapide', exact: true }).fill('Pour les questions courtes.');
+  await saveChatSettings.click();
+  const [editRapide, rapideDialog] = editing('Rapide', 'Modifier l’affectation de chat');
+  const rapideDescription = rapideDialog.getByLabel('Description', { exact: true });
+  await editRapide.click();
+  assert.equal(await rapideDescription.inputValue(), 'Pour les questions simples.');
+  settingsAnswer.resolve();
+  await page.getByText('Réglages du chat poussés vers l’espace.').waitFor();
+  // The fields of the dialog come back once the page is refreshed.
+  await page.waitForFunction(field => !field.disabled, await rapideDescription.elementHandle());
+  await closesOn('Échap', rapideDialog, editRapide, 'Page actualisée sous le dialogue, rien de changé');
+  await editRapide.click();
+  assert.equal(await rapideDescription.inputValue(), 'Pour les questions courtes.');
+  await closesOn('Échap', rapideDialog, editRapide, 'Description actualisée, rien de changé');
+
   // Round-trip: Alpes › Routes IA -> click Production -> /service-ia?connexion=... under Console fournisseur
   // -> click Alpes -> GaiaBreadcrumb (Espaces › Alpes › Routes IA) + Retour à Orion / Production -> click back.
   await page.goto(`${origin}/workspaces/alpes/catalogue`);
@@ -387,7 +495,7 @@ try {
   assert.equal(blockedContent.includes(prodKey), false);
   assert.equal(blockedContent.includes(essaisKey), false);
 
-  console.log('OK : Routes IA (#203) — redirection /assignments, lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, refus des réglages du chat sous leur groupe (#315), aller-retour Service IA, retour Espaces filtré et espace bloqué.');
+  console.log('OK : Routes IA (#203) — redirection /assignments, lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, textes tapés gardés dans les deux dialogues d’affectation et leur aperçu (#344), refus des réglages du chat sous leur groupe (#315), aller-retour Service IA, retour Espaces filtré et espace bloqué.');
 } finally {
   await harness.close();
 }

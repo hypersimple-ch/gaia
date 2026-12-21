@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
 import { assertNoTouchZone, assertTouchZones, withTouchPage } from './recette-touch-zone.mjs';
+import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
 // Browser acceptance against the compiled provider console with an isolated SQLite directory,
 // a synthetic HTTP Orion service, and synthetic HTTPS tenant instances for Alpes and Jura.
@@ -400,8 +401,32 @@ try {
   await page.waitForURL(`${origin}/service-ia`);
   await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
 
+  // A dialog that opens empty (#344): a text in either of its fields holds it, and only « Annuler » closes it;
+  // nothing typed, a text erased or given up, it closes as before.
+  async function holdsEachText(opener, dialog, fields) {
+    const inputs = fields.map(([label]) => dialog.getByLabel(label, { exact: true }));
+    await opener.click();
+    await closesOn('Échap', dialog, opener, 'Champs vides');
+    await opener.click();
+    for (const [index, [label, text]] of fields.entries()) {
+      await inputs[index].fill(text);
+      await keepsUnsavedText(dialog, inputs, `« ${label} » seul`);
+      await inputs[index].fill('');
+    }
+    await closesOn('Clic à côté', dialog, opener, 'Textes effacés');
+    await opener.click();
+    for (const [index, [, text]] of fields.entries()) await inputs[index].fill(text);
+    await closesOn('Annuler', dialog, opener, 'Textes tapés');
+    await opener.click();
+    for (const input of inputs) assert.ok(await input.inputValue() === '', 'Texte abandonné encore là à la réouverture');
+    await closesOn('Échap', dialog, opener, 'Textes abandonnés');
+  }
+
   // Declare Orion service.
-  await page.getByRole('button', { name: 'Déclarer un service IA' }).click();
+  const declare = page.getByRole('button', { name: 'Déclarer un service IA' });
+  await holdsEachText(declare, page.getByRole('dialog', { name: 'Déclarer un service IA', exact: true }),
+    [['Nom du service', 'Orion'], ['Endpoint HTTPS public', `${orionOrigin}/v1`]]);
+  await declare.click();
   await page.getByLabel('Nom du service').fill('Orion');
   await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v1`);
   await page.getByRole('button', { name: 'Déclarer le service' }).click();
@@ -423,14 +448,25 @@ try {
 
   const orionSection = page.locator('section', { has: page.getByRole('heading', { name: 'Orion', level: 3 }) });
 
-  // Register Production and Essais connections.
-  await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
+  // Register Production and Essais connections. A key refused is still to be saved: it holds the dialog (#344);
+  // once the connection is registered, nothing does.
+  const addConnection = orionSection.getByRole('button', { name: 'Ajouter une connexion' });
+  const connectionDialog = page.getByRole('dialog', { name: 'Enregistrer une connexion d’inférence', exact: true });
+  await holdsEachText(addConnection, connectionDialog, [['Nom de la connexion', 'Production'], ['Clé', prodKey]]);
+  await addConnection.click();
   await page.getByLabel('Nom de la connexion').fill('Production');
+  await page.getByLabel('Clé', { exact: true }).fill('trop-court');
+  await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
+  await connectionDialog.getByText('La clé doit compter de 16 à 512 caractères imprimables, sans espace.').waitFor();
+  await keepsUnsavedText(connectionDialog, [page.getByLabel('Nom de la connexion'), page.getByLabel('Clé', { exact: true })], 'Clé refusée');
   await page.getByLabel('Clé', { exact: true }).fill(prodKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await orionSection.getByRole('heading', { name: 'Production · aucun espace', level: 4, exact: true }).waitFor();
+  await connectionDialog.waitFor({ state: 'detached' });
 
-  await orionSection.getByRole('button', { name: 'Ajouter une connexion' }).click();
+  await addConnection.click();
+  await closesOn('Échap', connectionDialog, addConnection, 'Après une connexion enregistrée');
+  await addConnection.click();
   await page.getByLabel('Nom de la connexion').fill('Essais');
   await page.getByLabel('Clé', { exact: true }).fill(essaisKey);
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
@@ -608,6 +644,17 @@ try {
     await touchPage.touchscreen.tap(box.x + box.width / 2, box.y - 4);
     await touchPage.getByRole('menuitem', { name: 'Désactiver en urgence', exact: true }).waitFor();
     await touchPage.keyboard.press('Escape');
+    // A touch beside a dialog does not lose the text typed in it either (#344).
+    await touchPage.getByRole('button', { name: 'Déclarer un service IA', exact: true }).tap();
+    const touchDialog = touchPage.getByRole('dialog', { name: 'Déclarer un service IA', exact: true });
+    await touchDialog.getByLabel('Nom du service').fill('Vega');
+    await touchPage.touchscreen.tap(2, 2);
+    // Longer than the exit of a dialog.
+    await touchPage.waitForTimeout(600);
+    assert.ok(await touchDialog.isVisible(), 'Un toucher à côté ferme « Déclarer un service IA »');
+    assert.equal(await touchDialog.getByLabel('Nom du service').inputValue(), 'Vega');
+    await touchDialog.getByRole('button', { name: 'Annuler', exact: true }).tap();
+    await touchDialog.waitFor({ state: 'detached' });
   });
   await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }));
   await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true }));
@@ -634,7 +681,7 @@ try {
   await page.goto(origin);
   await page.waitForURL(`${origin}/connexion`);
 
-  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), second appui qui ramène là où l’on était (#335), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, prix publié vs « — », Alpes/Jura et opérations #178.');
+  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), second appui qui ramène là où l’on était (#335), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, textes tapés gardés (#344), prix publié vs « — », Alpes/Jura et opérations #178.');
 } finally {
   await harness.close();
 }

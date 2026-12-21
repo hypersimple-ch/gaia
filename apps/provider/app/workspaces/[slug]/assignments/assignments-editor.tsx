@@ -67,6 +67,13 @@ function isDuplicateName(name: string, assignments: AiAssignment[]): boolean {
   return normalized !== '' && assignments.some(assignment => assignment.name.trim().toLocaleLowerCase('fr') === normalized);
 }
 
+// Whether a text of an assignment dialog differs from that of its opening, spaces around it aside. The texts of the
+// opening are kept even if the page refreshes its data under the dialog.
+function useTextsChanged(texts: string[]): boolean {
+  const [openingTexts] = useState(texts);
+  return texts.some((text, index) => text.trim() !== openingTexts[index].trim());
+}
+
 function ScopeNotice({ workspaceName }: { workspaceName: string }) {
   return (
     <Notice note>
@@ -332,6 +339,8 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
   const replaced = singletonUsages.includes(usage) ? assignments.find(assignment => assignment.usage === usage) : undefined;
   const remaining = assignments.filter(assignment => assignment !== replaced);
   const duplicate = isDuplicateName(name, remaining);
+  // The preview keeps the texts of the form, still to be saved.
+  const hasUnsavedText = useTextsChanged([name, description, inputTariff, outputTariff]);
   const canPush = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const replacementPreview = replaced && selected && canPush
     ? buildAssignmentPreview(replaced, { ...selected, modelRegistryId: selected.registryId }, {
@@ -407,6 +416,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
         description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; l’historique et les débits passés restent inchangés."
         onClose={onClose}
         isPending={pending}
+        hasUnsavedText={hasUnsavedText}
         actions={[
           { id: 'back', label: 'Retour', variant: 'secondary', autoFocus: true, onPress: () => setStep('form') },
           { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void push(true) },
@@ -424,6 +434,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
       subject={workspaceName}
       onClose={onClose}
       isPending={pending}
+      hasUnsavedText={hasUnsavedText}
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: onClose },
         {
@@ -606,6 +617,8 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
   const selected = choices.find(choice => choice.registryId === model);
   const duplicate = isDuplicateName(name, assignments.filter(other => other.id !== assignment.id));
+  // The preview keeps the texts of the form, still to be saved.
+  const hasUnsavedText = useTextsChanged([name, description, inputTariff, outputTariff]);
   const canSave = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const preview = selected && canSave
     ? buildAssignmentPreview(assignment, { ...selected, modelRegistryId: selected.registryId }, {
@@ -645,7 +658,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
   if (step === 'preview' && preview) {
     return <GaiaModal title="Prévisualiser et approuver le changement" subject={assignment.name}
       description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; les réponses passées et les autres affectations restent inchangées."
-      onClose={onClose} isPending={pending}
+      onClose={onClose} isPending={pending} hasUnsavedText={hasUnsavedText}
       actions={[
         { id: 'back', label: 'Retour', variant: 'secondary', autoFocus: true, onPress: () => setStep('edit') },
         { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void save() },
@@ -661,7 +674,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
     description={isChat
       ? 'Le nom affiché, la description et les tarifs sont propres à cette affectation ; les autres affectations de l’espace ne changent pas.'
       : 'Le nom affiché et les tarifs sont propres à cette affectation ; les autres affectations de l’espace ne changent pas.'}
-    onClose={onClose} isPending={pending}
+    onClose={onClose} isPending={pending} hasUnsavedText={hasUnsavedText}
     actions={[
       { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: onClose },
       { id: 'preview', label: 'Prévisualiser le changement', variant: 'primary', isDisabled: !canSave || !preview?.hasChanges, onPress: () => { setApproved(false); setMessage(''); setStep('preview'); } },

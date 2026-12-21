@@ -97,6 +97,79 @@ test('the hidden button that closes a dialog is named « Fermer », also once a 
   assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
 });
 
+// A dialog whose field holds a text that is not saved (#343, /saisie): only « Annuler » closes it.
+async function openMessage(t, options) {
+  const page = await openBench(browser, '/saisie', options);
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Écrire un message' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouveau message' });
+  const field = dialog.getByRole('textbox', { name: 'Votre message' });
+  await field.waitFor();
+  return { page, dialog, field };
+}
+const focusBack = (page) => page.waitForFunction(() => document.activeElement?.textContent.trim() === 'Écrire un message');
+
+test('a dialog with an unsaved text stays open on Escape and on a click or a touch beside it, its text and its focus kept; « Annuler » closes it', async (t) => {
+  for (const [options, press] of [
+    [{}, (page) => page.mouse.click(5, 5)],
+    [{ width: 390, height: 844, hasTouch: true }, (page) => page.touchscreen.tap(195, 40)],
+  ]) {
+    const { page, dialog, field } = await openMessage(t, options);
+    await field.pressSequentially('Bonjour');
+    assert.deepEqual(await hiddenCloseButtons(page), []);
+    await page.waitForTimeout(600);
+    await field.evaluate((element) => element.addEventListener('blur', () => { element.dataset.left = ''; }));
+    await page.keyboard.press('Escape');
+    await press(page);
+    // Longer than the exit of a dialog.
+    await page.waitForTimeout(600);
+    assert.equal(await dialog.isVisible(), true);
+    // The focus never left the field, even for a moment: the keyboard of a phone stays.
+    assert.equal(await field.getAttribute('data-left'), null);
+    await page.keyboard.type(' Léa');
+    assert.equal(await field.inputValue(), 'Bonjour Léa');
+    await dialog.getByRole('button', { name: 'Annuler' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await focusBack(page);
+  }
+});
+
+test('the Escape a dialog with an unsaved text refuses goes no further: the menu open behind it stays open', async (t) => {
+  const { page, dialog, field } = await openMessage(t);
+  await field.pressSequentially('Bonjour');
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(await page.getByText('Menu ouvert').count(), 1);
+});
+
+test('once its text is erased, a dialog closes on Escape and on a click beside it, and its hidden button is back', async (t) => {
+  for (const close of [(page) => page.keyboard.press('Escape'), (page) => page.mouse.click(5, 5)]) {
+    const { page, dialog, field } = await openMessage(t);
+    await field.pressSequentially('Non');
+    assert.deepEqual(await hiddenCloseButtons(page), []);
+    for (let letter = 0; letter < 3; letter += 1) await page.keyboard.press('Backspace');
+    await page.getByRole('button', { name: hiddenCloseName }).waitFor({ state: 'attached' });
+    assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
+    await close(page);
+    await dialog.waitFor({ state: 'detached' });
+    await focusBack(page);
+  }
+});
+
+test('Escape closes first the list open in a dialog with an unsaved text, and the dialog stays', async (t) => {
+  const { page, dialog, field } = await openMessage(t);
+  await field.pressSequentially('Bonjour');
+  const list = dialog.getByRole('button', { name: /Rôle/ });
+  await list.click();
+  await page.getByRole('listbox').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('listbox').waitFor({ state: 'detached' });
+  await page.waitForTimeout(600);
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(await field.inputValue(), 'Bonjour');
+  assert.equal(await list.evaluate((element) => element === document.activeElement), true);
+});
+
 test('the hidden buttons that close a menu or a list are named « Fermer »', async (t) => {
   const page = await openBench(browser, '/menus');
   t.after(() => page.close());

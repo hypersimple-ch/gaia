@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+import { closesOn, keepsUnsavedText, openKeptPage } from './recette-unsaved-text.mjs';
 
 // Browser acceptance for ticket #204: key replacement in Service IA with explicit inter-space scope,
 // safe cancellation, validation controls, real push to Alpes & Jura, unused connection Essais, and
@@ -92,6 +93,7 @@ const harness = await startProviderRecetteHarness({
     }
     return send(404, { error: 'not_found' });
   },
+  restoresPages: true,
 });
 
 try {
@@ -154,7 +156,8 @@ try {
   await prodConnection.getByRole('heading', { name: 'Production · 2 espaces', level: 4, exact: true }).waitFor();
 
   // A. Remplacer la clé on Orion / Production names Orion / Production, Alpes, and Jura before validation.
-  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  const replaceProdKey = prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true });
+  await replaceProdKey.click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await dialog.getByText('Orion / Production', { exact: true }).waitFor();
@@ -167,9 +170,10 @@ try {
   assert.equal(await keyInput.getAttribute('autocomplete'), 'new-password');
 
   // B. Enter candidate key + click Annuler: zero POST to /rotate and subsequent discovery still sends OLD key.
+  // Neither Escape nor a click beside the dialog loses the key typed (#344).
   await keyInput.fill(prodCandidateKey);
-  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
+  await keepsUnsavedText(dialog, [keyInput], 'Clé tapée');
+  await closesOn('Annuler', dialog, replaceProdKey, 'Clé tapée');
   assert.equal(rotateRequests, 0, 'Cancelling key replacement must send zero rotate requests');
 
   orionAuthLog.length = 0;
@@ -179,11 +183,43 @@ try {
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
   assert.equal(tenantState.jura.connections[prodId].key, prodInitialKey);
 
-  // Reopening verifies rotationKey was cleared on cancel.
-  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  // Reopening verifies rotationKey was cleared on cancel: with no key, Escape closes the dialog (#344).
+  await replaceProdKey.click();
   assert.equal(await keyInput.inputValue(), '');
-  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
+  await closesOn('Échap', dialog, replaceProdKey, 'Sans clé');
+
+  // The page left with texts typed in a dialog, then restored by the history of the browser: the dialog comes back
+  // without them, so nothing holds it any more, and no key is sent that is no longer shown (#344).
+  const leaveAndComeBack = await openKeptPage(page, `${origin}/service-ia`, origin);
+  for (const [opener, name, labels] of [
+    [page.getByRole('button', { name: 'Déclarer un service IA' }), 'Déclarer un service IA', ['Nom du service', 'Endpoint HTTPS public']],
+    [orionSection.getByRole('button', { name: 'Ajouter une connexion' }), 'Enregistrer une connexion d’inférence', ['Nom de la connexion', 'Clé']],
+    [replaceProdKey, 'Remplacer la clé de connexion', ['Nouvelle clé']],
+  ]) {
+    const restored = page.getByRole('dialog', { name, exact: true });
+    const fields = labels.map(label => restored.getByLabel(label, { exact: true }));
+    await opener.click();
+    for (const field of fields) await field.fill(prodCandidateKey);
+    await leaveAndComeBack();
+    for (const field of fields) assert.ok(await field.inputValue() === '', `« ${name} » : un texte tapé revient avec la page restaurée`);
+    // Restored, the dialog does not take the focus back: Tab enters it, and Escape reaches it.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await restored.waitFor({ state: 'detached', timeout: 5_000 })
+      .catch(() => assert.fail(`« ${name} » : des champs vides retiennent le dialogue d’une page restaurée`));
+  }
+  await replaceProdKey.click();
+  await keyInput.fill(prodCandidateKey);
+  await leaveAndComeBack();
+  const [sent] = await Promise.all([
+    page.waitForRequest(`${origin}/api/ai-services/connections/rotate`),
+    dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click(),
+  ]);
+  assert.ok(new URLSearchParams(sent.postData()).get('key') === '', 'Page restaurée : « Confirmer la rotation » envoie une clé qui n’est plus affichée');
+  await dialog.getByText('La clé doit compter de 16 à 512 caractères imprimables, sans espace.').waitFor();
+  await page.mouse.click(2, 2);
+  await dialog.waitFor({ state: 'detached', timeout: 5_000 })
+    .catch(() => assert.fail('Un clic à côté ne ferme pas le dialogue d’une page restaurée, sans clé'));
 
   // C. Remplacer la clé on Orion / Essais names Orion / Essais and states no space uses it.
   await essaisConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
@@ -198,6 +234,7 @@ try {
   await keyInput.fill('trop-court');
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.getByText('La clé doit compter de 16 à 512 caractères imprimables, sans espace.').waitFor();
+  await keepsUnsavedText(dialog, [keyInput], 'Clé refusée');
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
   assert.equal(tenantState.jura.connections[prodId].key, prodInitialKey);
 
@@ -240,7 +277,7 @@ try {
   const catalogueSsr = await (await page.request.get(`${origin}/workspaces/alpes/catalogue`)).text();
   assertNoKeyLeak(catalogueSsr, 'SSR /workspaces/alpes/catalogue');
 
-  console.log('OK : recette #204 remplacement de clé (portée inter-espaces Alpes/Jura, Essais sans espace, annulation sans effet, 422, push réel, découverte avec nouvelle clé, écriture seule).');
+  console.log('OK : recette #204 remplacement de clé (portée inter-espaces Alpes/Jura, Essais sans espace, annulation sans effet, clé tapée gardée et oubliée d’une page quittée (#344), 422, push réel, découverte avec nouvelle clé, écriture seule).');
 } finally {
   await harness.close();
 }

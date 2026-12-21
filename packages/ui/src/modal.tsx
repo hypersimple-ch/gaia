@@ -110,7 +110,7 @@ export type GaiaModalAction = {
 
 export function GaiaModal({
   title, subject, description, children, actions, onClose, className, headingRef,
-  isPending = false, isOpen: isOpenGiven,
+  isPending = false, hasUnsavedText = false, isOpen: isOpenGiven,
 }: {
   title: string;
   subject?: string;
@@ -119,6 +119,9 @@ export function GaiaModal({
   actions: readonly GaiaModalAction[];
   onClose: () => void;
   isPending?: boolean;
+  /** A text field of the dialog differs from what it was at the opening (spaces around it aside): only the
+   *  actions of the footer close the dialog. */
+  hasUnsavedText?: boolean;
   /** Closed, the window plays its exit, then the focus goes back to the command that opened it. Unmounted
    *  instead, it would leave at once: every dialog is closed this way. */
   isOpen?: boolean;
@@ -153,14 +156,19 @@ export function GaiaModal({
   }, []);
 
   function close() {
-    if (!isPending && isOpen) onClose();
+    if (!isPending && !hasUnsavedText && isOpen) onClose();
   }
 
   if (pageLeft) return presence && !isOpen ? <ExitNotice onExited={presence.onExited} /> : null;
 
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={open => { if (!open) close(); }}
-      className="gaia-modal-backdrop" isDismissable={!isPending} isKeyboardDismissDisabled={isPending}>
+      className="gaia-modal-backdrop" isDismissable={!isPending && !hasUnsavedText}
+      // Not for an unsaved text: React Aria takes Escape and close() refuses it. Disabled, the key would go on to
+      // the page and close what is open behind the dialog (« Navigation », on a phone).
+      isKeyboardDismissDisabled={isPending}
+      // The press beside the dialog that close() refuses leaves the focus where it is.
+      onMouseDown={event => { if (hasUnsavedText && event.target === event.currentTarget) event.preventDefault(); }}>
       <Modal ref={nameHiddenCloseButtons} className="gaia-modal-container" style={theme}>
         {presence && <ExitNotice onExited={presence.onExited} />}
         <Dialog className={view.className ? `gaia-modal ${view.className}` : "gaia-modal"} aria-describedby={describedBy} inert={!isOpen}>

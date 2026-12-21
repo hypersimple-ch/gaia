@@ -113,7 +113,10 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; email?: boolean }>();
   const [handoff, setHandoff] = useState<(InvitationLink & { email: string })>();
-  // An invitation in progress: nothing leads back from the Administration until it is created or dropped (#335).
+  // The address of « Inviter une personne », the only text typed here.
+  const [email, setEmail] = useState("");
+  // An invitation in progress: nothing leads back from the Administration until it is created or dropped (#335), even
+  // with no address typed. hasUnsavedText, below, asks for one: with an empty field, Escape closes the dialog (#343).
   useUnsavedText("invitation", action.kind === "create" && !handoff);
   const content = text[action.kind];
   const target = action.kind === "create" ? undefined : action.target;
@@ -212,6 +215,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
       description={handoff ? undefined : content.description}
       headingRef={heading}
       isPending={busy}
+      hasUnsavedText={!handoff && email.trim() !== ""}
       onClose={cancel}
       actions={handoff
         ? [{ id: "cancel", label: "Fermer", variant: "secondary", onPress: cancel }]
@@ -235,7 +239,10 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
         <form id={id} className="gaia-form" onSubmit={submit}>
           {action.kind === "create" && (
             <TextField className="gaia-text-field" name="email" type="email" isRequired isReadOnly={busy} isInvalid={!!error?.email} autoFocus
-              validationBehavior="native" onChange={() => { if (error?.email) setError(undefined); }}>
+              validationBehavior="native" onChange={value => {
+                setEmail(value);
+                if (error?.email) setError(undefined);
+              }}>
               <Label className="gaia-label">Adresse e-mail</Label>
               <Input className="gaia-input" autoComplete="off" maxLength={254} spellCheck={false} autoCapitalize="none"
                 aria-describedby={error?.email ? `${id}-email-error` : undefined}

@@ -46,6 +46,8 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The address of « Corriger l’adresse e-mail », the only text typed here.
+  const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState(false);
   const { title, instructions, submit, operation } = details[action];
   const endpoint = `/api/workspaces/${slug}/invitation`;
@@ -130,11 +132,11 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
   }
   return (
     <GaiaModal className="invitation-dialog" title={title} subject={name} description={instructions} onClose={cancel}
-      isPending={changing} actions={actions}>
+      isPending={changing} hasUnsavedText={email.trim() !== ''} actions={actions}>
       <form id={formId} className="gaia-form invitation-form" action={`${endpoint}/${operation}`} method="post" onSubmit={submitOperation}>
         <input type="hidden" name="csrf" value={csrf} />
         {action === 'email' && (
-          <TextField className="gaia-text-field" type="email" name="email" isRequired autoFocus isReadOnly={changing} validationBehavior="aria" isInvalid={emailError}>
+          <TextField className="gaia-text-field" type="email" name="email" isRequired autoFocus isReadOnly={changing} validationBehavior="aria" isInvalid={emailError} onChange={setEmail}>
             <Label className="gaia-label">Nouvelle adresse e-mail</Label>
             <Input className="gaia-input" autoComplete="off" maxLength={254} required onInvalid={event => {
               event.preventDefault();

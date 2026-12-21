@@ -103,7 +103,7 @@ export function WorkspaceFeedback({ section = 'chat', ref }: {
 
   return <>
     <Button className="workspace-nav-link" aria-haspopup="dialog" onPress={event => show(event.target as HTMLElement)}><Pictogram name="avis" />Donner votre avis</Button>
-    <GaiaModal title="Votre avis sur Gaia" isOpen={open} isPending={busy} onClose={close}
+    <GaiaModal title="Votre avis sur Gaia" isOpen={open} isPending={busy} hasUnsavedText={message.trim() !== ''} onClose={close}
       description="Un problème, une idée, une remarque : écrivez-nous. L’équipe Gaia lit chaque message."
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: close },

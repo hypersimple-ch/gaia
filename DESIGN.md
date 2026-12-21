@@ -1031,7 +1031,9 @@ Dans `GaiaModal`, déclarer les actions du pied dans leur ordre de lecture :
 elles ont la hauteur des autres boutons à texte.
 Une action associée à un formulaire le soumet avec sa validation native ; une action
 de copie laisse le dialogue ouvert. Annuler, Échap et le clic extérieur ferment sans
-soumettre, sauf pendant une mutation.
+soumettre, sauf pendant une mutation. Tant qu’un champ du dialogue contient un texte
+non enregistré, seul « Annuler » le ferme : Échap, le clic extérieur et le bouton
+« Fermer » caché sont sans effet, sans message, et le focus ne bouge pas.
 Sur grand écran, grouper ces actions à droite, à leur largeur naturelle. Si une
 action passe seule sur une ligne, elle en occupe toute la largeur. Sous `40rem`,
 les actions du pied utilisent un texte de 15 px et une hauteur minimale de 40 px,
