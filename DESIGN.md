@@ -648,6 +648,11 @@ components:
     size: "18px"
     borderColor: "{colors.nuit}"
     borderWidth: "1px"
+  checkbox-invalid:
+    rounded: "{rounded.case}"
+    size: "18px"
+    borderColor: "{colors.rouge-texte}"
+    borderWidth: "1px"
   switch:
     backgroundColor: "{colors.gris-champ}"
     rounded: "{rounded.cercle}"
@@ -778,8 +783,9 @@ selecteurs:
   date-field: [".gaia-date-input"]
   empty-state: [".gaia-empty-state-title"]
   empty-state-description: [".gaia-empty-state-description"]
-  checkbox: [".gaia-checkbox:not([data-selected]) .gaia-checkbox-indicator"]
-  checkbox-selected: [".gaia-checkbox[data-selected] .gaia-checkbox-indicator"]
+  checkbox: [".gaia-checkbox:not([data-selected], [data-invalid]) .gaia-checkbox-indicator"]
+  checkbox-selected: [".gaia-checkbox[data-selected]:not([data-invalid]) .gaia-checkbox-indicator"]
+  checkbox-invalid: [".gaia-checkbox[data-invalid] .gaia-checkbox-indicator"]
   switch: [".gaia-switch:not([data-selected]) .gaia-switch-indicator"]
   switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
   text-link: [".gaia-markdown a", ".auth-panel > a"]
