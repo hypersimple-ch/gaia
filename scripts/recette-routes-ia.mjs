@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
 // Browser acceptance for ticket #203 against the compiled provider console with an isolated SQLite
 // directory, a synthetic HTTP Orion service (Production & Essais), and synthetic HTTPS tenant instances
@@ -188,6 +189,46 @@ try {
     assert.equal(await prodLinks.nth(i).getAttribute('href'), `/service-ia?connexion=${prodId}#connexion-${prodId}`);
   }
   await routesSection.locator('.assignments-route-unassigned', { hasText: 'Mémoire persistante' }).getByText('Non affectée').waitFor();
+
+  // A text typed in « Affecter un modèle préenregistré à un usage » holds the dialog, which only « Annuler » closes
+  // (#344); a model and a usage chosen do not.
+  const assign = page.getByRole('button', { name: 'Affecter un modèle' });
+  const assignDialog = page.getByRole('dialog', { name: 'Affecter un modèle préenregistré à un usage', exact: true });
+  const textLabels = ['Nom de modèle affiché', 'Description', 'Tarif d’entrée (crédits IA par million de tokens)', 'Tarif de sortie (crédits IA par million de tokens)'];
+  const fieldsOf = (dialog, labels) => labels.map(label => dialog.getByLabel(label, { exact: true }));
+  const chooseModel = async (dialog, connection) => {
+    const list = dialog.getByRole('button', { name: /Modèle préenregistré/ });
+    await list.click();
+    await page.getByRole('option').filter({ hasText: `Orion/${connection} / atlas-v2` }).click();
+    // The list gives the focus back just after it has left: an Escape before that reaches no dialog.
+    await page.waitForFunction(element => element === document.activeElement, await list.elementHandle());
+  };
+  const chooseCondensation = () => assignDialog.locator('label.react-aria-Radio', { hasText: 'Condensation du contexte' }).click();
+  await assign.click();
+  await chooseCondensation();
+  await chooseModel(assignDialog, 'Essais');
+  await closesOn('Échap', assignDialog, assign, 'Modèle et usage choisis, aucun texte');
+  await assign.click();
+  for (const [index, field] of fieldsOf(assignDialog, textLabels).entries()) {
+    await field.fill('700');
+    await keepsUnsavedText(assignDialog, fieldsOf(assignDialog, textLabels), `« ${textLabels[index]} » seul`);
+    await field.fill('');
+  }
+  await closesOn('Clic à côté', assignDialog, assign, 'Textes effacés');
+
+  // At the preview of a replacement the fields are no longer shown, but their texts are still to be saved.
+  await assign.click();
+  await chooseCondensation();
+  await chooseModel(assignDialog, 'Essais');
+  const replacementTexts = [textLabels[0], ...textLabels.slice(2)];
+  for (const [index, text] of ['Condensation 2', '300', '700'].entries()) await fieldsOf(assignDialog, replacementTexts)[index].fill(text);
+  await assignDialog.getByRole('button', { name: 'Prévisualiser le remplacement' }).click();
+  const replacementPreview = page.getByRole('dialog', { name: 'Prévisualiser et approuver le remplacement', exact: true });
+  await replacementPreview.waitFor();
+  await keepsUnsavedText(replacementPreview, [], 'Aperçu d’un remplacement');
+  await replacementPreview.getByRole('button', { name: 'Retour', exact: true }).click();
+  assert.deepEqual(await Promise.all(fieldsOf(assignDialog, replacementTexts).map(field => field.inputValue())), ['Condensation 2', '300', '700']);
+  await closesOn('Annuler', assignDialog, assign, 'Retour de l’aperçu d’un remplacement');
 
   // Zero local Connexions section, zero password/key inputs, zero secret keys in page HTML/text.
   assert.equal(await page.getByRole('heading', { name: /Connexions/i }).count(), 0);

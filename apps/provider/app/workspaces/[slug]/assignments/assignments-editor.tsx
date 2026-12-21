@@ -332,6 +332,8 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
   const replaced = singletonUsages.includes(usage) ? assignments.find(assignment => assignment.usage === usage) : undefined;
   const remaining = assignments.filter(assignment => assignment !== replaced);
   const duplicate = isDuplicateName(name, remaining);
+  // Every text opens empty. The preview keeps the texts of the form, still to be saved.
+  const hasUnsavedText = [name, description, inputTariff, outputTariff].some(text => text.trim() !== '');
   const canPush = Boolean(selected) && name.trim() !== '' && !duplicate && validTariff(inputTariff) && validTariff(outputTariff);
   const replacementPreview = replaced && selected && canPush
     ? buildAssignmentPreview(replaced, { ...selected, modelRegistryId: selected.registryId }, {
@@ -407,6 +409,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
         description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; l’historique et les débits passés restent inchangés."
         onClose={onClose}
         isPending={pending}
+        hasUnsavedText={hasUnsavedText}
         actions={[
           { id: 'back', label: 'Retour', variant: 'secondary', autoFocus: true, onPress: () => setStep('form') },
           { id: 'approve', label: 'Approuver et pousser', variant: 'primary', isPending: pending, pendingLabel: 'Approbation…', isDisabled: !approved, onPress: () => void push(true) },
@@ -424,6 +427,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
       subject={workspaceName}
       onClose={onClose}
       isPending={pending}
+      hasUnsavedText={hasUnsavedText}
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: onClose },
         {
