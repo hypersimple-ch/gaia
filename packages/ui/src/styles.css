@@ -1533,11 +1533,12 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 .gaia-table-scroll {
-  /* 4 px of room on each side, so that the scroll does not cut the focus ring of a field or a button at
-     the edge of the table; the table itself stays in place. */
-  max-inline-size: calc(100% + 0.5rem);
-  margin-inline: -0.25rem;
-  padding-inline: 0.25rem;
+  /* Room around the table, so that the scroll, which clips on both axes, does not cut the focus ring (2 px,
+     2 px away) of a field or a button at its edge: 8 px on each side, as a row action starts 4 px before its
+     column (.gaia-table-action), and 4 px above and below; the table itself stays in place. */
+  max-inline-size: calc(100% + 1rem);
+  margin: -0.25rem -0.5rem;
+  padding: 0.25rem 0.5rem;
   overflow-x: auto;
   container: gaia-table / inline-size;
 }
