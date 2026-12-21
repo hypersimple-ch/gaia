@@ -9,6 +9,7 @@ import { applyExceptions, DesignError, readDesign } from './check-design/design.
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { rules } from './check-design/rules.mjs';
 import { componentStyle } from './check-design/tsx.mjs';
+import { definedVariables } from './check-design/variables.mjs';
 
 // Interface source the check reads, relative to the inspected root.
 const sources = [
@@ -21,9 +22,12 @@ const sources = [
 // the root of a package: deeper, a folder named « test » can be a Next.js route.
 const skippedEverywhere = new Set(['node_modules', '.next', 'dist', '__tests__']);
 const skippedAtPackageRoot = new Set(['test', 'tests']);
-const isInterfaceFile = (name) => /\.(css|tsx)$/.test(name) && !/\.(test|spec)\.[^.]+$/.test(name);
+const shipped = (name) => !/\.(test|spec)\.[^.]+$/.test(name);
+const isInterfaceFile = (name) => /\.(css|tsx)$/.test(name) && shipped(name);
+// The files that may define a custom property: stylesheets, components and their scripts, as the theme of the espace.
+const definesVariables = (name) => /\.(css|ts|tsx)$/.test(name) && shipped(name);
 
-function* interfaceFiles(root, directory, atPackageRoot = true) {
+function* sourceFiles(root, directory, wanted, atPackageRoot = true) {
   let entries;
   try { entries = readdirSync(join(root, directory), { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
@@ -31,21 +35,23 @@ function* interfaceFiles(root, directory, atPackageRoot = true) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
       const skipped = skippedEverywhere.has(entry.name) || (atPackageRoot && skippedAtPackageRoot.has(entry.name));
-      if (!skipped) yield* interfaceFiles(root, path, false);
-    } else if (entry.isFile() && isInterfaceFile(entry.name)) yield path;
+      if (!skipped) yield* sourceFiles(root, path, wanted, false);
+    } else if (entry.isFile() && wanted(entry.name)) yield path;
   }
 }
 
 function check(root, design) {
   const findings = [];
+  // The custom properties something defines, read once for the whole repository.
+  const variables = definedVariables(root, sources.flatMap(({ directory }) => [...sourceFiles(root, directory, definesVariables)]));
   for (const { directory, shared } of sources) {
-    for (const path of interfaceFiles(root, directory)) {
+    for (const path of sourceFiles(root, directory, isInterfaceFile)) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
       // A component's style contexts, read once for every rule.
       const component = file.endsWith('.tsx') ? componentStyle(text) : null;
       for (const rule of rules) {
-        for (const finding of rule({ text, path: file, component, shared, design })) findings.push({ file, ...finding });
+        for (const finding of rule({ text, path: file, component, shared, design, variables })) findings.push({ file, ...finding });
       }
     }
   }

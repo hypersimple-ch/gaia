@@ -44,14 +44,16 @@ function fixture(t, files) {
   return root;
 }
 
-function check(root, { strict = false, json, env = {} } = {}) {
+// The findings of the rule of unknown variables, which has tests of its own, are left out unless `variables`
+// is set: the fixtures of the other rules read custom properties they do not define.
+function check(root, { strict = false, json, env = {}, variables = false } = {}) {
   const { GITHUB_ACTIONS: _, ...base } = process.env;
   const result = spawnSync(process.execPath, [command, ...(strict ? ['--strict'] : []), ...(json === undefined ? [] : [`--json=${json}`]), root],
     { encoding: 'utf8', env: { ...base, ...env } });
   // A finding starts with « file:line [rule] »; everything else is prose.
   const findings = result.stdout.split('\n').flatMap((line) => {
     const match = /^(\S+):(\d+) \[([a-z-]+)\]/.exec(line);
-    return match ? [{ file: match[1], line: Number(match[2]), rule: match[3] }] : [];
+    return match && (variables || match[3] !== 'variable-inconnue') ? [{ file: match[1], line: Number(match[2]), rule: match[3] }] : [];
   });
   return { status: result.status, findings, stdout: result.stdout, stderr: result.stderr };
 }
@@ -969,6 +971,46 @@ test('a movement written in a component, with element.animate(), is reported: on
   });
 
   assert.deepEqual(check(root).findings, [{ file: 'packages/ui/src/toast.tsx', line: 2, rule: 'mouvement' }]);
+});
+
+test('variable-inconnue: a var() of a stylesheet that nothing in the repository defines is reported, with or without a fallback', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/sidebar.css': [
+      '.lien:hover { background: var(--accent-soft); }',
+      '.lien:focus { outline-color: var(--anneau, #0F1115); }',
+      '.lien { color: var(--gaia-accent, var(--nuit-perdue)); }',
+      '',
+    ].join('\n'),
+  });
+
+  const result = check(root, { json: join(root, 'ecarts.json'), variables: true });
+
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/web/app/sidebar.css', line: 1, rule: 'variable-inconnue' },
+    { file: 'apps/web/app/sidebar.css', line: 2, rule: 'variable-inconnue' },
+    { file: 'apps/web/app/sidebar.css', line: 3, rule: 'variable-inconnue' },
+    { file: 'apps/web/app/sidebar.css', line: 3, rule: 'variable-inconnue' },
+  ]);
+  const written = JSON.parse(readFileSync(join(root, 'ecarts.json'), 'utf8'));
+  assert.deepEqual(written.map(({ value }) => value), ['--accent-soft', '--anneau', '--gaia-accent', '--nuit-perdue']);
+});
+
+test('variable-inconnue: a variable a stylesheet, the theme of the espace, a component or React Aria defines is silent', (t) => {
+  const root = fixture(t, {
+    'packages/ui/src/styles.css': ':root { --surface: #FFFFFF; }\n@property --anneau { syntax: "<color>"; inherits: true; initial-value: #0F1115; }\n',
+    'packages/ui/src/theme.ts': 'export const theme = (accent: string) => ({ "--gaia-accent": accent, \'--gaia-accent-soft\': accent });\n',
+    'apps/web/app/brand.tsx': "export const Brand = () => <header ref={(node) => node?.style.setProperty('--brand-height', '40px')} />;\n",
+    'packages/ui/node_modules/react-aria-components/dist/Popover.mjs': "const style = { '--trigger-width': width };\n",
+    'apps/provider/app/console.css': [
+      '.carte { background: var(--surface); outline-color: var(--anneau); }',
+      '.lien { color: var(--gaia-accent); background: var(--gaia-accent-soft, #E2E7ED); }',
+      '.marque { height: var(--brand-height); }',
+      '.menu { inline-size: var(--trigger-width); }',
+      '',
+    ].join('\n'),
+  });
+
+  assert.deepEqual(check(root, { variables: true }).findings, []);
 });
 
 test('readOptions collects repeatable --key=val options while preserving existing fields and rejecting bare or unknown flags', () => {

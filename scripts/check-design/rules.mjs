@@ -1,11 +1,13 @@
 // The rules of the design check. Each rule receives a file (its text, its path, whether it belongs to the
-// shared UI package, its component style when it is a TSX file) and the allowed values read from DESIGN.md,
-// and returns its findings: line, rule, value found and message.
+// shared UI package, its component style when it is a TSX file), the allowed values read from DESIGN.md and
+// the custom properties the repository defines (`variables`, see variables.mjs), and returns its findings:
+// line, rule, value found and message.
 import { colourLiterals } from './colours.mjs';
 import { isLength, lengthLiterals, pixels } from './lengths.mjs';
 import { motionFindings, scriptedFinding, scriptedMotion } from './motion.mjs';
 import { arbitraryValues } from './tailwind.mjs';
 import { blank, lineAt } from './text.mjs';
+import { unknownVariableRule } from './variables.mjs';
 
 // Every component goes through @gaia/ui: only the shared UI package may use React Aria directly.
 function importRule({ text, shared }) {
@@ -267,4 +269,4 @@ function motionRule({ text, path, design: { motion } }) {
   return findings;
 }
 
-export const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule, shadowRule, tailwindRule, motionRule];
+export const rules = [importRule, colourRule, inlineStyleRule, radiusRule, fontSizeRule, shadowRule, tailwindRule, motionRule, unknownVariableRule];
