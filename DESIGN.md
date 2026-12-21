@@ -369,10 +369,12 @@ components:
     padding: "5px 13px"
     borderColor: "{colors.gris-contour}"
     borderWidth: "1px"
+  # Bulle d’un message de la personne, dans le chat. Ses quatre coins dans l’ordre de CSS : en haut à gauche, en
+  # haut à droite, en bas à droite (6 px), en bas à gauche.
   user-bubble:
     backgroundColor: "{colors.bulle-utilisateur}"
     textColor: "{colors.obsidienne}"
-    rounded: "{rounded.bulle}"
+    rounded: "{rounded.bulle} {rounded.bulle} {rounded.bulle-coin} {rounded.bulle}"
     padding: "10px 16px"
   source-chip:
     backgroundColor: "{colors.blanc}"
@@ -884,6 +886,9 @@ exceptions:
   - selecteur: '.gaia-sidebar-item[data-current="true"], [data-sidebar-current], .gaia-sidebar-rail-item[aria-current]'
     regle: "contraste-selection"
     raison: "Ligne ou page en cours d'une barre latérale et de sa bande : pastille blanche en relief (contour gris-contour, sous 3:1), gardée par décision du responsable du design (#250, #326)."
+  - selecteur: ".chat-history-row > button:first-child"
+    regle: "distinction-desactive"
+    raison: "Conversations de l'historique, bloquées le court instant où un message part : elles gardent leur aspect, par décision du responsable du design (#317)."
 ---
 
 # Design System: Gaia

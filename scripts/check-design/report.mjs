@@ -32,15 +32,17 @@ const escapeProperty = (value) => escapeData(value).replaceAll(':', '%3A').repla
 
 // Prints the findings of a check, each with the place it was found (`where`), its rule and its message. A
 // finding with a file and a line is annotated there on the pull request; a finding without a source line
-// (a rendered screen) carries its place in the annotation. Findings only fail the check with --strict.
+// (a rendered screen) carries its place in the annotation. Findings only fail the check with --strict: there
+// they are errors, warnings otherwise.
 export function report(name, findings, { strict, title }) {
   const inGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+  const level = strict ? 'error' : 'warning';
   for (const { where, rule, message, file, line } of findings) {
     console.log(`${where} [${rule}] ${message}`);
     if (inGitHubActions) {
       const source = file === undefined ? '' : `file=${escapeProperty(file)},line=${line},`;
       const text = file === undefined ? `${where} ${message}` : message;
-      console.log(`::warning ${source}title=${escapeProperty(`${title} : ${rule}`)}::${escapeData(text)}`);
+      console.log(`::${level} ${source}title=${escapeProperty(`${title} : ${rule}`)}::${escapeData(text)}`);
     }
   }
 

@@ -2,7 +2,8 @@
 // that no pull request adds drift from DESIGN.md, and when an entry of the list is no longer found, so that
 // the list follows each fix. It reads the findings the checks wrote with --json (--code for pnpm check:design,
 // --screen for pnpm check:design:screen), and the list the repository keeps (design-ecarts-connus.json, see
-// check-design/ratchet.mjs).
+// check-design/ratchet.mjs). A check whose list is gone runs with --strict: the ratchet refuses its findings
+// (#257), as pnpm check:design's since main no longer knows any.
 // With --shard=n/m, the findings of the rendered check are those of part n of m: only the entries of its own
 // passes are compared, and the first part alone judges the entries on lines of DESIGN.md.
 // With --ecran=<name> (repeatable), the findings of the rendered check come from those screens only: only
@@ -88,6 +89,12 @@ function listOf(folder) {
 }
 
 const known = listOf(root) ?? stop(name, `liste des écarts connus introuvable (${join(root, listName)}).`);
+// A check without a list runs with --strict: its findings are no longer the ratchet's to judge.
+for (const [option, check] of Object.entries(checks)) {
+  if (values[option] !== undefined && known[option] === undefined) {
+    stop(name, `pnpm ${check} n’a plus de liste d’écarts connus dans ${listName} : elle tourne en --strict, sans cliquet.`);
+  }
+}
 
 // Markdown takes a text as it is inside a fence longer than any run of backticks it holds; in a code span,
 // with a space on each side when it holds one, so that a backtick at its edge is not read as the fence.

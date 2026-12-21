@@ -180,6 +180,20 @@ test('emits a GitHub Actions warning annotation for each finding', (t) => {
   assert.match(properties.title, /import/);
 });
 
+test('with --strict, which fails on it, each finding is an error annotation in GitHub Actions', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/(tenant)/page.tsx': "\nimport { Input } from 'react-aria-components';\n",
+  });
+
+  const result = check(root, { strict: true, env: { GITHUB_ACTIONS: 'true' } });
+  assert.equal(result.status, 1);
+  const lines = result.stdout.split('\n');
+  assert.deepEqual(lines.filter((line) => line.startsWith('::warning ')), []);
+  const [annotation, ...others] = lines.filter((line) => line.startsWith('::error '));
+  assert.deepEqual(others, []);
+  assert.match(annotation, /^::error file=apps\/web\/app\/\(tenant\)\/page\.tsx,line=2,title=Design %3A import::import direct/);
+});
+
 test('does not mistake a string or a comment naming React Aria for an import', (t) => {
   const root = fixture(t, {
     'apps/web/app/help.tsx': [

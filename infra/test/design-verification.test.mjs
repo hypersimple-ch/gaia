@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { readComponents } from '../../scripts/check-design/components.mjs';
-import { classify, imagesOf, mockupValuesOf, verificationOf } from '../../scripts/check-design/verification.mjs';
+import { classify, entryStyle, imagesOf, mockupValuesOf, verificationOf } from '../../scripts/check-design/verification.mjs';
 import { verificationPage } from '../../scripts/check-design/verification-page.mjs';
 import { cardsOf, compactPage, recommendationsFile } from '../../scripts/check-design/verification-compact.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
@@ -127,6 +127,17 @@ test('a line of disagreement shows the values of the entry, of the mockup and of
   assert.equal(line.specimens.fiche.height, '36px');
   assert.equal(line.specimens.ecran.height, '40px');
   assert.match(line.classement, /À vérifier dans l’historique : le code de ses classes a changé le 2026-12-04, après la fiche \(2026-12-01\)/);
+});
+
+test('the specimen of an entry draws its radius as the entry gives it, corner by corner in the order of CSS (#257)', () => {
+  const radiusOf = (name, entries = components) => entryStyle(entries.find((entry) => entry.name === name).expected)['border-radius'];
+  const bubble = readComponents({ tokens: {
+    rounded: { bulle: '28px', 'bulle-coin': '6px' },
+    components: { 'user-bubble': { rounded: '{rounded.bulle} {rounded.bulle} {rounded.bulle-coin} {rounded.bulle}' } },
+    selecteurs: { 'user-bubble': ['.bulle'] },
+  } });
+  assert.equal(radiusOf('user-bubble', bubble), '28px 28px 6px 28px');
+  assert.equal(radiusOf('button-primary'), '10px');
 });
 
 test('a line of a phone variant shows the values of the variant, with the selectors of its entry', () => {

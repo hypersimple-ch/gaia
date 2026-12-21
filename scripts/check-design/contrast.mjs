@@ -2,9 +2,10 @@
 // every text reaches 4.5:1 against its background; a control's boundary, where it is the only cue that the
 // control is one (the survey leaves out a button or a link a text it shows names, and a field one can only
 // read), a selection indicator and a focus indicator reach 3:1 against what is behind them; a boundary or a
-// selection indicator in the couleur primaire of its screen reaches 1.3:1 on white instead; the primary
-// action and a disabled control stay apart from the destructive action and from the same control enabled by
-// 1.5:1. Ratios are those of WCAG.
+// selection indicator in the couleur primaire of its screen reaches 1.3:1 on white instead; a disabled control
+// stays apart from the same control enabled by 1.5:1; the primary action stays apart from the destructive
+// action by 1.5:1, or by its hue, in normal vision as with a deuteranopia and a protanopia. Ratios are those
+// of WCAG.
 //
 // The page sends computed values only. Each box (an element or a pseudo-element) is a node: its parent, its
 // background (colour and image) and its opacity. Each mark (a text, a fill, a border, an outline, a ring, an
@@ -76,6 +77,48 @@ const ratioOf = (one, other) => {
   return (lighter + 0.05) / (darker + 0.05);
 };
 
+// A colour in OKLab (Björn Ottosson), from linear RGB.
+function oklab([red, green, blue]) {
+  const [l, m, s] = [
+    0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue,
+    0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue,
+    0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue,
+  ].map(Math.cbrt);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+
+// How a colour is seen, as linear RGB: in normal vision, and with the two commonest colour blindnesses at full
+// severity, by the matrices of Machado, Oliveira and Fernandes (2009).
+const visions = {
+  'vue normale': null,
+  deutéranopie: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+  protanopie: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+};
+const seenWith = (matrix, rgb) => (matrix
+  ? matrix.map((row) => Math.min(1, Math.max(0, row.reduce((sum, weight, index) => sum + weight * rgb[index], 0))))
+  : rgb);
+
+// The weakest colour difference between two colours, the distance between them in OKLab, among the visions,
+// with the vision that gives it.
+function colourGap(one, other) {
+  const [first, second] = [one, other].map((rgb) => rgb.map(linear));
+  return Object.entries(visions).map(([vision, matrix]) => {
+    const [seenOne, seenOther] = [first, second].map((rgb) => oklab(seenWith(matrix, rgb)));
+    return { vision, gap: Math.hypot(...seenOne.map((value, index) => value - seenOther[index])) };
+  }).reduce((weakest, found) => (found.gap < weakest.gap ? found : weakest));
+}
+
+// The colour difference that tells two colours apart as well as 1.5:1 from `rgb`: the difference in lightness
+// (OKLab) between a grey as luminous as `rgb` and the nearest grey at 1.5:1 from it. Near the fill of the
+// destructive action, rouge-bouton-fond (#FAEBEA), 0.128.
+function distinctionGap(rgb) {
+  const own = luminance(rgb);
+  const greys = [(own + 0.05) / thresholds.distinction - 0.05, (own + 0.05) * thresholds.distinction - 0.05]
+    .filter((grey) => grey >= 0 && grey <= 1);
+  return Math.min(...greys.map((grey) => Math.abs(Math.cbrt(grey) - Math.cbrt(own))));
+}
+
 // The weakest contrast between two sets of possible colours, with the two colours that give it.
 function weakest(ones, others) {
   let found = null;
@@ -115,6 +158,8 @@ const drawn = (measured) => measured && measured.ratio > 1.0001;
 export const showRatio = (ratio) => `${String(Math.floor(ratio * 100) / 100).replace('.', ',')}:1`;
 const hexOf = (rgb) => rgbToHex(rgb.map((channel) => Math.round(channel)));
 export const showPair = ({ seen: one, against }) => `${hexOf(one)} sur ${hexOf(against)}`;
+// A colour difference, to the thousandth: a difference found never rounded up, one expected never rounded down.
+const showGap = (gap, round = Math.floor) => String(round(gap * 1000) / 1000).replace('.', ',');
 const showMark = (measured) => `${measured.kind} ${showPair(measured)} (${showRatio(measured.ratio)})`;
 
 // The findings of the rules of contrast and distinction for one surveyed page, under `apparence`.
@@ -152,13 +197,18 @@ export function legibilityFindings(survey, { apparence, destructive }) {
     }
   }
 
+  // The primary action is told apart from the destructive action by 1.5:1, or by as large a colour difference
+  // as 1.5:1 makes in lightness there, under each vision (#257): a hue a colour-blind person still sees.
+  const apart = destructive && distinctionGap(destructive.rgb);
   for (const { label, node } of destructive ? survey.primaryFills : []) {
-    const fill = backdrop(nodes, node);
-    const measured = fill && weakest(fill, [destructive.rgb]);
-    if (!measured || measured.ratio >= thresholds.distinction) continue;
-    const found = `${hexOf(measured.seen)} contre ${destructive.label} (${showRatio(measured.ratio)})`;
-    add('distinction-destructive', label, found, showRatio(thresholds.distinction),
-      `l’action principale se confond avec l’action destructive : fond ${found}, attendu ${showRatio(thresholds.distinction)} au moins ; élément ${label}.`);
+    // Under a gradient, the colour of the fill that comes closest to the destructive action.
+    const confused = backdrop(nodes, node)?.map((seen) => ({ seen, ratio: ratioOf(seen, destructive.rgb), ...colourGap(seen, destructive.rgb) }))
+      .filter(({ ratio, gap }) => ratio < thresholds.distinction && gap < apart)
+      .reduce((closest, found) => (!closest || found.gap < closest.gap ? found : closest), null);
+    if (!confused) continue;
+    const found = `${hexOf(confused.seen)} contre ${destructive.label} (${showRatio(confused.ratio)}, écart de couleur ${showGap(confused.gap)} en ${confused.vision})`;
+    add('distinction-destructive', label, found, `${showRatio(thresholds.distinction)} ou écart de couleur ${showGap(apart, Math.ceil)}`,
+      `l’action principale se confond avec l’action destructive : fond ${found}, attendu ${showRatio(thresholds.distinction)} au moins, ou un écart de couleur (OKLab) d’au moins ${showGap(apart, Math.ceil)} en vue normale, en deutéranopie et en protanopie ; élément ${label}.`);
   }
 
   for (const { label, disabled, enabled } of survey.disabled) {

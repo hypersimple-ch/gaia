@@ -23,7 +23,7 @@ const tokens = {
     headline: { fontFamily: 'Outfit, system-ui, sans-serif', fontSize: '1.625rem', fontWeight: 600, lineHeight: 1.15, letterSpacing: '-0.02em' },
     body: { fontFamily: 'Geist, system-ui, sans-serif', fontSize: '0.9375rem', fontWeight: 400, lineHeight: 1.55 },
   },
-  rounded: { controle: '999px', cercle: '999px', surface: '26px' },
+  rounded: { controle: '999px', cercle: '999px', surface: '26px', coin: '6px' },
 };
 
 let browser;
@@ -101,6 +101,12 @@ compares('textColor', {
 compares('rounded', {
   entry: { rounded: '{rounded.surface}' }, rule: 'rayon', base: 'width: 300px; height: 200px; corner-shape: squircle',
   violation: 'border-radius: 4px', pass: 'border-radius: 26px', exact: 'border-radius: 1.625rem', past: 'border-radius: 27px',
+});
+
+// One radius for each corner, as CSS writes them: top left, top right, bottom right, bottom left (#257).
+compares('rounded, corner by corner', {
+  entry: { rounded: '{rounded.surface} {rounded.surface} {rounded.coin} {rounded.surface}' }, rule: 'rayon', base: 'width: 300px; height: 200px; corner-shape: squircle',
+  violation: 'border-radius: 26px', pass: 'border-radius: 26px 26px 6px 26px', exact: 'border-radius: 1.625rem 1.625rem 0.375rem', past: 'border-radius: 26px 26px 7px 26px',
 });
 
 // The 999px token draws half the height of a control: any radius that draws the same is the token.
@@ -491,6 +497,12 @@ test('a finding names its component, selector, rule, value found and value DESIG
   assert.match(message, /surface 26px/);
 });
 
+test('a finding of a radius given corner by corner names each corner DESIGN.md expects, in the order of CSS', async (t) => {
+  const findings = await piece(t, { rounded: '{rounded.surface} {rounded.surface} {rounded.coin}' }, 'width: 300px; height: 200px; border-radius: 26px; corner-shape: squircle');
+  assert.deepEqual(findings.map(({ rule, found, expected }) => ({ rule, found, expected })),
+    [{ rule: 'rayon', found: '26px', expected: 'surface 26px surface 26px coin 6px' }]);
+});
+
 // The page of verification of DESIGN.md (#247) shows each element where the screenshot shows it: its box,
 // in pixels of the page, from the top left corner of the document, whatever the scroll.
 test('a finding on an element gives its box in the page, scroll included', async (t) => {
@@ -868,6 +880,8 @@ test('a component entry without selecteurs, a selector Chromium cannot read and 
   await unreadable(t, { components: { piece: { height: '44px' }, autre: { height: '44px' } }, selecteurs: { piece: ['.piece'] } });
   await unreadable(t, { components: { piece: { height: '44px' } }, selecteurs: { piece: ['.piece['] } });
   await unreadable(t, { components: { piece: { rounded: '{rounded.absent}' } }, selecteurs: { piece: ['.piece'] } });
+  await unreadable(t, { components: { piece: { rounded: '{rounded.surface} {rounded.absent}' } }, selecteurs: { piece: ['.piece'] } });
+  await unreadable(t, { components: { piece: { rounded: '{rounded.surface} {rounded.surface} {rounded.surface} {rounded.surface} {rounded.surface}' } }, selecteurs: { piece: ['.piece'] } });
 });
 
 test('a border colour or width DESIGN.md cannot read stops the inspection', async (t) => {
@@ -1520,6 +1534,31 @@ test('distinction-destructive: under each apparence, a primary action in the cou
   }
 });
 
+// The destructive action as DESIGN.md draws it: rouge-bouton-fond, a pale red. A primary action can stay apart
+// from it by its hue, in normal vision and with a deuteranopia and a protanopia: by as large a colour difference
+// (OKLab) as 1.5:1 makes in lightness there, 0.128 (#257). #F2C983 is 0.1283 from it under the three visions,
+// #F2C984 0.1275 with a deuteranopia, both below 1.5:1.
+const pale = {
+  colors: { ...tokens.colors, 'rouge-bouton-fond': '#FAEBEA' },
+  components: { 'button-primary': {}, 'button-destructive': { backgroundColor: '{colors.rouge-bouton-fond}' } },
+  selecteurs: { 'button-primary': ['.primaire'], 'button-destructive': 'prevue' },
+};
+
+test('distinction-destructive: below 1.5:1, a primary action told apart by its hue under the three visions is silent', async (t) => {
+  await fourCases(t, 'distinction-destructive', (colour) => primary(colour), { violation: '#F0C0C0', pass: '#F2C94C', exact: '#F2C983', past: '#F2C984' }, pale);
+  // A pale mauve a deuteranope cannot tell from it, a pale cyan a protanope cannot, though normal vision can.
+  for (const colour of ['#F4B4E8', '#80D8E8']) {
+    assert.deepEqual(await legibility(t, primary(colour), { ...pale, rules: ['distinction-destructive'] }), ['distinction-destructive button.primaire « Confirmer »'], colour);
+  }
+});
+
+test('distinction-destructive: under each apparence, against rouge-bouton-fond, no primary action in the couleur primaire is reported: Jaune is told apart by its hue', async (t) => {
+  for (const apparence of apparences) {
+    const found = await legibility(t, primary(painted(apparence)), { apparence, ...pale });
+    assert.deepEqual(found.filter((finding) => finding.startsWith('distinction')), [], apparence.nom);
+  }
+});
+
 test('distinction-destructive: a translucent fill is composited; a hidden, disabled or exempted primary action, or no destructive colour, is silent', async (t) => {
   const found = await legibility(t, `
     ${primary('rgb(17 17 17 / 90%)')}
@@ -1535,14 +1574,14 @@ test('distinction-destructive: a translucent fill is composited; a hidden, disab
   }
 });
 
-test('distinction-destructive: a finding names the two colours, the ratio found and the ratio expected', async (t) => {
+test('distinction-destructive: a finding names the two colours, the ratio and the colour difference found, and those expected', async (t) => {
   const { findings } = await run(t, { ...actions, all: true, pages: [primary('#003A3A')] });
   const [{ message, ...finding }] = findings.filter(({ rule }) => rule === 'distinction-destructive');
   assert.deepEqual(finding, {
     rule: 'distinction-destructive', element: 'button.primaire « Confirmer »', apparence: 'Gaia par défaut',
-    found: '#003A3A contre obsidienne #0F1115 (1,49:1)', expected: '1,5:1',
+    found: '#003A3A contre obsidienne #0F1115 (1,49:1, écart de couleur 0,136 en deutéranopie)', expected: '1,5:1 ou écart de couleur 0,145',
   });
-  assert.match(message, /#003A3A.*#0F1115.*1,49:1.*1,5:1/);
+  assert.match(message, /#003A3A.*#0F1115.*1,49:1.*0,136 en deutéranopie.*1,5:1.*0,145/);
 });
 
 // A button disabled by `attribute`, whose fill is obsidienne when enabled and `colour` when disabled.

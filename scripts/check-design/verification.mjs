@@ -92,7 +92,11 @@ export function entryStyle(expected) {
   const style = {};
   if (expected.backgroundColor) style.background = rgbToHex(expected.backgroundColor.rgb);
   if (expected.textColor) style.color = rgbToHex(expected.textColor.rgb);
-  if (expected.rounded) style['border-radius'] = `${expected.rounded.px}px`;
+  if (expected.rounded) {
+    // One radius when the four corners share it, each corner in the order of CSS otherwise.
+    const corners = expected.rounded.corners.map(({ px }) => `${px}px`);
+    style['border-radius'] = new Set(corners).size === 1 ? corners[0] : corners.join(' ');
+  }
   const { typography } = expected;
   if (typography) {
     if (typography.fontFamily) style['font-family'] = typography.fontFamily;

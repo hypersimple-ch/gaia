@@ -854,6 +854,13 @@ body {
   white-space: nowrap;
 }
 
+/* A surface an application draws that floats over the page (the menus of the chat, its composer) takes the
+   shadow of what floats from here, the one of the menus of @gaia/ui: only @gaia/ui draws a shadow (pnpm
+   check:design, ombre). */
+.gaia-floating {
+  box-shadow: 0 14px 34px rgb(15 17 21 / 11%), 0 2px 6px rgb(15 17 21 / 5%);
+}
+
 .gaia-readonly-control {
   position: relative;
   min-inline-size: 0;
