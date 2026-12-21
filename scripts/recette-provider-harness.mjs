@@ -26,6 +26,8 @@ async function freePort() {
 /**
  * Starts an isolated provider console against a synthetic HTTP AI service and synthetic HTTPS tenant instances,
  * signs in via Playwright, and returns a `close()` helper to clean up all processes, sockets, and temp files.
+ * With `restoresPages`, the browser keeps a page left and restores it from its history, as people's browsers do: the
+ * whole Chromium, since the headless one Playwright launches by default never does.
  */
 export async function startProviderRecetteHarness({
   prefix,
@@ -35,6 +37,7 @@ export async function startProviderRecetteHarness({
   createStore,
   handleOrion,
   handleTenant,
+  restoresPages = false,
 }) {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   const password = randomBytes(24).toString('hex');
@@ -157,7 +160,7 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost:${tenantPor
       once(provider, 'exit').then(([code]) => { throw Error(`Console arrêtée avant la recette (${code})`); }),
     ]);
 
-    browser = await chromium.launch();
+    browser = await chromium.launch(restoresPages ? { channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] } : {});
     const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
 
     await page.goto(origin);

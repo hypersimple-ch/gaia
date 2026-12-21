@@ -4,7 +4,8 @@ import {
   ActionButton, ActionLink, ActionToast, Cell, Column, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDropdown, GaiaEmptyState, GaiaModal, GaiaModalPresence,
   GaiaSearchField, GaiaTable, GaiaTableAction, Input, Label, Notice, PasswordField, Pictogram, Row, TableBody, TableHeader, TextField,
 } from '@gaia/ui';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { InstancePushResult } from '../../lib/connection-push';
 import type { AiModelDiscovery, AiRegisteredModel, DiscoveredModel, RegistrySpace } from '../../src/ai-services';
 import {
@@ -48,8 +49,9 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
   const [services, setServices] = useState(initial);
   const [declareOpen, setDeclareOpen] = useState(false);
   const [addingConnectionFor, setAddingConnectionFor] = useState<Service>();
-  // A text typed in « Déclarer un service IA » or « Enregistrer une connexion d’inférence », not saved yet.
-  const [typed, setTyped] = useState(false);
+  // Whether the form of the dialog open, « Déclarer un service IA » or « Enregistrer une connexion d’inférence » (one
+  // at a time), holds a text not saved yet.
+  const [formHasText, setFormHasText] = useState(false);
   const [serviceErrors, setServiceErrors] = useState<{ label?: string; endpoint?: string }>({});
   const [connectionErrors, setConnectionErrors] = useState<Record<string, { label?: string; key?: string }>>({});
   const [modelErrors, setModelErrors] = useState<Record<string, string>>({});
@@ -68,6 +70,17 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
   const [disableResults, setDisableResults] = useState<InstancePushResult[]>();
 
   const selected = selectedConnection(services, selectedConnectionId);
+
+  // A page left removes its dialog, so that no key stays in the history of the browser. Restored from there, a dialog
+  // still open comes back with empty fields: what was typed is forgotten with them.
+  useEffect(() => {
+    const forget = () => flushSync(() => {
+      setFormHasText(false);
+      setRotationKey('');
+    });
+    window.addEventListener('pagehide', forget);
+    return () => window.removeEventListener('pagehide', forget);
+  }, []);
 
   async function submit(action: string, body: URLSearchParams, what: string): Promise<boolean> {
     if (pending) return false;
@@ -314,7 +327,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
       <div className="provider-section-head">
         <h2>Registre des services</h2>
         <ActionButton variant="primary" isDisabled={Boolean(pending)}
-          onPress={() => { setServiceErrors({}); setTyped(false); setDeclareOpen(true); }}>
+          onPress={() => { setServiceErrors({}); setFormHasText(false); setDeclareOpen(true); }}>
           Déclarer un service IA
         </ActionButton>
       </div>
@@ -334,7 +347,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
                 <p className="service-ia-endpoint">{service.endpoint}</p>
               </div>
               <ActionButton variant="secondary" isDisabled={Boolean(pending)}
-                onPress={() => { setConnectionErrors(previous => ({ ...previous, [service.id]: {} })); setTyped(false); setAddingConnectionFor(service); }}>
+                onPress={() => { setConnectionErrors(previous => ({ ...previous, [service.id]: {} })); setFormHasText(false); setAddingConnectionFor(service); }}>
                 Ajouter une connexion
               </ActionButton>
             </div>
@@ -384,12 +397,12 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         description="Un service se déclare une fois par son endpoint HTTPS public compatible OpenAI."
         onClose={() => { if (pending !== 'service') setDeclareOpen(false); }}
         isPending={pending === 'service'}
-        hasUnsavedText={typed}
+        hasUnsavedText={formHasText}
         actions={[
           { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: () => setDeclareOpen(false) },
           { id: 'declare', label: 'Déclarer le service', variant: 'primary', form: declareFormId, isPending: pending === 'service', pendingLabel: 'Déclaration…' },
         ]}>
-        <form id={declareFormId} className="gaia-form" onSubmit={declareService} onInput={event => setTyped(hasText(event.currentTarget))}>
+        <form id={declareFormId} className="gaia-form" onSubmit={declareService} onInput={event => setFormHasText(hasText(event.currentTarget))}>
           <fieldset disabled={pending === 'service'}>
             <Field name="label" label="Nom du service" help="Le nom sous lequel le service apparaît dans le registre commun." maxLength={80}
               autoComplete="off" error={serviceErrors.label} disabled={pending === 'service'} />
@@ -404,12 +417,12 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         subject={addingConnectionFor.label}
         onClose={() => { if (pending !== addingConnectionFor.id) setAddingConnectionFor(undefined); }}
         isPending={pending === addingConnectionFor.id}
-        hasUnsavedText={typed}
+        hasUnsavedText={formHasText}
         actions={[
           { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: () => setAddingConnectionFor(undefined) },
           { id: 'add-connection', label: 'Enregistrer la connexion', variant: 'primary', form: connFormId, isPending: pending === addingConnectionFor.id, pendingLabel: 'Enregistrement…' },
         ]}>
-        <form id={connFormId} className="gaia-form" onSubmit={(event) => registerConnection(addingConnectionFor.id, event)} onInput={event => setTyped(hasText(event.currentTarget))}>
+        <form id={connFormId} className="gaia-form" onSubmit={(event) => registerConnection(addingConnectionFor.id, event)} onInput={event => setFormHasText(hasText(event.currentTarget))}>
           <fieldset disabled={pending === addingConnectionFor.id}>
             <Field name="label" label="Nom de la connexion" help="Un nom unique dans ce service, par exemple « clé 1 »." maxLength={80}
               autoComplete="off" error={connectionErrors[addingConnectionFor.id]?.label} disabled={pending === addingConnectionFor.id} />

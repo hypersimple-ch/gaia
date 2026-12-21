@@ -37,3 +37,25 @@ export async function closesOn(gesture, dialog, opener, step) {
   await dialog.page().waitForFunction(element => element === document.activeElement, await opener.elementHandle(), { timeout: 5_000 })
     .catch(() => assert.fail(`${step} : ${gesture} ne rend pas le focus à la commande`));
 }
+
+// Opens a page so that the browser keeps it as it stands when it is left: Chromium keeps no document answered
+// no-store, so the header of this one is changed, here only. The function returned leaves it for `elsewhere` and comes
+// back by the history, on the page restored. The console of the recette starts with `restoresPages`.
+export async function openKeptPage(page, url, elsewhere) {
+  await page.route(url, async route => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), 'accept-encoding': 'identity' } });
+    await route.fulfill({ response, headers: { ...response.headers(), 'cache-control': 'private, no-cache' } });
+  }, { times: 1 });
+  await page.goto(url);
+  return async () => {
+    await page.evaluate(() => {
+      window.gaiaRestored = false;
+      window.addEventListener('pageshow', ({ persisted }) => { window.gaiaRestored = persisted; }, { once: true });
+    });
+    await page.goto(elsewhere);
+    // A page restored commits a navigation without another load event.
+    await page.goBack({ waitUntil: 'commit' });
+    await page.waitForFunction(() => window.gaiaRestored === true, undefined, { timeout: 5_000 })
+      .catch(() => assert.fail(`${url} n’a pas été restaurée par l’historique`));
+  };
+}
