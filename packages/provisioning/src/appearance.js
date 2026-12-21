@@ -27,6 +27,10 @@ const navy = colorParts(gaiaNavy);
 // The share of the lightness left for chroma: none at black and at white, all of it halfway.
 const chromaRoom = (lightness) => 1 - Math.abs(2 * lightness - 1);
 
+// A nuance that white sets off at 3:1 under Gaia navy draws a boundary (the border of a field, #320): it keeps
+// 3:1 on white under any primary colour.
+const boundaryContrast = 3;
+
 export function brandShades(primary) {
   const base = colorParts(primary);
   return (navyReference) => {
@@ -34,7 +38,10 @@ export function brandShades(primary) {
     // Cap chroma to the sRGB gamut; an achromatic primary produces neutral shades.
     const reference = colorParts(navyReference);
     const chroma = Math.min(reference.chroma * base.chroma / navy.chroma, chromaRoom(reference.lightness));
-    return hexFromParts({ hue: base.hue + reference.hue - navy.hue, chroma, lightness: reference.lightness });
+    const shade = hexFromParts({ hue: base.hue + reference.hue - navy.hue, chroma, lightness: reference.lightness });
+    // A boundary that a vivid hue would make too light (pure yellow, 2.74:1) is darkened just to 3:1, at its hue.
+    const boundary = contrastWithWhite(navyReference) >= boundaryContrast;
+    return boundary && contrastWithWhite(shade) < boundaryContrast ? darkenedToContrast(colorParts(shade), boundaryContrast) : shade;
   };
 }
 
@@ -85,14 +92,15 @@ const greyLightness = colorParts('#404040').lightness;
 const palestContrast = 1.3;
 const contrastWithWhite = (hex) => contrastRatio(luminance(srgbChannels(hex).map(linearChannel)), '#fff');
 
-// The lightest shade of the colour that white still sets off. Measured on the 8-bit colour CSS will paint,
-// not on the fractional lightness: the shade returned is one that passed.
-function darkenedToContrast(parts) {
+// The lightest shade of the colour that white sets off at `contrast`, by default the least a couleur primaire
+// keeps. Measured on the 8-bit colour CSS will paint, not on the fractional lightness: the shade returned is one
+// that passed.
+function darkenedToContrast(parts, contrast = palestContrast) {
   let passing = 0;
   let failing = parts.lightness;
   for (let step = 0; step < 24; step += 1) {
     const middle = (passing + failing) / 2;
-    if (contrastWithWhite(atLightness(parts, middle)) >= palestContrast) passing = middle;
+    if (contrastWithWhite(atLightness(parts, middle)) >= contrast) passing = middle;
     else failing = middle;
   }
   return atLightness(parts, passing);
