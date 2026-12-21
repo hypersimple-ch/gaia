@@ -115,7 +115,8 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
   const [handoff, setHandoff] = useState<(InvitationLink & { email: string })>();
   // The address of « Inviter une personne », the only text typed here.
   const [email, setEmail] = useState("");
-  // An invitation in progress: nothing leads back from the Administration until it is created or dropped (#335).
+  // An invitation in progress: nothing leads back from the Administration until it is created or dropped (#335), even
+  // with no address typed. hasUnsavedText, below, asks for one: with an empty field, Escape closes the dialog (#343).
   useUnsavedText("invitation", action.kind === "create" && !handoff);
   const content = text[action.kind];
   const target = action.kind === "create" ? undefined : action.target;

@@ -214,7 +214,7 @@ Le scénario crée deux espaces fictifs. Il simule une réponse de déploiement 
 
 La recette vérifie aussi l’affichage à la demande, la copie et l’effacement du lien d’invitation au retour par l’historique. Le clavier reste dans le dialogue puis revient au déclencheur ; le renouvellement en cours ne peut pas être fermé ou soumis à nouveau pendant l’attente. Le scénario vérifie aussi la reprise d’une correction refusée, l’invalidation des liens remplacés et la confirmation de la transmission.
 
-Dans le tableau Membres, Échap ferme le dialogue « Modifier les droits » et rend le focus au bouton du membre concerné, pas à sa ligne.
+Dans le tableau Membres, Échap ferme le dialogue « Modifier les droits » et rend le focus au bouton du membre concerné, pas à sa ligne. Dans « Inviter une personne », « Votre avis sur Gaia » et « Corriger l’adresse e-mail », Échap et un clic à côté ne ferment pas le dialogue tant qu’il contient un texte non enregistré : seul « Annuler » l’abandonne.
 
 La recette suit aussi le trajet d’un avis d’utilisateur, de la console à l’espace et retour. Le fournisseur allume « Recueillir les avis » des Alpes dans la fiche de l’espace ; une personne envoie un avis fictif depuis le chat ; la page « Avis » de la console le montre, avec l’entreprise, la personne, la page et le message. Le Jura, resté éteint, n’a ni « Donner votre avis » ni ligne. Éteint ensuite, le recueil retire la commande de l’espace et garde l’avis reçu. La recette n’imprime jamais le message.
 
