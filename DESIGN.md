@@ -648,6 +648,11 @@ components:
     size: "18px"
     borderColor: "{colors.nuit}"
     borderWidth: "1px"
+  checkbox-invalid:
+    rounded: "{rounded.case}"
+    size: "18px"
+    borderColor: "{colors.rouge-texte}"
+    borderWidth: "1px"
   switch:
     backgroundColor: "{colors.gris-champ}"
     rounded: "{rounded.cercle}"
@@ -778,8 +783,9 @@ selecteurs:
   date-field: [".gaia-date-input"]
   empty-state: [".gaia-empty-state-title"]
   empty-state-description: [".gaia-empty-state-description"]
-  checkbox: [".gaia-checkbox:not([data-selected]) .gaia-checkbox-indicator"]
-  checkbox-selected: [".gaia-checkbox[data-selected] .gaia-checkbox-indicator"]
+  checkbox: [".gaia-checkbox:not([data-selected], [data-invalid]) .gaia-checkbox-indicator"]
+  checkbox-selected: [".gaia-checkbox[data-selected]:not([data-invalid]) .gaia-checkbox-indicator"]
+  checkbox-invalid: [".gaia-checkbox[data-invalid] .gaia-checkbox-indicator"]
   switch: [".gaia-switch:not([data-selected]) .gaia-switch-indicator"]
   switch-selected: [".gaia-switch[data-selected] .gaia-switch-indicator"]
   text-link: [".gaia-markdown a", ".auth-panel > a"]
@@ -1124,6 +1130,11 @@ affichée en `rouge-texte` (`#B9453B`), à la place de l’aide facultative (`de
 Le libellé invalide peut avoir cette même couleur. Le texte suffit, sans pictogramme.
 L’astérisque d’un champ obligatoire prend la couleur du libellé, pas celle d’une
 erreur tant que le champ n’est pas invalide.
+Quand un refus vaut pour tout un groupe de champs (par exemple les réglages du chat
+d’un espace), utiliser `GaiaFieldGroup` de `@gaia/ui` : une seule phrase en
+`rouge-texte`, sous le groupe, sur une ligne réservée. Chaque champ du groupe passe en
+erreur et désigne cette phrase ; après le refus, le focus va au premier champ du groupe.
+La phrase s’efface dès qu’on modifie le réglage.
 Le texte d’aide d’une case à cocher suit son libellé à 4 px (`ligne-de-liste`), aligné sur lui.
 Le rouge canonique (`#D4574E`) n’est jamais un texte : il dessine le contour du
 bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse,

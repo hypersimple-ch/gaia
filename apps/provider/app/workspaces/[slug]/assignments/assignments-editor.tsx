@@ -1,7 +1,8 @@
 'use client';
 
-import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaInfoButton, GaiaModal, GaiaModalPresence, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField, restoreTriggerFocus } from '@gaia/ui';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaFieldGroup, GaiaInfoButton, GaiaModal, GaiaModalPresence, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField, restoreTriggerFocus, type GaiaFieldGroupHandle } from '@gaia/ui';
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import type { AiRegisteredModel } from '../../../../src/ai-services';
@@ -482,8 +483,13 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState('');
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
+  const descriptionsGroup = useRef<GaiaFieldGroupHandle>(null);
+  const defaultGroup = useRef<GaiaFieldGroupHandle>(null);
+  const fallbackGroup = useRef<GaiaFieldGroupHandle>(null);
+  const settingGroups: Record<string, RefObject<GaiaFieldGroupHandle | null>> = { descriptions: descriptionsGroup, defaultRouteId: defaultGroup, fallbackOrder: fallbackGroup };
   const disabled = pending || uncertain || refreshing || readFailed;
   const action = `/api/workspaces/${encodeURIComponent(slug)}/assignments`;
+  const errorOf = (field: string) => fieldError?.field === field ? fieldError.error : undefined;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -502,8 +508,13 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
       if (response.status === 400) {
         const refusal = await response.json() as { error: string; field?: string };
         const partitioned = partitionChatSettingsError(refusal);
-        setFieldError(partitioned.fieldError);
-        setMessage(partitioned.bannerError ?? '');
+        // The settings come back, then the focus goes to the first one of the group refused.
+        flushSync(() => {
+          setPending(false);
+          setFieldError(partitioned.fieldError);
+          setMessage(partitioned.bannerError ?? '');
+        });
+        if (partitioned.fieldError) settingGroups[partitioned.fieldError.field]?.current?.focus();
         return;
       }
       if (!response.ok) { setMessage(await response.text() || 'Réglages refusés. Actualisez avant de réessayer.'); setUncertain(true); return; }
@@ -525,8 +536,8 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
               un refus de substitution de modèle.</p>
           </GaiaInfoButton>
         </div>
-        <div className="assignments-settings-group">
-          <h4>Descriptions des affectations de chat</h4>
+        <GaiaFieldGroup ref={descriptionsGroup} className="assignments-settings-group" aria-labelledby="chat-descriptions-heading" error={errorOf('descriptions')}>
+          <h4 id="chat-descriptions-heading">Descriptions des affectations de chat</h4>
           {assignments.map(assignment => (
             <div key={assignment.id} className="assignments-description-row">
               <TextField className="gaia-text-field" value={descriptions[assignment.id] ?? ''} onChange={value => { setDescriptions(current => ({ ...current, [assignment.id]: value })); setFieldError(undefined); }} isDisabled={disabled}>
@@ -534,16 +545,16 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
               </TextField>
             </div>
           ))}
-          <FieldFeedback reserveLine error={fieldError?.field === 'descriptions' ? fieldError.error : undefined} />
-        </div>
-        <RadioGroup value={defaultId || null} onChange={id => { setDefaultId(id); setFieldError(undefined); }} isDisabled={disabled}>
-          <Label className="gaia-label">Modèle de chat par défaut</Label>
-          {assignments.map(assignment => <Radio key={assignment.id} value={assignment.id}>{assignment.name}</Radio>)}
-        </RadioGroup>
-        <FieldFeedback reserveLine error={fieldError?.field === 'defaultRouteId' ? fieldError.error : undefined} />
-        <div className="assignments-settings-group">
+        </GaiaFieldGroup>
+        <GaiaFieldGroup ref={defaultGroup} className="assignments-settings-group" error={errorOf('defaultRouteId')}>
+          <RadioGroup value={defaultId || null} onChange={id => { setDefaultId(id); setFieldError(undefined); }} isDisabled={disabled}>
+            <Label className="gaia-label">Modèle de chat par défaut</Label>
+            {assignments.map(assignment => <Radio key={assignment.id} value={assignment.id}>{assignment.name}</Radio>)}
+          </RadioGroup>
+        </GaiaFieldGroup>
+        <GaiaFieldGroup ref={fallbackGroup} className="assignments-settings-group" aria-labelledby="chat-fallback-heading" error={errorOf('fallbackOrder')}>
           <div className="gaia-heading-info">
-            <h4>Secours conversationnel (ordre de priorité)</h4>
+            <h4 id="chat-fallback-heading">Secours conversationnel (ordre de priorité)</h4>
             <GaiaInfoButton label="Informations sur le secours conversationnel">
               <p>Chaque affectation cochée est un secours, dans l’ordre affiché. Le secours peut passer par une autre connexion
                 ou un autre service. Sans secours admissible, le brouillon reste disponible.</p>
@@ -567,8 +578,7 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
               </li>
             ))}
           </ol>
-          <FieldFeedback reserveLine error={fieldError?.field === 'fallbackOrder' ? fieldError.error : undefined} />
-        </div>
+        </GaiaFieldGroup>
         <div className="provider-form-actions">
           <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">Enregistrer les réglages du chat</ActionButton>
           <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les réglages du chat'} isPending={refreshing} isDisabled={pending} onPress={refresh} />

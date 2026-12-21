@@ -4,13 +4,17 @@ import {
   FieldErrorContext, InputContext, Provider, TextAreaContext, TextContext, TextField as AriaTextField,
   type TextFieldProps,
 } from "react-aria-components";
-import { useContext, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
+
+/** Inside a group of fields in error (GaiaFieldGroup), the id of the sentence under the group. */
+export const FieldGroupErrorContext = createContext<string | undefined>(undefined);
 
 /**
  * Inside a React Aria field, the id of its message under the field (FieldFeedback) while the field is in
- * error, for its `aria-errormessage`. React Aria links that message by `aria-describedby` only, so a screen
- * reader reads it as a description, not as the error of the field. Undefined while the field is valid or shows
- * no message: React Aria gives the id only once the message is rendered.
+ * error, for its `aria-errormessage`; without a message of its own, the one under its group of fields in error
+ * (GaiaFieldGroup). React Aria links its own message by `aria-describedby` only, so a screen reader reads it as a
+ * description, not as the error of the field. Undefined while the field is valid or shows no message: React Aria
+ * gives the id only once the message is rendered.
  */
 export function useErrorMessageId(): string | undefined {
   const validation = useContext(FieldErrorContext);
@@ -18,7 +22,8 @@ export function useErrorMessageId(): string | undefined {
   // children of a Select a second time, hidden, to build its collection, outside the Select's own contexts,
   // where a Dialog's text context has a description slot only.
   const text = useContext(TextContext) as { slots?: Record<string, { id?: string } | undefined> } | null;
-  return validation?.isInvalid ? text?.slots?.errorMessage?.id : undefined;
+  const group = useContext(FieldGroupErrorContext);
+  return validation?.isInvalid ? text?.slots?.errorMessage?.id ?? group : undefined;
 }
 
 /** React Aria's TextField, whose input or text area in error points to its message by `aria-errormessage`. */

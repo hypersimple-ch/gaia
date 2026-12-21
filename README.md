@@ -216,6 +216,8 @@ La recette vérifie aussi l’affichage à la demande, la copie et l’effacemen
 
 Dans le tableau Membres, Échap ferme le dialogue « Modifier les droits » et rend le focus au bouton du membre concerné, pas à sa ligne.
 
+La recette suit aussi le trajet d’un avis d’utilisateur, de la console à l’espace et retour. Le fournisseur allume « Recueillir les avis » des Alpes dans la fiche de l’espace ; une personne envoie un avis fictif depuis le chat ; la page « Avis » de la console le montre, avec l’entreprise, la personne, la page et le message. Le Jura, resté éteint, n’a ni « Donner votre avis » ni ligne. Éteint ensuite, le recueil retire la commande de l’espace et garde l’avis reçu. La recette n’imprime jamais le message.
+
 Dans l’onglet Crédits sans cycle actif, la recette retarde une réponse `502` et vérifie que les dernières données restent visibles. Elle utilise « Réessayer » après l’erreur ; elle n’attend pas de bouton d’actualisation pendant le rechargement automatique.
 
 À 320 pixels de large, la recette laisse la notification d’erreur de connexion entrer à l’écran. Elle exige que le texte et le bouton de fermeture soient visibles sans se recouvrir, avec une cible d’au moins 44 × 44 pixels.
