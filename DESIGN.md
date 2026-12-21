@@ -244,11 +244,17 @@ components:
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
     size: "36px"
+  # Survolé, il prend le survol de la couleur primaire, comme le bouton principal.
+  button-send-survol:
+    backgroundColor: "{colors.survol-principal}"
+    textColor: "{colors.blanc}"
+    rounded: "{rounded.controle}"
+    size: "36px"
   button-icon:
     textColor: "{colors.gris-texte}"
     rounded: "{rounded.controle}"
     size: "32px"
-  # Survolé, son pictogramme fonce ou garde sa couleur, selon le bouton : seule sa lisibilité est vérifiée.
+  # Survolé, son pictogramme fonce ou garde sa couleur, selon le bouton : la fiche ne fixe pas sa couleur, seul son contraste est vérifié.
   button-icon-survol:
     rounded: "{rounded.controle}"
     size: "32px"
@@ -472,6 +478,14 @@ components:
     size: "40px"
     borderColor: "{colors.gris-texte}"
     borderWidth: "1px"
+  # Survolé, il prend le fond du bouton secondaire survolé, comme « Nouvelle conversation ».
+  sidebar-rail-new-survol:
+    backgroundColor: "{colors.survol-secondaire}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    size: "40px"
+    borderColor: "{colors.gris-texte}"
+    borderWidth: "1px"
   # Champ de renommage du titre, dans l’en-tête de la conversation.
   title-field:
     backgroundColor: "{colors.blanc}"
@@ -566,7 +580,7 @@ components:
     textColor: "{colors.gris-texte}"
     typography: "{typography.label}"
     padding: "0 10px 11px"
-  # Survolé, son texte prend une teinte intermédiaire (voir plus bas) : seule sa lisibilité est vérifiée.
+  # Survolé, son texte prend une teinte intermédiaire (voir plus bas) : la fiche ne fixe pas sa couleur, seul son contraste est vérifié.
   tab-survol:
     typography: "{typography.label}"
     padding: "0 10px 11px"
