@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { startProviderRecetteHarness } from './recette-provider-harness.mjs';
+import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
 // Browser acceptance for ticket #204: key replacement in Service IA with explicit inter-space scope,
 // safe cancellation, validation controls, real push to Alpes & Jura, unused connection Essais, and
@@ -154,7 +155,8 @@ try {
   await prodConnection.getByRole('heading', { name: 'Production · 2 espaces', level: 4, exact: true }).waitFor();
 
   // A. Remplacer la clé on Orion / Production names Orion / Production, Alpes, and Jura before validation.
-  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  const replaceProdKey = prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true });
+  await replaceProdKey.click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await dialog.getByText('Orion / Production', { exact: true }).waitFor();
@@ -167,9 +169,10 @@ try {
   assert.equal(await keyInput.getAttribute('autocomplete'), 'new-password');
 
   // B. Enter candidate key + click Annuler: zero POST to /rotate and subsequent discovery still sends OLD key.
+  // Neither Escape nor a click beside the dialog loses the key typed (#344).
   await keyInput.fill(prodCandidateKey);
-  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
+  await keepsUnsavedText(dialog, [keyInput], 'Clé tapée');
+  await closesOn('Annuler', dialog, replaceProdKey, 'Clé tapée');
   assert.equal(rotateRequests, 0, 'Cancelling key replacement must send zero rotate requests');
 
   orionAuthLog.length = 0;
@@ -179,11 +182,10 @@ try {
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
   assert.equal(tenantState.jura.connections[prodId].key, prodInitialKey);
 
-  // Reopening verifies rotationKey was cleared on cancel.
-  await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+  // Reopening verifies rotationKey was cleared on cancel: with no key, Escape closes the dialog (#344).
+  await replaceProdKey.click();
   assert.equal(await keyInput.inputValue(), '');
-  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
+  await closesOn('Échap', dialog, replaceProdKey, 'Sans clé');
 
   // C. Remplacer la clé on Orion / Essais names Orion / Essais and states no space uses it.
   await essaisConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
@@ -198,6 +200,7 @@ try {
   await keyInput.fill('trop-court');
   await dialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await dialog.getByText('La clé doit compter de 16 à 512 caractères imprimables, sans espace.').waitFor();
+  await keepsUnsavedText(dialog, [keyInput], 'Clé refusée');
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
   assert.equal(tenantState.jura.connections[prodId].key, prodInitialKey);
 
@@ -240,7 +243,7 @@ try {
   const catalogueSsr = await (await page.request.get(`${origin}/workspaces/alpes/catalogue`)).text();
   assertNoKeyLeak(catalogueSsr, 'SSR /workspaces/alpes/catalogue');
 
-  console.log('OK : recette #204 remplacement de clé (portée inter-espaces Alpes/Jura, Essais sans espace, annulation sans effet, 422, push réel, découverte avec nouvelle clé, écriture seule).');
+  console.log('OK : recette #204 remplacement de clé (portée inter-espaces Alpes/Jura, Essais sans espace, annulation sans effet, clé tapée gardée (#344), 422, push réel, découverte avec nouvelle clé, écriture seule).');
 } finally {
   await harness.close();
 }

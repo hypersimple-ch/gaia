@@ -439,6 +439,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         description="La nouvelle clé est poussée à toutes les instances concernées. Les appels déjà admis conservent leur configuration sans rejeu et les routes inchangées restent approuvées. La révocation de l’ancienne clé chez le service IA externe est une action distincte."
         onClose={closeRotationModal}
         isPending={pending === `rotate:${rotating.connection.id}`}
+        hasUnsavedText={rotationKey.trim() !== ''}
         actions={[
           { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: closeRotationModal },
           { id: 'rotate', label: rotationResults ? 'Réessayer le push' : 'Confirmer la rotation', variant: 'primary', isPending: pending === `rotate:${rotating.connection.id}`, pendingLabel: 'Rotation…', onPress: () => void confirmRotate() },
