@@ -2302,7 +2302,9 @@ async function replay(page) {
   const whitePreview = page.getByRole('region', {name:'Aperçu', exact:true}).getByText('Continuer', {exact:true});
   await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
   const providerDocument = await documentIdentity();
-  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  // « Se déconnecter » is an entry of the menu of the account, behind the line of the account (#346).
+  await page.getByRole('button', {name:/^Compte : /}).click();
+  await page.getByRole('menu', {name:'Compte'}).getByRole('menuitem', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(providerDocument, 'La déconnexion du fournisseur');
   await page.goto(`${supplier}/workspaces/new`);

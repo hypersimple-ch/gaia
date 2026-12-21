@@ -19,13 +19,14 @@
   min-inline-size: 0;
 }
 
-/* The open bar, in that frame. */
+/* The open bar, in that frame. Its top margin puts the middle of the logo 40 px from the top, at the height of
+   the button that folds the bar (#346); what follows the brand stays where it was. */
 .provider-sidebar-open {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
   block-size: 100%;
-  padding: 1.25rem;
+  padding: 0.75rem 1.25rem 1.25rem;
   overflow-y: auto;
   background: linear-gradient(180deg, var(--sidebar-top), var(--sidebar-bottom) 60%);
   border-inline-end: 1px solid var(--border);
@@ -36,6 +37,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  margin-block-end: 0.5rem;
 }
 
 .provider-menu-toggle { display: none; }
@@ -66,55 +68,12 @@
   gap: 0.25rem;
 }
 
+/* The foot of the bar: the line of the account (GaiaAccountLine), 8 px under its line. */
 .provider-sidebar-footer {
   margin-block-start: auto;
-  padding-block-start: 1rem;
+  padding-block-start: 0.5rem;
   border-block-start: 1px solid var(--border);
-  display: grid;
-  gap: 0.75rem;
 }
-
-.provider-operator {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-inline-size: 0;
-}
-
-.provider-operator-initials {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  inline-size: 1.75rem;
-  block-size: 1.75rem;
-  border-radius: 50%;
-  border: 1px solid var(--muted);
-  background: var(--surface);
-  color: var(--foreground);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.provider-operator-meta {
-  display: grid;
-  min-inline-size: 0;
-}
-
-.provider-operator-email {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--foreground);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.provider-operator-role {
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-
-.provider-logout { margin: 0; }
 
 @supports (corner-shape: squircle) {
   .provider-console input.gaia-input { border-radius: 999px; corner-shape: squircle; }
@@ -286,6 +245,7 @@
     border-inline-end: 0;
     border-block-end: 1px solid var(--border);
   }
+  .provider-sidebar-bar { margin-block-end: 0; }
   .provider-brand span { display: none; }
   .provider-brand img { inline-size: 6rem; }
   .provider-menu-toggle { display: inline-flex; }

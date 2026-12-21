@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, createReturnTrail, focusPageTitle, GaiaSidebar, Pictogram, useShownAgain, type GaiaSidebarCommand } from '@gaia/ui';
+import { ActionButton, createReturnTrail, focusPageTitle, GaiaAccountLine, GaiaSidebar, Pictogram, useShownAgain, type GaiaAccount, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
 import { sidebarPreference } from '../lib/sidebar-preference';
 import { consolePageOf, directReturnOf } from '../src/sidebar-return';
@@ -31,12 +31,14 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
 }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const logout = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    // Escape closes the drawer and gives the focus back to « Menu », which opened it.
+    // Escape closes the drawer and gives the focus back to « Menu », which opened it. The menu of the account,
+    // open above its line, takes the key first and keeps it.
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       setOpen(false);
       toggle.current?.focus();
     }
@@ -73,17 +75,14 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     { id: 'service-ia', label: 'Service IA', icon: 'cle', href: '/service-ia', current: section === 'service-ia' },
     { id: 'avis', label: 'Avis', icon: 'avis', href: '/avis', current: section === 'avis' },
   ];
-  // The initials of the rail open a menu with what the foot of the bar shows: who is signed in, and the way out.
-  const account = {
+  // The account (#346): the line at the foot of the bar and the initials of the rail show who is signed in and
+  // open the same menu, whose only entry is the way out. The console has nothing else to offer there: its
+  // account is the one set on the server. « Se déconnecter » sends the form below, with its token.
+  const account: GaiaAccount = {
     initials: initialsOf(email),
     address: email,
     detail: 'Super administrateur',
-    action: (
-      <form className="provider-logout" action="/api/logout" method="post">
-        <input type="hidden" name="csrf" value={csrf} />
-        <ActionButton type="submit" variant="primary" fullWidth>Se déconnecter</ActionButton>
-      </form>
-    ),
+    entries: [{ id: 'sortie', label: 'Se déconnecter', icon: 'sortie', onAction: () => logout.current?.requestSubmit() }],
   };
 
   return (
@@ -149,20 +148,14 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
               <span>Avis</span>
             </a>
           </nav>
+          {/* The menu of the account opens 8 px above the line of this foot: 17 px above the line of the account. */}
           <div className="provider-sidebar-footer">
-            <div className="provider-operator">
-              <span className="provider-operator-initials" aria-hidden="true">{initialsOf(email)}</span>
-              <div className="provider-operator-meta">
-                <span className="provider-operator-email" title={email}>{email}</span>
-                <span className="provider-operator-role">Super administrateur</span>
-              </div>
-            </div>
-            <form className="provider-logout" action="/api/logout" method="post">
-              <input type="hidden" name="csrf" value={csrf} />
-              <ActionButton type="submit" variant="secondary">Se déconnecter</ActionButton>
-            </form>
+            <GaiaAccountLine menuOffset={17} />
           </div>
         </div>
+        <form ref={logout} action="/api/logout" method="post" hidden>
+          <input type="hidden" name="csrf" value={csrf} />
+        </form>
       </div>
     </GaiaSidebar>
   );
