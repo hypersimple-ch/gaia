@@ -75,6 +75,30 @@ export default async function replayFeedback(page, { supplier, email, workspaces
     if (message !== feedbackMessage) throw Error(`${subject} : le message affiché n’est pas celui envoyé`);
   }
 
+  // A message written and not sent (#343): neither Escape nor a click beside « Votre avis sur Gaia » loses it or moves
+  // the focus. Its text is compared, never quoted in the error.
+  async function keepsMessage(dialog, subject) {
+    const field = dialog.getByRole('textbox', { name: 'Votre message', exact: true });
+    for (const [gesture, dismissal] of [['Échap', () => page.keyboard.press('Escape')], ['Clic à côté', () => page.mouse.click(1, 1)]]) {
+      await dismissal();
+      // Longer than the exit of a dialog.
+      await page.waitForTimeout(600);
+      if (!await dialog.isVisible()) throw Error(`${subject} : ${gesture} ferme « Votre avis sur Gaia »`);
+      if (await field.inputValue() !== feedbackMessage) throw Error(`${subject} : ${gesture} perd le message`);
+      if (!await field.evaluate(element => element === document.activeElement)) throw Error(`${subject} : ${gesture} déplace le focus`);
+    }
+  }
+
+  // The dialog closed, the focus is back on « Donner votre avis », on a phone in « Navigation » still open.
+  async function closed(dialog, subject) {
+    await dialog.waitFor({ state: 'hidden' });
+    try {
+      await page.waitForFunction(element => element === document.activeElement, await opener.elementHandle({ timeout: 5000 }), { timeout: 5000 });
+    } catch (error) {
+      throw Error(`${subject} : le focus n’est pas revenu à « Donner votre avis »`, { cause: error });
+    }
+  }
+
   // Collection off, as both espaces start: neither shows the command.
   await expectCommand(collecting, false, 'Recueil éteint au départ');
   await expectCommand(silent, false, 'Recueil éteint au départ');
@@ -86,8 +110,41 @@ export default async function replayFeedback(page, { supplier, email, workspaces
   await hydrated(opener);
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'Votre avis sur Gaia', exact: true });
-  await dialog.getByRole('textbox', { name: 'Votre message', exact: true }).fill(feedbackMessage);
-  await dialog.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  const message = dialog.getByRole('textbox', { name: 'Votre message', exact: true });
+  const send = dialog.getByRole('button', { name: 'Envoyer', exact: true });
+  await message.fill(feedbackMessage);
+  await keepsMessage(dialog, 'Message tapé');
+  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await closed(dialog, '« Annuler »');
+  // Opened again, the field is empty; spaces alone are no text to keep.
+  await opener.click();
+  if (await message.inputValue()) throw Error('« Votre avis sur Gaia » se rouvre avec le message abandonné');
+  await message.fill('   ');
+  await page.keyboard.press('Escape');
+  await closed(dialog, 'Échap sans texte');
+
+  // On a phone, « Navigation » stays open under the dialog, Escape included.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await opener.click();
+  await message.fill(feedbackMessage);
+  await keepsMessage(dialog, 'Message tapé à 390 px');
+  await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await closed(dialog, '« Annuler » à 390 px');
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await page.setViewportSize(viewport);
+
+  // A sending that fails, never reaching the espace, keeps the message; the next one leaves.
+  await opener.click();
+  await message.fill(feedbackMessage);
+  const failing = `${collecting.origin}/api/feedback`;
+  await page.route(failing, route => route.fulfill({ status: 503 }));
+  await send.click();
+  await dialog.getByText('Le message n’est pas parti. Votre texte est gardé : réessayez.', { exact: true }).waitFor();
+  await page.unroute(failing);
+  await keepsMessage(dialog, 'Envoi raté');
+  await send.click();
   await page.getByRole('region', { name: 'Notifications' }).getByText('Merci, votre message est envoyé.', { exact: true }).waitFor();
   await dialog.waitFor({ state: 'hidden' });
 
