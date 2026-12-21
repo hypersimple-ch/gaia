@@ -124,9 +124,14 @@ export function consoleFailure(shown) {
 // corrigée for nuit, and for each nuance de marque (`nuances`, the names of the palette colours that follow
 // the hue of the couleur primaire) the shade the apparence module derives from its couleur primaire at the
 // lightness of that colour, as the theme of the espace does (packages/ui/src/theme.ts). Under Gaia par défaut,
-// they are the palette colours themselves.
+// they are the palette colours themselves. survol-principal, the hover of a primary button, is its couleur
+// primaire corrigée mixed towards the colour of its text (or the other way), as its theme sets it, if DESIGN.md
+// names it.
 export function shadesOf(couleurPrimaire, colors, nuances) {
   const shades = { nuit: paintedPrimary(couleurPrimaire) };
+  if (typeof colors['survol-principal'] === 'string') {
+    shades['survol-principal'] = rgbToHex(hexToRgb(brandActionPalette(correctedPrimary(couleurPrimaire)).hover));
+  }
   const shade = brandShades(couleurPrimaire);
   for (const token of nuances) {
     if (typeof colors[token] === 'string' && isHexColour(colors[token])) shades[token] = rgbToHex(hexToRgb(shade(colors[token])));

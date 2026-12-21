@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { paintedPrimary, shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
-import { focusFindings, focusRules, forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
+import { focusFindings, focusRules, forcedColoursFindings, legibilityFindings, surfaceBehind, toldByText, withFills } from './contrast.mjs';
 import { DesignError, readExceptions, readNuances, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 import { movementsOf, reducedMotionFindings } from './motion.mjs';
@@ -158,6 +158,7 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
         const style = Object.fromEntries(properties.map((property) => [property, computed.getPropertyValue(property)]));
         elements.push({
           label: describe(element), box: boxOf(element), width, height, style, node: surfaces.node(element), button: roles.get(element) === 'button',
+          hovered: element.matches(':hover'),
         });
       }
       return { selector, elements };
@@ -1089,10 +1090,11 @@ const continuous = ['squircle', 'superellipse(2)'];
 // names a face after the variable that loads it: « geistMono » for « Geist Mono »).
 const firstFamily = (families) => families.split(',')[0].trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\s+/g, '').toLowerCase();
 
-// The colours of the displayed espace that nuit and the nuances de marque stand for, as expected colours.
-// Under Gaia par défaut, they are the tokens themselves, named as DESIGN.md names them.
+// The colours of the displayed espace that nuit, survol-principal and the nuances de marque stand for, as
+// expected colours. Under Gaia par défaut, they are the tokens themselves, named as DESIGN.md names them.
 function espaceColours(colors, nuances, apparence) {
-  const labelOf = (token) => (token === 'nuit' ? 'couleur primaire de l’espace' : 'nuance de la couleur primaire');
+  const labels = { nuit: 'couleur primaire de l’espace', 'survol-principal': 'survol de la couleur primaire de l’espace' };
+  const labelOf = (token) => labels[token] ?? 'nuance de la couleur primaire';
   return Object.fromEntries(Object.entries(shadesOf(apparence.couleurPrimaire, colors, nuances)).map(([token, hex]) => {
     const own = typeof colors[token] === 'string' && colors[token].toUpperCase() === hex;
     return [token, { rgb: hexToRgb(hex), label: own ? `${token} ${colors[token]}` : `${labelOf(token)} ${hex} (${token})` }];
@@ -1151,8 +1153,9 @@ function* mismatches(expected, { style, width, height, through, button }, espace
   const { rounded, typography, minHeight, size, padding } = expected;
   const [backgroundColor, borderColor] = [expected.backgroundColor, expected.borderColor]
     .map((colour) => (colour && espace[colour.token]) ?? colour);
-  // A text in blanc on nuit follows the espace too: blanc stands for the text its theme sets on its couleur primaire.
-  const textColor = expected.textColor?.token === 'blanc' && expected.backgroundColor?.token === 'nuit'
+  // A text in blanc on nuit, or on its hover, follows the espace too: blanc stands for the text its theme sets on
+  // its couleur primaire.
+  const textColor = expected.textColor?.token === 'blanc' && ['nuit', 'survol-principal'].includes(expected.backgroundColor?.token)
     ? onNuit : (expected.textColor && espace[expected.textColor.token]) ?? expected.textColor;
   const background = backgroundColor && otherBackground(style, through, backgroundColor);
   if (background) yield { rule: 'fond', what: 'fond', found: background, expected: backgroundColor.label };
@@ -1458,6 +1461,12 @@ export function screenCheck(header) {
     }
     // Under reduced motion, what the page has moved since it opened, and still moves.
     const movements = forcedColours ? await page.evaluate(movementsOf) : [];
+    // In a state the pointer holds, the control it holds: the innermost control under it, read before anything moves.
+    const held = survol && !forcedColours ? await page.evaluate((elements) => {
+      const under = elements.map((element) => element.matches(':hover'));
+      return under.findIndex((hovered, index) => hovered
+        && !elements.some((other, position) => under[position] && other !== elements[index] && elements[index].contains(other)));
+    }, interactive.map(({ element }) => element)) : -1;
     try {
       // The findings of a rule that exceptions name come from a gathering in which they exempt their elements,
       // as an exception of every rule would; those of the other rules, from the gathering without them.
@@ -1485,11 +1494,16 @@ export function screenCheck(header) {
       const findings = [others, ...readings.filter((reading) => reading !== others)].flatMap((reading) => judged.get(reading));
       findings.push(...focusFindings(focus, { apparence }));
       // On a laptop's width, but not on a phone's nor on a large screen, and unless the pointer holds the state.
-      if (!forcedColours && !narrow && !wide && !survol) findings.push(...await hoverFindings(readings.filter((reading) => !reading.decodeLogo || reading === others)));
+      const hoverReadings = readings.filter((reading) => !reading.decodeLogo || reading === others);
+      if (!forcedColours && !narrow && !wide && !survol) findings.push(...await hoverFindings(hoverReadings));
+      // The control the pointer holds is measured as a hovered one: its pale fill is not its boundary if, at rest,
+      // it paints nothing distinct. The pointer leaves it last, once all the rest is measured.
+      const bareHeld = held >= 0 ? await bareAtRest(held, hoverReadings) : new Set();
+      const kept = findings.filter((finding) => !(finding.rule === 'contraste-controle' && bareHeld.has(finding.element)));
       // A rule an exception could not name would be a rule no exception can silence.
-      const unnamed = findings.find((finding) => !screenRules.includes(finding.rule));
+      const unnamed = kept.find((finding) => !screenRules.includes(finding.rule));
       if (unnamed) throw Error(`règle « ${unnamed.rule} » absente de screenRules (scripts/check-design/design.mjs).`);
-      return findings;
+      return kept;
     } finally {
       await Promise.all(interactive.map(({ element }) => element.dispose()));
     }
@@ -1500,11 +1514,25 @@ export function screenCheck(header) {
         .filter((finding) => (reading.rule ? finding.rule === reading.rule : !oneRule.has(finding.rule)))]));
     }
 
-    // With the pointer over each control in turn, what it changes: the findings of the component entries, of the
-    // apparence and of the contrast of the texts and of the boundary of the control, as the hover shows them,
-    // which the same control did not give at rest (#320). Each reading measures the control as it does the page,
-    // with its exceptions. The pointer goes over the middle of the box that draws the control, brought into
-    // view; a control something else covers there is not hovered. The pointer is then put back in the corner.
+    // The labels of the controls that paint nothing distinct in gatherings of one control: told by their text
+    // alone, the fill they take under the pointer is no boundary (toldByText).
+    function bareIn(gatherings) {
+      return new Set(gatherings.flatMap((gathering) => (gathering.skipped ? [] : [...toldByText(gathering.legibility)])));
+    }
+
+    // The control of `interactive` at `index`, which the pointer holds, measured at rest, the pointer put back in
+    // the corner: its label, if it then paints nothing distinct.
+    async function bareAtRest(index, readings) {
+      await page.mouse.move(0, 0);
+      return bareIn(await gather(readings.map((reading, position) => ({ ...reading, decodeLogo: false, hovered: index, settle: position === 0 }))));
+    }
+
+    // With the pointer over each control in turn, what it changes: the findings of the component entries (their
+    // -survol variants in their place), of the apparence and of the contrast of the texts and of the boundary of
+    // the control, as the hover shows them, which the same control did not give at rest (#320); the pale fill of
+    // a control that paints nothing distinct at rest is no boundary. Each reading measures the control as it does
+    // the page, with its exceptions. The pointer goes over the middle of the box that draws the control, brought
+    // into view; a control something else covers there is not hovered. The pointer is then put back in the corner.
     async function hoverFindings(readings) {
       const own = readings.map((reading) => ({ ...reading, decodeLogo: false }));
       const keyOf = ({ rule, component, selector, element, property, found, expected }) => JSON.stringify([rule, component, selector, element, property, found, expected]);
@@ -1519,7 +1547,9 @@ export function screenCheck(header) {
         await page.mouse.move(point.x, point.y);
         const over = await gather(own.map((reading, index) => ({ ...reading, hovered, settle: index === 0 })));
         const known = new Set([...judgedBy(own, rest).values()].flat().map(keyOf));
+        const bare = bareIn(rest);
         for (const finding of [...judgedBy(own, over).values()].flat()) {
+          if (finding.rule === 'contraste-controle' && bare.has(finding.element)) continue;
           const key = keyOf(finding);
           if (!known.has(key) && !found.has(key)) found.set(key, { ...finding, message: `au survol : ${finding.message}` });
         }
@@ -1534,15 +1564,18 @@ export function screenCheck(header) {
       const findings = [];
       const surfaces = withFills(collected.surfaces);
       for (const [index, component] of compared.entries()) {
-        // At a phone's width, the phone variant of an entry takes its place.
-        const applied = (narrow && component.phone) || component;
+        // At a phone's width, the phone variant of an entry takes its place; on an element under the pointer, its
+        // hover variant.
+        const atWidth = (narrow && component.phone) || component;
         if (collected.components[index].matched) {
           shownComponents.add(component);
-          shownComponents.add(applied);
+          shownComponents.add(atWidth);
         }
         for (const { selector, unreadable, elements } of collected.components[index].selectors) {
           if (unreadable) throw new DesignError(`selecteurs.${component.name}, dans DESIGN.md : « ${selector} » n’est pas un sélecteur CSS lisible.`);
           for (const element of elements) {
+            const applied = (element.hovered && component.hover) || atWidth;
+            shownComponents.add(applied);
             const through = shownThrough(surfaces, element.node);
             for (const { rule, what, found, expected } of mismatches(applied.expected, { ...element, through }, espace, onNuit)) {
               findings.push({
@@ -1634,6 +1667,13 @@ export function screenCheck(header) {
         message: `fiche « ${phone.name} » : les sélecteurs de « ${name} » ne désignent aucun élément des écrans ouverts à ${phoneWidth} px ; à corriger, ou à retirer.`,
       });
     }
+    // A hover variant is shown when an element of its entry is under the pointer.
+    for (const { name, hover } of compared.filter((entry) => entry.hover && !shownComponents.has(entry.hover))) {
+      findings.push({
+        rule: 'non-affichee', component: hover.name, file: 'DESIGN.md', line: header.lineOf(['components', hover.name]),
+        message: `fiche « ${hover.name} » : aucun élément de « ${name} » n’a été survolé sur les écrans ouverts ; à corriger, ou à retirer.`,
+      });
+    }
     for (const exception of exceptions.filter((entry) => !usedExceptions.has(entry))) {
       findings.push({
         rule: 'exception', selector: exception.selector, file: 'DESIGN.md', line: exception.line,
@@ -1641,7 +1681,7 @@ export function screenCheck(header) {
       });
     }
     const planned = components.filter((component) => component.planned)
-      .flatMap((component) => [component.name, ...(component.phone ? [component.phone.name] : [])]);
+      .flatMap((component) => [component.name, ...[component.phone, component.hover].filter(Boolean).map(({ name }) => name)]);
     return { findings, planned };
   }
 

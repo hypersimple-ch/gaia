@@ -1901,8 +1901,8 @@ test('survol: what is already reported at rest is not reported again on hover', 
 
 test('survol: the entry whose selectors match the hovered control applies, and counts as shown', async (t) => {
   const design = {
-    components: { bouton: { backgroundColor: '{colors.blanc}' }, 'bouton-survol': { backgroundColor: '{colors.nuit}' } },
-    selecteurs: { bouton: ['button:not(:hover)'], 'bouton-survol': ['button:hover'] },
+    components: { bouton: { backgroundColor: '{colors.blanc}' }, 'bouton-actif': { backgroundColor: '{colors.nuit}' } },
+    selecteurs: { bouton: ['button:not(:hover)'], 'bouton-actif': ['button:hover'] },
   };
   const page = (fill) => `<style>button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 } button:hover { background: ${fill}; color: #FFFFFF }</style>
     <button>Bouton</button>`;
@@ -1910,7 +1910,113 @@ test('survol: the entry whose selectors match the hovered control applies, and c
   assert.deepEqual(silent.findings.filter(({ rule }) => rule === 'fond'), []);
   assert.deepEqual(silent.coverage, []);
   const off = await run(t, { ...design, all: true, pages: [page('#0F1115')] });
-  assert.deepEqual(off.findings.filter(({ rule }) => rule === 'fond').map(({ component, found }) => [component, found]), [['bouton-survol', '#0F1115']]);
+  assert.deepEqual(off.findings.filter(({ rule }) => rule === 'fond').map(({ component, found }) => [component, found]), [['bouton-actif', '#0F1115']]);
+});
+
+// A button, white at rest, filled with `over` under the pointer: what the entry `bouton` and its variant
+// `bouton-survol` (nuit) find of its fill, « au survol » marking a finding of the hover.
+const fillsOf = async (t, { rest = '#FFFFFF', over, width = 1366 }) => (await run(t, {
+  components: { bouton: { backgroundColor: '{colors.blanc}' }, 'bouton-survol': { backgroundColor: '{colors.nuit}' } },
+  selecteurs: { bouton: ['button'] }, all: true, width,
+  pages: [`<style>button { border: 1px solid #0F1115; background: ${rest}; color: #0F1115 } button:hover { background: ${over}; color: #FFFFFF }</style>
+    <button>Bouton</button>`],
+})).findings.filter(({ rule }) => rule === 'fond').map(({ component, found, message }) => `${message.startsWith('au survol') ? 'au survol ' : ''}${component} ${found}`);
+
+test('survol: an entry <name>-survol replaces <name> on the control under the pointer, at 1366 px; <name> applies at rest', async (t) => {
+  assert.deepEqual(await fillsOf(t, { over: '#263E6C' }), []);
+  assert.deepEqual(await fillsOf(t, { over: '#0F1115' }), ['au survol bouton-survol #0F1115']);
+  assert.deepEqual(await fillsOf(t, { rest: '#263E6C', over: '#263E6C' }), ['bouton #263E6C']);
+  assert.deepEqual(await fillsOf(t, { over: '#0F1115', width: 390 }), []);
+});
+
+test('survol: a -survol entry that no control under the pointer shows is reported on its DESIGN.md line; one of a prevue entry is prevue', async (t) => {
+  const { coverage, planned, root } = await run(t, {
+    components: {
+      carte: { width: '420px' }, 'carte-survol': { width: '420px' },
+      future: { width: '10px' }, 'future-survol': { width: '10px' },
+    },
+    selecteurs: { carte: ['.carte'], future: 'prevue' },
+    pages: ['<div class="carte" style="width: 420px">Carte</div>'],
+  });
+
+  const lines = readFileSync(join(root, 'DESIGN.md'), 'utf8').split('\n');
+  assert.deepEqual(coverage.map(({ rule, component, line }) => [rule, component, lines[line - 1].trim()]),
+    [['non-affichee', 'carte-survol', 'carte-survol:']]);
+  assert.deepEqual(planned, ['future', 'future-survol']);
+});
+
+test('survol: a -survol entry in selecteurs, without the entry it varies, or varying a variant, stops the inspection', async (t) => {
+  const carte = { width: '1px' };
+  await unreadable(t, { components: { carte, 'carte-survol': carte }, selecteurs: { carte: ['.carte'], 'carte-survol': ['.carte:hover'] } });
+  await unreadable(t, { components: { 'carte-survol': carte }, selecteurs: {} });
+  await unreadable(t, { components: { carte, 'carte-telephone': carte, 'carte-telephone-survol': carte }, selecteurs: { carte: ['.carte'] } });
+  await unreadable(t, { components: { carte, 'carte-survol': carte, 'carte-survol-telephone': carte }, selecteurs: { carte: ['.carte'] } });
+});
+
+// A page whose control is held under the pointer, as a state that keeps it there (`survol`), inspected.
+async function heldUnder(t, header, body, selector) {
+  const check = screenCheck(readHeader(designRoot(t, header)));
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>* { box-sizing: border-box; margin: 0; }</style>${body}`);
+  await page.hover(selector);
+  return check.inspect(page, gaiaParDefaut, { survol: true });
+}
+
+test('survol: in a state the pointer holds, the control under it takes its -survol entry', async (t) => {
+  const header = { components: { bouton: { backgroundColor: '{colors.blanc}' }, 'bouton-survol': { backgroundColor: '{colors.nuit}' } }, selecteurs: { bouton: ['button'] } };
+  const page = (over) => `<style>button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 } .tenu:hover { background: ${over}; color: #FFFFFF }</style>
+    <button class="tenu">Tenu</button> <button>Libre</button>`;
+  const fills = async (over) => (await heldUnder(t, header, page(over), '.tenu')).filter(({ rule }) => rule === 'fond').map(({ component, found }) => `${component} ${found}`);
+  assert.deepEqual(await fills('#263E6C'), []);
+  assert.deepEqual(await fills('#0F1115'), ['bouton-survol #0F1115']);
+});
+
+// Two pictogram buttons, which show nothing but their pictogram at rest, and two whose readable border draws
+// them; under the pointer, each takes a pale fill (#F1F4F8, 1.1:1 on white), or its border goes pale (#C3CCD7).
+const square = '<svg width="16" height="16" aria-hidden="true"><rect width="16" height="16" fill="currentColor"/></svg>';
+const paleOnHover = `<style>
+    button { border: 0; background: transparent; color: #0F1115; padding: 8px }
+    .bord { border: 1px solid #8A92A0; background: #FFFFFF }
+    .fond:hover { background: #F1F4F8 }
+    .bord.fond:hover { border-color: #8A92A0 }
+    .pale:hover { border-color: #C3CCD7 }
+  </style>
+  <button class="fond" aria-label="Pictogramme au fond pâle">${square}</button>
+  <button class="fond pale" aria-label="Pictogramme seul">${square}</button>
+  <button class="bord fond" aria-label="Contour gardé">${square}</button>
+  <button class="bord pale" aria-label="Contour pâli">${square}</button>`;
+
+test('survol: the pale fill a control takes only under the pointer is a sign of hover, not its boundary; a boundary it has at rest is still measured', async (t) => {
+  assert.deepEqual(await legibility(t, paleOnHover, { rules: ['contraste-controle'] }), ['contraste-controle button.bord.pale « Contour pâli »']);
+});
+
+test('survol: in a state the pointer holds, the pale fill of the control under it is not its boundary either', async (t) => {
+  const controls = async (selector) => (await heldUnder(t, { components: {}, selecteurs: {} }, paleOnHover, selector))
+    .filter(({ rule }) => rule === 'contraste-controle').map(({ element }) => element);
+  assert.deepEqual(await controls('[aria-label="Pictogramme au fond pâle"]'), []);
+  assert.deepEqual(await controls('[aria-label="Contour pâli"]'), ['button.bord.pale « Contour pâli »']);
+});
+
+// survol-principal, the hover of a primary button, under each apparence: the couleur primaire corrigée mixed 15 %
+// towards the colour of its text, as the theme of the espace does (packages/provisioning/src/appearance.js),
+// written here by hand; the text on it is the one the theme sets on the couleur primaire.
+test('survol-principal stands for the hover of the primary button of the displayed espace, with its text', async (t) => {
+  const byName = Object.fromEntries(apparences.map((apparence) => [apparence.nom, apparence]));
+  const entry = { backgroundColor: '{colors.survol-principal}', textColor: '{colors.blanc}' };
+  const colors = { ...tokens.colors, 'survol-principal': '#475B82' };
+  for (const [nom, fill, text] of [
+    ['Gaia par défaut', '#475B82', '#FFFFFF'], ['Jaune', '#CEAB41', '#000000'], ['Presque noir', '#353535', '#FFFFFF'],
+    ['Rouge', '#D76158', '#000000'], ['Gris', '#5D5D5D', '#FFFFFF'],
+  ]) {
+    const findings = async (background, colour) => (await run(t, {
+      colors, components: { piece: entry }, selecteurs: { piece: ['.piece'] }, apparence: byName[nom],
+      pages: [`<div class="piece" style="background: ${background}; color: ${colour}">Texte</div>`],
+    })).findings.filter((finding) => finding.component === 'piece').map((finding) => finding.rule);
+    assert.deepEqual(await findings(fill, text), [], nom);
+    if (nom !== 'Gaia par défaut') assert.deepEqual(await findings('#475B82', text), ['fond'], nom);
+    assert.deepEqual(await findings(fill, text === '#FFFFFF' ? '#000000' : '#FFFFFF'), ['texte'], nom);
+  }
 });
 
 test('survol: an exception of DESIGN.md that names a hover silences its rule on hover', async (t) => {

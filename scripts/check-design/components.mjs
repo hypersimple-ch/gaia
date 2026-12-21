@@ -108,44 +108,51 @@ function expectedOf(tokens, name, entry) {
   return expected;
 }
 
-// The suffix of the variant of an entry for a phone's width: `login-card-telephone` takes the place of
-// `login-card` there, on the elements of its selectors.
-const phoneSuffix = '-telephone';
+// The suffixes of the variants of an entry: `login-card-telephone` takes the place of `login-card` at a phone's
+// width, `button-primary-survol` that of `button-primary` on a control under the pointer (#320), on the elements
+// of its selectors.
+const variantSuffixes = { phone: '-telephone', hover: '-survol' };
+const variantWords = { phone: 'pour téléphone', hover: 'de survol' };
+const suffixOf = (name) => Object.entries(variantSuffixes).find(([, suffix]) => name.endsWith(suffix));
 
-// The component entries of a DESIGN.md header: for each, what it expects and where it shows, and its variant
-// for a phone (`phone`: its name and what it expects), if it has one. A `selecteurs` key that does not cover
-// exactly the component entries but their phone variants, which take the selectors of their entry, stops
-// the check: an entry nobody linked to the screen would otherwise pass unseen.
+// The component entries of a DESIGN.md header: for each, what it expects and where it shows, and its variants
+// for a phone (`phone`) and under the pointer (`hover`): their name and what they expect, if it has them. A
+// `selecteurs` key that does not cover exactly the component entries but their variants, which take the
+// selectors of their entry, stops the check: an entry nobody linked to the screen would otherwise pass unseen.
 export function readComponents({ tokens }) {
   const components = tokens.components ?? {};
   if (!isTable(components)) fail('components, dans DESIGN.md, doit être une table de fiches de composants.');
   const selecteurs = tokens.selecteurs ?? {};
   if (!isTable(selecteurs)) fail(`selecteurs, dans DESIGN.md, doit être une table fiche : liste de sélecteurs CSS, ou ${planned}.`);
   const variants = new Map();
-  for (const name of Object.keys(components).filter((key) => key.endsWith(phoneSuffix))) {
-    const base = name.slice(0, -phoneSuffix.length);
-    if (base.endsWith(phoneSuffix)) fail(`la fiche « ${name} » de DESIGN.md : une variante pour téléphone n’a pas elle-même de variante.`);
+  const variantNames = new Set();
+  for (const name of Object.keys(components)) {
+    const [kind, suffix] = suffixOf(name) ?? [];
+    if (!kind) continue;
+    const base = name.slice(0, -suffix.length);
+    const words = variantWords[kind];
+    if (suffixOf(base)) fail(`la fiche « ${name} » de DESIGN.md : une variante ${words} n’a pas elle-même de variante.`);
     if (!Object.hasOwn(components, base)) {
-      fail(`la fiche « ${name} » de DESIGN.md est la variante pour téléphone de « ${base} », qui n’est pas une fiche de components.`);
+      fail(`la fiche « ${name} » de DESIGN.md est la variante ${words} de « ${base} », qui n’est pas une fiche de components.`);
     }
     if (Object.hasOwn(selecteurs, name)) {
-      fail(`selecteurs, dans DESIGN.md, nomme « ${name} » : une variante pour téléphone prend les sélecteurs de sa fiche, « ${base} ».`);
+      fail(`selecteurs, dans DESIGN.md, nomme « ${name} » : une variante ${words} prend les sélecteurs de sa fiche, « ${base} ».`);
     }
-    variants.set(base, name);
+    variants.set(base, { ...variants.get(base), [kind]: name });
+    variantNames.add(name);
   }
   for (const name of Object.keys(selecteurs)) {
     if (!Object.hasOwn(components, name)) fail(`selecteurs, dans DESIGN.md, nomme « ${name} », qui n’est pas une fiche de components.`);
   }
-  const variantNames = new Set(variants.values());
   return Object.entries(components).filter(([name]) => !variantNames.has(name)).map(([name, entry]) => {
     const expected = expectedOf(tokens, name, entry);
     if (!Object.hasOwn(selecteurs, name)) {
       fail(`la fiche « ${name} » de DESIGN.md manque à selecteurs : y donner sa liste de sélecteurs CSS, ou ${planned}.`);
     }
-    const variant = variants.get(name);
-    return {
-      name, planned: selecteurs[name] === planned, selectors: selectorsOf(name, selecteurs[name]), expected,
-      phone: variant ? { name: variant, expected: expectedOf(tokens, variant, components[variant]) } : null,
+    const variant = (kind) => {
+      const own = variants.get(name)?.[kind];
+      return own ? { name: own, expected: expectedOf(tokens, own, components[own]) } : null;
     };
+    return { name, planned: selecteurs[name] === planned, selectors: selectorsOf(name, selecteurs[name]), expected, phone: variant('phone'), hover: variant('hover') };
   });
 }

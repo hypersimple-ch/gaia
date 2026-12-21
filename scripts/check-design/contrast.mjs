@@ -170,6 +170,14 @@ export function legibilityFindings(survey, { apparence, destructive }) {
   return findings;
 }
 
+// The labels of the controls of a surveyed page that paint nothing distinct: each is told by its text alone. A
+// fill such a control takes under the pointer is a sign of hover, not its boundary: WCAG asks no contrast of a
+// hover indicator (understanding of 1.4.11, #320).
+export function toldByText(survey) {
+  const nodes = withFills(survey.nodes);
+  return new Set(survey.controls.filter(({ marks }) => !clearestOf(nodes, marks)).map(({ label }) => label));
+}
+
 // The rules of the focus indicator, measured on their own, after every other reading of a page.
 export const focusRules = ['contraste-focus', 'focus-coupe', 'focus-navigateur'];
 
