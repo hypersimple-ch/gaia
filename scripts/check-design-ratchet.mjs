@@ -90,9 +90,9 @@ function listOf(folder) {
 
 const known = listOf(root) ?? stop(name, `liste des écarts connus introuvable (${join(root, listName)}).`);
 // A check without a list runs with --strict: its findings are no longer the ratchet's to judge.
-for (const list of ['code', 'screen']) {
-  if (values[list] !== undefined && known[list] === undefined) {
-    stop(name, `pnpm ${checks[list]} n’a plus de liste d’écarts connus dans ${listName} : elle tourne en --strict, sans cliquet.`);
+for (const [option, check] of Object.entries(checks)) {
+  if (values[option] !== undefined && known[option] === undefined) {
+    stop(name, `pnpm ${check} n’a plus de liste d’écarts connus dans ${listName} : elle tourne en --strict, sans cliquet.`);
   }
 }
 

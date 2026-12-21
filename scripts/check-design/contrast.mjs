@@ -209,8 +209,10 @@ export function legibilityFindings(survey, { apparence, destructive }) {
   // as 1.5:1 makes in lightness there, under each vision (#257): a hue a colour-blind person still sees.
   const apart = destructive && distinctionGap(destructive.rgb);
   for (const { label, node } of destructive ? survey.primaryFills : []) {
+    // Under a gradient, the colour of the fill that comes closest to the destructive action.
     const confused = backdrop(nodes, node)?.map((seen) => ({ seen, ratio: ratioOf(seen, destructive.rgb), ...colourGap(seen, destructive.rgb) }))
-      .find(({ ratio, gap }) => ratio < thresholds.distinction && gap < apart);
+      .filter(({ ratio, gap }) => ratio < thresholds.distinction && gap < apart)
+      .reduce((closest, found) => (!closest || found.gap < closest.gap ? found : closest), null);
     if (!confused) continue;
     const found = `${hexOf(confused.seen)} contre ${destructive.label} (${showRatio(confused.ratio)}, écart de couleur ${showGap(confused.gap)} en ${confused.vision})`;
     add('distinction-destructive', label, found, `${showRatio(thresholds.distinction)} ou écart de couleur ${showGap(apart, Math.ceil)}`,
