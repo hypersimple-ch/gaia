@@ -65,12 +65,14 @@ export const plantedPage = 'apps/web/app/(tenant)/connexion/page.tsx';
 // The drift as it is planted, at the end of the connexion panel: one element per drift (see `drifts`), a
 // rule that rounds the large primary buttons of this panel only, one that passes a pale couleur primaire
 // to the selection indicator alone, as the theme of an espace passes its own to a screen, two that give
-// the planted link the ring of the browser and make the planted block cut it, and one that makes the planted
-// link illegible under the pointer. In a block of its own: under the panel, a link would take its links' look.
+// the planted link the ring of the browser and make the planted block cut it, and two that give the planted
+// link the colour of the text around it and make it illegible under the pointer (in the stylesheet: a colour of
+// its style attribute would win over its :hover rule). In a block of its own: under the panel, a link would take
+// its links' look.
 const plant = `      <div id="derive">
-        <style>{\`.auth-panel:has(#derive) .gaia-action-button[data-variant="primary"][data-size="lg"] { border-radius: 4px; } #derive-selection { --gaia-accent: #FFF3B0; } #derive { overflow: hidden; } #derive-sans-fiche:focus-visible { outline-style: auto; } #derive-sans-fiche:hover { color: #FFF3B0; }\`}</style>
+        <style>{\`.auth-panel:has(#derive) .gaia-action-button[data-variant="primary"][data-size="lg"] { border-radius: 4px; } #derive-selection { --gaia-accent: #FFF3B0; } #derive { overflow: hidden; } #derive-sans-fiche:focus-visible { outline-style: auto; } #derive-sans-fiche { color: inherit; } #derive-sans-fiche:hover { color: #FFF3B0; }\`}</style>
         <span id="derive-nuit" style={{ display: "block", height: 2, background: "#263E6C" }} />
-        <a id="derive-sans-fiche" href="#derive" style={{ color: "inherit" }}>Lien planté</a>
+        <a id="derive-sans-fiche" href="#derive">Lien planté</a>
         <p id="derive-texte" style={{ maxWidth: "4rem", overflow: "hidden", whiteSpace: "nowrap" }}>Texte planté trop long pour sa boîte</p>
         <span id="derive-selection" aria-current="true" style={{ display: "block", width: 32, height: 4, background: "var(--gaia-accent)" }} />
       </div>

@@ -130,8 +130,10 @@ test('the drift is planted in the connexion page of a copy, once, and only there
     assert.match(planted, /id="derive-selection" aria-current="true" style=\{\{[^}]*background: "var\(--gaia-accent\)"/);
     // The planted link shows the ring of the browser, and the planted block, which clips what passes it, cuts it.
     assert.match(planted, /#derive \{ overflow: hidden; \} #derive-sans-fiche:focus-visible \{ outline-style: auto; \}/);
-    // Under the pointer, it turns #FFF3B0, 1.12:1 on white.
-    assert.match(planted, /#derive-sans-fiche:hover \{ color: #FFF3B0; \}/);
+    // Under the pointer, it turns #FFF3B0, 1.12:1 on white. At rest it takes the colour of the text around it,
+    // from the stylesheet: a colour of its own style attribute would win over its :hover rule.
+    assert.match(planted, /#derive-sans-fiche \{ color: inherit; \} #derive-sans-fiche:hover \{ color: #FFF3B0; \}/);
+    assert.match(planted, /<a id="derive-sans-fiche" href="#derive">/);
     assert.equal(readFileSync(join(repository, plantedPage), 'utf8'), source);
   } finally {
     rmSync(root, { recursive: true, force: true });
