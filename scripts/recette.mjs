@@ -5,6 +5,7 @@ import tenants from './recette-tenants.json' with { type: 'json' };
 import replayAdministration from './recette-administration.mjs';
 import replayFeedback, { feedbackMessage } from './recette-avis.mjs';
 import { deploymentRefusal } from './recette-refusal.mjs';
+import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
@@ -1679,10 +1680,13 @@ async function replay(page) {
       page.on('request', recordCorrection);
       try {
         await address.fill(submitted);
-        await clickOutside(correction);
-        await correction.waitFor({state:'hidden'});
-        await waitForFocus(trigger);
-        equal(correctionPosts.length, 0, 'Aucun POST après fermeture extérieure du brouillon de correction');
+        await keepsUnsavedText(correction, [address], 'Correction commencée');
+        await closesOn('Annuler', correction, trigger, 'Correction commencée');
+        equal(correctionPosts.length, 0, 'Aucun POST après l’abandon du brouillon de correction');
+        await trigger.click();
+        await waitForFocus(address);
+        equal(await address.inputValue(), '', 'Adresse abandonnée à la réouverture de la correction');
+        await closesOn('Échap', correction, trigger, 'Correction vide');
         await trigger.click();
         await waitForFocus(address);
         await address.fill('adresse-invalide');
@@ -1690,6 +1694,7 @@ async function replay(page) {
         if (!await correction.isVisible() || await address.evaluate(input => input.validity.valid)) {
           throw Error('La soumission invalide doit conserver le dialogue de correction ouvert');
         }
+        await keepsUnsavedText(correction, [address], 'Correction refusée par la validation');
         equal(correctionPosts.length, 0, 'Aucun POST après soumission invalide de la correction');
       } finally {
         page.off('request', recordCorrection);
