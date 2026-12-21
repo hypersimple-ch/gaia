@@ -15,6 +15,24 @@ type FieldFeedbackProps = {
 };
 
 export function FieldFeedback({ description, error, messages, reserveLine }: FieldFeedbackProps) {
+  if (!reserveLine && !description && !error && !messages?.length) return null;
+  return (
+    <FeedbackLine reserveLine={reserveLine}>
+      {messages?.map(message => (
+        <span key={message} className="gaia-field-error" aria-hidden="true">{message}</span>
+      ))}
+      {description && error && <span className="gaia-description" aria-hidden="true">{description}</span>}
+      {error ? <FieldError className="gaia-field-error"><span role="alert">{error}</span></FieldError>
+        : description && <Text className="gaia-description" slot="description">{description}</Text>}
+    </FeedbackLine>
+  );
+}
+
+/**
+ * The line of a message under a field or a group of fields. Reserved, it keeps the height of one line while
+ * empty, and grows or shrinks with its message.
+ */
+export function FeedbackLine({ reserveLine, children }: { reserveLine?: boolean; children: ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -35,22 +53,11 @@ export function FieldFeedback({ description, error, messages, reserveLine }: Fie
     return () => observer.disconnect();
   }, []);
 
-  if (!reserveLine && !description && !error && !messages?.length) return null;
-  const feedback = (
-    <>
-      {messages?.map(message => (
-        <span key={message} className="gaia-field-error" aria-hidden="true">{message}</span>
-      ))}
-      {description && error && <span className="gaia-description" aria-hidden="true">{description}</span>}
-      {error ? <FieldError className="gaia-field-error"><span role="alert">{error}</span></FieldError>
-        : description && <Text className="gaia-description" slot="description">{description}</Text>}
-    </>
-  );
   return reserveLine ? (
     <div className="gaia-field-feedback-reserved" ref={container}>
-      <div className="gaia-field-feedback" ref={content}>{feedback}</div>
+      <div className="gaia-field-feedback" ref={content}>{children}</div>
     </div>
-  ) : <div className="gaia-field-feedback">{feedback}</div>;
+  ) : <div className="gaia-field-feedback">{children}</div>;
 }
 
 export function EmailField({ type = "email", defaultValue, autoFocus, placeholder, invalid, onChange }: {

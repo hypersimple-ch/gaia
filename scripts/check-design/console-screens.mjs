@@ -1268,6 +1268,22 @@ export const consoleScreens = [
           await page.getByRole('listbox').getByRole('option').first().waitFor();
         },
       },
+      // A setting of the chat refused by the console (#315): its sentence under its group, which the form could
+      // not show before.
+      ...[
+        ['descriptions refusées', 'descriptions', 'Chaque description compte au plus 300 caractères et nomme une affectation de chat.'],
+        ['modèle par défaut refusé', 'defaultRouteId', 'Le modèle par défaut nomme une affectation de chat.'],
+        ['secours refusés', 'fallbackOrder', 'L’ordre des secours nomme des affectations de chat distinctes.'],
+      ].map(([variante, field, error]) => ({
+        etat: 'erreur sous un champ', variante: `réglages du chat, ${variante}`,
+        reponses: { [`POST ${api}/assignments/chat`]: answered(400, { error, field }) },
+        async reached(page) {
+          await chatSettingsShown(page);
+          await hydrated(page, '.provider-assignments-form button[type="submit"]');
+          await page.getByRole('button', { name: 'Enregistrer les réglages du chat' }).click();
+          await page.getByText(error, { exact: true }).waitFor();
+        },
+      })),
       {
         etat: 'réussite', variante: 'réglages du chat',
         reponses: { [`POST ${api}/assignments/chat`]: answered(200, fournisseur.reglagesChat) },

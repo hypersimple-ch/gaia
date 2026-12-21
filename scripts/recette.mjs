@@ -3,11 +3,13 @@ import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
 import replayAdministration from './recette-administration.mjs';
+import replayFeedback, { feedbackMessage } from './recette-avis.mjs';
 import { deploymentRefusal } from './recette-refusal.mjs';
 
 const supplier = process.env.GAIA_PROVIDER_ORIGIN;
 if (!supplier || new URL(supplier).hostname !== '127.0.0.1') throw Error('Recette locale uniquement');
-const sensitive = new Set();
+// What the recette must never print, not even in an error: the fictitious avis (ADR 0002), the secrets met on the way.
+const sensitive = new Set([feedbackMessage]);
 
 async function replay(page) {
   const resolution = { width: 1366, height: 900 };
@@ -2172,6 +2174,11 @@ async function replay(page) {
 
   await import('./recette-credit-cycle.mjs');
   await replayAdministration(page, origins);
+  // The Alpes carry the name their apparence gave them; the Jura kept its own.
+  await replayFeedback(page, {supplier, email, workspaces:[
+    {slug:correctionTenant.slug, origin:origins[0], name:'Atelier du Léman'},
+    {slug:renewalTenant.slug, origin:origins[1], name:renewalTenant.name},
+  ]});
 
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
