@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { paintedPrimary, shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
-import { forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
+import { focusFindings, focusRules, forcedColoursFindings, legibilityFindings, surfaceBehind, withFills } from './contrast.mjs';
 import { DesignError, readExceptions, readNuances, screenRules } from './design.mjs';
 import { logoFindings } from './logo.mjs';
 import { movementsOf, reducedMotionFindings } from './motion.mjs';
@@ -37,9 +37,10 @@ const interactiveRoles = ['button', 'link', 'textbox', 'checkbox', 'tab', 'menui
 // ends in « … » because it needs to, or sits beside the logo (`logo`, an address); with `decodeLogo`, the
 // images that show the logo, each decoded. When `forcedColours` is set, only the exceptions, the borders of buttons and fields, and the
 // pictograms that are not in the colour of the text beside them. A hidden element is not on screen: it is
-// left out. An exempted element is only counted. The focus indicators are measured only when `surveyFocus` is
-// set: measuring them moves the focus, and a page may change when it does.
-async function collect({ components, exceptions, interactive, properties, surveyPaint, surveyFocus, primaries, narrow, forcedColours, logo, logoName, decodeLogo, entreprise }) {
+// left out. An exempted element is only counted. With `focusOnly`, only the focus indicators are measured, and
+// the exceptions of a rule of the focus (`focusExceptions`) are matched: measuring them moves the focus, and a
+// page may change when it does.
+async function collect({ components, exceptions, focusExceptions = [], interactive, properties, surveyPaint, focusOnly, primaries, narrow, forcedColours, logo, logoName, decodeLogo, entreprise }) {
   const shown = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0
@@ -49,10 +50,11 @@ async function collect({ components, exceptions, interactive, properties, survey
     try { return [...document.querySelectorAll(selector)]; }
     catch { return null; }
   };
+  // An element by its tag, its id and its first two classes; `describe` adds its label or its text.
+  const nameOf = (element) => `${element.localName}${element.id ? `#${element.id}` : ''}${[...element.classList].slice(0, 2).map((name) => `.${name}`).join('')}`;
   const describe = (element) => {
-    const classes = [...element.classList].slice(0, 2).map((name) => `.${name}`).join('');
     const text = (element.getAttribute('aria-label') ?? element.innerText ?? '').trim().replace(/\s+/g, ' ');
-    const name = `${element.localName}${element.id ? `#${element.id}` : ''}${classes}`;
+    const name = nameOf(element);
     return text ? `${name} « ${text.length > 40 ? `${text.slice(0, 40)}…` : text} »` : name;
   };
   // Where an element is drawn, in pixels of the page, from the top left corner of the document: where a
@@ -104,6 +106,18 @@ async function collect({ components, exceptions, interactive, properties, survey
 
   // Under forced colours, only the borders of buttons and fields, and the colours of the pictograms, are measured.
   if (forcedColours) return { exceptions: exceptionsFound, forced: { ...forcedBorders(), pictograms: forcedPictograms() } };
+
+  // The elements each exception of a rule of the focus exempts from that rule, by rule.
+  const exemptFrom = new Map();
+  const focusExceptionsFound = focusExceptions.map(({ selector, rule }) => {
+    const candidates = matching(selector);
+    if (!candidates) return { unreadable: true };
+    const elements = candidates.filter(shown);
+    if (!exemptFrom.has(rule)) exemptFrom.set(rule, new Set());
+    for (const element of elements) exemptFrom.get(rule).add(element);
+    return { matched: elements.length > 0 };
+  });
+  if (focusOnly) return { exceptions: exceptionsFound, focusExceptions: focusExceptionsFound, focus: await focusIndicators() };
 
   const described = new Set();
   const surfaces = recorder();
@@ -546,7 +560,7 @@ async function collect({ components, exceptions, interactive, properties, survey
   }
 
   // What the rules of contrast and distinction measure (see contrast.mjs): the boxes as nodes and the marks
-  // they paint, as computed. The focus indicators come last: giving focus can change the page.
+  // they paint, as computed. The focus indicators are measured on their own (focusIndicators).
   async function survey() {
     const record = recorder();
     const texts = [];
@@ -611,12 +625,14 @@ async function collect({ components, exceptions, interactive, properties, survey
         disabled.push({ label: describe(subject), disabled: asDisabled, enabled: asEnabled });
       }
     });
-    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled, focus: surveyFocus ? await focusIndicators() : [] };
+    return { nodes: record.nodes, texts, controls, selections, primaryFills, disabled };
   }
 
   // Each control that takes focus once, with the marks that change when it has keyboard focus, as they are
   // then: its own, those of what it contains, and those of its ancestors, which may draw the indicator for
-  // it. A field one can only read is not a control. The focus is then put back where it was.
+  // it; whether one of them is the ring the browser draws (outline-style: auto); the boxes that cut off part of
+  // a ring that changes (see cutsOf); and the rules of the focus its exceptions exempt it from. A field one can
+  // only read is not a control. The focus is then put back where it was.
   async function focusIndicators() {
     const candidates = [...controlElements].filter(measuredControl);
     const marksNear = (subject) => marksAround([...familyOf(subject), ...ancestry(subject).slice(1)], focusKinds);
@@ -661,13 +677,73 @@ async function collect({ components, exceptions, interactive, properties, survey
         const subject = subjectOf(element);
         const own = recorder();
         const changed = marksNear(subject).filter((mark) => atRest.get(element).get(keyOfMark(mark)) !== mark.signature);
-        found.push({ label: describe(subject), nodes: own.nodes, marks: changed.map(own.mark) });
+        const rings = changed.filter(({ kind }) => kind === 'contour extérieur');
+        found.push({
+          label: describe(subject), nodes: own.nodes, marks: changed.map(own.mark),
+          browser: rings.some(({ element: box, pseudo }) => getComputedStyle(box, pseudo || null).outlineStyle === 'auto'),
+          cuts: changed.flatMap(cutsOf),
+          exemptFrom: [...exemptFrom].filter(([, elements]) => elements.has(element) || elements.has(subject)).map(([rule]) => rule),
+        });
       }
       if (before && before !== document.body) before.focus({ preventScroll: true });
       else document.activeElement?.blur();
       await settle();
       return found;
     });
+  }
+
+  // How far a ring reaches past the border box of the element that draws it, on each side, in pixels: an
+  // outline by its offset and its width, a ring (a shadow without blur) by its spread and its offsets. Null
+  // for a mark that is no ring, a ring drawn inward, and one a pseudo-element draws, whose box is out of reach.
+  function reachOf({ element, pseudo, kind, side }) {
+    if (pseudo) return null;
+    const computed = getComputedStyle(element);
+    let reach = null;
+    if (kind === 'contour extérieur') {
+      const past = Number.parseFloat(computed.outlineOffset) + Number.parseFloat(computed.outlineWidth);
+      reach = { left: past, right: past, top: past, bottom: past };
+    } else if (kind === 'anneau') {
+      const shadow = computed.boxShadow.split(/,(?![^(]*\))/)[Number(side)] ?? '';
+      if (/\binset\b/.test(shadow)) return null;
+      const [x = 0, y = 0, , spread = 0] = [...shadow.matchAll(/(-?[\d.]+)px/g)].map(([, length]) => Number(length));
+      reach = { left: spread - x, right: spread + x, top: spread - y, bottom: spread + y };
+    }
+    return reach && Object.values(reach).some((past) => past > 0) ? reach : null;
+  }
+
+  // The boxes that cut off part of a ring, each with the sides it cuts and by how much, in pixels (more than
+  // half a pixel). A box cuts what is drawn past its padding box when its overflow is not visible: one that
+  // scrolls shows all it scrolls through, but never what lies past it (a ring does not widen what scrolls); one
+  // that clips shows what it shows. A box does not clip what it draws itself, nor an element out of flow whose
+  // containing block lies outside it. The root and the body, which scroll the page, are left out.
+  function cutsOf(mark) {
+    const reach = reachOf(mark);
+    if (!reach) return [];
+    const { left, right, top, bottom } = mark.element.getBoundingClientRect();
+    const ring = { left: left - reach.left, right: right + reach.right, top: top - reach.top, bottom: bottom + reach.bottom };
+    // What a box does to an element positioned fixed or absolute within it.
+    const holdsFixed = (style) => style.transform !== 'none' || style.perspective !== 'none' || style.filter !== 'none'
+      || style.backdropFilter !== 'none' || /paint|layout|strict|content/.test(style.contain) || /transform|perspective|filter/.test(style.willChange);
+    const cuts = [];
+    let position = getComputedStyle(mark.element).position;
+    for (let node = mark.element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (position === 'fixed' && !holdsFixed(style)) continue;
+      if (position === 'absolute' && style.position === 'static' && !holdsFixed(style)) continue;
+      position = style.position;
+      const [across, down] = [style.overflowX, style.overflowY].map((overflow) => overflow !== 'visible');
+      if (!across && !down) continue;
+      const scrolls = (overflow) => ['auto', 'scroll'].includes(overflow);
+      const box = node.getBoundingClientRect();
+      const [x, y] = [box.left + node.clientLeft - (scrolls(style.overflowX) ? node.scrollLeft : 0), box.top + node.clientTop - (scrolls(style.overflowY) ? node.scrollTop : 0)];
+      const [width, height] = [scrolls(style.overflowX) ? node.scrollWidth : node.clientWidth, scrolls(style.overflowY) ? node.scrollHeight : node.clientHeight];
+      const sides = [
+        ...(across ? [['gauche', x - ring.left], ['droite', ring.right - (x + width)]] : []),
+        ...(down ? [['haut', y - ring.top], ['bas', ring.bottom - (y + height)]] : []),
+      ].filter(([, past]) => past > 0.5).map(([side, past]) => ({ side, past: Math.round(past * 10) / 10 }));
+      if (sides.length) cuts.push({ by: nameOf(node), sides });
+    }
+    return cuts;
   }
 
   // An element and its ancestors.
@@ -852,7 +928,8 @@ async function collect({ components, exceptions, interactive, properties, survey
 
 // Runs in the page: collect, once for each reading, with what they share, one after the other in the same
 // task. Collect only waits for promises that are already settling, so the page does not run in between, but
-// when it decodes the logo or measures the focus: the readings that do come last, the focus last of all.
+// when it decodes the logo or measures the focus: the readings that decode it come last, and the focus is
+// measured on its own, after every reading.
 // The function carries the text of collect, as the page gets the text of the function it runs, not what it
 // refers to.
 const collectEach = new Function('{ shared, readings }', `const collect = ${collect};
@@ -1176,7 +1253,8 @@ const isNarrow = (page) => (page.viewportSize()?.width ?? Infinity) <= phoneWidt
 // without, stops the inspection. The rule of overflow, and the phone variants of the component entries,
 // apply when the page is at most 390 px wide. A selector exception that names one rule exempts its elements
 // from that rule only: the page is gathered once more for each rule such exceptions name, at the same moment as
-// the first gathering, and before the focus is measured, which may change the page. Each finding names
+// the first gathering; the focus, which may change the page, is measured after them, once, where the
+// exceptions of a rule of the focus exempt their elements from it. Each finding names
 // its rule, the element, the value found and what is expected; a component finding also names its component,
 // its selector and what it compares (`property`). A finding on an element with or without an entry gives its
 // box (`box`, see boxOf in collect). Height, width and size are those of the element's border box as it is
@@ -1213,8 +1291,9 @@ export function screenCheck(header) {
     const narrow = isNarrow(page);
     const pageWidth = page.viewportSize()?.width;
     // What the page shows, gathered once for each of `readings`, with its selector exceptions (`exempting`)
-    // exempting the elements they match; with `focus`, the focus indicators too. All the gatherings are made in
-    // one go, without letting the page run in between: each sees the page at the same moment.
+    // exempting the elements they match; with `focusOnly`, the focus indicators alone, the exceptions of a rule of
+    // the focus (`focusExempting`) exempting their elements from that rule. All the gatherings are made in one go,
+    // without letting the page run in between: each sees the page at the same moment.
     async function gather(readings) {
       const shared = {
         components: compared.map(({ selectors }) => ({ selectors })),
@@ -1230,17 +1309,20 @@ export function screenCheck(header) {
       };
       const all = await page.evaluate(collectEach, {
         shared,
-        readings: readings.map(({ exempting, focus, decodeLogo }) => ({
+        readings: readings.map(({ exempting, focusExempting = [], focusOnly = false, decodeLogo = false }) => ({
           exceptions: exempting.map(({ selector }) => ({ selector })),
-          surveyFocus: focus,
+          focusExceptions: focusExempting.map(({ selector, rule }) => ({ selector, rule })),
+          focusOnly,
           decodeLogo,
         })),
       });
-      for (const [position, { exempting }] of readings.entries()) {
-        for (const [index, exception] of exempting.entries()) {
-          const { unreadable, matched } = all[position].exceptions[index];
-          if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
-          if (matched) usedExceptions.add(exception);
+      for (const [position, { exempting, focusExempting = [] }] of readings.entries()) {
+        for (const [list, found] of [[exempting, all[position].exceptions], [focusExempting, all[position].focusExceptions ?? []]]) {
+          for (const [index, exception] of list.entries()) {
+            const { unreadable, matched } = found[index];
+            if (unreadable) throw new DesignError(`exceptions, dans DESIGN.md : « ${exception.selector} » n’est pas un sélecteur CSS lisible.`);
+            if (matched) usedExceptions.add(exception);
+          }
         }
       }
       return all;
@@ -1250,27 +1332,29 @@ export function screenCheck(header) {
     try {
       // The findings of a rule that exceptions name come from a gathering in which they exempt their elements,
       // as an exception of every rule would; those of the other rules, from the gathering without them.
-      // Measuring the focus moves it, and a page may change when it does (a menu closes, an option is no
-      // longer the one in focus): one gathering measures it, the last, so that each sees the page as it was
-      // first shown. It is the gathering of the rule of the focus, when exceptions name that rule.
       // Decoding the logo lets the page run: the readings that decode it come after those that do not, the one of
-      // the other rules first, and the focus is measured last of all.
-      const focusRule = 'contraste-focus';
+      // the other rules first. Measuring the focus moves it, and a page may change when it does (a menu closes,
+      // an option is no longer the one in focus): it is measured once, after every reading, so that each sees the
+      // page as it was first shown; the exceptions of a rule of the focus exempt their elements from that rule
+      // there.
       const ofLogo = (rule) => rule.startsWith('logo-');
-      const ofRule = ([rule, own]) => ({ rule, exempting: [...everyRule, ...own], focus: false, decodeLogo: ofLogo(rule) });
-      const ruled = [...oneRule].filter(([rule]) => rule !== focusRule);
-      const others = { rule: null, exempting: everyRule, focus: !oneRule.has(focusRule), decodeLogo: true };
+      const ofRule = ([rule, own]) => ({ rule, exempting: [...everyRule, ...own], decodeLogo: ofLogo(rule) });
+      const ruled = [...oneRule].filter(([rule]) => !focusRules.includes(rule));
+      const others = { rule: null, exempting: everyRule, decodeLogo: true };
       const readings = [
         ...ruled.filter(([rule]) => !ofLogo(rule)).map(ofRule),
         others,
         ...ruled.filter(([rule]) => ofLogo(rule)).map(ofRule),
-        ...(oneRule.has(focusRule) ? [{ ...ofRule([focusRule, oneRule.get(focusRule)]), focus: true }] : []),
       ];
       const gathered = await gather(readings);
+      // Under forced colours, only their own rule applies.
+      const focusExempting = focusRules.flatMap((rule) => oneRule.get(rule) ?? []);
+      const [{ focus }] = forcedColours ? [{ focus: [] }] : await gather([{ exempting: everyRule, focusExempting, focusOnly: true }]);
       const judged = new Map(readings.map((reading, index) => [reading, judge(gathered[index])
         .filter((finding) => (reading.rule ? finding.rule === reading.rule : !oneRule.has(finding.rule)))]));
-      // Those of the gathering without them first, then each rule as exceptions name it.
+      // Those of the gathering without them first, then each rule as exceptions name it, then the focus.
       const findings = [others, ...readings.filter((reading) => reading !== others)].flatMap((reading) => judged.get(reading));
+      findings.push(...focusFindings(focus, { apparence }));
       // A rule an exception could not name would be a rule no exception can silence.
       const unnamed = findings.find((finding) => !screenRules.includes(finding.rule));
       if (unnamed) throw Error(`règle « ${unnamed.rule} » absente de screenRules (scripts/check-design/design.mjs).`);

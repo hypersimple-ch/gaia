@@ -152,14 +152,6 @@ export function legibilityFindings(survey, { apparence, destructive }) {
     }
   }
 
-  for (const { label, nodes: focused, marks } of survey.focus) {
-    const clearest = clearestOf(withFills(focused), marks);
-    if (clearest && clearest.ratio >= thresholds.marque) continue;
-    const found = clearest ? showMark(clearest) : 'aucune marque visible';
-    add('contraste-focus', label, found, showRatio(thresholds.marque),
-      `indicateur de focus, avec le focus du clavier, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
-  }
-
   for (const { label, node } of destructive ? survey.primaryFills : []) {
     const fill = backdrop(nodes, node);
     const measured = fill && weakest(fill, [destructive.rgb]);
@@ -174,6 +166,42 @@ export function legibilityFindings(survey, { apparence, destructive }) {
     if (!clearest || clearest.ratio >= thresholds.distinction) continue;
     add('distinction-desactive', label, clearest.found, showRatio(thresholds.distinction),
       `le contrôle désactivé se confond avec le même contrôle actif, son changement le plus net : ${clearest.found}, attendu ${showRatio(thresholds.distinction)} au moins ; élément ${label}.`);
+  }
+  return findings;
+}
+
+// The rules of the focus indicator, measured on their own, after every other reading of a page.
+export const focusRules = ['contraste-focus', 'focus-coupe', 'focus-navigateur'];
+
+// Where a ring is cut, as a finding says it.
+const sideNames = { gauche: 'à gauche', droite: 'à droite', haut: 'en haut', bas: 'en bas' };
+const showCut = ({ by, sides }) => `${sides.map(({ side, past }) => `${sideNames[side]} (${String(past).replace('.', ',')} px)`).join(', ')} par ${by}`;
+
+// The findings of the rules of the focus indicator for one page, from what keyboard focus changes on each
+// control (`focus`, as the page measured it): its clearest mark below 3:1, or none at all (contraste-focus);
+// a ring the browser draws, not the one of the application (focus-navigateur); a ring a box cuts off in part
+// (focus-coupe). A control is not judged by a rule its exceptions name.
+export function focusFindings(focus, { apparence }) {
+  const findings = [];
+  for (const { label, nodes, marks, browser, cuts, exemptFrom } of focus) {
+    const add = (rule, found, expected, message) => {
+      if (!exemptFrom.includes(rule)) findings.push({ rule, element: label, apparence: apparence.nom, found, expected, message });
+    };
+    const clearest = clearestOf(withFills(nodes), marks);
+    if (!clearest || clearest.ratio < thresholds.marque) {
+      const found = clearest ? showMark(clearest) : 'aucune marque visible';
+      add('contraste-focus', found, showRatio(thresholds.marque),
+        `indicateur de focus, avec le focus du clavier, sa marque la plus nette : ${found}, attendu ${showRatio(thresholds.marque)} au moins ; élément ${label}.`);
+    }
+    if (browser) {
+      add('focus-navigateur', 'anneau du navigateur (outline-style: auto)', 'l’anneau de l’application',
+        `indicateur de focus dessiné par le navigateur (outline-style: auto), à la place de l’anneau de l’application ; élément ${label}.`);
+    }
+    if (cuts.length) {
+      const found = `coupé ${cuts.map(showCut).join(' ; ')}`;
+      add('focus-coupe', found, 'anneau entier',
+        `anneau de focus ${found} : une boîte qui coupe ce qui dépasse d’elle n’en montre qu’une partie ; élément ${label}.`);
+    }
   }
   return findings;
 }

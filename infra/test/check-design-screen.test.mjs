@@ -59,7 +59,7 @@ async function run(t, { components, selecteurs, exceptions, pages, apparence = g
     found.push(...await check.inspect(page, apparence, { forcedColours }));
   }
   const { findings: coverage, planned } = check.finish();
-  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...screenRules, ...logoRules].includes(finding.rule));
+  const findings = all ? found : found.filter((finding) => ![...legibilityRules, ...focusRules, ...screenRules, ...logoRules].includes(finding.rule));
   return { findings, coverage, planned, root };
 }
 
@@ -1718,6 +1718,86 @@ test('contraste-focus: an indicator a framework shows only once a key is pressed
         button.addEventListener('blur', () => { delete button.dataset.focusVisible; });
       }
     </script>`, { rules: ['contraste-focus'] }), []);
+});
+
+// The rules of the place and of the origin of the focus ring (#320), tested on their own; the tests above
+// leave them out.
+const focusRules = ['focus-coupe', 'focus-navigateur'];
+
+test('focus-navigateur: a ring the browser draws (outline-style: auto) is reported; the ring of the application is silent', async (t) => {
+  assert.deepEqual(await legibility(t, `<style>
+      button { border: 1px solid #0F1115; background: #FFFFFF; color: #0F1115 }
+      .appli:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }
+      .auto:focus-visible { outline: auto 2px #263E6C }
+    </style>
+    <button class="navigateur">Navigateur</button>
+    <button class="appli">Application</button>
+    <button class="auto">Auto</button>`, { rules: ['focus-navigateur'] }), [
+    'focus-navigateur button.navigateur « Navigateur »',
+    'focus-navigateur button.auto « Auto »',
+  ]);
+});
+
+// A list that scrolls, with `room` pixels of padding, holding a control whose focus ring, 2px wide and 2px
+// away from it, reaches 4px past it: it fits with 4px of room, and is cut by 1px with 3px.
+const scrolling = (room, control = '<button class="anneau">Nouvelle conversation</button>') => `<style>
+    button { display: block; width: 100%; border: 0; background: none; color: #0F1115 }
+    button:focus-visible { outline: none }
+    .anneau:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }
+  </style>
+  <nav class="liste" style="overflow-y: auto; width: 240px; height: 200px; padding: ${room}px">${control}</nav>`;
+
+test('focus-coupe: a ring that a box which scrolls cuts by 1px is reported; one that just fits is silent', async (t) => {
+  assert.deepEqual(await legibility(t, scrolling(3), { rules: ['focus-coupe'] }), ['focus-coupe button.anneau « Nouvelle conversation »']);
+  assert.deepEqual(await legibility(t, scrolling(4), { rules: ['focus-coupe'] }), []);
+});
+
+test('focus-coupe: a finding names the element, the box that cuts it and the sides cut', async (t) => {
+  const { findings } = await run(t, { components: {}, selecteurs: {}, all: true, pages: [scrolling(3)] });
+  assert.deepEqual(findings.filter(({ rule }) => rule === 'focus-coupe').map(({ message, ...finding }) => finding), [{
+    rule: 'focus-coupe', element: 'button.anneau « Nouvelle conversation »', apparence: 'Gaia par défaut',
+    found: 'coupé à gauche (1 px), à droite (1 px), en haut (1 px) par nav.liste', expected: 'anneau entier',
+  }]);
+});
+
+test('focus-coupe: a ring drawn inward, a ring drawn by the row around its title, and a control outside any box that cuts are silent', async (t) => {
+  const row = (room) => `<style>
+      .ligne { overflow: hidden; white-space: nowrap }
+      .ligne:has(> button:focus-visible) { outline: 2px solid #263E6C; outline-offset: 2px }
+      .ligne > button:focus-visible { outline: none }
+    </style>
+    ${scrolling(room, '<div class="ligne"><button>Titre de la conversation</button></div>')}`;
+  assert.deepEqual(await legibility(t, `${scrolling(0, '<button class="dedans">Dedans</button>')}
+    <style>.dedans:focus-visible { outline: 2px solid #263E6C; outline-offset: -2px }</style>`, { rules: ['focus-coupe'] }), []);
+  // The row clips its title, not the ring it draws itself; the list around it cuts it when it leaves no room.
+  assert.deepEqual(await legibility(t, row(4), { rules: ['focus-coupe'] }), []);
+  assert.deepEqual(await legibility(t, row(3), { rules: ['focus-coupe'] }), ['focus-coupe button « Titre de la conversation »']);
+  assert.deepEqual(await legibility(t, `<style>.libre:focus-visible { outline: 2px solid #263E6C; outline-offset: 2px }</style>
+    <button class="libre" style="border: 0">Libre</button>
+    <div style="overflow: hidden; width: 100px; height: 40px">
+      <button class="libre" style="position: fixed; left: 0; bottom: 0; border: 0">Fixé</button>
+    </div>`, { rules: ['focus-coupe'] }), []);
+});
+
+test('focus-coupe, focus-navigateur: an exception that names one of them silences it alone, on the elements it matches', async (t) => {
+  const body = `${scrolling(3, '<button class="anneau admis">Admis</button><button class="anneau">Signalé</button>')}
+    <button class="navigateur" style="border: 1px solid #0F1115">Navigateur</button>`;
+  const exceptions = [
+    { selecteur: '.admis', regle: 'focus-coupe', raison: 'Anneau coupé admis.' },
+    { selecteur: '.navigateur', regle: 'focus-navigateur', raison: 'Anneau du navigateur admis.' },
+  ];
+  const { findings, coverage } = await run(t, { components: {}, selecteurs: {}, exceptions, all: true, pages: [body] });
+  assert.deepEqual(findings.filter(({ rule }) => focusRules.includes(rule)).map(({ rule, element }) => `${rule} ${element}`), [
+    'focus-coupe button.anneau « Signalé »',
+  ]);
+  assert.deepEqual(coverage, []);
+});
+
+test('focus-coupe: a ring drawn by a shadow without blur reaches as far as its spread', async (t) => {
+  const ring = (room) => `${scrolling(room, '<button class="ombre">Ombre</button>')}
+    <style>.ombre:focus-visible { box-shadow: 0 0 0 3px #263E6C }</style>`;
+  assert.deepEqual(await legibility(t, ring(2), { rules: ['focus-coupe'] }), ['focus-coupe button.ombre « Ombre »']);
+  assert.deepEqual(await legibility(t, ring(3), { rules: ['focus-coupe'] }), []);
 });
 
 // A continuous corner (G2) is drawn by corner-shape: squircle, on every corner the radius rounds (#256).
