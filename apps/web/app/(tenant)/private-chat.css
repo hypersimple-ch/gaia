@@ -59,8 +59,9 @@
    reaches into the padding of the header by its own (13 px and its border), keeping 6 px from the edge of a phone. */
 .chat-header > .gaia-title-field { flex: 1; inline-size: auto; margin-inline: -14px; }
 /* Above the message, the conversation fades on its last 32 px instead of being cut (DESIGN.md): at its very end,
-   its bottom margin of 48 px keeps the last line and its commands above the fade. */
-.chat-messages { overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 22px max(24px, calc((100% - var(--chat-width)) / 2)) 48px; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent); }
+   its bottom margin of 48 px keeps the last line and its commands above the fade. What takes the focus of the
+   keyboard there is brought above it, with its ring (2 px, 2 px away). */
+.chat-messages { overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 22px max(24px, calc((100% - var(--chat-width)) / 2)) 48px; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent); scroll-padding-block-end: 36px; }
 .chat-workspace-empty { grid-template-rows: minmax(0, 1fr); overflow-y: auto; }
 /* A conversation that opens (#367): the skeleton of @gaia/ui in place of its messages, a bubble to the right
    then five lines of uneven widths, as a question and its answer. */

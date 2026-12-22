@@ -280,8 +280,8 @@ export async function dialogLeft(page, dialog, opener) {
 }
 
 // From here on, the page never fires the timers of a second or more it starts, so that what leaves on its own
-// after a while stays while the state is inspected, as a held request keeps a state waiting: « Copié », two
-// seconds. Shorter timers, which a click or a transition may need, still fire, and so do those already started.
+// after a while stays while the state is inspected, as a held request keeps a state waiting: the tick of a copy,
+// two seconds. Shorter timers, which a click or a transition may need, still fire, and so do those already started.
 export async function holdTimers(page) {
   await page.evaluate(() => {
     const start = window.setTimeout;

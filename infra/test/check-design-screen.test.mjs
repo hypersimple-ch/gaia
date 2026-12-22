@@ -1130,7 +1130,7 @@ test('once its timers are held, a page never fires those of a second or more it 
   await holdTimers(page);
   await page.evaluate(() => {
     setTimeout(() => window.fired.push('court'), 50);
-    // As « Copié » leaves the chat.
+    // As the tick of a copy leaves the chat.
     clearTimeout(setTimeout(() => window.fired.push('long'), 2000));
     setTimeout(() => window.fired.push('long'), 1000);
   });

@@ -2685,9 +2685,12 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   flex: none;
 }
 
-.gaia-button.gaia-icon-button.gaia-markdown-code-copy:is([data-hovered]:not([data-pending]), :hover) {
-  background: var(--border);
-  color: var(--foreground);
+/* Where the hover exists only: after a touch, `:hover` would keep this ground as if the button were chosen. */
+@media (hover: hover) {
+  .gaia-button.gaia-icon-button.gaia-markdown-code-copy:is([data-hovered]:not([data-pending]), :hover) {
+    background: var(--border);
+    color: var(--foreground);
+  }
 }
 
 @media (pointer: coarse) {

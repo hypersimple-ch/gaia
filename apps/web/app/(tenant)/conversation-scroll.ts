@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, type RefCallback, type TouchEvent, type WheelEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type RefCallback, type WheelEvent } from 'react';
 
 /** Farther than this from its end, in pixels, a conversation shows « Revenir en bas » (DESIGN.md). */
 const farFromEnd = 160;
@@ -10,7 +10,7 @@ const fromEnd = (log: HTMLElement) => log.scrollHeight - log.clientHeight - log.
 /**
  * The scroll of the conversation shown (#368). While Gaia writes, the page follows the answer as long as one
  * stays at its end: a scroll up, however small, stops it, and coming back to the end starts it again. A
- * conversation that opens follows; one that is over opens where the browser leaves it, at its top.
+ * conversation that opens follows; one that is over opens at its top, wherever the one before it was left.
  *
  * `log` goes on the element that scrolls. `far` tells that its end is more than 160 px away. `toEnd()` leads to
  * its very end, bottom margin included, at once, and follows the answer again.
@@ -20,8 +20,6 @@ export function useConversationScroll(conversation: string | undefined, running:
   const following = useRef(true);
   // Where the conversation was last seen scrolled to: lower than that, one has scrolled up.
   const lastTop = useRef(0);
-  // A finger holds the conversation: nothing moves under it.
-  const held = useRef(false);
   const shown = useRef(conversation);
   const wasRunning = useRef(false);
   const [far, setFar] = useState(false);
@@ -43,7 +41,9 @@ export function useConversationScroll(conversation: string | undefined, running:
       shown.current = conversation;
       following.current = true;
       wasRunning.current = false;
-      lastTop.current = log?.scrollTop ?? 0;
+      // The element that scrolls stays from one conversation to the next, and its place with it.
+      if (log) log.scrollTop = 0;
+      lastTop.current = 0;
     }
     // The answer that ends is followed to its last line.
     const written = running || wasRunning.current;
@@ -52,7 +52,7 @@ export function useConversationScroll(conversation: string | undefined, running:
     if (written) {
       // A scroll up the page has not been told of yet.
       if (log.scrollTop < lastTop.current && fromEnd(log) > 1) following.current = false;
-      if (following.current && !held.current) log.scrollTop = log.scrollHeight;
+      if (following.current) log.scrollTop = log.scrollHeight;
     }
     lastTop.current = log.scrollTop;
     setFar(fromEnd(log) > farFromEnd);
@@ -67,7 +67,6 @@ export function useConversationScroll(conversation: string | undefined, running:
     setFar(false);
   }, []);
 
-  const hold = (event: TouchEvent) => { held.current = event.touches.length > 0; };
   return {
     far,
     toEnd,
@@ -83,8 +82,8 @@ export function useConversationScroll(conversation: string | undefined, running:
         setFar(distance > farFromEnd);
       },
       // The wheel turned up tells it before the page has scrolled: an answer written meanwhile would lead back.
-      onWheel(event: WheelEvent) { if (event.deltaY < 0 && element.current?.scrollTop) following.current = false; },
-      onTouchStart: hold, onTouchEnd: hold, onTouchCancel: hold,
+      // Not a pinch that zooms, which turns it with Ctrl and scrolls nothing.
+      onWheel(event: WheelEvent) { if (event.deltaY < 0 && !event.ctrlKey && element.current?.scrollTop) following.current = false; },
     },
   };
 }

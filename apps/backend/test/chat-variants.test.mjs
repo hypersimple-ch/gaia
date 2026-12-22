@@ -1573,19 +1573,24 @@ test('web: on a touch screen of a phone, the commands of the chat reach 44 px an
   });
 });
 
-// What the page asks of the espace at `matches` waits until the function this gives is called. `asked()` tells
-// how many times the page asked meanwhile.
-async function hold(page, matches) {
+// What the page asks of the espace at `matches` waits until the function this gives is called; with `method`,
+// only what it asks that way. `asked()` tells how many times the page asked meanwhile.
+async function hold(page, matches, method) {
   let release;
   let count = 0;
   const held = new Promise(resolve => { release = resolve; });
-  const handler = async route => { count += 1; await held; await route.continue().catch(() => {}); };
+  const handler = async route => {
+    if (method && route.request().method() !== method) return route.fallback();
+    count += 1; await held; await route.continue().catch(() => {});
+  };
   await page.route(matches, handler);
   return Object.assign(async () => { release(); await page.unroute(matches, handler); }, { asked: () => count });
 }
 
 const eventsOf = id => url => url.pathname === `/api/chat/threads/${id}/events`;
 const anyEvents = url => /^\/api\/chat\/threads\/[^/]+\/events$/.test(url.pathname);
+// The history, read (GET) or added to by a new conversation (POST).
+const historyOf = url => url.pathname === '/api/chat/threads' && !url.search;
 // The page has asked what is held: what it shows meanwhile is then on the page.
 async function untilAsked(held) {
   for (let i = 0; i < 150 && !held.asked(); i++) await delay(100);
@@ -1662,11 +1667,16 @@ test('web: a conversation that opens shows its title and grey lines until its me
   await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
   await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   release = await hold(page, anyEvents);
+  const read = await hold(page, historyOf, 'GET');
   await page.getByRole('textbox', { name: 'Votre message' }).fill('Première demande');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await untilAsked(release);
   await log.waitFor({ state: 'attached' });
   await noGreyLines();
+  // The history does not know it yet: its title is « Conversation privée » until it is read again.
+  await main.getByRole('heading', { name: 'Conversation privée', level: 1 }).waitFor();
+  await read();
+  await main.getByRole('heading', { name: 'Première demande', level: 1 }).waitFor();
   await release();
   await log.getByText('Réponse fictive 3', { exact: true }).waitFor();
 
@@ -1684,7 +1694,7 @@ test('web: the history that loads shows three grey lines; « Vos conversations a
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
   const page = await signedInPage(t, f, { port, origin });
-  const history = url => url.pathname === '/api/chat/threads' && !url.search;
+  const history = historyOf;
   const heading = page.getByRole('heading', { name: 'Conversations', exact: true });
   const sentence = page.getByText('Vos conversations apparaîtront ici.', { exact: true });
   // Three grey lines where the history shows, without its heading nor its sentence.
@@ -1736,6 +1746,10 @@ test('web: the history that loads shows three grey lines; « Vos conversations a
   assert.equal(await drawer.locator('.gaia-skeleton').count(), 0);
 });
 
+// The keyboard is on what `locator` draws.
+const hasFocus = locator => locator.evaluate(element => document.activeElement === element);
+// A command answers again: what switched it off, an answer being written, is over.
+const enabled = async button => button.page().waitForFunction(element => !element.disabled, await button.elementHandle());
 // Where the conversation is scrolled to: how far from its end and from its top, and how far above its lower edge
 // its last message ends.
 const scrollOf = log => log.evaluate(element => {
@@ -1778,10 +1792,10 @@ async function dictatedConversation(page, f, message = 'dicter') {
 
 // The end of the conversation (#368): it fades on its last 32 px above the message, and the page follows the
 // answer Gaia writes while one stays at its end.
-test('web: the conversation fades above the message; the page follows the answer Gaia writes to its very end until one scrolls up, and again once back at the end', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+test('web: the conversation fades above the message; the page follows the answer Gaia writes to its very end until one scrolls up, and again once back at the end; a command that takes the focus in the fade comes up above it', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
-  const page = await signedInPage(t, f, { port, origin });
+  const page = await signedInPage(t, f, { port, origin, permissions: ['clipboard-read', 'clipboard-write'] });
   const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
   await page.goto(`${origin}/?new=1`);
   const write = await dictatedConversation(page, f);
@@ -1807,11 +1821,33 @@ test('web: the conversation fades above the message; the page follows the answer
   await write(51, 55);
   await followed();
 
+  // A pinch that zooms turns the wheel up without scrolling anything: the page still follows.
+  await log.evaluate(element => element.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true })));
+  await write(56, 60);
+  await followed();
+
   // The answer over, its last line and its commands stand above the fade.
   f.dictate();
   const regenerate = log.getByRole('button', { name: 'Régénérer', exact: true });
-  await page.waitForFunction(button => !button.disabled, await regenerate.elementHandle());
+  await enabled(regenerate);
   await followed();
+
+  // A command that Tab takes in the fade comes up above it, with its ring of focus (2 px, 2 px away). Pressed
+  // with the mouse, it stays where the pointer is.
+  const copy = log.getByRole('button', { name: 'Copier', exact: true });
+  const under = () => copy.evaluate(element => Math.round(element.closest('[role="log"]').getBoundingClientRect().bottom - element.getBoundingClientRect().bottom));
+  await log.evaluate(element => { element.scrollTop = element.scrollHeight - element.clientHeight - 30; });
+  assert.ok(await under() > 0 && await under() < 32, 'la commande est entière, dans le fondu');
+  const { fromTop: pressedAt } = await scrollOf(log);
+  // Where it is: `click()` of the recipe would bring it into view first.
+  const place = await copy.boundingBox();
+  await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+  await copy.locator('use[href$="#coche"]').waitFor();
+  assert.equal((await scrollOf(log)).fromTop, pressedAt, 'un appui de la souris a déplacé la conversation');
+  await log.getByRole('button', { name: 'Modifier', exact: true }).evaluate(element => element.focus({ preventScroll: true }));
+  await page.keyboard.press('Tab');
+  assert.equal(await hasFocus(copy), true, 'Tab prend « Copier »');
+  assert.ok(await under() >= 36, `« Copier » et son anneau finissent ${await under()} px au-dessus de la zone de saisie, dans le fondu`);
 });
 
 // « Revenir en bas » (#368): a round button above the message, once one has scrolled up in the conversation.
@@ -1822,7 +1858,6 @@ test('web: « Revenir en bas » shows once the end is more than 160 px away, 12 
   const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
   const button = page.getByRole('button', { name: 'Revenir en bas', exact: true });
   const field = page.getByRole('textbox', { name: 'Votre message' });
-  const hasFocus = locator => locator.evaluate(element => document.activeElement === element);
   // Scrolled, as by a hand, to a distance from the end of the conversation.
   const scrollTo = fromEnd => log.evaluate((element, distance) => { element.scrollTop = element.scrollHeight - element.clientHeight - distance; }, fromEnd);
   const scrolledUp = async () => { await scrollTo(600); await button.waitFor(); };
@@ -1897,7 +1932,7 @@ test('web: a conversation that is over opens at its top, one where Gaia writes a
   const page = await signedInPage(t, f, { port, origin });
   const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
   const button = page.getByRole('button', { name: 'Revenir en bas', exact: true });
-  const over = async () => page.waitForFunction(element => !element.disabled, await log.getByRole('button', { name: 'Régénérer', exact: true }).last().elementHandle());
+  const over = () => enabled(log.getByRole('button', { name: 'Régénérer', exact: true }).last());
   await page.goto(`${origin}/?new=1`);
   const write = await dictatedConversation(page, f);
   await write(1, 40);
@@ -1947,6 +1982,75 @@ test('web: a conversation that is over opens at its top, one where Gaia writes a
   await over();
 });
 
+// What makes the answer again (#368): a modification sent and « Régénérer » lead to the end too, from wherever one
+// is, and the new answer is followed.
+test('web: a modification sent and « Régénérer », from above the end of the conversation, lead to its end, where the new answer is followed', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  const over = () => enabled(log.getByRole('button', { name: 'Régénérer', exact: true }).last());
+  // A long answer, then a short one: what replaces the short one is as high, and leaves the page where it was.
+  await page.goto(`${origin}/?new=1`);
+  const write = await dictatedConversation(page, f);
+  await write(1, 40);
+  f.dictate();
+  await over();
+  let more = await dictatedConversation(page, f, 'dicter encore');
+  f.dictate();
+  await over();
+  const followedFrom = async first => {
+    assert.equal((await scrollOf(log)).fromEnd, 0, 'la page est à la fin de la conversation');
+    await more(first, first + 19);
+    assert.equal((await scrollOf(log)).fromEnd, 0, 'la page suit la nouvelle réponse');
+    f.dictate();
+    await over();
+  };
+
+  // « Régénérer », pressed a little above the end.
+  assert.ok((await wheel(log, -40)).fromEnd > 0);
+  const answers = log.getByRole('article', { name: 'Gaia' });
+  await log.getByRole('button', { name: 'Régénérer', exact: true }).last().click();
+  await answers.last().getByText('Réponse fictive 3', { exact: true }).waitFor();
+  more = async (from, to) => {
+    for (let n = from; n <= to; n++) f.dictate(`\n\nParagraphe ${n}`);
+    await answers.last().getByText(`Paragraphe ${to}`, { exact: true }).waitFor();
+  };
+  await followedFrom(101);
+
+  // A modification of the last request, sent from higher up: its answer was short, as the one that replaces it.
+  await dictatedConversation(page, f, 'dicter enfin');
+  f.dictate();
+  await over();
+  assert.ok((await wheel(log, -120)).fromEnd > 0);
+  await log.getByRole('button', { name: 'Modifier', exact: true }).last().click();
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('dicter autrement');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await answers.last().getByText('Réponse fictive 5', { exact: true }).waitFor();
+  await followedFrom(201);
+});
+
+// A conversation that is over opens at its top (#368), whatever the place the one before it was left at: in a
+// window lower than the grey lines shown meanwhile, these would keep a part of that place.
+test('web: in a low window, a conversation that is over opens at its top after another one left at its end', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  for (const message of ['dicter une première', 'dicter une seconde']) {
+    await page.goto(`${origin}/?new=1`);
+    const write = await dictatedConversation(page, f, message);
+    await write(1, 40);
+    f.dictate();
+    await enabled(log.getByRole('button', { name: 'Régénérer', exact: true }));
+  }
+  await page.setViewportSize({ width: 844, height: 390 });
+  assert.equal((await wheel(log, 100_000)).fromEnd, 0);
+  await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'dicter une première', exact: true }).click();
+  await log.getByText('dicter une première', { exact: true }).waitFor();
+  assert.equal((await scrollOf(log)).fromTop, 0, 'la conversation s’ouvre en haut');
+});
+
 // The choice between the variants of a conversation (#369): « 1 / 2 » and its two commands.
 const boxOf = async locator => locator.evaluate(element => { const { left, right, top, bottom } = element.getBoundingClientRect(); return { left, right, top, bottom, middle: (top + bottom) / 2 }; });
 
@@ -1965,7 +2069,7 @@ test('web: « 1 / 2 » follows « Régénérer » in the row of the last answer,
   await field.fill('Bonjour');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await answer.getByText('Réponse fictive 1', { exact: true }).waitFor();
-  await page.waitForFunction(button => !button.disabled, await regenerate.elementHandle());
+  await enabled(regenerate);
   assert.equal(await choice.count(), 0, 'une seule variante : pas de choix');
 
   // In the row of the answer, 8 px after « Régénérer », on its line; Tab takes it after « Régénérer ».
@@ -1980,7 +2084,7 @@ test('web: « 1 / 2 » follows « Régénérer » in the row of the last answer,
   await regenerate.click();
   await answer.getByText('Réponse fictive 2', { exact: true }).waitFor();
   await choice.getByText('2 / 2', { exact: true }).waitFor();
-  await page.waitForFunction(button => !button.disabled, await earlier.elementHandle());
+  await enabled(earlier);
   await inTheRow();
   assert.equal(await later.isDisabled(), true);
   await regenerate.focus();
@@ -1989,7 +2093,7 @@ test('web: « 1 / 2 » follows « Régénérer » in the row of the last answer,
   await page.keyboard.press('Enter');
   await choice.getByText('1 / 2', { exact: true }).waitFor();
   await answer.getByText('Réponse fictive 1', { exact: true }).waitFor();
-  await page.waitForFunction(button => !button.disabled, await later.elementHandle());
+  await enabled(later);
   assert.equal(await earlier.isDisabled(), true);
   await inTheRow();
 
@@ -2017,7 +2121,7 @@ test('web: « 1 / 2 » follows « Régénérer » in the row of the last answer,
   f.dictate('Premier mot');
   await answer.getByText('Premier mot', { exact: true }).waitFor();
   f.dictate();
-  await page.waitForFunction(button => !button.disabled, await earlier.elementHandle());
+  await enabled(earlier);
   await inTheRow();
   await choice.getByText('3 / 3', { exact: true }).waitFor();
 });
@@ -2049,7 +2153,7 @@ test('web: an answer or a block of code copied, « copier » draws a tick for tw
   const whole = answer.getByRole('button', { name: 'Copier', exact: true });
   const code = answer.getByRole('button', { name: 'Copier le code', exact: true });
   await code.waitFor();
-  await page.waitForFunction(button => !button.disabled, await answer.getByRole('button', { name: 'Régénérer', exact: true }).elementHandle());
+  await enabled(answer.getByRole('button', { name: 'Régénérer', exact: true }));
 
   for (const [button, copies] of [[whole, 'Voici le code :\n\nconst a = 1;'], [code, 'const a = 1;']]) {
     // Its status is there before the copy, and says nothing.
@@ -2102,7 +2206,7 @@ test('web: the message one modifies is ringed in the primary colour, those after
     await field.fill(message);
     await page.getByRole('button', { name: 'Envoyer' }).click();
     await answers.nth(n).getByText(`Réponse fictive ${n + 1}`, { exact: true }).waitFor();
-    await page.waitForFunction(button => !button.disabled, await answers.nth(n).getByRole('button', { name: 'Régénérer', exact: true }).elementHandle());
+    await enabled(answers.nth(n).getByRole('button', { name: 'Régénérer', exact: true }));
   }
   // How faded each message is drawn, in the order of the conversation, and the ring around each of one's own.
   const faded = () => log.getByRole('article').evaluateAll(messages => messages.map(message => {
@@ -2219,19 +2323,25 @@ test('web: on a touch screen, Enter goes to the line and the button alone sends 
 
 // The grounds of the hover (#370): on a touch screen, a touch leaves the element « hovered » until the next one,
 // and its ground would stay as if it were chosen. They show only where the hover exists.
-test('web: under the pointer, a command with a pictogram, a row of the history, an idea and a result of the search take their ground with a mouse, never on a touch screen', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+test('web: under the pointer, a command with a pictogram, that of a block of code, a row of the history, an idea and a result of the search take their ground with a mouse, never on a touch screen', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
   const page = await signedInPage(t, f, { port, origin });
   const { withTouchPage } = await import('../../../scripts/recette-touch-zone.mjs');
-  // Two conversations: the row of the one that is not shown has no ground of its own.
+  // Two conversations: the row of the one that is not shown has no ground of its own. The one shown has a block
+  // of code in its answer.
   const field = page.getByRole('textbox', { name: 'Votre message' });
-  for (const message of ['Premier sujet', 'Second sujet']) {
+  for (const message of ['Premier sujet', 'Second sujet, muet']) {
     await page.goto(`${origin}/?new=1`);
     await hydrated(field);
     await field.fill(message);
     await page.getByRole('button', { name: 'Envoyer' }).click();
-    await page.getByRole('article', { name: 'Gaia' }).getByText(/^Réponse fictive \d$/).waitFor();
+    if (message.includes('muet')) {
+      await page.getByText('Gaia réfléchit…').waitFor();
+      f.dictate('Voici le code :\n\n```js\nconst a = 1;\n```\n');
+      f.dictate();
+    }
+    await enabled(page.getByRole('article', { name: 'Gaia' }).getByRole('button', { name: 'Régénérer', exact: true }));
     await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: message, exact: true }).waitFor();
   }
   const conversation = page.url();
@@ -2255,6 +2365,7 @@ test('web: under the pointer, a command with a pictogram, a row of the history, 
     const copy = shown.getByRole('article', { name: 'Gaia' }).getByRole('button', { name: 'Copier', exact: true });
     await hydrated(copy);
     found.push(await takesGround(copy));
+    found.push(await takesGround(shown.getByRole('article', { name: 'Gaia' }).getByRole('button', { name: 'Copier le code', exact: true })));
     if (drawer) {
       await shown.getByRole('button', { name: 'Navigation', exact: true }).tap();
       await shown.getByRole('dialog', { name: 'Navigation', exact: true }).waitFor();
@@ -2279,11 +2390,11 @@ test('web: under the pointer, a command with a pictogram, a row of the history, 
     return found;
   };
 
-  assert.deepEqual(await grounds(page, { drawer: false }), [true, true, true, true], 'avec une souris');
+  assert.deepEqual(await grounds(page, { drawer: false }), [true, true, true, true, true], 'avec une souris');
   await withTouchPage(page, conversation, async touch => {
     touch.setDefaultTimeout(15_000);
     assert.equal(await touch.evaluate(() => matchMedia('(hover: none)').matches), true, 'écran sans survol attendu');
-    assert.deepEqual(await grounds(touch, { drawer: true }), [false, false, false, false], 'sur un écran tactile');
+    assert.deepEqual(await grounds(touch, { drawer: true }), [false, false, false, false, false], 'sur un écran tactile');
   });
 });
 
