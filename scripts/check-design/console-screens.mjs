@@ -11,7 +11,7 @@
 // the console is also shown on a large screen (`grandEcran`, see screens.mjs).
 import { answered, held, kept } from './answers.mjs';
 import * as fournisseur from './console.mjs';
-import { dialogLeft, folded } from './screens.mjs';
+import { dialogLeft, folded, openDrawer } from './screens.mjs';
 
 // Who a console screen can be shown to, signed in.
 export const consoleSessions = ['fournisseur'];
@@ -600,25 +600,23 @@ export const consoleScreens = [
         },
       },
       {
-        // On a phone, the navigation of the console is in a drawer that « Menu » opens; on a laptop, it is
-        // always shown in the sidebar.
+        // On a phone, « Menu » opens the bar of the console as a drawer that pushes the page (#348); on a
+        // laptop, the bar is beside the page.
         etat: 'menu ouvert', variante: 'tiroir Menu',
         largeurs: [390],
         async reached(page) {
           await listed(page);
-          await page.getByRole('button', { name: 'Menu', exact: true }).click();
+          await openDrawer(page, 'Menu');
           await page.getByRole('navigation', { name: 'Console fournisseur' }).getByRole('link', { name: 'Service IA' }).waitFor();
-          await page.getByRole('button', { name: 'Fermer', exact: true }).waitFor();
         },
       },
       {
         // The line of the account, at the foot of the open bar (#346): its menu above it, with the address,
-        // « Super administrateur » and one line of menu, « Se déconnecter ». On a phone the bar is behind « Menu ».
+        // « Super administrateur » and one line of menu, « Se déconnecter ». On a phone the bar is the drawer behind « Menu ».
         etat: 'menu ouvert', variante: 'compte',
         async reached(page) {
           await listed(page);
-          const drawer = page.getByRole('button', { name: 'Menu', exact: true });
-          if (await drawer.isVisible()) await drawer.click();
+          await openDrawer(page, 'Menu');
           await page.getByRole('button', { name: /^Compte : / }).click();
           await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
         },

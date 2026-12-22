@@ -337,11 +337,27 @@ const loading = (message) => async (page) => {
 // initials of the rail. One of the two shows at a time.
 const accountOpener = (page) => page.getByRole('button', { name: /^Compte : / });
 
-// The menu of the account, opened from what shows of the account; on a phone, the sidebar is opened first.
-// Returns the menu.
+// On a phone the bar is a drawer (#348) behind its button, « Navigation » in the application and « Menu » in the
+// console: opened, and at rest beside the page it pushed, unless it is open already. On a laptop the bar is
+// beside the page: nothing to open.
+export async function openDrawer(page, button) {
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  const toggle = page.getByRole('button', { name: button, exact: true });
+  if (await drawer.count() || !await toggle.isVisible()) return;
+  await toggle.click();
+  await drawer.waitFor();
+  await page.waitForFunction(() => {
+    const overlay = document.querySelector('.gaia-drawer-overlay');
+    const moving = [overlay?.firstElementChild, document.querySelector('.gaia-screen')].flatMap((element) => element?.getAnimations() ?? []);
+    return overlay?.hasAttribute('data-open') && moving.every((animation) => animation.playState !== 'running');
+  });
+}
+const openNavigation = (page) => openDrawer(page, 'Navigation');
+
+// The menu of the account, opened from what shows of the account; on a phone, the drawer of the bar is opened
+// first. Returns the menu.
 async function openAccountMenu(page) {
-  const navigation = page.getByRole('button', { name: 'Navigation' });
-  if (await navigation.isVisible() && await navigation.getAttribute('aria-expanded') !== 'true') await navigation.click();
+  await openNavigation(page);
   await accountOpener(page).click();
   const menu = page.getByRole('menu', { name: 'Compte', exact: true });
   await menu.getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
@@ -516,21 +532,22 @@ export const folded = (shown) => async (page) => {
   });
 };
 
-// The navigation of the chat, opened on a phone, where it is folded.
-async function openNavigation(page) {
-  const toggle = page.getByRole('button', { name: 'Navigation' });
-  if (await toggle.isVisible()) await toggle.click();
-}
-
 // The fenêtre « Votre avis sur Gaia », opened from « Donner votre avis » in the menu of the account (on a
-// phone, behind « Navigation », which stays open under it). The espace of the robot collects avis
-// d'utilisateur; a sending is always held or answered by the browser, never recorded.
+// phone, in the drawer behind « Navigation », which leaves before the fenêtre opens). The espace of the robot
+// collects avis d'utilisateur; a sending is always held or answered by the browser, never recorded.
 async function feedbackDialog(page) {
   await newConversation(page);
   await (await openAccountMenu(page)).getByRole('menuitem', { name: 'Donner votre avis' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: 'Votre avis sur Gaia', exact: true });
   await dialog.getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+  await page.getByRole('dialog', { name: 'Navigation', exact: true }).waitFor({ state: 'detached' });
   return dialog;
+}
+// What the fenêtre gives the focus back to: the line of the account; on a phone, « Navigation », the line being
+// in the drawer, which has left.
+async function feedbackOpener(page) {
+  const toggle = page.getByRole('button', { name: 'Navigation', exact: true });
+  return await toggle.isVisible() ? toggle : accountOpener(page);
 }
 
 // A fictitious avis, written and sent, in the window given or in one opened for it.
@@ -1202,9 +1219,10 @@ export const screens = [
         etat: 'réussite', variante: 'avis envoyé',
         reponses: { ...withHistory, [feedbackRequest]: answered(204) },
         async reached(page) {
-          // What opened the menu of the account the fenêtre was asked from: the line of the account.
-          const opener = accountOpener(page);
           let dialog = await feedbackDialog(page);
+          // What opened the menu of the account the fenêtre was asked from: the line of the account or, on a
+          // phone, « Navigation ».
+          const opener = await feedbackOpener(page);
           // Closed by « Annuler », then by Escape, the window leaves and gives the focus back to what opened it;
           // opened a third time, it sends.
           await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
@@ -1245,6 +1263,17 @@ export const screens = [
         },
       },
       { etat: 'menu ouvert', variante: 'compte', reponses: withHistory, reached: accountMenu(newConversation) },
+      {
+        // On a phone, « Navigation » opens the bar as a drawer that pushes the page (#348): the brand, the
+        // commands, the history and the line of the account, beside what is left of the page under its veil.
+        etat: 'menu ouvert', variante: 'tiroir ouvert', largeurs: [390],
+        path: conversationPath, reponses: withConversation,
+        async reached(page) {
+          await openConversation(page);
+          await openNavigation(page);
+          await page.getByRole('dialog', { name: 'Navigation', exact: true }).getByRole('button', { name: /^Compte : / }).waitFor();
+        },
+      },
       {
         // « Se déconnecter » pressed: the menu stays open, its entry waits with the ring and answers no more.
         etat: 'attente', variante: 'déconnexion', largeurs: [1366],
@@ -1412,6 +1441,16 @@ export const screens = [
         },
       },
       {
+        // The menu of the account (#347), from the line of the account at the foot of the bar; on a phone, in
+        // the drawer behind « Navigation » (#348).
+        etat: 'menu ouvert', variante: 'compte',
+        reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
+        async reached(page) {
+          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await openAccountMenu(page);
+        },
+      },
+      {
         etat: 'dialogue ouvert', variante: 'déconnecter',
         reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
         async reached(page) {
@@ -1425,7 +1464,6 @@ export const screens = [
     ],
     exclus: {
       vide: 'Une ligne fixe de connexion Google, aucune liste.',
-      'menu ouvert': 'Aucun menu ne s’y ouvre.',
       // Like the chat's, the interfaces of the réglages send a lapsed session to /connexion?session=expiree (#249).
       'accès retiré': 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».',
     },

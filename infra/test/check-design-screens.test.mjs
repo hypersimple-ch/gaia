@@ -88,10 +88,11 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
-test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of the console, which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
+test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console), which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [
     ['administration utilisateurs', 'repos', 'barre repliée', [1366]],
+    ['chat privé', 'menu ouvert', 'tiroir ouvert', [390]],
     ['chat privé', 'attente', 'déconnexion', [1366]],
     ['chat privé', 'erreur sous un champ', 'déconnexion non confirmée', [1366]],
     ['chat privé', 'repos', 'barre repliée', [1366]],
@@ -105,6 +106,11 @@ test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of 
   ]);
   assert.match(coverageOf(screens).join('\n'), /repos, barre repliée \(1366 px seulement\)/);
   assert.match(coverageOf(consoleScreens).join('\n'), /menu ouvert, tiroir Menu \(390 px seulement\)/);
+  assert.match(coverageOf(screens).join('\n'), /menu ouvert, tiroir ouvert \(390 px seulement\)/);
+  // The menu of the account opens on every screen that shows the bar (#347), the réglages included.
+  for (const ecran of ['administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé', 'réglages']) {
+    assert.ok(plan.some((render) => render.ecran === ecran && render.etat === 'menu ouvert' && render.largeurs.join() === '390,1366'), ecran);
+  }
   assert.deepEqual(planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', largeurs: [1366], reached: reach }] })])[0].largeurs, [1366]);
   for (const largeurs of [[], [1024], [390, 1280], '390']) {
     assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', largeurs, reached: reach }] })]), ScreenListError, String(largeurs));
