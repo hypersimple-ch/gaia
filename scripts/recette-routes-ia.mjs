@@ -227,14 +227,26 @@ try {
   assert.equal(await retryGoogle.count(), 0);
   assert.deepEqual(jura.google, { google: true, revision: 5 }, 'Modification non confirmée : rien de changé dans l’espace');
 
-  // A read that fails shows « Réessayer » too, with its label; the page read again, the change is confirmed.
+  // A read that fails shows « Réessayer » too, with its label; a read that fails again leaves it in place.
   jura.unread = true;
   await page.reload();
   await google.getByText('État indisponible', { exact: true }).waitFor();
   assert.equal((await retryGoogle.innerText()).trim(), 'Réessayer');
   await hydrated(retryGoogle);
+  const failing = Promise.withResolvers();
+  jura.gate = failing.promise;
+  await retryGoogle.press('Enter');
+  await retryGoogle.and(page.locator('[data-pending]')).waitFor();
+  jura.gate = undefined;
+  failing.resolve();
+  await retryGoogle.and(page.locator(':not([data-pending])')).waitFor();
+  // The page then read from the ⟳, the button comes back and the focus stays on the ⟳ that was pressed: only
+  // « Réessayer » hands its focus over. The change is then confirmed.
   jura.unread = false;
-  await retryGoogle.click();
+  await refreshAccess.press('Enter');
+  await disableGoogle.and(page.locator(':enabled')).waitFor();
+  assert.equal(await refreshAccess.evaluate(element => element === document.activeElement), true,
+    'Lecture demandée par le ⟳ après un « Réessayer » en échec : le focus reste sur le ⟳');
   await disableGoogle.click();
   await confirmDisable.getByRole('button', { name: 'Désactiver', exact: true }).click();
   await google.getByText('Désactivée', { exact: true }).waitFor();

@@ -1,14 +1,15 @@
 'use client';
 
 import { ActionButton, ActionToast, GaiaModal, Notice } from '@gaia/ui';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { settingAfterRead, type GoogleLoginSetting } from '../../../../src/google-login-setting';
 import { useAccessRefresh } from './access-refresh';
 
 // The Google login of an espace. The page is read again from the one ⟳ of the tab (#354): none here. Without a
 // state read in the espace, after a read that failed or a change that was not confirmed, « État indisponible »
-// and « Réessayer » take the place of the button; the focus follows what replaces the control it was on, as in
-// the tab Fonctionnalités.
+// and « Réessayer » take the place of the button. Both are one button, whose label and action change: the focus
+// it has stays on it when « Réessayer » comes and when the button comes back, and a read asked from the ⟳ leaves
+// the focus on the ⟳.
 export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConfigured }: {
   slug: string; name: string; csrf: string; initialSetting?: GoogleLoginSetting; brokerConfigured: boolean;
 }) {
@@ -16,22 +17,13 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
   const [setting, setSetting] = useState(initialSetting);
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [error, setError] = useState<string>();
-  const [unconfirmed, setUnconfirmed] = useState(false);
-  const [retried, setRetried] = useState(false);
   const [lastRead, setLastRead] = useState(initialSetting);
   if (initialSetting !== lastRead) {
     setLastRead(initialSetting);
     // A read older than a change the espace confirmed does not put the old state back.
     setSetting(settingAfterRead(setting, initialSetting));
-    if (initialSetting) {
-      setUnconfirmed(false);
-      setError(undefined);
-    }
+    if (initialSetting) setError(undefined);
   }
-  // The button back after « Réessayer » has taken the focus: a later read, asked from the ⟳, leaves it where it is.
-  useEffect(() => {
-    if (retried && setting) setRetried(false);
-  }, [retried, setting]);
 
   async function change(google: boolean) {
     if (!setting || changing || refreshing || (google && !brokerConfigured)) return;
@@ -49,7 +41,6 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
     } catch {
       // What the espace holds is no longer known: nothing is shown as its state until it is read again.
       setSetting(undefined);
-      setUnconfirmed(true);
       setError('Impossible de confirmer la modification. Actualisez la page avant de réessayer.');
     } finally {
       setChanging(false);
@@ -67,13 +58,13 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
     <div className="provider-form-actions">
       {setting ? (
         // Enabling is the action of this section; disabling leaves the action of the page to the invitation.
-        <ActionButton variant={setting.google ? 'secondary' : 'primary'} autoFocus={retried} isPending={changing && !confirmDisable}
+        <ActionButton key="control" variant={setting.google ? 'secondary' : 'primary'} isPending={changing && !confirmDisable}
           isDisabled={refreshing || (!setting.google && !brokerConfigured)}
           onPress={() => setting.google ? setConfirmDisable(true) : void change(true)}>
           {setting.google ? 'Désactiver la connexion Google' : 'Activer la connexion Google'}
         </ActionButton>
       ) : (
-        <ActionButton autoFocus={unconfirmed} isPending={refreshing} onPress={() => { setRetried(true); refresh(); }}>Réessayer</ActionButton>
+        <ActionButton key="control" isPending={refreshing} onPress={refresh}>Réessayer</ActionButton>
       )}
     </div>
     <ActionToast title={error} error onDismiss={() => setError(undefined)} />
