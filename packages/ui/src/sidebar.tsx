@@ -129,15 +129,17 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
   useImperativeHandle(drawer.control, () => control, [control]);
   function drawerExited() {
     // Open again meanwhile (or checked twice by React in development): the drawer stays.
-    if (now.current.drawerOpen) return;
-    setInDrawer(false);
+    if (!now.current.drawerOpen) setInDrawer(false);
+  }
+  // The drawer has left and what the bar holds is back in the bar: what waited for it is called, the focus on the
+  // button before a dialog opens from it, so that the dialog gives it back there.
+  useEffect(() => {
+    const waiting = inDrawer ? [] : afterDrawer.current.splice(0);
     const button = drawerButton.current;
-    const waiting = afterDrawer.current.splice(0);
     if (!button || waiting.length === 0) return;
-    // The focus is on the button before a dialog opens from it: the dialog gives it back there.
     button.focus({ preventScroll: true });
     for (const then of waiting) then(button);
-  }
+  }, [inDrawer]);
   // Wider than a phone (a tablet turned, a window widened), the drawer has no place: it closes, at once.
   useEffect(() => {
     const phone = window.matchMedia(`(width <= ${topBarUnder})`);

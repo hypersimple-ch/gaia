@@ -10,8 +10,9 @@ import { useScreenTheme } from "./screen-theme";
 /** The drawer of a sidebar, for its application and for what it holds: the way to close it. */
 export type GaiaSidebarDrawer = {
   /**
-   * Closes the drawer. `then` is called once the drawer has left the page, with the button that opened it: what
-   * opens a dialog from the drawer opens it then, and the dialog gives the focus back to that button.
+   * Closes the drawer. `then` is called once the drawer has left the page and the bar holds again what it
+   * showed, with the button that opened the drawer: what opens a dialog from the drawer opens it then, and the
+   * dialog gives the focus back to that button.
    */
   close(then?: (button: HTMLElement) => void): void;
 };

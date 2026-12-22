@@ -518,6 +518,21 @@ test('the brand shows the logo alone; the name only without a logo or when the l
   }
 });
 
+test('a page shows the brand of its screen a second time where it asks for it: the same logo and name, in a plain box and not a second <header>; nothing on a screen without a brand', async (t) => {
+  const page = await openBench(browser, '/marque-reprise', { width: 390 });
+  t.after(() => page.close());
+  const read = (id) => page.locator(`[data-cas="${id}"]`).evaluate((section) => [...section.querySelectorAll('.gaia-brand')].map((brand) => ({
+    again: brand.closest('[data-reprise]') !== null,
+    tag: brand.tagName,
+    logo: brand.querySelector('img')?.getAttribute('src').slice(0, 19),
+    name: brand.querySelector('.gaia-brand-name').textContent,
+    withName: brand.hasAttribute('data-with-name'),
+  })));
+  const brand = { logo: 'data:image/svg+xml,', name: 'Boulangerie du Soleil', withName: true };
+  assert.deepEqual(await read('espace'), [{ again: false, tag: 'HEADER', ...brand }, { again: true, tag: 'DIV', ...brand }]);
+  assert.deepEqual(await read('sans-marque'), []);
+});
+
 test('a name with a word longer than the screen breaks it, on one line then « … », and never widens the page, even at 320 px', async (t) => {
   const page = await openBench(browser, '/marque', { width: 320 });
   t.after(() => page.close());
@@ -1705,6 +1720,12 @@ test('opened by a press, the drawer takes the focus without a ring; opened by th
   assert.deepEqual(stops.filter((name) => ['Champ de la page', 'Action de la page', 'Navigation'].includes(name)), []);
   await page.keyboard.press('Shift+Tab');
   assert.equal(await focusedName(page), 'Fermer la navigation');
+  // The ring of the strip is drawn inside it, in the colour of the text whatever the couleur primaire, which the
+  // veil would dull, on a white line.
+  assert.deepEqual(await page.evaluate(() => {
+    const { outlineStyle, outlineWidth, outlineOffset, outlineColor, boxShadow } = getComputedStyle(document.activeElement);
+    return [outlineStyle, outlineWidth, outlineOffset, outlineColor, boxShadow];
+  }), ['solid', '2px', '-4px', 'rgb(15, 17, 21)', 'rgb(255, 255, 255) 0px 0px 0px 2px inset']);
   // On the strip, Enter closes as a press does.
   await page.keyboard.press('Enter');
   await drawerGone(page);
@@ -2078,11 +2099,11 @@ test('made wider than a phone, the screen closes the drawer at once: the bar is 
   }
 });
 
-test('in forced colours the button of the drawer and the drawer have their contour', async (t) => {
+test('in forced colours the button of the drawer, the drawer and the strip of page have their contour, and the drawer a plain background', async (t) => {
   const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
   t.after(() => page.close());
   await page.emulateMedia({ forcedColors: 'active' });
-  const system = await page.evaluate(() => Object.fromEntries(['ButtonText', 'CanvasText'].map((name) => {
+  const system = await page.evaluate(() => Object.fromEntries(['ButtonText', 'CanvasText', 'Canvas'].map((name) => {
     const probe = document.body.appendChild(document.createElement('span'));
     probe.style.color = name;
     const colour = getComputedStyle(probe).color;
@@ -2100,4 +2121,12 @@ test('in forced colours the button of the drawer and the drawer have their conto
     return [style.borderRightStyle, style.borderRightWidth, style.borderRightColor];
   });
   assert.deepEqual(edge, ['solid', '1px', system.CanvasText]);
+  // The browser drops the gradient of the bar: the drawer has a plain background, so that the page it covers
+  // under reduced motion does not show through. The strip of page, a button, has its contour too.
+  assert.deepEqual(await drawer(page).evaluate((element) => [getComputedStyle(element).backgroundImage, getComputedStyle(element).backgroundColor]), ['none', system.Canvas]);
+  const strip = await pageStrip(page).evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopStyle, style.borderTopWidth, style.borderTopColor];
+  });
+  assert.deepEqual(strip, ['solid', '1px', system.ButtonText]);
 });

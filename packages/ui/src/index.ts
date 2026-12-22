@@ -1,6 +1,6 @@
 export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
-export { GaiaBrand, type GaiaBrandLogo } from "./brand";
+export { GaiaBrand, GaiaScreenBrand, type GaiaBrandLogo } from "./brand";
 export { GaiaBrandingPreview, type GaiaBrandingPreviewValue } from "./branding-preview";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export {
