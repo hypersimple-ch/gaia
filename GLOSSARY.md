@@ -91,3 +91,7 @@ _Avoid_ : Assistant préconfiguré lorsque le terme désigne seulement un mode d
 **Modèle de document** : Structure de document adaptée à un usage, publiée par un administrateur ou un titulaire de l’autorisation designer et sélectionnable par les utilisateurs. Le contenu est personnalisable, dans le respect de la charte documentaire.
 
 **Messagerie d’origine** : Service de courrier connecté à Gaia, dans lequel restent les emails et les brouillons, et où l’utilisateur les édite manuellement et effectue les envois. Elle est distincte du chat Gaia, qui permet de consulter et de demander des actions autorisées sur ces emails.
+
+**Cliquet** : Contrôle qui refuse tout écart de design que `main` ne connaît pas.
+
+**Écart hérité** : Écart de design déjà connu, qui réapparaît sur un nouvel écran ou un nouvel état.
