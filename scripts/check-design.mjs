@@ -12,14 +12,14 @@ import { nonBreakingSpaceRule } from './check-design/spaces.mjs';
 import { componentStyle } from './check-design/tsx.mjs';
 import { definedVariables } from './check-design/variables.mjs';
 
-// Interface source the check reads, relative to the inspected root.
+// Interface source the check reads, relative to the inspected root. `textsOnly`: code that draws nothing but
+// writes texts the interface shows (a date, a refusal), read for its texts alone.
 const sources = [
   { directory: 'packages/ui', shared: true },
   { directory: 'apps/web', shared: false },
   { directory: 'apps/provider', shared: false },
+  { directory: 'packages/provisioning', shared: true, textsOnly: true },
 ];
-// Code that draws nothing but writes texts the interface shows (a date, a refusal): read for its texts only.
-const textSources = ['packages/provisioning'];
 
 // Dependencies, build output and tests are not shipped interface code. A test folder counts only at
 // the root of a package: deeper, a folder named « test » can be a Next.js route.
@@ -49,23 +49,17 @@ function* sourceFiles(root, directory, wanted, atPackageRoot = true) {
 function check(root, design) {
   const findings = [];
   // The custom properties something defines, read once for the whole repository.
-  const variables = definedVariables(root, sources.flatMap(({ directory }) => [...sourceFiles(root, directory, definesVariables)]));
-  for (const { directory, shared } of sources) {
+  const variables = definedVariables(root, sources.flatMap(({ directory, textsOnly }) => textsOnly ? [] : [...sourceFiles(root, directory, definesVariables)]));
+  for (const { directory, shared, textsOnly } of sources) {
     for (const path of sourceFiles(root, directory, writesTexts)) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
       // A component's style contexts, read once for every rule.
       const component = file.endsWith('.tsx') ? componentStyle(text) : null;
       // Every file that writes a text answers for its spaces; a component or a stylesheet, for every rule.
-      for (const rule of isInterfaceFile(file) ? [...rules, nonBreakingSpaceRule] : [nonBreakingSpaceRule]) {
+      for (const rule of !textsOnly && isInterfaceFile(file) ? [...rules, nonBreakingSpaceRule] : [nonBreakingSpaceRule]) {
         for (const finding of rule({ text, path: file, component, shared, design, variables })) findings.push({ file, ...finding });
       }
-    }
-  }
-  for (const directory of textSources) {
-    for (const path of sourceFiles(root, directory, writesTexts)) {
-      const file = path.split(sep).join('/');
-      for (const finding of nonBreakingSpaceRule({ text: readFileSync(join(root, path), 'utf8'), path: file })) findings.push({ file, ...finding });
     }
   }
   return findings;
