@@ -915,6 +915,9 @@ exceptions:
   - selecteur: ".chat-history-row > button:first-child"
     regle: "distinction-desactive"
     raison: "Conversations de l'historique, bloquées le court instant où un message part : elles gardent leur aspect, par décision du responsable du design (#317)."
+  - selecteur: ".gaia-account-identity > span"
+    regle: "texte-coupe"
+    raison: "Adresse de la ligne du compte : sur une ligne, finie par « … » quand elle dépasse ; l'adresse entière est en tête du menu du compte (#345)."
 ---
 
 # Design System: Gaia
