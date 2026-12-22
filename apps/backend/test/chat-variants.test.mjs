@@ -943,55 +943,119 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     await log.getByText('Message original', { exact: true }).waitFor();
   }
 
-  // On a phone the bar is on top of the page, behind « Navigation »: the same rule for its commands.
+  // On a phone the bar is a drawer behind « Navigation » (#348): the same rule for its commands, each of which
+  // closes the drawer.
   await page.setViewportSize({ width: 390, height: 844 });
-  const navigation = page.getByRole('button', { name: 'Navigation' });
-  const showCommands = async () => {
+  const navigation = page.getByRole('button', { name: 'Navigation', exact: true });
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  const atRest = () => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+  const openDrawer = async (by = 'press') => {
     await hydrated(navigation);
-    if (await navigation.getAttribute('aria-expanded') !== 'true') await navigation.click();
+    if (by === 'keyboard') await navigation.press('Enter'); else await navigation.click();
+    await drawer.waitFor();
+    await atRest();
   };
-  const plus = page.getByRole('button', { name: 'Nouvelle conversation', exact: true });
-  await showCommands();
+  const drawerGone = () => drawer.waitFor({ state: 'detached' });
+  const plus = drawer.getByRole('button', { name: 'Nouvelle conversation', exact: true });
+  const loupe = drawer.getByRole('button', { name: 'Rechercher', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
+  // « Navigation », its pictogram alone in a button of 44 px, is left of the brand, which stays readable.
+  const [button, brand] = [await navigation.boundingBox(), await page.locator('.gaia-shell > .gaia-brand .gaia-brand-name').boundingBox()];
+  assert.deepEqual([button.x, button.width, button.height, await navigation.innerText()], [8, 44, 44, '']);
+  assert.ok(brand.x >= button.x + button.width && brand.width > 0, `marque à droite de « Navigation » : ${JSON.stringify({ button, brand })}`);
+  // The drawer: the screen less 64 px, the brand at its head, the line of the account at its foot. The page is
+  // pushed beside it, out of reach.
+  await openDrawer();
+  assert.deepEqual(await drawer.boundingBox(), { x: 0, y: 0, width: 326, height: 844 });
+  assert.equal(await drawer.locator('.gaia-brand-name').innerText(), await page.locator('.gaia-shell > .gaia-brand .gaia-brand-name').innerText());
+  const foot = await accountButton(page).boundingBox();
+  assert.ok(foot.y + foot.height <= 844 && foot.y + foot.height >= 844 - 24, `ligne du compte au pied du tiroir : ${JSON.stringify(foot)}`);
+  assert.equal(await page.locator('main').evaluate(main => main.getBoundingClientRect().x === 326 && main.closest('[inert]') !== null), true);
+  // « Nouvelle conversation » closes it, the cursor in the message; pressed again, back where one was.
   await plus.click();
+  await drawerGone();
   await newConversation.waitFor();
-  await showCommands();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'Écrivez votre demande');
+  await openDrawer();
   await plus.click();
+  await drawerGone();
   await backInConversation();
-  await showCommands();
-  await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).click();
+  // Opened by the keyboard, the drawer gives the focus to « Rechercher », its first command, and the search does
+  // not open: it takes a press. The drawer then closes, and the field of the page « Recherche » has the cursor.
+  await openDrawer('keyboard');
+  await page.waitForFunction(() => document.activeElement?.textContent.trim() === 'Rechercher');
+  await page.waitForTimeout(300);
+  assert.equal(address(), conversation);
+  await page.keyboard.press('Enter');
+  await drawerGone();
   await heading('Recherche').waitFor();
-  assert.equal(await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).count(), 1);
+  assert.equal(await search.count(), 1);
+  await page.waitForFunction(() => document.activeElement?.getAttribute('type') === 'search');
   await page.keyboard.press('Escape');
   await backInConversation();
-  // The line of the account is the last command behind « Navigation »; its menu is as wide as it, its entries
-  // 44 px high.
-  await showCommands();
+  // A second press on « Rechercher » leads back too.
+  await openDrawer();
+  await loupe.click();
+  await drawerGone();
+  await heading('Recherche').waitFor();
+  await openDrawer();
+  await loupe.click();
+  await drawerGone();
+  await backInConversation();
+  // A conversation chosen closes the drawer, the focus back on « Navigation ».
+  await openDrawer();
+  await drawer.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Message original', exact: true }).click();
+  await drawerGone();
+  await log.getByText('Message original', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Navigation');
+  // The menu « … » of a conversation and its dialog of deletion open above the drawer, which stays; Escape
+  // closes them one at a time, then the drawer.
+  await openDrawer();
+  await drawer.getByRole('button', { name: 'Actions sur Message original' }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer', exact: true }).click();
+  const deletion = page.getByRole('heading', { name: 'Supprimer cette conversation ?', exact: true });
+  await deletion.waitFor();
+  assert.equal(await drawer.count(), 1);
+  await page.keyboard.press('Escape');
+  await deletion.waitFor({ state: 'detached' });
+  await page.waitForTimeout(300);
+  assert.equal(await drawer.count(), 1);
+  await page.keyboard.press('Escape');
+  await drawerGone();
+  await stays(conversation, log.getByText('Message original', { exact: true }));
+  // The line of the account is at the foot of the drawer; its menu opens above it, as wide as it, its entries
+  // 44 px high. « Réglages » closes the drawer and opens its page.
+  await openDrawer();
   const phoneMenu = await openAccountMenu(page);
   const [row, surface] = [await accountButton(page).boundingBox(), await page.locator('.gaia-account-menu').boundingBox()];
   assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
-  // Whole on the screen, clear of the line that opened it: above it or, without the room, under it.
-  assert.ok(surface.y >= 0 && surface.y + surface.height <= 844, `menu du compte hors de l’écran : ${JSON.stringify(surface)}`);
-  assert.ok(surface.y + surface.height <= row.y || surface.y >= row.y + row.height, `menu du compte sur sa ligne : ${JSON.stringify({ row, surface })}`);
+  assert.ok(surface.y >= 0 && surface.y + surface.height <= row.y, `menu du compte au-dessus de sa ligne : ${JSON.stringify({ row, surface })}`);
   for (const item of await phoneMenu.getByRole('menuitem').all()) assert.equal((await item.boundingBox()).height, 44, await item.innerText());
   await phoneMenu.getByRole('menuitem', { name: 'Réglages', exact: true }).click();
   await heading('Réglages').waitFor();
-  await showCommands();
+  assert.equal(await drawer.count(), 0);
+  // On the Réglages, the entry of the page shown leads back (#335), from the drawer as from the bar.
+  await openDrawer();
   await (await entry('Réglages')).click();
   await backInConversation();
+  assert.equal(await drawer.count(), 0);
   // Escape does one thing at a time: it closes the menu of the account first, the focus back on its line, then
-  // « Navigation »; only the next one leaves the new conversation.
-  await showCommands();
+  // the drawer, the focus back on « Navigation »; only the next one leaves the new conversation.
+  await openDrawer();
   await plus.click();
+  await drawerGone();
   await newConversation.waitFor();
-  await showCommands();
+  await openDrawer();
   const open = await openAccountMenu(page);
   await page.keyboard.press('Escape');
   await open.waitFor({ state: 'detached' });
   await focusOnAccount(page);
-  await page.getByRole('button', { name: 'Navigation', expanded: true }).waitFor();
-  await stays('/?new=1', newConversation);
+  await page.waitForTimeout(400);
+  assert.equal(await drawer.count(), 1);
+  assert.equal(address(), '/?new=1');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Navigation', expanded: false }).waitFor();
+  await drawerGone();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Navigation');
   await stays('/?new=1', newConversation);
   await page.keyboard.press('Escape');
   await backInConversation();
@@ -1081,8 +1145,37 @@ test('web: the menu of the account offers the Administration to an administrateu
   await refusal.getByText('Déconnexion non confirmée', { exact: true }).waitFor();
   assert.deepEqual(asked, ['POST', 'POST']);
 
+  // On a phone, from the drawer behind « Navigation » (#348): the drawer and the menu stay open while the espace
+  // answers, and the refusal is said above the veil of the page, where it can be read. The notification still
+  // shown is closed first: at the top of a phone it lies over « Navigation ».
+  await refusal.hover();
+  await refusal.getByRole('button', { name: 'Fermer la notification' }).click();
+  await refusal.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await drawer.waitFor();
+  const refuseInDrawer = await hold(503);
+  const inDrawer = await openAccountMenu(page);
+  await entry(inDrawer, 'Se déconnecter').click();
+  await entry(inDrawer, 'Déconnexion…').waitFor();
+  await refusal.waitFor({ state: 'detached' });
+  await page.waitForTimeout(400);
+  assert.equal(await inDrawer.isVisible(), true);
+  assert.equal(await drawer.count(), 1);
+  refuseInDrawer();
+  await refusal.getByText('Déconnexion non confirmée', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+  assert.deepEqual(await refusal.evaluate(toast => {
+    const { x, y, width, height } = toast.getBoundingClientRect();
+    return [toast.contains(document.elementFromPoint(x + width / 2, y + height / 2)), toast.closest('[inert], [aria-hidden="true"]') === null];
+  }), [true, true], 'notification au-dessus du voile, lue par un lecteur d’écran');
+  await entry(inDrawer, 'Se déconnecter').waitFor();
+  assert.equal(await drawer.count(), 1);
+  assert.deepEqual(asked, ['POST', 'POST', 'POST']);
+
   // The espace confirms: the sign-in screen replaces the page.
-  await (await accountEntry(page, 'Se déconnecter')).click();
+  await entry(inDrawer, 'Se déconnecter').click();
   await page.getByRole('heading', { name: 'Connexion', exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/connexion');
 });
@@ -1278,7 +1371,13 @@ test('web: on a touch screen of a phone, the commands of the chat reach 44 px an
     touch.setDefaultTimeout(15_000);
     await touch.getByRole('log').getByText('Réponse fictive 1', { exact: true }).waitFor();
     await assertTouchZones([[touch.getByRole('button', { name: 'Copier', exact: true }), 32]]);
-    await touch.getByRole('button', { name: 'Navigation' }).click();
+    // The bar is a drawer behind « Navigation », a button of 44 px (#348).
+    const navigation = touch.getByRole('button', { name: 'Navigation', exact: true });
+    await hydrated(navigation);
+    await assertTouchZones([[navigation, 44]]);
+    await navigation.tap();
+    await touch.getByRole('dialog', { name: 'Navigation', exact: true }).waitFor();
+    await touch.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
     const history = touch.getByRole('navigation', { name: 'Historique privé' });
     const touchTitle = history.getByRole('button', { name: 'Message original', exact: true });
     await touchTitle.waitFor();

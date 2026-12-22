@@ -111,16 +111,20 @@ export default async function replayFeedback(page, { supplier, email, workspaces
   await message.fill('   ');
   await closesOn('Échap', dialog, account, 'Espaces seuls');
 
-  // On a phone, « Navigation » stays open under the dialog, Escape included: the focus goes back to the line of
-  // the account, behind it.
+  // On a phone the line of the account is in the drawer behind « Navigation » (#348): the fenêtre opens once the
+  // drawer has left, and gives the focus back to « Navigation », the line being out of the screen.
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  const navigation = page.getByRole('button', { name: 'Navigation', exact: true });
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  await navigation.click();
+  await drawer.waitFor();
   await openFeedback();
+  await dialog.waitFor();
+  if (await drawer.count()) throw Error('« Votre avis sur Gaia » ouvert au-dessus du tiroir « Navigation »');
   await message.fill(feedbackMessage);
   await keepsUnsavedText(dialog, [message], 'Message tapé à 390 px');
-  await closesOn('Annuler', dialog, account, 'Message tapé à 390 px');
-  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await closesOn('Annuler', dialog, navigation, 'Message tapé à 390 px');
   await page.setViewportSize(viewport);
 
   // A sending that fails, never reaching the espace, keeps the message; the next one leaves.

@@ -4,7 +4,7 @@ import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { ActionButton, Button, focusPageTitle, GaiaMarkdown, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
-import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
+import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistorySearchField, SidebarNewConversation, SidebarSearch, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 import { CreditNotices } from './credit-notice';
 import type { CreditStatus } from '../../lib/backend';
@@ -466,9 +466,11 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         { id: 'search', label: 'Rechercher', icon: 'loupe', current: searchOpen, onPress: () => { if (searchOpen) goBack('search'); else openSearch(); } },
         { id: 'new', label: 'Nouvelle conversation', icon: 'plus', variant: 'new', disabled: !ready || pending, onPress: () => { const opens = Boolean(selected) || searchOpen; pressNew(); if (opens) askFocus(); } },
       ]}>
-      {/* Typing in the field, or pressing it while it has the focus, opens the search as taking the focus does. */}
-      <HistorySearchField query={query} active={searchOpen} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')} />
-      <Button className="chat-new" onPress={pressNew} isDisabled={!ready || pending}><Pictogram name="plus" />Nouvelle conversation</Button>
+      {/* Typing in the field, or pressing it while it has the focus, opens the search as taking the focus does.
+          In the drawer of a phone, « Rechercher » is pressed as in the rail: a second press leads back. */}
+      <SidebarSearch query={query} active={searchOpen} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')}
+        onPress={() => { if (searchOpen) goBack('search'); else { openSearch(); askFocus(); } }} />
+      <SidebarNewConversation disabled={!ready || pending} onPress={fromDrawer => { const opens = Boolean(selected) || searchOpen; pressNew(); if (fromDrawer && opens) askFocus(); }} />
       <ChatHistory threads={threads} selected={searchOpen ? undefined : selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
         renaming={renaming?.place === 'row' ? renaming.id : undefined} onRename={thread => setRenaming({ id: thread.id, place: 'row' })}
         onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename}

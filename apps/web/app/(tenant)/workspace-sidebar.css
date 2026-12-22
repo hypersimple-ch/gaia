@@ -23,14 +23,15 @@
 .workspace-sidebar-bar { display: flex; flex-direction: column; height: 100%; padding: 5.5rem .75rem .875rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%); border-inline-end: 1px solid #ebeef2; }
 .workspace-sidebar-body { min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
 .workspace-destinations { display: flex; flex-direction: column; gap: .25rem; min-height: 0; overflow-y: auto; }
-/* A focus ring is drawn 4 px around its control (2 px away, 2 px wide), and the shadow of the row in progress
+/* What the bar holds is named by its own classes, never by the bar: on a phone it shows in the drawer, out of the
+   bar (GaiaSidebar).
+   A focus ring is drawn 4 px around its control (2 px away, 2 px wide), and the shadow of the row in progress
    reaches 8 px beside it. A box that scrolls cuts what passes its edge: each one of the bar leaves them that
    room, taken from the margin around it, so nothing moves. */
-.workspace-sidebar-body, .workspace-destinations, .workspace-sidebar .chat-history { margin: -4px -8px; padding: 4px 8px; }
+.workspace-sidebar-body, .workspace-destinations, .workspace-destinations .chat-history { margin: -4px -8px; padding: 4px 8px; }
 /* Under the last conversation the shadow reaches 11 px: the list keeps that room for it, above what follows. */
-.workspace-sidebar .chat-history { padding-block-end: 12px; }
+.workspace-destinations .chat-history { padding-block-end: 12px; }
 .workspace-account-area { display: grid; flex: none; gap: .25rem; margin-block-start: auto; padding-block-start: 1rem; }
-.workspace-navigation-toggle { display: none; }
 .workspace-nav-link, .workspace-admin-new { display: flex; align-items: center; gap: .625rem; min-height: 2.125rem; padding: 0 .875rem; border: 1px solid transparent; border-radius: 10px; font-size: .875rem; text-decoration: none; color: inherit; }
 /* A text button of the bar (DESIGN.md, button-secondary): 36 px on a computer, 40 px on a phone. */
 .workspace-admin-new { min-height: 2.5rem; }
@@ -53,31 +54,34 @@
 .workspace-account { border-top: 1px solid var(--gris-contour); margin-top: .25rem; padding-top: .25rem; }
 /* The title of a conversation is a rectangle in a rounded row: with the focus, the ring goes around the row. */
 @supports selector(:has(*)) {
-  .workspace-sidebar .chat-history-row:has(> button:first-child:is(:focus-visible, [data-focus-visible])) { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .workspace-sidebar .chat-history-row > button:first-child:is(:focus-visible, [data-focus-visible]) { outline: none; }
+  .workspace-destinations .chat-history-row:has(> button:first-child:is(:focus-visible, [data-focus-visible])) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .workspace-destinations .chat-history-row > button:first-child:is(:focus-visible, [data-focus-visible]) { outline: none; }
 }
 .workspace-history-heading { margin: 1rem .75rem .25rem; color: var(--muted); font-size: .8125rem; }
 @supports (corner-shape: squircle) {
   .workspace-nav-link, .workspace-admin-new { border-radius: 999px; corner-shape: squircle; }
 }
+/* On a phone the bar is a drawer (GaiaSidebar, #348). On top of the page stays a band: the button of the drawer,
+   8 px from the edge, then the brand, laid over the band 48 px from the edge. */
 @media (max-width: 48rem) {
   .gaia-shell .private-chat, .workspace-admin-frame { display: flex; flex-direction: column; align-items: stretch; }
-  .gaia-shell:has(.workspace-sidebar) > .gaia-brand { width: calc(100% - 8.5rem); height: 3.5rem; }
-  .workspace-sidebar { position: static; height: auto; }
-  .workspace-sidebar-bar { height: auto; padding: .375rem .75rem; border: 0; border-bottom: 1px solid #ebeef2; }
+  .gaia-shell:has(.workspace-sidebar) > .gaia-brand { inset-inline-start: 3rem; width: calc(100% - 3rem); height: 3.5rem; }
+  .workspace-sidebar { position: static; align-items: start; height: auto; min-height: 3.5rem; padding: .375rem .75rem .375rem .5rem; background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%); border-bottom: 1px solid #ebeef2; }
+  /* What the bar holds shows in the drawer only, which has the background and the line of the bar: its brand
+     at its head, then the commands, the history and the line of the account at its foot. */
+  .workspace-sidebar-bar { padding: 0 .75rem .875rem; background: none; border: 0; }
+  .workspace-drawer-brand { flex: none; padding: .5rem .75rem 0; }
+  .workspace-drawer-brand > .gaia-brand { justify-content: start; min-height: 3.5rem; padding: 0 .75rem .5rem; text-align: start; }
+  .workspace-drawer-brand > .gaia-brand img { max-width: 8.25rem; max-height: 3rem; object-fit: contain; }
   /* A link of the bar is 44 px high on a phone (DESIGN.md, sidebar-item-telephone). */
   .workspace-nav-link { min-height: 2.75rem; }
-  .workspace-navigation-toggle { align-self: end; display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding-inline: .625rem; border: 0; background: transparent; color: inherit; }
-  .workspace-sidebar-body { display: none; }
-  .workspace-sidebar-body[data-open] { display: flex; max-height: 65dvh; margin-block: 0; padding-block: .5rem; }
 }
 /* With the name under the logo (#235), the brand takes the height of the logo and of its name, and the bar starts
-   under it: WorkspaceSidebar measures it on the open bar, 7 rem until then. On a phone, the bar is at least as high
-   as the brand. */
+   under it: WorkspaceSidebar measures it, 7 rem until then. On a phone, the band is at least as high as the
+   brand. */
 .gaia-shell:has(.workspace-sidebar) > .gaia-brand[data-with-name] { height: auto; align-items: start; }
 .gaia-shell:has(> .gaia-brand[data-with-name]) .workspace-sidebar-bar { padding-top: calc(var(--workspace-brand-height, 7rem) + .5rem); }
 @media (max-width: 48rem) {
-  .gaia-shell:has(> .gaia-brand[data-with-name]) .workspace-sidebar-bar { min-height: var(--workspace-brand-height, 6rem); padding-top: .375rem; }
+  .gaia-shell:has(> .gaia-brand[data-with-name]) .workspace-sidebar { min-height: var(--workspace-brand-height, 6rem); }
+  .workspace-drawer-brand > .gaia-brand[data-with-name] { align-items: start; }
 }
-/* In forced colours each button has a contour (DESIGN.md): « Navigation », drawn without one on a phone, gets it. */
-@media (forced-colors: active) { .workspace-navigation-toggle { border: 1px solid ButtonText; } }

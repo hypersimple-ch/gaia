@@ -1,7 +1,7 @@
 "use client";
 
-import { ActionToast, Button, focusPageTitle, GaiaAccountLine, GaiaSidebar, Pictogram, useShownAgain, type GaiaAccountEntry, type GaiaSidebarCommand } from '@gaia/ui';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ActionToast, focusPageTitle, GaiaAccountLine, GaiaScreenBrand, GaiaSidebar, Pictogram, useShownAgain, type GaiaAccountEntry, type GaiaSidebarCommand } from '@gaia/ui';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { whereBack, workspacePageOf } from '../../lib/return-rule';
 import { sidebarPreference } from '../../lib/sidebar-preference';
 import { currentAddress, unsavedText, workspaceTrail } from '../../lib/workspace-return';
@@ -24,24 +24,21 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
    */
   onEscape?: () => boolean;
 }) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const feedback = useRef<WorkspaceFeedbackHandle>(null);
   const signOut = useSignOut();
-  const bar = useRef<HTMLDivElement>(null);
 
-  // The brand is laid over the open bar (workspace-sidebar.css). With the name under the logo (#235) it has no
-  // fixed height: the bar starts under it, at the height measured here.
+  // The brand is laid over the open bar and, on a phone, over the band of the top (workspace-sidebar.css). With
+  // the name under the logo (#235) it has no fixed height: the bar starts under it, and the band is as high as
+  // it, at the height measured here. The screen keeps that height: what the bar holds leaves it for the drawer.
   useLayoutEffect(() => {
-    const frame = bar.current;
-    const brand = frame?.closest('.gaia-shell')?.querySelector<HTMLElement>(':scope > .gaia-brand');
-    if (!frame || !brand) return;
-    const observer = new ResizeObserver(() => frame.style.setProperty('--workspace-brand-height', `${brand.offsetHeight}px`));
+    const brand = document.querySelector<HTMLElement>('.gaia-shell > .gaia-brand');
+    const shell = brand?.parentElement;
+    if (!brand || !shell) return;
+    const observer = new ResizeObserver(() => shell.style.setProperty('--workspace-brand-height', `${brand.offsetHeight}px`));
     observer.observe(brand);
     return () => {
       observer.disconnect();
-      frame.style.removeProperty('--workspace-brand-height');
+      shell.style.removeProperty('--workspace-brand-height');
     };
   }, []);
 
@@ -71,15 +68,12 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
 
   // Escape closes first what is open, and does one thing only (#335): what took it before it reaches the page
   // (a dialog, a title being renamed, a menu: the menu of the account, which gives the focus back to its line
-  // or to the initials), then the commands behind « Navigation » on a phone; only then does the chat lead
+  // or to the initials; then, on a phone, the drawer of the bar, a dialog too); only then does the chat lead
   // back. It never folds the bar.
   const escape = useRef<(event: KeyboardEvent) => void>(undefined);
   escape.current = event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-    if (open) {
-      setOpen(false);
-      toggleRef.current?.focus();
-    } else if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') || !onEscape?.()) return;
+    if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') || !onEscape?.()) return;
     event.preventDefault();
   };
   useEffect(() => {
@@ -100,10 +94,12 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     ...(collectsFeedback ? [{ id: 'avis', label: 'Donner votre avis', icon: 'avis', onAction: (trigger: HTMLElement) => feedback.current?.open(trigger) } as const] : []),
     { id: 'sortie', label: 'Se déconnecter', icon: 'sortie', lineBefore: true, pendingLabel: 'Déconnexion…', pending: signOut.pending, onAction: () => { void signOut.ask(); } },
   ];
-  return <GaiaSidebar
+  return <><GaiaSidebar
     className="workspace-sidebar"
     label="Navigation principale"
-    drawer={{ label: 'Navigation' }}
+    // On a phone the bar is a drawer behind « Navigation » (#348), the brand of the espace at its head: the one
+    // above the page slides away with the page.
+    drawer={{ label: 'Navigation', head: <div className="workspace-drawer-brand"><GaiaScreenBrand /></div> }}
     defaultCollapsed={defaultCollapsed}
     onCollapsedChange={sidebarPreference.remember}
     keptCollapsed={sidebarPreference.collapsed}
@@ -111,23 +107,21 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     // The credits consumed, under the address: where the page knows them, in the chat.
     rail={{ top: railTop, bottom: railBottom, account: { initials, address: email, detail: creditLabel, entries } }}
   >
-    <div ref={bar} className="workspace-sidebar-bar">
-      <Button ref={toggleRef} className="workspace-navigation-toggle" aria-expanded={open} aria-controls={id} onPress={() => setOpen(!open)}>
-        <Pictogram name={open ? 'croix' : 'conv'} /> Navigation
-      </Button>
-      <div className="workspace-sidebar-body" id={id} data-open={open || undefined}>
-        <div className="workspace-destinations" onClick={event => {
-          if (event.target instanceof Element && event.target.closest('a[href],button:not([aria-haspopup])')) setOpen(false);
-        }}>{children}</div>
+    <div className="workspace-sidebar-bar">
+      <div className="workspace-sidebar-body">
+        <div className="workspace-destinations">{children}</div>
         <div className="workspace-account-area">
           {section !== 'chat' && <a className="workspace-nav-link" href="/"><Pictogram name="gauche" /> Espace de travail</a>}
           {/* The menu of the account opens 8 px above the line of this foot: 13 px above the line of the account. */}
           <div className="workspace-account"><GaiaAccountLine menuOffset={13} /></div>
         </div>
       </div>
-      {collectsFeedback && <WorkspaceFeedback ref={feedback} section={section} />}
-      {/* Out of the menu of the account: said even if the menu was closed while the espace answered. */}
-      <ActionToast title={signOut.failed ? 'Déconnexion non confirmée' : undefined} description="Réessayez dans un instant." error onDismiss={signOut.dismiss} />
     </div>
-  </GaiaSidebar>;
+  </GaiaSidebar>
+    {/* Out of the bar, which leaves the page for the drawer of a phone and comes back: the fenêtre opens once
+        the drawer has left, and a refusal is said whatever the bar shows. */}
+    {collectsFeedback && <WorkspaceFeedback ref={feedback} section={section} />}
+    {/* Out of the menu of the account: said even if the menu was closed while the espace answered. */}
+    <ActionToast title={signOut.failed ? 'Déconnexion non confirmée' : undefined} description="Réessayez dans un instant." error onDismiss={signOut.dismiss} />
+  </>;
 }

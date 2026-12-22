@@ -768,7 +768,8 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await signIn(renewed);
   await page.goto(`${publicOrigin}/?new=1`);
   await page.getByRole('button', { name: 'Navigation', exact: true }).click();
-  // « Donner votre avis » is an entry of the menu of the account (#345), behind « Navigation » at this width.
+  // « Donner votre avis » is an entry of the menu of the account (#345), in the drawer behind « Navigation » at
+  // this width (#348): the fenêtre opens once the drawer has left.
   await accountMenuOf(page, { keyboard: true }).choose('Donner votre avis');
   const feedback = page.getByRole('dialog');
   await feedback.getByRole('textbox', { name: 'Votre message' }).fill('Avis écrit après la fin de la session');
