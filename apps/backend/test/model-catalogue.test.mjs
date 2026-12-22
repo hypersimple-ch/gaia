@@ -647,7 +647,7 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await picker.click();
   const choice = page.getByRole('option', { name: new RegExp(longName) });
   assert.match(await choice.innerText(), /Analyse fictive/);
-  assert.ok((await choice.innerText()).includes('2000000 / 4000000'));
+  assert.ok((await choice.innerText()).includes('2\u2019000\u2019000 / 4\u2019000\u2019000'));
   await choice.click();
   await input.fill('Deuxième texte fictif');
   await send.click();
