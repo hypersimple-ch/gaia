@@ -434,11 +434,18 @@ components:
     typography: "{typography.body-small}"
     rounded: "{rounded.controle}"
     padding: "6px 14px"
-  # « Navigation », qui ouvre la barre latérale au téléphone.
+  # Bouton à pictogramme seul (`barre`) qui ouvre le tiroir de navigation au téléphone : « Navigation » dans l’application, « Menu » dans la console.
   navigation-toggle:
     textColor: "{colors.obsidienne}"
-    minHeight: "44px"
-    padding: "0 10px"
+    rounded: "{rounded.controle}"
+    size: "44px"
+  # Tiroir de navigation, au téléphone : l’écran moins 64 px, au plus 360 px. Fond : celui de la barre, de `barre-haut` à `barre-bas`.
+  navigation-drawer:
+    borderColor: "{colors.barre-filet}"
+    borderWidth: "0 1px 0 0"
+  # Bout de page resté visible à droite du tiroir, sous le voile des dialogues : un appui referme le tiroir. Ni contour ni marge.
+  navigation-drawer-page:
+    padding: "0"
   # Champ de renommage dans une ligne de l’historique.
   sidebar-item-field:
     backgroundColor: "{colors.blanc}"
@@ -839,7 +846,9 @@ selecteurs:
   history-title: [".chat-history-row > button:first-child:not([aria-current])"]
   history-title-selected: [".chat-history-row > button:first-child[aria-current]"]
   history-delete-all: [".chat-delete-all"]
-  navigation-toggle: [".workspace-navigation-toggle"]
+  navigation-toggle: [".gaia-drawer-toggle"]
+  navigation-drawer: [".gaia-drawer"]
+  navigation-drawer-page: [".gaia-drawer-page"]
   sidebar-item-field: [".gaia-title-field[data-multiline] .gaia-title-field-input:not([readonly])"]
   sidebar-item-field-pending: [".gaia-title-field[data-multiline] .gaia-title-field-input[readonly]"]
   sidebar-rail: [".gaia-sidebar-rail"]
@@ -918,6 +927,9 @@ exceptions:
   - selecteur: ".gaia-account-identity > span"
     regle: "texte-coupe"
     raison: "Adresse de la ligne du compte : sur une ligne, finie par « … » quand elle dépasse ; l'adresse entière est en tête du menu du compte (#345)."
+  - selecteur: ".gaia-drawer-page"
+    regle: "contraste-controle"
+    raison: "Bout de page à droite du tiroir de navigation : il se reconnaît au voile des dialogues qui le couvre (obsidienne à 32 %, sous 3:1), sans contour (#348)."
 ---
 
 # Design System: Gaia
