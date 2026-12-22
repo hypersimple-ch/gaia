@@ -576,6 +576,17 @@ components:
     textColor: "{colors.rouge-texte}"
     rounded: "{rounded.element-de-menu}"
     padding: "8px 10px"
+  # Entrée du menu du compte : une ligne de menu de 32 px avec son pictogramme, 44 px sur téléphone.
+  account-menu-item:
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.element-de-menu}"
+    minHeight: "32px"
+    padding: "6px 10px"
+  account-menu-item-telephone:
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.element-de-menu}"
+    minHeight: "44px"
+    padding: "6px 10px"
   tab:
     textColor: "{colors.gris-texte}"
     typography: "{typography.label}"
@@ -845,7 +856,7 @@ selecteurs:
   tooltip: [".chat-tooltip", ".gaia-tooltip"]
   menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
-    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible], [data-destructive])"
+    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible], [data-destructive], .gaia-account-menu-item)"
     - '.chat-history-popover [role="menuitem"]:not([data-focused], [data-destructive])'
     - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
     - ".gaia-select-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
@@ -855,6 +866,7 @@ selecteurs:
     - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
     - ".gaia-select-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
   menu-item-destructive: [".gaia-dropdown-item[data-destructive]", '.chat-history-popover [role="menuitem"][data-destructive]']
+  account-menu-item: [".gaia-account-menu-item:not([data-hovered], [data-focus-visible])"]
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
   avatar: [".gaia-sidebar-avatar"]
