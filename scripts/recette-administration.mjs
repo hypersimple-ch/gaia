@@ -691,7 +691,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await assertDraft();
       await unchanged('La commande explicite après un échec', before, refreshLimits);
       await squareRefresh(retry);
-      const cue = page.getByText('Échec de lecture : réessayer sans effacer le brouillon.', { exact: true });
+      const cue = page.getByText('Échec de lecture\u00a0: réessayer sans effacer le brouillon.', { exact: true });
       const [[, explicitY,, explicitHeight], [, cueY], [, retryY]] = await geometry(refreshLimits, cue, retry);
       if (cueY < explicitY + explicitHeight || retryY < explicitY + explicitHeight) {
         throw Error('Le réessai ordinaire n’est pas séparé des actions de modification.');

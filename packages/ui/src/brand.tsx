@@ -23,7 +23,9 @@ type GaiaBrandProps = {
 // phone, then « … » (styles.css).
 // A logo too clear for the light backgrounds (#234) is shown, in this order: as the logo for a light background
 // the entreprise gave; at the colour Gaia keeps for it, through a CSS mask, when it has a single colour; on a
-// plate of the couleur primaire otherwise. Its file is never changed, and never put inline in the page.
+// white plate in relief when it has several (#353). A logo with a white part and no background, or kept on a
+// background of its own, is shown as it is, unless the entreprise gave a logo for a light background. Its file
+// is never changed, and never put inline in the page.
 // `showName` (#235): the name shows under the logo too, for a logo the employees would not recognise alone.
 // `banner`: the brand above a screen is its banner; shown a second time in the page (GaiaScreenBrand), it is not.
 export function GaiaBrand({ name, logo, lightLogo, color, showName = false, banner = true }: GaiaBrandProps & { banner?: boolean }) {
@@ -53,7 +55,7 @@ export function GaiaBrand({ name, logo, lightLogo, color, showName = false, bann
           <span className="gaia-brand-mask" aria-hidden="true" style={logoTheme(mask, url)} />
         </span>
       ) : correction === "plate" && url === logo?.url ? (
-        // The plate takes the couleur primaire corrigée of the screen (theme.ts).
+        // The plate is white, with a contour and a shadow: the same under every couleur primaire (styles.css).
         <span className="gaia-brand-logo" data-correction="plate">
           {image}
         </span>

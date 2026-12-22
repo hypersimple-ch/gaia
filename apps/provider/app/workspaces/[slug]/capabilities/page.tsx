@@ -26,12 +26,12 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
           <h3 id="feedback-title">Avis des utilisateurs</h3>
           {editable && (
             <GaiaInfoButton label="Informations sur les avis des utilisateurs">
-              <p>Allumé, « Donner votre avis » apparaît en bas de la barre latérale de l’espace. Éteint, le bouton disparaît ; les avis déjà reçus restent dans la page Avis.</p>
+              <p>Allumé, «&nbsp;Donner votre avis&nbsp;» apparaît en bas de la barre latérale de l’espace. Éteint, le bouton disparaît&nbsp;; les avis déjà reçus restent dans la page Avis.</p>
             </GaiaInfoButton>
           )}
         </div>
         {editable ? <FeedbackSettingEditor key={slug} slug={slug} csrf={auth.session.csrf} initialSetting={feedback} />
-          : <p className="provider-muted provider-prose">Recueil des avis indisponible : le provisionnement de l’espace n’est pas confirmé.</p>}
+          : <p className="provider-muted provider-prose">Recueil des avis indisponible&nbsp;: le provisionnement de l’espace n’est pas confirmé.</p>}
       </section>
       <section className="gaia-form" aria-labelledby="tools-title">
         <div className="gaia-heading-info">
@@ -52,7 +52,7 @@ export default async function CapabilitiesPage({ params, searchParams }: { param
             brokerConfigured={Boolean(runtime.googleToolsBroker)}
           />
         ) : (
-          <p className="provider-muted provider-prose">Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>
+          <p className="provider-muted provider-prose">Outils métier Google indisponibles&nbsp;: le provisionnement de l’espace n’est pas confirmé.</p>
         )}
       </section>
       <section className="gaia-form" aria-labelledby="options-title">

@@ -202,7 +202,7 @@ async function accessShown(page) {
 // The access of the espace with its Google login read as enabled.
 async function googleShown(page) {
   await accessShown(page);
-  await page.getByText('Connexion Google : Activée').waitFor();
+  await page.getByText('Connexion Google\u00a0: Activée').waitFor();
 }
 
 // An invitation dialog of the access page, opened from the action of that name.
@@ -216,7 +216,7 @@ async function accessDialog(page, action, title) {
 async function disableDialog(page) {
   await googleShown(page);
   await page.getByRole('button', { name: 'Désactiver la connexion Google' }).click();
-  return dialog(page, 'Désactiver la connexion Google ?');
+  return dialog(page, 'Désactiver la connexion Google\u00a0?');
 }
 
 // The Google login disabled, confirmed in its dialog.
@@ -269,7 +269,7 @@ async function feedbackChanged(page) {
 const feedbackUnread = { 'GET /api/feedback/setting': answered(503, { error: 'unavailable' }) };
 async function feedbackUnavailable(page) {
   await capabilitiesShown(page);
-  await page.getByText('Recueillir les avis : État indisponible').waitFor();
+  await page.getByText('Recueillir les avis\u00a0: État indisponible').waitFor();
   await hydrated(page, '.provider-form-actions button');
 }
 
@@ -337,8 +337,8 @@ async function serviceIaShown(page) {
   await page.getByRole('heading', { name: 'Service B', level: 3 }).waitFor();
   await page.getByRole('heading', { name: 'clé 1 · 2 espaces', level: 4, exact: true }).waitFor();
   await page.getByRole('heading', { name: 'clé 2 · aucun espace', level: 4, exact: true }).waitFor();
-  await page.getByText('« — » : information que le service ne communique pas.', { exact: true }).waitFor();
-  await page.getByText('flash-v4 a disparu du service le 02.12.2026').waitFor();
+  await page.getByText('«\u00a0—\u00a0»\u00a0: information que le service ne communique pas.', { exact: true }).waitFor();
+  await page.getByText('flash-v4 a disparu du service le 2 décembre').waitFor();
   await hydrated(page, '.service-ia-registry');
 }
 
@@ -350,7 +350,7 @@ const connectionNamed = (page, title) => page.locator('.service-ia-connection')
 // pre-registered, gamma-v1 is discovered and offered in the same table, under the row of its group.
 async function modelesDecouverts(page) {
   await serviceIaShown(page);
-  await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Découvrir les modèles de «\u00a0clé 1\u00a0»', exact: true }).first().click();
   await page.getByRole('button', { name: 'Préenregistrer gamma-v1' }).waitFor();
   await page.getByText('Découverts, pas encore préenregistrés (1)', { exact: true }).waitFor();
 }
@@ -366,9 +366,9 @@ const decouverteNombreuse = (() => {
 
 async function filtreDecouverts(page) {
   await serviceIaShown(page);
-  await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Découvrir les modèles de «\u00a0clé 1\u00a0»', exact: true }).first().click();
   await page.getByText('Découverts, pas encore préenregistrés (9)', { exact: true }).waitFor();
-  return page.getByRole('searchbox', { name: 'Filtrer les modèles découverts de « clé 1 »', exact: true });
+  return page.getByRole('searchbox', { name: 'Filtrer les modèles découverts de «\u00a0clé 1\u00a0»', exact: true });
 }
 
 // The model A/clé 1 discovered and did not pre-register yet: its pre-registration asked.
@@ -393,15 +393,15 @@ async function serviceDeclare(page) {
 async function modelDeleteAsked(page) {
   await serviceIaShown(page);
   await page.getByRole('button', { name: 'Supprimer alpha-v2', exact: true }).click();
-  await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer ce modèle préenregistré ?' }).waitFor();
+  await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer ce modèle préenregistré\u00a0?' }).waitFor();
 }
 
 // The deletion of the connection A/clé 1 asked: its confirmation dialog open.
 async function connectionDeleteAsked(page) {
   await serviceIaShown(page);
-  await page.getByRole('button', { name: 'Actions de la connexion « clé 1 »', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: 'Supprimer la connexion « clé 1 »', exact: true }).click();
-  await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer cette connexion d’inférence ?' }).waitFor();
+  await page.getByRole('button', { name: 'Actions de la connexion «\u00a0clé 1\u00a0»', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Supprimer la connexion «\u00a0clé 1\u00a0»', exact: true }).click();
+  await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer cette connexion d’inférence\u00a0?' }).waitFor();
 }
 
 // The key replacement dialog of A/clé 1 (used by Cabinet des Alpes and Rouge Conseil), open before validation.
@@ -409,7 +409,7 @@ async function keyReplaceUsedAsked(page) {
   await serviceIaShown(page);
   await connectionNamed(page, 'clé 1 · 2 espaces').getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const shown = await dialog(page, 'Remplacer la clé de connexion');
-  await shown.getByText('Portée inter-espaces — connexion Service A / clé 1 : cette action remplace la clé pour les espaces Cabinet des Alpes, Rouge Conseil.', { exact: true }).waitFor();
+  await shown.getByText('Portée inter-espaces — connexion Service A / clé 1\u00a0: cette action remplace la clé pour les espaces Cabinet des Alpes, Rouge Conseil.', { exact: true }).waitFor();
 }
 
 // The key replacement dialog of A/clé 2 (unused by any espace), open before validation.
@@ -417,7 +417,7 @@ async function keyReplaceUnusedAsked(page) {
   await serviceIaShown(page);
   await connectionNamed(page, 'clé 2 · aucun espace').getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const shown = await dialog(page, 'Remplacer la clé de connexion');
-  await shown.getByText('Connexion Service A / clé 2 : aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
+  await shown.getByText('Connexion Service A / clé 2\u00a0: aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
 }
 
 // The refusal of a deletion still assigned: the espaces concerned are named in the dialog.
@@ -670,7 +670,7 @@ export const consoleScreens = [
           await field.getByText(name, { exact: true }).waitFor();
           await nameTicked(page);
           await page.getByRole('textbox', { name: 'Couleur des actions' }).fill('#FDF1B8');
-          await page.getByText('Trop pâle pour se voir sur le blanc : Gaia l’affiche en #FBE169.', { exact: true }).waitFor();
+          await page.getByText('Trop pâle pour se voir sur le blanc\u00a0: Gaia l’affiche en #FBE169.', { exact: true }).waitFor();
           await page.locator('.gaia-branding-preview .gaia-brand[data-with-name] img').first().waitFor();
         },
       },
@@ -731,11 +731,11 @@ export const consoleScreens = [
       { etat: 'repos', reached: brandingShown },
       {
         etat: 'repos', variante: 'couleur pâle',
-        reached: colorWritten('#FDF1B8', 'Trop pâle pour se voir sur le blanc : Gaia l’affiche en #FBE169.'),
+        reached: colorWritten('#FDF1B8', 'Trop pâle pour se voir sur le blanc\u00a0: Gaia l’affiche en #FBE169.'),
       },
       {
         etat: 'repos', variante: 'couleur grise',
-        reached: colorWritten('#8A8A8A', 'Grise, elle paraîtrait désactivée : Gaia l’affiche en #404040.'),
+        reached: colorWritten('#8A8A8A', 'Grise, elle paraîtrait désactivée\u00a0: Gaia l’affiche en #404040.'),
       },
       {
         // A logo the employees would not recognise alone: its name shows under it, in the preview (#235).
@@ -794,12 +794,19 @@ export const consoleScreens = [
       },
       {
         etat: 'repos', variante: 'logo trop clair de plusieurs couleurs', reponses: logoReceived,
-        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque'),
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs,
+          'Ce logo est trop clair pour les fonds clairs\u00a0: Gaia le pose sur une plaque blanche.'),
+      },
+      {
+        // A white word without a background, beside a symbol that reads: nothing is corrected, the console warns (#353).
+        etat: 'repos', variante: 'logo en partie blanc', reponses: logoReceived,
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.enPartieBlanc,
+          'Une partie de ce logo est blanche et ne se verra pas. Ajoutez la version du logo avec son propre fond.'),
       },
       {
         etat: 'repos', variante: 'logo pour fond clair ajouté', reponses: logoReceived,
         async reached(page) {
-          await logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque');
+          await logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque blanche');
           const field = await logoChosen(page, 'Logo pour fond clair', fournisseur.logos.fondClair);
           await field.getByText('Affiché à la place du logo, qui est trop clair.').waitFor();
         },
@@ -893,13 +900,13 @@ export const consoleScreens = [
         espaceFictif: { 'GET /api/auth/google/setting': answered(200, fournisseur.connexionGoogleDesactivee) },
         async reached(page) {
           await accessShown(page);
-          await page.getByText('Connexion Google : Désactivée').waitFor();
+          await page.getByText('Connexion Google\u00a0: Désactivée').waitFor();
         },
       },
       {
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('access', enAttente),
-        reached: (page) => unconfirmed(page, 'Accès', 'Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.'),
+        reached: (page) => unconfirmed(page, 'Accès', 'Réglages de connexion indisponibles\u00a0: le provisionnement de l’espace n’est pas confirmé.'),
       },
       {
         // The link handed off and still valid: « Invitation transmise » beside the identifier, without a banner.
@@ -908,7 +915,7 @@ export const consoleScreens = [
         async reached(page) {
           await accessShown(page);
           await page.locator('.sheet-identity').getByText('Invitation transmise', { exact: true }).waitFor();
-          await page.getByText('Connexion Google : Activée').waitFor();
+          await page.getByText('Connexion Google\u00a0: Activée').waitFor();
         },
       },
       {
@@ -917,27 +924,21 @@ export const consoleScreens = [
         path: pageOf('access', refuse),
         async reached(page) {
           await page.getByRole('heading', { name: 'Première invitation' }).waitFor();
-          await page.getByText('L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.').waitFor();
+          await page.getByText('L’instance refuse le renouvellement\u00a0: la première invitation a déjà été utilisée ou n’existe pas.').waitFor();
           await page.locator('.sheet-identity').getByText(refuse.slug, { exact: true }).waitFor();
-          await page.getByText('Connexion Google : Activée').waitFor();
+          await page.getByText('Connexion Google\u00a0: Activée').waitFor();
         },
       },
       {
-        etat: 'chargement', variante: 'actualisation de la connexion Google',
-        reponses: { [`GET ${pageOf('access')}?_rsc`]: held },
-        async reached(page) {
-          await googleShown(page);
-          await page.getByRole('button', { name: 'Actualiser la connexion Google' }).click();
-          await refreshing(page, 'Actualiser la connexion Google');
-        },
-      },
-      {
+        // The one ⟳ of the tab (#354) reads the invitation and the Google login again: meanwhile, the Google login
+        // cannot be changed.
         etat: 'chargement', variante: 'actualisation de l’invitation',
         reponses: { [`GET ${pageOf('access')}?_rsc`]: held },
         async reached(page) {
           await googleShown(page);
-          await page.getByRole('button', { name: 'Actualiser la première invitation' }).click();
-          await refreshing(page, 'Actualiser la première invitation');
+          await page.getByRole('button', { name: 'Actualiser les accès' }).click();
+          await refreshing(page, 'Actualiser les accès');
+          await page.getByRole('button', { name: 'Désactiver la connexion Google' }).and(page.locator(':disabled')).waitFor();
         },
       },
       {
@@ -945,7 +946,7 @@ export const consoleScreens = [
         etat: 'erreur sous un champ', variante: 'état indisponible',
         espaceFictif: { 'GET /api/auth/google/setting': answered(503, { error: 'unavailable' }) },
         async reached(page) {
-          await page.getByText('Connexion Google : État indisponible').waitFor();
+          await page.getByText('Connexion Google\u00a0: État indisponible').waitFor();
           await page.getByRole('button', { name: 'Réessayer' }).waitFor();
         },
       },
@@ -955,6 +956,9 @@ export const consoleScreens = [
         async reached(page) {
           await disabled(page);
           await page.locator('.gaia-action-toast').filter({ hasText: 'Impossible de confirmer la modification.' }).waitFor();
+          // « Réessayer », with its label, takes the place of the button (#354).
+          await page.getByText('Connexion Google\u00a0: État indisponible').waitFor();
+          await page.getByRole('button', { name: 'Réessayer', exact: true }).waitFor();
         },
       },
       {
@@ -977,7 +981,7 @@ export const consoleScreens = [
         etat: 'attente', variante: 'renouvellement du lien',
         reponses: { [`POST ${api}/invitation/reissue`]: held },
         async reached(page) {
-          const shown = await accessDialog(page, 'Renouveler le lien', 'Renouveler la première invitation ?');
+          const shown = await accessDialog(page, 'Renouveler le lien', 'Renouveler la première invitation\u00a0?');
           await shown.getByRole('button', { name: 'Renouveler le lien' }).click();
           await shown.getByRole('button', { name: 'Opération en cours…' }).waitFor();
         },
@@ -1000,7 +1004,7 @@ export const consoleScreens = [
         reponses: { [`POST ${api}/google-login`]: answered(200, { google: false, revision: fournisseur.connexionGoogle.revision + 1 }) },
         async reached(page) {
           const dialog = await disabled(page);
-          await page.getByText('Connexion Google : Désactivée').waitFor();
+          await page.getByText('Connexion Google\u00a0: Désactivée').waitFor();
           // The same button now enables it again.
           await dialogLeft(page, dialog, page.getByRole('button', { name: 'Activer la connexion Google' }));
         },
@@ -1022,7 +1026,7 @@ export const consoleScreens = [
       },
       {
         etat: 'dialogue ouvert', variante: 'renouveler le lien',
-        reached: (page) => accessDialog(page, 'Renouveler le lien', 'Renouveler la première invitation ?'),
+        reached: (page) => accessDialog(page, 'Renouveler le lien', 'Renouveler la première invitation\u00a0?'),
       },
       {
         etat: 'dialogue ouvert', variante: 'corriger l’adresse e-mail',
@@ -1063,8 +1067,8 @@ export const consoleScreens = [
         path: pageOf('capabilities', enAttente),
         async reached(page) {
           await unconfirmed(page, 'Capacités', reglagesDistants);
-          await page.getByText('Recueil des avis indisponible : le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
-          await page.getByText('Outils métier Google indisponibles : le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
+          await page.getByText('Recueil des avis indisponible\u00a0: le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
+          await page.getByText('Outils métier Google indisponibles\u00a0: le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
         },
       },
       {
@@ -1101,7 +1105,7 @@ export const consoleScreens = [
         espaceFictif: googleToolsUnread,
         async reached(page) {
           await feedbackShown(page);
-          await page.getByText('Outils métier Google : État indisponible').waitFor();
+          await page.getByText('Outils métier Google\u00a0: État indisponible').waitFor();
           await hydrated(page, '.provider-form-actions button');
         },
       },
@@ -1111,7 +1115,7 @@ export const consoleScreens = [
         async reached(page) {
           await feedbackChanged(page);
           await page.locator('.gaia-action-toast').filter({ hasText: 'Impossible de confirmer la modification.' }).waitFor();
-          await page.getByText('Recueillir les avis : État indisponible').waitFor();
+          await page.getByText('Recueillir les avis\u00a0: État indisponible').waitFor();
         },
       },
       {
@@ -1130,7 +1134,7 @@ export const consoleScreens = [
           await googleToolsShown(page);
           await page.locator('.gaia-switch').filter({ hasText: 'Google Drive (lecture)' }).click();
           const dialog = page.getByRole('dialog');
-          await dialog.getByRole('heading', { name: 'Désactiver Google Drive (lecture) ?' }).waitFor();
+          await dialog.getByRole('heading', { name: 'Désactiver Google Drive (lecture)\u00a0?' }).waitFor();
           await dialog.getByRole('button', { name: 'Annuler' }).and(page.locator(':focus')).waitFor();
         },
       },
@@ -1225,7 +1229,7 @@ export const consoleScreens = [
           await assignmentsShown(page);
           await page.getByRole('button', { name: 'Affecter un modèle' }).click();
           await page.getByRole('radio', { name: 'Condensation du contexte' }).press('Space');
-          await page.getByText('Une seule affectation active pour cet usage : la nouvelle affectation remplacera « Condensation ».').waitFor();
+          await page.getByText('Une seule affectation active pour cet usage\u00a0: la nouvelle affectation remplacera «\u00a0Condensation\u00a0».').waitFor();
         },
       },
       {
@@ -1317,6 +1321,19 @@ export const consoleScreens = [
           await page.getByText(error, { exact: true }).waitFor();
         },
       })),
+      {
+        // A save the console could not confirm (#354): « Réessayer », with its label, beside the save, reads the
+        // page again.
+        etat: 'erreur sous un champ', variante: 'réglages du chat, enregistrement non confirmé',
+        reponses: { [`POST ${api}/assignments/chat`]: answered(503, '') },
+        async reached(page) {
+          await chatSettingsShown(page);
+          await hydrated(page, '.provider-assignments-form button[type="submit"]');
+          await page.getByRole('button', { name: 'Enregistrer les réglages du chat' }).click();
+          await page.getByText('Réglages refusés. Actualisez avant de réessayer.', { exact: true }).waitFor();
+          await page.locator('.provider-assignments-form').getByRole('button', { name: 'Réessayer', exact: true }).waitFor();
+        },
+      },
       {
         etat: 'réussite', variante: 'réglages du chat',
         reponses: { [`POST ${api}/assignments/chat`]: answered(200, fournisseur.reglagesChat) },
@@ -1477,9 +1494,9 @@ export const consoleScreens = [
         reponses: { 'POST /api/ai-models/discovery': answered(200, decouverteB1) },
         async reached(page) {
           await serviceIaShown(page);
-          await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).nth(1).click();
-          await page.getByText('Découverte impossible : Le service a refusé la liste des modèles (HTTP 503).').waitFor();
-          await page.getByText('flash-v4 a disparu du service le 02.12.2026').waitFor();
+          await page.getByRole('button', { name: 'Découvrir les modèles de «\u00a0clé 1\u00a0»', exact: true }).nth(1).click();
+          await page.getByText('Découverte impossible\u00a0: Le service a refusé la liste des modèles (HTTP 503).').waitFor();
+          await page.getByText('flash-v4 a disparu du service le 2 décembre').waitFor();
         },
       },
       {
@@ -1488,12 +1505,12 @@ export const consoleScreens = [
         reponses: {
           'POST /api/ai-models/discovery': answered(200, decouverteA1),
           'POST /api/ai-models': answered(422, {
-            error: 'Ce modèle n’a pas été découvert pour cette connexion : choisissez un modèle que sa clé donne accès.', field: 'model',
+            error: 'Ce modèle n’a pas été découvert pour cette connexion\u00a0: choisissez un modèle que sa clé donne accès.', field: 'model',
           }),
         },
         async reached(page) {
           await modelRegister(page);
-          await page.getByText('Ce modèle n’a pas été découvert pour cette connexion : choisissez un modèle que sa clé donne accès.').waitFor();
+          await page.getByText('Ce modèle n’a pas été découvert pour cette connexion\u00a0: choisissez un modèle que sa clé donne accès.').waitFor();
         },
       },
       {
@@ -1502,7 +1519,7 @@ export const consoleScreens = [
         reponses: { 'POST /api/ai-models/discovery': held },
         async reached(page) {
           await serviceIaShown(page);
-          await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).first().click();
+          await page.getByRole('button', { name: 'Découvrir les modèles de «\u00a0clé 1\u00a0»', exact: true }).first().click();
           await page.getByRole('button', { name: 'Découverte…' }).waitFor();
         },
       },
@@ -1563,7 +1580,7 @@ export const consoleScreens = [
         // The deletion of a still-assigned model is refused: the dialog names the espaces concerned.
         etat: 'erreur sous un champ', variante: 'modèle encore affecté',
         reponses: { 'POST /api/ai-models/delete': refusSuppression(
-          'Ce modèle préenregistré est encore affecté dans au moins un espace : « Cabinet des Alpes » (cabinet-alpes), « Rouge Conseil » (rouge-conseil). Retirez d’abord ces affectations.') },
+          'Ce modèle préenregistré est encore affecté dans au moins un espace\u00a0: «\u00a0Cabinet des Alpes\u00a0» (cabinet-alpes), «\u00a0Rouge Conseil\u00a0» (rouge-conseil). Retirez d’abord ces affectations.') },
         async reached(page) {
           await modelDeleteAsked(page);
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
@@ -1574,7 +1591,7 @@ export const consoleScreens = [
         // The deletion of a still-assigned connection is refused the same way.
         etat: 'erreur sous un champ', variante: 'connexion encore affectée',
         reponses: { 'POST /api/ai-services/connections/delete': refusSuppression(
-          'Cette connexion d’inférence est encore affectée dans au moins un espace : « Cabinet des Alpes » (cabinet-alpes), « Rouge Conseil » (rouge-conseil). Retirez d’abord ces affectations.') },
+          'Cette connexion d’inférence est encore affectée dans au moins un espace\u00a0: «\u00a0Cabinet des Alpes\u00a0» (cabinet-alpes), «\u00a0Rouge Conseil\u00a0» (rouge-conseil). Retirez d’abord ces affectations.') },
         async reached(page) {
           await connectionDeleteAsked(page);
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
@@ -1608,8 +1625,8 @@ export const consoleScreens = [
         reponses: { 'POST /api/ai-services/connections/delete': answered(204) },
         ...withKeptToast('Connexion d’inférence supprimée.', async (page) => {
           await serviceIaShown(page);
-          await page.getByRole('button', { name: 'Actions de la connexion « clé 2 »', exact: true }).click();
-          await page.getByRole('menuitem', { name: 'Supprimer la connexion « clé 2 »', exact: true }).click();
+          await page.getByRole('button', { name: 'Actions de la connexion «\u00a0clé 2\u00a0»', exact: true }).click();
+          await page.getByRole('menuitem', { name: 'Supprimer la connexion «\u00a0clé 2\u00a0»', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
           await dialogLeft(page, page.getByRole('dialog'), null);
         }),
@@ -1627,11 +1644,11 @@ export const consoleScreens = [
         },
         async reached(page) {
           await serviceIaShown(page);
-          const actions = page.getByRole('button', { name: 'Actions de la connexion « clé 2 »', exact: true });
+          const actions = page.getByRole('button', { name: 'Actions de la connexion «\u00a0clé 2\u00a0»', exact: true });
           await actions.click();
           await page.getByRole('menuitem', { name: 'Désactiver en urgence', exact: true }).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Confirmer la coupure d’urgence', exact: true }).click();
-          await connectionNamed(page, 'clé 2 · aucun espace').getByText(/^Connexion désactivée en urgence depuis le .+ : nouveaux appels bloqués\.$/).waitFor();
+          await connectionNamed(page, 'clé 2 · aucun espace').getByText(/^Connexion désactivée en urgence depuis le .+\s: nouveaux appels bloqués\.$/).waitFor();
           await dialogLeft(page, page.getByRole('dialog'), null);
           // Its confirmation leaves by itself: the state is the connection, not the toast.
           await page.locator('.gaia-action-toast').waitFor({ state: 'detached' });
@@ -1641,7 +1658,7 @@ export const consoleScreens = [
         etat: 'menu ouvert', variante: 'actions de connexion',
         async reached(page) {
           await serviceIaShown(page);
-          await page.getByRole('button', { name: 'Actions de la connexion « clé 1 »', exact: true }).first().click();
+          await page.getByRole('button', { name: 'Actions de la connexion «\u00a0clé 1\u00a0»', exact: true }).first().click();
           await page.getByRole('menuitem', { name: 'Désactiver en urgence', exact: true }).waitFor();
         },
       },
@@ -1688,7 +1705,7 @@ export const consoleScreens = [
         etat: 'erreur sous un champ', variante: 'espace sans réponse',
         espaceFictif: { [`GET /api/feedback/provider @${transmis.slug}`]: answered(503, { error: 'unavailable' }) },
         async reached(page) {
-          await page.getByText(`${transmis.nom} n’a pas répondu : ses avis ne sont pas affichés.`, { exact: true }).waitFor();
+          await page.getByText(`${transmis.nom} n’a pas répondu\u00a0: ses avis ne sont pas affichés.`, { exact: true }).waitFor();
           await page.getByText('2 avis.', { exact: true }).waitFor();
         },
       },
@@ -1697,7 +1714,7 @@ export const consoleScreens = [
         etat: 'erreur sous un champ', variante: 'aucun espace ne répond',
         espaceFictif: { 'GET /api/feedback/provider': answered(503, { error: 'unavailable' }) },
         async reached(page) {
-          await page.getByText(/^.+, .+ et .+ n’ont pas répondu : leurs avis ne sont pas affichés\.$/).waitFor();
+          await page.getByText(/^.+, .+ et .+ n’ont pas répondu\s: leurs avis ne sont pas affichés\.$/).waitFor();
           await page.getByRole('button', { name: 'Actualiser les avis' }).waitFor();
           await page.getByText('Aucun avis pour l’instant.', { exact: true }).waitFor({ state: 'detached' });
         },

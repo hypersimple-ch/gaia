@@ -1009,7 +1009,7 @@ test('web: continuous SSE streaming receives deltas without reopening EventSourc
   });
 
   await page.goto(origin);
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
 
   const textbox = page.getByRole('textbox', { name: 'Votre message' });
   await textbox.fill('Premier tour streaming');

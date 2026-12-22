@@ -32,13 +32,13 @@ const text = {
     success: "Droits de l’invitation enregistrés.",
   },
   resend: {
-    title: "Renvoyer l’invitation ?",
+    title: "Renvoyer l’invitation\u00a0?",
     description: "Un nouveau lien sera créé pour la même adresse, valable 14 jours. L’ancien lien ne fonctionnera plus. Vous devrez transmettre le nouveau lien.",
     submit: "Renvoyer",
     success: "Lien d’invitation renouvelé.",
   },
   cancel: {
-    title: "Annuler l’invitation ?",
+    title: "Annuler l’invitation\u00a0?",
     description: "Le lien ne fonctionnera plus. Pour corriger l’adresse, créez ensuite une invitation avec la bonne adresse.",
     submit: "Annuler l’invitation",
     success: "Invitation annulée.",
@@ -227,7 +227,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     >
       {handoff ? (
         <div className="gaia-form">
-          <p>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} />.</p>
+          <p>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} form="sentence" />.</p>
           <CopyableField
             label="Lien d’invitation"
             value={handoff.invitationUrl}

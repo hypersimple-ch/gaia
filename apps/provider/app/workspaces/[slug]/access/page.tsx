@@ -5,8 +5,8 @@ import type { WorkspaceSearchParams } from '../../../../src/workspace-sheet';
 import { requireWorkspace, workspaceSheetMetadata } from '../require-workspace';
 import { WorkspaceSheet } from '../workspace-sheet';
 import { AccessInvitationActions } from './access-invitation-actions';
+import { AccessRefreshButton, AccessRefreshProvider } from './access-refresh';
 import { GoogleLoginEditor } from './google-login-editor';
-import { InvitationRefresh } from './invitation-refresh';
 
 export const generateMetadata = workspaceSheetMetadata('access');
 
@@ -20,10 +20,12 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
   }
   return (
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} email={auth.email} section="access" searchParams={await searchParams}>
+      {/* One ⟳ reads the whole tab again (#354), the first invitation and the Google login. */}
+      <AccessRefreshProvider>
       <section className="gaia-form" aria-labelledby="invitation-title">
         <div className="provider-section-head">
           <h3 id="invitation-title">Première invitation</h3>
-          <InvitationRefresh />
+          <AccessRefreshButton />
         </div>
         {/* A status the fiche shows in its banner is not explained twice. */}
         {workspaceSheetStatus(workspace, Date.now()).kind !== 'banner' && <p className="provider-prose">{workspaceStatuses[workspace.status].detail}</p>}
@@ -42,8 +44,9 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
         {editable ? (
           <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
             initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
-        ) : <p className="provider-muted provider-prose">Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>}
+        ) : <p className="provider-muted provider-prose">Réglages de connexion indisponibles&nbsp;: le provisionnement de l’espace n’est pas confirmé.</p>}
       </section>
+      </AccessRefreshProvider>
     </WorkspaceSheet>
   );
 }

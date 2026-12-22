@@ -18,7 +18,7 @@ function correctionLine(color: string) {
   return (
     <span className="gaia-color-correction">
       <span className="gaia-logo-swatch" style={logoTheme(correction.shown)} aria-hidden="true" />
-      {why} : Gaia l’affiche en {correction.shown}.
+      {why}&nbsp;: Gaia l’affiche en {correction.shown}.
     </span>
   );
 }

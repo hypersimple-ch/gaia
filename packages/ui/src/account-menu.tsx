@@ -68,7 +68,7 @@ export function AccountMenu({ account, from, offset }: { account: GaiaAccount; f
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
-  const name = `Compte : ${account.address}`;
+  const name = `Compte\u00a0: ${account.address}`;
   const initials = <span className="gaia-sidebar-avatar" aria-hidden="true">{account.initials}</span>;
 
   function run(entry: GaiaAccountEntry) {

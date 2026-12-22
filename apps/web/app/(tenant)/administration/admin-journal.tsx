@@ -1,6 +1,7 @@
 "use client";
 
 import { ActionToast, Cell, Column, GaiaTable, Row, TableBody, TableHeader } from "@gaia/ui";
+import { writtenNumber } from "@gaia/provisioning/format";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable } from "./admin-data";
 
 const actions = {
@@ -48,7 +49,7 @@ export function AdminJournal() {
             <TableBody>
               {data.events.map(event => (
                 <Row key={event.id} id={event.id}>
-                  <Cell><AdminDate value={event.occurredAt} journal /></Cell>
+                  <Cell><AdminDate value={event.occurredAt} form="journal" /></Cell>
                   <Cell data-label="Par">{event.actorEmail}</Cell>
                   <Cell>
                     {actions[event.action]}
@@ -60,7 +61,7 @@ export function AdminJournal() {
             </TableBody>
           </GaiaTable>
           <p className="tenant-admin-journal-summary secondary">
-            {data.events.length === 1 ? "1 changement" : `${data.events.length} changements`}. Les plus anciens s’effacent après 90 jours.
+            {data.events.length === 1 ? "1 changement" : `${writtenNumber(data.events.length)} changements`}. Les plus anciens s’effacent après 90 jours.
           </p>
           </div>
         )}

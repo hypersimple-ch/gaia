@@ -216,7 +216,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       const ready = button(operator, 'Afficher le lien');
       await eventually(async () => {
         if (await ready.isVisible()) return true;
-        await button(operator, 'Actualiser la première invitation').click();
+        await button(operator, 'Actualiser les accès').click();
         return false;
       });
       await ready.click();
@@ -261,7 +261,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await overview.getByText('800 crédits', { exact: true }).waitFor();
     await operator.reload();
     await overview.getByText('800 crédits', { exact: true }).waitFor();
-    assert.equal(await overview.getByText(/^1\s000 crédits$/).count(), 2);
+    assert.equal(await overview.getByText('1\u2019000 crédits', { exact: true }).count(), 2);
     await operator.goto(`${supplier}/workspaces/${b.slug}/credits`);
     await heading(operator, 'Configurer le premier cycle').waitFor();
     const setting = async (space, enabled) => {
@@ -282,7 +282,8 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await button(staleEditor, 'Activer la connexion Google').click();
     await staleEditor.getByText('État indisponible', { exact: true }).waitFor();
     await staleEditor.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Fermer la notification' }).waitFor();
-    await button(staleEditor, 'Actualiser la connexion Google').click();
+    // The state of the espace is no longer known: « Réessayer » reads the page again (#354).
+    await button(staleEditor, 'Réessayer').click();
     await staleEditor.getByText('Activée', { exact: true }).waitFor();
     await staleEditor.close();
     await operator.reload();
@@ -351,7 +352,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await newcomer.goto(`${a.origin}/connexion`);
     await googleButton(newcomer).waitFor();
     await button(operator, 'Désactiver la connexion Google').click();
-    const warning = operator.getByRole('dialog', { name: 'Désactiver la connexion Google ?' });
+    const warning = operator.getByRole('dialog', { name: 'Désactiver la connexion Google\u00a0?' });
     await warning.getByText(/ne pourront plus se reconnecter/).waitFor();
     await warning.getByText(/sessions déjà ouvertes restent actives/).waitFor();
     await button(operator, 'Annuler').click();

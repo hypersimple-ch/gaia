@@ -132,7 +132,7 @@ try {
   const essaisConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Essais · /, level: 4 }) });
   const prodId = (await prodConnection.getAttribute('id')).replace(/^connexion-/, '');
 
-  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»' }).click();
   await prodConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
   await prodConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
 
@@ -161,9 +161,9 @@ try {
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await dialog.getByText('Orion / Production', { exact: true }).waitFor();
-  await dialog.getByText('Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.', { exact: true }).waitFor();
-  await dialog.getByText(/Alpes \(alpes\) — chat : atlas-v2/).waitFor();
-  await dialog.getByText(/Jura \(jura\) — chat : atlas-v2/).waitFor();
+  await dialog.getByText('Portée inter-espaces — connexion Orion / Production\u00a0: cette action remplace la clé pour les espaces Alpes, Jura.', { exact: true }).waitFor();
+  await dialog.getByText(/Alpes \(alpes\) — chat\s: atlas-v2/).waitFor();
+  await dialog.getByText(/Jura \(jura\) — chat\s: atlas-v2/).waitFor();
 
   const keyInput = dialog.getByLabel('Nouvelle clé', { exact: true });
   assert.equal(await keyInput.getAttribute('type'), 'password');
@@ -177,7 +177,7 @@ try {
   assert.equal(rotateRequests, 0, 'Cancelling key replacement must send zero rotate requests');
 
   orionAuthLog.length = 0;
-  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»' }).click();
   await prodConnection.getByText('1 modèle découvert pour cette clé.').waitFor();
   assert.deepEqual(orionAuthLog, [`Bearer ${prodInitialKey}`]);
   assert.equal(tenantState.alpes.connections[prodId].key, prodInitialKey);
@@ -225,7 +225,7 @@ try {
   await essaisConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   await dialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
   await dialog.getByText('Orion / Essais', { exact: true }).waitFor();
-  await dialog.getByText('Connexion Orion / Essais : aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
+  await dialog.getByText('Connexion Orion / Essais\u00a0: aucun espace n’utilise actuellement cette connexion.', { exact: true }).waitFor();
   await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
 
@@ -250,7 +250,7 @@ try {
   assert.equal(tenantState.jura.pushedKeys[prodId].at(-1), prodNewKey);
 
   orionAuthLog.length = 0;
-  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»' }).click();
   await prodConnection.getByText('1 modèle découvert pour cette clé.').waitFor();
   assert.deepEqual(orionAuthLog, [`Bearer ${prodNewKey}`]);
 
@@ -262,7 +262,7 @@ try {
   await page.getByText('Clé remplacée dans le registre (aucun espace concerné).').waitFor();
 
   orionAuthLog.length = 0;
-  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
+  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Essais\u00a0»' }).click();
   await essaisConnection.getByText('1 modèle découvert pour cette clé.').waitFor();
   assert.deepEqual(orionAuthLog, [`Bearer ${essaisNewKey}`]);
 

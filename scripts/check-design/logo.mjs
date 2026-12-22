@@ -43,7 +43,7 @@ const pastOf = (inner, outer) => Math.max(0, outer.left - inner.left, inner.left
 export function logoFindings(logos, { apparence }) {
   const findings = [];
   for (const logo of logos) {
-    if (logo.unreadable) throw Error(`les pixels du logo ${apparence.logo.name ?? apparence.logo.url} n’ont pas pu être lus pour mesurer son contraste (${logo.unreadable}).`);
+    if (logo.unreadable) throw Error(`les pixels du logo ${logo.label} n’ont pas pu être lus pour mesurer son contraste (${logo.unreadable}).`);
     const found = logo.failed ? [failure(logo)] : [proportions(logo), place(logo), contrast(logo)];
     for (const { rule, found: value, expected, message } of found.filter(Boolean)) {
       findings.push({ rule, element: logo.label, apparence: apparence.nom, found: value, expected, message: `${message} ; élément ${logo.label}.` });

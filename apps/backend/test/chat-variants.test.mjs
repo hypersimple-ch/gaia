@@ -322,7 +322,7 @@ async function hydrated(locator) {
 // The account of the bar (#345): its line at the foot of the open bar or, bar folded, its initials in the rail,
 // one of the two showing at a time, and the menu both open. Réglages, Administration, « Donner votre avis » and
 // « Se déconnecter » are its entries, no longer commands of the bar.
-const accountButton = (page, address = email) => page.getByRole('button', { name: `Compte : ${address}`, exact: true });
+const accountButton = (page, address = email) => page.getByRole('button', { name: `Compte\u00a0: ${address}`, exact: true });
 const accountMenu = page => page.getByRole('menu', { name: 'Compte', exact: true });
 // Opened from the keyboard: served by `next dev`, the page has the indicator of Next.js over its bottom left
 // corner, where the account is. The focus is then on the first entry of the menu.
@@ -336,7 +336,7 @@ async function openAccountMenu(page, address) {
 }
 const accountEntry = async (page, name) => (await openAccountMenu(page)).getByRole('menuitem', { name, exact: true });
 // The focus on what opened the menu of the account, once the menu or what an entry opened has left the page.
-const focusOnAccount = page => page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
+const focusOnAccount = page => page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, `Compte\u00a0: ${email}`);
 
 test('web: navigation replaces the chat and restores the selected conversation variant', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { port, origin } = await freeOrigin();
@@ -387,7 +387,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.reload();
   await history.getByText('Message original', { exact: true }).waitFor();
   await page.goto(`${origin}/?new=1`);
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal((await (await f.request('/api/chat/threads')).json()).length, 1, 'GET new does not create a conversation');
   await page.goto(`${origin}/?thread=${f.id}`);
   await history.getByText('Message original', { exact: true }).waitFor();
@@ -416,7 +416,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   const renames = [];
   page.on('request', request => { if (request.method() === 'PATCH') renames.push(request.postData()); });
   await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
-  const newConversation = page.getByRole('heading', { name: 'Que voulez-vous faire ?' });
+  const newConversation = page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' });
   await newConversation.waitFor();
   await tabTitle('Nouvelle conversation · Gaia');
   const privateHistory = page.getByRole('navigation', { name: 'Historique privé' });
@@ -463,21 +463,21 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await privateHistory.getByRole('button', { name: 'Actions sur Historique renommé' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
   await page.getByText(/Votre mémoire personnelle et vos documents externes ne sont pas touchés/).waitFor();
-  await assertDeletionDialog(page, 'Supprimer cette conversation ?');
+  await assertDeletionDialog(page, 'Supprimer cette conversation\u00a0?');
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversation supprimée/).waitFor();
   await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).fill('Message original');
   await page.getByText('Aucune conversation trouvée.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Effacer la recherche' }).click();
   await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal(await privateHistory.getByRole('button', { name: 'Sans titre', exact: true }).count(), 0);
   await page.getByRole('textbox', { name: 'Votre message' }).fill('Pour tout supprimer');
   await assertPrimaryHover(page.getByRole('button', { name: 'Envoyer' }));
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await privateHistory.getByRole('button', { name: 'Pour tout supprimer', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
-  await assertDeletionDialog(page, 'Supprimer toutes les conversations ?');
+  await assertDeletionDialog(page, 'Supprimer toutes les conversations\u00a0?');
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText(/Conversations supprimées/).waitFor();
 });
@@ -751,7 +751,7 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   // « + » opens a new conversation, the cursor in « Écrivez votre demande ».
   const message = page.getByRole('textbox', { name: 'Votre message' });
   await page.getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal(await message.getAttribute('placeholder'), 'Écrivez votre demande');
   assert.equal(await hasFocus(message), true);
   assert.equal(new URL(page.url()).search, '?new=1');
@@ -760,7 +760,7 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   // The bottom of the rail keeps the initials only in the chat (#345): Administration, Réglages and « Donner
   // votre avis » are entries of the menu of the account, which the initials open.
   const railCommands = () => bar.getByRole('button').or(bar.getByRole('link')).evaluateAll(commands => commands.map(command => command.getAttribute('aria-label')));
-  assert.deepEqual(await railCommands(), ['Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation', `Compte : ${email}`]);
+  assert.deepEqual(await railCommands(), ['Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation', `Compte\u00a0: ${email}`]);
   // Administration and Réglages open folded from that menu; « Espace de travail » comes with them, above the
   // initials. There the menu says who is signed in, without the credits: only the chat knows them.
   for (const [name, path] of [['Administration', '/administration'], ['Réglages', '/reglages']]) {
@@ -769,7 +769,7 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
     assert.equal(new URL(page.url()).pathname, path);
     await hydrated(show);
     assert.equal(await barWidth(), 64);
-    assert.deepEqual(await railCommands(), ['Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation', 'Espace de travail', `Compte : ${email}`]);
+    assert.deepEqual(await railCommands(), ['Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation', 'Espace de travail', `Compte\u00a0: ${email}`]);
     const menu = await openAccountMenu(page);
     await menu.getByText(email, { exact: true }).waitFor();
     assert.equal(await menu.getByText(/crédits consommés/).count(), 0, name);
@@ -789,7 +789,7 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   const newLink = page.getByRole('link', { name: 'Nouvelle conversation', exact: true });
   await hydrated(newLink);
   await newLink.click();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'Écrivez votre demande');
   assert.equal(await barWidth(), 64);
 
@@ -867,7 +867,7 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   const message = page.getByRole('textbox', { name: 'Votre message' });
   const heading = name => page.getByRole('heading', { name, exact: true });
   const link = name => page.getByRole('link', { name, exact: true });
-  const newConversation = heading('Que voulez-vous faire ?');
+  const newConversation = heading('Que voulez-vous faire\u00a0?');
   // The Réglages or the Administration, a new page of the browser: its title comes from the server, before the
   // page answers a press or Escape.
   const arrivedOn = async name => {
@@ -1138,7 +1138,7 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   await openDrawer();
   await drawer.getByRole('button', { name: 'Actions sur Message original' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer', exact: true }).click();
-  const deletion = page.getByRole('heading', { name: 'Supprimer cette conversation ?', exact: true });
+  const deletion = page.getByRole('heading', { name: 'Supprimer cette conversation\u00a0?', exact: true });
   await deletion.waitFor();
   assert.equal(await drawer.count(), 1);
   await page.keyboard.press('Escape');
@@ -1197,7 +1197,7 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   await openDrawer();
   await drawer.getByRole('button', { name: 'Actions sur Seconde conversation' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer', exact: true }).click();
-  await confirm('Supprimer cette conversation ?').click();
+  await confirm('Supprimer cette conversation\u00a0?').click();
   await said.getByText('Conversation supprimée.', { exact: true }).waitFor();
   await deletion.waitFor({ state: 'detached' });
   await focusInDrawer();
@@ -1214,9 +1214,9 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   await said.waitFor({ state: 'detached' });
   await openDrawer();
   await drawer.getByRole('button', { name: 'Supprimer toutes les conversations', exact: true }).click();
-  await confirm('Supprimer toutes les conversations ?').click();
+  await confirm('Supprimer toutes les conversations\u00a0?').click();
   await said.getByText('Conversations supprimées.', { exact: true }).waitFor();
-  await page.getByRole('heading', { name: 'Supprimer toutes les conversations ?', exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('heading', { name: 'Supprimer toutes les conversations\u00a0?', exact: true }).waitFor({ state: 'detached' });
   await focusInDrawer();
   assert.equal(await drawer.count(), 1);
   await page.keyboard.press('Escape');
@@ -1234,7 +1234,7 @@ test('web: the menu of the account offers the Administration to an administrateu
   const entriesOf = menu => menu.getByRole('menuitem').allInnerTexts();
   const entry = (menu, name) => menu.getByRole('menuitem', { name, exact: true });
   await page.goto(origin);
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   // An administrateur d’entreprise, in an espace that does not collect avis d’utilisateur.
   const menu = await openAccountMenu(page);
   assert.deepEqual(await entriesOf(menu), ['Réglages', 'Administration', 'Se déconnecter']);

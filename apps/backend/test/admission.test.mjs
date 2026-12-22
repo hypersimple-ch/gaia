@@ -1405,13 +1405,13 @@ test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is a
 
   // 1. Clicking « Nouvelle conversation » repeatedly and from administration opens /?new=1 without POST /api/chat/threads.
   await page.goto(origin);
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   const textbox = page.getByRole('textbox', { name: 'Votre message' });
   await textbox.fill('Brouillon à effacer');
   await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).click();
   await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(await textbox.inputValue(), '');
   // Pressed again on the new conversation still empty, « Nouvelle conversation » leads back where one was (#335),
@@ -1419,18 +1419,18 @@ test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is a
   await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
   await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(threadCreates, 0);
   await page.reload();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
 
   // « Administration » is an entry of the menu of the account (#345).
   await accountMenuOf(page, { keyboard: true }).choose('Administration');
   await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
   await page.getByRole('link', { name: 'Nouvelle conversation' }).click();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(threadCreates, 0);
 
@@ -1470,7 +1470,7 @@ test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is a
   assert.equal(createRequestIds[2], createRequestIds[0]);
   const afterCreate = threadCreates;
   await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(threadCreates, afterCreate);
   await textbox.fill('Deuxième conversation');
@@ -1544,7 +1544,7 @@ test('web recipe: async refusal on first message returns to /?new=1 with draft, 
   const page = await context.newPage();
   page.setDefaultTimeout(12_000);
   await page.goto(origin);
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
 
   const picker = page.getByRole('button', { name: /Modèle/ });
   await page.getByRole('button', { name: /Gaia Flash/ }).waitFor();
@@ -1563,8 +1563,8 @@ test('web recipe: async refusal on first message returns to /?new=1 with draft, 
   await textbox.fill('Brouillon refusé asynchrone');
   await page.getByRole('button', { name: 'Envoyer' }).click();
 
-  await page.getByText('Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.', { exact: true }).waitFor();
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByText('Aucune route compatible disponible. Votre brouillon est conservé\u00a0; le modèle par défaut est sélectionné.', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(await textbox.inputValue(), 'Brouillon refusé asynchrone');
   assert.equal(await picker.textContent(), defaultLabel);

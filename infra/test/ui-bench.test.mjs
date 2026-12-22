@@ -336,7 +336,7 @@ test('a dialog of deletion opens with the focus on « Annuler »', async (t) => 
   const page = await openBench(browser, '/suppression');
   t.after(() => page.close());
   await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
   assert.equal(await page.evaluate(() => document.activeElement?.textContent.trim()), 'Annuler');
@@ -473,7 +473,7 @@ test('in forced colours each button and each field has a contour, and out of tha
   }
   assert.deepEqual(withoutContour.sort(), [
     'button Réessayer', 'button Modifier les droits', 'button Actualiser', 'button À propos du rôle', 'button Actions du membre',
-    'button Effacer la recherche', 'button Afficher : mot de passe', 'button Copier', 'label Connexion Google',
+    'button Effacer la recherche', 'button Afficher\u00a0: mot de passe', 'button Copier', 'label Connexion Google',
     'Invitation : input Adresse e-mail', 'Connexion : button Modifier',
   ].sort());
 });
@@ -512,7 +512,10 @@ test('the brand shows the logo alone; the name only without a logo or when the l
       court: { logo: false, room: false, name: 'Rouge Conseil', lines: 1, cut: false, read: 'Rouge Conseil' },
       long: { logo: false, room: false, name: long, lines, cut: true, read: long },
       mot: { logo: false, room: false, name: word, lines, cut: true, read: word },
-      ...Object.fromEntries([['jaune', 'Miel du Jura'], ['blanc', 'Neige SA'], ['plaque', 'Pastel & Cie'], ['fond-clair', 'Pastel & Fils']]
+      // A logo too clear, and one shown as it is (#353): whatever Gaia does with it, the logo stands for the name.
+      ...Object.fromEntries([['jaune', 'Miel du Jura'], ['blanc', 'Neige SA'], ['plaque', 'Pastel & Cie'], ['plaque-rouge', 'Pastel & Cie'],
+        ['fond-clair', 'Pastel & Fils'], ['en-partie-blanc', 'Alpe'], ['en-partie-blanc-fond-clair', 'Alpe'], ['propre-fond', 'Soleil'],
+        ['propre-fond-fond-clair', 'Soleil']]
         .map(([id, read]) => [id, { logo: true, room: true, name: null, lines: 0, cut: false, read }])),
     }, `à ${width} px`);
   }
@@ -542,12 +545,13 @@ test('a name with a word longer than the screen breaks it, on one line then « �
   }), { scrolls: false, inside: true });
 });
 
-// A logo too clear for the light backgrounds (#234), as the brand shows it: the file shown, through a mask at the
-// colour Gaia keeps for it, on a plate, or as it is, and the colour of the mask or of the plate.
-test('a logo too clear shows the logo for a light background, else its single colour through a mask, else a plate of the couleur primaire', async (t) => {
+// A logo too clear for the light backgrounds (#234, #353), as the brand shows it: the file shown, through a mask
+// at the colour Gaia keeps for it, on a plate, or as it is, and the colour of the mask or of the plate.
+test('a logo too clear shows the logo for a light background, else its single colour through a mask, else a white plate, or the logo as it is', async (t) => {
   const page = await openBench(browser, '/marque', { width: 1366 });
   t.after(() => page.close());
-  const shown = await page.evaluate(() => Object.fromEntries(['logo', 'jaune', 'blanc', 'plaque', 'fond-clair'].map((id) => {
+  const cases = ['logo', 'jaune', 'blanc', 'plaque', 'plaque-rouge', 'fond-clair', 'en-partie-blanc', 'en-partie-blanc-fond-clair', 'propre-fond', 'propre-fond-fond-clair'];
+  const shown = await page.evaluate((ids) => Object.fromEntries(ids.map((id) => {
     const brand = document.querySelector(`[data-cas="${id}"] .gaia-brand`);
     const wrapper = brand.querySelector('.gaia-brand-logo');
     const mask = brand.querySelector('.gaia-brand-mask');
@@ -560,15 +564,56 @@ test('a logo too clear shows the logo for a light background, else its single co
       height: Math.round((wrapper ?? image).getBoundingClientRect().height),
       file: image.src.includes(encodeURIComponent('#3B2F0B')) ? 'pour fond clair ou lisible' : 'logo',
     }];
-  })));
+  })), cases);
+  const asItIs = { correction: 'none', colour: null, masked: null, height: 44, file: 'logo' };
+  const lightLogo = { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' };
   assert.deepEqual(shown, {
-    logo: { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' },
+    logo: lightLogo,
     jaune: { correction: 'mask', colour: 'rgb(229, 164, 44)', masked: true, height: 44, file: 'logo' },
     // The couleur primaire, corrected as the screens paint it.
     blanc: { correction: 'mask', colour: 'rgb(208, 0, 19)', masked: true, height: 44, file: 'logo' },
-    plaque: { correction: 'plate', colour: 'rgb(38, 62, 108)', masked: null, height: 44, file: 'logo' },
-    'fond-clair': { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' },
+    // The plate is white, whatever the couleur primaire of the espace.
+    plaque: { correction: 'plate', colour: 'rgb(255, 255, 255)', masked: null, height: 44, file: 'logo' },
+    'plaque-rouge': { correction: 'plate', colour: 'rgb(255, 255, 255)', masked: null, height: 44, file: 'logo' },
+    'fond-clair': lightLogo,
+    // A white part without a background, a logo kept on a background of its own: as they are, unless the
+    // entreprise gave a logo for a light background.
+    'en-partie-blanc': asItIs,
+    'en-partie-blanc-fond-clair': lightLogo,
+    'propre-fond': asItIs,
+    'propre-fond-fond-clair': lightLogo,
   });
+});
+
+// The relief of DESIGN.md, « ligne choisie »: white, the contour gris-contour of 1 px, and one shadow, the same
+// for the plate of a logo, the row in progress of a sidebar and the conversation in progress of the preview.
+test('the plate of a logo and the conversation in progress of the preview stand in the relief of the row in progress of a sidebar', async (t) => {
+  const page = await openBench(browser, '/marque', { width: 1366 });
+  t.after(() => page.close());
+  const relief = (element) => page.evaluate((target) => {
+    const { backgroundColor, borderTopColor, borderTopWidth, boxShadow } = getComputedStyle(target);
+    return { backgroundColor, contour: `${borderTopWidth} ${borderTopColor}`, boxShadow };
+  }, element);
+  const plate = await relief(await page.locator('[data-cas="plaque-rouge"] .gaia-brand-logo').elementHandle());
+  // The shadow is the one of the row in progress of a rail (its test, below).
+  assert.deepEqual(plate, { backgroundColor: 'rgb(255, 255, 255)', contour: '1px rgb(195, 204, 215)',
+    boxShadow: 'rgba(15, 17, 21, 0.2) 0px 1px 2px 0px, rgba(15, 17, 21, 0.14) 0px 3px 8px 0px' });
+  // The plate keeps the room of the logo it holds: its image is 32 px high, 6 px from the top and the bottom.
+  assert.deepEqual(await page.locator('[data-cas="plaque-rouge"] .gaia-brand-logo').evaluate((wrapper) => {
+    const [outer, image] = [wrapper.getBoundingClientRect(), wrapper.querySelector('img').getBoundingClientRect()];
+    return { image: image.height, above: image.top - outer.top, below: outer.bottom - image.bottom, beside: image.left - outer.left };
+  }), { image: 32, above: 6, below: 6, beside: 12 });
+
+  const rows = page.locator('[data-apercu] .gaia-preview-row');
+  const [open, other] = [rows.filter({ hasText: 'Synthèse du rapport annuel' }), rows.filter({ hasText: 'Traduction d’un courrier client' })];
+  assert.deepEqual(await relief(await open.elementHandle()), plate);
+  // The plate in the preview is the one of the screens.
+  assert.deepEqual(await relief(await page.locator('[data-apercu] .gaia-preview-sidebar .gaia-brand-logo').elementHandle()), plate);
+  const others = await relief(await other.elementHandle());
+  assert.deepEqual({ backgroundColor: others.backgroundColor, boxShadow: others.boxShadow }, { backgroundColor: 'rgba(0, 0, 0, 0)', boxShadow: 'none' });
+  // The contour changes the size of no row: their height as laid out, before the preview is reduced.
+  const heights = await rows.evaluateAll((list) => list.map((row) => row.offsetHeight));
+  assert.equal(new Set(heights).size, 1, `hauteurs des lignes : ${heights.join(', ')}`);
 });
 
 // What moves or changes size, as CSS writes it: a transform, a position, a size or a margin.
@@ -598,7 +643,7 @@ const recorded = async (page) => [...new Set(await page.evaluate(() => window.mo
 async function deleteOnce(page) {
   await recordMovements(page);
   await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
@@ -617,6 +662,100 @@ test('a pressed button sinks to 97 % in 100 ms, ease-out', async (t) => {
   await page.mouse.up();
   assert.equal(pressed.transform, 'matrix(0.97, 0, 0, 0.97, 0, 0)');
   assert.match(pressed.transition, /transform 0\.1s ease-out/);
+});
+
+// A finger laid on `locator` and held there: a list or a menu opens when the finger leaves the screen, while a
+// mouse opens it as soon as its button goes down. Gives what lifts the finger.
+async function layFinger(page, locator) {
+  const box = await locator.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  return () => session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+// The head of a list of the console (/listes): controls of 36 px, a filter of 184 px as « État », a menu « … ».
+test('the button of a list or of a menu sinks under the finger, not while it is open: it keeps its size, in line with what it opens', async (t) => {
+  const page = await openBench(browser, '/listes', { hasTouch: true });
+  t.after(() => page.close());
+  const shown = (locator) => locator.evaluate((element) => {
+    const { left, right, width, height } = element.getBoundingClientRect();
+    return { left, right, width, height };
+  });
+  for (const [button, opened, panel, size, edge] of [
+    [page.getByRole('button', { name: /État/ }), page.getByRole('listbox'), page.locator('.gaia-select-popover'), { width: 184, height: 36 }, 'left'],
+    [page.getByRole('button', { name: 'Plus d’actions pour Alpe' }), page.getByRole('menu'), page.locator('.gaia-dropdown'), { width: 32, height: 32 }, 'right'],
+  ]) {
+    const closed = await shown(button);
+    assert.deepEqual({ width: closed.width, height: closed.height }, size);
+    const lift = await layFinger(page, button);
+    await page.waitForTimeout(300);
+    assert.equal(await button.evaluate((element) => getComputedStyle(element).transform), 'matrix(0.97, 0, 0, 0.97, 0, 0)');
+    await lift();
+    await opened.waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await shown(button), closed);
+    assert.equal((await shown(panel))[edge], closed[edge]);
+    await page.keyboard.press('Escape');
+    await opened.waitFor({ state: 'detached' });
+  }
+});
+
+test('the button that clears a search is 32 px, as far from the end of its field as from its top and its bottom', async (t) => {
+  const page = await openBench(browser, '/listes');
+  t.after(() => page.close());
+  const field = await page.getByRole('searchbox', { name: 'Rechercher un espace' }).boundingBox();
+  const button = await page.getByRole('button', { name: 'Effacer la recherche' }).boundingBox();
+  assert.deepEqual([field.height, button.width, button.height], [36, 32, 32]);
+  assert.deepEqual({ top: button.y - field.y, bottom: field.y + field.height - button.y - button.height, end: field.x + field.width - button.x - button.width },
+    { top: 2, bottom: 2, end: 2 });
+});
+
+// The colours of the pixels of the page at `points` ([x, y], a pixel of the screen for a pixel of the page), read
+// on a photograph of the whole page.
+async function pixels(page, points) {
+  const photograph = (await page.screenshot({ fullPage: true })).toString('base64');
+  return page.evaluate(async ({ photograph, points }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${photograph}`;
+    await image.decode();
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    context.drawImage(image, 0, 0);
+    return points.map(([x, y]) => context.getImageData(x, y, 1, 1).data.slice(0, 3).join(' '));
+  }, { photograph, points });
+}
+
+test('the line between two rows of a table runs straight to both ends, in a stacked table too; the grey header and the ring of the focus keep their corners', async (t) => {
+  const page = await openBench(browser, '/tableaux');
+  t.after(() => page.close());
+  const edges = async (locator) => {
+    const box = await locator.boundingBox();
+    return { left: Math.round(box.x), right: Math.round(box.x + box.width) - 1, top: Math.round(box.y), bottom: Math.round(box.y + box.height) - 1, middle: Math.round(box.x + box.width / 2) };
+  };
+  for (const name of ['Tableau large', 'Tableau empilé']) {
+    const table = page.getByRole('grid', { name });
+    // Under the first row, from 3 px above its last line of pixels to 1 px below: the same colours at both ends as in the middle.
+    const row = await edges(table.getByRole('row', { name: /Alpe Conseil/ }));
+    const column = (x) => [-3, -2, -1, 0, 1].map((offset) => [x, row.bottom + offset]);
+    const read = await pixels(page, [...column(row.left), ...column(row.middle), ...column(row.right)]);
+    const [start, middle, end] = [read.slice(0, 5), read.slice(5, 10), read.slice(10)];
+    assert.equal(new Set(middle).size, 2, `${name} : pas de trait sous la ligne (${middle.join(', ')})`);
+    assert.deepEqual({ start, end }, { start: middle, end: middle }, `${name} : le trait se courbe à ses bouts`);
+  }
+  // The grey header of the wide table: a bar with round corners, grey in its middle, the page at its very corner.
+  const wide = page.getByRole('grid', { name: 'Tableau large' });
+  const header = await edges(wide.getByRole('row', { name: /Entreprise/ }));
+  const [corner, inside] = await pixels(page, [[header.left, header.top], [header.middle, header.top + 4]]);
+  assert.notEqual(corner, inside, 'l’en-tête gris a perdu ses angles');
+  // The ring of the focus round the first cell of a row, reached with the keyboard: its left side is drawn, not its very corners.
+  await wide.getByRole('row', { name: /Alpe Conseil/ }).focus();
+  await page.keyboard.press('ArrowRight');
+  const cell = wide.getByRole('rowheader', { name: 'Alpe Conseil' });
+  assert.equal(await cell.evaluate((element) => element === document.activeElement), true);
+  const ringed = await edges(cell);
+  const [side, top, bottom, within] = await pixels(page, [
+    [ringed.left, Math.round((ringed.top + ringed.bottom) / 2)], [ringed.left, ringed.top], [ringed.left, ringed.bottom], [ringed.left + 20, ringed.top + 6]]);
+  assert.notEqual(side, within, 'pas d’anneau de focus autour de la cellule');
+  assert.equal([top, bottom].includes(side), false, 'l’anneau de focus a perdu ses angles');
 });
 
 test('the loading ring turns once in 700 ms, linear: one ring for the whole of @gaia/ui', async (t) => {
@@ -693,7 +832,7 @@ test('while a dialog leaves, it keeps what it showed and sends nothing more; the
   const leaving = await dialog.evaluate((element) => element.textContent);
   await page.mouse.click(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2);
   await page.keyboard.press('Enter');
-  assert.match(leaving, /Supprimer cette conversation \?/);
+  assert.match(leaving, /Supprimer cette conversation\s\?/);
   assert.match(leaving, /Synthèse du rapport annuel/);
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await page.getByText(/^Envois : /).textContent(), 'Envois : 1');
@@ -763,7 +902,7 @@ const box = async (locator) => {
 const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
 const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
 // The account of the bar (#345): its line at the foot of the open bar, its initials in the rail, and their menu.
-const account = 'Compte : lea.martin@example.test';
+const account = 'Compte\u00a0: lea.martin@example.test';
 const accountLine = (page) => bar(page).getByRole('button', { name: account });
 const accountMenu = (page) => page.getByRole('menu', { name: 'Compte', exact: true });
 const colourOf = (locator, property = 'color') => locator.evaluate((element, name) => getComputedStyle(element)[name], property).then(hex);
@@ -822,7 +961,7 @@ test('folded, Tab goes through the button, the commands of the top, those of the
   }
   assert.deepEqual(order, [
     'Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation',
-    'Espace de travail', 'Administration', 'Réglages', 'Donner votre avis', 'Compte : lea.martin@example.test',
+    'Espace de travail', 'Administration', 'Réglages', 'Donner votre avis', 'Compte\u00a0: lea.martin@example.test',
     'Action de la page',
   ]);
   // Enter and Space press a command; a destination is a link.
@@ -851,7 +990,7 @@ test('a command of the rail shows its label in a tooltip on its right, under the
   await page.mouse.move(700, 400);
   for (const [role, name, text] of [
     ['button', 'Afficher la barre latérale', 'Afficher la barre latérale'], ['button', 'Rechercher', 'Rechercher'],
-    ['link', 'Administration', 'Administration'], ['button', 'Compte : lea.martin@example.test', 'lea.martin@example.test'],
+    ['link', 'Administration', 'Administration'], ['button', 'Compte\u00a0: lea.martin@example.test', 'lea.martin@example.test'],
   ]) {
     const command = page.getByRole(role, { name });
     await command.hover();
@@ -1084,7 +1223,7 @@ test('between 48rem and 60rem the bar of the application still folds; above 60re
   assert.equal((await box(bar(page))).width, 64);
   const commands = await bar(page).getByRole('button').or(bar(page).getByRole('link')).all();
   assert.deepEqual(await Promise.all(commands.map((command) => command.getAttribute('aria-label'))),
-    ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', 'Compte : lea.martin@example.test']);
+    ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', 'Compte\u00a0: lea.martin@example.test']);
   assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 0);
 });
 
@@ -1158,7 +1297,7 @@ test('a second press on the initials closes the menu of the account, and leaves 
   const { x, y, width, height } = await initials.boundingBox();
   await page.mouse.click(x + width / 2, y + height / 2);
   await menu.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte : lea.martin@example.test');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte\u00a0: lea.martin@example.test');
   // The press that closed the menu does not open it again.
   await page.waitForTimeout(400);
   assert.equal(await menu.count(), 0);
@@ -1679,7 +1818,7 @@ test('Escape closes first what is open in the drawer (a menu, a field that renam
   assert.equal(await focusedName(page), 'Actions de la conversation');
   await page.keyboard.press('Enter');
   await menu.getByRole('menuitem', { name: 'Supprimer' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
@@ -1716,7 +1855,7 @@ test('when what had the focus in the open drawer is gone and the focus with it, 
   await openDrawer(page);
   await drawer(page).getByRole('button', { name: 'Actions de la conversation' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await settled(page);
   await page.evaluate(() => document.activeElement.blur());
@@ -1731,7 +1870,7 @@ test('once a conversation is deleted from its menu in the drawer, its line gone 
   await openDrawer(page);
   await drawer(page).getByRole('button', { name: 'Actions de la conversation' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('Dernière commande : Conversation supprimée').waitFor({ state: 'attached' });
@@ -1776,7 +1915,7 @@ test('opened by a press, the drawer takes the focus without a ring; opened by th
     stops.push(await focusedName(page));
   }
   assert.deepEqual(stops.slice(0, 4), ['Nouvelle conversation', 'Historique', 'Titre à renommer', 'Actions de la conversation']);
-  assert.deepEqual(stops.slice(-3), ['Compte : lea.martin@example.test', 'Fermer la navigation', 'Rechercher']);
+  assert.deepEqual(stops.slice(-3), ['Compte\u00a0: lea.martin@example.test', 'Fermer la navigation', 'Rechercher']);
   assert.deepEqual(stops.filter((name) => ['Champ de la page', 'Action de la page', 'Navigation'].includes(name)), []);
   await page.keyboard.press('Shift+Tab');
   assert.equal(await focusedName(page), 'Fermer la navigation');

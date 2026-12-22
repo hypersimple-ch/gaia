@@ -63,9 +63,9 @@ function applyDelta(current: Snapshot | undefined, delta: ChatDelta): Snapshot |
 
 function chatErrorMessage(status?: string, source: 'http' | 'sse' = 'http') {
   if (status === 'limited') return 'Limites atteintes';
-  if (status === 'context_incompatible') return 'Contexte incompatible : aucune condensation ou route admissible. Votre brouillon est conservé.';
+  if (status === 'context_incompatible') return 'Contexte incompatible\u00a0: aucune condensation ou route admissible. Votre brouillon est conservé.';
   if (source === 'sse') {
-    if (status === 'unavailable') return 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.';
+    if (status === 'unavailable') return 'Aucune route compatible disponible. Votre brouillon est conservé\u00a0; le modèle par défaut est sélectionné.';
     if (status === 'stopped') return 'Génération arrêtée.';
     if (status === 'error') return 'La génération a échoué.';
   }
@@ -441,7 +441,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     onCancel: stop,
   });
   function submitDraft() { if (draft.trim() && !pending && !running && !exhausted && catalogue.available && !restoreOnRead.current) runtime.thread.append(draft.trim()); }
-  const status = snapshot?.status === 'context_incompatible' ? 'Contexte incompatible avec les routes approuvées. Votre brouillon est conservé.' : snapshot?.status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé ; le modèle par défaut est sélectionné.' : snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? snapshot?.fallbackModel ? `Secours conversationnel : ${snapshot.fallbackModel.name}…` : 'Gaia réfléchit…' : '';
+  const status = snapshot?.status === 'context_incompatible' ? 'Contexte incompatible avec les routes approuvées. Votre brouillon est conservé.' : snapshot?.status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé\u00a0; le modèle par défaut est sélectionné.' : snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? snapshot?.fallbackModel ? `Secours conversationnel\u00a0: ${snapshot.fallbackModel.name}…` : 'Gaia réfléchit…' : '';
 
   const empty = !selected && !snapshot || Boolean(snapshot && !snapshot.messages.length && !status);
   const activeVariant = snapshot?.variants.findIndex(variant => variant.id === snapshot.variantId) ?? -1;
@@ -484,7 +484,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     <HistoryDeletion action={historyAction} setAction={setHistoryAction} busy={deleting} setBusy={setDeleting} refresh={refreshThreads}
       onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     <main className={`chat-workspace${empty && !searchOpen ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
-      {searchOpen ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={() => goBack('search')} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
+      {searchOpen ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={() => goBack('search')} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire&nbsp;?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea}\u00a0: `)}>{idea}</Button>)}</p></div> : <>
       <header className="chat-header">
         {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
           ? <ConversationTitleField title={snapshot.title || ''} onSave={title => rename(snapshot.id, title)}
@@ -497,7 +497,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
           const isWriting = writing && index === visibleMessages.length - 1;
           return <article key={keyOf(message)} className={`chat-message chat-${message.role}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>
             {message.role === 'user' ? <p className="chat-message-text">{message.text}</p> : <div className="chat-message-text chat-message-markdown"><GaiaMarkdown streaming={isWriting} cursor={isWriting ? <span className="chat-writing-cursor" aria-hidden="true" /> : undefined} onCopyError={() => setError('Copie impossible.')}>{message.text}</GaiaMarkdown></div>}
-            {message.fallback && <p role="status">Secours conversationnel utilisé : votre préférence de modèle est conservée.</p>}
+            {message.fallback && <p role="status">Secours conversationnel utilisé&nbsp;: votre préférence de modèle est conservée.</p>}
             {message.context && <details><summary>Début de la conversation résumé</summary><p>{message.context.summary}</p></details>}
             <div className="chat-message-toolbar">
               <div className="chat-message-controls">
@@ -512,7 +512,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
           // From the first word the cursor shows that Gaia writes: the status says nothing more, true or false.
           ? <p className="chat-visually-hidden" role="status" />
           : <p className="chat-generation" role="status">{!writing && <GaiaWorkIndicator />}{status}</p>)}
-        {snapshot?.fallbackModel && !running && !snapshot.messages.at(-1)?.fallback && <p role="status">Secours conversationnel : {snapshot.fallbackModel.name}</p>}
+        {snapshot?.fallbackModel && !running && !snapshot.messages.at(-1)?.fallback && <p role="status">Secours conversationnel&nbsp;: {snapshot.fallbackModel.name}</p>}
         {snapshot && snapshot.variants.length > 1 && <nav className="chat-variants" aria-label="Variantes de conversation">
           <Button className="chat-copy" aria-label="Variante précédente" isDisabled={pending || running || activeVariant < 1} onPress={() => selectVariant(snapshot.variants[activeVariant - 1].id)}><Pictogram name="gauche" /></Button>
           <span>{activeVariant + 1} / {snapshot.variants.length}</span>

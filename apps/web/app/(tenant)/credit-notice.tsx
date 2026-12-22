@@ -1,13 +1,12 @@
 "use client";
 
+import { cycleDay } from "@gaia/provisioning/format";
 import { ActionButton, Notice, Pictogram } from "@gaia/ui";
 import { useState } from "react";
 import type { CreditAlert } from "../../lib/backend";
 import { creditNoticeMessage, type CreditAlertScope as Scope } from "../../lib/credit-display";
 import { sessionFetch } from "../../lib/session-fetch";
 import "./credit-notice.css";
-
-const cycleDate = new Intl.DateTimeFormat("fr-CH", { dateStyle: "long", timeZone: "UTC" });
 
 export function CreditNotices({ alerts, scope }: { alerts: CreditAlert[]; scope: Scope }) {
   return alerts.map(alert => <CreditNotice key={alert.id} alert={alert} scope={scope} />);
@@ -44,8 +43,8 @@ function CreditNotice({ alert: { id, startsOn, endsOn }, scope }: { alert: Credi
         <p role="status">
           <Pictogram name="alerte" className="gaia-text-pictogram" />
           <span>{creditNoticeMessage(scope)}{" "}
-            Cycle ouvert le <time dateTime={startsOn}>{cycleDate.format(new Date(startsOn))}</time>,
-            fin le <time dateTime={endsOn}>{cycleDate.format(new Date(endsOn))}</time>.</span>
+            Cycle ouvert le <time dateTime={startsOn}>{cycleDay(startsOn)}</time>,
+            fin le <time dateTime={endsOn}>{cycleDay(endsOn)}</time>.</span>
         </p>
         <ActionButton type="button" variant="secondary" size="md" isPending={pending} pendingLabel="Enregistrement…" onPress={acknowledge}>
           Marquer comme lue

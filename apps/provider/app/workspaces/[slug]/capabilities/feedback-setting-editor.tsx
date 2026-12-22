@@ -60,7 +60,7 @@ export function FeedbackSettingEditor({ slug, csrf, initialSetting }: { slug: st
         Recueillir les avis
       </GaiaSwitch>
     ) : <>
-      <Notice error>Recueillir les avis : <strong>État indisponible</strong></Notice>
+      <Notice error>Recueillir les avis&nbsp;: <strong>État indisponible</strong></Notice>
       <div className="provider-form-actions">
         <ActionButton autoFocus={unconfirmed} isPending={refreshing} onPress={() => { setRetried(true); refresh(); }}>Réessayer</ActionButton>
       </div>

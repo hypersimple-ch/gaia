@@ -8,14 +8,17 @@ import { fileURLToPath } from 'node:url';
 import { applyExceptions, DesignError, readDesign } from './check-design/design.mjs';
 import { readOptions, report, stop } from './check-design/report.mjs';
 import { rules } from './check-design/rules.mjs';
+import { nonBreakingSpaceRule } from './check-design/spaces.mjs';
 import { componentStyle } from './check-design/tsx.mjs';
 import { definedVariables } from './check-design/variables.mjs';
 
-// Interface source the check reads, relative to the inspected root.
+// Interface source the check reads, relative to the inspected root. `textsOnly`: code that draws nothing but
+// writes texts the interface shows (a date, a refusal), read for its texts alone.
 const sources = [
   { directory: 'packages/ui', shared: true },
   { directory: 'apps/web', shared: false },
   { directory: 'apps/provider', shared: false },
+  { directory: 'packages/provisioning', shared: true, textsOnly: true },
 ];
 
 // Dependencies, build output and tests are not shipped interface code. A test folder counts only at
@@ -24,6 +27,9 @@ const skippedEverywhere = new Set(['node_modules', '.next', 'dist', '__tests__']
 const skippedAtPackageRoot = new Set(['test', 'tests']);
 const shipped = (name) => !/\.(test|spec)\.[^.]+$/.test(name);
 const isInterfaceFile = (name) => /\.(css|tsx)$/.test(name) && shipped(name);
+// A text the interface shows is also written outside its components and its stylesheets: a message of the
+// server, a sentence a script composes.
+const writesTexts = (name) => /\.(css|[cm]?[jt]sx?)$/.test(name) && !name.endsWith('.d.ts') && shipped(name);
 // The files that may define a custom property: stylesheets, components and their scripts, as the theme of the espace.
 const definesVariables = (name) => /\.(css|ts|tsx)$/.test(name) && shipped(name);
 
@@ -43,14 +49,15 @@ function* sourceFiles(root, directory, wanted, atPackageRoot = true) {
 function check(root, design) {
   const findings = [];
   // The custom properties something defines, read once for the whole repository.
-  const variables = definedVariables(root, sources.flatMap(({ directory }) => [...sourceFiles(root, directory, definesVariables)]));
-  for (const { directory, shared } of sources) {
-    for (const path of sourceFiles(root, directory, isInterfaceFile)) {
+  const variables = definedVariables(root, sources.flatMap(({ directory, textsOnly }) => textsOnly ? [] : [...sourceFiles(root, directory, definesVariables)]));
+  for (const { directory, shared, textsOnly } of sources) {
+    for (const path of sourceFiles(root, directory, writesTexts)) {
       const text = readFileSync(join(root, path), 'utf8');
       const file = path.split(sep).join('/');
       // A component's style contexts, read once for every rule.
       const component = file.endsWith('.tsx') ? componentStyle(text) : null;
-      for (const rule of rules) {
+      // Every file that writes a text answers for its spaces; a component or a stylesheet, for every rule.
+      for (const rule of !textsOnly && isInterfaceFile(file) ? [...rules, nonBreakingSpaceRule] : [nonBreakingSpaceRule]) {
         for (const finding of rule({ text, path: file, component, shared, design, variables })) findings.push({ file, ...finding });
       }
     }

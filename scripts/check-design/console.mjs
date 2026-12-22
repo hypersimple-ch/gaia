@@ -239,9 +239,13 @@ export const logos = {
   // White, without a hue: shown at the colour of the actions.
   blanc: logoFile('4fad6b7e-c085-429b-9e5b-9c6db07f3e54', 'blanc.svg',
     drawing('<circle cx="48" cy="48" r="32" fill="#FFFFFF"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FFFFFF"/>')),
-  // Several colours, all too clear: shown on a plate of the couleur primaire.
+  // Several colours, all too clear: shown on the white plate.
   plusieursCouleurs: logoFile('2d8b4f5c-ae63-4079-9c3f-7a4b9e5d1c32', 'pastel.svg',
     drawing('<circle cx="48" cy="48" r="32" fill="#9CCDF1"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#FBBC51"/>')),
+  // A symbol that reads beside a white word, without a background: shown as it is, and the console warns (#353).
+  enPartieBlanc: logoFile('5a0e7c8f-d196-43ac-8f6c-ad7ec1804f65', 'alpe-texte-blanc.svg',
+    drawing('<path d="M48 14 82 80H14Z" fill="#F59A6B"/>', '<rect x="104" y="30" width="120" height="14" rx="7" fill="#FFFFFF"/>',
+      '<rect x="104" y="54" width="80" height="12" rx="6" fill="#FFFFFF"/>')),
   // The same drawing, in darker colours: the logo for a light background.
   fondClair: logoFile('3e9c5a6d-bf74-418a-8d4a-8b5caf6e2d43', 'pastel-fond-clair.svg',
     drawing('<circle cx="48" cy="48" r="32" fill="#1F5F8B"/>', '<rect x="96" y="34" width="128" height="28" rx="14" fill="#8A5A00"/>')),

@@ -88,6 +88,24 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
+test('the tabs Accès and Routes IA read their page again from one ⟳: no state of a second one, and « Réessayer » where a change was not confirmed', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
+  assert.deepEqual(shown('console accès').filter((state) => state.startsWith('chargement')), ['chargement, actualisation de l’invitation']);
+  assert.ok(shown('console accès').includes('erreur sous un champ, modification non confirmée'));
+  assert.deepEqual(shown('console catalogue').filter((state) => state.startsWith('chargement')), ['chargement, actualisation']);
+  assert.ok(shown('console catalogue').includes('erreur sous un champ, réglages du chat, enregistrement non confirmé'));
+});
+
+test('the page Apparence of the console shows what Gaia does with each logo: readable, one colour too clear, white, several colours on the plate, a white part, a logo for a light background', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const shown = plan.filter(({ ecran }) => ecran === 'console apparence').map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['repos, logo lisible', 'repos, logo trop clair d’une seule couleur', 'repos, logo blanc', 'repos, logo trop clair de plusieurs couleurs',
+    'repos, logo en partie blanc', 'repos, logo pour fond clair ajouté']) {
+    assert.ok(shown.includes(state), state);
+  }
+});
+
 test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console), which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [
@@ -287,6 +305,16 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
   ]) {
     assert.ok(shown.includes(state), state);
   }
+});
+
+// « Arrêter » pressed while Gaia writes, and the espace does not confirm (#351): the answer goes on, and the
+// refusal shows under the field. The request is answered in the browser: nothing is stopped in the espace.
+test('the private chat shows a stop the espace did not confirm, the answer still being written, at both widths', () => {
+  const refused = planOf(screens).find(({ ecran, etat, variante }) => ecran === 'chat privé' && `${etat}, ${variante}` === 'erreur sous un champ, arrêt non confirmé');
+  assert.deepEqual(refused?.largeurs, [390, 1366]);
+  assert.equal(refused.session, 'membre');
+  assert.equal(refused.reponses[`POST /api/agent-controller/gaia-chat/sessions/${chat.conversationId}/abort`].status, 503);
+  assert.deepEqual(refused.reponses[`GET /api/chat/threads/${chat.conversationId}/events`].events, [['snapshot', chat.runningConversation]]);
 });
 
 test('a lapsed session leads to the connexion screen, shown saying why: no other screen of the espace shows one (#249)', () => {
@@ -514,7 +542,7 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   assert.deepEqual([fournisseur.sansCycle.cycle], [null]);
 
   for (const espace of fournisseur.inventaire) assert.deepEqual(brandingInput.parse(fournisseur.branding(espace)), fournisseur.branding(espace));
-  const google = declaredKeys(provider('workspaces.ts'), 'export type GoogleLoginSetting = {');
+  const google = declaredKeys(provider('google-login-setting.ts'), 'export type GoogleLoginSetting = {');
   hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
   hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
   assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);

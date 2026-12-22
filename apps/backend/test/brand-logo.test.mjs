@@ -89,6 +89,18 @@ test('the logo sent with the apparence is kept with its type, its hash and its c
   }
 });
 
+test('a logo shown as it is keeps its reading: a white part without a background, or too clear on a background of its own', async t => {
+  const space = await espace(t);
+  for (const correction of ['partly-white', 'own-background']) {
+    const sent = await update(space, apparence({ logo: { name: 'alpine.svg', content: base64(svg), correction } }));
+    assert.equal(sent.status, 200, correction);
+    assert.equal((await branding(space)).logo.correction, correction);
+  }
+  // A reading the espace does not know is malformed: the logo and its reading stay.
+  assert.equal((await update(space, apparence({ logo: { name: 'alpine.svg', content: base64(svg), correction: 'whitened' } }))).status, 400);
+  assert.equal((await branding(space)).logo.correction, 'own-background');
+});
+
 test('a logo kept by its hash stays, a logo removed is no longer served, and a logo changed meanwhile is not kept unknowingly', async t => {
   const space = await espace(t);
   assert.equal((await update(space, apparence({ logo: { name: 'alpine.svg', content: base64(svg), correction: 'none' } }))).status, 200);

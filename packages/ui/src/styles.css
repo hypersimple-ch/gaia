@@ -16,8 +16,11 @@
      theme draws from the couleur primaire of the espace, at the same lightness. */
   --gris-champ: #757d89;
   --field-border: var(--gris-champ);
-  /* The contour that shows (DESIGN.md, gris-contour): the row in progress of a sidebar. */
+  /* The contour that shows (DESIGN.md, gris-contour): the row in progress of a sidebar, the plate of a logo. */
   --gris-contour: #c3ccd7;
+  /* The shadow « ligne choisie » (DESIGN.md): what stands in relief above a light background, with the contour
+     gris-contour. The row in progress of a sidebar, the plate of a logo. Written here only. */
+  --ombre-ligne-choisie: 0 1px 2px rgb(15 17 21 / 20%), 0 3px 8px rgb(15 17 21 / 14%);
   --rouge: #d4574e;
   /* The only red of a text (DESIGN.md, rouge-texte): an error under a field, a command that deletes or cuts off. */
   --rouge-texte: #b9453b;
@@ -227,8 +230,9 @@ body {
 }
 
 /* A logo too clear for the light backgrounds (#234). Of a single colour, its image keeps its room and the colour Gaia
-   keeps for it shows through its shape (a CSS mask). Of several colours, it sits on a plate of the couleur primaire,
-   at the height of a logo. */
+   keeps for it shows through its shape (a CSS mask). Of several colours, it sits on a white plate in relief (#353),
+   the same for every espace: the contour gris-contour and the shadow « ligne choisie », at the height of a logo.
+   The contour is taken from the margins of the plate, which keeps its size. */
 .gaia-brand-logo { position: relative; display: block; min-inline-size: 0; max-inline-size: 100%; }
 .gaia-brand-logo[data-correction="mask"] > img { visibility: hidden; }
 .gaia-brand-mask {
@@ -238,9 +242,11 @@ body {
   mask: var(--gaia-logo-mask) center / contain no-repeat;
 }
 .gaia-brand-logo[data-correction="plate"] {
-  padding: 0.375rem 0.75rem;
+  padding: calc(0.375rem - 1px) calc(0.75rem - 1px);
+  border: 1px solid var(--gris-contour);
   border-radius: 10px;
-  background: var(--gaia-accent, var(--nuit));
+  background: var(--blanc);
+  box-shadow: var(--ombre-ligne-choisie);
 }
 .gaia-brand .gaia-brand-logo[data-correction="plate"] > img { height: 2rem; }
 @supports (corner-shape: squircle) {
@@ -348,6 +354,10 @@ body {
 :where(.auth-panel) .gaia-button { transform: translateZ(0); line-height: calc(20 / 14); }
 .gaia-button:where([data-hovered]:not([data-pending])) { background-color: var(--auth-neutral-surface, var(--neutral-surface)); }
 .gaia-button:where([data-pressed]:not([data-pending])) { transform: scale(0.97); }
+/* React Aria holds the button of a list or of a menu pressed for as long as it is open: the button sinks under
+   the finger only, and keeps its size beside what it opened, as the band of the folded bar does. It is back to
+   its size at once, without a movement: what it opens is placed against the box it has at that moment. */
+.gaia-button:is(.gaia-select-trigger, .gaia-dropdown-trigger)[aria-expanded="true"] { transform: none; transition-property: background-color; }
 .gaia-button:disabled { opacity: 0.5; cursor: default; }
 .gaia-button:is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus, currentColor);
@@ -721,6 +731,11 @@ body {
 }
 /* A field of one line (DESIGN.md, field): 44 px high, 16 px on the sides, a pill. */
 .gaia-form :where(input.gaia-input:not(.gaia-search-input)) { padding-block: 0; padding-inline: 1rem; }
+/* Its corners are continuous where the browser draws them, a date field's too (DESIGN.md, field, date-field);
+   elsewhere it keeps the fallback radius of its screen. */
+@supports (corner-shape: squircle) {
+  .gaia-form :is(input.gaia-input, .gaia-date-input) { border-radius: 999px; corner-shape: squircle; }
+}
 
 /* A field of several lines (DESIGN.md, field-multiline): the radius of a surface and its own padding. */
 .gaia-form textarea.gaia-input {
@@ -798,13 +813,11 @@ body {
   appearance: none;
 }
 
+/* An icon-only button (DESIGN.md, button-icon): 32 px, as far from the end of the field as from its top and
+   its bottom. */
 .gaia-button.gaia-search-clear {
   position: absolute;
-  inset-inline-end: 0.25rem;
-  inline-size: 1.75rem;
-  block-size: 1.75rem;
-  height: 1.75rem;
-  border-radius: 10px;
+  inset-inline-end: calc((var(--gaia-control-height) - 2rem) / 2);
   color: var(--muted);
 }
 
@@ -1115,7 +1128,7 @@ body {
   cursor: pointer;
   inline-size: 100%;
   min-block-size: 2rem;
-  padding: 0.375rem 0.625rem;
+  padding: 0.5rem 0.625rem;
   border: 0;
   border-radius: 10px;
   box-shadow: none;
@@ -1605,6 +1618,15 @@ body:has(.auth-panel) .gaia-action-toast-close {
   background: transparent;
 }
 
+/* The line between two rows runs straight to both ends: drawn as an image of border, which round corners do
+   not bend (CSS Backgrounds 3, corner clipping), while the ring of the focus keeps the corners of its cell.
+   Forced colours leave such an image as it is: it takes the colour they give a border. */
+.gaia-table { --gaia-table-line: linear-gradient(var(--border), var(--border)) 1; }
+.gaia-table tbody :is(th, td) { border-image: var(--gaia-table-line); }
+@media (forced-colors: active) {
+  .gaia-table { --gaia-table-line: linear-gradient(CanvasText, CanvasText) 1; }
+}
+
 .gaia-table [role="rowheader"] { font-weight: 600; }
 .gaia-table :is([role="row"], [role="gridcell"], [role="rowheader"], [role="columnheader"])[data-focus-visible] {
   outline: 2px solid var(--focus, currentColor);
@@ -1637,6 +1659,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
     gap: 0.375rem;
     padding-block: 0.75rem;
     border-block-end: 1px solid var(--border);
+    border-image: var(--gaia-table-line);
     border-radius: var(--field-radius);
   }
 
@@ -1646,7 +1669,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   }
 
   & [data-label]::before {
-    content: attr(data-label) " : " / "";
+    content: attr(data-label) "\a0: " / "";
     color: var(--muted);
   }
 }
@@ -1968,6 +1991,8 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   align-items: center;
   gap: 0.125rem;
   min-block-size: var(--gaia-field-height, var(--gaia-control-height));
+  /* DESIGN.md, date-field: 14 px on the sides. */
+  padding-inline: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2043,7 +2068,7 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 .gaia-sidebar-rail-item[aria-current] {
   border-color: var(--gris-contour);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(15 17 21 / 20%), 0 3px 8px rgb(15 17 21 / 14%);
+  box-shadow: var(--ombre-ligne-choisie);
 }
 
 .gaia-sidebar-item > svg {
@@ -2187,7 +2212,8 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   overflow-wrap: anywhere;
 }
 .gaia-account-menu-head > small { font-size: 0.8125rem; }
-.gaia-account-menu-item { gap: 0.625rem; }
+/* An entry keeps 6 px above and below its text (DESIGN.md, account-menu-item), where a row of a menu has 8 px. */
+.gaia-dropdown .gaia-account-menu-item { gap: 0.625rem; padding-block: 0.375rem; }
 .gaia-account-menu-item > svg { flex: none; inline-size: 1.125rem; block-size: 1.125rem; color: var(--muted); }
 .gaia-account-menu-item > .gaia-spinner { flex: none; margin: 1px; }
 .gaia-account-menu-item[data-pending] { cursor: default; }
@@ -3027,16 +3053,21 @@ h2 + .gaia-settings-row {
   font-weight: 500;
 }
 .gaia-preview-group { padding: 0.5rem 0.875rem 0.25rem; color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+/* A conversation of the bar. The one in progress stands in relief as in the application: it asks for the look
+   of the row in progress of a sidebar (data-sidebar-current), which gives its contour its colour. The contour of
+   the others keeps their size and stays unseen: its colour is written apart, so that it never hides that look. */
 .gaia-preview-row {
   display: block;
-  padding: 0.375rem 0.875rem;
+  padding: calc(0.375rem - 1px) calc(0.875rem - 1px);
   overflow: hidden;
+  border-width: 1px;
+  border-style: solid;
   border-radius: 10px;
   font-size: 0.875rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gaia-preview-row[data-current] { background: var(--gaia-sidebar-hover, var(--survol-barre)); }
+.gaia-preview-row:not([data-sidebar-current]) { border-color: transparent; }
 .gaia-preview-chat { display: flex; flex-direction: column; gap: 1.125rem; min-inline-size: 0; padding: 2.5rem 4rem 1.5rem; }
 .gaia-preview-bubble {
   align-self: end;

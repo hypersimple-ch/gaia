@@ -66,18 +66,6 @@
   border-block-start: 1px solid var(--border);
 }
 
-@supports (corner-shape: squircle) {
-  .provider-console input.gaia-input { border-radius: 999px; corner-shape: squircle; }
-}
-
-.provider-console .gaia-form :not(.gaia-readonly-control) > .gaia-input:not(.gaia-search-input) { padding-inline: 0.875rem; }
-.provider-console input.gaia-input { border-radius: 12px; }
-
-.provider-console .gaia-form .gaia-description {
-  font-size: 0.875rem;
-  line-height: inherit;
-}
-
 .provider-form-actions {
   display: flex;
   flex-wrap: wrap;

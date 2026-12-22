@@ -58,9 +58,10 @@ async function collectFeedback(page, tenant) {
 // (#232). A logo that does not draw is a file whose first bytes say PNG, and nothing after them: the espace
 // takes it, the browser cannot draw it.
 const failingPng = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
-const brandingOf = ({ entreprise, couleurPrimaire, nomSousLogo = false, logo }) => ({
-  name: entreprise, color: couleurPrimaire, showName: nomSousLogo, lightLogo: null,
+const brandingOf = ({ entreprise, couleurPrimaire, nomSousLogo = false, logo, logoFondClair = null }) => ({
+  name: entreprise, color: couleurPrimaire, showName: nomSousLogo,
   logo: logo && { name: logo.name, content: (logo.svg ? Buffer.from(logo.svg) : failingPng).toString('base64'), correction: logo.correction },
+  lightLogo: logoFondClair && { name: logoFondClair.name, content: Buffer.from(logoFondClair.svg).toString('base64') },
 });
 const provisionOf = ({ entreprise, couleurPrimaire }, email) => ({ name: entreprise, color: couleurPrimaire, email });
 
@@ -137,12 +138,13 @@ async function prepare(page, member, tenant) {
   };
 }
 
-// Gives the espace an apparence through the branding interface the console fournisseur uses. Its logo is then
-// at the address the espace serves it at, which the screens shown with this apparence look for.
+// Gives the espace an apparence through the branding interface the console fournisseur uses. Its logos are then
+// at the addresses the espace serves them at, which the screens shown with this apparence look for.
 export async function setApparence(page, tenant, apparence) {
   const { status, body } = await provisioning(page, tenant, 'PATCH', '/api/branding', brandingOf(apparence));
   if (status !== 200) throw Error(`l’apparence « ${apparence.nom} » n’a pas pu être réglée (/api/branding : HTTP ${status}).`);
   if (apparence.logo) apparence.logo.url = new URL(body.logo.url, tenant.origin).href;
+  if (apparence.logoFondClair) apparence.logoFondClair.url = new URL(body.lightLogo.url, tenant.origin).href;
 }
 
 // The requests to the espace that change nothing, though they are not GET: reading an invitation.

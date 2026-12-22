@@ -1,5 +1,6 @@
+import { dateInList } from '@gaia/provisioning/format';
 import { requireProviderSession } from '../../lib/session';
-import { feedbackDate, feedbackPageLabel, silentSpacesSentence } from '../../src/feedback';
+import { feedbackPageLabel, silentSpacesSentence } from '../../src/feedback';
 import { workspaceSheetHref } from '../../src/workspace-sheet';
 import { consoleTabTitle } from '../../src/page-title';
 import { ProviderConsole } from '../provider-console';
@@ -18,7 +19,7 @@ export default async function FeedbackPage() {
   return (
     <ProviderConsole
       title="Avis"
-      titleInfo={<p>Messages envoyés depuis « Donner votre avis », du plus récent au plus ancien. Les dates sont à l’heure suisse.</p>}
+      titleInfo={<p>Messages envoyés depuis «&nbsp;Donner votre avis&nbsp;», du plus récent au plus ancien. Les dates sont à l’heure suisse.</p>}
       titleInfoLabel="Informations sur Avis"
       csrf={auth.session.csrf}
       email={auth.email}
@@ -30,7 +31,7 @@ export default async function FeedbackPage() {
           // An identifier is only unique within its espace.
           id: `${slug}:${id}`, workspace, email, message, createdAt,
           // Written here, once, so that the server and the browser never disagree on a date.
-          date: feedbackDate(createdAt, now),
+          date: dateInList(createdAt, now),
           page: feedbackPageLabel(page),
           href: workspaceSheetHref(slug, 'capabilities'),
         }))}

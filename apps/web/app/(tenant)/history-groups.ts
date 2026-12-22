@@ -1,7 +1,9 @@
+import { dayInList } from '@gaia/provisioning/format';
+
 export type HistoryThread = { id: string; title?: string; updatedAt?: string; snippet?: string };
 
+// Only reads the day in Zurich, to group the conversations; `dayInList` writes the dates.
 const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' });
-const dateFormat = new Intl.DateTimeFormat('fr-CH', { timeZone: 'Europe/Zurich', day: 'numeric', month: 'long' });
 
 function localDay(date: Date) {
   const parts = dayFormat.formatToParts(date);
@@ -13,7 +15,7 @@ export function historyDate(updatedAt: string | undefined, now = new Date()) {
   if (!updatedAt) return undefined;
   const date = new Date(updatedAt);
   if (!Number.isFinite(date.valueOf())) return undefined;
-  return localDay(date) === localDay(now) ? 'Aujourd’hui' : dateFormat.format(date);
+  return dayInList(date, now);
 }
 
 export function groupHistory<T extends HistoryThread>(threads: readonly T[], now = new Date()) {

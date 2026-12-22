@@ -1,3 +1,4 @@
+import { dayInSentence, writtenNumber } from '@gaia/provisioning/format';
 import type { PublishedPrice } from './ai-services.ts';
 
 /** Returns the first string value from a Next.js search parameter. */
@@ -38,7 +39,7 @@ export function selectedConnection<
 
 /** The title line of a connection: its name, then how many espaces use it (« clé 1 · 2 espaces »). */
 export function connectionTitle(connectionLabel: string, spacesCount: number): { name: string; scope: string } {
-  const scope = spacesCount === 0 ? 'aucun espace' : spacesCount === 1 ? '1 espace' : `${spacesCount} espaces`;
+  const scope = spacesCount === 0 ? 'aucun espace' : spacesCount === 1 ? '1 espace' : `${writtenNumber(spacesCount)} espaces`;
   return { name: connectionLabel, scope };
 }
 
@@ -46,7 +47,7 @@ export function connectionTitle(connectionLabel: string, spacesCount: number): {
 const notCommunicated = '—';
 
 /** Said once under the title of the page: the cells only show « — ». */
-export const notCommunicatedLegend = `« ${notCommunicated} » : information que le service ne communique pas.`;
+export const notCommunicatedLegend = `«\u00a0${notCommunicated}\u00a0»\u00a0: information que le service ne communique pas.`;
 
 /**
  * A line of a cell: its text, or what it shows with « — » for an information the service does not
@@ -96,10 +97,9 @@ function priceLines(prices: readonly PublishedPrice[]): CellLine[] {
   });
 }
 
-// A number of tokens, grouped by thousands with a narrow no-break space, as Swiss French writes it. Written
-// here rather than by Intl: the server and the browser hold different locale data, and must agree.
+// A number of tokens: « 128’000 tokens ».
 function tokenCount(count: number): string {
-  return `${String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} tokens`;
+  return `${writtenNumber(count)} tokens`;
 }
 
 /** The columns of a model in the table of its connection, from what its service published. */
@@ -139,12 +139,10 @@ export function discoveredGroup<Model extends { id: string }>(
   };
 }
 
-const swissDate = new Intl.DateTimeFormat('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Zurich' });
-
 /** The alert line under a pre-registered model the last successful discovery no longer listed. */
-export function missingModelWarning(modelId: string, missingSince: string | null): string {
-  const since = missingSince ? ` le ${swissDate.format(new Date(missingSince))}` : '';
-  return `${modelId} a disparu du service${since} : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.`;
+export function missingModelWarning(modelId: string, missingSince: string | null, now = new Date()): string {
+  const since = missingSince ? ` le ${dayInSentence(missingSince, now)}` : '';
+  return `${modelId} a disparu du service${since}\u00a0: ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.`;
 }
 
 /** Formats an unambiguous service + named connection label. */
@@ -155,10 +153,10 @@ export function connectionChoiceLabel(serviceLabel: string, connectionLabel: str
 /** Describes the inter-space scope (or unused status) of replacing a connection's key before validation. */
 export function keyReplacementScopeText(connectionLabel: string, spaces: readonly { name: string }[]): string {
   if (spaces.length === 0) {
-    return `Connexion ${connectionLabel} : aucun espace n’utilise actuellement cette connexion.`;
+    return `Connexion ${connectionLabel}\u00a0: aucun espace n’utilise actuellement cette connexion.`;
   }
   if (spaces.length === 1) {
-    return `Portée inter-espaces — connexion ${connectionLabel} : cette action remplace la clé pour l’espace ${spaces[0].name}.`;
+    return `Portée inter-espaces — connexion ${connectionLabel}\u00a0: cette action remplace la clé pour l’espace ${spaces[0].name}.`;
   }
-  return `Portée inter-espaces — connexion ${connectionLabel} : cette action remplace la clé pour les espaces ${spaces.map((space) => space.name).join(', ')}.`;
+  return `Portée inter-espaces — connexion ${connectionLabel}\u00a0: cette action remplace la clé pour les espaces ${spaces.map((space) => space.name).join(', ')}.`;
 }

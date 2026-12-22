@@ -117,14 +117,121 @@ function darkened(rgb) {
   return hexOf(at(passing));
 }
 
+// A colour without hue and lighter than the lightest background: white or nearly. Such a colour does not show on
+// the light backgrounds, nor on a white plate.
+const whiteOrNearly = (rgb) => isGreyColour(hexOf(rgb)) && luminance(rgb) > lightestLuminance;
+
+// A background of its own keeps one colour around the drawing, on this share of its tour at least.
+const backgroundTourShare = 0.9;
+// It is full: between its edges, this share of the pixels at least is visible.
+const backgroundFullShare = 0.95;
+// A white part without a background counts from this share of the visible surface.
+const whitePartShare = 0.05;
+
 /**
- * What Gaia does with a logo, from its pixels (RGBA, not premultiplied, as a canvas gives them): nothing for a logo
- * that stands out enough on the lightest background; for one too clear of one colour, darkened just enough in that
- * colour, a grey staying grey, unless it has no hue and is lighter than that background (white or nearly: made for
- * dark backgrounds, it has no colour to keep there), then shown in the couleur primaire; set on a plate when it has
- * several colours.
+ * The colour of the background a logo is drawn on, when it has one of its own: a rectangle, with rounded corners
+ * or not, a pill, a disc. The tour of the drawing (the first and the last visible pixel of each line and of each
+ * column) has one colour, the drawing is full between these edges, and no empty line or column cuts it. Null for
+ * a logo without one: an empty frame, a symbol beside a word.
  */
-export function logoReading({ data }) {
+function ownBackground(shown, colourAt, width, height) {
+  const tour = new Set();
+  let visible = 0;
+  let between = 0;
+  // Along the lines, then along the columns: `at` gives the pixel of a position on a line or a column.
+  for (const [lines, length, at] of [[height, width, (line, position) => line * width + position], [width, height, (line, position) => position * width + line]]) {
+    let started = false;
+    let ended = false;
+    visible = 0;
+    let span = 0;
+    for (let line = 0; line < lines; line += 1) {
+      let first = -1;
+      let last = -1;
+      for (let position = 0; position < length; position += 1) {
+        if (!shown[at(line, position)]) continue;
+        if (first < 0) first = position;
+        last = position;
+        visible += 1;
+      }
+      if (first < 0) {
+        ended = started;
+        continue;
+      }
+      // A line of the drawing after an empty one: something cuts it.
+      if (ended) return null;
+      started = true;
+      span += last - first + 1;
+      tour.add(at(line, first)).add(at(line, last));
+    }
+    between = Math.max(between, span);
+  }
+  if (!visible || visible < backgroundFullShare * between) return null;
+  const pixels = [...tour].map(colourAt);
+  // The colour of the tour: the middle one of its pixels, on each channel.
+  const colour = [0, 1, 2].map((channel) => pixels.map((pixel) => pixel[channel]).sort((a, b) => a - b)[Math.floor(pixels.length / 2)]);
+  const same = pixels.filter((pixel) => pixel.every((value, channel) => Math.abs(value - colour[channel]) <= sameColourSpread)).length;
+  return same >= backgroundTourShare * pixels.length ? colour : null;
+}
+
+// How many pixels are white or nearly with nothing behind them: the white zones that touch a transparent pixel or
+// the edge of the image. A white word in a blue disc is not one of them.
+function whiteWithoutBackground(shown, colourAt, width, height) {
+  const white = new Map();
+  const isWhite = (pixel) => {
+    if (!shown[pixel]) return false;
+    const rgb = colourAt(pixel);
+    const key = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+    if (!white.has(key)) white.set(key, whiteOrNearly(rgb));
+    return white.get(key);
+  };
+  const seen = new Uint8Array(width * height);
+  let count = 0;
+  for (let start = 0; start < width * height; start += 1) {
+    if (seen[start] || !isWhite(start)) continue;
+    // One zone: the white pixels that touch each other, by a side.
+    let size = 0;
+    let open = false;
+    const zone = [start];
+    seen[start] = 1;
+    while (zone.length) {
+      const pixel = zone.pop();
+      size += 1;
+      const x = pixel % width;
+      const y = (pixel - x) / width;
+      for (const [nextX, nextY] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        if (nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) {
+          open = true;
+          continue;
+        }
+        const next = nextY * width + nextX;
+        if (!shown[next]) open = true;
+        else if (!seen[next] && isWhite(next)) {
+          seen[next] = 1;
+          zone.push(next);
+        }
+      }
+    }
+    if (open) count += size;
+  }
+  return count;
+}
+
+/**
+ * What Gaia does with a logo, from its pixels (RGBA, not premultiplied, as a canvas gives them) and its size. In
+ * this order (#353):
+ * - nothing visible: nothing;
+ * - one colour: nothing when it stands out enough on the lightest background; too clear, it is darkened just enough
+ *   in that colour, a grey staying grey, unless it has no hue and is lighter than that background (white or nearly:
+ *   made for dark backgrounds, it has no colour to keep there), then shown in the couleur primaire;
+ * - a background of its own: set on the white plate when that background is white or nearly, where it melts;
+ *   shown as it is otherwise, even too clear ('own-background');
+ * - a white part without a background: shown as it is, and the console warns ('partly-white'). Before the plate:
+ *   a white word beside a small pale symbol would vanish on a white plate;
+ * - too clear: set on the plate;
+ * - nothing otherwise.
+ */
+export function logoReading({ data, width, height }) {
+  const shown = new Uint8Array(width * height);
   let visible = 0;
   let reaching = 0;
   const low = [255, 255, 255];
@@ -132,6 +239,7 @@ export function logoReading({ data }) {
   for (let at = 0; at < data.length; at += 4) {
     const alpha = data[at + 3];
     if (alpha < visibleAlpha) continue;
+    shown[at / 4] = 1;
     visible += 1;
     const own = [data[at], data[at + 1], data[at + 2]];
     // As it is drawn on the background.
@@ -142,13 +250,19 @@ export function logoReading({ data }) {
       high[index] = Math.max(high[index], channel);
     });
   }
-  if (!visible || reaching >= legibleShare * visible) return { correction: 'none' };
-  const oneColour = high.every((channel, index) => channel - low[index] <= sameColourSpread);
-  if (!oneColour) return { correction: 'plate' };
-  const colour = hexOf(high.map((channel, index) => Math.round((channel + low[index]) / 2)));
-  const rgb = channelsOf(colour);
-  return isGreyColour(colour) && luminance(rgb) > lightestLuminance
-    ? { correction: 'primary' } : { correction: 'darken', displayColor: darkened(rgb) };
+  if (!visible) return { correction: 'none' };
+  const tooClear = reaching < legibleShare * visible;
+  if (high.every((channel, index) => channel - low[index] <= sameColourSpread)) {
+    if (!tooClear) return { correction: 'none' };
+    const colour = hexOf(high.map((channel, index) => Math.round((channel + low[index]) / 2)));
+    const rgb = channelsOf(colour);
+    return whiteOrNearly(rgb) ? { correction: 'primary' } : { correction: 'darken', displayColor: darkened(rgb) };
+  }
+  const colourAt = (pixel) => [data[pixel * 4], data[pixel * 4 + 1], data[pixel * 4 + 2]];
+  const background = ownBackground(shown, colourAt, width, height);
+  if (background) return { correction: whiteOrNearly(background) ? 'plate' : tooClear ? 'own-background' : 'none' };
+  if (whiteWithoutBackground(shown, colourAt, width, height) >= whitePartShare * visible) return { correction: 'partly-white' };
+  return { correction: tooClear ? 'plate' : 'none' };
 }
 
 /**

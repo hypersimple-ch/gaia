@@ -500,7 +500,7 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
   const { models } = await (await request('/api/chat/models', { cookie })).json();
   const first = models.find(model => model.default);
   assert.equal(first.name, 'Gaia Flash');
-  assert.equal(first.relativeCost, '1000000 / 2000000');
+  assert.equal(first.relativeCost, '1\u2019000\u2019000 / 2\u2019000\u2019000');
   assert.equal(first.costUnit, 'million');
   const provisioned = await (await request('/api/inference/routes/route-flash', { auth: true })).json();
   assert.equal((await request('/api/inference/routes/route-flash', { cookie, method: 'PUT', body: { connectionId: 'conn-fixture', model: 'fixture/alternate-20261204', usage: 'chat', name: first.name, inputCreditsPerMillion: 2_000_000, outputCreditsPerMillion: 4_000_000 } })).status, 401);
@@ -539,7 +539,7 @@ test('workspace approvals pin names to versioned routes and preserve the earlier
 
   const updated = (await (await request('/api/chat/models', { cookie })).json()).models;
   const replacement = updated.find(model => model.default);
-  assert.equal(replacement.relativeCost, '2000000 / 4000000');
+  assert.equal(replacement.relativeCost, '2\u2019000\u2019000 / 4\u2019000\u2019000');
   assert.equal((await send('Second texte', replacement.id)).status, 202);
   const nextView = await finished(request, cookie, id);
   assert.equal(nextView.status, 'complete', JSON.stringify(nextView));
@@ -647,7 +647,7 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await picker.click();
   const choice = page.getByRole('option', { name: new RegExp(longName) });
   assert.match(await choice.innerText(), /Analyse fictive/);
-  assert.ok((await choice.innerText()).includes('2000000 / 4000000'));
+  assert.ok((await choice.innerText()).includes('2\u2019000\u2019000 / 4\u2019000\u2019000'));
   await choice.click();
   await input.fill('Deuxième texte fictif');
   await send.click();
@@ -886,7 +886,7 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   await page.getByLabel('Clé', { exact: true }).fill('cle-fiction-prod-0123456789');
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await page.getByText('Connexion d’inférence enregistrée.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Découvrir les modèles de « Production »', exact: true }).click();
+  await page.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»', exact: true }).click();
   await page.getByRole('button', { name: 'Préenregistrer atlas-v2', exact: true }).click();
   await page.getByText('atlas-v2 préenregistré pour cette connexion.', { exact: true }).waitFor();
   const catalogueUrl = `${providerOrigin}/workspaces/fiction/catalogue`;

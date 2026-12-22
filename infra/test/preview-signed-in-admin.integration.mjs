@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
-import { disposableCheckout, docker, lines, source, launch, previewImages, ready, stop, until } from './preview-harness.mjs';
+import { disposableCheckout, docker, lines, source, launch, previewImages, ready, stop, temporaryRoot, until } from './preview-harness.mjs';
 
 const admin = 'admin@example.test';
 
@@ -27,7 +26,7 @@ async function adminPage(context, entry) {
 }
 
 test('signed-in admin handoffs enter protected pages and isolate sessions and company data', { timeout: 1_500_000 }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-admin-preview-test-'));
+  const root = temporaryRoot('gaia-admin-preview-test-');
   const sessions = [];
   let browser;
   try {
@@ -74,7 +73,7 @@ test('signed-in admin handoffs enter protected pages and isolate sessions and co
 });
 
 test('interrupting admin preparation cancels an in-flight protected page and cleans up', { timeout: 900_000 }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-admin-interruption-test-'));
+  const root = temporaryRoot('gaia-admin-interruption-test-');
   let session;
   try {
     const checkout = disposableCheckout(root, 'edited');

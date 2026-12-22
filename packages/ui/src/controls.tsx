@@ -331,7 +331,7 @@ export function PasswordField({
         <Button
           type="button"
           className="gaia-button gaia-icon-button password-toggle"
-          aria-label={`Afficher : ${label.toLowerCase()}`}
+          aria-label={`Afficher\u00a0: ${label.toLowerCase()}`}
           aria-controls={name}
           aria-pressed={visible}
           onPress={() => setVisible((value) => !value)}

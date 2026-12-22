@@ -11,7 +11,7 @@ import { activeAdminTab } from './administration/admin-tabs';
 const adminPages = { users: 'administration-utilisateurs', credits: 'administration-credits', journal: 'administration-journal' } as const;
 
 const emptyMessage = 'Écrivez votre message avant d’envoyer.';
-const notSent = 'Le message n’est pas parti. Votre texte est gardé : réessayez.';
+const notSent = 'Le message n’est pas parti. Votre texte est gardé\u00a0: réessayez.';
 
 /**
  * What opens the fenêtre: « Donner votre avis », an entry of the menu of the account (#345). It gives what
@@ -104,7 +104,7 @@ export function WorkspaceFeedback({ section = 'chat', ref }: {
 
   return <>
     <GaiaModal title="Votre avis sur Gaia" isOpen={open} isPending={busy} hasUnsavedText={message.trim() !== ''} onClose={close}
-      description="Un problème, une idée, une remarque : écrivez-nous. L’équipe Gaia lit chaque message."
+      description="Un problème, une idée, une remarque&nbsp;: écrivez-nous. L’équipe Gaia lit chaque message."
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', onPress: close },
         { id: 'submit', label: 'Envoyer', variant: 'primary', form: id, isPending: busy, pendingLabel: 'Envoi…' },

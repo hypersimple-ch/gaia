@@ -243,16 +243,16 @@ export function GoogleToolsSettings() {
           {data.status === "disconnected" && (
             <>
               <p>Pas connecté. Gaia ne peut pas accéder à vos outils Google.</p>
-              <p>Outils activés pour cet espace : {formatCapabilityList(data.capabilities)}.</p>
+              <p>Outils activés pour cet espace&nbsp;: {formatCapabilityList(data.capabilities)}.</p>
             </>
           )}
           {data.status === "connected" && (
             <>
               <span className="tenant-settings-status">
                 <Pictogram name="coche" className="gaia-text-pictogram" />
-                <span>Connecté : {data.accountEmail}</span>
+                <span>Connecté&nbsp;: {data.accountEmail}</span>
               </span>
-              <p>Outils autorisés : {formatCapabilityList(data.capabilities)}.</p>
+              <p>Outils autorisés&nbsp;: {formatCapabilityList(data.capabilities)}.</p>
             </>
           )}
           {data.status === "reauthorize_required" && (
@@ -275,7 +275,7 @@ export function GoogleToolsSettings() {
       )}
       <GaiaModal
         isOpen={Boolean(confirmDisconnect && data?.accountEmail)}
-        title="Déconnecter ce compte Google ?"
+        title="Déconnecter ce compte Google&nbsp;?"
         subject={data?.accountEmail ?? undefined}
         description="Déconnecter ce compte retire les jetons de cet espace et coupe les nouvelles opérations, sans fermer votre compte Gaia ni toucher à vos conversations et à votre mémoire. Pour retirer aussi l’autorisation côté Google (ce qui peut couper l’accès sur d’autres espaces Gaia utilisant ce compte), rendez-vous dans les paramètres de votre compte Google."
         onClose={closeDisconnectModal}

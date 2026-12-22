@@ -8,7 +8,7 @@
 // whole run, it reports the entries and the selector exceptions that matched nothing. Elements a selector
 // exception matches are exempt from every rule.
 import { writeFileSync } from 'node:fs';
-import { paintedPrimary, shadesOf, shownApparence, textOnPrimary } from './apparences.mjs';
+import { paintedPrimary, shadesOf, shownApparence, shownLogo, textOnPrimary } from './apparences.mjs';
 import { colourLiterals, hexToRgb, renderedColour, rgbToHex, sameRgb } from './colours.mjs';
 import { readComponents } from './components.mjs';
 import { focusFindings, focusRules, forcedColoursFindings, legibilityFindings, surfaceBehind, toldByText, withFills } from './contrast.mjs';
@@ -1457,8 +1457,9 @@ export function screenCheck(header) {
         wide,
         encadres: encadreSelectors,
         forcedColours,
-        logo: apparence.logo?.url ?? null,
-        logoName: apparence.logo?.name ?? null,
+        // The logo the screens show: the one for a light background, in place of a logo too clear.
+        logo: shownLogo(apparence)?.url ?? null,
+        logoName: shownLogo(apparence)?.name ?? null,
         entreprise: apparence.entreprise ?? null,
       };
       const all = await page.evaluate(collectEach, {

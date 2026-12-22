@@ -2,6 +2,7 @@
 
 import { ActionToast, Button, GaiaModal, GaiaSpinner, GaiaTitleField, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, Separator, useGaiaSidebarDrawer, type GaiaTitleFieldClose } from '@gaia/ui';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { writtenNumber } from '@gaia/provisioning/format';
 
 import { groupHistory, historyDate, type HistoryThread } from './history-groups';
 import { sessionFetch } from '../../lib/session-fetch';
@@ -100,7 +101,7 @@ export function ChatSearch({ query, threads, navigate, disabled }: { query: stri
     return () => controller.abort();
   }, [query, threads]);
   return <div className="chat-search-results">
-    <p className="chat-search-count" role="status">{query.trim() && !error && matches === undefined && <GaiaSpinner />}{!query.trim() ? 'Recherchez dans les titres et les messages de vos conversations.' : error ? 'Recherche indisponible.' : matches === undefined ? 'Recherche…' : !matches.length ? 'Aucune conversation trouvée.' : `${matches.length} conversation${matches.length > 1 ? 's contiennent' : ' contient'} « ${query.trim()} ».`}</p>
+    <p className="chat-search-count" role="status">{query.trim() && !error && matches === undefined && <GaiaSpinner />}{!query.trim() ? 'Recherchez dans les titres et les messages de vos conversations.' : error ? 'Recherche indisponible.' : matches === undefined ? 'Recherche…' : !matches.length ? 'Aucune conversation trouvée.' : `${writtenNumber(matches.length)} conversation${matches.length > 1 ? 's contiennent' : ' contient'} «\u00a0${query.trim()}\u00a0».`}</p>
     {query.trim() && !error && matches && matches.length > 0 && <div className="chat-results-list">{matches.map(thread => <Button className="chat-result" key={thread.id} onPress={() => navigate(thread.id)} isDisabled={disabled}><strong><Highlight text={thread.title || 'Sans titre'} query={query} /></strong>{thread.updatedAt && <time dateTime={thread.updatedAt}>{historyDate(thread.updatedAt)}</time>}{thread.snippet && <span className="chat-result-snippet"><Highlight text={thread.snippet} query={query} /></span>}</Button>)}</div>}
     <p className="chat-search-help">{query.trim() && matches?.length === 0 && 'Vérifiez l’orthographe ou essayez un autre mot. '}La recherche porte sur les titres de vos conversations, vos demandes et les réponses de Gaia.</p>
   </div>;
@@ -190,7 +191,7 @@ export function HistoryDeletion({ action, setAction, busy, setBusy, refresh, onR
   }
   return <>
     <ActionToast title={feedback || undefined} description="Votre mémoire et vos documents ne sont pas touchés." onDismiss={() => setFeedback('')} />
-    <GaiaModal isOpen={Boolean(action)} title={action?.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
+    <GaiaModal isOpen={Boolean(action)} title={action?.kind === 'all' ? 'Supprimer toutes les conversations\u00a0?' : 'Supprimer cette conversation\u00a0?'}
       subject={action?.kind === 'delete' ? action.thread.title || 'Sans titre' : undefined}
       description="Les conversations concernées, leurs variantes et leurs pièces jointes disparaissent tout de suite. C’est définitif. Votre mémoire personnelle et vos documents externes ne sont pas touchés. Purge des données actives sous 30 jours maximum. Les exports locaux excluent les conversations."
       isPending={busy} onClose={() => setAction(undefined)}

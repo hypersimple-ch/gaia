@@ -2,6 +2,7 @@
 
 import { ActionText, Cell, Column, GaiaEmptyState, GaiaTable, RefreshButton, Row, TableBody, TableHeader } from '@gaia/ui';
 import { useRouter } from 'next/navigation';
+import { writtenNumber } from '@gaia/provisioning/format';
 import { useTransition } from 'react';
 
 type Feedback = { id: string; createdAt: string; date: string; workspace: string; href: string; email: string; page: string; message: string };
@@ -42,11 +43,11 @@ export function FeedbackList({ feedback, silentSpaces }: { feedback: Feedback[];
         ) : !silentSpaces && (
           <GaiaEmptyState
             title="Aucun avis pour l’instant."
-            description="Les avis apparaissent ici dès qu’une personne en envoie depuis un espace où « Recueillir les avis » est allumé."
+            description="Les avis apparaissent ici dès qu’une personne en envoie depuis un espace où «&nbsp;Recueillir les avis&nbsp;» est allumé."
           />
         )}
         <div className="feedback-follow-up">
-          {feedback.length > 0 && <p className="provider-muted" role="status">{feedback.length === 1 ? '1 avis.' : `${feedback.length} avis.`}</p>}
+          {feedback.length > 0 && <p className="provider-muted" role="status">{feedback.length === 1 ? '1 avis.' : `${writtenNumber(feedback.length)} avis.`}</p>}
           <RefreshButton aria-label="Actualiser les avis" isPending={pending} onPress={() => {
             if (!pending) startTransition(() => router.refresh());
           }} />

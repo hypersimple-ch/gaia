@@ -976,8 +976,9 @@ modifié : l'espace montre à sa place le logo pour fond clair que l'entreprise 
 sinon, un logo d'une seule couleur prend, par un masque, la couleur que la console a retenue
 (la même couleur plus soutenue, gris compris, ou la couleur primaire pour un logo plus clair
 que `connexion-haut`, blanc ou presque) ; un logo de plusieurs couleurs se pose sur une plaque
-à la couleur primaire corrigée, aux angles continus (`rounded.element-de-menu`), de la hauteur
-du logo.
+blanche en relief (contour `gris-contour` de 1 px, ombre « ligne choisie »), aux angles continus
+(`rounded.element-de-menu`), de la hauteur du logo. Un logo qui a son propre fond le garde, sans
+plaque ; si ce fond est blanc, il se pose sur la plaque.
 
 **Zone du logo** (console, page Apparence, fiches `logo-drop`). Une vignette vide avec « + »
 à gauche, « Ajouter un logo » et sa consigne à droite : toute la zone est un seul bouton, qui
@@ -1086,6 +1087,12 @@ ou les suggestions et la zone de texte du chat pendant le chargement de l’hist
 Seules les conversations de l’historique, bloquées le court instant où un message part,
 gardent leur aspect (décision du responsable du design, #317).
 
+**Dates, heures et nombres.** « 21 décembre à 14:05 » dans une phrase, « 21 décembre, 14:05 »
+dans une liste, « Aujourd’hui, 14:05 » le jour même. L'année s'ajoute si ce n'est pas l'année
+en cours, et toujours pour un cycle de crédits ; le premier du mois s'écrit « 1er ». Heure de
+Zurich. Les milliers se séparent par une apostrophe (12’000). Une espace insécable précède
+« ? », « ! », « : », « ; » et « » », et suit « « ».
+
 **Angles continus.** Toute forme arrondie a un angle continu (G2) :
 `corner-shape: squircle` dans un `@supports`, avec le rayon de repli de `rounded`
 (`…-repli`) pour les navigateurs qui ne le dessinent pas. Seul un cercle qui n’est
@@ -1106,6 +1113,7 @@ Dans l’application et la console fournisseur, toute actualisation manuelle
 utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible.
 Pendant l’attente, `isPending` bloque les activations répétées et l’indicateur
 CSS de Gaia remplace le pictogramme sans modifier les dimensions ni le nom accessible.
+Quand un appui relit toute la page, elle n’a qu’un seul bouton, en haut à droite.
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
 ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des limites,
 « Actualiser les limites » ; dans Espaces, « Actualiser le suivi », à côté de

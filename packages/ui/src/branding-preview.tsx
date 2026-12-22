@@ -30,7 +30,8 @@ function PreviewScreen({ kind, caption, color, children }: { kind: string; capti
  * The apparence of an espace as its screens show it (#236, DESIGN.md branding-preview): the application, then its
  * page of connexion, in small. The brand is the one of the screens (GaiaBrand) and the colours those of their
  * theme (brandingTheme): the couleur primaire corrigée, a logo recoloured, on a plate or replaced by the logo for
- * a light background, and the name under the logo when asked. It follows every change of the fields, saved or not.
+ * a light background, the name under the logo when asked, and the conversation in progress in relief. It follows
+ * every change of the fields, saved or not.
  */
 export function GaiaBrandingPreview({ branding }: { branding: GaiaBrandingPreviewValue }) {
   const titleId = useId();
@@ -44,7 +45,7 @@ export function GaiaBrandingPreview({ branding }: { branding: GaiaBrandingPrevie
           {brand}
           <span className="gaia-preview-new">Nouvelle conversation</span>
           <span className="gaia-preview-group">Aujourd’hui</span>
-          <span className="gaia-preview-row" data-current="true">Synthèse du rapport annuel</span>
+          <span className="gaia-preview-row" data-sidebar-current="">Synthèse du rapport annuel</span>
           <span className="gaia-preview-row">Traduction d’un courrier client</span>
           <span className="gaia-preview-group">Plus ancien</span>
           <span className="gaia-preview-row">Préparation de l’assemblée générale</span>
@@ -52,7 +53,7 @@ export function GaiaBrandingPreview({ branding }: { branding: GaiaBrandingPrevie
         <div className="gaia-preview-chat">
           <p className="gaia-preview-bubble">Résume ce rapport annuel en cinq points pour le conseil d’administration.</p>
           <p className="gaia-preview-answer">
-            Voici les cinq points essentiels du rapport annuel : le chiffre d’affaires progresse de 4 %, trois nouveaux
+            Voici les cinq points essentiels du rapport annuel&nbsp;: le chiffre d’affaires progresse de 4 %, trois nouveaux
             mandats ont été signés, le budget de formation augmente de 12 %, l’équipe compte deux collaborateurs de plus,
             et la migration informatique s’achèvera au printemps.
           </p>

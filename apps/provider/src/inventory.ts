@@ -12,13 +12,13 @@ export const workspaceStatuses: Record<Workspace['status'], WorkspaceStatus> = {
   provision_failed: { label: 'Échec du déploiement', detail: 'Le provisionneur a signalé une erreur. Vérifiez le déploiement dans l’outil d’exploitation, puis reprenez une fois l’espace prêt.', tone: 'problem' },
   issuing: { label: 'Préparation de l’invitation', detail: 'Cette étape est en cours.', tone: 'progress' },
   invitation_pending: { label: 'Invitation non confirmée', detail: 'Reprenez cette étape sans redéployer l’espace.', tone: 'problem' },
-  invitation_blocked: { label: 'Reprise refusée', detail: 'L’instance refuse la reprise : invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.', tone: 'problem' },
+  invitation_blocked: { label: 'Reprise refusée', detail: 'L’instance refuse la reprise\u00a0: invitation déjà acceptée, expirée ou différente. Aucun nouveau lien n’a été créé par la console.', tone: 'problem' },
   ready: { label: 'Invitation prête', detail: 'Transmettez le lien en privé au premier administrateur.', tone: 'todo' },
   complete: { label: 'Invitation transmise', detail: 'Le lien n’est plus conservé dans la console.', tone: 'done' },
   expired: { label: 'Invitation expirée', detail: 'Vous pouvez renouveler la première invitation.', tone: 'problem' },
   reissuing: { label: 'Renouvellement en cours', detail: 'Un nouveau lien est en préparation.', tone: 'progress' },
   reissue_uncertain: { label: 'Renouvellement non confirmé', detail: 'Le lien précédent n’est plus affiché. Vous pouvez renouveler le lien ou soumettre à nouveau l’adresse corrigée.', tone: 'problem' },
-  invitation_closed: { label: 'Renouvellement refusé', detail: 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.', tone: 'info' },
+  invitation_closed: { label: 'Renouvellement refusé', detail: 'L’instance refuse le renouvellement\u00a0: la première invitation a déjà été utilisée ou n’existe pas.', tone: 'info' },
 };
 
 // What the fiche of an espace says of its status, from the same labels, instructions and families as the
@@ -90,8 +90,3 @@ export function workspaceInventory(workspaces: Workspace[], view: Extract<Invent
   return { shown: pending, total, countPending };
 }
 
-const timeFormat = new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' });
-export function inventoryReadingTime(date: Date) {
-  const parts = Object.fromEntries(timeFormat.formatToParts(date).map(({ type, value }) => [type, value]));
-  return `${parts.hour} h ${parts.minute}`;
-}

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
-import { assertClean, disposableCheckout, launch, projects, ready, stop, unrelatedDatabase } from './preview-harness.mjs';
+import { assertClean, disposableCheckout, launch, projects, ready, stop, temporaryRoot, unrelatedDatabase } from './preview-harness.mjs';
 
 async function checkLogin(preview, heading, browser) {
   const context = await browser.newContext();
@@ -18,7 +17,7 @@ async function checkLogin(preview, heading, browser) {
 }
 
 test('default previews serve their own checkout, remain independent, and clean up after stop', { timeout: 1_500_000 }, async t => {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-preview-test-'));
+  const root = temporaryRoot('gaia-preview-test-');
   const sessions = [];
   let browser;
   try {

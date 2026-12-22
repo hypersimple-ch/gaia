@@ -122,7 +122,7 @@ export function GoogleToolsEditor({ slug, name, csrf, initialSetting, brokerConf
         </div>
       ) : (
         <>
-          <Notice error>Outils métier Google : <strong>État indisponible</strong></Notice>
+          <Notice error>Outils métier Google&nbsp;: <strong>État indisponible</strong></Notice>
           <div className="provider-form-actions">
             <ActionButton
               autoFocus={unconfirmed}
@@ -137,7 +137,7 @@ export function GoogleToolsEditor({ slug, name, csrf, initialSetting, brokerConf
       <ActionToast title={error} error onDismiss={() => setError(undefined)} />
       <GaiaModalPresence value={confirmDisable}>{(confirmDisable) => (
         <GaiaModal
-          title={`Désactiver ${GOOGLE_TOOL_CAPABILITY_LABELS[confirmDisable]} ?`}
+          title={`Désactiver ${GOOGLE_TOOL_CAPABILITY_LABELS[confirmDisable]}\u00a0?`}
           subject={name}
           description="Les opérations en cours pour cette capacité sont arrêtées au plus tôt. Les données existantes ne sont pas effacées et la capacité ne reprendra pas automatiquement."
           onClose={closeDisableDialog}
