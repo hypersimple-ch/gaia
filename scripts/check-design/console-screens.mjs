@@ -234,10 +234,12 @@ async function disabled(page) {
   return shown;
 }
 
-// The fiche of an espace whose deployment failed: its recovery block, with its form, and its initial apparence.
+// The fiche of an espace whose deployment failed: its recovery block, with its form, and, under the tabs, the
+// encadré of an espace not confirmed, then its initial apparence.
 async function recoveryShown(page) {
   await page.getByRole('region', { name: 'Reprise du déploiement' }).waitFor();
   await page.getByRole('heading', { name: 'Renseigner le déploiement vérifié', exact: true }).waitFor();
+  await page.getByText(reglagesDistants, { exact: true }).waitFor();
   await page.getByText('Apparence initiale non confirmée par l’instance').waitFor();
   await hydrated(page, '.sheet-recovery form');
 }
@@ -308,16 +310,17 @@ async function adjusted(page) {
   await page.getByRole('button', { name: 'Appliquer l’ajustement' }).click();
 }
 
-// The fiche of an espace whose provisioning is not confirmed: its section, the label of its status in the
-// banner above the tabs (« Invitation non confirmée. <instruction> »), and why its settings are unavailable.
-async function unconfirmed(page, section, reason) {
-  await page.getByRole('heading', { name: section, exact: true }).waitFor();
-  await page.getByText('Invitation non confirmée.', { exact: true }).waitFor();
-  await page.getByText(reason).waitFor();
-}
-
 // What the fiche says of the remote settings of an espace whose provisioning is not confirmed.
 const reglagesDistants = 'Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.';
+
+// The fiche of an espace whose provisioning is not confirmed (#365): the label of its status in the banner above
+// the tabs (« Invitation non confirmée. <instruction> ») and, under the tabs, the encadré that says its settings
+// are unavailable, alone. Its section is still announced, by a heading no one sees.
+async function unconfirmed(page, section) {
+  await page.getByRole('heading', { name: section, exact: true }).waitFor();
+  await page.getByText('Invitation non confirmée.', { exact: true }).waitFor();
+  await page.getByText(reglagesDistants, { exact: true }).waitFor();
+}
 
 // The page « Avis »: its table, a message with its line breaks, the count and « Actualiser les avis », once
 // the page answers to a press.
@@ -934,7 +937,7 @@ export const consoleScreens = [
       {
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('access', enAttente),
-        reached: (page) => unconfirmed(page, 'Accès', 'Réglages de connexion indisponibles\u00a0: le provisionnement de l’espace n’est pas confirmé.'),
+        reached: (page) => unconfirmed(page, 'Accès'),
       },
       {
         // The link handed off and still valid: « Invitation transmise » beside the identifier, without a banner.
@@ -1090,14 +1093,10 @@ export const consoleScreens = [
         reached: (page) => feedbackShown(page, { enabled: false }),
       },
       {
-        // No interrupteur and no ⓘ: a grey line says why, under the heading of the block.
+        // Neither a block, nor an interrupteur, nor a ⓘ: the encadré alone, under the tabs.
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('capabilities', enAttente),
-        async reached(page) {
-          await unconfirmed(page, 'Capacités', reglagesDistants);
-          await page.getByText('Recueil des avis indisponible\u00a0: le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
-          await page.getByText('Outils métier Google indisponibles\u00a0: le provisionnement de l’espace n’est pas confirmé.', { exact: true }).waitFor();
-        },
+        reached: (page) => unconfirmed(page, 'Capacités'),
       },
       {
         // « Réessayer » reads the espace again: its answer held, the button waits.
@@ -1234,13 +1233,27 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Reprise en cours…' }).waitFor();
         },
       },
+      {
+        // The ⓘ of the initial apparence, pinned open by a click (#365): what the values under it are.
+        etat: 'menu ouvert', variante: 'informations',
+        async reached(page) {
+          await recoveryShown(page);
+          await hydrated(page, '.sheet-initial .gaia-info-button');
+          // The ⓘ is under the recovery block, past the bottom of the screen. An explanation closes when its
+          // page scrolls: the page is brought to the ⓘ first, and has told so, before the press.
+          const info = page.getByRole('button', { name: 'Informations sur l’apparence initiale' });
+          await info.scrollIntoViewIfNeeded();
+          await page.evaluate(() => new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled))));
+          await info.click();
+          await page.locator('.gaia-info-popover').getByRole('note').waitFor();
+        },
+      },
     ],
     exclus: {
       vide: noList,
       réussite: 'la reprise acceptée change l’espace et rouvre sa fiche dans son nouvel état : la vérification ne modifie aucun espace.',
       'accès retiré': sessionLapsed,
       'dialogue ouvert': 'la reprise se saisit dans la fiche, sans boîte de dialogue.',
-      'menu ouvert': noMenu,
     },
   },
   {
@@ -1263,7 +1276,7 @@ export const consoleScreens = [
       {
         etat: 'repos', variante: 'provisionnement non confirmé',
         path: pageOf('catalogue', enAttente),
-        reached: (page) => unconfirmed(page, 'Routes IA', 'Confirmez le provisionnement de l’espace avant de configurer ses routes IA.'),
+        reached: (page) => unconfirmed(page, 'Routes IA'),
       },
       {
         etat: 'chargement', variante: 'actualisation',
@@ -1408,6 +1421,11 @@ export const consoleScreens = [
           await creditsShown(page);
           await tabsAt(page, 'bout');
         },
+      },
+      {
+        etat: 'repos', variante: 'provisionnement non confirmé',
+        path: pageOf('credits', enAttente),
+        reached: (page) => unconfirmed(page, 'Crédits IA'),
       },
       {
         etat: 'chargement', variante: 'actualisation',

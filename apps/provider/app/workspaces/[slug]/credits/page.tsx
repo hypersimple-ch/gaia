@@ -9,15 +9,15 @@ export const generateMetadata = workspaceSheetMetadata('credits');
 
 export default async function CreditsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<WorkspaceSearchParams> }) {
   const { auth, runtime, workspace, slug } = await requireWorkspace(params);
-  const editable = canEditWorkspaceSettings(workspace);
+  // The fiche shows this setting once the provisioning of the espace is confirmed: before, nothing is asked of
+  // the espace.
   let credits;
-  if (editable) {
+  if (canEditWorkspaceSettings(workspace)) {
     try { credits = await runtime.workspaces.readCredits(slug); } catch { /* The tenant may be temporarily unavailable. */ }
   }
   return (
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} email={auth.email} section="credits" searchParams={await searchParams}>
-      {editable ? <CreditEditor slug={slug} csrf={auth.session.csrf} credits={credits} />
-        : <p>Réglage de l’enveloppe indisponible&nbsp;: le provisionnement de l’espace n’est pas confirmé.</p>}
+      <CreditEditor slug={slug} csrf={auth.session.csrf} credits={credits} />
     </WorkspaceSheet>
   );
 }

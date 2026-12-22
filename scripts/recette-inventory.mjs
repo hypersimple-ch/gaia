@@ -390,13 +390,45 @@ try {
   await page.goBack();
   await recovery.waitFor();
   assert.equal(await secretField.inputValue(), '');
+  // The provisioning of Jura is not confirmed (#365): under its tabs, its fiche says so once, in an encadré, and
+  // shows nothing else, neither a heading, nor a sentence that repeats the encadré, nor a button. The name of
+  // the tab is still announced, by a heading no one sees. « Apparence » adds what was asked at the creation.
+  const remoteSettings = 'Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.';
+  const afterTabs = settings.locator('xpath=following-sibling::*');
+  const underTabs = () => settings.evaluate(nav => {
+    const lines = [];
+    for (let next = nav.nextElementSibling; next; next = next.nextElementSibling) lines.push(...next.innerText.split('\n').map(line => line.trim()).filter(Boolean));
+    return lines;
+  });
   for (const name of ['Accès', 'Capacités', 'Routes IA', 'Crédits IA', 'Apparence']) {
     await settings.getByRole('link', { name, exact: true }).click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Jura', exact: true }).waitFor();
     // The banner of the fiche: « Déploiement non confirmé. <instruction> ».
     await page.getByText('Déploiement non confirmé.', { exact: true }).waitFor();
+    assert.deepEqual(await afterTabs.getByRole('heading').allInnerTexts(), [name], `seul titre sous les onglets : le nom de l’onglet « ${name} », annoncé`);
+    if (name === 'Apparence') break;
+    assert.deepEqual(await underTabs(), [remoteSettings, name], `l’encadré seul sous les onglets de « ${name} »`);
+    assert.equal(await afterTabs.getByRole('button').count(), 0, `aucun bouton sous les onglets de « ${name} »`);
   }
+  // « Apparence »: the encadré, then the name and the colour asked at the creation; what they are is behind ⓘ,
+  // the stop of the keyboard that follows the tabs.
+  assert.deepEqual(await underTabs(), [remoteSettings, 'Apparence', 'Apparence initiale non confirmée par l’instance', 'Nom affiché', 'Jura', 'Couleur des actions', '#263e6c']);
+  const aboutInitial = page.getByRole('button', { name: 'Informations sur l’apparence initiale', exact: true });
+  const initialExplained = page.getByText('Ces valeurs sont celles demandées lors de la création, pas les réglages effectifs de l’espace.', { exact: true });
+  assert.equal(await afterTabs.getByRole('button').count(), 1);
+  assert.equal(await initialExplained.count(), 0, 'explication de l’apparence initiale fermée au repos');
+  await settings.getByRole('link', { name: 'Crédits IA', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await aboutInitial.evaluate(button => button === document.activeElement), true, 'le ⓘ suit les onglets au clavier');
+  await initialExplained.waitFor();
+  await page.keyboard.press('Escape');
+  await initialExplained.waitFor({ state: 'detached' });
+  await aboutInitial.click();
+  await initialExplained.waitFor();
+  await page.keyboard.press('Escape');
+  await initialExplained.waitFor({ state: 'detached' });
+  console.log('OK : espace pas encore confirmé, l’encadré seul sous les onglets ; « Apparence » y ajoute les valeurs demandées, leur explication derrière ⓘ (#365).');
   // Assistance is hidden until it exists (#56, #205).
   assert.equal(await settings.getByRole('link', { name: 'Assistance' }).count(), 0);
   assert.equal(new URL(page.url()).origin, origin);

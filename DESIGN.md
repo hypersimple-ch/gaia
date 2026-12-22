@@ -1241,6 +1241,9 @@ Libellés, consignes et familles de statuts sont ceux de la liste « Espaces ».
 « Invitation transmise » et « Renouvellement refusé » n’ont pas de bandeau, et
 l’onglet « Accès » ne répète pas une consigne déjà affichée dans le bandeau. Ce
 statut est un état réel : il reste en clair, pas derrière `GaiaInfoButton`.
+Tant que le provisionnement d’un espace n’est pas confirmé, sa fiche ne montre
+sous les onglets que l’encadré qui le dit ; « Apparence » y ajoute les valeurs
+demandées à la création.
 
 Éviter les sauts de mise en page : réserver l’espace d’un élément qui apparaît ou
 animer tout changement de hauteur à l’ouverture comme à la fermeture, y compris

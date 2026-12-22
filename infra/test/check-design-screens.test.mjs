@@ -89,6 +89,16 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
+test('the fiche of an espace whose provisioning is not confirmed is shown in its five tabs, the explanation of its initial apparence open in « Apparence » (#365)', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const ecran of ['console accès', 'console capacités', 'console catalogue', 'console crédits']) {
+    assert.ok(shown(ecran).includes('repos, provisionnement non confirmé'), ecran);
+  }
+  // « Apparence » of such an espace is the fiche of the recovery.
+  for (const state of ['repos, undefined', 'menu ouvert, informations']) assert.ok(shown('console reprise').includes(state), state);
+});
+
 test('the tabs Accès and Routes IA read their page again from one ⟳: no state of a second one, and « Réessayer » where a change was not confirmed', () => {
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);

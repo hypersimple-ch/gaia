@@ -670,7 +670,9 @@ try {
   await page.getByRole('heading', { name: 'Rhône', level: 1 }).waitFor();
   await page.getByRole('heading', { name: 'Routes IA', exact: true }).waitFor();
   await page.getByText('Échec du déploiement.', { exact: true }).waitFor();
-  await page.getByText('Confirmez le provisionnement de l’espace avant de configurer ses routes IA.').waitFor();
+  // Under the tabs, the encadré of an espace not confirmed, alone (#365).
+  await page.getByText('Les réglages distants sont indisponibles tant que le provisionnement n’est pas confirmé.', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('.sheet-content').getByRole('heading').allInnerTexts(), ['Routes IA']);
   assert.equal(await page.getByRole('heading', { name: /Connexions/i }).count(), 0);
   assert.equal(await page.locator('.sheet-content input[type="password"]').count(), 0);
   assert.equal(await page.locator('input[name="key"]').count(), 0);
