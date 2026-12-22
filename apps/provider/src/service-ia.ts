@@ -39,7 +39,7 @@ export function selectedConnection<
 
 /** The title line of a connection: its name, then how many espaces use it (« clé 1 · 2 espaces »). */
 export function connectionTitle(connectionLabel: string, spacesCount: number): { name: string; scope: string } {
-  const scope = spacesCount === 0 ? 'aucun espace' : spacesCount === 1 ? '1 espace' : `${spacesCount} espaces`;
+  const scope = spacesCount === 0 ? 'aucun espace' : spacesCount === 1 ? '1 espace' : `${writtenNumber(spacesCount)} espaces`;
   return { name: connectionLabel, scope };
 }
 

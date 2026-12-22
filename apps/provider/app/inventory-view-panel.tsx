@@ -2,6 +2,7 @@
 
 import { ActionButton, ActionLink, Column, GaiaEmptyState, GaiaSearchField, GaiaSelect, GaiaTable, TableBody, TableHeader } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
+import { writtenNumber } from '@gaia/provisioning/format';
 import { useEffect, useState, type ReactNode } from 'react';
 import { inventoryHref, inventoryView, inventoryViews, type InventoryView } from '../src/inventory-view';
 import { RefreshInventory } from './refresh-inventory';
@@ -113,7 +114,7 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
       )}
       <div className="inventory-follow-up">
         <p className="inventory-secondary" role="status">
-          {shown.length} sur {rows.length} {rows.length > 1 ? 'espaces' : 'espace'}
+          {writtenNumber(shown.length)} sur {writtenNumber(rows.length)} {rows.length > 1 ? 'espaces' : 'espace'}
         </p>
         <div className="inventory-follow-up-meta">
           <p className="inventory-secondary">Suivi relevé à <time dateTime={readAt}>{readingTime}</time></p>

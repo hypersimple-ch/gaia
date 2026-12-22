@@ -2,6 +2,7 @@
 
 import { ActionButton, ActionToast, Cell, Column, GaiaModalPresence, GaiaTable, GaiaTableAction, Pictogram, Row, TableBody, TableHeader, restoreTriggerFocus } from "@gaia/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { writtenNumber } from "@gaia/provisioning/format";
 import { AdminDate, AdminLoadError, AdminRefresh, AdminSkeleton, adminRefreshError, useAdminData, useCompactAdminTable, type Invitation, type Member, type Rights } from "./admin-data";
 import { UserActionDialog, type UserAction } from "./user-action-dialog";
 
@@ -73,7 +74,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
         <div className="tenant-admin-section-head">
           <div>
             <h2 id="admin-members-heading">Membres</h2>
-            <p className="secondary">{data.members.length === 1 ? "1 membre" : `${data.members.length} membres`} · {pendingCount === 1 ? "1 invitation en attente" : `${pendingCount} invitations en attente`}</p>
+            <p className="secondary">{data.members.length === 1 ? "1 membre" : `${writtenNumber(data.members.length)} membres`} · {pendingCount === 1 ? "1 invitation en attente" : `${writtenNumber(pendingCount)} invitations en attente`}</p>
           </div>
           <div className="tenant-admin-toolbar">
             <AdminRefresh retry={refresh} loading={loading} failed={refreshFailed} />

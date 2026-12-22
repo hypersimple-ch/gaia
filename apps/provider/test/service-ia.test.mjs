@@ -57,6 +57,8 @@ test('connectionTitle names the connection and how many espaces use it', () => {
   assert.deepEqual(connectionTitle('clé 2', 0), { name: 'clé 2', scope: 'aucun espace' });
   assert.deepEqual(connectionTitle('Unique', 1), { name: 'Unique', scope: '1 espace' });
   assert.deepEqual(connectionTitle('clé 1', 2), { name: 'clé 1', scope: '2 espaces' });
+  // A count is a number like another: its thousands are separated.
+  assert.deepEqual(connectionTitle('clé 1', 1200), { name: 'clé 1', scope: '1\u2019200 espaces' });
 });
 
 const perMillion = (direction, amount) => ({ direction, amount, currency: 'CHF', unit: 'per_million_tokens' });

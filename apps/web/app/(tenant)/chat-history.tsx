@@ -2,6 +2,7 @@
 
 import { ActionToast, Button, GaiaModal, GaiaSpinner, GaiaTitleField, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, Separator, useGaiaSidebarDrawer, type GaiaTitleFieldClose } from '@gaia/ui';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { writtenNumber } from '@gaia/provisioning/format';
 
 import { groupHistory, historyDate, type HistoryThread } from './history-groups';
 import { sessionFetch } from '../../lib/session-fetch';
@@ -100,7 +101,7 @@ export function ChatSearch({ query, threads, navigate, disabled }: { query: stri
     return () => controller.abort();
   }, [query, threads]);
   return <div className="chat-search-results">
-    <p className="chat-search-count" role="status">{query.trim() && !error && matches === undefined && <GaiaSpinner />}{!query.trim() ? 'Recherchez dans les titres et les messages de vos conversations.' : error ? 'Recherche indisponible.' : matches === undefined ? 'Recherche…' : !matches.length ? 'Aucune conversation trouvée.' : `${matches.length} conversation${matches.length > 1 ? 's contiennent' : ' contient'} «\u00a0${query.trim()}\u00a0».`}</p>
+    <p className="chat-search-count" role="status">{query.trim() && !error && matches === undefined && <GaiaSpinner />}{!query.trim() ? 'Recherchez dans les titres et les messages de vos conversations.' : error ? 'Recherche indisponible.' : matches === undefined ? 'Recherche…' : !matches.length ? 'Aucune conversation trouvée.' : `${writtenNumber(matches.length)} conversation${matches.length > 1 ? 's contiennent' : ' contient'} «\u00a0${query.trim()}\u00a0».`}</p>
     {query.trim() && !error && matches && matches.length > 0 && <div className="chat-results-list">{matches.map(thread => <Button className="chat-result" key={thread.id} onPress={() => navigate(thread.id)} isDisabled={disabled}><strong><Highlight text={thread.title || 'Sans titre'} query={query} /></strong>{thread.updatedAt && <time dateTime={thread.updatedAt}>{historyDate(thread.updatedAt)}</time>}{thread.snippet && <span className="chat-result-snippet"><Highlight text={thread.snippet} query={query} /></span>}</Button>)}</div>}
     <p className="chat-search-help">{query.trim() && matches?.length === 0 && 'Vérifiez l’orthographe ou essayez un autre mot. '}La recherche porte sur les titres de vos conversations, vos demandes et les réponses de Gaia.</p>
   </div>;

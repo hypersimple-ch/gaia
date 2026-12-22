@@ -4,7 +4,7 @@ import {
   ActionButton, ActionLink, ActionToast, Cell, Column, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDropdown, GaiaEmptyState, GaiaModal, GaiaModalPresence,
   GaiaSearchField, GaiaTable, GaiaTableAction, Input, Label, Notice, PasswordField, Pictogram, Row, TableBody, TableHeader, TextField,
 } from '@gaia/ui';
-import { dateInSentence } from '@gaia/provisioning/format';
+import { dateInSentence, writtenNumber } from '@gaia/provisioning/format';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { InstancePushResult } from '../../lib/connection-push';
@@ -154,7 +154,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
       setStatuses(previous => ({
         ...previous,
         [connectionId]: discovery.failure ? ''
-          : `${discovery.models.length} modèle${discovery.models.length > 1 ? 's' : ''} découvert${discovery.models.length > 1 ? 's' : ''} pour cette clé.`,
+          : `${writtenNumber(discovery.models.length)} modèle${discovery.models.length > 1 ? 's' : ''} découvert${discovery.models.length > 1 ? 's' : ''} pour cette clé.`,
       }));
     } catch {
       setStatuses(previous => ({ ...previous, [connectionId]: 'Découverte non confirmée. Ce qui était connu reste affiché.' }));
@@ -252,7 +252,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         closeRotationModal();
         setResult({
           title: done.results.length
-            ? `Rotation confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
+            ? `Rotation confirmée et acquittée par ${writtenNumber(done.results.length)} instance${done.results.length > 1 ? 's' : ''}.`
             : 'Clé remplacée dans le registre (aucun espace concerné).',
         });
       },
@@ -277,7 +277,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         setDisabling(undefined);
         setResult({
           title: done.results.length
-            ? `Coupure d’urgence confirmée et acquittée par ${done.results.length} instance${done.results.length > 1 ? 's' : ''}.`
+            ? `Coupure d’urgence confirmée et acquittée par ${writtenNumber(done.results.length)} instance${done.results.length > 1 ? 's' : ''}.`
             : 'Connexion désactivée dans le registre (aucun espace concerné).',
         });
       },
