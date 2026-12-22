@@ -289,7 +289,7 @@ async function freeOrigin() {
 
 // The application served for a web recipe, in front of the espace of the fixture, and a page of Google Chrome
 // signed in as its member.
-async function signedInPage(t, f, { port, origin }) {
+async function signedInPage(t, f, { port, origin, permissions = [] }) {
   const web = spawn('pnpm', ['--filter', '@gaia/web', 'dev', '--port', String(port)], {
     cwd: fileURLToPath(new URL('../../../', import.meta.url)), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, NODE_ENV: 'development', BACKEND_URL: `http://127.0.0.1:${f.port}` },
@@ -305,7 +305,7 @@ async function signedInPage(t, f, { port, origin }) {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ channel: 'chrome' });
   t.after(() => browser.close());
-  const context = await browser.newContext();
+  const context = await browser.newContext({ permissions });
   await context.addCookies(f.cookie.split('; ').map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
@@ -554,6 +554,131 @@ test('web: the search opened while the page updates after an answer keeps its te
   const inSettings = await openAccountMenu(page);
   await inSettings.getByText(email, { exact: true }).waitFor();
   assert.equal(await page.getByText(/de crédits consommés/).count(), 0, 'les crédits ne se lisent que dans le chat');
+});
+
+// A stopped answer changes identifier when the espace stores it, a moment after « Génération arrêtée. » (#374).
+// In the page of a recipe, what the espace stored (the « snapshot » that ends a generation) waits until
+// `releaseStoredAnswer()`, and `copiedLog` tells when « Copié » showed, when what was stored reached the page and
+// when « Copié » was erased.
+function holdStoredAnswer() {
+  window.copiedLog = [];
+  const log = what => window.copiedLog.push([what, performance.now()]);
+  let held = [];
+  window.storedAnswerHeld = false;
+  window.releaseStoredAnswer = () => {
+    const waiting = held ?? [];
+    held = undefined;
+    for (const deliver of waiting) { log('stored'); deliver(); }
+  };
+  const listen = EventSource.prototype.addEventListener;
+  EventSource.prototype.addEventListener = function (type, listener, ...rest) {
+    return listen.call(this, type, type !== 'snapshot' ? listener : event => {
+      if (!held || JSON.parse(event.data).status === 'running') return listener(event);
+      // The page closes its stream when it gets what was stored. Closed here, the stream does not end under
+      // the page, which would say « Connexion à la conversation interrompue. » and ask for it again.
+      this.close();
+      held.push(() => listener(event));
+      window.storedAnswerHeld = true;
+    }, ...rest);
+  };
+  let shown = false;
+  const watch = () => {
+    const shows = [...document.querySelectorAll('.chat-message [role="status"]')].some(status => status.textContent === 'Copié');
+    if (shows === shown) return;
+    shown = shows;
+    log(shown ? 'shown' : 'erased');
+  };
+  document.addEventListener('DOMContentLoaded', () => new MutationObserver(watch).observe(document, { subtree: true, childList: true, characterData: true }));
+}
+
+// A new conversation whose answer was stopped: « Génération arrêtée. » is said, and what the espace stored waits.
+async function stoppedAnswerNotYetStored(page, origin) {
+  await page.goto(`${origin}/?new=1`);
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('interrompre');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  const answer = page.getByRole('article', { name: 'Gaia' });
+  await answer.getByText(/Réponse fictive \d/).waitFor();
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  await page.getByText('Génération arrêtée.').waitFor();
+  await page.waitForFunction(() => window.storedAnswerHeld);
+  return answer;
+}
+
+// « Copié » shows once and stays its two seconds, less what the page may take to draw it, whenever what was
+// stored reached the page; « Copier » has the focus still.
+async function assertCopiedForTwoSeconds(answer, order) {
+  const page = answer.page();
+  await page.waitForFunction(() => window.copiedLog.some(([what]) => what === 'shown'));
+  await page.waitForFunction(() => window.copiedLog.at(-1)[0] === 'erased');
+  const log = await page.evaluate(() => window.copiedLog);
+  assert.deepEqual(log.map(([what]) => what), order);
+  const at = Object.fromEntries(log);
+  assert.ok(at.erased - at.shown >= 1_500, `« Copié » est resté ${Math.round(at.erased - at.shown)} ms`);
+  assert.equal(await answer.getByRole('button', { name: 'Copier', exact: true }).evaluate(button => document.activeElement === button), true, '« Copier » a perdu le focus');
+}
+
+test('web: « Copié » stays two seconds and « Copier » keeps the focus when the stopped answer is stored meanwhile; « Régénérer », the variants and « Modifier » then work on what was stored', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin, permissions: ['clipboard-read', 'clipboard-write'] });
+  await page.addInitScript(holdStoredAnswer);
+  const answer = await stoppedAnswerNotYetStored(page, origin);
+  await answer.getByRole('button', { name: 'Copier', exact: true }).click();
+  await answer.getByText('Copié', { exact: true }).waitFor();
+  await page.evaluate(() => window.releaseStoredAnswer());
+  await assertCopiedForTwoSeconds(answer, ['shown', 'stored', 'erased']);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Réponse fictive 1');
+
+  // The page asks for the credits once it has what the espace stored.
+  const stored = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/credits/me');
+  const shows = text => answer.getByText(text, { exact: true }).waitFor();
+  await answer.getByRole('button', { name: 'Régénérer', exact: true }).click();
+  await shows('Réponse fictive 2');
+  const secondStored = stored();
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  await page.getByText('2 / 2', { exact: true }).waitFor();
+  await secondStored;
+  await page.getByRole('button', { name: 'Variante précédente' }).click();
+  await page.getByText('1 / 2', { exact: true }).waitFor();
+  await shows('Réponse fictive 1');
+  await page.getByRole('button', { name: 'Variante suivante' }).click();
+  await page.getByText('2 / 2', { exact: true }).waitFor();
+  await shows('Réponse fictive 2');
+  assert.equal(await answer.count(), 1);
+  await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Bonjour');
+  await page.getByRole('button', { name: 'Envoyer la modification' }).click();
+  await page.getByText('3 / 3', { exact: true }).waitFor();
+  await shows('Réponse fictive 3');
+  assert.deepEqual(await page.getByRole('article', { name: 'Vous' }).locator('.chat-message-text').allInnerTexts(), ['Bonjour']);
+});
+
+test('web: « Copier » pressed while the stopped answer is stored copies it, shows « Copié » two seconds and keeps the focus', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin, permissions: ['clipboard-read', 'clipboard-write'] });
+  await page.addInitScript(holdStoredAnswer);
+
+  // Stored once the button is down, before it is let go.
+  let answer = await stoppedAnswerNotYetStored(page, origin);
+  await page.evaluate(() => window.addEventListener('pointerdown', () => window.releaseStoredAnswer(), { once: true, capture: true }));
+  await answer.getByRole('button', { name: 'Copier', exact: true }).click();
+  await assertCopiedForTwoSeconds(answer, ['stored', 'shown', 'erased']);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Réponse fictive 1');
+
+  // Stored once the press is over, while the browser still writes to the clipboard.
+  answer = await stoppedAnswerNotYetStored(page, origin);
+  await page.evaluate(() => {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = async text => {
+      await write(text);
+      window.releaseStoredAnswer();
+      await new Promise(resolve => setTimeout(resolve, 100));
+    };
+  });
+  await answer.getByRole('button', { name: 'Copier', exact: true }).click();
+  await assertCopiedForTwoSeconds(answer, ['stored', 'shown', 'erased']);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Réponse fictive 2');
 });
 
 // The send button under the mouse takes the hover of the primary button of the espace (DESIGN.md, survol-principal).
