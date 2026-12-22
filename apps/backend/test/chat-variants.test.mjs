@@ -21,7 +21,7 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
   const prompts = [];
   // The answer to a message that says « dicter » is written as the recipe dictates it: `dictate(text)` adds to
   // it, `dictate()` ends it. To one that says « muet », nothing is written before the recipe dictates.
-  let dictate;
+  let dictate, closing;
   const inference = createServer(async (req, res) => {
     let contents = '';
     for await (const chunk of req) contents += chunk;
@@ -48,7 +48,8 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
       chunk([], { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 });
       res.end('data: [DONE]\n\n');
     };
-    if (!text.includes('dicter') && !silent) return end();
+    // Asked for as the recipe ends, as after a failure: ended at once, the espace waits for it before it stops.
+    if (!text.includes('dicter') && !silent || closing) return end();
     dictate = more => {
       if (more !== undefined) return chunk([{ index: 0, delta: { content: more }, finish_reason: null }]);
       dictate = undefined;
@@ -82,6 +83,7 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
   async function stop(signal = 'SIGTERM') { if (child && child.exitCode === null && child.signalCode === null) child.kill(signal); await closed; }
   t.after(async () => {
     // An answer still dictated ends first: the espace waits for it before it stops.
+    closing = true;
     dictate?.();
     try { await stop(); } finally {
       inference.closeAllConnections(); inference.close();
@@ -1760,9 +1762,11 @@ async function wheel(log, by) {
 // A new conversation whose answer the recipe dictates, paragraph by paragraph: `write(from, to)` adds paragraphs
 // and waits until the page shows the last one.
 async function dictatedConversation(page, f, message = 'dicter') {
-  const answer = page.getByRole('main', { name: 'Chat privé' }).getByRole('log').getByRole('article', { name: 'Gaia' }).last();
+  const answers = page.getByRole('main', { name: 'Chat privé' }).getByRole('log').getByRole('article', { name: 'Gaia' });
   const field = page.getByRole('textbox', { name: 'Votre message' });
   await hydrated(field);
+  // The answer to this message, not one before it: the recipe dictates once Gaia has started it.
+  const answer = answers.nth(await answers.count());
   await field.fill(message);
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await answer.getByText(/^Réponse fictive \d+$/).waitFor();
@@ -2152,4 +2156,208 @@ test('web: the message one modifies is ringed in the primary colour, those after
   await page.getByText('Modification d’un message').waitFor();
   assert.deepEqual(await rings(), [null, { text: 'Deuxième message', ring: 'solid 2px 2px', colour: primary }]);
   assert.deepEqual(await faded(), [1, 1, 1, 0.5]);
+});
+
+// The message on a touch screen (#370): the key Enter of a screen keyboard goes to the line, as it does in a
+// messaging app, and the button alone sends. A tablet with a keyboard follows the same rule.
+test('web: on a touch screen, Enter goes to the line and the button alone sends the message with its lines, « Envoyer » and « Arrêter » reach 44 px; with a mouse, Enter sends, Shift+Enter goes to the line and no zone surrounds them', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const { withTouchPage, assertTouchZones, assertNoTouchZone } = await import('../../../scripts/recette-touch-zone.mjs');
+  const parts = shown => ({
+    field: shown.getByRole('textbox', { name: 'Votre message' }),
+    send: shown.getByRole('button', { name: 'Envoyer', exact: true }),
+    stop: shown.getByRole('button', { name: 'Arrêter', exact: true }),
+    mine: shown.getByRole('main', { name: 'Chat privé' }).getByRole('log').getByRole('article', { name: 'Vous' }),
+  });
+
+  await withTouchPage(page, `${origin}/?new=1`, async touch => {
+    touch.setDefaultTimeout(15_000);
+    const { field, send, stop, mine } = parts(touch);
+    await hydrated(field);
+    await field.tap();
+    await touch.keyboard.type('dicter');
+    await touch.keyboard.press('Enter');
+    await touch.keyboard.type('la suite');
+    assert.equal(await field.inputValue(), 'dicter\nla suite', 'Entrée va à la ligne');
+    await touch.keyboard.press('Shift+Enter');
+    await touch.keyboard.type('et la fin');
+    assert.equal(await field.inputValue(), 'dicter\nla suite\net la fin');
+    assert.equal(await touch.getByRole('article').count(), 0, 'Entrée n’envoie rien');
+    await assertTouchZones([[send, 36]]);
+    await send.tap();
+    await mine.waitFor();
+    assert.equal(await mine.getByText(/dicter/).evaluate(text => text.textContent), 'dicter\nla suite\net la fin', 'le bouton envoie le message avec ses lignes');
+    // While Gaia writes, « Arrêter » takes the place of « Envoyer », with the same zone.
+    await stop.waitFor();
+    await assertTouchZones([[stop, 36]]);
+    f.dictate();
+    await send.waitFor();
+  });
+
+  // With a mouse, as before.
+  const { field, send, stop, mine } = parts(page);
+  await page.goto(`${origin}/?new=1`);
+  await hydrated(field);
+  await field.click();
+  await page.keyboard.type('dicter');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('la suite');
+  assert.equal(await field.inputValue(), 'dicter\nla suite');
+  assert.equal(await page.getByRole('article').count(), 0);
+  await assertNoTouchZone(send);
+  await page.keyboard.press('Enter');
+  await mine.waitFor();
+  assert.equal(await mine.getByText(/dicter/).evaluate(text => text.textContent), 'dicter\nla suite');
+  assert.equal(await field.inputValue(), '');
+  await stop.waitFor();
+  await assertNoTouchZone(stop);
+  f.dictate();
+  await send.waitFor();
+});
+
+// The grounds of the hover (#370): on a touch screen, a touch leaves the element « hovered » until the next one,
+// and its ground would stay as if it were chosen. They show only where the hover exists.
+test('web: under the pointer, a command with a pictogram, a row of the history, an idea and a result of the search take their ground with a mouse, never on a touch screen', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const { withTouchPage } = await import('../../../scripts/recette-touch-zone.mjs');
+  // Two conversations: the row of the one that is not shown has no ground of its own.
+  const field = page.getByRole('textbox', { name: 'Votre message' });
+  for (const message of ['Premier sujet', 'Second sujet']) {
+    await page.goto(`${origin}/?new=1`);
+    await hydrated(field);
+    await field.fill(message);
+    await page.getByRole('button', { name: 'Envoyer' }).click();
+    await page.getByRole('article', { name: 'Gaia' }).getByText(/^Réponse fictive \d$/).waitFor();
+    await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: message, exact: true }).waitFor();
+  }
+  const conversation = page.url();
+
+  // Whether the ground of what `locator` draws changes once the pointer is over it.
+  const groundOf = locator => locator.evaluate(element => getComputedStyle(element).backgroundColor);
+  const takesGround = async locator => {
+    const shown = locator.page();
+    await shown.mouse.move(1, 1);
+    const before = await groundOf(locator);
+    await locator.hover();
+    assert.equal(await locator.evaluate(element => element.matches(':hover')), true);
+    await shown.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    return await groundOf(locator) !== before;
+  };
+  // What takes a ground, in the order of the title: `open` shows each on the page given.
+  const grounds = async (shown, { drawer }) => {
+    const found = [];
+    const history = shown.getByRole('navigation', { name: 'Historique privé' });
+    await shown.goto(conversation);
+    const copy = shown.getByRole('article', { name: 'Gaia' }).getByRole('button', { name: 'Copier', exact: true });
+    await hydrated(copy);
+    found.push(await takesGround(copy));
+    if (drawer) {
+      await shown.getByRole('button', { name: 'Navigation', exact: true }).tap();
+      await shown.getByRole('dialog', { name: 'Navigation', exact: true }).waitFor();
+      await shown.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    }
+    const row = history.getByRole('button', { name: 'Premier sujet', exact: true }).locator('xpath=..');
+    await row.waitFor();
+    found.push(await takesGround(row));
+    await shown.goto(`${origin}/?new=1`);
+    const idea = shown.getByRole('button', { name: 'Résumer un texte', exact: true });
+    await hydrated(idea);
+    found.push(await takesGround(idea));
+    await shown.goto(`${origin}/?search=1`);
+    // The field of the sidebar on a laptop, that of the page on a phone.
+    await shown.getByRole('heading', { name: 'Recherche', level: 1 }).waitFor();
+    const search = shown.getByRole('searchbox', { name: 'Rechercher une conversation' }).filter({ visible: true });
+    await hydrated(search);
+    await search.fill('Premier');
+    const result = shown.getByRole('main', { name: 'Chat privé' }).getByRole('button', { name: /Premier sujet/ });
+    await result.waitFor();
+    found.push(await takesGround(result));
+    return found;
+  };
+
+  assert.deepEqual(await grounds(page, { drawer: false }), [true, true, true, true], 'avec une souris');
+  await withTouchPage(page, conversation, async touch => {
+    touch.setDefaultTimeout(15_000);
+    assert.equal(await touch.evaluate(() => matchMedia('(hover: none)').matches), true, 'écran sans survol attendu');
+    assert.deepEqual(await grounds(touch, { drawer: true }), [false, false, false, false], 'sur un écran tactile');
+  });
+});
+
+// The end of an answer, for who does not see it (#370): the messages are silent while Gaia writes, word after
+// word; a status outside them says once that the answer is over.
+test('web: « Réponse terminée. » is said once, never shown, when an answer one saw being written ends as it should; never for a conversation that opens over, an answer stopped or one that failed', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  const field = page.getByRole('textbox', { name: 'Votre message' });
+  const said = page.getByText('Réponse terminée.', { exact: true });
+  // How many times a status said it since the page was read, and how many statuses stand outside the messages.
+  const listen = () => page.evaluate(() => {
+    window.saidTimes = 0;
+    let saying = false;
+    new MutationObserver(() => {
+      const now = [...document.querySelectorAll('[role="status"]')].some(status => status.textContent === 'Réponse terminée.');
+      if (now && !saying) window.saidTimes += 1;
+      saying = now;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const saidTimes = async () => { await page.waitForTimeout(500); return page.evaluate(() => window.saidTimes); };
+  const places = () => page.getByRole('status').evaluateAll(statuses => statuses.filter(status => !status.closest('[role="log"]')).length);
+  const send = async message => {
+    await hydrated(field);
+    await field.fill(message);
+    await page.getByRole('button', { name: 'Envoyer' }).click();
+  };
+
+  // An answer one sees being written: nothing is said until it ends, then once, by a status that was there.
+  await page.goto(`${origin}/?new=1`);
+  await listen();
+  const write = await dictatedConversation(page, f);
+  await write(1, 2);
+  const before = await places();
+  assert.equal(await said.count(), 0);
+  f.dictate();
+  await said.waitFor({ state: 'attached' });
+  assert.equal(await said.count(), 1);
+  assert.equal(await seen(said), false, '« Réponse terminée. » n’est jamais affiché');
+  assert.equal(await page.getByRole('status').filter({ hasText: 'Réponse terminée.' }).count(), 1);
+  assert.equal(await log.getByText('Réponse terminée.').count(), 0, 'l’annonce vit hors de la zone des messages');
+  assert.equal(await log.getAttribute('aria-live'), 'off');
+  assert.equal(await places(), before, 'le statut était là avant l’annonce');
+  assert.equal(await saidTimes(), 1);
+
+  // The next answer: silent while it is written, said again at its end.
+  const more = await dictatedConversation(page, f, 'dicter encore');
+  await more(3, 4);
+  assert.equal(await said.count(), 0);
+  f.dictate();
+  await said.waitFor({ state: 'attached' });
+  assert.equal(await saidTimes(), 2);
+
+  // The conversation opened over: nothing is said.
+  await page.reload();
+  await log.getByText('Paragraphe 4', { exact: true }).waitFor();
+  await listen();
+  assert.equal(await saidTimes(), 0);
+  assert.equal(await said.count(), 0);
+
+  // An answer stopped has its own message, « Génération arrêtée. ».
+  await send('interrompre');
+  await log.getByText(/^Réponse fictive \d$/).last().waitFor();
+  await page.getByRole('button', { name: 'Arrêter', exact: true }).click();
+  await page.getByText('Génération arrêtée.').waitFor();
+  assert.equal(await saidTimes(), 0);
+
+  // An answer that failed too, « La génération a échoué. ».
+  await page.goto(`${origin}/?new=1`);
+  await listen();
+  await send('erreur-technique');
+  await page.getByText('La génération a échoué.').waitFor();
+  assert.equal(await saidTimes(), 0);
+  assert.equal(await said.count(), 0);
 });

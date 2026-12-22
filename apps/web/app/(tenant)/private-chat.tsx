@@ -73,6 +73,10 @@ function chatErrorMessage(status?: string, source: 'http' | 'sse' = 'http') {
   return 'Génération indisponible. Votre brouillon est conservé.';
 }
 
+// On a touch screen, the key Enter goes to the line in the message and the button alone sends (DESIGN.md, #370):
+// a keyboard of the screen has no other key for a new line. A tablet with a keyboard follows the same rule.
+const entersLines = () => matchMedia('(pointer: coarse)').matches;
+
 function replaceUrl(url: string, syncRouter = false) {
   if (!syncRouter && window.location.pathname + window.location.search === url) return;
   window.history.replaceState(syncRouter ? null : window.history.state, '', url);
@@ -158,6 +162,13 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const visibleMessages = (snapshot?.messages ?? []).filter(isVisible);
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
   const scroll = useConversationScroll(selected, running);
+  // « Réponse terminée. » is said once to screen readers, never shown, when an answer one saw being written ends
+  // as it should (#370): an answer stopped or one that failed has its own message, and a conversation that opens
+  // over says nothing. It is said no more once another answer starts or another conversation shows.
+  const [answer, setAnswer] = useState({ conversation: selected, running, over: false });
+  if (answer.conversation !== selected || answer.running !== running) {
+    setAnswer({ conversation: selected, running, over: answer.conversation === selected && answer.running && snapshot?.status === 'complete' });
+  }
   // The tab of the browser names the conversation shown, from its row of the history while it is read, and
   // follows a rename or another conversation without a new page.
   const shownTitle = searchOpen || !selected ? undefined
@@ -481,7 +492,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     <div className="chat-composer-status" data-error={statusError || undefined} role="status">{composerStatus && <>{statusError && <Pictogram name="alerte" className="gaia-text-pictogram" />}<span>{composerStatus === 'Limites atteintes' ? <><strong>{composerStatus}</strong><small>Les crédits IA disponibles sont épuisés.</small></> : composerStatus}</span></>}</div>
     {editingId && <p className="chat-editing">Modification d’un message <ActionButton variant="ghost" size="sm" type="button" onPress={() => { setEditingId(undefined); setDraft(''); }}>Annuler la modification</ActionButton></p>}
     <div className="chat-composer-box gaia-floating">
-      <TextField isDisabled={!ready} isReadOnly={exhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea ref={messageField} placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); submitDraft(); } }} /></TextField>
+      <TextField isDisabled={!ready} isReadOnly={exhausted} value={draft} onChange={setDraft} className="chat-field"><Label className="chat-visually-hidden">Votre message</Label><TextArea ref={messageField} placeholder="Écrivez votre demande" rows={1} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !entersLines()) { event.preventDefault(); submitDraft(); } }} /></TextField>
       <div className="chat-actions">
         <ModelPicker models={catalogue.models} selection={catalogue.selection} onSelection={catalogue.setSelection} loaded={catalogue.loaded} failed={catalogue.failed} refreshing={catalogue.refreshing} disabled={pending || running || exhausted || restoreOnRead.current || Boolean(selected && !snapshot)} onRefresh={catalogue.refresh} />
         {running ? <TooltipTrigger><Button type="button" className="chat-send" aria-label="Arrêter" onPress={() => runtime.thread.cancelRun()}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg></Button><Tooltip className="chat-tooltip">Arrêter</Tooltip></TooltipTrigger> : <TooltipTrigger><Button className="chat-send" type="submit" aria-label={pending ? 'Envoi…' : editingId ? 'Envoyer la modification' : 'Envoyer'} isPending={pending} isDisabled={!ready || !draft.trim() || exhausted || !catalogue.available || restoreOnRead.current || Boolean(selected && !snapshot)}>{pending ? <GaiaSpinner /> : <Pictogram name="haut" />}</Button><Tooltip className="chat-tooltip">{editingId ? 'Envoyer la modification' : 'Envoyer'}</Tooltip></TooltipTrigger>}
@@ -548,6 +559,8 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       </div>
       {composer}
       </>}
+      {/* Outside the messages, which stay silent while Gaia writes word after word. */}
+      <p className="chat-visually-hidden" role="status">{answer.over ? 'Réponse terminée.' : ''}</p>
     </main>
   </div>;
 }
