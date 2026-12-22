@@ -1,5 +1,6 @@
 "use client";
 
+import { cycleDay, dateInList, dayInList, dayInSentence } from "@gaia/provisioning/format";
 import { ActionButton, GaiaSkeleton, Notice, RefreshButton } from "@gaia/ui";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -223,13 +224,11 @@ export function useCompactAdminTable() {
   return useSyncExternalStore(subscribeToCompactTable, () => window.matchMedia(compactTableQuery).matches, () => false);
 }
 
-const swissDate = { timeZone: "Europe/Zurich", day: "numeric", month: "long" } as const;
-const dayAndMonth = new Intl.DateTimeFormat("fr-CH", swissDate);
-const calendarDate = new Intl.DateTimeFormat("fr-CH", { ...swissDate, year: "numeric" });
-const hourAndMinute = new Intl.DateTimeFormat("fr-CH", { timeZone: swissDate.timeZone, timeStyle: "short" });
+// How a date of the administration is written (DESIGN.md, « Dates, heures et nombres ») : a day in a table
+// (« Aujourd’hui », « 21 décembre »), a day in a sentence (« 21 décembre », never « Aujourd’hui »), an event of
+// the journal with its time (« 21 décembre, 14:05 »), or a day of a credit cycle, always with its year.
+const written = { day: dayInList, sentence: dayInSentence, journal: dateInList, cycle: cycleDay } as const;
 
-export function AdminDate({ value, journal = false }: { value: string; journal?: boolean }) {
-  const date = new Date(value);
-  const day = calendarDate.format(date) === calendarDate.format() ? "Aujourd’hui" : dayAndMonth.format(date);
-  return <time dateTime={value}>{journal ? `${day}, ${hourAndMinute.format(date)}` : day}</time>;
+export function AdminDate({ value, form = "day" }: { value: string; form?: keyof typeof written }) {
+  return <time dateTime={value}>{written[form](value)}</time>;
 }

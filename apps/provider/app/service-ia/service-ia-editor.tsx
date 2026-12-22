@@ -4,6 +4,7 @@ import {
   ActionButton, ActionLink, ActionToast, Cell, Column, FieldFeedback, GaiaBreadcrumb, GaiaCode, GaiaDropdown, GaiaEmptyState, GaiaModal, GaiaModalPresence,
   GaiaSearchField, GaiaTable, GaiaTableAction, Input, Label, Notice, PasswordField, Pictogram, Row, TableBody, TableHeader, TextField,
 } from '@gaia/ui';
+import { dateInSentence } from '@gaia/provisioning/format';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { InstancePushResult } from '../../lib/connection-push';
@@ -699,7 +700,7 @@ function ConnectionSection({
           />
         </div>
       </div>
-      {connection.disabledAt && <Notice error>Connexion désactivée en urgence depuis le {new Date(connection.disabledAt).toLocaleString('fr-CH')} : nouveaux appels bloqués.</Notice>}
+      {connection.disabledAt && <Notice error>Connexion désactivée en urgence depuis le {dateInSentence(connection.disabledAt)} : nouveaux appels bloqués.</Notice>}
       {!connection.models.length && !group && <p className="service-ia-empty">Aucun modèle préenregistré.</p>}
       {group?.filterable && (
         <GaiaSearchField

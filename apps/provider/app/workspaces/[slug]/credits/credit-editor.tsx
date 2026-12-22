@@ -1,10 +1,10 @@
 'use client';
 
 import { ActionButton, ActionToast, FieldFeedback, GaiaDateField, GaiaInfoButton, Input, Label, Notice, Radio, RadioGroup, RefreshButton, TextField } from '@gaia/ui';
+import { cycleDay, writtenNumber } from '@gaia/provisioning/format';
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ProviderCredits } from '../../../../src/workspaces';
-const units = new Intl.NumberFormat('fr-CH');
 
 function isoDate(date: Date): string {
   const year = date.getFullYear();
@@ -110,10 +110,10 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
     {cycle && next && <section aria-labelledby="envelope-overview">
       <h3 id="envelope-overview">Enveloppe actuelle et renouvellement</h3>
       <dl className="provider-credit-totals">
-        <div><dt>Cycle actuel ({cycle.startsOn} – {cycle.endsOn})</dt><dd>{units.format(cycle.envelope)} crédits</dd></div>
-        <div><dt>Niveau récurrent actuel</dt><dd>{units.format(recurring)} crédits</dd></div>
-        <div><dt>Supplément expirant au renouvellement</dt><dd>{units.format(supplement)} crédits</dd></div>
-        <div><dt>Prochain cycle dès le {next.startsOn}</dt><dd>{units.format(next.envelope)} crédits</dd></div>
+        <div><dt>Cycle actuel ({cycleDay(cycle.startsOn)} – {cycleDay(cycle.endsOn)})</dt><dd>{writtenNumber(cycle.envelope)} crédits</dd></div>
+        <div><dt>Niveau récurrent actuel</dt><dd>{writtenNumber(recurring)} crédits</dd></div>
+        <div><dt>Supplément expirant au renouvellement</dt><dd>{writtenNumber(supplement)} crédits</dd></div>
+        <div><dt>Prochain cycle dès le {cycleDay(next.startsOn)}</dt><dd>{writtenNumber(next.envelope)} crédits</dd></div>
       </dl>
     </section>}
     <form className="gaia-form provider-credit-form" action={action} method="post" aria-labelledby="credit-adjust-heading" onSubmit={save}>
@@ -181,8 +181,8 @@ function CreditForm({ slug, csrf, credits, readFailed, refreshing, refresh, onSu
       </TextField>
       {cycle && next && (
         <dl className="provider-credit-totals">
-          <div><dt>Enveloppe après ajustement</dt><dd>{amountError ? '—' : `${units.format(immediate!)} crédits`}</dd></div>
-          <div><dt>Au prochain renouvellement</dt><dd>{amountError ? '—' : `${units.format(future!)} crédits`}</dd></div>
+          <div><dt>Enveloppe après ajustement</dt><dd>{amountError ? '—' : `${writtenNumber(immediate!)} crédits`}</dd></div>
+          <div><dt>Au prochain renouvellement</dt><dd>{amountError ? '—' : `${writtenNumber(future!)} crédits`}</dd></div>
         </dl>
       )}
       <div className="provider-form-actions">

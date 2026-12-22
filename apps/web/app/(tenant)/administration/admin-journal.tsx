@@ -48,7 +48,7 @@ export function AdminJournal() {
             <TableBody>
               {data.events.map(event => (
                 <Row key={event.id} id={event.id}>
-                  <Cell><AdminDate value={event.occurredAt} journal /></Cell>
+                  <Cell><AdminDate value={event.occurredAt} form="journal" /></Cell>
                   <Cell data-label="Par">{event.actorEmail}</Cell>
                   <Cell>
                     {actions[event.action]}

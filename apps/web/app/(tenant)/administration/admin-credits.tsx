@@ -1,5 +1,6 @@
 "use client";
 
+import { writtenNumber } from "@gaia/provisioning/format";
 import { ActionButton, ActionToast, FieldFeedback, Input, Label, Notice, Pictogram, RefreshButton, TextField } from "@gaia/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CreditAlert } from "../../../lib/backend";
@@ -10,7 +11,7 @@ import { useCreditDraft } from "./admin-credit-draft";
 import { creditLimitChanges, MAX_CREDIT_LIMIT, parseCreditLimit } from "./credit-limit-draft";
 
 // Consumption is fractional (microcredit precision, ticket #216); limits and envelopes stay whole credits.
-const units = new Intl.NumberFormat("fr-CH", { maximumFractionDigits: 6 });
+// `writtenNumber` writes both. Percentages keep their own writing (#349, out of scope).
 const percent = new Intl.NumberFormat("fr-CH", { style: "percent" });
 
 function cappedPercent(consumed: number, total: number) {
@@ -65,21 +66,21 @@ export function AdminCredits() {
           </div>
         ) : (
           <div className={`tenant-admin-section tenant-credit-cycle-details${revealClass}`}>
-            <p className="secondary">Début du cycle : <AdminDate value={data.cycle.startsOn} />.
-              Fin du cycle : <AdminDate value={data.cycle.endsOn} />.</p>
+            <p className="secondary">Début du cycle : <AdminDate value={data.cycle.startsOn} form="cycle" />.
+              Fin du cycle : <AdminDate value={data.cycle.endsOn} form="cycle" />.</p>
             <dl className="tenant-credit-totals">
-              <div><dt>Enveloppe du cycle</dt><dd>{units.format(data.cycle.envelope)}</dd></div>
-              <div><dt>Crédits consommés</dt><dd>{units.format(data.cycle.consumed)} <small>{data.cycle.envelope ? cappedPercent(data.cycle.consumed, data.cycle.envelope) : "—"}</small></dd></div>
-              <div><dt>Crédits restants</dt><dd>{units.format(Math.max(0, data.cycle.envelope - data.cycle.consumed))}</dd></div>
+              <div><dt>Enveloppe du cycle</dt><dd>{writtenNumber(data.cycle.envelope)}</dd></div>
+              <div><dt>Crédits consommés</dt><dd>{writtenNumber(data.cycle.consumed)} <small>{data.cycle.envelope ? cappedPercent(data.cycle.consumed, data.cycle.envelope) : "—"}</small></dd></div>
+              <div><dt>Crédits restants</dt><dd>{writtenNumber(Math.max(0, data.cycle.envelope - data.cycle.consumed))}</dd></div>
             </dl>
             <CreditNotices alerts={data.alerts} scope="company" />
             {data.next && <p className="secondary">
-              Niveau récurrent : {units.format(data.recurring ?? data.cycle.envelope)} crédits.
-              {(data.supplement ?? 0) > 0 && <> Supplément ponctuel : {units.format(data.supplement!)} crédits, expirant au renouvellement.</>}
+              Niveau récurrent : {writtenNumber(data.recurring ?? data.cycle.envelope)} crédits.
+              {(data.supplement ?? 0) > 0 && <> Supplément ponctuel : {writtenNumber(data.supplement!)} crédits, expirant au renouvellement.</>}
               {" "}Pour un achat ponctuel, contactez Gaia.
             </p>}
             {data.next && data.next.envelope < (data.recurring ?? data.cycle.envelope) && <Notice>
-              L’enveloppe récurrente passera à {units.format(data.next.envelope)} crédits le <AdminDate value={data.next.startsOn} />.
+              L’enveloppe récurrente passera à {writtenNumber(data.next.envelope)} crédits le <AdminDate value={data.next.startsOn} form="cycle" />.
             </Notice>}
           </div>
         )}
@@ -220,11 +221,11 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                             inputMode="numeric" min={0} max={MAX_CREDIT_LIMIT} step={1} placeholder="Aucune" />
                           <FieldFeedback error={invalidLimit ? "Saisissez un nombre entier positif ou nul, ou laissez vide pour ne pas fixer de limite." : undefined} />
                         </TextField>
-                      ) : limit === null ? "Aucune" : units.format(limit)}
+                      ) : limit === null ? "Aucune" : writtenNumber(limit)}
                     </td>
                     <td role="cell" data-label="Consommé">
                       <span className="tenant-credit-consumed">
-                        {units.format(consumed)}
+                        {writtenNumber(consumed)}
                         {hasPositiveLimit && <>
                           <meter aria-hidden="true" max={limit} value={Math.min(consumed, limit)}
                             data-threshold={atThreshold || undefined} />
@@ -233,7 +234,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
                         </>}
                       </span>
                     </td>
-                    <td role="cell" data-label="Restant">{limit === null ? "—" : units.format(Math.max(0, limit - consumed))}</td>
+                    <td role="cell" data-label="Restant">{limit === null ? "—" : writtenNumber(Math.max(0, limit - consumed))}</td>
                   </tr>;
                 })}
               </tbody>
@@ -273,7 +274,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               <div key={model}><dt title={model}>{model}</dt><dd>
                 <meter aria-hidden="true" max={cycle.consumed || 1} value={consumed} />
                 <span>{percent.format(cycle.consumed ? consumed / cycle.consumed : 0)}</span>
-                <small>{units.format(consumed)} {consumed === 1 ? "crédit" : "crédits"}</small></dd></div>
+                <small>{writtenNumber(consumed)} {consumed === 1 ? "crédit" : "crédits"}</small></dd></div>
             ))}
           </dl>
         )}

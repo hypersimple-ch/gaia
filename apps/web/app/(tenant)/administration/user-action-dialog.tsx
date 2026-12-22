@@ -227,7 +227,7 @@ export function UserActionDialog({ action, currentEmail, onClose, onChanged, onR
     >
       {handoff ? (
         <div className="gaia-form">
-          <p>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} />.</p>
+          <p>Copiez le lien et transmettez-le en privé à cette adresse. Aucun e-mail n’est envoyé automatiquement. Le lien est à usage unique et valable jusqu’au <AdminDate value={handoff.expiresAt} form="sentence" />.</p>
           <CopyableField
             label="Lien d’invitation"
             value={handoff.invitationUrl}

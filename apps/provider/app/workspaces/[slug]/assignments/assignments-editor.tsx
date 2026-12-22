@@ -1,6 +1,7 @@
 'use client';
 
 import { ActionButton, ActionLink, ActionToast, Button, Checkbox, FieldFeedback, GaiaBadge, GaiaCode, GaiaEmptyState, GaiaFieldGroup, GaiaInfoButton, GaiaModal, GaiaModalPresence, GaiaSelect, Input, Label, Notice, Pictogram, Radio, RadioGroup, RefreshButton, TextArea, TextField, restoreTriggerFocus, type GaiaFieldGroupHandle } from '@gaia/ui';
+import { dateInSentence, writtenNumber } from '@gaia/provisioning/format';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -42,19 +43,14 @@ function choicesOf(services: Service[]): Choice[] {
     }))));
 }
 
-function formatApprovalDate(iso: string): string {
-  const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
-}
-
 function formatCapabilities(capabilities: string[]): string {
   return capabilities.length ? capabilities.join(', ') : 'non communiquées';
 }
 
 function formatLimits(snapshot: Pick<AssignmentPreviewSnapshot, 'contextWindow' | 'maxOutputTokens'>): string {
   const parts: string[] = [];
-  if (snapshot.contextWindow !== null) parts.push(`contexte ${snapshot.contextWindow.toLocaleString('fr-FR')} tokens`);
-  if (snapshot.maxOutputTokens !== null) parts.push(`sortie max ${snapshot.maxOutputTokens.toLocaleString('fr-FR')} tokens`);
+  if (snapshot.contextWindow !== null) parts.push(`contexte ${writtenNumber(snapshot.contextWindow)} tokens`);
+  if (snapshot.maxOutputTokens !== null) parts.push(`sortie max ${writtenNumber(snapshot.maxOutputTokens)} tokens`);
   return parts.length ? parts.join(' · ') : 'non communiquées';
 }
 
@@ -251,8 +247,8 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
                 <span>Modèle : <GaiaCode>{row.modelId}</GaiaCode></span>
               </div>
               {!row.available && <span className="assignments-flag"><Pictogram name="alerte" className="gaia-text-pictogram" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
-              <span className="assignments-route-tariffs">{row.inputCreditsPerMillion} / {row.outputCreditsPerMillion} crédits IA par million de tokens (entrée / sortie)</span>
-              {row.approvedBy && <span className="assignments-approval">Approuvée par {row.approvedBy}{row.approvedAt ? ` le ${formatApprovalDate(row.approvedAt)}` : ''}</span>}
+              <span className="assignments-route-tariffs">{writtenNumber(row.inputCreditsPerMillion)} / {writtenNumber(row.outputCreditsPerMillion)} crédits IA par million de tokens (entrée / sortie)</span>
+              {row.approvedBy && <span className="assignments-approval">Approuvée par {row.approvedBy}{row.approvedAt ? ` le ${dateInSentence(row.approvedAt)}` : ''}</span>}
             </li>
           ) : (
             <li key={`unassigned-${row.usage}`} className="assignments-route-row assignments-route-unassigned">
@@ -715,8 +711,8 @@ function AssignmentPreviewContent({ workspaceName, preview, approved, onApproved
     { label: 'Limites publiées', before: formatLimits(previous), after: formatLimits(next), changed: preview.changes.includes('limits') },
     { label: 'Nom affiché', before: previous.name, after: next.name, changed: preview.changes.includes('name') },
     ...(next.usage === 'chat' ? [{ label: 'Description', before: previous.description || '—', after: next.description || '—', changed: preview.changes.includes('description') }] : []),
-    { label: 'Tarif d’entrée', before: `${previous.inputCreditsPerMillion} crédits IA / M`, after: `${next.inputCreditsPerMillion} crédits IA / M`, changed: preview.changes.includes('inputCreditsPerMillion') },
-    { label: 'Tarif de sortie', before: `${previous.outputCreditsPerMillion} crédits IA / M`, after: `${next.outputCreditsPerMillion} crédits IA / M`, changed: preview.changes.includes('outputCreditsPerMillion') },
+    { label: 'Tarif d’entrée', before: `${writtenNumber(previous.inputCreditsPerMillion)} crédits IA / M`, after: `${writtenNumber(next.inputCreditsPerMillion)} crédits IA / M`, changed: preview.changes.includes('inputCreditsPerMillion') },
+    { label: 'Tarif de sortie', before: `${writtenNumber(previous.outputCreditsPerMillion)} crédits IA / M`, after: `${writtenNumber(next.outputCreditsPerMillion)} crédits IA / M`, changed: preview.changes.includes('outputCreditsPerMillion') },
   ];
   return <div className="assignments-preview">
     <ScopeNotice workspaceName={workspaceName} />

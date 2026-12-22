@@ -12,6 +12,7 @@
 // synthetic services on this machine: it is read outside production only, and it opens no destination a
 // declared endpoint does not name.
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { writtenNumber } from '@gaia/provisioning/format';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { z } from 'zod';
 import { estimateOpenAIMessagesTokens, estimateTextTokens, resolveContextBudget } from './conversation-context.js';
@@ -485,7 +486,7 @@ export function inferenceStore(
         name: assignment.name,
         description: settings.descriptions[assignment.id] ?? '',
         default: assignment.id === defaultAssignment?.id,
-        relativeCost: `${assignment.inputCreditsPerMillion} / ${assignment.outputCreditsPerMillion}`,
+        relativeCost: `${writtenNumber(assignment.inputCreditsPerMillion)} / ${writtenNumber(assignment.outputCreditsPerMillion)}`,
         costUnit: 'million',
       })) };
     },

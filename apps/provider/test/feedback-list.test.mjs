@@ -147,8 +147,8 @@ test('the avis d’utilisateur of an espace are read up to 2 MiB, a limit of its
   await assert.rejects(store.readFeedbackSetting('alpes'));
 });
 
-test('the page names the espaces that did not answer, the page of an avis d’utilisateur and its Swiss date', async () => {
-  const { feedbackDate, feedbackPageLabel, silentSpacesSentence } = await import('../src/feedback.ts');
+test('the page names the espaces that did not answer and the page of an avis d’utilisateur', async () => {
+  const { feedbackPageLabel, silentSpacesSentence } = await import('../src/feedback.ts');
 
   assert.equal(silentSpacesSentence([]), undefined);
   assert.equal(silentSpacesSentence(['Alpes']), 'Alpes n’a pas répondu : ses avis ne sont pas affichés.');
@@ -159,12 +159,4 @@ test('the page names the espaces that did not answer, the page of an avis d’ut
     ['Chat', 'Administration › Utilisateurs', 'Administration › Crédits', 'Administration › Journal']);
   // A page this console does not know yet is shown as the espace names it.
   assert.equal(feedbackPageLabel('documents'), 'documents');
-
-  // Swiss time, winter and summer, whatever the time zone of the server; the year only when it is another one.
-  const now = new Date('2026-12-13T13:40:00Z');
-  assert.equal(feedbackDate('2026-12-13T13:32:00Z', now), 'Aujourd’hui, 14:32');
-  assert.equal(feedbackDate('2026-12-12T23:30:00Z', now), 'Aujourd’hui, 00:30');
-  assert.equal(feedbackDate('2026-12-11T16:48:00Z', now), '11 décembre, 17:48');
-  assert.equal(feedbackDate('2026-07-01T07:05:00Z', now), '1 juillet, 09:05');
-  assert.equal(feedbackDate('2025-12-31T22:59:00Z', now), '31 décembre 2025, 23:59');
 });

@@ -70,8 +70,8 @@ test('modelColumns gives each column of a model what its service published', () 
   }), {
     price: { lines: ['1.50 CHF en entrée', '6 CHF en sortie'] },
     capabilities: { lines: ['chat, tools'] },
-    contextWindow: { lines: ['262\u202f144 tokens'] },
-    maxOutputTokens: { lines: ['8\u202f192 tokens'] },
+    contextWindow: { lines: ['262\u2019144 tokens'] },
+    maxOutputTokens: { lines: ['8\u2019192 tokens'] },
   });
 });
 
@@ -123,9 +123,11 @@ test('discoveredGroup offers a filter beyond 8 discovered models, and only then 
   assert.equal(discoveredGroup(discovered(9), [], '').shown.length, 9);
 });
 
-test('missingModelWarning dates the disappearance of a model in Swiss time', () => {
-  assert.equal(missingModelWarning('flash-v4', '2026-12-01T23:30:00.000Z'),
-    'flash-v4 a disparu du service le 02.12.2026 : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
+test('missingModelWarning dates the disappearance of a model in Swiss time, with the year when it is another one', () => {
+  assert.equal(missingModelWarning('flash-v4', '2026-12-01T23:30:00.000Z', new Date('2026-12-21T13:05:00Z')),
+    'flash-v4 a disparu du service le 2 décembre : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
+  assert.equal(missingModelWarning('flash-v4', '2026-11-30T23:30:00.000Z', new Date('2027-01-04T09:00:00Z')),
+    'flash-v4 a disparu du service le 1er décembre 2026 : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
   assert.equal(missingModelWarning('flash-v4', null),
     'flash-v4 a disparu du service : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
 });

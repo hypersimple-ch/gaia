@@ -619,7 +619,7 @@ try {
   const prodAtlas = atlasRow(prodTable);
   await prodAtlas.waitFor();
   assert.deepEqual((await cellsOf(prodAtlas)).map(text => text.trim()).slice(0, 5),
-    ['1.50 CHF en entrée\n6 CHF en sortie', 'chat, tools', '128\u202f000 tokens', '4\u202f096 tokens', 'Alpes\nJura']);
+    ['1.50 CHF en entrée\n6 CHF en sortie', 'chat, tools', '128\u2019000 tokens', '4\u2019096 tokens', 'Alpes\nJura']);
   await prodAtlas.getByRole('link', { name: 'Alpes' }).waitFor();
   await prodAtlas.getByRole('link', { name: 'Jura' }).waitFor();
   await assertModelRowsReadAtOnce(prodTable);

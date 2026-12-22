@@ -12,6 +12,12 @@ const activeSpaces = [
   { slug: 'jura', name: 'Jura' },
 ];
 const blockedSpace = { slug: 'rhone', name: 'Rhône', status: 'provision_failed' };
+// The credit cycle each espace answers with (#352): amounts in the thousands, and a first of the month.
+const credits = {
+  cycle: { id: '6c1d8e2a-3f4b-4a7c-9e05-2b8d7f1a4c63', startsOn: '2026-12-01', endsOn: '2027-01-01', envelope: 13_500 },
+  recurring: 12_000, supplement: 1_500,
+  next: { startsOn: '2027-01-01', endsOn: '2027-02-01', envelope: 12_000 },
+};
 
 const harness = await startProviderRecetteHarness({
   prefix: 'gaia-routes-ia-recipe-',
@@ -67,6 +73,7 @@ const harness = await startProviderRecetteHarness({
   handleTenant({ store, method, pathname, body, send }) {
     if (method === 'GET' && pathname === '/api/inference/routes') return send(200, { routes: store.routes });
     if (method === 'GET' && pathname === '/api/inference/chat-catalogue') return send(200, store.chat);
+    if (method === 'GET' && pathname === '/api/credits/provider') return send(200, credits);
     const connMatch = /^\/api\/inference\/connections\/([^/]+)$/.exec(pathname);
     if (method === 'PUT' && connMatch) {
       const parsed = JSON.parse(body);
@@ -306,7 +313,7 @@ try {
   await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
   await dlg.waitFor({ state: 'detached' });
   await page.getByText('Affectation poussée vers l’espace.').waitFor();
-  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1200 crédits IA par million de tokens (entrée / sortie)').waitFor();
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1\u2019200 crédits IA par million de tokens (entrée / sortie)').waitFor();
 
   // Verify 409 expectedRevision conflict displays visibly in <Notice error> inside AssignmentEditModal (never swallowed).
   await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByRole('button', { name: 'Modifier', exact: true }).click();
@@ -341,11 +348,33 @@ try {
 
   // Reload Alpes and confirm persisted tariffs, then check Jura tariffs remained 600 / 900.
   await page.reload();
-  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1200 crédits IA par million de tokens (entrée / sortie)').waitFor();
+  await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByText('750 / 1\u2019200 crédits IA par million de tokens (entrée / sortie)').waitFor();
   await page.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByText('250 / 600 crédits IA par million de tokens (entrée / sortie)').waitFor();
 
   await page.goto(`${origin}/workspaces/jura/catalogue`);
   await page.locator('.assignments-route-row', { hasText: 'Courant' }).getByText('600 / 900 crédits IA par million de tokens (entrée / sortie)').waitFor();
+
+  // Crédits IA (#352): the amounts and the days of the cycle come from the code, the same on the server and in
+  // the browser. Written by `Intl`, the thousands differed (« 12'000 » on the server, « 12 000 » in Chromium)
+  // and React refused the page it hydrated (error #418) at each opening. The browser now reports nothing.
+  const reported = [];
+  const pageError = error => reported.push(String(error?.message ?? error));
+  const consoleError = message => { if (message.type() === 'error') reported.push(message.text()); };
+  page.on('pageerror', pageError);
+  page.on('console', consoleError);
+  await page.goto(`${origin}/workspaces/alpes/credits`);
+  const totals = page.locator('.provider-credit-totals').first();
+  await totals.getByText('Cycle actuel (1er décembre 2026 – 1er janvier 2027)', { exact: true }).waitFor();
+  const adjust = page.getByRole('button', { name: 'Appliquer l’ajustement', exact: true });
+  // Hydrated: an error of hydration is reported by then.
+  await page.waitForFunction(button => Object.keys(button).some(key => key.startsWith('__reactProps$')), await adjust.elementHandle());
+  assert.deepEqual(await totals.locator('dt').allInnerTexts(), ['Cycle actuel (1er décembre 2026 – 1er janvier 2027)',
+    'Niveau récurrent actuel', 'Supplément expirant au renouvellement', 'Prochain cycle dès le 1er janvier 2027']);
+  assert.deepEqual(await totals.locator('dd').allInnerTexts(), ['13\u2019500 crédits', '12\u2019000 crédits', '1\u2019500 crédits', '12\u2019000 crédits']);
+  assert.deepEqual(await page.locator('.provider-credit-totals').last().locator('dd').allInnerTexts(), ['13\u2019500 crédits', '12\u2019000 crédits']);
+  assert.deepEqual(reported, [], 'Crédits IA s’ouvre sans erreur dans la console du navigateur');
+  page.off('pageerror', pageError);
+  page.off('console', consoleError);
 
   // Réglages du chat de l’espace (#315): the console refuses one of the three settings; its sentence shows under
   // the group, each control of the group points to it as its error, and the focus goes to the first one. The form
@@ -495,7 +524,7 @@ try {
   assert.equal(blockedContent.includes(prodKey), false);
   assert.equal(blockedContent.includes(essaisKey), false);
 
-  console.log('OK : Routes IA (#203) — redirection /assignments, lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, textes tapés gardés dans les deux dialogues d’affectation et leur aperçu (#344), refus des réglages du chat sous leur groupe (#315), aller-retour Service IA, retour Espaces filtré et espace bloqué.');
+  console.log('OK : Routes IA (#203) — redirection /assignments, Crédits IA sans erreur du navigateur (#352), lignes par route & Non affectée, Orion/Production vs Essais, portée Alpes uniquement, erreur 409 visible, textes tapés gardés dans les deux dialogues d’affectation et leur aperçu (#344), refus des réglages du chat sous leur groupe (#315), aller-retour Service IA, retour Espaces filtré et espace bloqué.');
 } finally {
   await harness.close();
 }

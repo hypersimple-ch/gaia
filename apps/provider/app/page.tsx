@@ -1,4 +1,5 @@
-import { inventoryReadingTime, needsAttention, workspaceInventory } from '../src/inventory';
+import { timeOfDay } from '@gaia/provisioning/format';
+import { needsAttention, workspaceInventory } from '../src/inventory';
 import { canRecoverDeployment } from '../src/workspaces';
 import { requireProviderSession } from '../lib/session';
 import { ProviderConsole } from './provider-console';
@@ -15,7 +16,7 @@ export default async function ConsolePage() {
 
   return (
     <ProviderConsole title="Espaces" csrf={auth.session.csrf} email={auth.email} home>
-      <InventoryViewPanel readingTime={inventoryReadingTime(now)}
+      <InventoryViewPanel readingTime={timeOfDay(now)}
         readAt={now.toISOString()}
         rows={shown.map(workspace => ({
           name: workspace.name, slug: workspace.slug, origin: workspace.origin,

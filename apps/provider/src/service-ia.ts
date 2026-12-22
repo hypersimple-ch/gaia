@@ -1,3 +1,4 @@
+import { dayInSentence, writtenNumber } from '@gaia/provisioning/format';
 import type { PublishedPrice } from './ai-services.ts';
 
 /** Returns the first string value from a Next.js search parameter. */
@@ -96,10 +97,9 @@ function priceLines(prices: readonly PublishedPrice[]): CellLine[] {
   });
 }
 
-// A number of tokens, grouped by thousands with a narrow no-break space, as Swiss French writes it. Written
-// here rather than by Intl: the server and the browser hold different locale data, and must agree.
+// A number of tokens: « 128’000 tokens ».
 function tokenCount(count: number): string {
-  return `${String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} tokens`;
+  return `${writtenNumber(count)} tokens`;
 }
 
 /** The columns of a model in the table of its connection, from what its service published. */
@@ -139,11 +139,9 @@ export function discoveredGroup<Model extends { id: string }>(
   };
 }
 
-const swissDate = new Intl.DateTimeFormat('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Zurich' });
-
 /** The alert line under a pre-registered model the last successful discovery no longer listed. */
-export function missingModelWarning(modelId: string, missingSince: string | null): string {
-  const since = missingSince ? ` le ${swissDate.format(new Date(missingSince))}` : '';
+export function missingModelWarning(modelId: string, missingSince: string | null, now = new Date()): string {
+  const since = missingSince ? ` le ${dayInSentence(missingSince, now)}` : '';
   return `${modelId} a disparu du service${since} : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.`;
 }
 

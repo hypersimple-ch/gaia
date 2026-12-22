@@ -1086,6 +1086,11 @@ ou les suggestions et la zone de texte du chat pendant le chargement de l’hist
 Seules les conversations de l’historique, bloquées le court instant où un message part,
 gardent leur aspect (décision du responsable du design, #317).
 
+**Dates, heures et nombres.** « 21 décembre à 14:05 » dans une phrase, « 21 décembre, 14:05 »
+dans une liste, « Aujourd’hui, 14:05 » le jour même. L'année s'ajoute si ce n'est pas l'année
+en cours, et toujours pour un cycle de crédits ; le premier du mois s'écrit « 1er ». Heure de
+Zurich. Les milliers se séparent par une apostrophe (12’000).
+
 **Angles continus.** Toute forme arrondie a un angle continu (G2) :
 `corner-shape: squircle` dans un `@supports`, avec le rayon de repli de `rounded`
 (`…-repli`) pour les navigateurs qui ne le dessinent pas. Seul un cercle qui n’est

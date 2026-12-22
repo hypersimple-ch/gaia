@@ -338,7 +338,7 @@ async function serviceIaShown(page) {
   await page.getByRole('heading', { name: 'clé 1 · 2 espaces', level: 4, exact: true }).waitFor();
   await page.getByRole('heading', { name: 'clé 2 · aucun espace', level: 4, exact: true }).waitFor();
   await page.getByText('« — » : information que le service ne communique pas.', { exact: true }).waitFor();
-  await page.getByText('flash-v4 a disparu du service le 02.12.2026').waitFor();
+  await page.getByText('flash-v4 a disparu du service le 2 décembre').waitFor();
   await hydrated(page, '.service-ia-registry');
 }
 
@@ -1479,7 +1479,7 @@ export const consoleScreens = [
           await serviceIaShown(page);
           await page.getByRole('button', { name: 'Découvrir les modèles de « clé 1 »', exact: true }).nth(1).click();
           await page.getByText('Découverte impossible : Le service a refusé la liste des modèles (HTTP 503).').waitFor();
-          await page.getByText('flash-v4 a disparu du service le 02.12.2026').waitFor();
+          await page.getByText('flash-v4 a disparu du service le 2 décembre').waitFor();
         },
       },
       {

@@ -90,8 +90,3 @@ export function workspaceInventory(workspaces: Workspace[], view: Extract<Invent
   return { shown: pending, total, countPending };
 }
 
-const timeFormat = new Intl.DateTimeFormat('fr-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' });
-export function inventoryReadingTime(date: Date) {
-  const parts = Object.fromEntries(timeFormat.formatToParts(date).map(({ type, value }) => [type, value]));
-  return `${parts.hour} h ${parts.minute}`;
-}

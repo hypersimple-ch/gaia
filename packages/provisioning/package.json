@@ -19,6 +19,10 @@
       "types": "./src/logo.d.ts",
       "default": "./src/logo.js"
     },
+    "./format": {
+      "types": "./src/format.d.ts",
+      "default": "./src/format.js"
+    },
     "./logo-file": {
       "types": "./src/logo-file.d.ts",
       "default": "./src/logo-file.js"
