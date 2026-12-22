@@ -307,6 +307,15 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
   }
 });
 
+// Scrolled up in a conversation longer than its screen (#368): « Revenir en bas » stands above the message.
+test('the private chat shows « Revenir en bas », at rest and with the focus of the keyboard, at both widths', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  for (const label of ['repos, remonté dans la conversation', 'repos, remonté dans la conversation, focus']) {
+    const state = chat.find(({ etat, variante }) => `${etat}, ${variante}` === label);
+    assert.deepEqual(state?.largeurs, [390, 1366], label);
+  }
+});
+
 // « Arrêter » pressed while Gaia writes, and the espace does not confirm (#351): the answer goes on, and the
 // refusal shows under the field. The request is answered in the browser: nothing is stopped in the espace.
 test('the private chat shows a stop the espace did not confirm, the answer still being written, at both widths', () => {

@@ -19,6 +19,9 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
   const connection = new URL(process.env.TEST_DATABASE_URL);
   connection.pathname = `/${name}`;
   const prompts = [];
+  // The answer to a message that says « dicter » is written as the recipe dictates it: `dictate(text)` adds to
+  // it, `dictate()` ends it.
+  let dictate;
   const inference = createServer(async (req, res) => {
     let contents = '';
     for await (const chunk of req) contents += chunk;
@@ -39,9 +42,17 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
     const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `synthetic-${prompts.length}`, object: 'chat.completion.chunk', created: 1, model: input.model, choices, ...(usage ? { usage } : {}) })}\n\n`);
     chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse fictive ${prompts.length}` }, finish_reason: null }]);
     if (interrupted) return;
-    chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
-    chunk([], { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 });
-    res.end('data: [DONE]\n\n');
+    const end = () => {
+      chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+      chunk([], { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 });
+      res.end('data: [DONE]\n\n');
+    };
+    if (!text.includes('dicter')) return end();
+    dictate = more => {
+      if (more !== undefined) return chunk([{ index: 0, delta: { content: more }, finish_reason: null }]);
+      dictate = undefined;
+      end();
+    };
   });
   await new Promise(resolve => inference.listen(0, '127.0.0.1', resolve));
   const inferenceOrigin = `http://127.0.0.1:${inference.address().port}`;
@@ -69,6 +80,8 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
   }
   async function stop(signal = 'SIGTERM') { if (child && child.exitCode === null && child.signalCode === null) child.kill(signal); await closed; }
   t.after(async () => {
+    // An answer still dictated ends first: the espace waits for it before it stops.
+    dictate?.();
     try { await stop(); } finally {
       inference.closeAllConnections(); inference.close();
       await pool.query(`DROP DATABASE ${name} WITH (FORCE)`); await pool.end();
@@ -123,7 +136,7 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
   }
   async function select(variantId) { assert.equal((await request(`${path()}/variants/${variantId}/select`, {}, 'POST')).status, 204); return read(); }
   async function consumed() { return (await (await request('/api/admin/credits')).json()).cycle.consumed; }
-  return { get id() { return id; }, get path() { return path(); }, prompts, request, send, read, until, complete, select, consumed, restart: async () => { await stop('SIGKILL'); await start(); }, get port() { return port; }, origin, cookie };
+  return { get id() { return id; }, get path() { return path(); }, prompts, request, send, read, until, complete, select, consumed, dictate: more => dictate(more), restart: async () => { await stop('SIGKILL'); await start(); }, get port() { return port; }, origin, cookie };
 }
 
 const texts = snapshot => snapshot.messages.map(message => message.text);
@@ -1718,4 +1731,213 @@ test('web: the history that loads shows three grey lines; « Vos conversations a
   await release();
   await row.waitFor();
   assert.equal(await drawer.locator('.gaia-skeleton').count(), 0);
+});
+
+// Where the conversation is scrolled to: how far from its end and from its top, and how far above its lower edge
+// its last message ends.
+const scrollOf = log => log.evaluate(element => {
+  const last = [...element.querySelectorAll('article')].at(-1)?.getBoundingClientRect();
+  return {
+    fromEnd: Math.round(element.scrollHeight - element.clientHeight - element.scrollTop), fromTop: Math.round(element.scrollTop),
+    under: last ? Math.round(element.getBoundingClientRect().bottom - last.bottom) : undefined,
+  };
+});
+// Scrolled by the wheel of a mouse, once the conversation has come to rest.
+async function wheel(log, by) {
+  await log.hover();
+  await log.page().mouse.wheel(0, by);
+  let before = await scrollOf(log);
+  for (let still = 0, i = 0; i < 50; i++) {
+    await delay(100);
+    const now = await scrollOf(log);
+    still = now.fromTop === before.fromTop ? still + 1 : 0;
+    if (still === 2) return now;
+    before = now;
+  }
+  assert.fail('la conversation défile encore');
+}
+// A new conversation whose answer the recipe dictates, paragraph by paragraph: `write(from, to)` adds paragraphs
+// and waits until the page shows the last one.
+async function dictatedConversation(page, f, message = 'dicter') {
+  const answer = page.getByRole('main', { name: 'Chat privé' }).getByRole('log').getByRole('article', { name: 'Gaia' }).last();
+  const field = page.getByRole('textbox', { name: 'Votre message' });
+  await hydrated(field);
+  await field.fill(message);
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await answer.getByText(/^Réponse fictive \d+$/).waitFor();
+  return async (from, to) => {
+    for (let n = from; n <= to; n++) f.dictate(`\n\nParagraphe ${n}`);
+    await answer.getByText(`Paragraphe ${to}`, { exact: true }).waitFor();
+  };
+}
+
+// The end of the conversation (#368): it fades on its last 32 px above the message, and the page follows the
+// answer Gaia writes while one stays at its end.
+test('web: the conversation fades above the message; the page follows the answer Gaia writes to its very end until one scrolls up, and again once back at the end', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  await page.goto(`${origin}/?new=1`);
+  const write = await dictatedConversation(page, f);
+
+  // Followed to its very end: the last line stands above the 32 px where the conversation fades.
+  await write(1, 40);
+  const followed = async () => {
+    const place = await scrollOf(log);
+    assert.equal(place.fromEnd, 0, 'la page est à la fin de la conversation');
+    assert.ok(place.under >= 32, `la dernière ligne finit ${place.under} px au-dessus de la zone de saisie, dans le fondu`);
+  };
+  await followed();
+  assert.match(await log.evaluate(element => getComputedStyle(element).maskImage), /^linear-gradient\(.*calc\(100% - 32px\)/);
+
+  // A scroll up, however small: the page stays where one is while Gaia writes on.
+  const { fromTop } = await wheel(log, -20);
+  assert.ok((await scrollOf(log)).fromEnd > 0);
+  await write(41, 50);
+  assert.equal((await scrollOf(log)).fromTop, fromTop, 'la page a bougé');
+
+  // Back at the end by scrolling: the page follows again.
+  assert.equal((await wheel(log, 100_000)).fromEnd, 0);
+  await write(51, 55);
+  await followed();
+
+  // The answer over, its last line and its commands stand above the fade.
+  f.dictate();
+  const regenerate = log.getByRole('button', { name: 'Régénérer', exact: true });
+  await page.waitForFunction(button => !button.disabled, await regenerate.elementHandle());
+  await followed();
+});
+
+// « Revenir en bas » (#368): a round button above the message, once one has scrolled up in the conversation.
+test('web: « Revenir en bas » shows once the end is more than 160 px away, 12 px above the message; a press leads to the end at once and gives the cursor to the message; Tab takes it between the conversation and the message', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  const button = page.getByRole('button', { name: 'Revenir en bas', exact: true });
+  const field = page.getByRole('textbox', { name: 'Votre message' });
+  const hasFocus = locator => locator.evaluate(element => document.activeElement === element);
+  // Scrolled, as by a hand, to a distance from the end of the conversation.
+  const scrollTo = fromEnd => log.evaluate((element, distance) => { element.scrollTop = element.scrollHeight - element.clientHeight - distance; }, fromEnd);
+  const scrolledUp = async () => { await scrollTo(600); await button.waitFor(); };
+  await page.goto(`${origin}/?new=1`);
+  const write = await dictatedConversation(page, f);
+
+  // A conversation that fits the screen, then one followed at its end: no button.
+  assert.equal(await button.count(), 0);
+  await write(1, 40);
+  assert.equal(await button.count(), 0);
+  // It is there past 160 px from the end, not before.
+  await scrollTo(161);
+  await button.waitFor();
+  await scrollTo(160);
+  await button.waitFor({ state: 'detached' });
+
+  // Round, 36 px, in the middle, 12 px above the whole block of the message.
+  const form = page.locator('form').filter({ has: field });
+  const placed = async () => {
+    const [box, block] = [await button.boundingBox(), await form.boundingBox()];
+    assert.deepEqual([box.width, box.height], [36, 36]);
+    assert.equal(box.y + box.height + 12, block.y, '12 px au-dessus du bloc de saisie');
+    assert.ok(Math.abs(box.x + box.width / 2 - (block.x + block.width / 2)) <= 0.5, 'au milieu');
+  };
+  await scrolledUp();
+  await placed();
+  // Its name is its tooltip. The pointer has moved in the page first, as a hand moves a mouse.
+  await page.mouse.move(1, 1);
+  await button.hover();
+  await page.getByRole('tooltip').filter({ hasText: 'Revenir en bas' }).waitFor();
+  const { assertNoTouchZone } = await import('../../../scripts/recette-touch-zone.mjs');
+  await assertNoTouchZone(button);
+
+  // A press leads to the end at once, without a scroll that takes its time, and the cursor is in the message;
+  // the page follows the answer again.
+  await button.click();
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+  assert.equal(await hasFocus(field), true, 'le curseur est dans la zone de saisie');
+  await button.waitFor({ state: 'detached' });
+  await write(41, 45);
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+
+  // Tab takes it between the conversation and the message; Enter and Space press it.
+  await scrolledUp();
+  await log.getByRole('button', { name: 'Copier', exact: true }).last().evaluate(element => element.focus({ preventScroll: true }));
+  await page.keyboard.press('Tab');
+  assert.equal(await hasFocus(button), true, 'Tab prend « Revenir en bas » après la conversation');
+  await page.keyboard.press('Tab');
+  assert.equal(await hasFocus(field), true, 'Tab passe ensuite à la zone de saisie');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+  assert.equal(await hasFocus(field), true);
+  await scrolledUp();
+  await button.focus();
+  await page.keyboard.press('Space');
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+  assert.equal(await hasFocus(field), true);
+
+  // The state of the conversation is part of the block of the message: the button stands above it.
+  await scrolledUp();
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  await page.getByText('Génération arrêtée.', { exact: true }).waitFor();
+  await placed();
+});
+
+// Where a conversation opens (#368): at its top once it is over, as before, with « Revenir en bas » at once if it
+// is long; at its end while Gaia writes. A message sent from anywhere leads to the end.
+test('web: a conversation that is over opens at its top, one where Gaia writes at its end; a message sent from higher up leads to the end; with a finger, « Revenir en bas » reaches 44 px and leaves the keyboard of the screen closed', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  const button = page.getByRole('button', { name: 'Revenir en bas', exact: true });
+  const over = async () => page.waitForFunction(element => !element.disabled, await log.getByRole('button', { name: 'Régénérer', exact: true }).last().elementHandle());
+  await page.goto(`${origin}/?new=1`);
+  const write = await dictatedConversation(page, f);
+  await write(1, 40);
+  f.dictate();
+  await over();
+  const conversation = `${origin}/?thread=${new URL(page.url()).searchParams.get('thread')}`;
+
+  // While it is read, no button; over, it opens at its top, the button there at once.
+  const release = await hold(page, anyEvents);
+  await page.goto(conversation);
+  await log.locator('.gaia-skeleton').first().waitFor();
+  assert.equal(await button.count(), 0);
+  await release();
+  await log.getByText('Paragraphe 40', { exact: true }).waitFor();
+  await button.waitFor();
+  assert.equal((await scrollOf(log)).fromTop, 0);
+
+  // With a finger: a zone of 44 px around its 36 px; a touch leads to the end, the cursor stays out of the message.
+  const { withTouchPage, assertTouchZones } = await import('../../../scripts/recette-touch-zone.mjs');
+  await withTouchPage(page, conversation, async touch => {
+    touch.setDefaultTimeout(15_000);
+    const [touchLog, touchButton] = [touch.getByRole('main', { name: 'Chat privé' }).getByRole('log'), touch.getByRole('button', { name: 'Revenir en bas', exact: true })];
+    await hydrated(touchButton);
+    await assertTouchZones([[touchButton, 36]]);
+    await touchButton.tap();
+    await touchButton.waitFor({ state: 'detached' });
+    assert.equal((await scrollOf(touchLog)).fromEnd, 0);
+    assert.equal(await touch.getByRole('textbox', { name: 'Votre message' }).evaluate(element => document.activeElement === element), false, 'au doigt, le curseur ne va pas dans la zone de saisie');
+  });
+
+  // A message sent from higher up, where one had scrolled back, leads to the end, where its answer is followed.
+  await wheel(log, 400);
+  assert.ok((await wheel(log, -200)).fromEnd > 160);
+  const more = await dictatedConversation(page, f, 'dicter encore');
+  await log.getByText('dicter encore', { exact: true }).waitFor();
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+  await more(101, 110);
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+
+  // Opened while Gaia writes: at its end, and followed.
+  await page.goto(conversation);
+  await log.getByText('Paragraphe 110', { exact: true }).waitFor();
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+  await more(111, 115);
+  assert.equal((await scrollOf(log)).fromEnd, 0);
+  f.dictate();
+  await over();
 });

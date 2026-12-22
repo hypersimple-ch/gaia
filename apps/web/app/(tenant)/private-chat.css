@@ -55,7 +55,9 @@
 /* Renamed in the header, the title becomes its field (GaiaTitleField), its text where the title was: the field
    reaches into the padding of the header by its own (13 px and its border), keeping 6 px from the edge of a phone. */
 .chat-header > .gaia-title-field { flex: 1; inline-size: auto; margin-inline: -14px; }
-.chat-messages { overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 22px max(24px, calc((100% - var(--chat-width)) / 2)) 48px; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; }
+/* Above the message, the conversation fades on its last 32 px instead of being cut (DESIGN.md): at its very end,
+   its bottom margin of 48 px keeps the last line and its commands above the fade. */
+.chat-messages { overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 22px max(24px, calc((100% - var(--chat-width)) / 2)) 48px; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent); }
 .chat-workspace-empty { grid-template-rows: minmax(0, 1fr); overflow-y: auto; }
 /* A conversation that opens (#367): the skeleton of @gaia/ui in place of its messages, a bubble to the right
    then five lines of uneven widths, as a question and its answer. */
@@ -95,7 +97,11 @@
 .chat-message details summary, .chat-context summary { cursor: pointer; }
 .chat-message details p, .chat-context p { margin-top: 8px; white-space: pre-wrap; }
 .chat-variants { display: flex; align-items: center; align-self: flex-end; font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.chat-composer { margin: 0 auto; width: min(calc(var(--chat-width) + 48px), 100%); padding: 0 24px 26px; }
+.chat-composer { position: relative; margin: 0 auto; width: min(calc(var(--chat-width) + 48px), 100%); padding: 0 24px 26px; }
+/* « Revenir en bas » (DESIGN.md): a round button of 36 px in the middle, 12 px above the whole block of the
+   message, over the end of the conversation. Its relief is the floating shadow of @gaia/ui (gaia-floating). */
+.chat-to-end { position: absolute; inset-block-end: calc(100% + 12px); inset-inline-start: 50%; translate: -50% 0; display: grid; place-items: center; box-sizing: border-box; width: 36px; height: 36px; border: 1px solid var(--gris-contour); border-radius: 10px; background: var(--surface); color: var(--foreground); }
+.chat-to-end:where([data-hovered]) { background: var(--gaia-secondary-hover, var(--survol-secondaire)); }
 .chat-credit-notices { display: grid; gap: 8px; margin-bottom: 10px; }
 .chat-credit-notices:empty { display: none; }
 .chat-credit-notices .credit-notice-content { border-color: var(--rouge); background: var(--surface); border-radius: 12px; }
@@ -147,13 +153,14 @@
 .chat-history-popover [data-focus-visible] { outline: 2px solid var(--gaia-accent, var(--nuit)); outline-offset: -2px; }
 @media (width >= 48rem) { .chat-new { min-height: 36px; } }
 /* On a touch screen, each command reaches 44 px by an invisible zone around it, its drawing unchanged (DESIGN.md,
-   Téléphone) : « Copier », « … » of a conversation, clearing the search, « Nouvelle conversation ». */
+   Téléphone) : « Copier », « … » of a conversation, clearing the search, « Nouvelle conversation », « Revenir en
+   bas », which is placed already. */
 @media (pointer: coarse) {
   .chat-copy, .chat-history-menu, .chat-history-search > button, .chat-new { position: relative; }
-  :is(.chat-copy, .chat-history-menu, .chat-history-search > button, .chat-new)::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2); }
+  :is(.chat-copy, .chat-history-menu, .chat-history-search > button, .chat-new, .chat-to-end)::before { content: ""; position: absolute; inset: min(0px, (100% - 2.75rem) / 2); }
 }
 @supports (corner-shape: squircle) {
-  .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all, .chat-history-search > button, .chat-history-menu, .chat-copy, .chat-send, .chat-ideas button { corner-shape: squircle; border-radius: 999px; }
+  .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all, .chat-history-search > button, .chat-history-menu, .chat-copy, .chat-send, .chat-to-end, .chat-ideas button { corner-shape: squircle; border-radius: 999px; }
   .chat-composer-box { corner-shape: squircle; border-radius: 34px; }
   .chat-result mark { corner-shape: squircle; }
   .chat-user .chat-message-text, .chat-skeleton .chat-skeleton-bubble { corner-shape: squircle; border-radius: 28px 28px 6px 28px; }

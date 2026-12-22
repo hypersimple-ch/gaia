@@ -460,6 +460,14 @@ async function openConversation(page) {
   await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
 }
 
+// The conversation open at its top, its end farther than a screen: « Revenir en bas », which it returns.
+async function scrolledUp(page) {
+  await openConversation(page);
+  const toEnd = page.getByRole('button', { name: 'Revenir en bas', exact: true });
+  await toEnd.waitFor();
+  return toEnd;
+}
+
 // An action under a message of the open conversation: one of Gaia's (`Gaia`) or of the member's (`Vous`).
 const messageAction = (page, author, action) => page.getByRole('article', { name: author }).getByRole('button', { name: action, exact: true });
 
@@ -989,6 +997,25 @@ export const screens = [
           await messageAction(page, 'Vous', 'Modifier').click();
           await page.getByText('Modification d’un message').waitFor();
           await page.getByRole('button', { name: 'Envoyer la modification' }).waitFor();
+        },
+      },
+      {
+        // A conversation longer than its screen opens at its top (#368): « Revenir en bas » stands above the
+        // message, at rest, then with the focus of the keyboard.
+        etat: 'repos', variante: 'remonté dans la conversation',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) { await scrolledUp(page); },
+      },
+      {
+        etat: 'repos', variante: 'remonté dans la conversation, focus',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) {
+          const toEnd = await scrolledUp(page);
+          // From the message and back: the keyboard gives the focus, and the conversation stays where it is.
+          await toEnd.focus();
+          await page.keyboard.press('Tab');
+          await page.keyboard.press('Shift+Tab');
+          await toEnd.and(page.locator(':focus-visible')).waitFor();
         },
       },
       {

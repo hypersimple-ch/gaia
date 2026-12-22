@@ -4,6 +4,7 @@ import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { ActionButton, Button, focusPageTitle, GaiaMarkdown, GaiaSkeleton, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
+import { useConversationScroll } from './conversation-scroll';
 import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistoryDeletion, HistorySearchField, SidebarNewConversation, SidebarSearch, type HistoryAction, type HistoryReading, type HistoryThread as Thread } from './chat-history';
 import { ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 import { CreditNotices } from './credit-notice';
@@ -134,7 +135,6 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const percent = credits.personal?.percentUsed ?? null;
   const exhausted = credits.personal?.exhausted ?? false;
   const [copied, setCopied] = useState<string>();
-  const end = useRef<HTMLDivElement>(null);
   // Folded, the bar sends the focus where its command leads (#333): the loupe to the field of the page
   // « Recherche », « + » to the field of the message, once the page shows it. After a return (#335) the focus
   // goes where one is back: in a conversation, in the field of the message; on the page « Recherche », in
@@ -157,6 +157,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const running = snapshot?.status === 'running';
   const visibleMessages = (snapshot?.messages ?? []).filter(isVisible);
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
+  const scroll = useConversationScroll(selected, running);
   // The tab of the browser names the conversation shown, from its row of the history while it is read, and
   // follows a rename or another conversation without a new page.
   const shownTitle = searchOpen || !selected ? undefined
@@ -382,11 +383,12 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     };
     return () => { disposed = true; source.close(); };
   }, [selected, streamGeneration]);
-  useEffect(() => { if (running) end.current?.scrollIntoView({ block: 'end' }); }, [snapshot, running]);
 
   async function send(content: string, action: { editId?: string; regenerateId?: string } = {}) {
     if ((!content && !action.regenerateId) || pending || running || exhausted || selected && !snapshot || !catalogue.available || restoreOnRead.current) return;
     setPending(true); setError('');
+    // A message, a modification or « Régénérer » sent from anywhere leads to the end, where the answer comes.
+    scroll.toEnd();
     try {
       const key = JSON.stringify([selected ?? 'new', content, action, catalogue.selection]);
       if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID(), variantId: snapshot?.variantId ?? selected ?? '' };
@@ -457,6 +459,10 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const composerStatus = error || (connectionLost ? 'Connexion à la conversation interrompue.' : running ? '' : exhausted ? 'Limites atteintes' : status);
   const statusError = Boolean(error || connectionLost || snapshot?.status === 'error' || snapshot?.status === 'limited' || snapshot?.status === 'unavailable' || snapshot?.status === 'context_incompatible' || exhausted);
   const composer = <form className="chat-composer" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
+    {/* « Revenir en bas » (#368), first in the block of the message: Tab takes it after the conversation. Pressed
+        with a mouse or a key, it gives the cursor to the message; with a finger it does not, which would open the
+        keyboard of the screen over the end one asked for. */}
+    {scroll.far && <TooltipTrigger><Button type="button" className="chat-to-end gaia-floating" aria-label="Revenir en bas" onPress={event => { scroll.toEnd(); if (event.pointerType !== 'touch') messageField.current?.focus(); }}><Pictogram name="bas" /></Button><Tooltip className="chat-tooltip">Revenir en bas</Tooltip></TooltipTrigger>}
     <div className="chat-credit-notices">
       {credits.personal && <CreditNotices alerts={credits.personal.alerts} scope="individual" />}
       {credits.company && <CreditNotices alerts={credits.company.alerts} scope="company" />}
@@ -501,7 +507,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
           : <><h1>{shownTitle || 'Conversation privée'}</h1>
             {snapshot && <HistoryActions thread={snapshot} triggerRef={headerMenu} disabled={pending} onRename={() => setRenaming({ id: snapshot.id, place: 'header' })} onDelete={() => setHistoryAction({ kind: 'delete', thread: snapshot })} />}</>}
       </header>
-      <div className="chat-messages" role="log" aria-live="off" aria-busy={loading || undefined}>
+      <div className="chat-messages" role="log" aria-live="off" aria-busy={loading || undefined} {...scroll.log}>
         {/* A bubble to the right, then five lines, as a question and its answer. */}
         {loading && <div className="chat-skeleton" aria-hidden="true"><GaiaSkeleton className="chat-skeleton-bubble" /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /></div>}
         {visibleMessages.map((message, index) => {
@@ -529,7 +535,6 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
           <span>{activeVariant + 1} / {snapshot.variants.length}</span>
           <Button className="chat-copy" aria-label="Variante suivante" isDisabled={pending || running || activeVariant < 0 || activeVariant >= snapshot.variants.length - 1} onPress={() => selectVariant(snapshot.variants[activeVariant + 1].id)}><Pictogram name="droite" /></Button>
         </nav>}
-        <div ref={end} />
       </div>
       {composer}
       </>}
