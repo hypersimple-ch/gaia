@@ -6,7 +6,8 @@ import { ActionButton, ActionToast, GaiaAccountLine, GaiaDropdown, GaiaModal, Ga
 // The bar as a drawer on a phone (#348), filled as an application fills it: a brand at its head, « Rechercher »
 // and a conversation, which close the drawer and take the focus to the page; « Nouvelle conversation », which
 // closes it; a link; a title to rename, whose field keeps Escape; the menu « … » of a conversation and the dialog
-// it opens, which stay above the open drawer; a history that scrolls; the line of the account at its foot.
+// it opens, which stay above the open drawer: once the deletion is confirmed, the conversation and its menu are
+// gone; a history that scrolls; the line of the account at its foot.
 // « Se déconnecter » waits (« Déconnexion… ») until the page is told that it failed (the event « banc:echec »):
 // a notification then says so. « Donner votre avis » says what it was given to give the focus back to, and whether
 // the drawer was still on the page. The page says what a command did and each link followed; it is higher than
@@ -19,6 +20,7 @@ export default function BarreTiroir() {
   const [asked, setAsked] = useState(0);
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     const failed = () => { setPending(false); setNotice("Déconnexion non confirmée"); };
@@ -73,12 +75,14 @@ export default function BarreTiroir() {
               setDone("Renommage annulé");
             }}
           />
-          <GaiaDropdown
-            label="Actions de la conversation"
-            trigger="…"
-            items={[{ label: "Supprimer", command: "supprimer", destructive: true }]}
-            onCommand={() => setDeleting(true)}
-          />
+          {!deleted && (
+            <GaiaDropdown
+              label="Actions de la conversation"
+              trigger="…"
+              items={[{ label: "Supprimer", command: "supprimer", destructive: true }]}
+              onCommand={() => setDeleting(true)}
+            />
+          )}
           <ul className="banc-historique">
             {Array.from({ length: 30 }, (_, index) => (
               <li key={index}><button type="button" onClick={() => choose(`Conversation ${index + 1}`, true)}>Conversation {index + 1}</button></li>
@@ -91,7 +95,7 @@ export default function BarreTiroir() {
             onClose={() => setDeleting(false)}
             actions={[
               { id: "annuler", label: "Annuler", variant: "secondary", onPress: () => setDeleting(false) },
-              { id: "supprimer", label: "Supprimer", variant: "destructive", onPress: () => { setDeleting(false); setDone("Conversation supprimée"); } },
+              { id: "supprimer", label: "Supprimer", variant: "destructive", onPress: () => { setDeleting(false); setDeleted(true); setDone("Conversation supprimée"); } },
             ]}
           >
             <p>Elle sera supprimée pour de bon.</p>

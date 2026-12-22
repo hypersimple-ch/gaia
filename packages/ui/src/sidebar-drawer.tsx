@@ -165,6 +165,33 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
     return () => document.removeEventListener("keydown", lost);
   }, [open]);
 
+  // The focus does not stay on the page the drawer holds out of reach: once what the drawer holds, or a window
+  // opened above it, has left the page (a conversation deleted from its menu, its line gone when the dialog that
+  // confirmed it closes), the drawer takes the focus nothing was given, as when a press opens it. Two frames
+  // later: a window that leaves gives the focus back in the next one.
+  useEffect(() => {
+    if (!open) return;
+    let waiting = 0;
+    const takeLostFocus = () => {
+      const drawer = frame.current?.querySelector<HTMLElement>(".gaia-drawer");
+      if (!drawer || (document.activeElement && document.activeElement !== document.body)) return;
+      if (drawer.closest('[inert], [aria-hidden="true"]')) return;
+      drawer.focus({ preventScroll: true });
+    };
+    const changed = () => {
+      cancelAnimationFrame(waiting);
+      waiting = requestAnimationFrame(() => { waiting = requestAnimationFrame(takeLostFocus); });
+    };
+    // A menu and a dialog are in a layer of their own, in the body; the rest is in the drawer.
+    const observer = new MutationObserver(changed);
+    observer.observe(document.body, { childList: true });
+    if (frame.current) observer.observe(frame.current, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(waiting);
+    };
+  }, [open]);
+
   function keys(event: KeyboardEvent<HTMLElement>) {
     onKeyDown(event);
     // A menu or a dialog opened from the drawer lies outside it, in its own layer: its keys are its own. A

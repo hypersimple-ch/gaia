@@ -1725,6 +1725,34 @@ test('when what had the focus in the open drawer is gone and the focus with it, 
   assert.equal(await drawer(page).count(), 1);
 });
 
+test('once a conversation is deleted from its menu in the drawer, its line gone and nothing left to give the focus back to, the drawer takes the focus itself and stays open', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  await openDrawer(page);
+  await drawer(page).getByRole('button', { name: 'Actions de la conversation' }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByText('Dernière commande : Conversation supprimée').waitFor({ state: 'attached' });
+  await settled(page);
+  await frames(page);
+  await frames(page);
+  assert.equal(await drawer(page).count(), 1);
+  assert.equal(await page.getByRole('button', { name: 'Actions de la conversation' }).count(), 0);
+  // The focus is on the drawer, as when a press opens it: without a ring, and Tab goes on from there.
+  const focused = await page.evaluate(() => {
+    const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(document.activeElement);
+    return { role: document.activeElement.getAttribute('role'), name: document.activeElement.getAttribute('aria-label'), ring: outlineStyle === 'none' || outlineWidth === '0px' ? boxShadow : 'anneau' };
+  });
+  assert.deepEqual(focused, { role: 'dialog', name: 'Navigation', ring: 'none' });
+  await page.keyboard.press('Tab');
+  assert.equal(await focusedName(page), 'Rechercher');
+  await page.keyboard.press('Escape');
+  await drawerGone(page);
+  assert.equal(await focusedName(page), 'Navigation');
+});
+
 test('opened by a press, the drawer takes the focus without a ring; opened by the keyboard, its first command does; Tab stays in the drawer and the strip of page', async (t) => {
   const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
   t.after(() => page.close());
