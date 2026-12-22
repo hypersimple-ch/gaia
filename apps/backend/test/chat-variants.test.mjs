@@ -969,6 +969,9 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   const phoneMenu = await openAccountMenu(page);
   const [row, surface] = [await accountButton(page).boundingBox(), await page.locator('.gaia-account-menu').boundingBox()];
   assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
+  // Whole on the screen, clear of the line that opened it: above it or, without the room, under it.
+  assert.ok(surface.y >= 0 && surface.y + surface.height <= 844, `menu du compte hors de l’écran : ${JSON.stringify(surface)}`);
+  assert.ok(surface.y + surface.height <= row.y || surface.y >= row.y + row.height, `menu du compte sur sa ligne : ${JSON.stringify({ row, surface })}`);
   for (const item of await phoneMenu.getByRole('menuitem').all()) assert.equal((await item.boundingBox()).height, 44, await item.innerText());
   await phoneMenu.getByRole('menuitem', { name: 'Réglages', exact: true }).click();
   await heading('Réglages').waitFor();
