@@ -1814,6 +1814,19 @@ test('in the drawer the menu of the account opens above the line of the account,
   assert.equal((await box(accountMenu(wider).getByRole('menuitem', { name: 'Se déconnecter' }))).height, 32);
 });
 
+test('a line of the bar is 44 px high in the drawer, under 48rem as between 48rem and 60rem; beside the page it keeps its 34 px', async (t) => {
+  for (const [width, height] of [[390, 44], [900, 44]]) {
+    const page = await openBench(browser, '/barre-console-ouverte', { width, height: 768 });
+    t.after(() => page.close());
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await drawerShown(page);
+    assert.equal((await box(drawer(page).getByRole('link', { name: 'Historique' }))).height, height, `à ${width} px`);
+  }
+  const computer = await openBench(browser, '/barre-console-ouverte', { width: 1024, height: 768 });
+  t.after(() => computer.close());
+  assert.equal((await box(bar(computer).getByRole('link', { name: 'Historique' }))).height, 34);
+});
+
 // Where the drawer, the page and the veil are, read in the same frame: the right edge of the drawer, the start of
 // the work area, the left edge of the strip of page and how dark its veil is.
 const drawerPlaces = (page) => page.evaluate(() => {

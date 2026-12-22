@@ -9,6 +9,7 @@ import { ActionButton, ActionToast, GaiaAccountLine, GaiaSidebar } from "../../.
 // the console: its menu opens 8 px above that line, so 17 px above the line of the account. The menu has one
 // entry, « Se déconnecter »; the page says what it did. « Action de la page » ends with a notification. Under
 // 60rem the bar is a drawer behind « Menu », and the band on top of the page shows the logo beside that button.
+// « Historique » is a line of the bar (gaia-sidebar-item), as the pages of the console.
 export function Console({ defaultCollapsed = false }) {
   const [notice, setNotice] = useState("");
   const [done, setDone] = useState("aucune");
@@ -36,7 +37,7 @@ export function Console({ defaultCollapsed = false }) {
       >
         <div style={{ display: "flex", flexDirection: "column", boxSizing: "border-box", height: "100%", padding: "88px 20px 20px" }}>
           <nav aria-label="Barre ouverte" style={{ display: "grid", alignContent: "start", gap: 8, minHeight: 140 }}>
-            <a href="#historique">Historique</a>
+            <a className="gaia-sidebar-item" href="#historique">Historique</a>
           </nav>
           <div style={{ marginTop: "auto", paddingTop: 8, borderTop: "1px solid var(--border)" }}>
             <GaiaAccountLine menuOffset={17} />

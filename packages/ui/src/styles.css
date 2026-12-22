@@ -2292,6 +2292,9 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   outline: none;
   background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%);
 }
+/* In the drawer a line of the bar is 44 px high (DESIGN.md, sidebar-item-telephone), at whatever width the bar is
+   a drawer: under 60rem in the console (#345). */
+.gaia-drawer .gaia-sidebar-item { min-block-size: 2.75rem; }
 /* A finger scrolls what the drawer holds up and down; sideways, it slides the drawer (sidebar-drawer.tsx). A box
    that scrolls answers for the gestures made in it: each element says so, not the drawer alone. */
 .gaia-drawer, .gaia-drawer * { touch-action: pan-y; }
@@ -2345,8 +2348,6 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   .gaia-sidebar > .gaia-drawer-toggle { display: grid; }
   .gaia-sidebar > .gaia-sidebar-band { display: contents; }
   .gaia-drawer-overlay { display: block; }
-  /* A line of the bar is 44 px high on a phone (DESIGN.md, sidebar-item-telephone). */
-  .gaia-sidebar-item { min-block-size: 2.75rem; }
 }
 @media (width <= 60rem) {
   .gaia-sidebar[data-top-bar-under="60rem"], .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] { display: flex; align-items: center; gap: 0.375rem; inline-size: auto; transition: none; }
