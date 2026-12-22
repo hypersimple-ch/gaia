@@ -237,7 +237,7 @@
     border-block-end: 1px solid var(--border);
   }
   .provider-sidebar > .gaia-drawer-toggle { margin-inline-start: -0.75rem; }
-  .provider-sidebar > .provider-brand img { inline-size: 6rem; }
+  .provider-sidebar > .gaia-sidebar-band > .provider-brand img { inline-size: 6rem; }
   /* What the bar holds shows in the drawer only, which has the background and the line of the bar. */
   .provider-sidebar-open { background: none; border: 0; }
 }

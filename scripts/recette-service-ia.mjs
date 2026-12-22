@@ -317,6 +317,9 @@ try {
   const [menuBox, logoBox] = [await menuButton.boundingBox(), await sidebar(page).getByRole('link', { name: 'Gaia — Console fournisseur' }).boundingBox()];
   assert.deepEqual([menuBox.width, menuBox.height, await menuButton.innerText()], [44, 44, '']);
   assert.ok(logoBox.x >= menuBox.x + menuBox.width, `logo à gauche de « Menu » : ${JSON.stringify({ menuBox, logoBox })}`);
+  // In the band the logo is 96 px wide; at the head of the drawer, as of the bar, 132 px.
+  const logoWidth = (within) => within.getByRole('link', { name: 'Gaia — Console fournisseur' }).locator('img').evaluate(image => image.getBoundingClientRect().width);
+  assert.equal(await logoWidth(sidebar(page)), 96);
   assert.equal(await navLinks.count(), 0);
   // The drawer: 360 px at this width, the whole height; the logo and « Console fournisseur », the pages, the
   // line of the account at its foot. The page is pushed beside it.
@@ -324,6 +327,9 @@ try {
   assert.deepEqual(await drawer.boundingBox(), { x: 0, y: 0, width: 360, height: 900 });
   await drawer.getByRole('link', { name: 'Gaia — Console fournisseur' }).getByText('Console fournisseur', { exact: true }).waitFor();
   assert.deepEqual((await navLinks.allInnerTexts()).map(text => text.trim()), ['Espaces', 'Service IA', 'Avis']);
+  assert.equal(await logoWidth(drawer), 132);
+  // In the drawer a line is 44 px high, at this width too (#345).
+  assert.deepEqual(await navLinks.evaluateAll(links => links.map(link => link.getBoundingClientRect().height)), [44, 44, 44]);
   assert.equal(await page.locator('main').evaluate(main => main.getBoundingClientRect().x >= 360), true);
   // The line of the account is under the pages; its menu opens above it. Escape closes the menu first, the
   // focus back on the line, then the drawer, the focus back on « Menu ».
