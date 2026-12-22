@@ -20,7 +20,7 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
   connection.pathname = `/${name}`;
   const prompts = [];
   // The answer to a message that says « dicter » is written as the recipe dictates it: `dictate(text)` adds to
-  // it, `dictate()` ends it.
+  // it, `dictate()` ends it. To one that says « muet », nothing is written before the recipe dictates.
   let dictate;
   const inference = createServer(async (req, res) => {
     let contents = '';
@@ -40,14 +40,15 @@ async function fixture(t, { origin = 'https://variants.test', envelope = 100 } =
     const interrupted = text.includes('interrompre');
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const chunk = (choices, usage) => res.write(`data: ${JSON.stringify({ id: `synthetic-${prompts.length}`, object: 'chat.completion.chunk', created: 1, model: input.model, choices, ...(usage ? { usage } : {}) })}\n\n`);
-    chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse fictive ${prompts.length}` }, finish_reason: null }]);
+    const silent = text.includes('muet');
+    if (!silent) chunk([{ index: 0, delta: { role: 'assistant', content: `Réponse fictive ${prompts.length}` }, finish_reason: null }]);
     if (interrupted) return;
     const end = () => {
       chunk([{ index: 0, delta: {}, finish_reason: 'stop' }]);
       chunk([], { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 });
       res.end('data: [DONE]\n\n');
     };
-    if (!text.includes('dicter')) return end();
+    if (!text.includes('dicter') && !silent) return end();
     dictate = more => {
       if (more !== undefined) return chunk([{ index: 0, delta: { content: more }, finish_reason: null }]);
       dictate = undefined;
@@ -571,8 +572,8 @@ test('web: the search opened while the page updates after an answer keeps its te
 
 // A stopped answer changes identifier when the espace stores it, a moment after « Génération arrêtée. » (#374).
 // In the page of a recipe, what the espace stored (the « snapshot » that ends a generation) waits until
-// `releaseStoredAnswer()`, and `copiedLog` tells when « Copié » showed, when what was stored reached the page and
-// when « Copié » was erased.
+// `releaseStoredAnswer()`, and `copiedLog` tells when the tick of « Copier » showed (#369), when what was stored
+// reached the page and when the tick was erased.
 function holdStoredAnswer() {
   window.copiedLog = [];
   const log = what => window.copiedLog.push([what, performance.now()]);
@@ -596,12 +597,12 @@ function holdStoredAnswer() {
   };
   let shown = false;
   const watch = () => {
-    const shows = [...document.querySelectorAll('.chat-message [role="status"]')].some(status => status.textContent === 'Copié');
+    const shows = [...document.querySelectorAll('article button[aria-label="Copier"] use')].some(drawn => drawn.getAttribute('href').endsWith('#coche'));
     if (shows === shown) return;
     shown = shows;
     log(shown ? 'shown' : 'erased');
   };
-  document.addEventListener('DOMContentLoaded', () => new MutationObserver(watch).observe(document, { subtree: true, childList: true, characterData: true }));
+  document.addEventListener('DOMContentLoaded', () => new MutationObserver(watch).observe(document, { subtree: true, childList: true, characterData: true, attributes: true }));
 }
 
 // A new conversation whose answer was stopped: « Génération arrêtée. » is said, and what the espace stored waits.
@@ -617,7 +618,7 @@ async function stoppedAnswerNotYetStored(page, origin) {
   return answer;
 }
 
-// « Copié » shows once and stays its two seconds, give or take what the page may take to draw it, whenever
+// The tick shows once and stays its two seconds, give or take what the page may take to draw it, whenever
 // what was stored reached the page; « Copier » has the focus still.
 async function assertCopiedForTwoSeconds(answer, order) {
   const page = answer.page();
@@ -626,18 +627,18 @@ async function assertCopiedForTwoSeconds(answer, order) {
   const log = await page.evaluate(() => window.copiedLog);
   assert.deepEqual(log.map(([what]) => what), order);
   const at = Object.fromEntries(log);
-  assert.ok(at.erased - at.shown >= 1_500 && at.erased - at.shown <= 4_000, `« Copié » est resté ${Math.round(at.erased - at.shown)} ms`);
+  assert.ok(at.erased - at.shown >= 1_500 && at.erased - at.shown <= 4_000, `la coche est restée ${Math.round(at.erased - at.shown)} ms`);
   assert.equal(await answer.getByRole('button', { name: 'Copier', exact: true }).evaluate(button => document.activeElement === button), true, '« Copier » a perdu le focus');
 }
 
-test('web: « Copié » stays two seconds and « Copier » keeps the focus when the stopped answer is stored meanwhile; « Régénérer », the variants and « Modifier » then work on what was stored', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+test('web: the tick of « Copier » stays two seconds and « Copier » keeps the focus when the stopped answer is stored meanwhile; « Régénérer », the variants and « Modifier » then work on what was stored', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
   const page = await signedInPage(t, f, { port, origin, permissions: ['clipboard-read', 'clipboard-write'] });
   await page.addInitScript(holdStoredAnswer);
   const answer = await stoppedAnswerNotYetStored(page, origin);
   await answer.getByRole('button', { name: 'Copier', exact: true }).click();
-  await answer.getByText('Copié', { exact: true }).waitFor();
+  await answer.getByRole('button', { name: 'Copier', exact: true }).locator('use[href$="#coche"]').waitFor();
   await page.evaluate(() => window.releaseStoredAnswer());
   await assertCopiedForTwoSeconds(answer, ['shown', 'stored', 'erased']);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Réponse fictive 1');
@@ -666,7 +667,7 @@ test('web: « Copié » stays two seconds and « Copier » keeps the focus when 
   assert.deepEqual(await page.getByRole('article', { name: 'Vous' }).locator('.chat-message-text').allInnerTexts(), ['Bonjour']);
 });
 
-test('web: « Copier » pressed while the stopped answer is stored copies it, shows « Copié » two seconds and keeps the focus', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+test('web: « Copier » pressed while the stopped answer is stored copies it, draws its tick two seconds and keeps the focus', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
   const page = await signedInPage(t, f, { port, origin, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -1940,4 +1941,206 @@ test('web: a conversation that is over opens at its top, one where Gaia writes a
   assert.equal((await scrollOf(log)).fromEnd, 0);
   f.dictate();
   await over();
+});
+
+// The choice between the variants of a conversation (#369): « 1 / 2 » and its two commands.
+const boxOf = async locator => locator.evaluate(element => { const { left, right, top, bottom } = element.getBoundingClientRect(); return { left, right, top, bottom, middle: (top + bottom) / 2 }; });
+
+test('web: « 1 / 2 » follows « Régénérer » in the row of the last answer, 8 px after it, its commands as before; until the first word of a new answer it stays under the conversation, to the right', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  const answer = log.getByRole('article', { name: 'Gaia' }).last();
+  const choice = page.getByRole('navigation', { name: 'Variantes de conversation' });
+  const [earlier, later] = ['Variante précédente', 'Variante suivante'].map(name => choice.getByRole('button', { name, exact: true }));
+  const regenerate = answer.getByRole('button', { name: 'Régénérer', exact: true });
+  const field = page.getByRole('textbox', { name: 'Votre message' });
+  await page.goto(`${origin}/?new=1`);
+  await hydrated(field);
+  await field.fill('Bonjour');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await answer.getByText('Réponse fictive 1', { exact: true }).waitFor();
+  await page.waitForFunction(button => !button.disabled, await regenerate.elementHandle());
+  assert.equal(await choice.count(), 0, 'une seule variante : pas de choix');
+
+  // In the row of the answer, 8 px after « Régénérer », on its line; Tab takes it after « Régénérer ».
+  const inTheRow = async () => {
+    assert.equal(await choice.count(), 1);
+    assert.equal(await answer.getByRole('navigation', { name: 'Variantes de conversation' }).count(), 1, 'le choix est dans la rangée de la dernière réponse');
+    const [after, first, last, row] = await Promise.all([regenerate, earlier, later, answer].map(boxOf));
+    assert.ok(Math.abs(first.left - after.right - 8) <= 0.5, `« Variante précédente » est à ${first.left - after.right} px de « Régénérer »`);
+    assert.ok(Math.abs(first.middle - after.middle) <= 0.5 && Math.abs(last.middle - after.middle) <= 0.5, 'sur la ligne de « Régénérer »');
+    assert.ok(last.right <= row.right + 0.5, 'rien ne dépasse de la réponse');
+  };
+  await regenerate.click();
+  await answer.getByText('Réponse fictive 2', { exact: true }).waitFor();
+  await choice.getByText('2 / 2', { exact: true }).waitFor();
+  await page.waitForFunction(button => !button.disabled, await earlier.elementHandle());
+  await inTheRow();
+  assert.equal(await later.isDisabled(), true);
+  await regenerate.focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await earlier.evaluate(button => document.activeElement === button), true, 'Tab va de « Régénérer » à « Variante précédente »');
+  await page.keyboard.press('Enter');
+  await choice.getByText('1 / 2', { exact: true }).waitFor();
+  await answer.getByText('Réponse fictive 1', { exact: true }).waitFor();
+  await page.waitForFunction(button => !button.disabled, await later.elementHandle());
+  assert.equal(await earlier.isDisabled(), true);
+  await inTheRow();
+
+  // On a phone, the same, nothing cut.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await inTheRow();
+  assert.ok((await boxOf(later)).right <= 390);
+  await page.setViewportSize({ width: 1366, height: 768 });
+
+  // A modification sent: until the first word of its answer, the last message is one's own, and the choice stays
+  // where it was before, under the conversation, to the right, its commands waiting.
+  await log.getByRole('button', { name: 'Modifier', exact: true }).click();
+  await field.fill('muet');
+  await page.getByRole('button', { name: 'Envoyer la modification' }).click();
+  await choice.getByText('3 / 3', { exact: true }).waitFor();
+  const mine = log.getByRole('article', { name: 'Vous' }).last();
+  await mine.getByText('muet', { exact: true }).waitFor();
+  assert.equal(await log.getByRole('article').getByRole('navigation').count(), 0, 'avant le premier mot, le choix n’est dans aucun message');
+  const [under, alone] = await Promise.all([mine, choice].map(boxOf));
+  assert.ok(alone.top >= under.bottom, 'sous le dernier message');
+  assert.ok(Math.abs(alone.right - under.right) <= 0.5, 'à droite');
+  assert.deepEqual([await earlier.isDisabled(), await later.isDisabled()], [true, true]);
+
+  // From its first word, in the row of the answer.
+  f.dictate('Premier mot');
+  await answer.getByText('Premier mot', { exact: true }).waitFor();
+  f.dictate();
+  await page.waitForFunction(button => !button.disabled, await earlier.elementHandle());
+  await inTheRow();
+  await choice.getByText('3 / 3', { exact: true }).waitFor();
+});
+
+// What a copy leaves (#369): the pictogram a command draws, and whether a text shows on the page (said to screen
+// readers only, it is clipped to nothing).
+const pictogramOf = async button => (await button.locator('use').getAttribute('href')).split('#')[1];
+const seen = async locator => locator.evaluate(element => {
+  const { width, height } = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  return width > 1 && height > 1 && style.clipPath === 'none' && style.visibility === 'visible';
+});
+// From then on, the page cannot write to the clipboard.
+const refuseClipboard = page => page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('refusé'); }; });
+
+test('web: an answer or a block of code copied, « copier » draws a tick for two seconds, under the same name and with the focus; « Copié » is said, not shown; a copy that fails shows « Copie impossible. »', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin, permissions: ['clipboard-read', 'clipboard-write'] });
+  const answer = page.getByRole('main', { name: 'Chat privé' }).getByRole('log').getByRole('article', { name: 'Gaia' }).last();
+  const field = page.getByRole('textbox', { name: 'Votre message' });
+  await page.goto(`${origin}/?new=1`);
+  await hydrated(field);
+  await field.fill('muet');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await page.getByText('Gaia réfléchit…').waitFor();
+  f.dictate('Voici le code :\n\n```js\nconst a = 1;\n```\n');
+  f.dictate();
+  const whole = answer.getByRole('button', { name: 'Copier', exact: true });
+  const code = answer.getByRole('button', { name: 'Copier le code', exact: true });
+  await code.waitFor();
+  await page.waitForFunction(button => !button.disabled, await answer.getByRole('button', { name: 'Régénérer', exact: true }).elementHandle());
+
+  for (const [button, copies] of [[whole, 'Voici le code :\n\nconst a = 1;'], [code, 'const a = 1;']]) {
+    // Its status is there before the copy, and says nothing.
+    const said = answer.getByRole('status').filter({ hasText: 'Copié' });
+    assert.equal(await said.count(), 0);
+    assert.equal(await pictogramOf(button), 'copier');
+    const statuses = await answer.getByRole('status').count();
+    await button.click();
+    await said.waitFor({ state: 'attached' });
+    const at = Date.now();
+    assert.equal(await pictogramOf(button), 'coche');
+    assert.equal(await seen(said), false, '« Copié » ne s’affiche plus');
+    assert.equal(await answer.getByRole('status').count(), statuses, 'l’annonce se fait dans un statut déjà là');
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trim(), copies);
+    assert.equal(await button.evaluate(element => document.activeElement === element), true, 'le bouton garde le focus');
+    // Two seconds, then « copier » again, and nothing said.
+    await said.waitFor({ state: 'detached' });
+    const lasted = Date.now() - at;
+    assert.ok(lasted >= 1_500 && lasted <= 4_000, `la coche est restée ${lasted} ms`);
+    assert.equal(await pictogramOf(button), 'copier');
+    assert.equal(await button.evaluate(element => document.activeElement === element), true);
+  }
+
+  // A copy that fails: said in so many words, and no tick.
+  const failed = page.getByText('Copie impossible.', { exact: true });
+  for (const button of [whole, code]) {
+    await page.reload();
+    await hydrated(button);
+    await refuseClipboard(page);
+    assert.equal(await failed.count(), 0);
+    await button.click();
+    await failed.waitFor();
+    assert.equal(await seen(failed), true);
+    assert.equal(await pictogramOf(button), 'copier');
+    assert.equal(await answer.getByRole('status').filter({ hasText: 'Copié' }).count(), 0);
+  }
+});
+
+// The message one modifies (#369): sending it makes what follows again, in another variant of the conversation.
+test('web: the message one modifies is ringed in the primary colour, those after it fade to half, still selectable and their commands at work; « Annuler la modification » puts all back at once', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin, permissions: ['clipboard-read', 'clipboard-write'] });
+  const log = page.getByRole('main', { name: 'Chat privé' }).getByRole('log');
+  const field = page.getByRole('textbox', { name: 'Votre message' });
+  const [mine, answers] = ['Vous', 'Gaia'].map(name => log.getByRole('article', { name }));
+  await page.goto(`${origin}/?new=1`);
+  await hydrated(field);
+  for (const [n, message] of ['Premier message', 'Deuxième message'].entries()) {
+    await field.fill(message);
+    await page.getByRole('button', { name: 'Envoyer' }).click();
+    await answers.nth(n).getByText(`Réponse fictive ${n + 1}`, { exact: true }).waitFor();
+    await page.waitForFunction(button => !button.disabled, await answers.nth(n).getByRole('button', { name: 'Régénérer', exact: true }).elementHandle());
+  }
+  // How faded each message is drawn, in the order of the conversation, and the ring around each of one's own.
+  const faded = () => log.getByRole('article').evaluateAll(messages => messages.map(message => {
+    let opacity = 1;
+    for (let node = message; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
+    return opacity;
+  }));
+  const rings = () => mine.evaluateAll(messages => messages.map(message => {
+    const bubble = [...message.querySelectorAll('*')].find(part => getComputedStyle(part).outlineStyle !== 'none');
+    if (!bubble) return null;
+    const { outlineStyle, outlineWidth, outlineOffset, outlineColor } = getComputedStyle(bubble);
+    return { text: bubble.textContent, ring: `${outlineStyle} ${outlineWidth} ${outlineOffset}`, colour: outlineColor };
+  }));
+  const primary = await page.getByRole('button', { name: 'Envoyer' }).evaluate(button => getComputedStyle(button).backgroundColor);
+  assert.deepEqual(await faded(), [1, 1, 1, 1]);
+  assert.deepEqual(await rings(), [null, null]);
+
+  // The first message modified: ringed, and all that follows fades.
+  await mine.first().getByRole('button', { name: 'Modifier', exact: true }).click();
+  await page.getByText('Modification d’un message').waitFor();
+  assert.deepEqual(await rings(), [{ text: 'Premier message', ring: 'solid 2px 2px', colour: primary }, null]);
+  assert.deepEqual(await faded(), [1, 0.5, 0.5, 0.5]);
+  // Faded, a message is selected as before, and its commands answer.
+  await answers.first().getByText('Réponse fictive 1', { exact: true }).click({ clickCount: 3 });
+  assert.match(await page.evaluate(() => getSelection().toString()), /Réponse fictive 1/);
+  const copy = answers.first().getByRole('button', { name: 'Copier', exact: true });
+  await copy.click();
+  await copy.locator('use[href$="#coche"]').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Réponse fictive 1');
+  // In forced colours, the ring is a contour still.
+  await page.emulateMedia({ forcedColors: 'active' });
+  assert.equal((await rings())[0]?.ring, 'solid 2px 2px');
+  await page.emulateMedia({ forcedColors: 'none' });
+
+  // « Annuler la modification »: all back, at once.
+  await page.getByRole('button', { name: 'Annuler la modification', exact: true }).click();
+  assert.deepEqual(await faded(), [1, 1, 1, 1]);
+  assert.deepEqual(await rings(), [null, null]);
+
+  // The second message modified: what comes before it stays as it is.
+  await mine.nth(1).getByRole('button', { name: 'Modifier', exact: true }).click();
+  await page.getByText('Modification d’un message').waitFor();
+  assert.deepEqual(await rings(), [null, { text: 'Deuxième message', ring: 'solid 2px 2px', colour: primary }]);
+  assert.deepEqual(await faded(), [1, 1, 1, 0.5]);
 });

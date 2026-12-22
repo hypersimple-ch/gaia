@@ -84,11 +84,14 @@
 .chat-user { align-self: flex-end; max-width: min(520px, 85%); }
 .chat-user .chat-message-text { background: var(--gaia-user-bubble, #dde4ec); border-radius: 18px 18px 6px 18px; padding: 10px 16px; }
 .chat-assistant { align-self: stretch; min-width: 0; }
+/* The message one modifies (DESIGN.md): its bubble ringed in the primary colour, 2 px away from it, by a contour
+   that forced colours keep. Sending it makes what follows again, in another variant: those messages fade to half,
+   their commands with them, and stay selectable and at work. */
+.chat-message-modified .chat-message-text { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-message-remade { opacity: .5; }
 .chat-message-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
 .chat-user .chat-message-toolbar { margin-top: 2px; justify-content: flex-end; }
 .chat-message-controls { position: relative; display: flex; align-items: center; gap: 4px; }
-.chat-message-controls [role="status"] { position: absolute; inset-block-end: 100%; inset-inline-start: 0; background: var(--surface); padding: 2px 6px; border-radius: 6px; }
-.chat-message-controls [role="status"]:empty { display: none; }
 .chat-generation { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 14px; color: var(--muted); }
 .chat-writing-cursor { display: inline-block; width: 2px; height: 1em; vertical-align: -2px; margin-left: 2px; background: var(--accent); animation: chat-blink 1s steps(1) infinite; }
 @keyframes chat-blink { 50% { opacity: 0; } }
@@ -97,6 +100,8 @@
 .chat-message details summary, .chat-context summary { cursor: pointer; }
 .chat-message details p, .chat-context p { margin-top: 8px; white-space: pre-wrap; }
 .chat-variants { display: flex; align-items: center; align-self: flex-end; font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* In the row of the last answer, 8 px after « Régénérer »: 4 px more than between two commands. */
+.chat-message-controls > .chat-variants { align-self: center; margin-inline-start: 4px; }
 .chat-composer { position: relative; margin: 0 auto; width: min(calc(var(--chat-width) + 48px), 100%); padding: 0 24px 26px; }
 /* « Revenir en bas » (DESIGN.md): a round button of 36 px in the middle, 12 px above the whole block of the
    message, over the end of the conversation. Its relief is the floating shadow of @gaia/ui (gaia-floating). */

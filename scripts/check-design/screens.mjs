@@ -997,6 +997,8 @@ export const screens = [
           await messageAction(page, 'Vous', 'Modifier').click();
           await page.getByText('Modification d’un message').waitFor();
           await page.getByRole('button', { name: 'Envoyer la modification' }).waitFor();
+          // The message modified is ringed; Gaia's answer comes after it, and fades (#369).
+          await page.getByRole('article', { name: 'Vous' }).locator('~ article[aria-label="Gaia"]').first().waitFor();
         },
       },
       {
@@ -1254,15 +1256,16 @@ export const screens = [
         },
       },
       {
-        // « Copié » would leave after two seconds, before the state is inspected: the page's timers are held
-        // first. The page writes the answer to its clipboard.
+        // The tick « Copier » draws (#369) would leave after two seconds, before the state is inspected: the
+        // page's timers are held first. The page writes the answer to its clipboard.
         etat: 'réussite', variante: 'copié',
         path: conversationPath, reponses: withConversation,
         async reached(page) {
           await openConversation(page);
           await holdTimers(page);
-          await messageAction(page, 'Gaia', 'Copier').click();
-          await page.getByText('Copié', { exact: true }).waitFor();
+          const copy = messageAction(page, 'Gaia', 'Copier');
+          await copy.click();
+          await copy.locator('use[href$="#coche"]').waitFor();
         },
       },
       {

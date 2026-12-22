@@ -352,14 +352,21 @@ test('web: assistant responses render live GFM Markdown safely while keeping use
   assert.equal((await codeEl.innerText()).includes('```'), false);
 
   const codeCopyButton = codeBlock.getByRole('button', { name: 'Copier le code', exact: true });
-  const codeCopyStatus = codeBlock.locator('.gaia-markdown-code-status[role="status"]');
+  // A copy made, the pictogram of the button is a tick for two seconds, and « Copié » is said, not shown (#369).
+  const codeCopyStatus = codeBlock.getByRole('status');
+  const codeCopyTick = codeCopyButton.locator('use[href$="#coche"]');
+  const codeCopied = async () => {
+    await codeCopyTick.waitFor();
+    assert.equal(await codeCopyStatus.textContent(), 'Copié');
+  };
   assert.equal(await codeCopyStatus.textContent(), '');
+  assert.equal(await codeCopyTick.count(), 0);
 
-  // Click copy button -> exact raw code copied + transient "Copié" announcement.
+  // Click copy button -> exact raw code copied + transient tick and "Copié" announcement.
   await codeCopyButton.click();
-  await codeCopyStatus.getByText('Copié', { exact: true }).waitFor();
+  await codeCopied();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_BLOCK_TEXT);
-  await codeCopyStatus.waitFor({ state: 'hidden', timeout: 5_000 });
+  await codeCopyTick.waitFor({ state: 'detached', timeout: 5_000 });
   assert.equal(await codeCopyStatus.textContent(), '');
 
   // Keyboard Tab focus order from last Markdown link -> Enter activates copy -> Space activates copy.
@@ -382,13 +389,13 @@ test('web: assistant responses render live GFM Markdown safely while keeping use
 
   await page.evaluate(() => navigator.clipboard.writeText('stale-before-enter'));
   await page.keyboard.press('Enter');
-  await codeCopyStatus.getByText('Copié', { exact: true }).waitFor();
+  await codeCopied();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_BLOCK_TEXT);
-  await codeCopyStatus.waitFor({ state: 'hidden', timeout: 5_000 });
+  await codeCopyTick.waitFor({ state: 'detached', timeout: 5_000 });
 
   await page.evaluate(() => navigator.clipboard.writeText('stale-before-space'));
   await page.keyboard.press('Space');
-  await codeCopyStatus.getByText('Copié', { exact: true }).waitFor();
+  await codeCopied();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_BLOCK_TEXT);
 
   const desktop = page.viewportSize();

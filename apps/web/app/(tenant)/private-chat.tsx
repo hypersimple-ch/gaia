@@ -458,6 +458,17 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const activeVariant = snapshot?.variants.findIndex(variant => variant.id === snapshot.variantId) ?? -1;
   const composerStatus = error || (connectionLost ? 'Connexion à la conversation interrompue.' : running ? '' : exhausted ? 'Limites atteintes' : status);
   const statusError = Boolean(error || connectionLost || snapshot?.status === 'error' || snapshot?.status === 'limited' || snapshot?.status === 'unavailable' || snapshot?.status === 'context_incompatible' || exhausted);
+  // The message one modifies is ringed, and those after it fade (#369): sending it makes them again.
+  const modifiedAt = editingId ? visibleMessages.findIndex(message => message.id === editingId) : -1;
+  // The choice between the variants of the conversation (« 1 / 2 ») follows « Régénérer », in the row of the last
+  // answer (#369). Until the first word of a new answer, the last message is one's own: it stays under the
+  // conversation, to the right.
+  const lastIsAnswer = visibleMessages.at(-1)?.role === 'assistant';
+  const variantChoice = snapshot && snapshot.variants.length > 1 && <nav className="chat-variants" aria-label="Variantes de conversation">
+    <Button className="chat-copy" aria-label="Variante précédente" isDisabled={pending || running || activeVariant < 1} onPress={() => selectVariant(snapshot.variants[activeVariant - 1].id)}><Pictogram name="gauche" /></Button>
+    <span>{activeVariant + 1} / {snapshot.variants.length}</span>
+    <Button className="chat-copy" aria-label="Variante suivante" isDisabled={pending || running || activeVariant < 0 || activeVariant >= snapshot.variants.length - 1} onPress={() => selectVariant(snapshot.variants[activeVariant + 1].id)}><Pictogram name="droite" /></Button>
+  </nav>;
   const composer = <form className="chat-composer" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
     {/* « Revenir en bas » (#368), first in the block of the message: Tab takes it after the conversation. Pressed
         with a mouse or a key, it gives the cursor to the message; with a finger it does not, which would open the
@@ -512,14 +523,17 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         {loading && <div className="chat-skeleton" aria-hidden="true"><GaiaSkeleton className="chat-skeleton-bubble" /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /></div>}
         {visibleMessages.map((message, index) => {
           const isWriting = writing && index === visibleMessages.length - 1;
-          return <article key={keyOf(message)} className={`chat-message chat-${message.role}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>
+          return <article key={keyOf(message)} className={`chat-message chat-${message.role}${index === modifiedAt ? ' chat-message-modified' : modifiedAt >= 0 && index > modifiedAt ? ' chat-message-remade' : ''}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>
             {message.role === 'user' ? <p className="chat-message-text">{message.text}</p> : <div className="chat-message-text chat-message-markdown"><GaiaMarkdown streaming={isWriting} cursor={isWriting ? <span className="chat-writing-cursor" aria-hidden="true" /> : undefined} onCopyError={() => setError('Copie impossible.')}>{message.text}</GaiaMarkdown></div>}
             {message.fallback && <p role="status">Secours conversationnel utilisé&nbsp;: votre préférence de modèle est conservée.</p>}
             {message.context && <details><summary>Début de la conversation résumé</summary><p>{message.context.summary}</p></details>}
             <div className="chat-message-toolbar">
               <div className="chat-message-controls">
-              {message.role === 'assistant' && message.text && <><span role="status">{copied === keyOf(message) ? 'Copié' : ''}</span><TooltipTrigger><Button type="button" className="chat-copy" aria-label="Copier" onPress={async () => { try { await navigator.clipboard.writeText(markdownToPlainText(message.text)); setCopied(keyOf(message)); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(undefined), 2000); } catch { setError('Copie impossible.'); } }}><Pictogram name="copier" /></Button><Tooltip className="chat-tooltip">Copier</Tooltip></TooltipTrigger></>}
+              {/* A copy made, « copier » draws a tick for two seconds (#369); « Copié » is said to screen readers, by
+                  a status that is there before, and shows no more over the answer. */}
+              {message.role === 'assistant' && message.text && <><span className="chat-visually-hidden" role="status">{copied === keyOf(message) ? 'Copié' : ''}</span><TooltipTrigger><Button type="button" className="chat-copy" aria-label="Copier" onPress={async () => { try { await navigator.clipboard.writeText(markdownToPlainText(message.text)); setCopied(keyOf(message)); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(undefined), 2000); } catch { setError('Copie impossible.'); } }}><Pictogram name={copied === keyOf(message) ? 'coche' : 'copier'} /></Button><Tooltip className="chat-tooltip">Copier</Tooltip></TooltipTrigger></>}
               {message.role === 'user' ? <TooltipTrigger><Button className="chat-copy" aria-label="Modifier" isDisabled={pending || running || exhausted} onPress={() => { setEditingId(message.id); setDraft(message.text); }}><Pictogram name="crayon" /></Button><Tooltip className="chat-tooltip">Modifier</Tooltip></TooltipTrigger> : <TooltipTrigger><Button className="chat-copy" aria-label="Régénérer" isDisabled={pending || running || exhausted || !catalogue.available} onPress={() => send('', { regenerateId: message.id })}><Pictogram name="refaire" /></Button><Tooltip className="chat-tooltip">Refaire la réponse</Tooltip></TooltipTrigger>}
+              {lastIsAnswer && index === visibleMessages.length - 1 && variantChoice}
               </div>
             </div>
           </article>;
@@ -530,11 +544,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
           ? <p className="chat-visually-hidden" role="status" />
           : <p className="chat-generation" role="status">{!writing && <GaiaWorkIndicator />}{status}</p>)}
         {snapshot?.fallbackModel && !running && !snapshot.messages.at(-1)?.fallback && <p role="status">Secours conversationnel&nbsp;: {snapshot.fallbackModel.name}</p>}
-        {snapshot && snapshot.variants.length > 1 && <nav className="chat-variants" aria-label="Variantes de conversation">
-          <Button className="chat-copy" aria-label="Variante précédente" isDisabled={pending || running || activeVariant < 1} onPress={() => selectVariant(snapshot.variants[activeVariant - 1].id)}><Pictogram name="gauche" /></Button>
-          <span>{activeVariant + 1} / {snapshot.variants.length}</span>
-          <Button className="chat-copy" aria-label="Variante suivante" isDisabled={pending || running || activeVariant < 0 || activeVariant >= snapshot.variants.length - 1} onPress={() => selectVariant(snapshot.variants[activeVariant + 1].id)}><Pictogram name="droite" /></Button>
-        </nav>}
+        {!lastIsAnswer && variantChoice}
       </div>
       {composer}
       </>}
