@@ -319,6 +319,25 @@ async function hydrated(locator) {
     await locator.elementHandle());
 }
 
+// The account of the bar (#345): its line at the foot of the open bar or, bar folded, its initials in the rail,
+// one of the two showing at a time, and the menu both open. Réglages, Administration, « Donner votre avis » and
+// « Se déconnecter » are its entries, no longer commands of the bar.
+const accountButton = (page, address = email) => page.getByRole('button', { name: `Compte : ${address}`, exact: true });
+const accountMenu = page => page.getByRole('menu', { name: 'Compte', exact: true });
+// Opened from the keyboard: served by `next dev`, the page has the indicator of Next.js over its bottom left
+// corner, where the account is. The focus is then on the first entry of the menu.
+async function openAccountMenu(page, address) {
+  const button = accountButton(page, address);
+  await hydrated(button);
+  await button.press('Enter');
+  const menu = accountMenu(page);
+  await menu.waitFor();
+  return menu;
+}
+const accountEntry = async (page, name) => (await openAccountMenu(page)).getByRole('menuitem', { name, exact: true });
+// The focus on what opened the menu of the account, once the menu or what an entry opened has left the page.
+const focusOnAccount = page => page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
+
 test('web: navigation replaces the chat and restores the selected conversation variant', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
   const { port, origin } = await freeOrigin();
   const f = await fixture(t, { origin });
@@ -339,7 +358,7 @@ test('web: navigation replaces the chat and restores the selected conversation v
   await page.getByRole('button', { name: 'Variante précédente', exact: true }).click();
   await history.getByText('Message original', { exact: true }).waitFor();
   assert.equal(await history.getByText('Message modifié', { exact: true }).count(), 0);
-  await page.getByRole('link', { name: 'Administration' }).click();
+  await (await accountEntry(page, 'Administration')).click();
   await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
   assert.equal(await page.getByRole('main', { name: 'Chat privé' }).count(), 0);
   await tabTitle('Utilisateurs · Administration · Gaia');
@@ -475,7 +494,7 @@ test('web: the search opened while the page updates after an answer keeps its te
   await f.complete('Deuxième message');
   const page = await signedInPage(t, f, { port, origin });
   const log = page.getByRole('log');
-  const gauge = percent => page.locator('.workspace-account summary').getByText(`${percent} % de crédits consommés`, { exact: true }).waitFor();
+  const gauge = percent => accountButton(page).getByText(`${percent} % de crédits consommés`, { exact: true }).waitFor();
   const history = page.getByRole('navigation', { name: 'Historique privé' });
   const search = page.getByRole('searchbox', { name: 'Rechercher une conversation' });
   const notices = page.getByText(/atteint 80/);
@@ -525,6 +544,16 @@ test('web: the search opened while the page updates after an answer keeps its te
   await page.getByText('Vous avez atteint 80\u00a0% de votre limite de crédits IA.').waitFor();
   await page.getByText('L’entreprise a atteint 80\u00a0% de son enveloppe de crédits IA.').waitFor();
   assert.equal(await notices.count(), 2);
+
+  // The head of the menu of the account says who is signed in and, in the chat only, the credits its line shows.
+  const inChat = await openAccountMenu(page);
+  await inChat.getByText(email, { exact: true }).waitFor();
+  await inChat.getByText('90 % de crédits consommés', { exact: true }).waitFor();
+  await inChat.getByRole('menuitem', { name: 'Réglages', exact: true }).click();
+  await page.getByRole('heading', { name: 'Réglages', exact: true }).waitFor();
+  const inSettings = await openAccountMenu(page);
+  await inSettings.getByText(email, { exact: true }).waitFor();
+  assert.equal(await page.getByText(/de crédits consommés/).count(), 0, 'les crédits ne se lisent que dans le chat');
 });
 
 // The send button under the mouse takes the hover of the primary button of the espace (DESIGN.md, survol-principal).
@@ -603,23 +632,34 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   assert.equal(new URL(page.url()).search, '?new=1');
   assert.equal(await barWidth(), 64);
 
-  // Administration and Réglages open folded, their command in relief; « Espace de travail » comes with them.
-  assert.equal(await page.getByRole('link', { name: 'Espace de travail' }).count(), 0);
+  // The bottom of the rail keeps the initials only in the chat (#345): Administration, Réglages and « Donner
+  // votre avis » are entries of the menu of the account, which the initials open.
+  const railCommands = () => bar.getByRole('button').or(bar.getByRole('link')).evaluateAll(commands => commands.map(command => command.getAttribute('aria-label')));
+  assert.deepEqual(await railCommands(), ['Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation', `Compte : ${email}`]);
+  // Administration and Réglages open folded from that menu; « Espace de travail » comes with them, above the
+  // initials. There the menu says who is signed in, without the credits: only the chat knows them.
   for (const [name, path] of [['Administration', '/administration'], ['Réglages', '/reglages']]) {
-    await page.getByRole('link', { name, exact: true }).click();
+    await (await accountEntry(page, name)).click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
     assert.equal(new URL(page.url()).pathname, path);
     await hydrated(show);
     assert.equal(await barWidth(), 64);
-    assert.equal(await page.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
-    assert.equal(await page.getByRole('link', { name: 'Espace de travail', exact: true }).count(), 1);
+    assert.deepEqual(await railCommands(), ['Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation', 'Espace de travail', `Compte : ${email}`]);
+    const menu = await openAccountMenu(page);
+    await menu.getByText(email, { exact: true }).waitFor();
+    assert.equal(await menu.getByText(/crédits consommés/).count(), 0, name);
+    // The entry of the page shown looks as the others: no mark.
+    assert.equal(await menu.getByRole('menuitem', { name, exact: true }).getAttribute('aria-current'), null, name);
+    assert.equal(await menu.locator('[aria-checked], [aria-selected="true"], [aria-current]').count(), 0, name);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
   }
   // From there, the loupe and « + » lead to the chat, the cursor in their field, the bar still folded.
   await page.getByRole('link', { name: 'Rechercher', exact: true }).click();
   await page.getByRole('heading', { name: 'Recherche', exact: true }).waitFor();
   assert.equal(await hasFocus(search), true);
   assert.equal(await barWidth(), 64);
-  await page.getByRole('link', { name: 'Réglages', exact: true }).click();
+  await (await accountEntry(page, 'Réglages')).click();
   await page.getByRole('heading', { name: 'Réglages', exact: true }).waitFor();
   const newLink = page.getByRole('link', { name: 'Nouvelle conversation', exact: true });
   await hydrated(newLink);
@@ -628,24 +668,29 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   await page.waitForFunction(() => document.activeElement?.getAttribute('placeholder') === 'Écrivez votre demande');
   assert.equal(await barWidth(), 64);
 
-  // The initials open the menu of the account, with what the open bar shows on this page.
-  // From the keyboard: served by `next dev`, the page has the indicator of Next.js over its bottom left corner.
-  await page.getByRole('button', { name: `Compte : ${email}` }).press('Enter');
-  const account = page.getByRole('dialog', { name: 'Compte' });
+  // The initials open the menu of the account on the right of the rail, with what the line of the account
+  // shows on this page: in its head the address and, in the chat, the credits consumed; then its entries in
+  // their order, a line before « Se déconnecter ».
+  const account = await openAccountMenu(page);
   await account.getByText(email, { exact: true }).waitFor();
-  await account.getByRole('button', { name: 'Se déconnecter' }).waitFor();
   const credits = /\d+ % de crédits consommés/;
   const creditsInMenu = credits.exec(await account.innerText())?.[0];
+  assert.deepEqual(await account.getByRole('menuitem').allInnerTexts(), ['Réglages', 'Administration', 'Donner votre avis', 'Se déconnecter']);
+  const line = (await account.getByRole('separator').boundingBox()).y;
+  assert.ok(line > (await account.getByRole('menuitem', { name: 'Donner votre avis' }).boundingBox()).y, 'filet après « Donner votre avis »');
+  assert.ok(line < (await account.getByRole('menuitem', { name: 'Se déconnecter' }).boundingBox()).y, 'filet avant « Se déconnecter »');
+  assert.ok((await page.locator('.gaia-account-menu').boundingBox()).x >= 64, 'menu du compte à droite de la bande');
   await page.keyboard.press('Escape');
   await account.waitFor({ state: 'detached' });
+  await focusOnAccount(page);
 
-  // « Donner votre avis » opens its fenêtre directly, and takes the focus back when it closes.
-  const opinion = page.getByRole('button', { name: 'Donner votre avis', exact: true });
-  await opinion.press('Enter');
+  // « Donner votre avis » closes the menu and opens its fenêtre; the initials take the focus back when it closes.
+  await (await accountEntry(page, 'Donner votre avis')).click();
   await page.getByRole('dialog').getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+  assert.equal(await accountMenu(page).count(), 0);
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
-  assert.equal(await hasFocus(opinion), true);
+  await focusOnAccount(page);
   assert.equal(await barWidth(), 64);
 
   // Only the button shows the bar again; open, it stays so after a reload.
@@ -658,7 +703,26 @@ test('web: folded into its rail, the sidebar stays folded across pages and reloa
   await fold.waitFor();
   assert.equal(await barWidth(), 280);
   await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Message original', exact: true }).waitFor();
-  assert.equal(credits.exec(await page.locator('.workspace-account summary').innerText())?.[0], creditsInMenu);
+  // Open, the foot of the bar is the line of the account alone, with the same credits; its menu is the same.
+  assert.equal(credits.exec(await accountButton(page).innerText())?.[0], creditsInMenu);
+  for (const name of ['Administration', 'Réglages', 'Espace de travail']) assert.equal(await bar.getByRole('link', { name, exact: true }).count(), 0, name);
+  assert.equal(await bar.getByRole('button', { name: 'Donner votre avis' }).count(), 0);
+  const fromLine = await openAccountMenu(page);
+  assert.deepEqual(await fromLine.getByRole('menuitem').allInnerTexts(), ['Réglages', 'Administration', 'Donner votre avis', 'Se déconnecter']);
+  // Above the line and as wide as it, 13 px above it: 8 px above the line drawn over the foot of the bar.
+  const [row, surface] = [await accountButton(page).boundingBox(), await page.locator('.gaia-account-menu').boundingBox()];
+  assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
+  assert.equal(row.y - (surface.y + surface.height), 13);
+  await page.keyboard.press('Escape');
+  await fromLine.waitFor({ state: 'detached' });
+  // On the Réglages, « Espace de travail » stays a link of the bar, just above the line of the account.
+  await (await accountEntry(page, 'Réglages')).click();
+  await page.getByRole('heading', { name: 'Réglages', exact: true }).waitFor();
+  const workspace = bar.getByRole('link', { name: 'Espace de travail', exact: true });
+  await hydrated(accountButton(page));
+  const [above, under] = [await workspace.boundingBox(), await accountButton(page).boundingBox()];
+  assert.ok(above.y + above.height <= under.y && under.y - (above.y + above.height) <= 16, `« Espace de travail » à ${above.y}, ligne du compte à ${under.y}`);
+  for (const name of ['Administration', 'Réglages']) assert.equal(await bar.getByRole('link', { name, exact: true }).count(), 0, name);
 });
 
 // Where one was (#335). A second press on the command of the page shown, or of what is open, leads back where
@@ -683,7 +747,17 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   // page answers a press or Escape.
   const arrivedOn = async name => {
     await heading(name).waitFor();
-    await hydrated(link(name));
+    await hydrated(accountButton(page));
+  };
+  // An entry of the menu of the account, opened from its line or, bar folded, from the initials.
+  const entry = name => accountEntry(page, name);
+  // The same entry reached from the keyboard: the arrows from the first one, then Enter.
+  const enterEntry = async name => {
+    const menu = await openAccountMenu(page);
+    const names = await menu.getByRole('menuitem').allInnerTexts();
+    for (let press = 0; press < names.indexOf(name); press += 1) await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(expected => document.activeElement?.textContent.trim() === expected, name);
+    await page.keyboard.press('Enter');
   };
   const hasFocus = locator => locator.evaluate(element => document.activeElement === element);
   // Back in the conversation of before: its messages, its address, the cursor in « Écrivez votre demande ».
@@ -711,23 +785,8 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   for (const state of ['ouverte', 'repliée']) {
     const folded = state === 'repliée';
     if (folded) {
-      // The menu of the account left open in the bar closes with it: the bar shown again shows it closed, and
-      // no Escape is spent on closing it under the rail.
-      const fold = page.getByRole('button', { name: 'Replier la barre latérale' });
-      const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
-      const signOut = page.locator('.workspace-account').getByRole('button', { name: 'Se déconnecter' });
-      await page.locator('.workspace-account summary').press('Enter');
-      await signOut.waitFor();
-      await fold.click();
-      await show.click();
-      await fold.waitFor();
-      // Once the bar has faded in: what it holds is hidden until then.
-      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
-      assert.equal(await signOut.isVisible(), false, 'le menu du compte est resté ouvert sous la barre repliée');
-      await page.locator('.workspace-account summary').press('Enter');
-      await signOut.waitFor();
-      await fold.click();
-      await show.waitFor();
+      await page.getByRole('button', { name: 'Replier la barre latérale' }).click();
+      await page.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
     }
     const plus = page.getByRole('button', { name: 'Nouvelle conversation', exact: true });
     const loupe = page.getByRole('button', { name: 'Rechercher', exact: true });
@@ -801,53 +860,34 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     await message.fill('');
 
     // Escape closes first what is open on the page, and does one thing only: the menu of the account, which
-    // gives the focus back to its command, then a dialog. The new conversation stays.
-    // From the keyboard: served by `next dev`, the page has the indicator of Next.js over its bottom left corner.
-    if (folded) {
-      const initials = page.getByRole('button', { name: `Compte : ${email}` });
-      await initials.press('Enter');
-      await page.getByRole('dialog', { name: 'Compte' }).waitFor();
-      await page.keyboard.press('Escape');
-      await page.getByRole('dialog', { name: 'Compte' }).waitFor({ state: 'detached' });
-      await page.waitForFunction(name => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
-    } else {
-      const account = page.locator('.workspace-account');
-      const line = account.locator('summary');
-      const signOut = account.getByRole('button', { name: 'Se déconnecter' });
-      // The line of the account, pressed again, closes its menu.
-      await line.press('Enter');
-      await signOut.waitFor();
-      await line.press('Enter');
-      await signOut.waitFor({ state: 'hidden' });
-      await line.press('Enter');
-      await signOut.waitFor();
-      await signOut.focus();
-      await page.keyboard.press('Escape');
-      await signOut.waitFor({ state: 'hidden' });
-      assert.equal(await hasFocus(line), true);
-    }
+    // gives the focus back to its line (to the initials, bar folded), then a dialog. The new conversation stays.
+    const menu = await openAccountMenu(page);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    await focusOnAccount(page);
     await stays('/?new=1', newConversation);
-    const opinion = page.getByRole('button', { name: 'Donner votre avis', exact: true });
-    await opinion.press('Enter');
+    // « Donner votre avis », here from the keyboard: the menu closes, the fenêtre opens; closed, the focus is
+    // back on what opened the menu.
+    await enterEntry('Donner votre avis');
     await page.getByRole('dialog').getByRole('heading', { name: 'Votre avis sur Gaia' }).waitFor();
+    assert.equal(await accountMenu(page).count(), 0, state);
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await stays('/?new=1', newConversation);
-    await page.waitForFunction(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim()) === 'Donner votre avis');
+    await focusOnAccount(page);
     // Nothing is open any more: Escape leads back.
     await message.focus();
     await page.keyboard.press('Escape');
     await backInConversation();
 
-    // The Réglages and the Administration are whole pages: Escape never leaves them. Space follows a link of
-    // the bar as a press does.
-    await link('Réglages').focus();
-    await page.keyboard.press('Space');
+    // The Réglages and the Administration are whole pages, reached from the menu of the account, from the
+    // keyboard as with the mouse: Escape never leaves them.
+    await enterEntry('Réglages');
     await arrivedOn('Réglages');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await stays('/reglages', heading('Réglages'));
-    await link('Administration').click();
+    await (await entry('Administration')).click();
     await arrivedOn('Administration');
     await link('Journal').click();
     await page.waitForURL(`${origin}/administration?onglet=journal`);
@@ -858,12 +898,14 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     await page.goBack();
     await page.waitForURL(`${origin}/administration`);
     await stays('/administration', heading('Administration'));
-    // A credit limit in progress would be lost: « Administration » pressed again does nothing.
+    // A credit limit in progress would be lost: the entry of the page shown, « Administration », closes the
+    // menu and the page stays.
     await link('Crédits').click();
     await page.getByRole('button', { name: 'Modifier les limites' }).click();
     const limit = page.getByRole('spinbutton').first();
     await limit.fill('40');
-    await link('Administration').click();
+    await (await entry('Administration')).click();
+    await accountMenu(page).waitFor({ state: 'detached' });
     await stays('/administration?onglet=credits', limit);
     assert.equal(await limit.inputValue(), '40', state);
     await page.getByRole('button', { name: 'Annuler', exact: true }).click();
@@ -873,10 +915,9 @@ test('web: a second press and Escape lead back where one was, bar open and folde
       const back = () => document.activeElement === button ? resolve() : requestAnimationFrame(back);
       back();
     }));
-    // « Administration » pressed again, here by Enter, leads back where one was before entering it, whatever
-    // the tab opened since: the Réglages, the focus on their title.
-    await link('Administration').focus();
-    await page.keyboard.press('Enter');
+    // The entry of the page shown, « Administration », here by Enter, leads back where one was before entering
+    // it, whatever the tab opened since: the Réglages, the focus on their title, not on the account.
+    await enterEntry('Administration');
     await backOnPage('Réglages', '/reglages');
     // From there the loupe and « + » lead to the chat, and back: Escape closes the search, « + » pressed again
     // leaves the new conversation.
@@ -889,15 +930,14 @@ test('web: a second press and Escape lead back where one was, bar open and folde
     await newConversation.waitFor();
     await plus.click();
     await backOnPage('Réglages', '/reglages');
-    // « Réglages » pressed again, here by Space: back in the conversation.
-    await link('Réglages').focus();
-    await page.keyboard.press('Space');
+    // The entry « Réglages », on the Réglages, with the mouse: back in the conversation, the cursor in its field.
+    await (await entry('Réglages')).click();
     await backInConversation();
 
     // Reached directly (a link, a bookmark), a page leads back to the last conversation.
     await page.goto(`${origin}/reglages`);
     await arrivedOn('Réglages');
-    await link('Réglages').click();
+    await enterEntry('Réglages');
     await backInConversation('/');
     await page.goto(`${origin}${conversation}`);
     await log.getByText('Message original', { exact: true }).waitFor();
@@ -923,24 +963,125 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   assert.equal(await page.getByRole('searchbox', { name: 'Rechercher une conversation' }).count(), 1);
   await page.keyboard.press('Escape');
   await backInConversation();
+  // The line of the account is the last command behind « Navigation »; its menu is as wide as it, its entries
+  // 44 px high.
   await showCommands();
-  await link('Réglages').click();
+  const phoneMenu = await openAccountMenu(page);
+  const [row, surface] = [await accountButton(page).boundingBox(), await page.locator('.gaia-account-menu').boundingBox()];
+  assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
+  for (const item of await phoneMenu.getByRole('menuitem').all()) assert.equal((await item.boundingBox()).height, 44, await item.innerText());
+  await phoneMenu.getByRole('menuitem', { name: 'Réglages', exact: true }).click();
   await heading('Réglages').waitFor();
   await showCommands();
-  await link('Réglages').click();
+  await (await entry('Réglages')).click();
   await backInConversation();
-  // Escape closes « Navigation » first. The menu of the account left open behind it is hidden with it, and
-  // takes no Escape: the next one leaves the new conversation.
+  // Escape does one thing at a time: it closes the menu of the account first, the focus back on its line, then
+  // « Navigation »; only the next one leaves the new conversation.
   await showCommands();
-  await page.locator('.workspace-account summary').press('Enter');
-  await page.locator('.workspace-account').getByRole('button', { name: 'Se déconnecter' }).waitFor();
   await plus.click();
   await newConversation.waitFor();
+  await showCommands();
+  const open = await openAccountMenu(page);
+  await page.keyboard.press('Escape');
+  await open.waitFor({ state: 'detached' });
+  await focusOnAccount(page);
+  await page.getByRole('button', { name: 'Navigation', expanded: true }).waitFor();
+  await stays('/?new=1', newConversation);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Navigation', expanded: false }).waitFor();
   await stays('/?new=1', newConversation);
   await page.keyboard.press('Escape');
   await backInConversation();
+});
+
+// The menu of the account (#345): what it offers depends on who is signed in and on the espace; « Se déconnecter »
+// waits in the menu left open, and what was asked outlives the menu.
+test('web: the menu of the account offers the Administration to an administrateur d’entreprise only, and « Donner votre avis » only where the espace collects avis; signing out waits in the open menu, says a refusal even once the menu is closed, then leads to the sign-in screen', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const entriesOf = menu => menu.getByRole('menuitem').allInnerTexts();
+  const entry = (menu, name) => menu.getByRole('menuitem', { name, exact: true });
+  await page.goto(origin);
+  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  // An administrateur d’entreprise, in an espace that does not collect avis d’utilisateur.
+  const menu = await openAccountMenu(page);
+  assert.deepEqual(await entriesOf(menu), ['Réglages', 'Administration', 'Se déconnecter']);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+
+  // A membre, invited and signed in from a browser of their own: no « Administration ».
+  const member = 'membre.variants@example.test';
+  const invited = await f.request('/api/admin/invitations', { email: member, role: 'member', designer: false });
+  assert.ok(invited.ok, await invited.clone().text());
+  const token = new URLSearchParams(new URL((await invited.json()).invitationUrl).hash.slice(1)).get('token');
+  const asMember = (path, body) => fetch(`http://127.0.0.1:${f.port}${path}`, { method: 'POST', signal: AbortSignal.timeout(10_000),
+    headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await asMember('/api/invitations/accept', { token, password })).status, 204);
+  const session = await asMember('/api/auth/sign-in/email', { email: member, password });
+  assert.equal(session.status, 200);
+  const context = await page.context().browser().newContext();
+  t.after(() => context.close());
+  await context.addCookies(session.headers.getSetCookie().map(value => value.split(';')[0])
+    .map(pair => ({ name: pair.slice(0, pair.indexOf('=')), value: pair.slice(pair.indexOf('=') + 1), url: origin })));
+  const memberPage = await context.newPage();
+  memberPage.setDefaultTimeout(15_000);
+  await memberPage.goto(origin);
+  const memberMenu = await openAccountMenu(memberPage, member);
+  await memberMenu.getByText(member, { exact: true }).waitFor();
+  assert.deepEqual(await entriesOf(memberMenu), ['Réglages', 'Se déconnecter']);
+  await context.close();
+
+  // Signing out, while the espace does not answer: the menu stays open, its entry says « Déconnexion… » with the
+  // ring in place of its pictogram, and a second press or Enter asks nothing more.
+  const asked = [];
+  const hold = async answer => {
+    const release = Promise.withResolvers();
+    await page.route('**/api/auth/sign-out', async route => {
+      asked.push(route.request().method());
+      await release.promise;
+      await route.fulfill({ status: answer });
+    }, { times: 1 });
+    return release.resolve;
+  };
+  const refuse = await hold(503);
+  const open = await openAccountMenu(page);
+  await entry(open, 'Se déconnecter').click();
+  const waiting = entry(open, 'Déconnexion…');
+  await waiting.waitFor();
+  assert.deepEqual(await entriesOf(open), ['Réglages', 'Administration', 'Déconnexion…']);
+  assert.equal(await waiting.locator('svg').count(), 0);
+  await waiting.click();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  assert.equal(await open.isVisible(), true);
+  assert.deepEqual(asked, ['POST']);
+  // Refused: the entry is « Se déconnecter » again in the menu still open, and the notification comes down.
+  refuse();
+  const refusal = page.getByRole('alertdialog');
+  await refusal.getByText('Déconnexion non confirmée', { exact: true }).waitFor();
+  await refusal.getByText('Réessayez dans un instant.', { exact: true }).waitFor();
+  await entry(open, 'Se déconnecter').waitFor();
+  assert.equal(await open.isVisible(), true);
+  assert.equal(new URL(page.url()).pathname, '/');
+
+  // Closing the menu while the espace answers cancels nothing: refused again, the notification comes down all the
+  // same; the menu opened again offers « Se déconnecter ».
+  const refuseAgain = await hold(503);
+  await entry(open, 'Se déconnecter').click();
+  await waiting.waitFor();
+  await refusal.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await open.waitFor({ state: 'detached' });
+  await focusOnAccount(page);
+  refuseAgain();
+  await refusal.getByText('Déconnexion non confirmée', { exact: true }).waitFor();
+  assert.deepEqual(asked, ['POST', 'POST']);
+
+  // The espace confirms: the sign-in screen replaces the page.
+  await (await accountEntry(page, 'Se déconnecter')).click();
+  await page.getByRole('heading', { name: 'Connexion', exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/connexion');
 });
 
 async function assertPrimaryHover(button) {
@@ -1126,7 +1267,9 @@ test('web: on a touch screen of a phone, the commands of the chat reach 44 px an
   const title = page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Message original', exact: true });
   await title.waitFor();
   assert.equal(await height(rowOf(title)), 34, 'Ligne de l’historique sur ordinateur');
-  assert.equal(await height(page.getByRole('link', { name: 'Réglages' })), 34, 'Lien de la barre sur ordinateur');
+  // An entry of the menu of the account is 32 px high on a computer, 44 px on a phone (#345).
+  assert.equal(await height(await accountEntry(page, 'Réglages')), 32, 'Entrée du menu du compte sur ordinateur');
+  await page.keyboard.press('Escape');
   const { withTouchPage, assertTouchZones } = await import('../../../scripts/recette-touch-zone.mjs');
   await withTouchPage(page, `${origin}/?thread=${f.id}`, async (touch) => {
     touch.setDefaultTimeout(15_000);
@@ -1137,7 +1280,10 @@ test('web: on a touch screen of a phone, the commands of the chat reach 44 px an
     const touchTitle = history.getByRole('button', { name: 'Message original', exact: true });
     await touchTitle.waitFor();
     assert.equal(await height(rowOf(touchTitle)), 44, 'Ligne de l’historique au téléphone');
-    assert.equal(await height(touch.getByRole('link', { name: 'Réglages' })), 44, 'Lien de la barre au téléphone');
+    await accountButton(touch).tap();
+    assert.equal(await height(accountMenu(touch).getByRole('menuitem', { name: 'Réglages', exact: true })), 44, 'Entrée du menu du compte au téléphone');
+    await touch.keyboard.press('Escape');
+    await accountMenu(touch).waitFor({ state: 'detached' });
     await assertTouchZones([
       [history.getByRole('button', { name: 'Actions sur Message original' }), 32],
       [touch.getByRole('button', { name: /Nouvelle conversation/ }), 40],

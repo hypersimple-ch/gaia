@@ -1,22 +1,18 @@
 "use client";
 
-import { Button, focusPageTitle, GaiaSidebar, Pictogram, useShownAgain, type GaiaSidebarCommand } from '@gaia/ui';
+import { ActionToast, Button, focusPageTitle, GaiaAccountLine, GaiaSidebar, Pictogram, useShownAgain, type GaiaAccountEntry, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { whereBack, workspacePageOf } from '../../lib/return-rule';
 import { sidebarPreference } from '../../lib/sidebar-preference';
 import { currentAddress, unsavedText, workspaceTrail } from '../../lib/workspace-return';
-import { SignOutForm } from './sign-out-form';
+import { useSignOut } from './sign-out';
 import { WorkspaceFeedback, type WorkspaceFeedbackHandle } from './workspace-feedback';
 import './workspace-sidebar.css';
-
-// Whether an element shows: not in a part of the page that is not displayed (the commands behind « Navigation »,
-// closed), nor hidden with the bar folded into its rail.
-const shows = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
 
 export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedback, children, creditLabel, defaultCollapsed, railTop, onEscape }: {
   email: string; admin: boolean; section?: 'chat' | 'administration' | 'reglages';
   children: ReactNode; creditLabel?: string;
-  /** The espace collects avis d’utilisateur: « Donner votre avis » shows above the account. */
+  /** The espace collects avis d’utilisateur: « Donner votre avis » is an entry of the menu of the account. */
   collectsFeedback: boolean;
   /** The bar arrives folded into its rail: what the browser kept (lib/sidebar-preference). */
   defaultCollapsed: boolean;
@@ -32,7 +28,7 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const feedback = useRef<WorkspaceFeedbackHandle>(null);
-  const account = useRef<HTMLDetailsElement>(null);
+  const signOut = useSignOut();
   const bar = useRef<HTMLDivElement>(null);
 
   // The brand is laid over the open bar (workspace-sidebar.css). With the name under the logo (#235) it has no
@@ -57,7 +53,8 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
   // Shown again as the browser kept it (the Back button): where one was is read again for the page shown.
   useShownAgain(() => { workspaceTrail.arrive(workspacePageOf(currentAddress())); });
 
-  // A link of the bar or of its rail is pressed (#335, lib/return-rule). Another page a second press leaves:
+  // A link of the bar, of its rail or of the menu of the account is pressed (#335, lib/return-rule): the
+  // Réglages and the Administration are entries of that menu. Another page a second press leaves:
   // the application notes where one is, and the browser goes on. The page shown, pressed again: back where one
   // was before entering it, whatever the tab opened since; nowhere while a typed text would be lost.
   function follow(link: HTMLAnchorElement, event: { preventDefault: () => void }) {
@@ -73,19 +70,15 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
   }
 
   // Escape closes first what is open, and does one thing only (#335): what took it before it reaches the page
-  // (a dialog, a menu, a title being renamed), then the commands behind « Navigation » on a phone, then the
-  // menu of the account, which gives the focus back to its line; only then does the chat lead back. It never
-  // folds the bar. A menu of the account left open and hidden since (« Navigation » closed, the bar folded)
-  // takes no Escape: nothing would be seen to close.
+  // (a dialog, a title being renamed, a menu: the menu of the account, which gives the focus back to its line
+  // or to the initials), then the commands behind « Navigation » on a phone; only then does the chat lead
+  // back. It never folds the bar.
   const escape = useRef<(event: KeyboardEvent) => void>(undefined);
   escape.current = event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     if (open) {
       setOpen(false);
       toggleRef.current?.focus();
-    } else if (account.current?.open && shows(account.current)) {
-      account.current.open = false;
-      account.current.querySelector('summary')?.focus();
     } else if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') || !onEscape?.()) return;
     event.preventDefault();
   };
@@ -95,26 +88,27 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     return () => window.removeEventListener('keydown', listen);
   }, []);
   const initials = email.split('@')[0].split(/[._+-]/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('fr');
-  // The rail shows each command of the foot of the bar under the same conditions, in the same order.
-  const railBottom: GaiaSidebarCommand[] = [
-    ...(section !== 'chat' ? [{ id: 'workspace', label: 'Espace de travail', icon: 'gauche', href: '/' } as const] : []),
-    ...(admin ? [{ id: 'administration', label: 'Administration', icon: 'admin', href: '/administration', current: section === 'administration' } as const] : []),
-    { id: 'reglages', label: 'Réglages', icon: 'reglages', href: '/reglages', current: section === 'reglages' },
-    ...(collectsFeedback ? [{ id: 'feedback', label: 'Donner votre avis', icon: 'avis', onPress: (trigger: HTMLElement) => feedback.current?.open(trigger) } as const] : []),
+  // The rail shows what the foot of the bar shows: « Espace de travail » out of the chat, then the account.
+  const railBottom: GaiaSidebarCommand[] = section !== 'chat' ? [{ id: 'workspace', label: 'Espace de travail', icon: 'gauche', href: '/' }] : [];
+  // The menu of the account (#345), the same from its line and from the initials of the rail. The entry of the
+  // page shown has no mark: pressed, it leads back where one was (`follow`). « Donner votre avis » opens its
+  // fenêtre, which gives the focus back to what opened the menu. « Se déconnecter » keeps the menu open while
+  // the espace answers.
+  const entries: GaiaAccountEntry[] = [
+    { id: 'reglages', label: 'Réglages', icon: 'reglages', href: '/reglages' },
+    ...(admin ? [{ id: 'administration', label: 'Administration', icon: 'admin', href: '/administration' } as const] : []),
+    ...(collectsFeedback ? [{ id: 'avis', label: 'Donner votre avis', icon: 'avis', onAction: (trigger: HTMLElement) => feedback.current?.open(trigger) } as const] : []),
+    { id: 'sortie', label: 'Se déconnecter', icon: 'sortie', lineBefore: true, pendingLabel: 'Déconnexion…', pending: signOut.pending, onAction: () => { void signOut.ask(); } },
   ];
   return <GaiaSidebar
     className="workspace-sidebar"
     label="Navigation principale"
     defaultCollapsed={defaultCollapsed}
-    // Folded, the bar closes the menu of its account: shown again, it shows it closed.
-    onCollapsedChange={collapsed => {
-      sidebarPreference.remember(collapsed);
-      if (collapsed && account.current) account.current.open = false;
-    }}
+    onCollapsedChange={sidebarPreference.remember}
     keptCollapsed={sidebarPreference.collapsed}
     onFollow={follow}
-    // Its menu shows what the account of the open bar shows on the same page.
-    rail={{ top: railTop, bottom: railBottom, account: { initials, address: email, detail: creditLabel, action: <SignOutForm /> } }}
+    // The credits consumed, under the address: where the page knows them, in the chat.
+    rail={{ top: railTop, bottom: railBottom, account: { initials, address: email, detail: creditLabel, entries } }}
   >
     <div ref={bar} className="workspace-sidebar-bar">
       <Button ref={toggleRef} className="workspace-navigation-toggle" aria-expanded={open} aria-controls={id} onPress={() => setOpen(!open)}>
@@ -126,15 +120,13 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
         }}>{children}</div>
         <div className="workspace-account-area">
           {section !== 'chat' && <a className="workspace-nav-link" href="/"><Pictogram name="gauche" /> Espace de travail</a>}
-          {admin && <a className="workspace-nav-link" aria-current={section === 'administration' ? 'page' : undefined} data-sidebar-current={section === 'administration' || undefined} href="/administration"><Pictogram name="admin" />Administration</a>}
-          <a className="workspace-nav-link" aria-current={section === 'reglages' ? 'page' : undefined} data-sidebar-current={section === 'reglages' || undefined} href="/reglages"><Pictogram name="reglages" />Réglages</a>
-          {collectsFeedback && <WorkspaceFeedback ref={feedback} section={section} />}
-          <details ref={account} className="workspace-account">
-            <summary><span aria-hidden="true" className="workspace-avatar">{initials}</span><span className="workspace-identity"><span>{email}</span>{creditLabel && <small>{creditLabel}</small>}</span><Pictogram name="chevrons" /></summary>
-            <SignOutForm />
-          </details>
+          {/* The menu of the account opens 8 px above the line of this foot: 13 px above the line of the account. */}
+          <div className="workspace-account"><GaiaAccountLine menuOffset={13} /></div>
         </div>
       </div>
+      {collectsFeedback && <WorkspaceFeedback ref={feedback} section={section} />}
+      {/* Out of the menu of the account: said even if the menu was closed while the espace answered. */}
+      <ActionToast title={signOut.failed ? 'Déconnexion non confirmée' : undefined} description="Réessayez dans un instant." error onDismiss={signOut.dismiss} />
     </div>
   </GaiaSidebar>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionToast, Button, GaiaModal, GaiaTextArea, Pictogram, restoreTriggerFocus } from '@gaia/ui';
+import { ActionToast, GaiaModal, GaiaTextArea, restoreTriggerFocus } from '@gaia/ui';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { sessionFetch } from '../../lib/session-fetch';
@@ -13,20 +13,21 @@ const adminPages = { users: 'administration-utilisateurs', credits: 'administrat
 const emptyMessage = 'Écrivez votre message avant d’envoyer.';
 const notSent = 'Le message n’est pas parti. Votre texte est gardé : réessayez.';
 
-/** What opens the fenêtre from elsewhere: the command of the rail, which takes the focus back when it closes. */
+/**
+ * What opens the fenêtre: « Donner votre avis », an entry of the menu of the account (#345). It gives what
+ * opened that menu, the line of the account or the initials of the rail, which takes the focus back when the
+ * fenêtre closes.
+ */
 export type WorkspaceFeedbackHandle = { open: (trigger: HTMLElement) => void };
 
-/**
- * « Donner votre avis », the last entry above the account, and the fenêtre « Votre avis sur Gaia » (#224).
- * Folded, the bar opens the same fenêtre from its rail (#333), through `ref`.
- */
+/** The fenêtre « Votre avis sur Gaia » (#224) and its notification. It has no command of its own: `ref` opens it. */
 export function WorkspaceFeedback({ section = 'chat', ref }: {
   section?: 'chat' | 'administration' | 'reglages';
   ref?: Ref<WorkspaceFeedbackHandle>;
 }) {
   const id = useId();
   const params = useSearchParams();
-  // The command that opened the fenêtre: its entry of the bar, or the one of the rail.
+  // What opened the menu of the account the fenêtre was asked from: its line, or the initials of the rail.
   const trigger = useRef<HTMLElement | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const request = useRef<AbortController | null>(null);
@@ -102,7 +103,6 @@ export function WorkspaceFeedback({ section = 'chat', ref }: {
   }
 
   return <>
-    <Button className="workspace-nav-link" aria-haspopup="dialog" onPress={event => show(event.target as HTMLElement)}><Pictogram name="avis" />Donner votre avis</Button>
     <GaiaModal title="Votre avis sur Gaia" isOpen={open} isPending={busy} hasUnsavedText={message.trim() !== ''} onClose={close}
       description="Un problème, une idée, une remarque : écrivez-nous. L’équipe Gaia lit chaque message."
       actions={[

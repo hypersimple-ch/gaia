@@ -9,6 +9,7 @@ import pg from 'pg';
 import * as administration from '../../../scripts/check-design/administration.mjs';
 import { bodyOf } from '../../../scripts/check-design/answers.mjs';
 import * as connexion from '../../../scripts/check-design/connexion.mjs';
+import { accountMenuOf } from '../../../scripts/recette-account-menu.mjs';
 
 const { Pool } = pg;
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -1425,7 +1426,8 @@ test('web recipe: Nouvelle conversation opens /?new=1 lazily and first send is a
   await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
   assert.deepEqual(await (await tenant.request('/api/chat/threads', { cookie })).json(), []);
 
-  await page.getByRole('link', { name: 'Administration' }).click();
+  // « Administration » is an entry of the menu of the account (#345).
+  await accountMenuOf(page, { keyboard: true }).choose('Administration');
   await page.getByRole('heading', { name: 'Administration', exact: true }).waitFor();
   await page.getByRole('link', { name: 'Nouvelle conversation' }).click();
   await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();

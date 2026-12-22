@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { email } from '../../provider/test/google-identity-fixture.mjs';
 import tenants from '../../../scripts/recette-tenants.json' with { type: 'json' };
+import { accountMenuOf } from '../../../scripts/recette-account-menu.mjs';
 import { createWorkspaceInvitation } from '../../../scripts/recette-cli.mjs';
 import { deploymentRefusal } from '../../../scripts/recette-refusal.mjs';
 
@@ -325,8 +326,8 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     assert.equal(await googleButton(page).count(), 0);
     await page.goto(a.origin);
     await assertMember(page);
-    await page.locator('.workspace-account summary').click();
-    await button(page, 'Se déconnecter').click();
+    // « Se déconnecter » is the last entry of the menu of the account (#345).
+    await accountMenuOf(page).choose('Se déconnecter');
     await heading(page, 'Connexion').waitFor();
     assert.equal((await me(page, a)).status(), 401);
     code = 'renamed'; // same stable Google subject, changed external email

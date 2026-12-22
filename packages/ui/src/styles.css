@@ -2125,10 +2125,6 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   font-size: 0.875rem;
   font-weight: 600;
 }
-/* The menu of the account, right of the rail (DESIGN.md, menu): who is signed in, then what the menu offers. */
-.gaia-sidebar-account { display: grid; gap: 0.375rem; outline: none; }
-.gaia-sidebar-account-identity { display: grid; gap: 0.125rem; padding: 0.5rem 0.625rem 0.375rem; font-size: 0.875rem; overflow-wrap: anywhere; }
-.gaia-sidebar-account-identity > small { color: var(--muted); font-size: 0.8125rem; }
 
 /* The line of the account, at the foot of the open bar (DESIGN.md, account-button and « Menu du compte », #345):
    the initials in their pill, the address over a line of detail, and `chevrons`. The pill is centred on the
@@ -2170,7 +2166,8 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
    head, in grey, who is signed in; each entry has its pictogram of 18 px in grey, or the ring while it waits.
    Its lines of text are 1.4 high: an entry is 32 px. */
 .gaia-account-menu { line-height: 1.4; }
-.gaia-account-menu[data-from="line"] { inline-size: var(--trigger-width); }
+/* As wide as the line of the account, on a phone too: the line already stands within the screen. */
+.gaia-account-menu[data-from="line"] { inline-size: var(--trigger-width); max-inline-size: none; }
 .gaia-account-menu-head {
   display: grid;
   gap: 1px;

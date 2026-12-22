@@ -747,6 +747,11 @@ const box = async (locator) => {
 // Once what the last press started is over: the bar at its width, the rail or the bar faded in.
 const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
 const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
+// The account of the bar (#345): its line at the foot of the open bar, its initials in the rail, and their menu.
+const account = 'Compte : lea.martin@example.test';
+const accountLine = (page) => bar(page).getByRole('button', { name: account });
+const accountMenu = (page) => page.getByRole('menu', { name: 'Compte', exact: true });
+const colourOf = (locator, property = 'color') => locator.evaluate((element, name) => getComputedStyle(element)[name], property).then(hex);
 
 test('the button of the bar folds it into a rail of 64 px and shows it again: it says which, stays at the same height and keeps the focus', async (t) => {
   const page = await openBench(browser, '/barre');
@@ -867,21 +872,22 @@ test('a command of the rail shows its label in a tooltip on its right, under the
   assert.equal(await touch.getByRole('tooltip').count(), 0);
 });
 
-test('the initials open the menu of the account on the right of the rail; Escape closes it and gives the focus back to them', async (t) => {
+test('the initials open the menu of the account of the application on the right of the rail; Escape closes it and gives the focus back to them', async (t) => {
   const page = await openBench(browser, '/barre-repliee');
   t.after(() => page.close());
-  const initials = page.getByRole('button', { name: 'Compte : lea.martin@example.test' });
+  const initials = accountLine(page);
   assert.equal(await initials.textContent(), 'LM');
   await initials.click();
-  const menu = page.getByRole('dialog', { name: 'Compte' });
+  const menu = accountMenu(page);
   await menu.waitFor();
   assert.equal(await initials.getAttribute('aria-expanded'), 'true');
-  await menu.getByText('lea.martin@example.test').waitFor();
-  await menu.getByText('12 % de crédits consommés').waitFor();
-  await menu.getByRole('button', { name: 'Se déconnecter' }).waitFor();
-  // On the right of the rail, 8 px from it, and inside the page.
+  // In its head, in grey, who is signed in; then the entries of the application, lines of menu and no button.
+  for (const text of ['lea.martin@example.test', '12 % de crédits consommés']) assert.equal(await colourOf(menu.getByText(text, { exact: true })), '#5b6270', text);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Réglages', 'Administration', 'Donner votre avis', 'Se déconnecter']);
+  assert.equal(await page.getByRole('button', { name: 'Se déconnecter' }).count(), 0);
+  // On the right of the rail, 8 px from it, as wide as a menu, and inside the page.
   const surface = await box(page.locator('.gaia-dropdown'));
-  assert.equal(surface.x, 72);
+  assert.deepEqual([surface.x, surface.width], [72, 280]);
   assert.ok(surface.y + surface.height <= 768 - 12, `bas du menu à ${surface.y + surface.height}`);
   assert.equal(await page.getByRole('tooltip').count(), 0);
   // Under their open menu the initials keep their size: the press that opened it is over.
@@ -891,7 +897,14 @@ test('the initials open the menu of the account on the right of the rail; Escape
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
   // The focus comes back once the menu has left the page.
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte : lea.martin@example.test');
+  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, account);
+  assert.equal((await box(bar(page))).width, 64);
+  // An entry that opens something is given the initials, to which the focus is back: the bar stays folded.
+  await page.keyboard.press('Enter');
+  await menu.getByRole('menuitem', { name: 'Donner votre avis' }).click();
+  await page.getByText(`Dernière commande : Donner votre avis, depuis « ${account} »`).waitFor();
+  await menu.waitFor({ state: 'detached' });
+  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, account);
   assert.equal((await box(bar(page))).width, 64);
 });
 
@@ -1121,8 +1134,8 @@ test('the bar tells its application each link followed by a plain press, of the 
 test('a second press on the initials closes the menu of the account, and leaves the focus on them', async (t) => {
   const page = await openBench(browser, '/barre-repliee');
   t.after(() => page.close());
-  const initials = page.getByRole('button', { name: 'Compte : lea.martin@example.test' });
-  const menu = page.getByRole('dialog', { name: 'Compte' });
+  const initials = accountLine(page);
+  const menu = accountMenu(page);
   await initials.click();
   await menu.waitFor();
   // Where the initials are: under their open menu, the rest of the page is out of reach of anything but a press.
@@ -1236,12 +1249,7 @@ test('shown again as the browser kept it, the bar takes the state the browser ke
 
 // The line of the account and its menu (#346, /barre-console-ouverte, /barre-console and /barre-compte): at the
 // foot of the open bar, the line shows who is signed in; a press opens the menu of the account above it. Folded,
-// the initials of the rail open the same menu on its right. The bar of the application (/barre, /barre-repliee)
-// keeps the form before it until it takes the menu in turn (#347).
-const account = 'Compte : lea.martin@example.test';
-const accountLine = (page) => bar(page).getByRole('button', { name: account });
-const accountMenu = (page) => page.getByRole('menu', { name: 'Compte', exact: true });
-const colourOf = (locator, property = 'color') => locator.evaluate((element, name) => getComputedStyle(element)[name], property).then(hex);
+// the initials of the rail open the same menu on its right.
 
 test('the foot of the open bar is the line of the account; a press opens its menu above it, as wide as it, 8 px above the line of the foot', async (t) => {
   const page = await openBench(browser, '/barre-console-ouverte');

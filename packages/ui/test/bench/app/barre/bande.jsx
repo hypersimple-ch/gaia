@@ -3,12 +3,14 @@
 import { useRef, useState } from "react";
 import { ActionButton, ActionToast, GaiaSidebar, focusPageTitle } from "../../../../src";
 
-// The bar that folds into a rail (#333), with a trial rail: the commands of the application, one page in
-// progress, and an account. The page says what a command did and what the bar told its application: its state,
-// and each link followed. As an application does for the page in progress (#335), it keeps the page when
-// « Administration » is pressed, and puts the focus on its title. It keeps the state of the bar as a browser
-// does, for all its pages: another page may fold the bar or show it again (the two buttons that say so), and
-// the bar reads it when the browser shows this page again. « Action de la page » ends with a notification.
+// The bar that folds into a rail (#333), with a trial rail: commands that are buttons and links, at the top and
+// at the bottom, one page in progress, and an account with the entries of the application (#345): its initials
+// open the menu of the account on the right of the rail. The page says what a command did and what the bar told
+// its application: its state, and each link followed. As an application does for the page in progress (#335),
+// it keeps the page when « Administration » is pressed, and puts the focus on its title. It keeps the state of
+// the bar as a browser does, for all its pages: another page may fold the bar or show it again (the two buttons
+// that say so), and the bar reads it when the browser shows this page again. « Action de la page » ends with a
+// notification.
 export function Bande({ defaultCollapsed = false }) {
   const kept = useRef(defaultCollapsed);
   const [notice, setNotice] = useState("");
@@ -43,7 +45,12 @@ export function Bande({ defaultCollapsed = false }) {
             initials: "LM",
             address: "lea.martin@example.test",
             detail: "12 % de crédits consommés",
-            action: <ActionButton variant="primary" fullWidth onPress={() => setDone("Se déconnecter")}>Se déconnecter</ActionButton>,
+            entries: [
+              { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
+              { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
+              { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} »`) },
+              { id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, onAction: () => setDone("Se déconnecter") },
+            ],
           },
         }}
       >
