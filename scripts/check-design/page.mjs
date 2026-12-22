@@ -491,9 +491,12 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
   // pixel off the middle of its box, eats into that room without cutting a letter. A hidden, visually hidden
   // or exempted text, and the value of a field, are left out, and so is the name of the company when it ends in
   // « … » because it needs to (see neededEllipsis). The edge of the screen clips no text of what is out of reach
-  // under a modal box: a drawer pushes the page aside, past that edge, for as long as it is open.
+  // under an open modal box: a drawer pushes the page aside, past that edge, for as long as it is open. Without
+  // such a box, a text that is inert or hidden from assistive technologies is seen all the same, and is cut as
+  // it looks.
   function clippedTexts() {
     const found = [];
+    const boxes = openModalBoxes();
     const logoShown = Boolean(logo) && [...document.querySelectorAll('img')]
       .some((image) => image.src === logo && image.complete && image.naturalWidth > 0 && (shown(image) || maskOf(image)));
     const range = document.createRange();
@@ -507,7 +510,7 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
         return [...range.getClientRects()];
       });
       const box = clipOf(element, 'x');
-      const across = box?.screen && unseen(element) ? null : box;
+      const across = box?.screen && unseen(element) && boxes.some((modal) => !modal.contains(element)) ? null : box;
       const down = clipOf(element, 'y');
       const cutDown = (line) => down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05;
       const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5)) || cutDown(line));
@@ -1006,6 +1009,13 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
   // Out of reach: inert, or hidden from assistive technologies, as what lies under a modal dialog is.
   function unseen(element) {
     return Boolean(element.closest('[inert], [aria-hidden="true"]'));
+  }
+
+  // The modal boxes open on the page: a dialog shown and itself within reach, which holds the rest of the page
+  // out of reach (a dialog, a drawer). React Aria writes no aria-modal: it makes what lies under its box inert.
+  function openModalBoxes() {
+    return [...document.querySelectorAll('dialog:modal, [aria-modal="true"], [role="dialog"], [role="alertdialog"]')]
+      .filter((box) => shown(box) && !unseen(box));
   }
 
   // Inside a clipped box of at most one pixel, as a visually hidden control or text is.

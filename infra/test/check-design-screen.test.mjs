@@ -2341,21 +2341,45 @@ test('texte-coupe: an ellipsis, a disabled control and the edge of the screen cl
   ]);
 });
 
-test('texte-coupe: the edge of the screen does not clip the text of a page pushed aside under a modal box, out of reach; a box of that page still does', async (t) => {
-  const pushed = (reach) => `
-    <style>body { overflow-x: clip }</style>
-    <div ${reach} style="translate: 326px 0">
-      <p style="white-space: nowrap">Une page poussée de côté par un tiroir</p>
-      <p style="width: 100px; overflow: hidden; white-space: nowrap">Coupé par sa boîte sous le tiroir</p>
-    </div>`;
+// A page pushed aside, past the edge of the screen: one text the edge cuts, one its own box cuts. `reach` says
+// how the page is out of reach (inert, hidden from assistive technologies) and `box` is what lies above it.
+const pushedPage = (reach, box = '') => `
+  <style>body { overflow-x: clip }</style>
+  ${box}
+  <div ${reach} style="translate: 326px 0">
+    <p style="white-space: nowrap">Une page poussée de côté par un tiroir</p>
+    <p style="width: 100px; overflow: hidden; white-space: nowrap">Coupé par sa boîte sous le tiroir</p>
+  </div>`;
+const drawerBox = (attributes) => `<div ${attributes} aria-label="Navigation" style="position: fixed; inset: 0 64px 0 0; background: #FFFFFF"></div>`;
+const cutByItsBox = ['texte-coupe p « Coupé par sa boîte sous le tiroir »'];
+const cutByBoth = ['texte-coupe p « Une page poussée de côté par un tiroir »', ...cutByItsBox];
+
+test('texte-coupe: the edge of the screen does not clip the text of a page pushed aside under an open modal box, out of reach; a box of that page still does', async (t) => {
   for (const reach of ['inert', 'aria-hidden="true"']) {
-    assert.deepEqual(await screenRule(t, 'texte-coupe', pushed(reach)), ['texte-coupe p « Coupé par sa boîte sous le tiroir »'], reach);
+    for (const box of ['role="dialog"', 'role="alertdialog"', 'role="dialog" aria-modal="true"']) {
+      assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox(box))), cutByItsBox, `${reach}, ${box}`);
+    }
   }
-  // Within reach, the same page is cut by the edge of the screen.
-  assert.deepEqual(await screenRule(t, 'texte-coupe', pushed('')), [
-    'texte-coupe p « Une page poussée de côté par un tiroir »',
-    'texte-coupe p « Coupé par sa boîte sous le tiroir »',
-  ]);
+  // Within reach, the same page is cut by the edge of the screen, under a box or not.
+  assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage('')), cutByBoth);
+  assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage('', drawerBox('role="dialog"'))), cutByBoth);
+});
+
+test('texte-coupe: without a modal box open above it, a text that is inert or only hidden from assistive technologies is clipped by the edge of the screen as any other', async (t) => {
+  for (const reach of ['aria-hidden="true"', 'inert']) {
+    // No box at all: a text one sees, hidden from a screen reader (initials, a decoration), is cut as it looks.
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach)), cutByBoth, `${reach}, sans boîte`);
+    // A box that is not open, or is itself out of reach, holds nothing under it.
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox('role="dialog" hidden'))), cutByBoth, `${reach}, boîte fermée`);
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox('role="dialog" inert'))), cutByBoth, `${reach}, boîte hors d’atteinte`);
+    // Nor does a box that is not a modal one: a region, a menu.
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox('role="region"'))), cutByBoth, `${reach}, une région`);
+  }
+  // A text hidden from assistive technologies inside the open box itself is not under it.
+  assert.deepEqual(await screenRule(t, 'texte-coupe', `
+    <style>body { overflow-x: clip }</style>
+    <div role="dialog" aria-label="Navigation"><p aria-hidden="true" style="margin-left: 300px; white-space: nowrap">Coupé dans la boîte elle-même</p></div>`),
+  ['texte-coupe p « Coupé dans la boîte elle-même »']);
 });
 
 // A button on white under forced colours, drawn with the given style.
