@@ -81,7 +81,8 @@ function MarkdownCodeBlock({ children }: ComponentPropsWithoutRef<"pre">) {
   return (
     <div className="gaia-markdown-code-block">
       <div className="gaia-markdown-code-toolbar">
-        <span className="gaia-markdown-code-status" role="status">
+        {/* A copy made, the pictogram is a tick for two seconds; « Copié » is said to screen readers, not shown. */}
+        <span className="gaia-visually-hidden" role="status">
           {copied ? "Copié" : ""}
         </span>
         <TooltipTrigger>
@@ -93,7 +94,7 @@ function MarkdownCodeBlock({ children }: ComponentPropsWithoutRef<"pre">) {
               void controller.copy(codeText, { fallbackMessage: "Copie impossible." });
             }}
           >
-            <Pictogram name="copier" />
+            <Pictogram name={copied ? "coche" : "copier"} />
           </Button>
           <Tooltip className="gaia-tooltip">Copier</Tooltip>
         </TooltipTrigger>

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export type PictogramName =
-  | "memoire" | "admin" | "reglages" | "chevrons" | "sortie" | "plus" | "loupe" | "haut"
+  | "memoire" | "admin" | "reglages" | "chevrons" | "sortie" | "plus" | "loupe" | "haut" | "bas"
   | "copier" | "refaire" | "gauche" | "droite" | "chevron" | "plus3" | "crayon" | "corbeille"
   | "doc" | "tableau" | "courriel" | "conv" | "lien" | "coche" | "demi" | "croix" | "alerte"
   | "info" | "oeil" | "cadenas" | "trombone" | "dossier" | "cle" | "retour" | "avis" | "barre";

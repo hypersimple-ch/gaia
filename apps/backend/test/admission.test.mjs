@@ -1194,7 +1194,8 @@ test('web recipe: a private chat submits free text, streams, stops and copies it
   await page.getByRole('button', { name: 'Arrêter' }).click();
   await page.getByText('Génération arrêtée.').waitFor();
   await page.getByRole('button', { name: 'Copier' }).click();
-  await page.getByText('Copié', { exact: true }).waitFor();
+  // A copy made, « Copier » draws a tick (#369).
+  await page.getByRole('button', { name: 'Copier' }).locator('use[href$="#coche"]').waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Résumé fictif.');
   await page.reload();
   await page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button').first().click();

@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionToast, Button, GaiaModal, GaiaSpinner, GaiaTitleField, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, Separator, useGaiaSidebarDrawer, type GaiaTitleFieldClose } from '@gaia/ui';
+import { ActionToast, Button, GaiaModal, GaiaSkeleton, GaiaSpinner, GaiaTitleField, Input, Label, Menu, MenuItem, MenuTrigger, Pictogram, Popover, SearchField, Separator, useGaiaSidebarDrawer, type GaiaTitleFieldClose } from '@gaia/ui';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { writtenNumber } from '@gaia/provisioning/format';
 
@@ -8,6 +8,8 @@ import { groupHistory, historyDate, type HistoryThread } from './history-groups'
 import { sessionFetch } from '../../lib/session-fetch';
 export type { HistoryThread } from './history-groups';
 export type HistoryAction = { kind: 'delete'; thread: HistoryThread } | { kind: 'all' };
+/** The history of the bar: not read yet, read, or its reading failed. */
+export type HistoryReading = 'loading' | 'read' | 'failed';
 
 /** The field that renames a conversation where its title is shown, in its row or in the header (DESIGN.md). */
 export function ConversationTitleField({ title, multiline, onSave, onClose }: { title: string; multiline?: boolean; onSave: (title: string) => Promise<void>; onClose: (how: GaiaTitleFieldClose) => void }) {
@@ -130,8 +132,8 @@ function HistoryRow({ thread, selected, disabled, navigate, renaming, onRename, 
   </div>;
 }
 
-export function ChatHistory({ threads, selected, disabled, navigate, setAction, renaming, onRename, onRenameClose, rename }: {
-  threads: HistoryThread[]; selected?: string; disabled: boolean; navigate: (id?: string) => void;
+export function ChatHistory({ threads, reading, selected, disabled, navigate, setAction, renaming, onRename, onRenameClose, rename }: {
+  threads: HistoryThread[]; reading: HistoryReading; selected?: string; disabled: boolean; navigate: (id?: string) => void;
   /** A deletion is asked: its dialog and what it says stand out of the bar (HistoryDeletion). */
   setAction: (action?: HistoryAction) => void;
   /** The conversation renamed in its row, if one is. */
@@ -144,7 +146,10 @@ export function ChatHistory({ threads, selected, disabled, navigate, setAction, 
   const choose = (id?: string) => { drawer?.close(); navigate(id); };
   return <>
     <div className="chat-history">
-      {!threads.length && <><h2>Conversations</h2><p className="chat-history-status">Vos conversations apparaîtront ici.</p></>}
+      {/* Not read yet (#367): three lines of skeleton. Its sentence is for a history read and empty: a reading
+          that failed shows neither, « Historique indisponible. » says it above the message. */}
+      {reading === 'loading' ? <div className="chat-history-skeleton" aria-hidden="true"><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /></div>
+        : reading === 'read' && !threads.length && <><h2>Conversations</h2><p className="chat-history-status">Vos conversations apparaîtront ici.</p></>}
       <nav aria-label="Historique privé">
       {groupHistory(threads).map(group => <section key={group.label}>
         <h2>{group.label}</h2>

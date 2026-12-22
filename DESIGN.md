@@ -250,6 +250,22 @@ components:
     textColor: "{colors.blanc}"
     rounded: "{rounded.controle}"
     size: "36px"
+  # « Revenir en bas », au-dessus de la zone de saisie du chat : rond, blanc, en relief (ombre flottante).
+  button-to-end:
+    backgroundColor: "{colors.blanc}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    size: "36px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
+  # Survolé, il prend le fond du bouton secondaire survolé.
+  button-to-end-survol:
+    backgroundColor: "{colors.survol-secondaire}"
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.controle}"
+    size: "36px"
+    borderColor: "{colors.gris-contour}"
+    borderWidth: "1px"
   button-icon:
     textColor: "{colors.gris-texte}"
     rounded: "{rounded.controle}"
@@ -382,6 +398,18 @@ components:
     textColor: "{colors.obsidienne}"
     rounded: "{rounded.bulle} {rounded.bulle} {rounded.bulle-coin} {rounded.bulle}"
     padding: "10px 16px"
+  # Squelette d’une conversation qui s’ouvre : une bulle à droite, puis cinq lignes de 46, 96, 88, 93 et 62 % de large.
+  conversation-skeleton-bubble:
+    backgroundColor: "{colors.gris-filet}"
+    rounded: "{rounded.bulle} {rounded.bulle} {rounded.bulle-coin} {rounded.bulle}"
+    height: "64px"
+  conversation-skeleton-line:
+    backgroundColor: "{colors.gris-filet}"
+    height: "14px"
+  # Squelette de l’historique qui charge : trois lignes de 72, 54 et 83 % de large.
+  history-skeleton-line:
+    backgroundColor: "{colors.gris-filet}"
+    height: "14px"
   source-chip:
     backgroundColor: "{colors.blanc}"
     textColor: "{colors.obsidienne}"
@@ -822,6 +850,7 @@ selecteurs:
   button-tertiary: ['.gaia-action-button[data-variant="ghost"]']
   button-destructive: ['.gaia-action-button[data-variant="destructive"]']
   button-send: [".chat-send"]
+  button-to-end: [".chat-to-end"]
   button-icon: [".gaia-icon-button:not(.gaia-refresh)", ".chat-history-search > button", ".chat-history-menu", ".chat-copy", ".inventory-more"]
   button-refresh: [".gaia-refresh"]
   button-close-hidden: [".gaia-hidden-close"]
@@ -838,6 +867,9 @@ selecteurs:
   model-trigger: [".chat-model-trigger"]
   suggestion: [".chat-ideas button"]
   user-bubble: [".chat-user .chat-message-text"]
+  conversation-skeleton-bubble: [".chat-skeleton .chat-skeleton-bubble"]
+  conversation-skeleton-line: [".chat-skeleton .gaia-skeleton:not(.chat-skeleton-bubble)"]
+  history-skeleton-line: [".chat-history-skeleton .gaia-skeleton"]
   source-chip: prevue
   source-number: prevue
   brand-name: [".gaia-brand-name"]
@@ -930,6 +962,12 @@ exceptions:
   - selecteur: ".gaia-drawer-page"
     regle: "contraste-controle"
     raison: "Bout de page à droite du tiroir de navigation : il se reconnaît au voile des dialogues qui le couvre (obsidienne à 32 %, sous 3:1), sans contour (#348)."
+  - selecteur: ".chat-message-remade"
+    regle: "contraste-texte"
+    raison: "Messages qui suivent le message en cours de modification : estompés à 50 % le temps de la modification, puisque l'envoi refait la suite (de 3,5:1 pour le texte courant à 2,0:1 pour un lien ou un texte déjà gris). Ils restent sélectionnables, et « Annuler la modification » les rend aussitôt. Décision du responsable du design (#361)."
+  - selecteur: ".chat-to-end"
+    regle: "contraste-controle"
+    raison: "« Revenir en bas » : bouton blanc en relief au-dessus de la conversation (contour gris-contour, sous 3:1) ; sa flèche obsidienne le fait reconnaître. Décision du responsable du design (#361)."
 ---
 
 # Design System: Gaia
@@ -1287,6 +1325,27 @@ texte, sans cadre (`composer-status`) ; seule une erreur garde son cadre
 (`alert-grave`). Si la liste des modèles ne se charge pas, « Modèles indisponibles. »
 en `rouge-texte` prend la place du menu « Modèle », suivi de « Réessayer », bouton
 tertiaire ; le menu revient à sa place quand la liste arrive.
+
+Au-dessus de la zone de saisie, la conversation s’efface sur ses 32 derniers pixels au lieu d’être coupée net.
+Dès qu’on est remonté dans la conversation, un bouton rond à pictogramme seul (`bas`, 36 px, blanc, contour
+`gris-contour`, ombre flottante), nommé « Revenir en bas », se place au milieu, 12 px au-dessus de la zone de
+saisie ; un appui ramène à la fin (fiche `button-to-end`). Pendant que Gaia écrit, la page ne suit la réponse
+que si l’on est resté en bas.
+
+Le choix entre les versions d’une réponse (« 1 / 2 ») suit « Régénérer », dans la même rangée. Dans le chat,
+après une copie, le pictogramme `copier` devient `coche` pendant deux secondes ; « Copié » n’est pas affiché, il
+est annoncé aux lecteurs d’écran.
+
+Une conversation qui s’ouvre montre tout de suite son titre et un squelette à la place des messages ;
+l’historique qui charge montre trois lignes de squelette (fiches `conversation-skeleton-bubble`,
+`conversation-skeleton-line` et `history-skeleton-line`). « Vos conversations apparaîtront ici. » ne s’affiche
+que pour un historique vide.
+
+Le message en cours de modification est entouré d’un anneau `nuit` de 2 px, détaché de 2 px ; les messages qui
+le suivent sont estompés comme un contrôle désactivé, puisque l’envoi refait la suite. Celui qui porte le focus
+du clavier s’affiche en entier, pour que l’anneau de focus reste visible.
+
+Sur un écran tactile, Entrée va à la ligne dans la zone de saisie et seul le bouton envoie.
 
 Pendant que Gaia travaille, l’indicateur de travail (`work-indicator`) accompagne ce
 qu’elle fait : l’anneau de Gaia, à plat, à 20 px, dans la couleur de l’espace. Avant

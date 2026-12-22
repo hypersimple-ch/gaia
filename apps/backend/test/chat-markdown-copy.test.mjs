@@ -203,8 +203,10 @@ test('web: assistant copy button copies clean plain text without markdown syntax
   await copyButton.waitFor();
   await page.getByRole('button', { name: 'Envoyer' }).waitFor();
 
+  // A copy made, « Copier » draws a tick for two seconds (#369).
+  const copyTick = copyButton.locator('use[href$="#coche"]');
   const assertCopiedPlainText = async () => {
-    await assistantArticle.getByText('Copié', { exact: true }).waitFor();
+    await copyTick.waitFor();
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
     assert.equal(clipboard, expectedPlainText);
     assert.doesNotMatch(clipboard, /\*\*|~~|^#|```|<script>|<b>|Copier le code|Copié/m);
@@ -215,7 +217,7 @@ test('web: assistant copy button copies clean plain text without markdown syntax
   await assertCopiedPlainText();
 
   // Wait for transient confirmation to reset, then activate via Enter.
-  await assistantArticle.getByText('Copié', { exact: true }).waitFor({ state: 'detached' });
+  await copyTick.waitFor({ state: 'detached' });
   await page.evaluate(() => navigator.clipboard.writeText(''));
   await copyButton.focus();
   assert.equal(await copyButton.evaluate(element => document.activeElement === element), true);
@@ -223,7 +225,7 @@ test('web: assistant copy button copies clean plain text without markdown syntax
   await assertCopiedPlainText();
 
   // Wait for transient confirmation to reset, then activate via Space.
-  await assistantArticle.getByText('Copié', { exact: true }).waitFor({ state: 'detached' });
+  await copyTick.waitFor({ state: 'detached' });
   await page.evaluate(() => navigator.clipboard.writeText(''));
   await copyButton.press('Space');
   await assertCopiedPlainText();

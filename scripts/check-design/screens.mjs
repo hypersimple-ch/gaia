@@ -280,8 +280,8 @@ export async function dialogLeft(page, dialog, opener) {
 }
 
 // From here on, the page never fires the timers of a second or more it starts, so that what leaves on its own
-// after a while stays while the state is inspected, as a held request keeps a state waiting: « Copié », two
-// seconds. Shorter timers, which a click or a transition may need, still fire, and so do those already started.
+// after a while stays while the state is inspected, as a held request keeps a state waiting: the tick of a copy,
+// two seconds. Shorter timers, which a click or a transition may need, still fire, and so do those already started.
 export async function holdTimers(page) {
   await page.evaluate(() => {
     const start = window.setTimeout;
@@ -458,6 +458,14 @@ async function shownConversation(page) {
 async function openConversation(page) {
   await shownConversation(page);
   await page.getByRole('navigation', { name: 'Variantes de conversation' }).waitFor();
+}
+
+// The conversation open at its top, its end farther than a screen: « Revenir en bas », which it returns.
+async function scrolledUp(page) {
+  await openConversation(page);
+  const toEnd = page.getByRole('button', { name: 'Revenir en bas', exact: true });
+  await toEnd.waitFor();
+  return toEnd;
 }
 
 // An action under a message of the open conversation: one of Gaia's (`Gaia`) or of the member's (`Vous`).
@@ -989,6 +997,40 @@ export const screens = [
           await messageAction(page, 'Vous', 'Modifier').click();
           await page.getByText('Modification d’un message').waitFor();
           await page.getByRole('button', { name: 'Envoyer la modification' }).waitFor();
+          // The message modified is ringed; Gaia's answer comes after it, and fades (#369).
+          await page.getByRole('article', { name: 'Vous' }).locator('~ article[aria-label="Gaia"]').first().waitFor();
+        },
+      },
+      {
+        // A conversation longer than its screen opens at its top (#368): « Revenir en bas » stands above the
+        // message, at rest, then with the focus of the keyboard.
+        etat: 'repos', variante: 'remonté dans la conversation',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) { await scrolledUp(page); },
+      },
+      {
+        etat: 'repos', variante: 'remonté dans la conversation, focus',
+        path: conversationPath, reponses: withConversation,
+        async reached(page) {
+          const toEnd = await scrolledUp(page);
+          // From the message and back: the keyboard gives the focus, and the conversation stays where it is.
+          await toEnd.focus();
+          await page.keyboard.press('Tab');
+          await page.keyboard.press('Shift+Tab');
+          await toEnd.and(page.locator(':focus-visible')).waitFor();
+        },
+      },
+      {
+        // Under the pointer, which holds it: hovering each control in turn brings those of Gaia's answer into
+        // view, which takes the conversation to its end, where « Revenir en bas » is no longer shown.
+        etat: 'repos', variante: 'remonté dans la conversation, survol',
+        path: conversationPath, reponses: withConversation, survol: true,
+        async reached(page) {
+          const toEnd = await scrolledUp(page);
+          // As a hand moves a mouse: the pointer moves in the page, then enters the button.
+          await page.mouse.move(1, 1);
+          await toEnd.hover();
+          await toEnd.and(page.locator('[data-hovered]')).waitFor();
         },
       },
       {
@@ -1002,20 +1044,25 @@ export const screens = [
         },
       },
       {
-        // The history is still asked: nothing can be written yet.
+        // The history is still asked: nothing can be written yet, and three lines of skeleton stand for it in
+        // the bar (#367); on a phone, in the drawer.
         etat: 'chargement', variante: 'historique',
         reponses: { ...withHistory, [threadsRequest]: held },
         async reached(page) {
           await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
           await page.locator('.chat-field textarea[disabled]').waitFor();
+          await openNavigation(page);
+          await page.locator('.chat-history-skeleton .gaia-skeleton').nth(2).waitFor();
         },
       },
       {
+        // The conversation is still asked (#367): its title, from the history, and a skeleton for its messages.
         etat: 'chargement', variante: 'conversation',
         path: conversationPath,
         reponses: { ...withHistory, [eventsRequest]: held },
         async reached(page) {
-          await page.getByRole('heading', { name: 'Conversation privée', level: 1 }).waitFor();
+          await page.getByRole('heading', { name: chat.conversation.title, level: 1 }).waitFor();
+          await page.locator('.chat-skeleton .gaia-skeleton').nth(5).waitFor();
           await modelChosen(page);
         },
       },
@@ -1222,15 +1269,16 @@ export const screens = [
         },
       },
       {
-        // « Copié » would leave after two seconds, before the state is inspected: the page's timers are held
-        // first. The page writes the answer to its clipboard.
+        // The tick « Copier » draws (#369) would leave after two seconds, before the state is inspected: the
+        // page's timers are held first. The page writes the answer to its clipboard.
         etat: 'réussite', variante: 'copié',
         path: conversationPath, reponses: withConversation,
         async reached(page) {
           await openConversation(page);
           await holdTimers(page);
-          await messageAction(page, 'Gaia', 'Copier').click();
-          await page.getByText('Copié', { exact: true }).waitFor();
+          const copy = messageAction(page, 'Gaia', 'Copier');
+          await copy.click();
+          await copy.locator('use[href$="#coche"]').waitFor();
         },
       },
       {
