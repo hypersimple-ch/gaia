@@ -170,7 +170,8 @@ try {
   await withTouchPage(page, `${origin}/`, async touchPage => {
     const more = touchPage.getByRole('button', { name: /^Plus d’actions pour / }).first();
     await assertTouchZones([
-      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 40],
+      // « Menu » is 44 px itself (#348).
+      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 44],
       [touchPage.getByRole('link', { name: 'Créer un espace', exact: true }), 40],
       [more, 32],
       // An icon-only button is 32 px on a touch screen too, in its zone of 44 px (DESIGN.md, button-icon, #249).
@@ -221,7 +222,7 @@ try {
   // Assistance is hidden until it exists (#56, #205).
   assert.equal(await settings.getByRole('link', { name: 'Assistance' }).count(), 0);
   assert.equal(new URL(page.url()).origin, origin);
-  // Still the console's header: at 390 px, its name sits in the closed « Menu » drawer.
+  // Still the console's header: at 390 px, its name sits in the drawer behind « Menu », closed.
   await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
   await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await expectRows('Jura');

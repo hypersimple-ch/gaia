@@ -1140,13 +1140,15 @@ async function replay(page) {
     }
     await assertIconOnly();
     const link = page.getByRole('navigation', {name:'Console fournisseur'}).getByRole('link', {name:'Espaces'});
-    // On a phone, the navigation is in the « Menu » drawer, closed until it is opened.
-    const menu = page.getByRole('button', {name:/^(Menu|Fermer)$/});
+    // On a phone, the navigation is in the drawer behind « Menu » (#348), closed until it is opened.
+    const menu = page.getByRole('button', {name:'Menu', exact:true});
+    const drawer = page.getByRole('dialog', {name:'Navigation', exact:true});
     if (width === 390) {
       if (await link.isVisible()) throw Error('Navigation visible avant l’ouverture du tiroir à 390 px');
       await menu.click();
-      equal(await menu.getAttribute('aria-expanded'), 'true', 'Tiroir « Menu » ouvert');
-      equal(await menu.innerText(), 'Fermer', 'Bouton du tiroir ouvert');
+      await drawer.waitFor();
+      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+      equal((await drawer.boundingBox()).width, 326, 'Tiroir « Menu » de 326 px à 390 px');
     }
     await link.hover();
     equal(await rendered(link, 'text-decoration-line'), 'none', 'Lien de navigation sans soulignement au survol');
@@ -1156,9 +1158,8 @@ async function replay(page) {
     equal(await link.getAttribute('aria-current'), 'page', 'Lien Espaces courant');
     if (width === 390) {
       await page.keyboard.press('Escape');
-      await link.waitFor({state:'hidden'});
+      await drawer.waitFor({state:'detached'});
       await waitForFocus(menu);
-      equal(await menu.innerText(), 'Menu', 'Échap ferme le tiroir « Menu »');
       equal(await menu.getAttribute('aria-expanded'), 'false', 'Tiroir « Menu » fermé par Échap');
     }
   }

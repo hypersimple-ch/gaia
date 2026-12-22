@@ -300,30 +300,51 @@ try {
   await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
   assert.equal((await sidebar(page).boundingBox()).width, 64);
 
-  // Under 60rem nothing changes, even for a browser that kept the bar folded: no rail, no button of the bar,
-  // the navigation behind « Menu ».
+  // Under 60rem the bar is a drawer behind « Menu » (#348), even for a browser that kept the bar folded: no rail,
+  // no button of the bar. « Menu », its pictogram alone in a button of 44 px, is left of the logo.
   await page.setViewportSize({ width: 900, height: 900 });
-  await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
+  const menuButton = page.getByRole('button', { name: 'Menu', exact: true });
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  const drawerLine = drawer.getByRole('button', { name: `Compte : ${email}`, exact: true });
+  const openDrawer = async () => {
+    await menuButton.click();
+    await drawer.waitFor();
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+  };
+  await menuButton.waitFor();
   assert.equal(await page.getByRole('button', { name: /barre latérale/ }).count(), 0);
   assert.equal(await page.getByRole('button', { name: `Compte : ${email}` }).count(), 0);
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const [menuBox, logoBox] = [await menuButton.boundingBox(), await sidebar(page).getByRole('link', { name: 'Gaia — Console fournisseur' }).boundingBox()];
+  assert.deepEqual([menuBox.width, menuBox.height, await menuButton.innerText()], [44, 44, '']);
+  assert.ok(logoBox.x >= menuBox.x + menuBox.width, `logo à gauche de « Menu » : ${JSON.stringify({ menuBox, logoBox })}`);
+  assert.equal(await navLinks.count(), 0);
+  // The drawer: 360 px at this width, the whole height; the logo and « Console fournisseur », the pages, the
+  // line of the account at its foot. The page is pushed beside it.
+  await openDrawer();
+  assert.deepEqual(await drawer.boundingBox(), { x: 0, y: 0, width: 360, height: 900 });
+  await drawer.getByRole('link', { name: 'Gaia — Console fournisseur' }).getByText('Console fournisseur', { exact: true }).waitFor();
   assert.deepEqual((await navLinks.allInnerTexts()).map(text => text.trim()), ['Espaces', 'Service IA', 'Avis']);
+  assert.equal(await page.locator('main').evaluate(main => main.getBoundingClientRect().x >= 360), true);
   // The line of the account is under the pages; its menu opens above it. Escape closes the menu first, the
-  // focus back on the line, then « Menu ».
+  // focus back on the line, then the drawer, the focus back on « Menu ».
   assert.equal(await page.getByText('Se déconnecter').count(), 0);
-  await accountLine.click();
+  await drawerLine.click();
   await accountMenu.getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
-  const [lineUnderMenu, surfaceOnTop] = [await accountLine.boundingBox(), await page.locator('.gaia-dropdown').boundingBox()];
+  const [lineUnderMenu, surfaceOnTop] = [await drawerLine.boundingBox(), await page.locator('.gaia-dropdown').boundingBox()];
   assert.deepEqual([surfaceOnTop.x, surfaceOnTop.width], [lineUnderMenu.x, lineUnderMenu.width]);
-  // The logo of this bar has a height that is no whole number of pixels: the menu is placed to the pixel.
   const above = lineUnderMenu.y - (surfaceOnTop.y + surfaceOnTop.height);
   assert.ok(above > 16 && above <= 17, `menu ${above} px au-dessus de la ligne du compte`);
   await page.keyboard.press('Escape');
   await accountMenu.waitFor({ state: 'detached' });
   await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
-  await page.getByRole('button', { name: 'Fermer', exact: true }).waitFor();
+  assert.equal(await drawer.count(), 1);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Menu', exact: true }).waitFor();
+  await drawer.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Menu');
+  // A press on what is left of the page closes it too.
+  await openDrawer();
+  await page.getByRole('button', { name: 'Fermer la navigation', exact: true }).click();
+  await drawer.waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1366, height: 900 });
 
   // Only its button shows the bar again, and the focus follows it; Escape never folds the bar. Open again, the
@@ -423,12 +444,13 @@ try {
   await show.click();
   await fold.waitFor();
   await sidebarWidth(page, 280);
-  // Under 60rem, the same rule for the pages behind « Menu ».
+  // Under 60rem, the same rule for the pages of the drawer behind « Menu »: a page chosen closes it.
   await page.setViewportSize({ width: 900, height: 900 });
   for (const [path, name] of [['/service-ia', 'Service IA'], ['/', 'Espaces']]) {
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await openDrawer();
     await navLinks.filter({ hasText: 'Service IA' }).click();
     await (path === '/' ? backOn : shows)(path, name);
+    assert.equal(await drawer.count(), 0);
   }
   await page.setViewportSize({ width: 1366, height: 900 });
   page.off('console', recordRefusal);
@@ -671,7 +693,8 @@ try {
     const touchProd = touchPage.locator(`#connexion-${prodId}`);
     const touchMenu = touchProd.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
     await assertTouchZones([
-      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 40],
+      // « Menu » is 44 px itself (#348).
+      [touchPage.getByRole('button', { name: 'Menu', exact: true }), 44],
       [touchPage.getByRole('button', { name: 'Déclarer un service IA', exact: true }), 40],
       [touchProd.getByRole('button', { name: 'Remplacer la clé', exact: true }), 40],
       [touchPage.getByRole('button', { name: 'Informations sur Service IA', exact: true }), 32],
@@ -713,7 +736,7 @@ try {
 
   // « Se déconnecter », from the menu of the account, ends the session with the request of before, its token
   // included: from the line of the account of the open bar (#346), then, signed in again, from the initials of
-  // the rail (#334).
+  // the rail (#334); last, from the drawer of a narrow window (#348).
   const signsOut = async (from) => {
     const [request] = await Promise.all([
       page.waitForRequest(sent => sent.url() === `${origin}/api/logout`),
@@ -732,8 +755,14 @@ try {
   await sidebarWidth(page, 64);
   await page.getByRole('button', { name: `Compte : ${email}`, exact: true }).click();
   await signsOut('depuis les initiales de la bande');
+  // Under 60rem, from the drawer behind « Menu » (#348): the menu, then the drawer, leave; then the session ends.
+  await harness.signIn();
+  await page.setViewportSize({ width: 900, height: 900 });
+  await openDrawer();
+  await drawerLine.click();
+  await signsOut('depuis le tiroir');
 
-  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), ligne et menu du compte (#346), second appui qui ramène là où l’on était (#335), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, textes tapés gardés (#344), prix publié vs « — », Alpes/Jura et opérations #178.');
+  console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), ligne et menu du compte (#346), tiroir « Menu » sous 60rem (#348), second appui qui ramène là où l’on était (#335), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, textes tapés gardés (#344), prix publié vs « — », Alpes/Jura et opérations #178.');
 } finally {
   await harness.close();
 }
