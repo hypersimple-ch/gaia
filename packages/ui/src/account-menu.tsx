@@ -8,11 +8,13 @@ import { Popover } from "./hidden-close";
 import { restoreTriggerFocus } from "./modal";
 import { Pictogram, type PictogramName } from "./notice";
 import { useScreenTheme } from "./screen-theme";
+import { useGaiaSidebarDrawer } from "./sidebar-drawer";
 
 /**
  * An entry of the menu of the account: a line of menu with its pictogram. It goes to a page (`href`) or does
  * something (`onAction`, given the line or the initials that opened the menu, to which a dialog gives the
- * focus back). An entry that can wait (`pendingLabel`) keeps the menu open when it is pressed; while its
+ * focus back; from the drawer of a phone, given the button of the drawer, once the drawer has left). An entry
+ * that can wait (`pendingLabel`) keeps the menu open when it is pressed; while its
  * application says it waits (`pending`), it shows that label with the ring and no longer answers.
  */
 export type GaiaAccountEntry = {
@@ -62,6 +64,7 @@ export const tooltipDelay = 300;
 export function AccountMenu({ account, from, offset }: { account: GaiaAccount; from: "line" | "rail"; offset: number }) {
   const theme = useScreenTheme();
   const { onFollow } = useContext(SidebarAccountContext);
+  const drawer = useGaiaSidebarDrawer();
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
@@ -69,14 +72,23 @@ export function AccountMenu({ account, from, offset }: { account: GaiaAccount; f
   const initials = <span className="gaia-sidebar-avatar" aria-hidden="true">{account.initials}</span>;
 
   function run(entry: GaiaAccountEntry) {
-    if (!entry.onAction || entry.pending) return;
+    const { onAction } = entry;
+    if (!onAction || entry.pending) return;
     const button = trigger.current;
-    if (entry.pendingLabel === undefined) {
-      // An entry can open a dialog: the menu leaves the page first, and the focus is back on what opened it.
-      flushSync(() => setOpen(false));
-      button?.focus({ preventScroll: true });
+    // An entry that waits keeps the menu open, and the drawer of a phone with it.
+    if (entry.pendingLabel !== undefined) {
+      if (button) onAction(button);
+      return;
     }
-    if (button) entry.onAction(button);
+    // An entry can open a dialog: the menu leaves the page first, and the focus is back on what opened it. From
+    // the drawer of a phone, the drawer leaves too: the entry acts then, for the button that opened the drawer.
+    flushSync(() => setOpen(false));
+    if (drawer) {
+      drawer.close(opener => onAction(opener));
+      return;
+    }
+    button?.focus({ preventScroll: true });
+    if (button) onAction(button);
   }
   function show(next: boolean) {
     setOpen(next);

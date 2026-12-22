@@ -1979,3 +1979,125 @@ test('under reduced motion a finger does not slide the drawer: the strip of page
   await pageStrip(page).tap();
   await drawerGone(page);
 });
+
+test('from the drawer, an entry of the menu of the account that leads to a page closes the drawer; « Donner votre avis » acts once the drawer has left, for the button of the drawer; Escape closes the menu, then the drawer', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  const line = drawer(page).getByRole('button', { name: account });
+  const choose = async (name) => {
+    await openDrawer(page);
+    await line.click();
+    await accountMenu(page).getByRole('menuitem', { name }).click();
+    await drawerGone(page);
+    assert.equal(await accountMenu(page).count(), 0);
+  };
+  await choose('Réglages');
+  await page.getByText('Lien suivi : #reglages').waitFor();
+  assert.equal(await focusedName(page), 'Navigation');
+  // The page its application keeps (a second press, #335) closes the drawer as well.
+  await choose('Administration');
+  await page.getByText('Lien suivi : #administration').waitFor();
+  assert.equal(new URL(page.url()).hash, '#reglages');
+  await choose('Donner votre avis');
+  await page.getByText('Dernière commande : Donner votre avis, depuis « Navigation », tiroir parti').waitFor();
+  assert.equal(await focusedName(page), 'Navigation');
+
+  // Escape: the menu first, the focus back on the line of the account; then the drawer.
+  await openDrawer(page);
+  await line.focus();
+  await page.keyboard.press('Enter');
+  await accountMenu(page).waitFor();
+  await page.keyboard.press('Escape');
+  await accountMenu(page).waitFor({ state: 'detached' });
+  await frames(page);
+  assert.equal(await focusedName(page), account);
+  assert.equal(await drawer(page).count(), 1);
+  await page.keyboard.press('Escape');
+  await drawerGone(page);
+  assert.equal(await focusedName(page), 'Navigation');
+});
+
+test('« Se déconnecter » leaves the drawer and the menu of the account open while it waits; its refusal is said above the veil, where it can be read and closed', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  await openDrawer(page);
+  await drawer(page).getByRole('button', { name: account }).click();
+  const menu = accountMenu(page);
+  await menu.getByRole('menuitem', { name: 'Se déconnecter' }).click();
+  await menu.getByRole('menuitem', { name: 'Déconnexion…' }).waitFor();
+  await page.getByText('Déconnexions demandées : 1').waitFor({ state: 'attached' });
+  await page.waitForTimeout(400);
+  assert.equal(await menu.isVisible(), true);
+  assert.equal(await drawer(page).count(), 1);
+  assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'true');
+
+  await page.evaluate(() => { window.dispatchEvent(new Event('banc:echec')); });
+  const notice = page.getByRole('region', { name: 'Notifications' });
+  await notice.getByText('Déconnexion non confirmée').waitFor();
+  await settled(page);
+  // Above the veil and the drawer: what is at its place on the screen is the notification itself; and a
+  // screen reader reaches it, the page under the drawer being out of reach.
+  const read = await page.locator('.gaia-action-toast').evaluate((toast) => {
+    const { x, y, width, height } = toast.getBoundingClientRect();
+    return {
+      onTop: toast.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+      hidden: toast.closest('[inert], [aria-hidden="true"]') !== null,
+      pageHidden: document.querySelector('main').closest('[inert]') !== null,
+    };
+  });
+  assert.deepEqual(read, { onTop: true, hidden: false, pageHidden: true });
+  assert.equal(await drawer(page).count(), 1);
+  // Its button shows under the mouse (or with the focus), as on any page.
+  await page.locator('.gaia-action-toast').hover();
+  await notice.getByRole('button', { name: 'Fermer la notification' }).click();
+  await notice.waitFor({ state: 'detached' });
+  assert.equal(await drawer(page).count(), 1);
+  assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'true');
+});
+
+test('made wider than a phone, the screen closes the drawer at once: the bar is back beside the page as it was kept, open or folded', async (t) => {
+  for (const [path, start, shown] of [['/barre-tiroir', 280, 'Replier la barre latérale'], ['/barre-repliee', 64, 'Afficher la barre latérale']]) {
+    const page = await openBench(browser, path, { width: 390, height: 844 });
+    t.after(() => page.close());
+    await openDrawer(page);
+    await page.setViewportSize({ width: 1366, height: 844 });
+    await drawer(page).waitFor({ state: 'detached' });
+    await frames(page);
+    await settled(page);
+    assert.equal(await workArea(page), start, path);
+    assert.equal(await bar(page).getByRole('button', { name: shown }).isVisible(), true, path);
+    assert.equal(await drawerButton(page).isVisible(), false, path);
+    assert.equal(await page.locator('main').evaluate((main) => main.closest('[inert]') !== null), false, path);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'visible', path);
+    // Back to the width of a phone, the drawer is closed: it opens again as before.
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'false', path);
+    assert.equal(await workArea(page), 0, path);
+    await openDrawer(page);
+    assert.deepEqual(await box(drawer(page)), { x: 0, y: 0, width: 326, height: 844 }, path);
+  }
+});
+
+test('in forced colours the button of the drawer and the drawer have their contour', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  await page.emulateMedia({ forcedColors: 'active' });
+  const system = await page.evaluate(() => Object.fromEntries(['ButtonText', 'CanvasText'].map((name) => {
+    const probe = document.body.appendChild(document.createElement('span'));
+    probe.style.color = name;
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return [name, colour];
+  })));
+  const button = await drawerButton(page).evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderTopStyle, style.borderTopWidth, style.borderTopColor];
+  });
+  assert.deepEqual(button, ['solid', '1px', system.ButtonText]);
+  await openDrawer(page);
+  const edge = await drawer(page).evaluate((element) => {
+    const style = getComputedStyle(element);
+    return [style.borderRightStyle, style.borderRightWidth, style.borderRightColor];
+  });
+  assert.deepEqual(edge, ['solid', '1px', system.CanvasText]);
+});

@@ -8,8 +8,9 @@ import { ActionButton, ActionToast, GaiaAccountLine, GaiaDropdown, GaiaModal, Ga
 // closes it; a link; a title to rename, whose field keeps Escape; the menu « … » of a conversation and the dialog
 // it opens, which stay above the open drawer; a history that scrolls; the line of the account at its foot.
 // « Se déconnecter » waits (« Déconnexion… ») until the page is told that it failed (the event « banc:echec »):
-// a notification then says so. The page says what a command did and each link followed; it is higher than the
-// screen, to scroll.
+// a notification then says so. « Donner votre avis » says what it was given to give the focus back to, and whether
+// the drawer was still on the page. The page says what a command did and each link followed; it is higher than
+// the screen, to scroll.
 export default function BarreTiroir() {
   const drawer = useRef(null);
   const field = useRef(null);
@@ -51,7 +52,7 @@ export default function BarreTiroir() {
             entries: [
               { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
               { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
-              { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} »`) },
+              { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} », ${document.querySelector('[role="dialog"]') ? "tiroir encore là" : "tiroir parti"}`) },
               {
                 id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, pendingLabel: "Déconnexion…", pending,
                 onAction: () => { setPending(true); setAsked((count) => count + 1); },

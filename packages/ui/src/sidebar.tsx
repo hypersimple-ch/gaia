@@ -120,13 +120,23 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
       setDrawerOpen(false);
     },
   }), []);
+  // Opened again on its way out (a press on the strip of page), the drawer stays: what waited for it to leave
+  // is given up.
+  function showDrawer(open: boolean) {
+    if (open) afterDrawer.current = [];
+    setDrawerOpen(open);
+  }
   useImperativeHandle(drawer.control, () => control, [control]);
   function drawerExited() {
     // Open again meanwhile (or checked twice by React in development): the drawer stays.
     if (now.current.drawerOpen) return;
     setInDrawer(false);
     const button = drawerButton.current;
-    for (const then of afterDrawer.current.splice(0)) if (button) then(button);
+    const waiting = afterDrawer.current.splice(0);
+    if (!button || waiting.length === 0) return;
+    // The focus is on the button before a dialog opens from it: the dialog gives it back there.
+    button.focus({ preventScroll: true });
+    for (const then of waiting) then(button);
   }
   // Wider than a phone (a tablet turned, a window widened), the drawer has no place: it closes, at once.
   useEffect(() => {
@@ -175,7 +185,7 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
             drawerButton.current?.focus({ preventScroll: true });
             byKeyboard.current = event.pointerType === "keyboard" || event.pointerType === "virtual";
             setInDrawer(true);
-            setDrawerOpen(true);
+            showDrawer(true);
           }}
         >
           <Pictogram name="barre" />
@@ -210,7 +220,7 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
       </aside>
       {inDrawer && (
         <SidebarDrawer open={drawerOpen} topBarUnder={topBarUnder} byKeyboard={byKeyboard.current} control={control} head={drawer.head}
-          onOpenChange={setDrawerOpen} onExited={drawerExited} onClickCapture={follow} onKeyDown={pressBySpace}>
+          onOpenChange={showDrawer} onExited={drawerExited} onClickCapture={follow} onKeyDown={pressBySpace}>
           {children}
         </SidebarDrawer>
       )}
