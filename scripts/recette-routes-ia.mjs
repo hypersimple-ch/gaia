@@ -663,7 +663,7 @@ try {
   await page.getByRole('navigation', { name: 'Fil d’Ariane' }).getByRole('link', { name: 'Espaces', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('vue') === 'invitation-prete' && url.searchParams.get('q') === 'alpes');
   assert.equal(await page.getByRole('searchbox', { name: 'Rechercher un espace' }).inputValue(), 'alpes');
-  assert.match(await page.getByRole('button', { name: /État/i }).innerText(), /Invitation prête/);
+  assert.match(await page.getByRole('button', { name: /État/ }).innerText(), /Invitation prête/);
 
   // Blocked space (Rhône): motivated unavailability, zero Connexions section, zero key input/value.
   await page.goto(`${origin}/workspaces/${blockedSpace.slug}/catalogue`);

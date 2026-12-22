@@ -3,6 +3,7 @@
     {"rule":"contraste-controle","ecran":"console accès","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur les méthodes de connexi… »","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"contraste-controle","ecran":"console avis","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur Avis »","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"contraste-controle","ecran":"console capacités","element":"button#(généré).gaia-button.gaia-icon-button « Informations sur les avis des utilisateu… »","apparence":"Gaia par défaut","couleursForcees":false},
+    {"rule":"contraste-controle","ecran":"console espaces","element":"button#(généré).gaia-button.gaia-icon-button « Explication de l’état de Menuiserie du J… »","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"sans-fiche","ecran":"console accès","element":"a « Espaces »","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"sans-fiche","ecran":"console accès","element":"a.provider-brand « Gaia — Console fournisseur »","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"sans-fiche","ecran":"console accès","element":"a.provider-skip « Aller au contenu »","apparence":"Gaia par défaut","couleursForcees":false},
@@ -58,6 +59,7 @@
     {"rule":"texte","ecran":"console avis","component":"button-icon","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"texte","ecran":"console capacités","component":"button-icon","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"texte","ecran":"console catalogue","component":"button-icon","apparence":"Gaia par défaut","couleursForcees":false},
+    {"rule":"texte","ecran":"console espaces","component":"button-icon","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"typographie","ecran":"console catalogue","component":"select","apparence":"Gaia par défaut","couleursForcees":false},
     {"rule":"typographie","ecran":"console espaces","component":"list-select","apparence":"Gaia par défaut","couleursForcees":false}
   ]

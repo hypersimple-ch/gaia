@@ -600,6 +600,17 @@ export const consoleScreens = [
         },
       },
       {
+        // The explanation of a status, behind the ⓘ that follows it (#363), pinned open by a click: that of a
+        // failed deployment, which says how to get the espace going again.
+        etat: 'menu ouvert', variante: 'explication d’un état',
+        async reached(page) {
+          await listed(page);
+          await hydrated(page, '.gaia-info-button');
+          await row(page, enEchec).getByRole('button', { name: `Explication de l’état de ${enEchec.nom}`, exact: true }).click();
+          await page.locator('.gaia-info-popover').getByRole('note').waitFor();
+        },
+      },
+      {
         // On a phone, « Menu » opens the bar of the console as a drawer that pushes the page (#348); on a
         // laptop, the bar is beside the page.
         etat: 'menu ouvert', variante: 'tiroir Menu',

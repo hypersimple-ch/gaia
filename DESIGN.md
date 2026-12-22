@@ -1198,6 +1198,9 @@ Dans « Espaces », le tableau occupe toute la largeur du contenu ; la recherche
 fait 28 rem au plus, le filtre d’état la suit et « Créer un espace » reste au bord
 droit ; les actions directes de ligne sont du texte souligné, sans
 contour au repos, et les commandes secondaires restent dans le menu à droite.
+Dans la liste des espaces, l’explication d’un état s’ouvre par un bouton ⓘ placé
+après lui. Seule l’action à faire est soulignée ; le nom et l’adresse se soulignent
+au survol et au focus.
 Les cellules d’une ligne s’alignent en haut, leurs premières lignes à la même
 hauteur ; un lien ou une action plus haut qu’une ligne de texte garde sa cible,
 centrée sur cette première ligne. Une action de ligne, lien ou bouton

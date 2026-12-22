@@ -1,4 +1,4 @@
-import { ActionText, GaiaSpinner, Pictogram } from '@gaia/ui';
+import { ActionText, GaiaInfoButton, GaiaSpinner, Pictogram } from '@gaia/ui';
 import { workspaceActionLabel, workspaceActions, workspaceStatuses, type WorkspaceStatusTone } from '../src/inventory';
 import { canEditWorkspaceSettings, type Workspace } from '../src/workspaces';
 import { isRecoveryAction } from '../lib/recovery';
@@ -43,13 +43,19 @@ export function WorkspaceRow({ workspace, csrf }: { workspace: Workspace; csrf: 
       origin={origin ? canEditWorkspaceSettings(workspace) ? <a className="inventory-origin-link" href={origin}>{origin}</a> : <span className="inventory-secondary">{origin}</span> : <span className="inventory-secondary">Non confirmée</span>}
       status={
         <>
-          <span className="inventory-status" data-tone={tone}>
-            {tone === 'progress'
-              ? <GaiaSpinner className="gaia-text-pictogram" />
-              : <Pictogram name={statusIcons[tone]} className="gaia-text-pictogram" />}
-            {label}
+          {/* The status alone, its explanation behind the ⓘ that follows it (#363). An apparence that is not
+              confirmed is a status too: it stays in the open. */}
+          <span className="gaia-heading-info inventory-status-line">
+            <span className="inventory-status" data-tone={tone}>
+              {tone === 'progress'
+                ? <GaiaSpinner className="gaia-text-pictogram" />
+                : <Pictogram name={statusIcons[tone]} className="gaia-text-pictogram" />}
+              {label}
+            </span>
+            <GaiaInfoButton label={`Explication de l’état de ${name}`}>
+              <p>{detail}</p>
+            </GaiaInfoButton>
           </span>
-          <p className="inventory-secondary">{detail}</p>
           {Boolean(brandingUnconfirmed) && <p className="inventory-secondary">Dernière modification de l’apparence non confirmée.</p>}
         </>
       }
