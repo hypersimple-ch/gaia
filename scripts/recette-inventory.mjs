@@ -259,9 +259,14 @@ try {
     const moreBox = await more.boundingBox();
     await touchPage.touchscreen.tap(moreBox.x + moreBox.width / 2, moreBox.y - 4);
     await touchPage.getByRole('menu').waitFor();
+    await touchPage.keyboard.press('Escape');
+    await touchPage.getByRole('menu').waitFor({ state: 'detached' });
+    // The button that clears a search, in its field of 36 px: 32 px as any icon-only button, in its zone (#355).
+    await touchPage.getByRole('searchbox', { name: 'Rechercher un espace' }).fill('jura');
+    await assertTouchZones([[touchPage.getByRole('button', { name: 'Effacer la recherche', exact: true }), 32]]);
   });
   await assertNoTouchZone(page.getByRole('button', { name: /^Plus d’actions pour / }).first());
-  console.log('OK : zone de toucher de 44 px autour des boutons de la page Espaces sur écran tactile, « … » compris ; aucune avec une souris.');
+  console.log('OK : zone de toucher de 44 px autour des boutons de la page Espaces sur écran tactile, « … » et « Effacer la recherche » (32 px, #355) compris ; aucune avec une souris.');
   await selectFilter('Déploiement bloqué');
   await companies.getByRole('link', { name: 'Renseigner le déploiement vérifié', exact: true }).click();
   await page.waitForURL(url => url.hash === '#reprise');

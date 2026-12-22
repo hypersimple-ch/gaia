@@ -686,7 +686,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
       { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: onClose },
       { id: 'preview', label: 'Prévisualiser le changement', variant: 'primary', isDisabled: !canSave || !preview?.hasChanges, onPress: () => { setApproved(false); setMessage(''); setStep('preview'); } },
     ]}>
-    <div className="assignments-edit-fields">
+    <div className="gaia-form">
       <AssignmentFields
         choices={choices}
         model={model}

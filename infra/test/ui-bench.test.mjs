@@ -664,6 +664,100 @@ test('a pressed button sinks to 97 % in 100 ms, ease-out', async (t) => {
   assert.match(pressed.transition, /transform 0\.1s ease-out/);
 });
 
+// A finger laid on `locator` and held there: a list or a menu opens when the finger leaves the screen, while a
+// mouse opens it as soon as its button goes down. Gives what lifts the finger.
+async function layFinger(page, locator) {
+  const box = await locator.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  return () => session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+// The head of a list of the console (/listes): controls of 36 px, a filter of 184 px as « État », a menu « … ».
+test('the button of a list or of a menu sinks under the finger, not while it is open: it keeps its size, in line with what it opens', async (t) => {
+  const page = await openBench(browser, '/listes', { hasTouch: true });
+  t.after(() => page.close());
+  const shown = (locator) => locator.evaluate((element) => {
+    const { left, right, width, height } = element.getBoundingClientRect();
+    return { left, right, width, height };
+  });
+  for (const [button, opened, panel, size, edge] of [
+    [page.getByRole('button', { name: /État/ }), page.getByRole('listbox'), page.locator('.gaia-select-popover'), { width: 184, height: 36 }, 'left'],
+    [page.getByRole('button', { name: 'Plus d’actions pour Alpe' }), page.getByRole('menu'), page.locator('.gaia-dropdown'), { width: 32, height: 32 }, 'right'],
+  ]) {
+    const closed = await shown(button);
+    assert.deepEqual({ width: closed.width, height: closed.height }, size);
+    const lift = await layFinger(page, button);
+    await page.waitForTimeout(300);
+    assert.equal(await button.evaluate((element) => getComputedStyle(element).transform), 'matrix(0.97, 0, 0, 0.97, 0, 0)');
+    await lift();
+    await opened.waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await shown(button), closed);
+    assert.equal((await shown(panel))[edge], closed[edge]);
+    await page.keyboard.press('Escape');
+    await opened.waitFor({ state: 'detached' });
+  }
+});
+
+test('the button that clears a search is 32 px, as far from the end of its field as from its top and its bottom', async (t) => {
+  const page = await openBench(browser, '/listes');
+  t.after(() => page.close());
+  const field = await page.getByRole('searchbox', { name: 'Rechercher un espace' }).boundingBox();
+  const button = await page.getByRole('button', { name: 'Effacer la recherche' }).boundingBox();
+  assert.deepEqual([field.height, button.width, button.height], [36, 32, 32]);
+  assert.deepEqual({ top: button.y - field.y, bottom: field.y + field.height - button.y - button.height, end: field.x + field.width - button.x - button.width },
+    { top: 2, bottom: 2, end: 2 });
+});
+
+// The colours of the pixels of the page at `points` ([x, y], a pixel of the screen for a pixel of the page), read
+// on a photograph of the whole page.
+async function pixels(page, points) {
+  const photograph = (await page.screenshot({ fullPage: true })).toString('base64');
+  return page.evaluate(async ({ photograph, points }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${photograph}`;
+    await image.decode();
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    context.drawImage(image, 0, 0);
+    return points.map(([x, y]) => context.getImageData(x, y, 1, 1).data.slice(0, 3).join(' '));
+  }, { photograph, points });
+}
+
+test('the line between two rows of a table runs straight to both ends, in a stacked table too; the grey header and the ring of the focus keep their corners', async (t) => {
+  const page = await openBench(browser, '/tableaux');
+  t.after(() => page.close());
+  const edges = async (locator) => {
+    const box = await locator.boundingBox();
+    return { left: Math.round(box.x), right: Math.round(box.x + box.width) - 1, top: Math.round(box.y), bottom: Math.round(box.y + box.height) - 1, middle: Math.round(box.x + box.width / 2) };
+  };
+  for (const name of ['Tableau large', 'Tableau empilé']) {
+    const table = page.getByRole('grid', { name });
+    // Under the first row, from 3 px above its last line of pixels to 1 px below: the same colours at both ends as in the middle.
+    const row = await edges(table.getByRole('row', { name: /Alpe Conseil/ }));
+    const column = (x) => [-3, -2, -1, 0, 1].map((offset) => [x, row.bottom + offset]);
+    const read = await pixels(page, [...column(row.left), ...column(row.middle), ...column(row.right)]);
+    const [start, middle, end] = [read.slice(0, 5), read.slice(5, 10), read.slice(10)];
+    assert.equal(new Set(middle).size, 2, `${name} : pas de trait sous la ligne (${middle.join(', ')})`);
+    assert.deepEqual({ start, end }, { start: middle, end: middle }, `${name} : le trait se courbe à ses bouts`);
+  }
+  // The grey header of the wide table: a bar with round corners, grey in its middle, the page at its very corner.
+  const wide = page.getByRole('grid', { name: 'Tableau large' });
+  const header = await edges(wide.getByRole('row', { name: /Entreprise/ }));
+  const [corner, inside] = await pixels(page, [[header.left, header.top], [header.middle, header.top + 4]]);
+  assert.notEqual(corner, inside, 'l’en-tête gris a perdu ses angles');
+  // The ring of the focus round the first cell of a row, reached with the keyboard: its left side is drawn, not its very corners.
+  await wide.getByRole('row', { name: /Alpe Conseil/ }).focus();
+  await page.keyboard.press('ArrowRight');
+  const cell = wide.getByRole('rowheader', { name: 'Alpe Conseil' });
+  assert.equal(await cell.evaluate((element) => element === document.activeElement), true);
+  const ringed = await edges(cell);
+  const [side, top, bottom, within] = await pixels(page, [
+    [ringed.left, Math.round((ringed.top + ringed.bottom) / 2)], [ringed.left, ringed.top], [ringed.left, ringed.bottom], [ringed.left + 20, ringed.top + 6]]);
+  assert.notEqual(side, within, 'pas d’anneau de focus autour de la cellule');
+  assert.equal([top, bottom].includes(side), false, 'l’anneau de focus a perdu ses angles');
+});
+
 test('the loading ring turns once in 700 ms, linear: one ring for the whole of @gaia/ui', async (t) => {
   const page = await openBench(browser, '/mouvements');
   t.after(() => page.close());
