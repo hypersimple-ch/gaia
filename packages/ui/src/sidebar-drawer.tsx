@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { startDrawerSwipe, type DrawerSwipe } from "./drawer-swipe";
@@ -136,7 +136,34 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
   // React Aria looks for the transition of the frame as soon as it is told: the drawer is closed at once.
   const closeNow = useRef(() => {});
   closeNow.current = () => flushSync(() => onOpenChange(false));
-  const swipe = useCallback((frame: HTMLDivElement | null) => (frame ? followFinger(frame, () => closeNow.current()) : undefined), []);
+  const frame = useRef<HTMLElement | null>(null);
+  const swipe = useCallback((element: HTMLDivElement | null) => {
+    frame.current = element;
+    if (!element) return undefined;
+    const stop = followFinger(element, () => closeNow.current());
+    return () => {
+      frame.current = null;
+      stop();
+    };
+  }, []);
+
+  // What had the focus may be gone, and the focus with it: a dialog opened from a menu of the drawer closes, and
+  // the entry it would give the focus back to is no longer there. The key then reaches the page, not the drawer:
+  // Escape closes the drawer all the same, unless a window opened above it holds it out of reach.
+  const close = useRef(onOpenChange);
+  close.current = onOpenChange;
+  useEffect(() => {
+    if (!open) return;
+    const lost = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (!frame.current || frame.current.closest('[inert], [aria-hidden="true"]')) return;
+      event.preventDefault();
+      close.current(false);
+    };
+    document.addEventListener("keydown", lost);
+    return () => document.removeEventListener("keydown", lost);
+  }, [open]);
 
   function keys(event: KeyboardEvent<HTMLElement>) {
     onKeyDown(event);

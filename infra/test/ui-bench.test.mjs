@@ -1693,6 +1693,38 @@ test('Escape closes first what is open in the drawer (a menu, a field that renam
   assert.equal(await focusedName(page), 'Navigation');
 });
 
+test('when what had the focus in the open drawer is gone and the focus with it, Tab still goes into the drawer and Escape still closes it', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  // As when a dialog opened from a menu of the drawer closes, and the entry it would give the focus back to is
+  // no longer there: the focus is left on the page, which the drawer holds out of reach.
+  const lose = () => page.evaluate(() => {
+    const gone = document.querySelector('.gaia-drawer').appendChild(document.createElement('button'));
+    gone.focus();
+    gone.remove();
+    return document.activeElement === document.body;
+  });
+  await openDrawer(page);
+  assert.equal(await lose(), true);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.gaia-drawer-frame'))), true);
+  assert.equal(await lose(), true);
+  await page.keyboard.press('Escape');
+  await drawerGone(page);
+  assert.equal(await focusedName(page), 'Navigation');
+  // Under a dialog opened from the drawer, the drawer leaves the keys alone: the dialog closes first.
+  await openDrawer(page);
+  await drawer(page).getByRole('button', { name: 'Actions de la conversation' }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  await dialog.waitFor();
+  await settled(page);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Escape');
+  await frames(page);
+  assert.equal(await drawer(page).count(), 1);
+});
+
 test('opened by a press, the drawer takes the focus without a ring; opened by the keyboard, its first command does; Tab stays in the drawer and the strip of page', async (t) => {
   const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
   t.after(() => page.close());
