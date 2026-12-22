@@ -2,9 +2,9 @@
 
 import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
-import { ActionButton, Button, focusPageTitle, GaiaMarkdown, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
+import { ActionButton, Button, focusPageTitle, GaiaMarkdown, GaiaSkeleton, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
-import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistoryDeletion, HistorySearchField, SidebarNewConversation, SidebarSearch, type HistoryAction, type HistoryThread as Thread } from './chat-history';
+import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistoryDeletion, HistorySearchField, SidebarNewConversation, SidebarSearch, type HistoryAction, type HistoryReading, type HistoryThread as Thread } from './chat-history';
 import { ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 import { CreditNotices } from './credit-notice';
 import type { CreditStatus } from '../../lib/backend';
@@ -98,7 +98,9 @@ function previousEntryIs(address: string) {
 export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, initialCredits }: { email: string; admin: boolean; collectsFeedback: boolean; sidebarCollapsed: boolean; initialCredits: CreditStatus }) {
   const catalogue = useModelCatalogue();
   const restoreOnRead = useRef(false);
-  const [ready, setReady] = useState(false);
+  // The history: not read yet, read, or its reading failed (#367). Until then, nothing can be written.
+  const [historyReading, setHistoryReading] = useState<HistoryReading>('loading');
+  const ready = historyReading !== 'loading';
   const [threads, setThreads] = useState<Thread[]>([]);
   const [historyAction, setHistoryAction] = useState<HistoryAction>();
   // A deletion is on its way: the history answers no more until it is read again.
@@ -109,6 +111,8 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const refocusHeaderMenu = useRef(false);
   const [selected, setSelected] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  // The conversation its first message has just created: nothing older is read for it, so it shows no skeleton.
+  const [created, setCreated] = useState<string>();
   // Whether the page « Recherche » is open, in place of the conversation.
   const [searchOpen, setSearchOpenState] = useState(false);
   // What the last press decided, before the page shows it: a field that takes the focus opens the search once.
@@ -164,7 +168,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     const response = await sessionFetch('/api/chat/threads');
     if (!response.ok) throw new Error();
     const next: Thread[] = await response.json();
-    if (seq === threadsRequestSeq.current) setThreads(next);
+    if (seq === threadsRequestSeq.current) { setThreads(next); setHistoryReading('read'); }
   }
   // The gauge and the notices after an answer, asked by the page itself. Never by `router.refresh()`: the router
   // does not know that the chat changes its address without a new page, and an address changed while it refreshes
@@ -202,9 +206,10 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         setSelected(remembered!);
         localStorage.setItem(selectionKey, remembered!);
       }
-    })().catch(() => { if (!disposed) setError('Historique indisponible.'); }).finally(() => {
+    })().then(() => true, () => false).then(read => {
       if (disposed) return;
-      setReady(true);
+      if (!read) setError('Historique indisponible.');
+      setHistoryReading(read ? 'read' : 'failed');
       // « + » of the rail on another page leads here: the new conversation opens with the cursor in its field.
       // Back here after a second press on another page: the focus goes where the page says.
       if (returned.current || sidebarCollapsed && params.has('new') && !params.has('search') && window.matchMedia('(width > 48rem)').matches) askFocus();
@@ -237,7 +242,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
     if (!id) catalogue.restorePreference();
     if (id) localStorage.setItem(selectionKey, id);
     else localStorage.removeItem(selectionKey);
-    setSelected(id); setSnapshot(undefined); setDraft(''); setEditingId(undefined);
+    setSelected(id); setSnapshot(undefined); setCreated(undefined); setDraft(''); setEditingId(undefined);
     setError(''); setConnectionLost(false); request.current = undefined;
   }
   // The chat shows what the address says: after the Back or Forward button of the browser, and after a return.
@@ -405,6 +410,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         localStorage.setItem(selectionKey, id);
         replaceUrl(conversationAddress(id), true);
         workspaceTrail.arrive(undefined);
+        setCreated(id);
         setSelected(id);
       } else {
         setStreamGeneration(count => count + 1);
@@ -444,6 +450,9 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const status = snapshot?.status === 'context_incompatible' ? 'Contexte incompatible avec les routes approuvées. Votre brouillon est conservé.' : snapshot?.status === 'unavailable' ? 'Aucune route compatible disponible. Votre brouillon est conservé\u00a0; le modèle par défaut est sélectionné.' : snapshot?.status === 'error' ? 'La génération a échoué.' : snapshot?.status === 'limited' ? 'Limites atteintes' : snapshot?.status === 'stopped' ? 'Génération arrêtée.' : running ? snapshot?.fallbackModel ? `Secours conversationnel\u00a0: ${snapshot.fallbackModel.name}…` : 'Gaia réfléchit…' : '';
 
   const empty = !selected && !snapshot || Boolean(snapshot && !snapshot.messages.length && !status);
+  // A conversation chosen whose messages are still read (#367): a skeleton stands for them. Not once its reading
+  // has failed, which the status says.
+  const loading = Boolean(selected && !snapshot && !connectionLost && selected !== created);
   const activeVariant = snapshot?.variants.findIndex(variant => variant.id === snapshot.variantId) ?? -1;
   const composerStatus = error || (connectionLost ? 'Connexion à la conversation interrompue.' : running ? '' : exhausted ? 'Limites atteintes' : status);
   const statusError = Boolean(error || connectionLost || snapshot?.status === 'error' || snapshot?.status === 'limited' || snapshot?.status === 'unavailable' || snapshot?.status === 'context_incompatible' || exhausted);
@@ -475,7 +484,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       <SidebarSearch query={query} active={searchOpen} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')}
         onPress={() => { if (searchOpen) goBack('search'); else { openSearch(); askFocus(); } }} />
       <SidebarNewConversation disabled={!ready || pending} onPress={fromDrawer => { const opens = Boolean(selected) || searchOpen; pressNew(); if (fromDrawer && opens) askFocus(); }} />
-      <ChatHistory threads={threads} selected={searchOpen ? undefined : selected} disabled={!ready || pending || deleting} navigate={navigate} setAction={setHistoryAction}
+      <ChatHistory threads={threads} reading={historyReading} selected={searchOpen ? undefined : selected} disabled={!ready || pending || deleting} navigate={navigate} setAction={setHistoryAction}
         renaming={renaming?.place === 'row' ? renaming.id : undefined} onRename={thread => setRenaming({ id: thread.id, place: 'row' })}
         onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename} />
     </WorkspaceSidebar>
@@ -489,10 +498,12 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         {snapshot && renaming?.place === 'header' && renaming.id === snapshot.id
           ? <ConversationTitleField title={snapshot.title || ''} onSave={title => rename(snapshot.id, title)}
             onClose={how => { refocusHeaderMenu.current = how === 'keyboard'; stopRenamingInHeader(); }} />
-          : <><h1>{snapshot?.title || 'Conversation privée'}</h1>
+          : <><h1>{shownTitle || 'Conversation privée'}</h1>
             {snapshot && <HistoryActions thread={snapshot} triggerRef={headerMenu} disabled={pending} onRename={() => setRenaming({ id: snapshot.id, place: 'header' })} onDelete={() => setHistoryAction({ kind: 'delete', thread: snapshot })} />}</>}
       </header>
-      <div className="chat-messages" role="log" aria-live="off">
+      <div className="chat-messages" role="log" aria-live="off" aria-busy={loading || undefined}>
+        {/* A bubble to the right, then five lines, as a question and its answer. */}
+        {loading && <div className="chat-skeleton" aria-hidden="true"><GaiaSkeleton className="chat-skeleton-bubble" /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /><GaiaSkeleton /></div>}
         {visibleMessages.map((message, index) => {
           const isWriting = writing && index === visibleMessages.length - 1;
           return <article key={keyOf(message)} className={`chat-message chat-${message.role}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>

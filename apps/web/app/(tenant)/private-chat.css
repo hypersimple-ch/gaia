@@ -12,6 +12,12 @@
 .chat-history { min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; }
 .chat-history h2 { font-size: 13px; line-height: 1.3; font-weight: 500; color: var(--muted); padding: 12px 14px 6px; }
 .chat-history nav { display: grid; gap: 4px; }
+/* The history not read yet (#367): three lines of the skeleton of @gaia/ui, of uneven widths. */
+.chat-history-skeleton { display: grid; gap: 22px; padding: 16px 14px 12px; }
+.chat-history-skeleton .gaia-skeleton { block-size: 14px; }
+.chat-history-skeleton .gaia-skeleton:nth-child(1) { inline-size: 72%; }
+.chat-history-skeleton .gaia-skeleton:nth-child(2) { inline-size: 54%; }
+.chat-history-skeleton .gaia-skeleton:nth-child(3) { inline-size: 83%; }
 /* A row of the history (DESIGN.md, sidebar-item): 34 px, 44 px on a phone (sidebar-item-telephone). Its title
    button reaches its left edge and « … » sits 3 px from its right edge, over the padding of 14 px. */
 .chat-history-row { --history-row: 2.125rem; display: flex; align-items: center; gap: 4px; min-width: 0; min-height: var(--history-row); padding: 0 14px; border: 1px solid transparent; }
@@ -51,6 +57,16 @@
 .chat-header > .gaia-title-field { flex: 1; inline-size: auto; margin-inline: -14px; }
 .chat-messages { overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 22px max(24px, calc((100% - var(--chat-width)) / 2)) 48px; scrollbar-width: thin; scrollbar-color: #c3ccd7 transparent; overscroll-behavior: contain; }
 .chat-workspace-empty { grid-template-rows: minmax(0, 1fr); overflow-y: auto; }
+/* A conversation that opens (#367): the skeleton of @gaia/ui in place of its messages, a bubble to the right
+   then five lines of uneven widths, as a question and its answer. */
+.chat-skeleton { display: grid; gap: 14px; }
+.chat-skeleton .gaia-skeleton { block-size: 14px; }
+.chat-skeleton .gaia-skeleton:nth-child(2) { inline-size: 46%; }
+.chat-skeleton .gaia-skeleton:nth-child(3) { inline-size: 96%; }
+.chat-skeleton .gaia-skeleton:nth-child(4) { inline-size: 88%; }
+.chat-skeleton .gaia-skeleton:nth-child(5) { inline-size: 93%; }
+.chat-skeleton .gaia-skeleton:nth-child(6) { inline-size: 62%; }
+.chat-skeleton .chat-skeleton-bubble { justify-self: end; inline-size: min(27rem, 78%); block-size: 4rem; margin-block-end: 22px; border-radius: 18px 18px 6px 18px; }
 .chat-empty { align-self: safe center; justify-self: center; width: min(calc(var(--chat-width) + 48px), 100%); padding: 0 24px 108px; text-align: center; }
 .chat-empty h1 { font: 600 clamp(1.5rem, 1rem + 1vw, 1.875rem)/1.15 var(--font-display); letter-spacing: -.02em; margin-bottom: 22px; }
 .chat-empty .chat-composer { width: 100%; padding: 0; text-align: start; }
@@ -140,7 +156,7 @@
   .chat-new, .chat-history-search, .chat-history-row, .chat-delete-all, .chat-history-search > button, .chat-history-menu, .chat-copy, .chat-send, .chat-ideas button { corner-shape: squircle; border-radius: 999px; }
   .chat-composer-box { corner-shape: squircle; border-radius: 34px; }
   .chat-result mark { corner-shape: squircle; }
-  .chat-user .chat-message-text { corner-shape: squircle; border-radius: 28px 28px 6px 28px; }
+  .chat-user .chat-message-text, .chat-skeleton .chat-skeleton-bubble { corner-shape: squircle; border-radius: 28px 28px 6px 28px; }
   .chat-history-popover { corner-shape: squircle; border-radius: 26px; }
   .chat-history-popover [role="menuitem"], .chat-tooltip { corner-shape: squircle; border-radius: 16px; }
   .chat-message details, .chat-context, .chat-composer-status, .chat-credit-notices .credit-notice-content { corner-shape: squircle; border-radius: 19px; }

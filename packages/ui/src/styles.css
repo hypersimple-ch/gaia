@@ -2309,6 +2309,8 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   --accent-foreground: var(--gaia-accent-text, var(--blanc));
   --focus: color-mix(in srgb, var(--accent), #0f1115 48%);
   --field-border: var(--gaia-field-border, var(--gris-champ));
+  /* As on the screen the bar left: what the drawer shows keeps its rounded ends (a skeleton, #367). */
+  --field-radius: 10px;
   display: flex;
   inline-size: 100%;
   block-size: 100%;

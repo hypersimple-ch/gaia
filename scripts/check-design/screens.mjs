@@ -1002,20 +1002,25 @@ export const screens = [
         },
       },
       {
-        // The history is still asked: nothing can be written yet.
+        // The history is still asked: nothing can be written yet, and three lines of skeleton stand for it in
+        // the bar (#367); on a phone, in the drawer.
         etat: 'chargement', variante: 'historique',
         reponses: { ...withHistory, [threadsRequest]: held },
         async reached(page) {
           await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
           await page.locator('.chat-field textarea[disabled]').waitFor();
+          await openNavigation(page);
+          await page.locator('.chat-history-skeleton .gaia-skeleton').nth(2).waitFor();
         },
       },
       {
+        // The conversation is still asked (#367): its title, from the history, and a skeleton for its messages.
         etat: 'chargement', variante: 'conversation',
         path: conversationPath,
         reponses: { ...withHistory, [eventsRequest]: held },
         async reached(page) {
-          await page.getByRole('heading', { name: 'Conversation privée', level: 1 }).waitFor();
+          await page.getByRole('heading', { name: chat.conversation.title, level: 1 }).waitFor();
+          await page.locator('.chat-skeleton .gaia-skeleton').nth(5).waitFor();
           await modelChosen(page);
         },
       },

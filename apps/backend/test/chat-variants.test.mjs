@@ -1556,3 +1556,166 @@ test('web: on a touch screen of a phone, the commands of the chat reach 44 px an
     ]);
   });
 });
+
+// What the page asks of the espace at `matches` waits until the function this gives is called. `asked()` tells
+// how many times the page asked meanwhile.
+async function hold(page, matches) {
+  let release;
+  let count = 0;
+  const held = new Promise(resolve => { release = resolve; });
+  const handler = async route => { count += 1; await held; await route.continue().catch(() => {}); };
+  await page.route(matches, handler);
+  return Object.assign(async () => { release(); await page.unroute(matches, handler); }, { asked: () => count });
+}
+
+const eventsOf = id => url => url.pathname === `/api/chat/threads/${id}/events`;
+const anyEvents = url => /^\/api\/chat\/threads\/[^/]+\/events$/.test(url.pathname);
+// The page has asked what is held: what it shows meanwhile is then on the page.
+async function untilAsked(held) {
+  for (let i = 0; i < 150 && !held.asked(); i++) await delay(100);
+  assert.ok(held.asked(), 'la page n’a rien demandé');
+}
+
+// The grey lines of a skeleton inside `container`: how many are hidden from screen readers, how many move, how
+// many have square ends, and for each its width in per cent of the width it has to fill and whether it stands
+// against the right edge only.
+const greyLines = container => container.evaluate(element => {
+  const lines = [...element.querySelectorAll('.gaia-skeleton')];
+  return {
+    hidden: lines.filter(line => line.closest('[aria-hidden="true"]')).length,
+    moving: lines.filter(line => line.getAnimations().length).length,
+    square: lines.filter(line => !Number.parseFloat(getComputedStyle(line).borderTopLeftRadius)).length,
+    lines: lines.map(line => {
+      const parent = line.parentElement;
+      const style = getComputedStyle(parent);
+      const [left, right] = [parent.getBoundingClientRect().left + Number.parseFloat(style.paddingLeft), parent.getBoundingClientRect().right - Number.parseFloat(style.paddingRight)];
+      const box = line.getBoundingClientRect();
+      return { percent: Math.round(box.width / (right - left) * 100), toTheRight: Math.abs(box.right - right) < 1 && box.left - left > 1 };
+    }),
+  };
+});
+
+// A conversation that opens (#367): its title at once, from the history already read, and grey lines in place of
+// its messages until they arrive.
+test('web: a conversation that opens shows its title and grey lines until its messages arrive; none for another variant, a conversation just created or a reading that failed', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const original = await f.complete('Message original');
+  await f.complete('Message modifié', { editId: original.messages[0].id });
+  const page = await signedInPage(t, f, { port, origin });
+  const main = page.getByRole('main', { name: 'Chat privé' });
+  // The log of the conversation: @gaia/ui keeps others, out of the page, for what it announces.
+  const log = main.getByRole('log');
+  const row = page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Message original', exact: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`${origin}/?new=1`);
+  await hydrated(row);
+
+  let release = await hold(page, eventsOf(f.id));
+  await row.click();
+  await main.getByRole('heading', { name: 'Message original', level: 1 }).waitFor();
+  await log.locator('.gaia-skeleton').first().waitFor();
+  assert.equal(await log.getAttribute('aria-busy'), 'true', 'la zone des messages s’annonce occupée');
+  const loading = await greyLines(log);
+  // A bubble to the right, then five lines.
+  assert.deepEqual(loading.lines.map(line => line.toTheRight), [true, false, false, false, false, false]);
+  assert.deepEqual(loading.lines.slice(1).map(line => line.percent), [46, 96, 88, 93, 62]);
+  assert.equal(loading.hidden, 6, 'les lignes grises sont cachées aux lecteurs d’écran');
+  assert.equal(loading.square, 0, 'les lignes grises ont des bouts arrondis');
+  assert.equal(loading.moving, 0, 'mouvement réduit : lignes immobiles');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal((await greyLines(log)).moving, 6);
+  await release();
+  await log.getByText('Réponse fictive 2', { exact: true }).waitFor();
+  const noGreyLines = async () => {
+    assert.equal(await log.locator('.gaia-skeleton').count(), 0, 'pas de lignes grises');
+    assert.equal(await log.getAttribute('aria-busy'), null);
+  };
+  await noGreyLines();
+
+  // Another variant keeps the messages in place while it is read.
+  release = await hold(page, eventsOf(f.id));
+  await page.getByRole('button', { name: 'Variante précédente', exact: true }).click();
+  await untilAsked(release);
+  assert.equal(await log.getByText('Message modifié', { exact: true }).isVisible(), true);
+  await noGreyLines();
+  await release();
+  await log.getByText('Réponse fictive 1', { exact: true }).waitFor();
+
+  // The first message of a new conversation creates it: nothing older is read.
+  await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
+  release = await hold(page, anyEvents);
+  await page.getByRole('textbox', { name: 'Votre message' }).fill('Première demande');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await untilAsked(release);
+  await log.waitFor({ state: 'attached' });
+  await noGreyLines();
+  await release();
+  await log.getByText('Réponse fictive 3', { exact: true }).waitFor();
+
+  // Its reading failed: the status says so, without grey lines that would promise more.
+  await page.route(eventsOf(f.id), route => route.fulfill({ status: 503 }));
+  await row.click();
+  await page.getByText('Connexion à la conversation interrompue.', { exact: true }).waitFor();
+  await main.getByRole('heading', { name: 'Message original', level: 1 }).waitFor();
+  await noGreyLines();
+});
+
+// The history that loads (#367): three grey lines in the bar, in place of « Conversations » and of its sentence,
+// which only a history read and empty shows.
+test('web: the history that loads shows three grey lines; « Vos conversations apparaîtront ici. » shows for an empty history only, and nothing when its reading failed', { timeout: 120_000, skip: process.env.GAIA_CHAT_WEB_RECIPE !== 'yes' }, async t => {
+  const { port, origin } = await freeOrigin();
+  const f = await fixture(t, { origin });
+  const page = await signedInPage(t, f, { port, origin });
+  const history = url => url.pathname === '/api/chat/threads' && !url.search;
+  const heading = page.getByRole('heading', { name: 'Conversations', exact: true });
+  const sentence = page.getByText('Vos conversations apparaîtront ici.', { exact: true });
+  // Three grey lines where the history shows, without its heading nor its sentence.
+  const assertLoading = async bar => {
+    await bar.locator('.gaia-skeleton').first().waitFor();
+    const loading = await greyLines(bar);
+    assert.deepEqual(loading.lines.map(line => line.percent), [72, 54, 83]);
+    assert.equal(loading.hidden, 3, 'les lignes grises sont cachées aux lecteurs d’écran');
+    assert.equal(loading.square, 0, 'les lignes grises ont des bouts arrondis');
+    assert.deepEqual([await heading.count(), await sentence.count()], [0, 0]);
+  };
+  const bar = page.getByRole('complementary');
+
+  // Not read yet, then read and empty.
+  let release = await hold(page, history);
+  await page.goto(`${origin}/?new=1`);
+  await assertLoading(bar);
+  await release();
+  await sentence.waitFor();
+  assert.deepEqual([await heading.count(), await bar.locator('.gaia-skeleton').count()], [1, 0]);
+
+  // Its reading failed: « Historique indisponible. » says so above the message, the bar says nothing.
+  const refuse = route => route.fulfill({ status: 500 });
+  await page.route(history, refuse);
+  await page.reload();
+  await page.getByText('Historique indisponible.', { exact: true }).waitFor();
+  assert.deepEqual([await heading.count(), await sentence.count(), await bar.locator('.gaia-skeleton').count()], [0, 0, 0]);
+  await page.unroute(history, refuse);
+
+  // Not read yet, then read with a conversation; on a phone, in the drawer.
+  await f.complete('Message original');
+  const row = page.getByRole('navigation', { name: 'Historique privé' }).getByRole('button', { name: 'Message original', exact: true });
+  release = await hold(page, history);
+  await page.goto(`${origin}/?new=1`);
+  await assertLoading(bar);
+  await release();
+  await row.waitFor();
+  assert.deepEqual([await sentence.count(), await bar.locator('.gaia-skeleton').count()], [0, 0]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  release = await hold(page, history);
+  await page.goto(`${origin}/?new=1`);
+  const navigation = page.getByRole('button', { name: 'Navigation', exact: true });
+  await hydrated(navigation);
+  await navigation.click();
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  await assertLoading(drawer);
+  await release();
+  await row.waitFor();
+  assert.equal(await drawer.locator('.gaia-skeleton').count(), 0);
+});
