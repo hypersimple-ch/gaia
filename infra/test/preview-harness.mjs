@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,11 @@ const command = (cwd, binary, args) => execFileSync(binary, args, {
 }).trim();
 export const docker = (...args) => command(source, 'docker', args);
 export const lines = text => text.split('\n').filter(Boolean);
+
+// A new temporary directory for the checkouts of a test, by its real path: a preview labels its Docker
+// resources with the real path of its checkout, and on macOS the temporary directory is a link (/var/folders
+// to /private/var/folders). Under the path of the link, `previewImages` and `projects` would find nothing.
+export const temporaryRoot = prefix => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 
 export function disposableCheckout(root, name) {
   const checkout = join(root, name);

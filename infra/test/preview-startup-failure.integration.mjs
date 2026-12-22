@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { assertClean, disposableCheckout, launch, projects, stop, unrelatedDatabase, until } from './preview-harness.mjs';
+import { assertClean, disposableCheckout, launch, projects, stop, temporaryRoot, unrelatedDatabase, until } from './preview-harness.mjs';
 
 test('failed gateway startup cleans up the preview and preserves unrelated data', { timeout: 1_500_000 }, async t => {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-preview-failure-'));
+  const root = temporaryRoot('gaia-preview-failure-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const checkout = disposableCheckout(root, 'broken');
   const persistent = unrelatedDatabase(t);

@@ -11,13 +11,12 @@
 // that folder, without rendering anything. Without either, as on a Mac, the test renders both copies, one
 // after the other, and compares them.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { shardOf } from '../../scripts/check-design/screens.mjs';
 import { compareDrift, expectedDrift, plantDrift } from './design-drift.mjs';
-import { disposableCheckout, docker, lines, previewImages, projects, start, stop } from './preview-harness.mjs';
+import { disposableCheckout, docker, lines, previewImages, projects, start, stop, temporaryRoot } from './preview-harness.mjs';
 
 const shard = process.env.DESIGN_DRIFT_SHARD || undefined;
 const copy = process.env.DESIGN_DRIFT_COPY || undefined;
@@ -69,7 +68,7 @@ function sweep(checkout) {
 // The findings of the copies `names`, each rendered in a disposable checkout of its own, the planted one with
 // its drift, by the name of the copy.
 async function render(names) {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-design-drift-'));
+  const root = temporaryRoot('gaia-design-drift-');
   const sessions = [];
   const checkouts = [];
   try {

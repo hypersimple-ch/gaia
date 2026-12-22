@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { test } from 'node:test';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
-import { disposableCheckout, launch, previewImages, ready, stop } from './preview-harness.mjs';
+import { disposableCheckout, launch, previewImages, ready, stop, temporaryRoot } from './preview-harness.mjs';
 
 const email = 'ada@example.test';
 const password = 'Preview-only-passphrase';
@@ -20,7 +18,7 @@ async function pending(page, url) {
 }
 
 test('pending invitations admit the fictitious identity only within the accepting preview', { timeout: 1_500_000 }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'gaia-invitation-preview-test-'));
+  const root = temporaryRoot('gaia-invitation-preview-test-');
   const sessions = [];
   let browser;
   try {
