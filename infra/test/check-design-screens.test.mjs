@@ -92,6 +92,8 @@ test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of 
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [
     ['administration utilisateurs', 'repos', 'barre repliée', [1366]],
+    ['chat privé', 'attente', 'déconnexion', [1366]],
+    ['chat privé', 'erreur sous un champ', 'déconnexion non confirmée', [1366]],
     ['chat privé', 'repos', 'barre repliée', [1366]],
     ['chat privé', 'repos', 'recherche depuis la bande', [1366]],
     ['chat privé', 'repos', 'infobulle de la bande', [1366]],
@@ -237,6 +239,20 @@ test('the private chat shows each state the ticket lists, signed in as a member,
   for (const { etat, variante, session } of chat) {
     assert.equal(session, variante?.includes('avis de crédits') ? 'administrateur' : 'membre', `${etat}, ${variante}`);
   }
+});
+
+// The menu of the account of the application (#345): « Se déconnecter » waits in the menu left open, then says
+// that the espace did not confirm. The request is held or answered in the browser: the session of the robot stays.
+test('the private chat shows signing out from the menu of the account, waiting then refused, on a laptop, without ever asking the espace', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  const state = (label) => chat.find(({ etat, variante }) => `${etat}, ${variante}` === label);
+  for (const label of ['menu ouvert, compte', 'menu ouvert, compte depuis la bande']) assert.ok(state(label), label);
+  const waiting = state('attente, déconnexion');
+  assert.deepEqual(waiting?.largeurs, [1366]);
+  assert.equal(waiting.reponses['POST /api/auth/sign-out'], held);
+  const refused = state('erreur sous un champ, déconnexion non confirmée');
+  assert.deepEqual(refused?.largeurs, [1366]);
+  assert.equal(refused.reponses['POST /api/auth/sign-out'].status, 503);
 });
 
 test('the nine states that escaped the check (#245) are shown: tooltip, sign-in refusals, lapsed session, server error, pending Google button, and the edit, stop and copy of the chat', () => {
