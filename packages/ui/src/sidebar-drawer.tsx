@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components";
+import { startDrawerSwipe, type DrawerSwipe } from "./drawer-swipe";
 import { ExitNotice } from "./modal";
 import { useScreenTheme } from "./screen-theme";
 
@@ -41,11 +43,76 @@ function FirstCommand({ wanted }: { wanted: boolean }) {
   return <span ref={mark} hidden />;
 }
 
+// The press that ends a swipe chooses nothing: the click a browser makes of it stops before the page hears it.
+function swallowNextClick() {
+  const swallow = (event: Event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  window.setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 80);
+}
+
+/**
+ * A finger slides the open drawer to the left (drawer-swipe.ts decides what is a swipe, and whether it closes):
+ * the frame, the page and the veil follow it, without any transition, by the styles written here on the
+ * elements themselves. When the finger lifts, those styles are taken away and the stylesheet leads the three to
+ * where they go, from where they are: closed (`close`) or open again. A mouse slides nothing, and nothing
+ * slides under reduced motion. Listens on the frame of the drawer; returns the way to stop.
+ */
+function followFinger(frame: HTMLElement, close: () => void): () => void {
+  const overlay = frame.parentElement;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let held: { pointer: number; swipe: DrawerSwipe; width: number } | null = null;
+  const at = (event: PointerEvent) => ({ x: event.clientX, y: event.clientY, time: event.timeStamp });
+
+  function place(offset: number | null, width = 0) {
+    frame.style.translate = offset === null ? "" : `${offset}px 0`;
+    for (const page of document.querySelectorAll<HTMLElement>(".gaia-screen")) page.style.translate = offset === null ? "" : `${width + offset}px 0`;
+    const veil = frame.querySelector<HTMLElement>(".gaia-drawer-page");
+    if (veil) veil.style.opacity = offset === null ? "" : String(1 + offset / width);
+    overlay?.toggleAttribute("data-dragging", offset !== null);
+  }
+  function down(event: PointerEvent) {
+    if (held || event.pointerType === "mouse" || !event.isPrimary || reduced.matches || !overlay?.hasAttribute("data-open")) return;
+    const width = frame.querySelector(".gaia-drawer")?.getBoundingClientRect().width;
+    if (width) held = { pointer: event.pointerId, swipe: startDrawerSwipe(at(event), width), width };
+  }
+  function move(event: PointerEvent) {
+    if (event.pointerId !== held?.pointer) return;
+    const sliding = held.swipe.sliding;
+    const offset = held.swipe.move(at(event));
+    if (offset === null) return;
+    // The press under the finger is given up: React Aria hears it from the document, as when a browser takes
+    // a gesture for itself.
+    if (!sliding) document.dispatchEvent(new PointerEvent("pointercancel", { pointerId: event.pointerId, pointerType: event.pointerType, bubbles: true }));
+    place(offset, held.width);
+  }
+  function lift(event: PointerEvent) {
+    if (event.pointerId !== held?.pointer) return;
+    const { swipe } = held;
+    held = null;
+    if (!swipe.sliding) return;
+    const closes = event.type === "pointerup" && swipe.release(event.timeStamp);
+    swallowNextClick();
+    // First the styles of the finger leave, then the drawer is told: the transition starts from where it is.
+    place(null);
+    if (closes) close();
+  }
+  const heard = [["pointerdown", down], ["pointermove", move], ["pointerup", lift], ["pointercancel", lift]] as const;
+  for (const [type, listener] of heard) frame.addEventListener(type, listener);
+  return () => {
+    for (const [type, listener] of heard) frame.removeEventListener(type, listener);
+    if (held?.swipe.sliding) place(null);
+  };
+}
+
 /**
  * The bar of a `GaiaSidebar` as a drawer (DESIGN.md, « Tiroir de navigation », #348): a modal window named
  * « Navigation » that comes from the left, as wide as the screen less 64 px (360 px at most), and pushes the
  * page. What is left of the page is a button under the veil of the dialogs, « Fermer la navigation ». Tab stays
- * in the drawer and that strip; Escape closes the drawer once nothing it holds has taken the key.
+ * in the drawer and that strip; Escape closes the drawer once nothing it holds has taken the key; a finger slides
+ * it shut.
  */
 export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, onOpenChange, onExited, onClickCapture, onKeyDown, children }: {
   open: boolean;
@@ -65,6 +132,10 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
   // From the moment React Aria starts the entry: until then the drawer waits out of the screen (on a touch
   // screen, React Aria holds a new window back two frames).
   const [entered, setEntered] = useState(false);
+  // React Aria looks for the transition of the frame as soon as it is told: the drawer is closed at once.
+  const closeNow = useRef(() => {});
+  closeNow.current = () => flushSync(() => onOpenChange(false));
+  const swipe = useCallback((frame: HTMLDivElement | null) => (frame ? followFinger(frame, () => closeNow.current()) : undefined), []);
 
   function keys(event: KeyboardEvent<HTMLElement>) {
     onKeyDown(event);
@@ -79,7 +150,7 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
   return (
     <ModalOverlay isOpen={open} onOpenChange={onOpenChange} isKeyboardDismissDisabled className="gaia-drawer-overlay"
       data-top-bar-under={topBarUnder} data-open={(entered && open) || undefined}>
-      <Modal className="gaia-drawer-frame" style={theme} onEnter={() => setEntered(true)}>
+      <Modal ref={swipe} className="gaia-drawer-frame" style={theme} onEnter={() => setEntered(true)}>
         <ExitNotice onExited={onExited} />
         <div className="gaia-drawer-keys" onClickCapture={onClickCapture} onKeyDown={keys}>
           {/* While it leaves, the drawer no longer answers: a second press sends nothing more. */}

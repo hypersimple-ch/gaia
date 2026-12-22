@@ -1519,13 +1519,19 @@ const drawerButton = (page) => page.getByRole('button', { name: 'Navigation', ex
 const drawer = (page) => page.getByRole('dialog', { name: 'Navigation', exact: true });
 const pageStrip = (page) => page.getByRole('button', { name: 'Fermer la navigation' });
 const workArea = (page) => page.locator('main').evaluate((main) => main.getBoundingClientRect().x);
-async function openDrawer(page) {
-  await drawerButton(page).click();
-  await drawer(page).waitFor();
-  await settled(page);
-}
 // A menu, a dialog and the drawer give the focus back a frame or two after they have left.
 const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+// Once the drawer is open and at rest: on a touch screen, React Aria holds a new window back two frames.
+async function drawerShown(page) {
+  await drawer(page).waitFor();
+  await frames(page);
+  await page.waitForFunction(() => document.querySelector('[role="dialog"][aria-label="Navigation"]').getBoundingClientRect().x === 0);
+  await settled(page);
+}
+async function openDrawer(page) {
+  await drawerButton(page).click();
+  await drawerShown(page);
+}
 // Once the drawer has left the page, and the focus is back where it goes.
 async function drawerGone(page) {
   await drawer(page).waitFor({ state: 'detached' });
@@ -1601,8 +1607,7 @@ test('the drawer is the screen less 64 px, 360 px at most; the bar of the consol
   assert.deepEqual([button.width, button.height], [44, 44]);
   assert.ok(logo.x >= button.x + button.width, 'le logo à droite du bouton');
   await menu.click();
-  await drawer(console).waitFor();
-  await settled(console);
+  await drawerShown(console);
   assert.equal((await box(drawer(console))).width, 360);
   await drawer(console).getByRole('link', { name: 'Historique' }).waitFor();
   await drawer(console).getByRole('button', { name: account }).waitFor();
@@ -1686,8 +1691,7 @@ test('opened by a press, the drawer takes the focus without a ring; opened by th
   await drawerGone(page);
 
   await page.keyboard.press('Enter');
-  await drawer(page).waitFor();
-  await settled(page);
+  await drawerShown(page);
   assert.equal(await focusedName(page), 'Rechercher');
   assert.equal(await page.evaluate(() => document.activeElement.matches(':focus-visible')), true);
   // Tab goes round what the drawer holds, then the strip of page, and never to the page behind.
@@ -1711,8 +1715,7 @@ test('in the drawer the menu of the account opens above the line of the account,
   const page = await openBench(browser, '/barre-console-ouverte', { width: 390, height: 844, hasTouch: true });
   t.after(() => page.close());
   await page.getByRole('button', { name: 'Menu', exact: true }).tap();
-  await drawer(page).waitFor();
-  await settled(page);
+  await drawerShown(page);
   const line = drawer(page).getByRole('button', { name: account });
   await line.tap();
   const menu = accountMenu(page);
@@ -1725,8 +1728,7 @@ test('in the drawer the menu of the account opens above the line of the account,
   const wider = await openBench(browser, '/barre-console-ouverte', { width: 900, height: 768 });
   t.after(() => wider.close());
   await wider.getByRole('button', { name: 'Menu', exact: true }).click();
-  await drawer(wider).waitFor();
-  await settled(wider);
+  await drawerShown(wider);
   await drawer(wider).getByRole('button', { name: account }).click();
   assert.equal((await box(accountMenu(wider).getByRole('menuitem', { name: 'Se déconnecter' }))).height, 32);
 });
@@ -1803,8 +1805,10 @@ test('a press while the drawer moves turns it back from where it is', async (t) 
   const farthest = Math.max(...edges);
   assert.ok(farthest > 0 && farthest < 326, `le tiroir est allé jusqu’à ${farthest}`);
   assert.equal(edges.at(-1), -1);
-  const shown = edges.filter((edge) => edge >= 0);
-  assert.deepEqual(shown.slice(1).filter((edge, index) => Math.abs(edge - shown[index]) > 60), [], `un saut : ${shown.join(', ')}`);
+  // From there it slides back, frame after frame: it neither jumps to the end nor starts again from it.
+  const back = edges.slice(edges.indexOf(farthest) + 1).filter((edge) => edge >= 0);
+  assert.deepEqual(back.filter((edge, index) => edge > (back[index - 1] ?? farthest)), [], `retour : ${edges.join(', ')}`);
+  assert.ok(new Set(back.filter((edge) => edge > 0 && edge < farthest)).size >= 3, `retour : ${edges.join(', ')}`);
   await drawerGone(page);
   assert.equal(await focusedName(page), 'Navigation');
 
@@ -1818,7 +1822,9 @@ test('a press while the drawer moves turns it back from where it is', async (t) 
   const nearest = Math.min(...edges);
   assert.ok(nearest > 0 && nearest < 326, `le tiroir est revenu depuis ${nearest}`);
   assert.equal(edges.at(-1), 326);
-  assert.deepEqual(edges.slice(1).filter((edge, index) => Math.abs(edge - edges[index]) > 60), [], `un saut : ${edges.join(', ')}`);
+  const again = edges.slice(edges.indexOf(nearest) + 1);
+  assert.deepEqual(again.filter((edge, index) => edge < (again[index - 1] ?? nearest)), [], `retour : ${edges.join(', ')}`);
+  assert.ok(new Set(again.filter((edge) => edge > nearest && edge < 326)).size >= 3, `retour : ${edges.join(', ')}`);
   assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'true');
   assert.equal(await workArea(page) - start, 326);
   // Open again, it is the modal window it was: the page behind is out of reach.
@@ -1850,4 +1856,126 @@ test('under reduced motion nothing slides: the drawer and its veil fade in over 
   assert.deepEqual(closing.moving, []);
   assert.deepEqual(closing.fading.map(({ duration, easing }) => `${duration} ${easing}`), ['150 ease']);
   assert.equal(await focusedName(page), 'Navigation');
+});
+
+// A finger on the screen of a phone, through the browser itself: it is put down, moved and lifted as a real
+// one, and the browser scrolls what the finger may scroll. The browser hands a move to the page with its next
+// frame: each move waits for it.
+async function finger(page) {
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, points) => session.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const frame = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  return {
+    down: (x, y) => touch('touchStart', [{ x, y }]),
+    move: async (x, y) => { await touch('touchMove', [{ x, y }]); await frame(); },
+    up: () => touch('touchEnd', []),
+  };
+}
+async function touchDrawer(t, { reducedMotion = 'no-preference' } = {}) {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844, hasTouch: true });
+  t.after(() => page.close());
+  await page.emulateMedia({ reducedMotion });
+  const start = await workArea(page);
+  await drawerButton(page).tap();
+  await drawerShown(page);
+  return { page, start, touch: await finger(page) };
+}
+
+test('slid to the left, the drawer, the page and the veil follow the finger; released before a third of its width, the drawer comes back, and the line under the finger is not chosen', async (t) => {
+  const { page, start, touch } = await touchDrawer(t);
+  // The finger is put down on a conversation.
+  await touch.down(200, 400);
+  await touch.move(196, 400);
+  assert.equal((await drawerPlaces(page)).drawer, 326);
+  await touch.move(180, 401);
+  await touch.move(150, 402);
+  let places = await drawerPlaces(page);
+  assert.deepEqual([places.drawer, places.page - start, places.strip], [276, 276, 276]);
+  assert.ok(Math.abs(places.veil - 276 / 326) < 0.01, `voile : ${places.veil}`);
+  // Back to the right, it follows too, and never further than open.
+  await touch.move(170, 402);
+  assert.equal((await drawerPlaces(page)).drawer, 296);
+  await touch.move(260, 402);
+  assert.equal((await drawerPlaces(page)).drawer, 326);
+  await touch.move(100, 402);
+  places = await drawerPlaces(page);
+  assert.deepEqual([places.drawer, places.page - start], [226, 226]);
+  // 100 px is less than a third of 326 px: once the finger has stopped, lifting it lets the drawer come back.
+  await page.waitForTimeout(250);
+  await touch.up();
+  await page.waitForTimeout(40);
+  places = await drawerPlaces(page);
+  assert.ok(places.drawer > 226 && places.drawer <= 326, `retour en chemin : ${places.drawer}`);
+  await settled(page);
+  places = await drawerPlaces(page);
+  assert.deepEqual([places.drawer, places.page - start, places.veil], [326, 326, 1]);
+  await page.waitForTimeout(150);
+  assert.equal(await drawer(page).count(), 1);
+  await page.getByText('Dernière commande : aucune').waitFor({ state: 'attached' });
+});
+
+test('released past a third of its width, or on a quick gesture to the left, the drawer closes from where it is', async (t) => {
+  const { page, start, touch } = await touchDrawer(t);
+  // Slowly, past a third: 120 px of 326.
+  await touch.down(220, 300);
+  for (const x of [205, 180, 150, 120, 100]) await touch.move(x, 300);
+  await page.waitForTimeout(250);
+  let tracing = drawerTrace(page, 500);
+  await touch.up();
+  let edges = await tracing;
+  assert.ok(edges[0] <= 206 && edges[0] > 0, `fermeture depuis ${edges[0]}`);
+  assert.equal(edges.at(-1), -1);
+  await drawerGone(page);
+  assert.equal(await workArea(page), start);
+  assert.equal(await focusedName(page), 'Navigation');
+  await page.getByText('Dernière commande : aucune').waitFor();
+
+  // Quickly, 80 px only, less than a third: more than 0,4 px per ms.
+  await drawerButton(page).tap();
+  await drawerShown(page);
+  await touch.down(220, 300);
+  for (const x of [200, 180, 160, 140]) await touch.move(x, 300);
+  tracing = drawerTrace(page, 500);
+  await touch.up();
+  edges = await tracing;
+  assert.ok(edges[0] <= 246 && edges[0] > 0, `fermeture depuis ${edges[0]}`);
+  assert.equal(edges.at(-1), -1);
+  await drawerGone(page);
+  await page.getByText('Dernière commande : aucune').waitFor();
+});
+
+test('a gesture that starts up or down scrolls the history and never moves the drawer; from the left edge, a swipe opens nothing', async (t) => {
+  const { page, touch } = await touchDrawer(t);
+  const history = drawer(page).getByRole('list');
+  const top = await box(drawer(page).getByRole('button', { name: 'Conversation 3', exact: true }));
+  await touch.down(200, top.y + 20);
+  for (const [x, y] of [[199, top.y], [198, top.y - 40], [150, top.y - 80], [80, top.y - 90]]) await touch.move(x, y);
+  assert.equal((await drawerPlaces(page)).drawer, 326);
+  await touch.up();
+  await page.waitForTimeout(100);
+  assert.ok(await history.evaluate((list) => list.scrollTop) > 0, 'l’historique a défilé');
+  assert.equal((await drawerPlaces(page)).drawer, 326);
+  await page.getByText('Dernière commande : aucune').waitFor({ state: 'attached' });
+  await pageStrip(page).tap();
+  await drawerGone(page);
+
+  // Closed: a swipe from the left edge of the screen is left to the browser (its « back »).
+  await touch.down(2, 400);
+  for (const x of [20, 60, 120, 200]) await touch.move(x, 400);
+  await touch.up();
+  await page.waitForTimeout(200);
+  assert.equal(await drawer(page).count(), 0);
+  assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'false');
+});
+
+test('under reduced motion a finger does not slide the drawer: the strip of page closes it', async (t) => {
+  const { page, touch } = await touchDrawer(t, { reducedMotion: 'reduce' });
+  await touch.down(220, 300);
+  for (const x of [200, 160, 100, 40]) await touch.move(x, 300);
+  assert.equal((await drawerPlaces(page)).drawer, 326);
+  await touch.up();
+  await page.waitForTimeout(250);
+  assert.equal(await drawer(page).count(), 1);
+  await pageStrip(page).tap();
+  await drawerGone(page);
 });

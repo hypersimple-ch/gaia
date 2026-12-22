@@ -2291,9 +2291,10 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   border-inline-end: 1px solid #ebeef2;
   outline: none;
   background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%);
-  /* A finger scrolls what the drawer holds up and down; sideways, it slides the drawer. */
-  touch-action: pan-y;
 }
+/* A finger scrolls what the drawer holds up and down; sideways, it slides the drawer (sidebar-drawer.tsx). A box
+   that scrolls answers for the gestures made in it: each element says so, not the drawer alone. */
+.gaia-drawer, .gaia-drawer * { touch-action: pan-y; }
 .gaia-drawer-body { flex: 1; min-block-size: 0; }
 .gaia-drawer-page {
   position: relative;
@@ -2356,6 +2357,12 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 @media (width <= 60rem) and (prefers-reduced-motion: no-preference) {
   :root:has(.gaia-drawer-overlay[data-open][data-top-bar-under="60rem"]) .gaia-screen { translate: min(100% - 4rem, 22.5rem) 0; }
 }
+/* While a finger slides the drawer, the three follow it at once: no transition (sidebar-drawer.tsx writes where
+   they are). After the rules of the entry and the exit, which it overrides. */
+.gaia-drawer-overlay[data-dragging] { user-select: none; -webkit-user-select: none; }
+.gaia-drawer-overlay[data-dragging] > .gaia-drawer-frame,
+.gaia-drawer-overlay[data-dragging] .gaia-drawer-page { transition: none; }
+:root:has(.gaia-drawer-overlay[data-dragging]) .gaia-screen { transition: none; }
 /* The work area starts right of the bar, or of its rail once folded: a notification centres on it
    (--gaia-work-area-start, .gaia-action-toast-region). Where the bar is on top of the page, the work area is the
    page. */
