@@ -1730,3 +1730,124 @@ test('in the drawer the menu of the account opens above the line of the account,
   await drawer(wider).getByRole('button', { name: account }).click();
   assert.equal((await box(accountMenu(wider).getByRole('menuitem', { name: 'Se déconnecter' }))).height, 32);
 });
+
+// Where the drawer, the page and the veil are, read in the same frame: the right edge of the drawer, the start of
+// the work area, the left edge of the strip of page and how dark its veil is.
+const drawerPlaces = (page) => page.evaluate(() => {
+  const strip = document.querySelector('button[aria-label="Fermer la navigation"]');
+  return {
+    drawer: document.querySelector('[role="dialog"][aria-label="Navigation"]').getBoundingClientRect().right,
+    page: document.querySelector('main').getBoundingClientRect().x,
+    strip: strip.getBoundingClientRect().x,
+    veil: Number(getComputedStyle(strip).opacity),
+  };
+});
+// The right edge of the drawer at each frame, for `time` ms from now; −1 once the drawer has left the page.
+const drawerTrace = (page, time) => page.evaluate((duration) => new Promise((resolve) => {
+  const [edges, end] = [[], performance.now() + duration];
+  const read = () => {
+    edges.push(document.querySelector('[role="dialog"][aria-label="Navigation"]')?.getBoundingClientRect().right ?? -1);
+    if (performance.now() < end) requestAnimationFrame(read);
+    else resolve(edges);
+  };
+  requestAnimationFrame(read);
+}), time);
+
+test('the drawer enters in entree and leaves in sortie, the page and the veil with it', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  const start = await workArea(page);
+  await recordTransitions(page);
+  await drawerButton(page).click();
+  await drawer(page).waitFor();
+  // On its way in: the page starts where the drawer ends, under a veil that darkens.
+  await page.waitForTimeout(60);
+  const entering = await drawerPlaces(page);
+  assert.ok(entering.drawer > 0 && entering.drawer < 326, `tiroir en chemin : ${entering.drawer}`);
+  assert.ok(Math.abs(entering.page - start - entering.drawer) <= 1, JSON.stringify(entering));
+  assert.ok(Math.abs(entering.strip - entering.drawer) <= 1, JSON.stringify(entering));
+  assert.ok(entering.veil > 0 && entering.veil < 1, `voile en chemin : ${entering.veil}`);
+  // The veil covers the whole page while it slides, not only what will be left of it.
+  assert.equal(await page.evaluate(() => document.elementFromPoint(380, 400)?.getAttribute('aria-label')), 'Fermer la navigation');
+  await settled(page);
+  const opening = await transitions(page);
+  assert.equal(opening.moving.length, 2, JSON.stringify(opening.moving));
+  assert.deepEqual(opening.moving.filter(({ property, duration, easing }) => property !== 'translate' || duration !== 500 || easing !== spring), []);
+  assert.deepEqual(opening.fading.map(({ element, duration, easing }) => `${element} ${duration} ${easing}`), [`Fermer la navigation 500 ${spring}`]);
+
+  await pageStrip(page).click();
+  await page.waitForTimeout(60);
+  const leaving = await drawerPlaces(page);
+  assert.ok(leaving.drawer > 0 && leaving.drawer < 326, `tiroir en chemin : ${leaving.drawer}`);
+  assert.ok(Math.abs(leaving.page - start - leaving.drawer) <= 1, JSON.stringify(leaving));
+  assert.ok(leaving.veil > 0 && leaving.veil < 1, `voile en chemin : ${leaving.veil}`);
+  await drawerGone(page);
+  const closing = await transitions(page);
+  assert.equal(closing.moving.length, 2, JSON.stringify(closing.moving));
+  assert.deepEqual(closing.moving.filter(({ property, duration, easing }) => property !== 'translate' || duration !== 300 || easing !== spring), []);
+  assert.deepEqual(closing.fading.map(({ element, duration, easing }) => `${element} ${duration} ${easing}`), [`Fermer la navigation 300 ${spring}`]);
+  assert.equal(await workArea(page), start);
+});
+
+test('a press while the drawer moves turns it back from where it is', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  const start = await workArea(page);
+  // On its way in: the press closes it, from where it is.
+  await drawerButton(page).click();
+  await drawer(page).waitFor();
+  let tracing = drawerTrace(page, 700);
+  await page.waitForTimeout(70);
+  await page.mouse.click(380, 400);
+  let edges = await tracing;
+  const farthest = Math.max(...edges);
+  assert.ok(farthest > 0 && farthest < 326, `le tiroir est allé jusqu’à ${farthest}`);
+  assert.equal(edges.at(-1), -1);
+  const shown = edges.filter((edge) => edge >= 0);
+  assert.deepEqual(shown.slice(1).filter((edge, index) => Math.abs(edge - shown[index]) > 60), [], `un saut : ${shown.join(', ')}`);
+  await drawerGone(page);
+  assert.equal(await focusedName(page), 'Navigation');
+
+  // On its way out: the press opens it again, from where it is.
+  await openDrawer(page);
+  await pageStrip(page).click();
+  tracing = drawerTrace(page, 800);
+  await page.waitForTimeout(50);
+  await page.mouse.click(380, 400);
+  edges = await tracing;
+  const nearest = Math.min(...edges);
+  assert.ok(nearest > 0 && nearest < 326, `le tiroir est revenu depuis ${nearest}`);
+  assert.equal(edges.at(-1), 326);
+  assert.deepEqual(edges.slice(1).filter((edge, index) => Math.abs(edge - edges[index]) > 60), [], `un saut : ${edges.join(', ')}`);
+  assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'true');
+  assert.equal(await workArea(page) - start, 326);
+  // Open again, it is the modal window it was: the page behind is out of reach.
+  assert.equal(await page.locator('main').evaluate((main) => main.closest('[inert]') !== null), true);
+});
+
+test('under reduced motion nothing slides: the drawer and its veil fade in over the page in 200 ms and out in 150 ms, the page still', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const start = await workArea(page);
+  await recordTransitions(page);
+  await drawerButton(page).click();
+  await drawer(page).waitFor();
+  assert.deepEqual(await box(drawer(page)), { x: 0, y: 0, width: 326, height: 844 });
+  assert.equal(await workArea(page), start);
+  await settled(page);
+  const opening = await transitions(page);
+  assert.deepEqual(opening.moving, []);
+  assert.deepEqual(opening.fading.map(({ duration, easing }) => `${duration} ${easing}`), ['200 ease']);
+  // The strip of page is what the drawer leaves in sight, under the veil; the page has not moved.
+  assert.deepEqual(await box(pageStrip(page)), { x: 326, y: 0, width: 64, height: 844 });
+  assert.equal(await colourOf(pageStrip(page), 'backgroundColor'), '#0f1115 à 0.32');
+  assert.equal(await workArea(page), start);
+
+  await pageStrip(page).click();
+  await drawerGone(page);
+  const closing = await transitions(page);
+  assert.deepEqual(closing.moving, []);
+  assert.deepEqual(closing.fading.map(({ duration, easing }) => `${duration} ${easing}`), ['150 ease']);
+  assert.equal(await focusedName(page), 'Navigation');
+});
