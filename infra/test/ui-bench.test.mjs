@@ -214,6 +214,28 @@ test('Escape closes the explanation behind ⓘ, opened by the focus of the keybo
   assert.equal(await holdsFocus(info), true, 'focus après Échap, explication épinglée');
 });
 
+test('the explanation behind a ⓘ that the keyboard reaches under the bottom of the window stays open once the page has scrolled to it', async (t) => {
+  const page = await openBench(browser, '/explication-bas', { width: 390, height: 700 });
+  t.after(() => page.close());
+  const info = page.getByRole('button', { name: 'À propos des valeurs' });
+  const explanation = page.getByRole('note').filter({ hasText: 'Ces valeurs sont celles demandées à la création.' });
+  // Several times: the page that scrolls closes an explanation already open, a matter of one frame.
+  for (let turn = 1; turn <= 5; turn += 1) {
+    await page.getByRole('link', { name: 'Haut de la page' }).focus();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(() => window.scrollY === 0);
+    await page.keyboard.press('Tab');
+    assert.equal(await holdsFocus(info), true, `focus, passage ${turn}`);
+    await page.waitForFunction(() => window.scrollY > 0);
+    // Longer than the frame in which the page tells that it scrolled.
+    await page.waitForTimeout(300);
+    assert.equal(await explanation.isVisible(), true, `explication ouverte après le défilement, passage ${turn}`);
+    assert.equal(await info.getAttribute('aria-expanded'), 'true', `passage ${turn}`);
+    await page.keyboard.press('Escape');
+    await explanation.waitFor({ state: 'detached' });
+  }
+});
+
 test('Escape closes first the explanation open behind ⓘ in a dialog: the dialog and the menu behind it stay open, and the next Escape closes the dialog', async (t) => {
   const { page, dialog } = await openMessage(t);
   const info = dialog.getByRole('button', { name: 'À propos du rôle' });

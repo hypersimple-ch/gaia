@@ -24,6 +24,7 @@ export function GaiaInfoButton({
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusFrame = useRef<number | null>(null);
   const theme = useScreenTheme();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -41,14 +42,40 @@ export function GaiaInfoButton({
     closeTimer.current = setTimeout(() => setHovered(false), 150);
   }
 
+  function cancelFocusOpen() {
+    if (focusFrame.current !== null) {
+      cancelAnimationFrame(focusFrame.current);
+      focusFrame.current = null;
+    }
+  }
+
+  // The keyboard reaches a button under the bottom of the window: the browser scrolls the page to it, and a page
+  // that scrolls closes the overlay. So the focus opens the overlay at the next frame, once the page has told
+  // that it scrolled.
+  function followFocus(isFocused: boolean) {
+    cancelFocusOpen();
+    if (!isFocused) {
+      setFocused(false);
+      return;
+    }
+    focusFrame.current = requestAnimationFrame(() => {
+      focusFrame.current = null;
+      setFocused(true);
+    });
+  }
+
   function close() {
     cancelClose();
+    cancelFocusOpen();
     setPinned(false);
     setHovered(false);
     setFocused(false);
   }
 
-  useEffect(() => cancelClose, []);
+  useEffect(() => () => {
+    cancelClose();
+    cancelFocusOpen();
+  }, []);
 
   const isOpen = hovered || focused || pinned;
 
@@ -69,7 +96,7 @@ export function GaiaInfoButton({
             scheduleHoverLeave();
           }
         }}
-        onFocusChange={(isFocused) => setFocused(isFocused)}
+        onFocusChange={followFocus}
         onKeyDown={(event) => {
           // Any other key is not the button's: a table moves its focus with the arrows, a dialog closes on Escape.
           if (event.key === "Escape" && isOpen) {
