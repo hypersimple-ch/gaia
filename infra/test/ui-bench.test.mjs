@@ -1035,32 +1035,33 @@ test('in forced colours each button of the rail has its contour, and the page in
   assert.equal(fold, '1px');
 });
 
-test('at 390 px there is no rail and no button of the bar, even for a browser that kept the bar folded: the bar shows what it holds', async (t) => {
+test('at 390 px there is no rail and no button that folds, even for a browser that kept the bar folded: what the bar holds is behind the button of the drawer', async (t) => {
   for (const path of ['/barre', '/barre-repliee']) {
     const page = await openBench(browser, path, { width: 390, height: 844 });
     t.after(() => page.close());
     assert.equal(await page.getByRole('button', { name: /barre latérale/ }).count(), 0, path);
-    assert.equal(await bar(page).getByRole('button').count(), 0, path);
-    assert.equal(await bar(page).getByRole('link', { name: 'Administration' }).count(), 0, path);
-    await page.getByRole('link', { name: 'Historique' }).waitFor();
-    assert.ok((await box(page.getByRole('link', { name: 'Historique' }))).width > 0, path);
+    assert.deepEqual(await bar(page).getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Navigation'], path);
+    assert.equal(await page.getByRole('link', { name: 'Administration' }).count(), 0, path);
+    assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 0, path);
+    await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+    const opened = page.getByRole('dialog', { name: 'Navigation', exact: true });
+    assert.ok((await box(opened.getByRole('link', { name: 'Historique' }))).width > 0, path);
+    // The drawer shows the open bar, never its rail.
+    assert.equal(await opened.getByRole('button', { name: 'Rechercher' }).count(), 0, path);
   }
 });
 
-test('a bar that its application puts on top of the page under 60rem has no rail and no button there; above, it folds as the other', async (t) => {
-  // At 900 px, between the two widths: the bar of the console (/barre-console) is on top of the page and shows
-  // what it holds, the line of the account included, even for a browser that kept it folded; the bar of the
-  // application still folds.
+test('between 48rem and 60rem the bar of the application still folds; above 60rem the bar of the console folds as the other', async (t) => {
+  // At 900 px the bar of the console (/barre-console) is a drawer, even for a browser that kept it folded.
   const onTop = await openBench(browser, '/barre-console', { width: 900, height: 768 });
   t.after(() => onTop.close());
   assert.equal(await onTop.getByRole('button', { name: /barre latérale/ }).count(), 0);
-  assert.deepEqual(await bar(onTop).getByRole('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Compte : lea.martin@example.test']);
   assert.equal(await bar(onTop).getByRole('link', { name: 'Espaces' }).count(), 0);
-  assert.ok((await box(onTop.getByRole('link', { name: 'Historique' }))).width > 0);
   const application = await openBench(browser, '/barre-repliee', { width: 900, height: 768 });
   t.after(() => application.close());
   await application.getByRole('button', { name: 'Afficher la barre latérale' }).waitFor();
   assert.equal((await box(bar(application))).width, 64);
+  assert.equal(await application.getByRole('button', { name: 'Navigation', exact: true }).count(), 0);
 
   // Above 60rem the bar of the console is folded into its rail: the button, three pages, the initials.
   const page = await openBench(browser, '/barre-console', { width: 1024, height: 768 });
@@ -1476,24 +1477,6 @@ test('folded, the initials of the rail open the same menu of the account on its 
   await menu.waitFor({ state: 'detached' });
 });
 
-test('under 48rem an entry of the menu of the account is 44 px high, the menu still above the line and as wide as it', async (t) => {
-  const page = await openBench(browser, '/barre-console-ouverte', { width: 390, height: 844, hasTouch: true });
-  t.after(() => page.close());
-  const line = accountLine(page);
-  await line.tap();
-  const menu = accountMenu(page);
-  await menu.waitFor();
-  assert.equal((await box(menu.getByRole('menuitem', { name: 'Se déconnecter' }))).height, 44);
-  const [row, surface] = [await box(line), await box(page.locator('.gaia-dropdown'))];
-  assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
-  assert.equal(row.y - (surface.y + surface.height), 17);
-  // Between 48rem and 60rem, where the bar of the console is on top of the page too, an entry keeps its 32 px.
-  const wider = await openBench(browser, '/barre-console-ouverte', { width: 900, height: 768 });
-  t.after(() => wider.close());
-  await accountLine(wider).click();
-  assert.equal((await box(accountMenu(wider).getByRole('menuitem', { name: 'Se déconnecter' }))).height, 32);
-});
-
 test('in forced colours the menu of the account and the line of the account have their contour, and the ring of the entry under the focus is in the colour of the selection', async (t) => {
   const page = await openBench(browser, '/barre-console-ouverte');
   t.after(() => page.close());
@@ -1528,4 +1511,222 @@ test('in forced colours the menu of the account and the line of the account have
     return [outlineStyle, outlineWidth, outlineColor];
   });
   assert.deepEqual(ring, ['solid', '2px', system[0]]);
+});
+
+// The bar as a drawer on a phone (#348, /barre-tiroir): under the width where its application puts the bar on
+// top of the page, a button opens the bar as a drawer that comes from the left and pushes the page.
+const drawerButton = (page) => page.getByRole('button', { name: 'Navigation', exact: true, includeHidden: true });
+const drawer = (page) => page.getByRole('dialog', { name: 'Navigation', exact: true });
+const pageStrip = (page) => page.getByRole('button', { name: 'Fermer la navigation' });
+const workArea = (page) => page.locator('main').evaluate((main) => main.getBoundingClientRect().x);
+async function openDrawer(page) {
+  await drawerButton(page).click();
+  await drawer(page).waitFor();
+  await settled(page);
+}
+// A menu, a dialog and the drawer give the focus back a frame or two after they have left.
+const frames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+// Once the drawer has left the page, and the focus is back where it goes.
+async function drawerGone(page) {
+  await drawer(page).waitFor({ state: 'detached' });
+  await settled(page);
+  await frames(page);
+}
+
+test('at 390 px the button « Navigation » is 44 px, at the left of the band, and opens the bar as a drawer of 326 px that pushes the page: 64 px of it stay under the veil of the dialogs', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  // Closed: the button alone, no rail, no button that folds, and nothing of what the bar holds.
+  const button = drawerButton(page);
+  const closed = await box(button);
+  assert.deepEqual([closed.width, closed.height], [44, 44]);
+  assert.ok(closed.x < 16, `bouton à ${closed.x} px du bord gauche`);
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.equal(await button.textContent(), '');
+  assert.equal(await page.getByRole('button', { name: /barre latérale/ }).count(), 0);
+  assert.deepEqual(await bar(page).getByRole('button').or(bar(page).getByRole('link')).evaluateAll((commands) => commands.map((command) => command.getAttribute('aria-label'))), ['Navigation']);
+  assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 0);
+  const start = await workArea(page);
+
+  await openDrawer(page);
+  assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await box(drawer(page)), { x: 0, y: 0, width: 326, height: 844 });
+  // The drawer has the background and the right line of the bar.
+  const surface = await drawer(page).evaluate((element) => {
+    const { backgroundImage, borderRightWidth, borderRightStyle } = getComputedStyle(element);
+    return { gradient: backgroundImage.startsWith('linear-gradient'), line: `${borderRightWidth} ${borderRightStyle}` };
+  });
+  assert.deepEqual(surface, { gradient: true, line: '1px solid' });
+  // It holds what the bar holds, under its head, the line of the account at its foot.
+  await drawer(page).getByText('Cabinet d’essai').waitFor();
+  await drawer(page).getByRole('link', { name: 'Historique' }).waitFor();
+  const line = await box(drawer(page).getByRole('button', { name: account }));
+  assert.ok(line.y + line.height > 844 - 24 && line.y + line.height <= 844, `ligne du compte jusqu’à ${line.y + line.height}`);
+  // The page is pushed, not covered: it starts where the drawer ends, and its 64 px left in sight are a button
+  // under the veil of the dialogs. Nothing passes the edge of the screen.
+  assert.equal(await workArea(page) - start, 326);
+  assert.deepEqual(await box(pageStrip(page)), { x: 326, y: 0, width: 64, height: 844 });
+  assert.equal(await colourOf(pageStrip(page), 'backgroundColor'), '#0f1115 à 0.32');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+  // A modal window: the page behind is out of reach and does not scroll.
+  assert.equal(await page.locator('main').evaluate((main) => main.closest('[inert]') !== null), true);
+  await page.mouse.move(358, 400);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+
+  // The button shows in the strip of page, under the veil: the strip takes the press, and closes the drawer.
+  const shown = await box(button);
+  assert.equal(shown.x - closed.x, 326);
+  await page.mouse.click(shown.x + 22, shown.y + 22);
+  await drawerGone(page);
+  assert.equal(await workArea(page), start);
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.equal(await focusedName(page), 'Navigation');
+  await page.getByRole('heading', { name: 'Zone de travail' }).waitFor();
+});
+
+test('the drawer is the screen less 64 px, 360 px at most; the bar of the console is a drawer under 60rem, behind « Menu », its band showing what its application puts beside the button', async (t) => {
+  const wide = await openBench(browser, '/barre-tiroir', { width: 600, height: 800 });
+  t.after(() => wide.close());
+  await openDrawer(wide);
+  assert.deepEqual(await box(drawer(wide)), { x: 0, y: 0, width: 360, height: 800 });
+  assert.deepEqual(await box(pageStrip(wide)), { x: 360, y: 0, width: 240, height: 800 });
+
+  const console = await openBench(browser, '/barre-console', { width: 900, height: 768 });
+  t.after(() => console.close());
+  const menu = console.getByRole('button', { name: 'Menu', exact: true });
+  assert.deepEqual(await bar(console).getByRole('button').or(bar(console).getByRole('link')).evaluateAll((commands) => commands.map((command) => command.getAttribute('aria-label') ?? command.textContent)), ['Menu', 'Logo de la console']);
+  const [button, logo] = [await box(menu), await box(console.getByRole('link', { name: 'Logo de la console' }))];
+  assert.deepEqual([button.width, button.height], [44, 44]);
+  assert.ok(logo.x >= button.x + button.width, 'le logo à droite du bouton');
+  await menu.click();
+  await drawer(console).waitFor();
+  await settled(console);
+  assert.equal((await box(drawer(console))).width, 360);
+  await drawer(console).getByRole('link', { name: 'Historique' }).waitFor();
+  await drawer(console).getByRole('button', { name: account }).waitFor();
+  // The band is the one of the page: the drawer does not show it again.
+  assert.equal(await drawer(console).getByRole('link', { name: 'Logo de la console' }).count(), 0);
+  // Above 60rem the drawer has no button: the bar folds into its rail.
+  const computer = await openBench(browser, '/barre-console', { width: 1024, height: 768 });
+  t.after(() => computer.close());
+  assert.equal(await computer.getByRole('button', { name: 'Menu', exact: true }).count(), 0);
+  assert.equal(await computer.getByRole('link', { name: 'Logo de la console' }).count(), 0);
+});
+
+test('a link, a conversation, « Nouvelle conversation » and « Rechercher » close the drawer; the focus goes back to the button, unless the choice takes it to the page', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  await openDrawer(page);
+  await drawer(page).getByRole('link', { name: 'Historique' }).click();
+  await drawerGone(page);
+  await page.getByText('Lien suivi : #historique').waitFor();
+  assert.equal(await focusedName(page), 'Navigation');
+
+  await openDrawer(page);
+  await drawer(page).getByRole('button', { name: 'Nouvelle conversation' }).click();
+  await drawerGone(page);
+  await page.getByText('Dernière commande : Nouvelle conversation').waitFor();
+  assert.equal(await focusedName(page), 'Navigation');
+
+  for (const choice of ['Rechercher', 'Conversation 2']) {
+    await openDrawer(page);
+    await drawer(page).getByRole('button', { name: choice, exact: true }).click();
+    await drawerGone(page);
+    await page.getByText(`Dernière commande : ${choice}`).waitFor();
+    assert.equal(await focusedName(page), 'Champ de la page', choice);
+  }
+});
+
+test('Escape closes first what is open in the drawer (a menu, a field that renames, a dialog), then the drawer, and gives the focus back to the button', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  await openDrawer(page);
+  // A field that keeps the key for itself.
+  await drawer(page).getByRole('textbox', { name: 'Titre à renommer' }).focus();
+  await page.keyboard.press('Escape');
+  await page.getByText('Dernière commande : Renommage annulé').waitFor({ state: 'attached' });
+  assert.equal(await drawer(page).count(), 1);
+  // The menu of a conversation, then the dialog it opens: each above the drawer, each closed alone.
+  await drawer(page).getByRole('button', { name: 'Actions de la conversation' }).click();
+  const menu = page.getByRole('menu', { name: 'Actions de la conversation' });
+  await menu.waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  await frames(page);
+  assert.equal(await drawer(page).count(), 1);
+  assert.equal(await focusedName(page), 'Actions de la conversation');
+  await page.keyboard.press('Enter');
+  await menu.getByRole('menuitem', { name: 'Supprimer' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await settled(page);
+  await frames(page);
+  assert.equal(await drawer(page).count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement.closest('[role="dialog"]')?.getAttribute('aria-label')), 'Navigation');
+  // Then the drawer itself.
+  await page.keyboard.press('Escape');
+  await drawerGone(page);
+  assert.equal(await focusedName(page), 'Navigation');
+});
+
+test('opened by a press, the drawer takes the focus without a ring; opened by the keyboard, its first command does; Tab stays in the drawer and the strip of page', async (t) => {
+  const page = await openBench(browser, '/barre-tiroir', { width: 390, height: 844 });
+  t.after(() => page.close());
+  await openDrawer(page);
+  const focused = await page.evaluate(() => {
+    const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(document.activeElement);
+    return { role: document.activeElement.getAttribute('role'), name: document.activeElement.getAttribute('aria-label'), ring: outlineStyle === 'none' || outlineWidth === '0px' ? boxShadow : 'anneau' };
+  });
+  assert.deepEqual(focused, { role: 'dialog', name: 'Navigation', ring: 'none' });
+  await page.keyboard.press('Escape');
+  await drawerGone(page);
+
+  await page.keyboard.press('Enter');
+  await drawer(page).waitFor();
+  await settled(page);
+  assert.equal(await focusedName(page), 'Rechercher');
+  assert.equal(await page.evaluate(() => document.activeElement.matches(':focus-visible')), true);
+  // Tab goes round what the drawer holds, then the strip of page, and never to the page behind.
+  const stops = [];
+  for (let press = 0; press < 37; press += 1) {
+    await page.keyboard.press('Tab');
+    stops.push(await focusedName(page));
+  }
+  assert.deepEqual(stops.slice(0, 4), ['Nouvelle conversation', 'Historique', 'Titre à renommer', 'Actions de la conversation']);
+  assert.deepEqual(stops.slice(-3), ['Compte : lea.martin@example.test', 'Fermer la navigation', 'Rechercher']);
+  assert.deepEqual(stops.filter((name) => ['Champ de la page', 'Action de la page', 'Navigation'].includes(name)), []);
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await focusedName(page), 'Fermer la navigation');
+  // On the strip, Enter closes as a press does.
+  await page.keyboard.press('Enter');
+  await drawerGone(page);
+  assert.equal(await focusedName(page), 'Navigation');
+});
+
+test('in the drawer the menu of the account opens above the line of the account, as wide as it; under 48rem its entries are 44 px high', async (t) => {
+  const page = await openBench(browser, '/barre-console-ouverte', { width: 390, height: 844, hasTouch: true });
+  t.after(() => page.close());
+  await page.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await drawer(page).waitFor();
+  await settled(page);
+  const line = drawer(page).getByRole('button', { name: account });
+  await line.tap();
+  const menu = accountMenu(page);
+  await menu.waitFor();
+  assert.equal((await box(menu.getByRole('menuitem', { name: 'Se déconnecter' }))).height, 44);
+  const [row, surface] = [await box(line), await box(page.locator('.gaia-dropdown'))];
+  assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
+  assert.equal(row.y - (surface.y + surface.height), 17);
+  // Between 48rem and 60rem, where the bar of the console is a drawer too, an entry keeps its 32 px.
+  const wider = await openBench(browser, '/barre-console-ouverte', { width: 900, height: 768 });
+  t.after(() => wider.close());
+  await wider.getByRole('button', { name: 'Menu', exact: true }).click();
+  await drawer(wider).waitFor();
+  await settled(wider);
+  await drawer(wider).getByRole('button', { name: account }).click();
+  assert.equal((await box(accountMenu(wider).getByRole('menuitem', { name: 'Se déconnecter' }))).height, 32);
 });

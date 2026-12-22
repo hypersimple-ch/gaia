@@ -89,6 +89,7 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     <GaiaSidebar
       className="provider-sidebar"
       label="Navigation principale"
+      drawer={{ label: 'Menu' }}
       // Under 60rem the bar of the console is on top of the page, behind « Menu »: nothing folds there.
       topBarUnder="60rem"
       defaultCollapsed={defaultCollapsed}

@@ -26,6 +26,7 @@ export { GaiaSelect, type GaiaSelectItem } from "./select";
 export { GaiaSettingsRow } from "./settings-row";
 export { GaiaAccountLine, type GaiaAccount, type GaiaAccountEntry } from "./account-menu";
 export { GaiaSidebar, type GaiaSidebarCommand } from "./sidebar";
+export { useGaiaSidebarDrawer, type GaiaSidebarDrawer } from "./sidebar-drawer";
 export { createSidebarPreference, type SidebarPreference } from "./sidebar-preference";
 export { createReturnTrail, type ReturnTrail } from "./return-trail";
 export { focusPageTitle } from "./return-focus";

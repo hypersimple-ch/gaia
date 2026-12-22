@@ -18,9 +18,10 @@ export function Bande({ defaultCollapsed = false }) {
   const [told, setTold] = useState("rien");
   const [followed, setFollowed] = useState("aucun");
   return (
-    <div className="gaia-screen" style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", placeItems: "stretch", padding: 0 }}>
+    <div className="gaia-screen banc-ecran" data-barre-en-haut="48rem">
       <GaiaSidebar
         label="Navigation principale"
+        drawer={{ label: "Navigation" }}
         defaultCollapsed={defaultCollapsed}
         onCollapsedChange={(collapsed) => { kept.current = collapsed; setTold(collapsed ? "repliée" : "ouverte"); }}
         keptCollapsed={() => kept.current}

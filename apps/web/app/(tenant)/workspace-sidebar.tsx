@@ -103,6 +103,7 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
   return <GaiaSidebar
     className="workspace-sidebar"
     label="Navigation principale"
+    drawer={{ label: 'Navigation' }}
     defaultCollapsed={defaultCollapsed}
     onCollapsedChange={sidebarPreference.remember}
     keptCollapsed={sidebarPreference.collapsed}

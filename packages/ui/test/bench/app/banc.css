@@ -1,0 +1,10 @@
+/* The page of a bar of the bench: the bar beside the work area; on top of it under the width where its
+   application puts it there, as the application (48rem) and the console (60rem) do. */
+.banc-ecran { display: grid; grid-template-columns: auto minmax(0, 1fr); place-items: stretch; padding: 0; }
+@media (width <= 48rem) { .banc-ecran[data-barre-en-haut="48rem"] { display: block; } }
+@media (width <= 60rem) { .banc-ecran[data-barre-en-haut="60rem"] { display: block; } }
+/* What the bar of /barre-tiroir holds: its commands, a history that scrolls, the line of the account at its foot. */
+.banc-barre { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; height: 100%; padding: 8px 12px 14px; }
+.banc-historique { flex: 1; min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.banc-historique button { display: block; width: 100%; min-height: 44px; text-align: start; }
+.banc-pied { margin-top: auto; padding-top: 4px; border-top: 1px solid var(--gris-contour); }

@@ -7,14 +7,16 @@ import { ActionButton, ActionToast, GaiaAccountLine, GaiaSidebar } from "../../.
 // Its rail has three pages and the account, nothing at the bottom but the initials; the page shown is a page
 // under « Espaces » (a fiche d’espace). Open, the foot of the bar is the line of the account, under a line as in
 // the console: its menu opens 8 px above that line, so 17 px above the line of the account. The menu has one
-// entry, « Se déconnecter »; the page says what it did. « Action de la page » ends with a notification.
+// entry, « Se déconnecter »; the page says what it did. « Action de la page » ends with a notification. Under
+// 60rem the bar is a drawer behind « Menu », and the band on top of the page shows the logo beside that button.
 export function Console({ defaultCollapsed = false }) {
   const [notice, setNotice] = useState("");
   const [done, setDone] = useState("aucune");
   return (
-    <div className="gaia-screen" style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", placeItems: "stretch", padding: 0 }}>
+    <div className="gaia-screen banc-ecran" data-barre-en-haut="60rem">
       <GaiaSidebar
         label="Navigation principale"
+        drawer={{ label: "Menu", band: <a href="#espaces">Logo de la console</a> }}
         topBarUnder="60rem"
         defaultCollapsed={defaultCollapsed}
         rail={{

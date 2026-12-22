@@ -20,9 +20,10 @@ export default function BarreCompte() {
     return () => window.removeEventListener("banc:echec", failed);
   }, []);
   return (
-    <div className="gaia-screen" style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", placeItems: "stretch", padding: 0 }}>
+    <div className="gaia-screen banc-ecran" data-barre-en-haut="48rem">
       <GaiaSidebar
         label="Navigation principale"
+        drawer={{ label: "Navigation" }}
         onFollow={(link, event) => {
           setFollowed(link.hash);
           if (link.hash === "#administration") event.preventDefault();
