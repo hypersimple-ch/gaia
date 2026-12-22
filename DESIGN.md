@@ -1277,6 +1277,8 @@ Au survol d’un onglet inactif, le texte prend progressivement une teinte
 intermédiaire et un second soulignement plus discret glisse vers cet onglet,
 sans déplacer l’indicateur de sélection. Entre deux onglets inactifs, il glisse
 directement de l’un à l’autre. En mouvement réduit, il apparaît sans glisser.
+Au téléphone, les onglets restent sur une rangée qui défile au doigt ; le bord
+vers lequel il reste des onglets s’efface sur 48 px.
 
 Pendant une action, réserver la place du libellé et de l’indicateur. La commande
 en attente reste la cible du pointeur et garde le focus ; un second appui ne

@@ -42,6 +42,14 @@ const hydrated = (page, selector) => page.waitForFunction((selector) => {
   return elements.length > 0 && [...elements].every((element) => Object.keys(element).some((key) => key.startsWith('__reactProps$')));
 }, selector);
 
+// The row of tabs of a fiche on a phone (#364), once it has brought its chosen tab into view and says which of
+// its edges fades: at its start, tabs remain after; at its end, before.
+const tabsAt = (page, edge) => page.waitForFunction((remain) => {
+  const row = document.querySelector('nav[aria-label="Réglages de l’espace"]');
+  const [shown, chosen] = [row?.getBoundingClientRect(), row?.querySelector('[aria-current="page"]')?.getBoundingClientRect()];
+  return row?.dataset.gaiaTabsRemain === remain && chosen.left >= shown.left && chosen.right <= shown.right;
+}, { début: 'after', bout: 'before' }[edge]);
+
 // How a state that ends on a success toast is reached, after `reach`, and kept while the page is inspected:
 // React Aria pauses the toast's timer under the pointer, which therefore holds the state (`survol`).
 const withKeptToast = (title, reach) => ({
@@ -907,6 +915,15 @@ export const consoleScreens = [
     etats: [
       { etat: 'repos', reached: googleShown },
       {
+        // On a phone the five tabs of a fiche stay on one row (#364): « Accès » is at its start, and the edge
+        // towards the tabs that remain fades.
+        etat: 'repos', variante: 'onglets au début', largeurs: [390],
+        async reached(page) {
+          await googleShown(page);
+          await tabsAt(page, 'début');
+        },
+      },
+      {
         etat: 'repos', variante: 'désactivée',
         espaceFictif: { 'GET /api/auth/google/setting': answered(200, fournisseur.connexionGoogleDesactivee) },
         async reached(page) {
@@ -1384,6 +1401,14 @@ export const consoleScreens = [
     session: 'fournisseur',
     etats: [
       { etat: 'repos', reached: creditsShown },
+      {
+        // « Crédits IA » is the last tab: on a phone the row opens at its end (#364), its start fading.
+        etat: 'repos', variante: 'onglets au bout', largeurs: [390],
+        async reached(page) {
+          await creditsShown(page);
+          await tabsAt(page, 'bout');
+        },
+      },
       {
         etat: 'chargement', variante: 'actualisation',
         reponses: { [`GET ${pageOf('credits')}?_rsc`]: held },

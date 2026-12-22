@@ -107,7 +107,7 @@ test('the page Apparence of the console shows what Gaia does with each logo: rea
   }
 });
 
-test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console), which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
+test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console) and the row of tabs of a fiche at its start and at its end, which exist on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [
     ['administration utilisateurs', 'repos', 'barre repliée', [1366]],
@@ -123,6 +123,8 @@ test('every state is shown at 390 and 1366 px, but for the drawer of the bar («
     ['console espaces', 'attente', 'déconnexion', [1366]],
     ['console espaces', 'repos', 'barre repliée', [1366]],
     ['console espaces', 'menu ouvert', 'compte depuis la bande', [1366]],
+    ['console accès', 'repos', 'onglets au début', [390]],
+    ['console crédits', 'repos', 'onglets au bout', [390]],
   ]);
   assert.match(coverageOf(screens).join('\n'), /repos, barre repliée \(1366 px seulement\)/);
   assert.match(coverageOf(consoleScreens).join('\n'), /menu ouvert, tiroir Menu \(390 px seulement\)/);

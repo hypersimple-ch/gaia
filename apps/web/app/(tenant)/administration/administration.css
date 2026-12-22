@@ -2,17 +2,19 @@
   grid-template-rows: 3.5rem auto minmax(0, 1fr);
 }
 
-/* A full-width bar: its tabs start at its own padding, not at the page text. */
+/* A full-width bar: its tabs start at its own padding, not at the page text, and the rule under them runs
+   over that padding, to both ends of the bar. */
 .tenant-admin .gaia-tab-navigation {
+  --gaia-tab-rule-bleed: 1.25rem;
   margin-inline-start: 0;
-  padding-inline: 1.25rem;
+  padding-inline: var(--gaia-tab-rule-bleed);
   column-gap: 0.375rem;
   min-block-size: 2.9375rem;
   align-items: end;
 }
 
 @media (width < 600px) {
-  .tenant-admin .gaia-tab-navigation { padding-inline: 0.5rem; }
+  .tenant-admin .gaia-tab-navigation { --gaia-tab-rule-bleed: 0.5rem; }
 }
 
 /* DESIGN.md: the content takes the whole width, but nothing in it is stretched: an encadré of a page of the

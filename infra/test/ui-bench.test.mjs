@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { buildBench, openBench } from '../../packages/ui/test/bench/bench.mjs';
 import { movingProperties } from '../../scripts/check-design/motion.mjs';
 import { launchPreviewBrowser } from '../../scripts/preview-browser.mjs';
+import { assertNoTouchZone, assertTouchZones } from '../../scripts/recette-touch-zone.mjs';
 
 let browser;
 before(async () => {
@@ -2384,4 +2385,320 @@ test('in forced colours the button of the drawer, the drawer and the strip of pa
     return [style.borderTopStyle, style.borderTopWidth, style.borderTopColor];
   });
   assert.deepEqual(strip, ['solid', '1px', system.ButtonText]);
+});
+
+// The row of tabs of @gaia/ui (#364), on the page of the bench that lays it out as the fiche of an espace does.
+const phone = { width: 390, height: 844 };
+const tabRow = (page) => page.getByRole('navigation', { name: 'Réglages de l’espace' });
+const tabOf = (page, name) => tabRow(page).getByRole('link', { name, exact: true });
+
+// What a person sees of the row. Its tabs, where each lies. Its visible part, from `start` to `end`: the row
+// begins 10 px before the text of the page, which the text of its first tab lines up with, and ends with it.
+// Its rule, the line of pixels under the tabs. How far the row is from its start (`moved`), and whether the page
+// or the row can move another way.
+const rowView = (page) => tabRow(page).evaluate((nav) => {
+  const text = nav.nextElementSibling.getBoundingClientRect();
+  const tabs = [...nav.querySelectorAll('a')].map((tab) => {
+    const { left, right, top, bottom } = tab.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(tab);
+    return { name: tab.textContent, left, right, top, bottom, text: range.getBoundingClientRect().left };
+  });
+  return {
+    tabs,
+    start: text.left - 10,
+    end: text.right,
+    rule: Math.round(tabs[0].bottom) - 1,
+    below: text.top - tabs[0].bottom,
+    above: tabs[0].top - nav.parentElement.getBoundingClientRect().top,
+    moved: nav.scrollLeft,
+    most: nav.scrollWidth - nav.clientWidth,
+    rowMovesDown: nav.scrollHeight - nav.clientHeight,
+    pageMovesSideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    scrollbar: getComputedStyle(nav).scrollbarWidth,
+  };
+});
+const tabIn = ({ tabs }, name) => tabs.find((tab) => tab.name === name);
+const wholeInView = (view, name) => tabIn(view, name).left >= view.start - 0.5 && tabIn(view, name).right <= view.end + 0.5;
+const moveRow = (page, left) => tabRow(page).evaluate((nav, left) => new Promise((resolve) => {
+  nav.scrollTo({ left: left === 'end' ? nav.scrollWidth : left, behavior: 'instant' });
+  requestAnimationFrame(() => requestAnimationFrame(resolve));
+}), left);
+
+// How far a colour is from another, channel by channel.
+const distance = (colour, other) => {
+  const [a, b] = [colour, other].map((code) => code.split(' ').map(Number));
+  return a.reduce((sum, channel, index) => sum + Math.abs(channel - b[index]), 0);
+};
+
+// How much of the rule under the tabs shows at each `x` of the screen, from 0 (the page alone) to 1 (the rule
+// as it is drawn in the middle half of the row, away from its edges, where the underline of the chosen tab is
+// not): read on the line of pixels of the rule, against the page a few pixels below.
+async function ruleShown(page, view, xs) {
+  const away = [0.25, 0.375, 0.5, 0.625, 0.75].map((share) => Math.round(view.start + (view.end - view.start) * share));
+  const columns = [...away, ...xs.map(Math.round)];
+  const read = await pixels(page, columns.flatMap((x) => [[x, view.rule], [x, view.rule + 6]]));
+  const strengths = columns.map((_, index) => distance(read[index * 2], read[index * 2 + 1]));
+  const whole = Math.min(...strengths.slice(0, away.length));
+  assert.ok(whole > 20, `pas de trait sous les onglets, loin des bords de la rangée (${read.slice(0, away.length * 2).join(', ')})`);
+  return strengths.slice(away.length).map((strength) => Math.min(1, strength / whole));
+}
+
+// The two edges of the row, as a person sees them: « net » when the rule runs to the edge, « effacé » when it
+// fades away over 48 px (gone at the edge, half there 24 px in, whole 49 px in).
+async function rowEdges(page) {
+  const view = await rowView(page);
+  const [startEdge, startHalf, startWhole, endWhole, endHalf, endEdge] = await ruleShown(page, view,
+    [view.start + 1, view.start + 24, view.start + 49, view.end - 50, view.end - 25, view.end - 2]);
+  const edge = (atEdge, half, whole) => {
+    if (whole < 0.95) return `trait incomplet à 49 px du bord (${whole.toFixed(2)})`;
+    if (atEdge >= 0.95) return 'net';
+    return atEdge <= 0.15 && half > 0.3 && half < 0.7 ? 'effacé' : `ni net ni effacé sur 48 px (${atEdge.toFixed(2)} au bord, ${half.toFixed(2)} à 24 px)`;
+  };
+  return { début: edge(startEdge, startHalf, startWhole), fin: edge(endEdge, endHalf, endWhole) };
+}
+
+test('the tabs stay on one row: on a phone the row moves sideways under the finger, without a scrollbar, and neither it nor the page moves another way; on a laptop every tab fits', async (t) => {
+  const page = await openBench(browser, '/onglets', { ...phone, hasTouch: true });
+  t.after(() => page.close());
+  const narrow = await rowView(page);
+  assert.equal(new Set(narrow.tabs.map(({ top }) => top)).size, 1, 'une seule rangée');
+  assert.ok(tabIn(narrow, 'Crédits IA').left > narrow.end, 'le dernier onglet est au-delà du bord');
+  assert.ok(narrow.most > 0, 'la rangée défile');
+  assert.equal(narrow.scrollbar, 'none', 'sans barre de défilement');
+  assert.deepEqual([narrow.rowMovesDown, narrow.pageMovesSideways], [0, 0], 'ni la rangée vers le bas, ni la page de côté');
+  // The text of the first tab lines up with the text of the page.
+  assert.equal(narrow.tabs[0].text, narrow.start + 10);
+  // Under the finger, to its end: the last tab is whole, and nothing else has moved.
+  const row = await tabRow(page).boundingBox();
+  await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
+  await page.mouse.wheel(600, 0);
+  await page.waitForFunction(() => { const nav = document.querySelector('nav'); return nav.scrollLeft > 0 && nav.scrollLeft >= nav.scrollWidth - nav.clientWidth - 1; });
+  const moved = await rowView(page);
+  assert.equal(wholeInView(moved, 'Crédits IA'), true, 'dernier onglet entier au bout');
+  assert.deepEqual([moved.rowMovesDown, moved.pageMovesSideways, moved.tabs[0].top], [0, 0, narrow.tabs[0].top]);
+  await tabRow(page).evaluate((nav) => nav.scrollTo({ top: 40, behavior: 'instant' }));
+  assert.equal((await rowView(page)).tabs[0].top, narrow.tabs[0].top, 'la rangée ne défile pas verticalement');
+
+  const laptop = await openBench(browser, '/onglets');
+  t.after(() => laptop.close());
+  const wide = await rowView(laptop);
+  assert.equal(new Set(wide.tabs.map(({ top }) => top)).size, 1);
+  assert.equal(wide.most, 0, 'tout tient à l’ordinateur');
+  assert.equal(wholeInView(wide, 'Crédits IA'), true);
+});
+
+test('on a laptop the row of tabs keeps its look: its tabs, its rule from end to end of the row, the underline of the chosen tab on the rule, and what is around it', async (t) => {
+  const page = await openBench(browser, '/onglets');
+  t.after(() => page.close());
+  const view = await rowView(page);
+  const round = (value) => Math.round(value * 100) / 100;
+  // A tab: a line of 14 px at 1.4, 11 px under it, 2 px of underline; 24 px between two tabs.
+  assert.deepEqual(view.tabs.map(({ top, bottom }) => round(bottom - top)), Array(5).fill(round(view.tabs[0].bottom - view.tabs[0].top)));
+  assert.ok(Math.abs(view.tabs[0].bottom - view.tabs[0].top - 32.6) < 0.05, `hauteur d’un onglet : ${view.tabs[0].bottom - view.tabs[0].top}`);
+  assert.deepEqual(view.tabs.slice(1).map((tab, index) => round(tab.left - view.tabs[index].right)), [24, 24, 24, 24]);
+  assert.equal(view.tabs[0].text, view.start + 10, 'le texte du premier onglet s’aligne sur celui de la page');
+  // The row takes no more room than its tabs: 16 px of the page above, the 20 px of the grid below.
+  assert.deepEqual([round(view.above), round(view.below)], [16, 20]);
+  // The rule runs from the start of the row to its end, not past them; under the chosen tab, the underline
+  // of 2 px covers it.
+  const [before, first, last, past] = await ruleShown(page, view, [view.start - 2, view.start, view.end - 1, view.end + 1]);
+  assert.deepEqual([before, past], [0, 0], 'le trait dépasse la rangée');
+  assert.ok(first >= 0.95 && last >= 0.95, `le trait ne va pas d’un bout à l’autre (${first}, ${last})`);
+  const chosen = tabIn(view, 'Apparence');
+  const x = Math.round((chosen.left + chosen.right) / 2);
+  const [aboveUnderline, underlineTop, underlineBottom, underRow] = await pixels(page, [[x, view.rule - 2], [x, view.rule - 1], [x, view.rule], [x, view.rule + 1]]);
+  assert.equal(underlineTop, underlineBottom, 'soulignement de 2 px');
+  assert.ok(distance(underlineTop, underRow) > 200 && aboveUnderline === underRow, `soulignement de l’onglet choisi : ${[aboveUnderline, underlineTop, underlineBottom, underRow].join(', ')}`);
+});
+
+test('the edge of the row fades over 48 px only towards the tabs that remain: its end at the start, both in the middle, its start at the end; neither when every tab fits', async (t) => {
+  const page = await openBench(browser, '/onglets', phone);
+  t.after(() => page.close());
+  assert.deepEqual(await rowEdges(page), { début: 'net', fin: 'effacé' });
+  // In the middle, with a tab chosen away from both edges.
+  await tabOf(page, 'Capacités').click();
+  await page.getByText('Réglages de la section « Capacités ».').waitFor();
+  // The pointer away from the row: under it, another tab would show its own underline.
+  await page.mouse.move(0, 400);
+  await moveRow(page, Math.round((await rowView(page)).most / 2));
+  assert.deepEqual(await rowEdges(page), { début: 'effacé', fin: 'effacé' });
+  await moveRow(page, 'end');
+  assert.deepEqual(await rowEdges(page), { début: 'effacé', fin: 'net' });
+  await moveRow(page, 0);
+  assert.deepEqual(await rowEdges(page), { début: 'net', fin: 'effacé' });
+
+  const laptop = await openBench(browser, '/onglets');
+  t.after(() => laptop.close());
+  assert.deepEqual(await rowEdges(laptop), { début: 'net', fin: 'net' });
+  // A window made narrow: the edge fades as soon as a tab is past it.
+  await laptop.setViewportSize(phone);
+  await laptop.waitForFunction(() => { const nav = document.querySelector('nav'); return nav.scrollWidth > nav.clientWidth; });
+  await moveRow(laptop, 0);
+  assert.deepEqual(await rowEdges(laptop), { début: 'net', fin: 'effacé' });
+});
+
+// Where the row has been while it moved, from the moment `act` runs to the moment it is at `left`.
+async function rowPath(page, act, left) {
+  await tabRow(page).evaluate((nav) => {
+    window.rowPath = [];
+    nav.addEventListener('scroll', () => window.rowPath.push(Math.round(nav.scrollLeft)));
+  });
+  await act();
+  await page.waitForFunction((left) => Math.round(document.querySelector('nav').scrollLeft) === left, left);
+  await page.waitForTimeout(100);
+  return page.evaluate(() => [...new Set(window.rowPath)]);
+}
+
+test('the chosen tab is whole in view when the page opens, and the row slides to it when it changes; under reduced motion it is there at once', async (t) => {
+  const page = await openBench(browser, '/onglets-fin', phone);
+  t.after(() => page.close());
+  const opened = await rowView(page);
+  assert.equal(wholeInView(opened, 'Crédits IA'), true, 'onglet choisi visible à l’ouverture');
+  assert.equal(opened.pageMovesSideways, 0);
+  assert.equal(await page.evaluate(() => window.scrollY), 0, 'la page n’a pas bougé');
+  // « Apparence » is past the start of the row: chosen from there, it slides into view.
+  assert.equal(wholeInView(opened, 'Apparence'), false);
+  const slid = await rowPath(page, () => tabOf(page, 'Apparence').evaluate((tab) => tab.click()), 0);
+  assert.ok(slid.length > 2, `la rangée glisse vers l’onglet choisi (${slid.join(', ')})`);
+  assert.equal(wholeInView(await rowView(page), 'Apparence'), true);
+
+  const still = await openBench(browser, '/onglets-fin', phone);
+  t.after(() => still.close());
+  await still.emulateMedia({ reducedMotion: 'reduce' });
+  assert.deepEqual(await rowPath(still, () => tabOf(still, 'Apparence').evaluate((tab) => tab.click()), 0), [0], 'sans glisser en mouvement réduit');
+  assert.equal(wholeInView(await rowView(still), 'Apparence'), true);
+});
+
+// The tabs with an underline, as a person sees them: for each, the line of pixels above the rule, read near the
+// start, in the middle and near the end of the tab, is in one colour that is not the page's.
+async function underlinedTabs(page) {
+  const view = await rowView(page);
+  const read = await pixels(page, view.tabs.flatMap(({ left, right }) => [left + 3, (left + right) / 2, right - 3]
+    .flatMap((x) => [[Math.round(x), view.rule - 1], [Math.round(x), view.rule + 6]])));
+  return view.tabs.filter((_, tab) => {
+    const [start, underStart, middle, underMiddle, end, underEnd] = read.slice(tab * 6, tab * 6 + 6);
+    return start === middle && middle === end && [[start, underStart], [middle, underMiddle], [end, underEnd]].every(([line, under]) => distance(line, under) > 40);
+  }).map(({ name }) => name);
+}
+
+test('wherever the row is, the underline of the chosen tab and the one that follows the mouse stay under their tab, from its start to its end', async (t) => {
+  const page = await openBench(browser, '/onglets-fin', phone);
+  t.after(() => page.close());
+  // The row opens at its end.
+  assert.ok((await rowView(page)).moved > 100);
+  assert.deepEqual(await underlinedTabs(page), ['Crédits IA']);
+  // Another tab chosen: the underline slides to it; then the row moves, and the underline with its tab.
+  await tabOf(page, 'Capacités').evaluate((tab) => tab.click());
+  await page.getByText('Réglages de la section « Capacités ».').waitFor();
+  await page.waitForTimeout(400);
+  assert.deepEqual(await underlinedTabs(page), ['Capacités']);
+  await moveRow(page, 100);
+  assert.equal((await rowView(page)).moved, 100);
+  assert.deepEqual(await underlinedTabs(page), ['Capacités']);
+  // Under the mouse, a tab that is not chosen has the second underline, under itself.
+  const { left, right, top, bottom } = tabIn(await rowView(page), 'Routes IA');
+  await page.mouse.move((left + right) / 2, (top + bottom) / 2);
+  await page.waitForTimeout(400);
+  assert.deepEqual(await underlinedTabs(page), ['Capacités', 'Routes IA']);
+});
+
+// The ring of the focus round a tab, 2 px wide and 2 px away from it: the colour of the screen in the middle of
+// each of its four sides, and of the page 3 px past the ring.
+async function ringOf(page, name) {
+  const view = await rowView(page);
+  const { left, right, top, bottom } = tabIn(view, name);
+  const [x, y] = [Math.round((left + right) / 2), Math.round((top + bottom) / 2)];
+  const [start, end, above, below, beside] = await pixels(page, [
+    [Math.round(left) - 3, y], [Math.round(right) + 2, y], [x, Math.round(top) - 3], [x, Math.round(bottom) + 2], [x, Math.round(bottom) + 8],
+  ]);
+  return { start: distance(start, beside), end: distance(end, beside), above: distance(above, beside), below: distance(below, beside) };
+}
+const wholeRing = (ring) => Object.values(ring).every((side) => side > 200);
+
+test('the tab that takes the focus of the keyboard comes whole into view, clear of the edge that fades, its ring drawn on its four sides', async (t) => {
+  const page = await openBench(browser, '/onglets', phone);
+  t.after(() => page.close());
+  await page.keyboard.press('Tab');
+  assert.equal(await tabOf(page, 'Apparence').evaluate((tab) => tab === document.activeElement), true);
+  assert.equal(wholeRing(await ringOf(page, 'Apparence')), true, `anneau du premier onglet : ${JSON.stringify(await ringOf(page, 'Apparence'))}`);
+  // « Routes IA » is cut by the edge at the start: with the focus, it is whole, and so is its ring, before
+  // the 48 px that fade.
+  for (let tab = 0; tab < 3; tab += 1) await page.keyboard.press('Tab');
+  assert.equal(await tabOf(page, 'Routes IA').evaluate((tab) => tab === document.activeElement), true);
+  await page.waitForTimeout(400);
+  const middle = await rowView(page);
+  assert.equal(wholeInView(middle, 'Routes IA'), true, JSON.stringify(middle));
+  assert.ok(middle.moved >= middle.most - 1 || tabIn(middle, 'Routes IA').right + 4 <= middle.end - 48,
+    `« Routes IA » sous le bord qui s’efface : fin à ${tabIn(middle, 'Routes IA').right}, bord à ${middle.end}`);
+  assert.equal(wholeRing(await ringOf(page, 'Routes IA')), true, `anneau de « Routes IA » : ${JSON.stringify(await ringOf(page, 'Routes IA'))}`);
+  // The last tab, at the end of the row: its ring is whole past the last tab too.
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(400);
+  assert.equal(wholeInView(await rowView(page), 'Crédits IA'), true);
+  assert.equal(wholeRing(await ringOf(page, 'Crédits IA')), true, `anneau du dernier onglet : ${JSON.stringify(await ringOf(page, 'Crédits IA'))}`);
+  // And back to the first.
+  for (let tab = 0; tab < 4; tab += 1) await page.keyboard.press('Shift+Tab');
+  await page.waitForTimeout(400);
+  assert.equal(wholeInView(await rowView(page), 'Apparence'), true);
+  assert.equal(wholeRing(await ringOf(page, 'Apparence')), true);
+});
+
+test('on a touch screen each tab has a zone of 44 px to touch and keeps its place and its size; with a mouse it has none', async (t) => {
+  const touch = await openBench(browser, '/onglets', { ...phone, hasTouch: true });
+  t.after(() => touch.close());
+  const mouse = await openBench(browser, '/onglets', phone);
+  t.after(() => mouse.close());
+  const place = ({ tabs, below, above }) => ({ tabs: tabs.map(({ name, left, top, bottom }) => ({ name, left, top, bottom })), below, above });
+  assert.deepEqual(place(await rowView(touch)), place(await rowView(mouse)));
+  await assertTouchZones([[tabOf(touch, 'Apparence'), 33], [tabOf(touch, 'Accès'), 33]]);
+  // A touch in the zone, under the tab, chooses it.
+  const tab = await tabOf(touch, 'Accès').boundingBox();
+  await touch.touchscreen.tap(tab.x + tab.width / 2, tab.y + tab.height + 4);
+  await touch.getByText('Réglages de la section « Accès ».').waitFor();
+  await assertNoTouchZone(tabOf(mouse, 'Accès'));
+});
+
+test('under forced colours the chosen tab keeps its underline and the row its rule, and the tab with the focus its ring', async (t) => {
+  const page = await openBench(browser, '/onglets', phone);
+  t.after(() => page.close());
+  await page.emulateMedia({ forcedColors: 'active' });
+  const view = await rowView(page);
+  const [afterChosen] = await ruleShown(page, view, [tabIn(view, 'Accès').left + 10]);
+  assert.ok(afterChosen >= 0.95, 'trait sous les onglets');
+  const chosen = tabIn(view, 'Apparence');
+  const x = Math.round((chosen.left + chosen.right) / 2);
+  const [underline, underRow] = await pixels(page, [[x, view.rule - 1], [x, view.rule + 6]]);
+  assert.ok(distance(underline, underRow) > 200, `soulignement de l’onglet choisi : ${underline} sur ${underRow}`);
+  await page.keyboard.press('Tab');
+  assert.equal(wholeRing(await ringOf(page, 'Apparence')), true, JSON.stringify(await ringOf(page, 'Apparence')));
+});
+
+test('laid out as a bar from edge to edge of its panel, as the Administration does, the row of tabs keeps its 47 px, its tabs at its foot and its rule to both ends of the bar', async (t) => {
+  for (const [options, padding] of [[{}, 20], [phone, 8]]) {
+    const page = await openBench(browser, '/onglets-barre', options);
+    t.after(() => page.close());
+    const bar = await page.getByRole('navigation', { name: 'Administration' }).evaluate((nav) => {
+      const box = (element) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return { left, right, top, bottom };
+      };
+      return { panel: box(nav.parentElement), tabs: [...nav.querySelectorAll('a')].map(box), content: box(nav.nextElementSibling), most: nav.scrollWidth - nav.clientWidth };
+    });
+    const round = (value) => Math.round(value * 100) / 100;
+    const [first] = bar.tabs;
+    // Under the 56 px of the head of the panel, the 47 px of the bar: its tabs at its foot, the content right
+    // under them.
+    assert.deepEqual([round(first.bottom - bar.panel.top), round(bar.content.top - bar.panel.top)], [103, 103]);
+    assert.ok(Math.abs(first.bottom - first.top - 32.6) < 0.05, `hauteur d’un onglet : ${first.bottom - first.top}`);
+    // The tabs start at the padding of the bar, 6 px apart, and all fit.
+    assert.equal(round(first.left - bar.panel.left), padding);
+    assert.deepEqual(bar.tabs.slice(1).map((tab, index) => round(tab.left - bar.tabs[index].right)), [6, 6]);
+    assert.equal(bar.most, 0);
+    // The rule runs at the foot of the bar, from one end of the panel to the other, and no further.
+    const [left, right, rule] = [Math.round(bar.panel.left), Math.round(bar.panel.right) - 1, Math.round(first.bottom) - 1];
+    const [start, end, before, past, above, under] = await pixels(page, [[left, rule], [right, rule], [left - 1, rule], [right + 1, rule], [right, rule - 1], [right, rule + 1]]);
+    assert.ok(distance(end, under) > 20, `pas de trait au pied de la barre (${end} sur ${under})`);
+    assert.deepEqual({ start, before, past, above }, { start: end, before: under, past: under, above: under });
+  }
 });
