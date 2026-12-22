@@ -101,6 +101,7 @@ test('every state is shown at 390 and 1366 px, but for the drawer of the bar («
     ['chat privé', 'menu ouvert', 'compte depuis la bande', [1366]],
     ['réglages', 'repos', 'barre repliée', [1366]],
     ['console espaces', 'menu ouvert', 'tiroir Menu', [390]],
+    ['console espaces', 'attente', 'déconnexion', [1366]],
     ['console espaces', 'repos', 'barre repliée', [1366]],
     ['console espaces', 'menu ouvert', 'compte depuis la bande', [1366]],
   ]);
@@ -259,6 +260,15 @@ test('the private chat shows signing out from the menu of the account, waiting t
   const refused = state('erreur sous un champ, déconnexion non confirmée');
   assert.deepEqual(refused?.largeurs, [1366]);
   assert.equal(refused.reponses['POST /api/auth/sign-out'].status, 503);
+});
+
+// The menu of the account of the console (#346): « Se déconnecter » waits in the menu left open until the page
+// leaves. Its form is native: its request is kept in the browser, and the session of the robot stays.
+test('the console shows signing out waiting in the menu of the account, on a laptop, without ever ending the session', () => {
+  const waiting = planOf(consoleScreens, { sessions: consoleSessions })
+    .find(({ ecran, etat, variante }) => ecran === 'console espaces' && `${etat}, ${variante}` === 'attente, déconnexion');
+  assert.deepEqual(waiting?.largeurs, [1366]);
+  assert.equal(waiting.reponses['POST /api/logout'], kept);
 });
 
 test('the nine states that escaped the check (#245) are shown: tooltip, sign-in refusals, lapsed session, server error, pending Google button, and the edit, stop and copy of the chat', () => {

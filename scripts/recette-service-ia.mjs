@@ -740,10 +740,34 @@ try {
   await page.getByText('Connexion d’inférence supprimée.').waitFor();
   await essaisConnection.waitFor({ state: 'detached' });
 
-  // « Se déconnecter », from the menu of the account, ends the session with the request of before, its token
-  // included: from the line of the account of the open bar (#346), then, signed in again, from the initials of
-  // the rail (#334); last, from the drawer of a narrow window (#348).
-  const signsOut = async (from) => {
+  // « Se déconnecter », from the menu of the account: from the line of the account of the open bar (#346),
+  // then, signed in again, from the initials of the rail (#334); last, from the drawer of a narrow window (#348).
+  // `open` opens the menu of the account from there.
+  // While the console answers, the menu stays open and its entry says « Déconnexion… » (DESIGN.md, « Menu du
+  // compte »), until the page leaves: it answers no more, and one request only is sent. The answer is kept as the
+  // robot of the design keeps one (check-design/answers.mjs, `kept`): 204, which ends the navigation without
+  // leaving the page. Left pending, a native navigation would keep Playwright from reading the page.
+  const signsOut = async (from, open, meanwhile = async () => {}) => {
+    const sent = [];
+    await page.route(`${origin}/api/logout`, async route => {
+      sent.push(route.request().method());
+      await route.fulfill({ status: 204 });
+    });
+    await open();
+    await accountMenu.getByRole('menuitem', { name: 'Se déconnecter' }).click();
+    const waiting = accountMenu.getByRole('menuitem', { name: 'Déconnexion…', exact: true });
+    await waiting.waitFor();
+    assert.equal(await accountMenu.getByRole('menuitem').count(), 1, from);
+    await waiting.locator('.gaia-spinner').waitFor();
+    await waiting.click({ force: true });
+    await page.waitForTimeout(300);
+    assert.equal(await accountMenu.isVisible(), true, from);
+    assert.deepEqual(sent, ['POST'], from);
+    await meanwhile();
+    await page.unroute(`${origin}/api/logout`);
+    // Answered by the console, the same request ends the session, its token included.
+    await page.reload();
+    await open();
     const [request] = await Promise.all([
       page.waitForRequest(sent => sent.url() === `${origin}/api/logout`),
       accountMenu.getByRole('menuitem', { name: 'Se déconnecter' }).click(),
@@ -754,19 +778,17 @@ try {
     await page.goto(origin);
     await page.waitForURL(`${origin}/connexion`);
   };
-  await accountLine.click();
-  await signsOut('depuis la ligne du compte');
+  await signsOut('depuis la ligne du compte', () => accountLine.click());
   await harness.signIn();
   await fold.click();
   await sidebarWidth(page, 64);
-  await page.getByRole('button', { name: `Compte : ${email}`, exact: true }).click();
-  await signsOut('depuis les initiales de la bande');
-  // Under 60rem, from the drawer behind « Menu » (#348): the menu, then the drawer, leave; then the session ends.
+  await signsOut('depuis les initiales de la bande', () => page.getByRole('button', { name: `Compte : ${email}`, exact: true }).click());
+  // Under 60rem, from the drawer behind « Menu » (#348): the drawer stays open under the menu while the console
+  // answers; then the session ends.
   await harness.signIn();
   await page.setViewportSize({ width: 900, height: 900 });
-  await openDrawer();
-  await drawerLine.click();
-  await signsOut('depuis le tiroir');
+  const fromDrawer = async () => { await openDrawer(); await drawerLine.click(); };
+  await signsOut('depuis le tiroir', fromDrawer, async () => assert.equal(await drawer.count(), 1));
 
   console.log('OK : Service IA, une carte par service et un tableau par connexion, navigation globale, barre repliée en bande (#334), ligne et menu du compte (#346), tiroir « Menu » sous 60rem (#348), second appui qui ramène là où l’on était (#335), ?connexion=, découverte (attente, échec), filtre au-delà de 8, préenregistrement, suppression, textes tapés gardés (#344), prix publié vs « — », Alpes/Jura et opérations #178.');
 } finally {

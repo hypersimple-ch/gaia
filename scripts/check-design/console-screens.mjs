@@ -621,6 +621,18 @@ export const consoleScreens = [
           await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
         },
       },
+      {
+        // « Se déconnecter » pressed: the menu stays open, its entry waits with the ring (« Déconnexion… ») until
+        // the page leaves. A native form: its request kept, the page stays as it shows itself once submitted.
+        etat: 'attente', variante: 'déconnexion', largeurs: [1366],
+        reponses: { 'POST /api/logout': kept },
+        async reached(page) {
+          await listed(page);
+          await page.getByRole('button', { name: /^Compte : / }).click();
+          await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).click();
+          await accountMenu(page).getByRole('menuitem', { name: 'Déconnexion…' }).waitFor();
+        },
+      },
       // The sidebar folded into its rail (#334), which exists on a laptop only: « Espaces » in relief.
       { etat: 'repos', variante: 'barre repliée', largeurs: [1366], reached: folded(listed) },
       {

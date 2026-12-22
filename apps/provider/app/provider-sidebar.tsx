@@ -1,7 +1,7 @@
 'use client';
 
 import { createReturnTrail, focusPageTitle, GaiaAccountLine, GaiaSidebar, Pictogram, useShownAgain, type GaiaAccount, type GaiaSidebarCommand } from '@gaia/ui';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sidebarPreference } from '../lib/sidebar-preference';
 import { consolePageOf, directReturnOf } from '../src/sidebar-return';
 
@@ -30,12 +30,15 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
   defaultCollapsed: boolean;
 }) {
   const logout = useRef<HTMLFormElement>(null);
+  // « Se déconnecter » was pressed: the console answers, then the page leaves for the sign-in screen.
+  const [leaving, setLeaving] = useState(false);
 
   // The page shows, or shows again as the browser kept it (the Back button). After a return, the focus goes
   // on its title, without a ring.
   const arrive = () => { if (trail.arrive(consolePageOf(window.location.pathname))) focusPageTitle(document.getElementById('main-title')); };
   useEffect(arrive, []);
-  useShownAgain(arrive);
+  // Shown again from where the browser kept it, the page no longer waits for the way out.
+  useShownAgain(() => { arrive(); setLeaving(false); });
 
   // A page of the bar or of its rail is pressed (src/sidebar-return). Another page: the console notes where one
   // is, and the browser goes on. The page shown, pressed again: back where one was before entering it;
@@ -62,13 +65,17 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
   ];
   // The account (#346): the line at the foot of the bar and the initials of the rail show who is signed in and
   // open the same menu, whose only entry is the way out. The console has nothing else to offer there: its
-  // account is the one set on the server. « Se déconnecter » sends the form below, with its token; from the
-  // drawer of a phone, once the drawer has left.
+  // account is the one set on the server. « Se déconnecter » sends the form below, with its token, and waits
+  // in the menu left open, as in the application (DESIGN.md, « Menu du compte »): « Déconnexion… », with the
+  // ring, until the page leaves.
   const account: GaiaAccount = {
     initials: initialsOf(email),
     address: email,
     detail: 'Super administrateur',
-    entries: [{ id: 'sortie', label: 'Se déconnecter', icon: 'sortie', onAction: () => logout.current?.requestSubmit() }],
+    entries: [{
+      id: 'sortie', label: 'Se déconnecter', icon: 'sortie', pendingLabel: 'Déconnexion…', pending: leaving,
+      onAction: () => { setLeaving(true); logout.current?.requestSubmit(); },
+    }],
   };
 
   // The brand: the logo and « Console fournisseur » at the top of the bar; the logo alone in the band of a phone.
