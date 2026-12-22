@@ -1978,6 +1978,7 @@ async function touchDrawer(t, { reducedMotion = 'no-preference' } = {}) {
 test('slid to the left, the drawer, the page and the veil follow the finger; released before a third of its width, the drawer comes back, and the line under the finger is not chosen', async (t) => {
   const { page, start, touch } = await touchDrawer(t);
   // The finger is put down on a conversation.
+  assert.match(await page.evaluate(() => document.elementFromPoint(200, 400).closest('button')?.textContent ?? ''), /^Conversation \d+$/);
   await touch.down(200, 400);
   await touch.move(196, 400);
   assert.equal((await drawerPlaces(page)).drawer, 326);
