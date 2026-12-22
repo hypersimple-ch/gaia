@@ -190,6 +190,45 @@ test('the hidden buttons that close a menu or a list are named « Fermer »', as
   assert.deepEqual(await hiddenCloseButtons(page), ['Fermer']);
 });
 
+const roleExplanation = (page) => page.getByRole('note').filter({ hasText: 'Un administrateur gère les membres.' });
+const holdsFocus = (locator) => locator.evaluate((element) => element === document.activeElement);
+
+test('Escape closes the explanation behind ⓘ, opened by the focus of the keyboard or pinned by a click, and the focus stays on its button', async (t) => {
+  const page = await openBench(browser, '/menus');
+  t.after(() => page.close());
+  const info = page.getByRole('button', { name: 'À propos du rôle' });
+  await page.getByRole('button', { name: 'Actions de la conversation' }).focus();
+  await page.keyboard.press('Tab');
+  await roleExplanation(page).waitFor();
+  await page.keyboard.press('Escape');
+  await roleExplanation(page).waitFor({ state: 'detached' });
+  assert.equal(await holdsFocus(info), true, 'focus après Échap, explication ouverte au clavier');
+  // Pinned by a click, the pointer still on the button: it does not open again by itself.
+  await info.click();
+  await roleExplanation(page).waitFor();
+  await page.keyboard.press('Escape');
+  await roleExplanation(page).waitFor({ state: 'detached' });
+  await page.waitForTimeout(300);
+  assert.equal(await roleExplanation(page).count(), 0, 'explication rouverte sous le pointeur');
+  assert.equal(await holdsFocus(info), true, 'focus après Échap, explication épinglée');
+});
+
+test('Escape closes first the explanation open behind ⓘ in a dialog: the dialog and the menu behind it stay open, and the next Escape closes the dialog', async (t) => {
+  const { page, dialog } = await openMessage(t);
+  const info = dialog.getByRole('button', { name: 'À propos du rôle' });
+  await info.focus();
+  await roleExplanation(page).waitFor();
+  await page.keyboard.press('Escape');
+  await roleExplanation(page).waitFor({ state: 'detached' });
+  // Longer than the exit of a dialog.
+  await page.waitForTimeout(600);
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(await page.getByText('Menu ouvert').count(), 1);
+  assert.equal(await holdsFocus(info), true);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+});
+
 // A colour as CSS computes it (« rgb(71, 91, 130) »), as a hex code; with its opacity when it has one.
 const hex = (computed) => {
   if (!computed.startsWith('rgb')) return computed;
