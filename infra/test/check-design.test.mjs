@@ -1029,6 +1029,103 @@ test('variable-inconnue: a variable a stylesheet, the theme of the espace, a com
   assert.deepEqual(check(root, { variables: true }).findings, []);
 });
 
+test('espace-insecable: an ordinary space before « ? », « ! », « : », « ; » or « » », or after « « », is reported in a string, a text, an attribute, a sentence composed around a value and a stylesheet', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/dialog.tsx': [
+      'export function Dialog({ name, count }: { name: string; count: number }) {',
+      "  const title = 'Supprimer cette conversation ?';",
+      '  const announced = `Supprimer ${name} ? Elle ne revient pas.`;',
+      '  return (',
+      '    <section title="Que voulez-vous faire ?" aria-label={`Compte : ${name}`}>',
+      '      <h1>{title}</h1>',
+      '      <p>Attention ! Votre brouillon est gardé ; rien ne part.</p>',
+      '      <p>« {name} » compte {count} messages.</p>',
+      '      <p>',
+      '        Fin du cycle',
+      '        : {announced}',
+      '      </p>',
+      '    </section>',
+      '  );',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/provider/src/messages.ts': "export const refused = 'Identifiant invalide : utilisez 1 à 30 lettres.';\n",
+    'packages/ui/src/styles.css': '.gaia-table td::before { content: attr(data-label) " : "; }\n',
+    // The code both applications share writes texts they show, and draws nothing: no other rule reads it.
+    'packages/provisioning/src/format.js': "export const sizeMessage = (size) => `Le fichier dépasse ${size} ! Couleur de secours : #123456.`;\n",
+  });
+
+  const result = check(root, { json: join(root, 'ecarts.json') });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sorted(result.findings), [
+    { file: 'apps/provider/src/messages.ts', line: 1, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 2, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 3, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 5, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 5, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 7, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 7, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 8, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 8, rule: 'espace-insecable' },
+    { file: 'apps/web/app/dialog.tsx', line: 10, rule: 'espace-insecable' },
+    { file: 'packages/provisioning/src/format.js', line: 1, rule: 'espace-insecable' },
+    { file: 'packages/provisioning/src/format.js', line: 1, rule: 'espace-insecable' },
+    { file: 'packages/ui/src/styles.css', line: 1, rule: 'espace-insecable' },
+  ]);
+  // Each finding gives the text it stands in and how the space is written where that text is.
+  const written = JSON.parse(readFileSync(join(root, 'ecarts.json'), 'utf8'));
+  assert.deepEqual(written.filter(({ file }) => /styles\.css|messages\.ts/.test(file)).map(({ file, value }) => [file, value]), [
+    ['packages/ui/src/styles.css', '.gaia-table td::before { content: attr(data-label) " : "; }'],
+    ['apps/provider/src/messages.ts', 'Identifiant invalide : utilisez 1 à 30 lettres.'],
+  ]);
+  assert.match(result.stdout, /apps\/provider\/src\/messages\.ts:1 \[espace-insecable\].*devant « : ».*\\u00a0/);
+  assert.match(result.stdout, /apps\/web\/app\/dialog\.tsx:7 \[espace-insecable\].*devant « ! ».*&nbsp;/);
+  assert.match(result.stdout, /apps\/web\/app\/dialog\.tsx:8 \[espace-insecable\].*après « « ».*&nbsp;/);
+  assert.match(result.stdout, /packages\/ui\/src\/styles\.css:1 \[espace-insecable\].*devant « : ».*\\a0/);
+});
+
+test('espace-insecable: a non-breaking space written visibly is silent, and so are a comment, a request to a database, code and a test', (t) => {
+  const root = fixture(t, {
+    'apps/web/app/dialog.tsx': [
+      '// Faut-il supprimer ? Non : on garde « tout ».',
+      '/* Attention ! */',
+      'export function Dialog({ name, open }: { name: string; open?: boolean }) {',
+      "  const title = open ? 'Supprimer cette conversation\\u00a0?' : `Compte\\u00a0: ${name}`;",
+      '  return (',
+      '    <section title="Que voulez-vous faire&nbsp;?" className={open ? "ouvert" : undefined}>',
+      '      {/* Attention ! Rien ne part ; « tout » reste. */}',
+      '      <h1>{title}</h1>',
+      '      <p>«&nbsp;{name}&nbsp;» compte&nbsp;: {name.length > 3 ? name : null}</p>',
+      '    </section>',
+      '  );',
+      '}',
+      '',
+    ].join('\n'),
+    'apps/provider/src/workspaces.ts': [
+      "export const read = (database: Database, slug: string) => database.prepare('SELECT name FROM workspace WHERE slug = ?').get(slug);",
+      "export const rows = (database: Database, origin: string) => database.prepare(`SELECT ${columns} FROM workspace WHERE origin = ? AND state = ?`).all(origin, 'ready');",
+      "export const cells = '.gaia-table :is(th, td)';",
+      'export const page = (address: string, next?: number) => (next ? `${address} ?page=${next}` : address);',
+      'export const marks = / [?!:;] /;',
+      '',
+    ].join('\n'),
+    'packages/ui/src/styles.css': [
+      '/* The label of a cell of a stacked table: « État : ». */',
+      '.gaia-table td::before { content: attr(data-label) "\\a0: "; }',
+      '.gaia-table :is(th, td) { display: none !important; }',
+      '',
+    ].join('\n'),
+    'apps/web/test/dialog.test.mjs': "export const expected = 'Supprimer cette conversation ?';\n",
+    'apps/web/app/dialog.test.tsx': "export const expected = 'Supprimer cette conversation ?';\n",
+  });
+
+  const result = check(root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.findings, []);
+});
+
 test('readOptions collects repeatable --key=val options while preserving existing fields and rejecting bare or unknown flags', () => {
   const usage = 'check [--strict] [--console] [--shard=n/m] [--ecran=<nom>] [racine]';
   const parsed = readOptions(
