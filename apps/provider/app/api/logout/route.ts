@@ -1,4 +1,5 @@
 import { protectedForm } from '../../../lib/forms';
+import { signInPath } from '../../../src/sign-in-path';
 
 export async function POST(request: Request) {
   const result = await protectedForm(request);
@@ -6,7 +7,8 @@ export async function POST(request: Request) {
   return new Response(null, {
     status: 303,
     headers: {
-      Location: '/connexion',
+      // The plain connexion screen: the cookie is erased, no session expired.
+      Location: signInPath,
       'Set-Cookie': result.runtime.access.signOut(result.auth.id),
     },
   });

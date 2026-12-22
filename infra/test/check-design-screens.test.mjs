@@ -89,6 +89,16 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
+test('the connexion of the console is shown where a session that ended leads, at the step of the address and at that of the password; the other screens of the console say so (#366)', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  assert.deepEqual(plan.filter(({ ecran, etat }) => ecran === 'console connexion' && etat === 'accès retiré').map(({ variante, path, largeurs }) => [variante, path, largeurs]), [
+    ['session expirée', '/connexion?session=expiree', [390, 1366]],
+    ['session expirée, mot de passe', '/connexion?session=expiree', [390, 1366]],
+  ]);
+  // A screen that needs a session says where its end is shown.
+  assert.match(consoleScreens.find(({ nom }) => nom === 'console crédits').exclus['accès retiré'], /« accès retiré, session expirée »/);
+});
+
 test('the fiche of an espace whose provisioning is not confirmed is shown in its five tabs, the explanation of its initial apparence open in « Apparence » (#365)', () => {
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);

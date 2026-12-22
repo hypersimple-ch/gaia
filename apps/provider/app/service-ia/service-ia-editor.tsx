@@ -13,6 +13,7 @@ import {
   connectionChoiceLabel, connectionTitle, discoveredGroup, keyReplacementScopeText, missingModelWarning, modelColumns,
   notCommunicatedLegend, selectedConnection, type DiscoveredGroup, type ModelCell, type PublishedModel,
 } from '../../src/service-ia';
+import { sessionExpiredPath } from '../../src/sign-in-path';
 
 type ConnectionAssignment = { slug: string; name: string; model: string; usage: string };
 type Connection = { id: string; serviceId: string; label: string; disabledAt?: string; createdAt: string };
@@ -89,7 +90,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     setResult(undefined);
     try {
       const response = await fetch(action, { method: 'POST', body: new URLSearchParams({ csrf, ...Object.fromEntries(body) }) });
-      if (response.status === 401) { window.location.assign('/connexion'); return false; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return false; }
       if (response.status === 422) {
         const refusal = await response.json() as { error: string; field?: string };
         if (what === 'service') setServiceErrors({ [refusal.field ?? 'endpoint']: refusal.error });
@@ -139,7 +140,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     setModelErrors(previous => ({ ...previous, [connectionId]: '' }));
     try {
       const response = await fetch('/api/ai-models/discovery', { method: 'POST', body: new URLSearchParams({ csrf, connectionId }) });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (response.status === 422) {
         const refusal = await response.json() as { error: string };
         setModelErrors(previous => ({ ...previous, [connectionId]: refusal.error }));
@@ -171,7 +172,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     const body: Record<string, string> = deleting.kind === 'model' ? { modelId: deleting.id } : { connectionId: deleting.id };
     try {
       const response = await fetch(action, { method: 'POST', body: new URLSearchParams({ csrf, ...body }) });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (response.status === 409) {
         const refusal = await response.json() as { error: string; spaces: RegistrySpace[] };
         setDeleteRefusal(refusal);
@@ -211,7 +212,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         method: 'POST',
         body: new URLSearchParams({ csrf, ...body }),
       });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (response.status === 422) {
         const refusal = await response.json() as { error: string };
         setError(refusal.error);
@@ -290,7 +291,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
     setModelErrors(previous => ({ ...previous, [connectionId]: '' }));
     try {
       const response = await fetch('/api/ai-models', { method: 'POST', body: new URLSearchParams({ csrf, connectionId, model: modelId }) });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (response.status === 422) {
         const refusal = await response.json() as { error: string };
         setModelErrors(previous => ({ ...previous, [connectionId]: refusal.error }));

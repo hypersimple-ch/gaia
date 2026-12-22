@@ -740,6 +740,42 @@ try {
   await page.getByText('Connexion d’inférence supprimée.').waitFor();
   await essaisConnection.waitFor({ state: 'detached' });
 
+  // The session ends while a page of the console is open (#366). Here another window of the same browser ends
+  // it: this one keeps its cookie, as when a session passes its 8 hours. The action the console then refuses
+  // leads to the connexion screen, which says that the session expired, at both its steps; so does a page asked.
+  const sessionExpired = `${origin}/connexion?session=expiree`;
+  // An encadré of information, not an error.
+  const expiredNotice = page.getByRole('status').filter({ hasText: 'Votre session a expiré. Reconnectez-vous pour continuer.' });
+  const elsewhere = await page.context().browser().newContext({ storageState: await page.context().storageState(), viewport: { width: 1366, height: 900 } });
+  try {
+    const other = await elsewhere.newPage();
+    await other.goto(`${origin}/service-ia`);
+    await sidebar(other).getByRole('button', { name: `Compte\u00a0: ${email}`, exact: true }).click();
+    await other.getByRole('menu', { name: 'Compte' }).getByRole('menuitem', { name: 'Se déconnecter' }).click();
+    await other.waitForURL(`${origin}/connexion`);
+  } finally {
+    await elsewhere.close();
+  }
+  await declare.click();
+  await page.getByLabel('Nom du service').fill('Vega');
+  await page.getByLabel('Endpoint HTTPS public').fill(`${orionOrigin}/v2`);
+  await page.getByRole('button', { name: 'Déclarer le service' }).click();
+  await page.waitForURL(sessionExpired);
+  await expiredNotice.waitFor();
+  await page.goto(`${origin}/service-ia`);
+  await page.waitForURL(sessionExpired);
+  await expiredNotice.waitFor();
+  await page.getByLabel('Adresse e-mail', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Continuer', exact: true }).click();
+  await page.getByLabel('Mot de passe', { exact: true }).waitFor();
+  assert.equal(await expiredNotice.isVisible(), true, 'l’encadré reste à l’étape du mot de passe');
+  // Signed in again, the fournisseur is back in the console: nothing of the service refused was kept.
+  await harness.signIn();
+  await page.goto(`${origin}/service-ia`);
+  await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
+  assert.equal(await page.getByText('Vega', { exact: true }).count(), 0);
+  console.log('OK : session finie (#366), l’action refusée et la page demandée mènent à la connexion qui l’annonce, à ses deux étapes.');
+
   // « Se déconnecter », from the menu of the account: from the line of the account of the open bar (#346),
   // then, signed in again, from the initials of the rail (#334); last, from the drawer of a narrow window (#348).
   // `open` opens the menu of the account from there.
@@ -774,9 +810,15 @@ try {
     ]);
     assert.equal(request.method(), 'POST', from);
     assert.match(request.postData(), /^csrf=[^&]+$/, from);
+    // A déconnexion erases the cookie: the connexion screen says nothing of a session expired (#366), neither
+    // now nor when the console is opened again.
     await page.waitForURL(`${origin}/connexion`);
+    await page.getByLabel('Adresse e-mail', { exact: true }).waitFor();
+    assert.equal(await expiredNotice.count(), 0, from);
     await page.goto(origin);
     await page.waitForURL(`${origin}/connexion`);
+    await page.getByLabel('Adresse e-mail', { exact: true }).waitFor();
+    assert.equal(await expiredNotice.count(), 0, from);
   };
   await signsOut('depuis la ligne du compte', () => accountLine.click());
   await harness.signIn();

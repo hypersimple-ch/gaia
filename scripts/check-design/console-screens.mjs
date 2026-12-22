@@ -72,6 +72,10 @@ async function addressStep(page) {
   await hydrated(page, '.gaia-email-form');
 }
 
+// The address of the connexion screen that says the session expired, and what it says (#366).
+const sessionExpiredPath = '/connexion?session=expiree';
+const sessionExpired = 'Votre session a expiré. Reconnectez-vous pour continuer.';
+
 // The connexion screen at its second step.
 async function passwordStep(page) {
   await addressStep(page);
@@ -336,7 +340,7 @@ const noDialog = 'aucune boîte de dialogue ne s’y ouvre.';
 const noMenu = 'aucun menu ne s’y ouvre.';
 const noList = 'aucune liste ne s’y affiche.';
 const serverRendered = 'l’écran arrive complet du serveur : le navigateur n’attend aucune réponse pour l’afficher.';
-const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « repos ».';
+const sessionLapsed = 'une session expirée ramène à l’écran de connexion, vérifiée dans son état « accès retiré, session expirée ».';
 
 // The common registry of AI services (« Service IA »), one card per service and one table per connection,
 // always open. A console asks no discovery of its own: its endpoints are fictitious, and the states below
@@ -491,12 +495,30 @@ export const consoleScreens = [
           await page.getByRole('button', { name: 'Connexion…' }).waitFor();
         },
       },
+      {
+        // Where the console sends a fournisseur whose session ended (#366), from a page asked or from an action
+        // refused: the connexion screen says so, in the encadré of the application.
+        etat: 'accès retiré', variante: 'session expirée',
+        path: sessionExpiredPath,
+        async reached(page) {
+          await addressStep(page);
+          await page.getByText(sessionExpired, { exact: true }).waitFor();
+        },
+      },
+      {
+        // The encadré stays at the step of the password.
+        etat: 'accès retiré', variante: 'session expirée, mot de passe',
+        path: sessionExpiredPath,
+        async reached(page) {
+          await passwordStep(page);
+          await page.getByText(sessionExpired, { exact: true }).waitFor();
+        },
+      },
     ],
     exclus: {
       chargement: serverRendered,
       vide: noList,
       réussite: 'la connexion ouvre la liste des espaces, vérifiée dans son état « repos ».',
-      'accès retiré': 'personne n’y est encore connecté : il n’y a pas d’accès à retirer.',
       'dialogue ouvert': noDialog,
       'menu ouvert': noMenu,
     },

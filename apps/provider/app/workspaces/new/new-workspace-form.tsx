@@ -6,6 +6,7 @@ import { ActionButton, ActionLink, ActionToast, FieldFeedback, GaiaBrandingPrevi
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { BrandingFields, brandingFormValues, newBranding, previewOf, useBrandingDraft } from '../branding-fields';
+import { sessionExpiredPath } from '../../../src/sign-in-path';
 
 const action = '/api/workspaces';
 // The logos chosen before the espace exists wait in the console (#237).
@@ -140,7 +141,7 @@ export function NewWorkspaceForm({ csrf, slugPattern }: { csrf: string; slugPatt
         draft.reset(newBranding);
         setError({ title: 'Formulaire trop volumineux ou illisible', description: 'Saisissez de nouveau les informations.' });
       } else if (response.status === 401) {
-        window.location.assign('/connexion');
+        window.location.assign(sessionExpiredPath);
         navigating = true;
       } else if (response.status === 403) {
         setError({ title: 'Création refusée', description: 'Revenez à l’inventaire et ouvrez de nouveau le formulaire.' });

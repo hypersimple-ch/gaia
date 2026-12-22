@@ -9,6 +9,7 @@ import { ActionButton, ActionToast, GaiaModal, GaiaModalPresence, GaiaSwitch, No
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { GoogleToolsSetting } from '../../../../src/workspaces';
+import { sessionExpiredPath } from '../../../../src/sign-in-path';
 
 export function GoogleToolsEditor({ slug, name, csrf, initialSetting, brokerConfigured }: {
   slug: string;
@@ -63,7 +64,7 @@ export function GoogleToolsEditor({ slug, name, csrf, initialSetting, brokerConf
           revision: String(setting.revision),
         }),
       });
-      if (response.status === 401) { window.location.assign('/connexion'); return; }
+      if (response.status === 401) { window.location.assign(sessionExpiredPath); return; }
       if (!response.ok) throw new Error('Modification non confirmée.');
       const applied: GoogleToolsSetting = await response.json();
       if (applied.capabilities[capability] !== enabled || applied.revision !== setting.revision + 1) {

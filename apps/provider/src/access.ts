@@ -2,6 +2,9 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isProviderEmail, normalizeProviderEmail } from './login-email.ts';
 
 const sessionLifetime = 8 * 60 * 60;
+// The cookie outlives its session: for 30 days, the console tells a browser whose session ended from one that
+// never had any, and its connexion screen says so (#366). A session is refused past its 8 hours all the same.
+const cookieLifetime = 30 * 24 * 60 * 60;
 const loginWindow = 5 * 60_000;
 type Session = Readonly<{ csrf: string; until: number }>;
 type Auth = { id: string; session: Session; email: string };
@@ -11,6 +14,9 @@ export type ProviderAccess = {
   origin: string;
   secure: boolean;
   sessionFor(cookie: string | null | undefined): Auth | undefined;
+  // Whether the browser still sends the cookie of a session the console no longer knows: it expired, or the
+  // console restarted. Never without a cookie, on a first visit or after a déconnexion, which erases it.
+  sessionEnded(cookie: string | null | undefined): boolean;
   signIn(credentials: URLSearchParams): LoginResult;
   validForm(cookie: string | null | undefined, expected: Session, form: URLSearchParams): boolean;
   signOut(id: string): string;
@@ -54,10 +60,16 @@ export function openProviderAccess(): ProviderAccess {
   const sessionCookie = (id: string, seconds: number) =>
     `${cookieName}=${id}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 
-  function sessionFor(cookie: string | null | undefined) {
+  // The session a cookie names, when the console wrote it.
+  function sessionId(cookie: string | null | undefined) {
     const value = cookie?.split(';').find((part) => part.trimStart().startsWith(`${cookieName}=`));
     const id = value?.trim().slice(cookieName.length + 1) ?? '';
-    if (!/^[0-9a-f]{64}$/.test(id)) return;
+    return /^[0-9a-f]{64}$/.test(id) ? id : undefined;
+  }
+
+  function sessionFor(cookie: string | null | undefined) {
+    const id = sessionId(cookie);
+    if (!id) return;
     const session = sessions.get(id);
     if (!session) return;
     if (session.until <= Date.now()) {
@@ -65,6 +77,10 @@ export function openProviderAccess(): ProviderAccess {
       return;
     }
     return { id, session, email: configuredEmail };
+  }
+
+  function sessionEnded(cookie: string | null | undefined) {
+    return sessionId(cookie) !== undefined && !sessionFor(cookie);
   }
 
   function signIn(credentials: URLSearchParams) {
@@ -87,7 +103,7 @@ export function openProviderAccess(): ProviderAccess {
     }
     const id = randomBytes(32).toString('hex');
     sessions.set(id, { csrf: randomBytes(32).toString('hex'), until: now + sessionLifetime * 1000 });
-    return { status: 204, cookie: sessionCookie(id, sessionLifetime) } as const;
+    return { status: 204, cookie: sessionCookie(id, cookieLifetime) } as const;
   }
 
   function validForm(cookie: string | null | undefined, expected: Session, form: URLSearchParams) {
@@ -100,5 +116,5 @@ export function openProviderAccess(): ProviderAccess {
     return sessionCookie('', 0);
   }
 
-  return { origin, secure, sessionFor, signIn, validForm, signOut };
+  return { origin, secure, sessionFor, sessionEnded, signIn, validForm, signOut };
 }

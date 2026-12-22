@@ -1270,6 +1270,8 @@ Quand la session n’est plus valable (une interface répond 401), la page part 
 l’écran de connexion, qui dit « Votre session a expiré. Reconnectez-vous pour
 continuer. » : ni erreur ni « Réessayer » dans la page, qui ne pourraient pas
 marcher. Un brouillon en cours est perdu.
+Dans la console, l’écran de connexion annonce aussi une session expirée à
+l’ouverture d’une page.
 Dans Crédits sans cycle actif, garder l’en-tête inchangé pendant cette actualisation ;
 n’y proposer le pictogramme de reprise (nom accessible « Réessayer ») qu’en cas d’échec.
 
