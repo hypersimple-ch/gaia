@@ -6,7 +6,7 @@ permissions:
   contents: read
 
 # A new push to the pull request cancels the run it replaces: only the last
-# commit's result counts, and the design parts take up to 20 minutes each.
+# commit's result counts, and the first design part takes about 20 minutes.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -115,7 +115,10 @@ jobs:
     # Each part renders every screen under two of the six passes (#191): the
     # whole no longer fits in 20 minutes on one runner. The console fournisseur
     # is built and rendered in parts 1 and 2, which hold Gaia par défaut (#192).
-    timeout-minutes: 20
+    # Part 1 is the longest: 17 min 51 on #359, and on #375 it was cancelled at
+    # 20 minutes during the upload of its screenshots, its ratchet green. The
+    # limit leaves it room.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
