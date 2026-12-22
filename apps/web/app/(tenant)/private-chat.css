@@ -86,9 +86,10 @@
 .chat-assistant { align-self: stretch; min-width: 0; }
 /* The message one modifies (DESIGN.md): its bubble ringed in the primary colour, 2 px away from it, by a contour
    that forced colours keep. Sending it makes what follows again, in another variant: those messages fade to half,
-   their commands with them, and stay selectable and at work. */
+   their commands with them, and stay selectable and at work. One that holds the focus of the keyboard shows in
+   full: faded, the ring of the focus would fall under 3:1 in the colour of an espace. */
 .chat-message-modified .chat-message-text { outline: 2px solid var(--accent); outline-offset: 2px; }
-.chat-message-remade { opacity: .5; }
+.chat-message-remade:not(:has(:focus-visible)) { opacity: .5; }
 .chat-message-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
 .chat-user .chat-message-toolbar { margin-top: 2px; justify-content: flex-end; }
 .chat-message-controls { position: relative; display: flex; align-items: center; gap: 4px; }

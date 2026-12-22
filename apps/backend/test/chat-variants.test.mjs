@@ -2128,6 +2128,15 @@ test('web: the message one modifies is ringed in the primary colour, those after
   await copy.click();
   await copy.locator('use[href$="#coche"]').waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Réponse fictive 1');
+  // Pressed with a mouse, it stays faded. With the focus of the keyboard in it, a message shows in full, for the
+  // ring of the focus to be seen; it fades again once the focus has left it.
+  assert.deepEqual(await faded(), [1, 0.5, 0.5, 0.5]);
+  await page.keyboard.press('Tab');
+  assert.equal(await answers.first().getByRole('button', { name: 'Régénérer', exact: true }).evaluate(button => button.matches(':focus-visible')), true);
+  assert.deepEqual(await faded(), [1, 1, 0.5, 0.5]);
+  await page.keyboard.press('Tab');
+  assert.equal(await mine.nth(1).getByRole('button', { name: 'Modifier', exact: true }).evaluate(button => button.matches(':focus-visible')), true);
+  assert.deepEqual(await faded(), [1, 0.5, 1, 0.5]);
   // In forced colours, the ring is a contour still.
   await page.emulateMedia({ forcedColors: 'active' });
   assert.equal((await rings())[0]?.ring, 'solid 2px 2px');
