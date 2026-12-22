@@ -158,9 +158,13 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   const limitEvent = page.getByRole('row').filter({ hasText: 'Limite individuelle modifiée' }).first();
   await limitEvent.getByText(address, { exact: true }).waitFor();
   await page.goto(origins[1]);
-  await page.locator('.workspace-account summary').click();
-
-  await button('Se déconnecter').click();
+  // « Se déconnecter » is the last entry of the menu of the account (#345), which the line of the account opens
+  // once React answers a press. (As recette-account-menu.mjs, written here: this function is serialized whole.)
+  const account = page.getByRole('button', { name: /^Compte : / });
+  await account.waitFor();
+  await page.waitForFunction(element => Object.keys(element).some(key => key.startsWith('__reactProps$')), await account.elementHandle());
+  await account.click();
+  await page.getByRole('menu', { name: 'Compte', exact: true }).getByRole('menuitem', { name: 'Se déconnecter', exact: true }).click();
   await heading('Connexion').waitFor();
   await page.goto(origins[0]);
   await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();

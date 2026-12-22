@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
+import { accountMenuOf } from './recette-account-menu.mjs';
 import replayAdministration from './recette-administration.mjs';
 import replayFeedback, { feedbackMessage } from './recette-avis.mjs';
 import { deploymentRefusal } from './recette-refusal.mjs';
@@ -2188,11 +2189,12 @@ async function replay(page) {
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
   const tenantDocument = await documentIdentity();
-  await page.locator('.workspace-account summary').click();
-  const tenantSignOut = page.getByRole('button', {name:/^(Se déconnecter|Déconnexion…)$/});
-  await tenantSignOut.waitFor();
+  // « Se déconnecter » is the last entry of the menu of the account (#345), which the line of the account opens.
+  const tenantAccount = accountMenuOf(page);
+  const tenantSignOut = tenantAccount.menu.getByRole('menuitem', {name:/^(Se déconnecter|Déconnexion…)$/});
 
-  // A click before hydration must not reach the JSON-only Better Auth endpoint.
+  // Without JavaScript the line of the account opens nothing (the menu is made by React): signing out is out of
+  // reach, and nothing leaves for the JSON-only Better Auth endpoint.
   const browserInstance = page.context().browser();
   if (!browserInstance) throw Error('Navigateur indisponible pour la déconnexion native');
   const fallbackContext = await browserInstance.newContext({
@@ -2200,28 +2202,27 @@ async function replay(page) {
   });
   try {
     const fallbackPage = await fallbackContext.newPage();
-    const nativeSignOutRequests = [];
+    const nativeRequests = [];
     fallbackPage.on('request', request => {
-      if (new URL(request.url()).pathname === '/api/auth/sign-out') nativeSignOutRequests.push(request.url());
+      if (request.method() !== 'GET' || new URL(request.url()).pathname.startsWith('/api/auth/')) nativeRequests.push(`${request.method()} ${new URL(request.url()).pathname}`);
     });
     await fallbackPage.goto(origins[1]);
-    await fallbackPage.locator('.workspace-account summary').click();
-    const fallbackSignOut = fallbackPage.getByRole('button', {name:'Se déconnecter'});
-    await fallbackSignOut.waitFor();
-    await Promise.all([
-      fallbackPage.waitForNavigation({waitUntil:'domcontentloaded'}),
-      fallbackSignOut.click(),
-    ]);
-    if (new URL(fallbackPage.url()).pathname === '/api/auth/sign-out') {
-      throw Error('La déconnexion native atteint l’API Better Auth');
+    const fallbackAddress = fallbackPage.url();
+    await fallbackPage.getByRole('button', {name:/^Compte : /}).click();
+    // Longer than a menu takes to open.
+    await fallbackPage.waitForTimeout(600);
+    if (await fallbackPage.getByRole('menu').count() || await fallbackPage.getByText(/Se déconnecter|Déconnexion/).count()) {
+      throw Error('Sans JavaScript, la ligne du compte montre une déconnexion');
     }
-    if (nativeSignOutRequests.length) throw Error('La déconnexion native envoie un formulaire Better Auth');
-    await fallbackPage.goto(origins[1]);
+    if (fallbackPage.url() !== fallbackAddress) throw Error('Sans JavaScript, la ligne du compte quitte la page');
+    if (nativeRequests.length) throw Error(`Sans JavaScript, la ligne du compte envoie ${nativeRequests.join(', ')}`);
     await fallbackPage.getByRole('textbox', {name:'Votre message'}).waitFor();
   } finally {
     await fallbackContext.close();
   }
 
+  await tenantAccount.open();
+  await tenantSignOut.waitFor();
   await page.evaluate(() => document.fonts.ready);
   const stableSignOut = await preserveGeometry(tenantSignOut);
   const signOutContentTypes = [];
@@ -2231,24 +2232,42 @@ async function replay(page) {
     await releaseSignOut.promise;
     await route.fulfill({ status: 503 });
   }, { times: 1 });
+  // The menu stays open: its entry says « Déconnexion… » and answers no more, to a press as to Enter.
   await tenantSignOut.click();
-  await page.getByRole('button', {name:'Déconnexion…', exact:true}).waitFor();
+  await tenantAccount.entry('Déconnexion…').waitFor();
   await clickAtCenter(tenantSignOut);
   await waitForFocus(tenantSignOut);
+  await page.keyboard.press('Enter');
   releaseSignOut.resolve();
-  await page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog').waitFor();
+  const signOutRefused = page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog');
+  await signOutRefused.getByText('Déconnexion non confirmée', {exact:true}).waitFor();
+  await signOutRefused.getByText('Réessayez dans un instant.', {exact:true}).waitFor();
+  // Refused: the entry is « Se déconnecter » again, in the menu still open, where it was.
+  await tenantAccount.entry('Se déconnecter').waitFor();
   await stableSignOut('Échec de déconnexion');
   await waitForFocus(tenantSignOut);
   equal(signOutContentTypes.length, 1, 'Une seule déconnexion envoyée');
   equal(signOutContentTypes[0], 'application/json', 'Type de contenu de déconnexion Better Auth');
+  // Closing the menu while the espace answers cancels nothing: refused again, the notification still comes down.
+  const releaseClosed = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/auth/sign-out' && url.hostname.endsWith('.localhost'), async route => {
+    await releaseClosed.promise;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await tenantSignOut.click();
+  await tenantAccount.entry('Déconnexion…').waitFor();
+  await signOutRefused.waitFor({state:'detached'});
+  await tenantAccount.close();
+  releaseClosed.resolve();
+  await signOutRefused.getByText('Déconnexion non confirmée', {exact:true}).waitFor();
+  await tenantAccount.open();
   await tenantSignOut.click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(tenantDocument, 'La déconnexion de l’espace');
   await page.goto(origins[0]);
   await page.getByRole('textbox', {name:'Votre message'}).waitFor();
   await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
-  await page.locator('.workspace-account summary').click();
-  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  await accountMenuOf(page).choose('Se déconnecter');
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
 
   await savePrimary(correctionTenant.slug, '#fff9f5');
