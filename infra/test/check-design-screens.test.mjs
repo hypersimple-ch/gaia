@@ -186,10 +186,10 @@ test('every loading and pending state holds a server response in the browser, ke
   }
 });
 
-test('a state is inspected with the pointer away from its controls, but for the two tooltips of the chat, the zone of the logo and the success toasts of the console, which the pointer keeps', () => {
+test('a state is inspected with the pointer away from its controls, but for the two tooltips and « Revenir en bas » of the chat, the zone of the logo and the success toasts of the console, which the pointer keeps', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ survol }) => survol).map(({ ecran, etat }) => `${ecran}, ${etat}`),
-    ['chat privé, repos', 'chat privé, repos', 'console apparence, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
+    ['chat privé, repos', 'chat privé, repos', 'chat privé, repos', 'console apparence, repos', 'console apparence, réussite', 'console catalogue, réussite', 'console catalogue, réussite', 'console crédits, réussite',
       'console service ia, réussite', 'console service ia, réussite', 'console service ia, réussite']);
   assert.equal(planOf([screen('premier', ['repos'])])[0].survol, false);
   assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', survol: 'oui', reached: reach }] })]), ScreenListError);
@@ -308,11 +308,14 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
 });
 
 // Scrolled up in a conversation longer than its screen (#368): « Revenir en bas » stands above the message.
-test('the private chat shows « Revenir en bas », at rest and with the focus of the keyboard, at both widths', () => {
+// The pointer holds it in a state of its own: hovering each control in turn brings those of the last answer
+// into view, which takes the conversation to its end, where the button is no longer shown.
+test('the private chat shows « Revenir en bas », at rest, with the focus of the keyboard and under the pointer, at both widths', () => {
   const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
-  for (const label of ['repos, remonté dans la conversation', 'repos, remonté dans la conversation, focus']) {
+  for (const [label, survol] of [['repos, remonté dans la conversation', false], ['repos, remonté dans la conversation, focus', false], ['repos, remonté dans la conversation, survol', true]]) {
     const state = chat.find(({ etat, variante }) => `${etat}, ${variante}` === label);
     assert.deepEqual(state?.largeurs, [390, 1366], label);
+    assert.equal(state.survol, survol, label);
   }
 });
 

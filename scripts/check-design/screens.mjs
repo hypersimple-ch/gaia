@@ -1021,6 +1021,19 @@ export const screens = [
         },
       },
       {
+        // Under the pointer, which holds it: hovering each control in turn brings those of Gaia's answer into
+        // view, which takes the conversation to its end, where « Revenir en bas » is no longer shown.
+        etat: 'repos', variante: 'remonté dans la conversation, survol',
+        path: conversationPath, reponses: withConversation, survol: true,
+        async reached(page) {
+          const toEnd = await scrolledUp(page);
+          // As a hand moves a mouse: the pointer moves in the page, then enters the button.
+          await page.mouse.move(1, 1);
+          await toEnd.hover();
+          await toEnd.and(page.locator('[data-hovered]')).waitFor();
+        },
+      },
+      {
         // What « Arrêter » leaves: the start of Gaia's answer, and the conversation stopped.
         etat: 'repos', variante: 'réponse arrêtée',
         path: conversationPath,
