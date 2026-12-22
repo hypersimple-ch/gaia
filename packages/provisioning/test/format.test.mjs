@@ -86,3 +86,12 @@ test('a value that is not a date is written as it was given, rather than breakin
   assert.equal(cycleDay('prochain cycle'), 'prochain cycle');
   assert.equal(cycleDay('2026-12-01T00:00:00.000Z'), '1er décembre 2026');
 });
+
+test('a value that is not a number is written as it was given, rather than breaking the page that shows it', () => {
+  assert.equal(writtenNumber(Number.NaN), 'NaN');
+  assert.equal(writtenNumber(Infinity), 'Infinity');
+  assert.equal(writtenNumber(undefined), 'undefined');
+  assert.equal(writtenNumber(null), 'null');
+  // A number given as a text is still a number.
+  assert.equal(writtenNumber('12000'), '12\u2019000');
+});

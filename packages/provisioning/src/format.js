@@ -4,11 +4,13 @@
 // « 12'000 » and Chromium « 12 000 », and neither writes « 1er » (seen on 21.12.2026): a text they wrote
 // would differ between the server and the browser, and React would refuse the page it hydrates (#418).
 //
-// A value that is not a date is written as it was given, rather than breaking the page that shows it.
+// A value that is not a date, or not a number, is written as it was given, rather than breaking the page that
+// shows it.
 
 // A number, its thousands separated by an apostrophe (« 12’000 »), its decimals after a comma, up to the six
 // of a microcredit.
 export function writtenNumber(value) {
+  if (value === null || !Number.isFinite(Number(value))) return String(value);
   const [whole, fraction] = Math.abs(value).toFixed(6).split('.');
   const decimals = fraction.replace(/0+$/, '');
   const sign = value < 0 && (Number(whole) || decimals) ? '-' : '';
