@@ -1059,6 +1059,45 @@ test('web: a second press and Escape lead back where one was, bar open and folde
   await stays('/?new=1', newConversation);
   await page.keyboard.press('Escape');
   await backInConversation();
+
+  // A conversation deleted from its menu in the drawer: the drawer stays open and takes the focus, the line that
+  // would have taken it back being gone. What is said (« Conversation supprimée. ») is still shown once the
+  // drawer is closed: it does not leave with what the bar holds.
+  assert.equal((await f.request('/api/chat/threads', { message: 'Seconde conversation', requestId: randomUUID() })).status, 202);
+  await page.goto(`${origin}${conversation}`);
+  await log.getByText('Message original', { exact: true }).waitFor();
+  const said = page.getByRole('alertdialog');
+  const confirm = title => page.getByRole('dialog', { name: title, exact: true }).getByRole('button', { name: 'Supprimer', exact: true });
+  const focusInDrawer = () => page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'dialog' && document.activeElement.getAttribute('aria-label') === 'Navigation');
+  await openDrawer();
+  await drawer.getByRole('button', { name: 'Actions sur Seconde conversation' }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer', exact: true }).click();
+  await confirm('Supprimer cette conversation ?').click();
+  await said.getByText('Conversation supprimée.', { exact: true }).waitFor();
+  await deletion.waitFor({ state: 'detached' });
+  await focusInDrawer();
+  assert.equal(await drawer.count(), 1);
+  assert.equal(await drawer.getByRole('button', { name: 'Actions sur Seconde conversation' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await drawerGone();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Navigation');
+  assert.equal(await said.getByText('Conversation supprimée.', { exact: true }).isVisible(), true);
+  // The same for « Supprimer toutes les conversations », which answers no more once the history is empty. The
+  // notification still shown is closed first: at the top of a phone it lies over « Navigation ».
+  await said.hover();
+  await said.getByRole('button', { name: 'Fermer la notification' }).click();
+  await said.waitFor({ state: 'detached' });
+  await openDrawer();
+  await drawer.getByRole('button', { name: 'Supprimer toutes les conversations', exact: true }).click();
+  await confirm('Supprimer toutes les conversations ?').click();
+  await said.getByText('Conversations supprimées.', { exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Supprimer toutes les conversations ?', exact: true }).waitFor({ state: 'detached' });
+  await focusInDrawer();
+  assert.equal(await drawer.count(), 1);
+  await page.keyboard.press('Escape');
+  await drawerGone();
+  assert.equal(await said.getByText('Conversations supprimées.', { exact: true }).isVisible(), true);
+  await newConversation.waitFor();
 });
 
 // The menu of the account (#345): what it offers depends on who is signed in and on the espace; « Se déconnecter »

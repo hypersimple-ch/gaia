@@ -129,21 +129,48 @@ function HistoryRow({ thread, selected, disabled, navigate, renaming, onRename, 
   </div>;
 }
 
-export function ChatHistory({ threads, selected, disabled, navigate, refresh, onRemove, action, setAction, renaming, onRename, onRenameClose, rename }: {
+export function ChatHistory({ threads, selected, disabled, navigate, setAction, renaming, onRename, onRenameClose, rename }: {
   threads: HistoryThread[]; selected?: string; disabled: boolean; navigate: (id?: string) => void;
-  refresh: () => Promise<void>; onRemove: (id?: string) => void;
-  action?: HistoryAction; setAction: (action?: HistoryAction) => void;
+  /** A deletion is asked: its dialog and what it says stand out of the bar (HistoryDeletion). */
+  setAction: (action?: HistoryAction) => void;
   /** The conversation renamed in its row, if one is. */
   renaming?: string; onRename: (thread: HistoryThread) => void; onRenameClose: (id: string) => void;
   rename: (id: string, title: string) => Promise<void>;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const [error, setError] = useState('');
   // In the drawer of a phone (#348), a conversation chosen closes the drawer; its menu « … », its title being
   // renamed and the dialogs of deletion leave it open under them.
   const drawer = useGaiaSidebarDrawer();
   const choose = (id?: string) => { drawer?.close(); navigate(id); };
+  return <>
+    <div className="chat-history">
+      {!threads.length && <><h2>Conversations</h2><p className="chat-history-status">Vos conversations apparaîtront ici.</p></>}
+      <nav aria-label="Historique privé">
+      {groupHistory(threads).map(group => <section key={group.label}>
+        <h2>{group.label}</h2>
+        {group.threads.map(thread => <HistoryRow key={thread.id} thread={thread} selected={selected === thread.id} disabled={disabled} navigate={choose}
+          renaming={renaming === thread.id} onRename={() => onRename(thread)} onRenameClose={() => onRenameClose(thread.id)}
+          onDelete={() => setAction({ kind: 'delete', thread })} rename={rename} />)}
+      </section>)}
+      </nav>
+    </div>
+    <Button className="chat-delete-all" isDisabled={!threads.length || disabled} onPress={() => setAction({ kind: 'all' })}>Supprimer toutes les conversations</Button>
+  </>;
+}
+
+/**
+ * The deletion of a conversation, or of all of them, asked from the history or from the header of a
+ * conversation: the dialog that confirms it, then the notification that says it is done. It stands out of the
+ * bar: what the bar holds leaves the page for the drawer of a phone and comes back (#348), and what is said here
+ * (the notification, a refusal, a deletion on its way) would leave with it. `busy` is kept by the page, which
+ * holds the history still meanwhile.
+ */
+export function HistoryDeletion({ action, setAction, busy, setBusy, refresh, onRemove }: {
+  action?: HistoryAction; setAction: (action?: HistoryAction) => void;
+  busy: boolean; setBusy: (busy: boolean) => void;
+  refresh: () => Promise<void>; onRemove: (id?: string) => void;
+}) {
+  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
   useEffect(() => {
     if (action) { setError(''); setFeedback(''); }
   }, [action]);
@@ -162,18 +189,6 @@ export function ChatHistory({ threads, selected, disabled, navigate, refresh, on
     finally { setBusy(false); }
   }
   return <>
-    <div className="chat-history">
-      {!threads.length && <><h2>Conversations</h2><p className="chat-history-status">Vos conversations apparaîtront ici.</p></>}
-      <nav aria-label="Historique privé">
-      {groupHistory(threads).map(group => <section key={group.label}>
-        <h2>{group.label}</h2>
-        {group.threads.map(thread => <HistoryRow key={thread.id} thread={thread} selected={selected === thread.id} disabled={disabled || busy} navigate={choose}
-          renaming={renaming === thread.id} onRename={() => onRename(thread)} onRenameClose={() => onRenameClose(thread.id)}
-          onDelete={() => setAction({ kind: 'delete', thread })} rename={rename} />)}
-      </section>)}
-      </nav>
-    </div>
-    <Button className="chat-delete-all" isDisabled={!threads.length || disabled || busy} onPress={() => setAction({ kind: 'all' })}>Supprimer toutes les conversations</Button>
     <ActionToast title={feedback || undefined} description="Votre mémoire et vos documents ne sont pas touchés." onDismiss={() => setFeedback('')} />
     <GaiaModal isOpen={Boolean(action)} title={action?.kind === 'all' ? 'Supprimer toutes les conversations ?' : 'Supprimer cette conversation ?'}
       subject={action?.kind === 'delete' ? action.thread.title || 'Sans titre' : undefined}
