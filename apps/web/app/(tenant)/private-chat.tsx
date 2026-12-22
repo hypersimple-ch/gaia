@@ -14,9 +14,11 @@ import { sessionFetch } from '../../lib/session-fetch';
 import { chatTabTitle } from '../../lib/page-title';
 import { conversationAddress, searchAddress, whereBack, workspacePageOf } from '../../lib/return-rule';
 import { currentAddress, workspaceTrail } from '../../lib/workspace-return';
+import { isVisible, keepKeys, keyOf } from '../../lib/message-keys';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
-type SnapshotMessage = { id: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage };
+// `key`: what the message is drawn under when not its identifier, given by the page (lib/message-keys).
+type SnapshotMessage = { id: string; key?: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage };
 type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: SnapshotMessage[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
 type ChatDelta =
   | { type: 'message_added'; message: SnapshotMessage }
@@ -149,7 +151,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   const running = snapshot?.status === 'running';
-  const visibleMessages = (snapshot?.messages ?? []).filter(message => message.role === 'user' || message.role === 'assistant');
+  const visibleMessages = (snapshot?.messages ?? []).filter(isVisible);
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
   // The tab of the browser names the conversation shown, from its row of the history while it is read, and
   // follows a rename or another conversation without a new page.
@@ -346,7 +348,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         catalogue.restorePreference(next.preferredModel);
         restoreOnRead.current = false;
       }
-      setSnapshot(next);
+      setSnapshot(previous => keepKeys(previous, next));
       setConnectionLost(false);
       if (next.status === 'running') observedRun = true;
       if (next.status !== 'running' && !pendingRef.current && next.draft) setDraft(current => current || next.draft || '');
@@ -493,13 +495,13 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
       <div className="chat-messages" role="log" aria-live="off">
         {visibleMessages.map((message, index) => {
           const isWriting = writing && index === visibleMessages.length - 1;
-          return <article key={message.id} className={`chat-message chat-${message.role}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>
+          return <article key={keyOf(message)} className={`chat-message chat-${message.role}`} aria-label={message.role === 'user' ? 'Vous' : 'Gaia'}>
             {message.role === 'user' ? <p className="chat-message-text">{message.text}</p> : <div className="chat-message-text chat-message-markdown"><GaiaMarkdown streaming={isWriting} cursor={isWriting ? <span className="chat-writing-cursor" aria-hidden="true" /> : undefined} onCopyError={() => setError('Copie impossible.')}>{message.text}</GaiaMarkdown></div>}
             {message.fallback && <p role="status">Secours conversationnel utilisé : votre préférence de modèle est conservée.</p>}
             {message.context && <details><summary>Début de la conversation résumé</summary><p>{message.context.summary}</p></details>}
             <div className="chat-message-toolbar">
               <div className="chat-message-controls">
-              {message.role === 'assistant' && message.text && <><span role="status">{copied === message.id ? 'Copié' : ''}</span><TooltipTrigger><Button type="button" className="chat-copy" aria-label="Copier" onPress={async () => { try { await navigator.clipboard.writeText(markdownToPlainText(message.text)); setCopied(message.id); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(undefined), 2000); } catch { setError('Copie impossible.'); } }}><Pictogram name="copier" /></Button><Tooltip className="chat-tooltip">Copier</Tooltip></TooltipTrigger></>}
+              {message.role === 'assistant' && message.text && <><span role="status">{copied === keyOf(message) ? 'Copié' : ''}</span><TooltipTrigger><Button type="button" className="chat-copy" aria-label="Copier" onPress={async () => { try { await navigator.clipboard.writeText(markdownToPlainText(message.text)); setCopied(keyOf(message)); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(undefined), 2000); } catch { setError('Copie impossible.'); } }}><Pictogram name="copier" /></Button><Tooltip className="chat-tooltip">Copier</Tooltip></TooltipTrigger></>}
               {message.role === 'user' ? <TooltipTrigger><Button className="chat-copy" aria-label="Modifier" isDisabled={pending || running || exhausted} onPress={() => { setEditingId(message.id); setDraft(message.text); }}><Pictogram name="crayon" /></Button><Tooltip className="chat-tooltip">Modifier</Tooltip></TooltipTrigger> : <TooltipTrigger><Button className="chat-copy" aria-label="Régénérer" isDisabled={pending || running || exhausted || !catalogue.available} onPress={() => send('', { regenerateId: message.id })}><Pictogram name="refaire" /></Button><Tooltip className="chat-tooltip">Refaire la réponse</Tooltip></TooltipTrigger>}
               </div>
             </div>
