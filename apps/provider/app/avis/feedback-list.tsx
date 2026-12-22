@@ -42,7 +42,7 @@ export function FeedbackList({ feedback, silentSpaces }: { feedback: Feedback[];
         ) : !silentSpaces && (
           <GaiaEmptyState
             title="Aucun avis pour l’instant."
-            description="Les avis apparaissent ici dès qu’une personne en envoie depuis un espace où « Recueillir les avis » est allumé."
+            description="Les avis apparaissent ici dès qu’une personne en envoie depuis un espace où «&nbsp;Recueillir les avis&nbsp;» est allumé."
           />
         )}
         <div className="feedback-follow-up">

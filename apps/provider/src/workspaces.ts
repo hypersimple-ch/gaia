@@ -146,7 +146,7 @@ export class InputError extends Error {
 
 function requiredEnv(name: string) {
   const value = process.env[name];
-  if (!value) throw new Error(`Variable requise : ${name}`);
+  if (!value) throw new Error(`Variable requise\u00a0: ${name}`);
   return value;
 }
 
@@ -166,7 +166,7 @@ function brandingFields(form: URLSearchParams) {
 
 function validate(form: URLSearchParams) {
   const slug = field(form, 'slug');
-  if (slug.length > 30 || !slugRE.test(slug)) throw new InputError('Identifiant invalide : utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.', 'slug');
+  if (slug.length > 30 || !slugRE.test(slug)) throw new InputError('Identifiant invalide\u00a0: utilisez 1 à 30 lettres minuscules, chiffres ou tirets, en commençant par une lettre.', 'slug');
   const input = provisionInput.safeParse({ ...brandingFields(form), email: form.get('email') ?? '' });
   if (!input.success) {
     const issue = input.error.issues[0];
@@ -332,7 +332,7 @@ async function requestCredits(target: Deployment, path: string, body?: object) {
 
 // Reading or pushing the inference configuration of an espace (tickets #211/#212): connections and AI routes
 // over the authenticated administration channel. A push carries a write-only key; it is never logged.
-async function requestInference(target: Deployment, path: string, body?: object, conflictMessage = 'L’instance a refusé la configuration d’inférence : la connexion ou la route a changé.') {
+async function requestInference(target: Deployment, path: string, body?: object, conflictMessage = 'L’instance a refusé la configuration d’inférence\u00a0: la connexion ou la route a changé.') {
   const response = await fetch(`${target.origin}/api/inference/${path}`, {
     method: body ? 'PUT' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
     headers: { authorization: `Bearer ${target.provisionSecret}`, ...(body && { 'content-type': 'application/json' }) },
@@ -581,7 +581,7 @@ export function openWorkspaces(): WorkspaceStore {
       for (const row of rows) load(row.slug, row.status === 'ready' ? 'handoff' : 'pending');
     } catch {
       database.close();
-      throw new Error(`Inventaire illisible dans ${directory} : vérifier et restaurer sa clé d’origine (GAIA_PROVIDER_STATE_KEY).`);
+      throw new Error(`Inventaire illisible dans ${directory}\u00a0: vérifier et restaurer sa clé d’origine (GAIA_PROVIDER_STATE_KEY).`);
     }
   }
 

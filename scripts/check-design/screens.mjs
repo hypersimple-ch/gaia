@@ -443,7 +443,7 @@ const modelChosen = (page) => page.locator('.chat-model-trigger').filter({ hasTe
 
 // A new conversation: the question Gaia asks, the composer and the ideas under it.
 async function newConversation(page) {
-  await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+  await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
   await modelChosen(page);
 }
 
@@ -503,7 +503,7 @@ async function renamingInHeader(page) {
 async function deleteDialog(page) {
   await conversationMenu(page, 'Supprimer');
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('heading', { name: 'Supprimer cette conversation ?' }).waitFor();
+  await dialog.getByRole('heading', { name: 'Supprimer cette conversation\u00a0?' }).waitFor();
   return dialog;
 }
 
@@ -717,7 +717,7 @@ export const screens = [
           await invitationForm(page);
           await page.getByLabel('Choisissez un mot de passe', { exact: true }).fill('court');
           await page.getByRole('button', { name: 'Créer mon accès' }).click();
-          await page.getByText(/^Minimum : \d+ caractères\.$/).waitFor();
+          await page.getByText(/^Minimum\s: \d+ caractères\.$/).waitFor();
         },
       },
       {
@@ -782,8 +782,8 @@ export const screens = [
       ...[
         ['droits du membre', 'admin@example.test', 'Modifier les droits', 'Modifier les droits'],
         ['droits de l’invitation', 'ada@example.test', 'Modifier les droits', 'Modifier les droits de l’invitation'],
-        ['renvoyer l’invitation', 'ada@example.test', 'Renvoyer', 'Renvoyer l’invitation ?'],
-        ['annuler l’invitation', 'ada@example.test', 'Annuler l’invitation', 'Annuler l’invitation ?'],
+        ['renvoyer l’invitation', 'ada@example.test', 'Renvoyer', 'Renvoyer l’invitation\u00a0?'],
+        ['annuler l’invitation', 'ada@example.test', 'Annuler l’invitation', 'Annuler l’invitation\u00a0?'],
       ].map(([variante, address, action, heading]) => ({
         etat: 'dialogue ouvert', variante,
         async reached(page) { await rowDialog(page, address, action, heading); },
@@ -1006,7 +1006,7 @@ export const screens = [
         etat: 'chargement', variante: 'historique',
         reponses: { ...withHistory, [threadsRequest]: held },
         async reached(page) {
-          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
           await page.locator('.chat-field textarea[disabled]').waitFor();
         },
       },
@@ -1142,7 +1142,7 @@ export const screens = [
         etat: 'erreur sous un champ', variante: 'catalogue indisponible',
         reponses: { ...withHistory, [modelsRequest]: answered(503, chat.unavailable) },
         async reached(page) {
-          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
           await page.getByText('Modèles indisponibles.').waitFor();
           await page.getByRole('button', { name: 'Réessayer' }).waitFor();
         },
@@ -1181,7 +1181,7 @@ export const screens = [
         reponses: { ...withHistory, [feedbackRequest]: answered(503, chat.unavailable) },
         async reached(page) {
           const dialog = await feedbackSent(page);
-          await dialog.getByRole('alert').getByText('Le message n’est pas parti. Votre texte est gardé : réessayez.').waitFor();
+          await dialog.getByRole('alert').getByText('Le message n’est pas parti. Votre texte est gardé\u00a0: réessayez.').waitFor();
         },
       },
       {
@@ -1196,7 +1196,7 @@ export const screens = [
         etat: 'vide', variante: 'aucun modèle',
         reponses: { ...withHistory, [modelsRequest]: answered(200, chat.noModel) },
         async reached(page) {
-          await page.getByRole('heading', { name: 'Que voulez-vous faire ?' }).waitFor();
+          await page.getByRole('heading', { name: 'Que voulez-vous faire\u00a0?' }).waitFor();
           await page.getByText('Aucun modèle disponible.').waitFor();
         },
       },
@@ -1263,7 +1263,7 @@ export const screens = [
           await newConversation(page);
           await openNavigation(page);
           await page.getByRole('button', { name: 'Supprimer toutes les conversations' }).click();
-          await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer toutes les conversations ?' }).waitFor();
+          await page.getByRole('dialog').getByRole('heading', { name: 'Supprimer toutes les conversations\u00a0?' }).waitFor();
         },
       },
       {
@@ -1387,7 +1387,7 @@ export const screens = [
         etat: 'repos', variante: 'connecté',
         reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
         async reached(page) {
-          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await settingsShown(page, `Connecté\u00a0: ${googleToolsConnected.accountEmail}`);
           await page.getByRole('button', { name: 'Déconnecter' }).waitFor();
         },
       },
@@ -1454,7 +1454,7 @@ export const screens = [
         path: '/reglages?google_tools=connected',
         reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
         async reached(page) {
-          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await settingsShown(page, `Connecté\u00a0: ${googleToolsConnected.accountEmail}`);
           await page.getByText('Compte Google connecté.').waitFor();
         },
       },
@@ -1464,7 +1464,7 @@ export const screens = [
         etat: 'menu ouvert', variante: 'compte',
         reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
         async reached(page) {
-          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await settingsShown(page, `Connecté\u00a0: ${googleToolsConnected.accountEmail}`);
           await openAccountMenu(page);
         },
       },
@@ -1472,10 +1472,10 @@ export const screens = [
         etat: 'dialogue ouvert', variante: 'déconnecter',
         reponses: { [googleToolsRequest]: answered(200, googleToolsConnected) },
         async reached(page) {
-          await settingsShown(page, `Connecté : ${googleToolsConnected.accountEmail}`);
+          await settingsShown(page, `Connecté\u00a0: ${googleToolsConnected.accountEmail}`);
           await page.getByRole('button', { name: 'Déconnecter' }).click();
           const dialog = page.getByRole('dialog');
-          await dialog.getByRole('heading', { name: 'Déconnecter ce compte Google ?' }).waitFor();
+          await dialog.getByRole('heading', { name: 'Déconnecter ce compte Google\u00a0?' }).waitFor();
           await dialog.getByRole('button', { name: 'Annuler' }).and(page.locator(':focus')).waitFor();
         },
       },

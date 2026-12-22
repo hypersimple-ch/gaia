@@ -141,7 +141,7 @@ export async function finishReplay(page, origins, supplier, replayAdministration
   if (await page.getByRole('heading', { name: 'Prochain cycle' }).count() !== 0) {
     throw Error('La section Prochain cycle ne doit plus apparaître après un ajustement fournisseur.');
   }
-  await page.getByText('Niveau récurrent : 800 crédits.', { exact: false }).waitFor();
+  await page.getByText('Niveau récurrent\u00a0: 800 crédits.', { exact: false }).waitFor();
   const summary = await (await page.request.get(`${origins[0]}/api/admin/credits`)).json();
   if (summary.cycle.envelope !== 1100 || summary.next.envelope !== 800 ||
       summary.members.find(member => member.email === address).limit !== 125 ||

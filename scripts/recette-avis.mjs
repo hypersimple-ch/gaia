@@ -17,7 +17,7 @@ export default async function replayFeedback(page, { supplier, email, workspaces
   // « Donner votre avis » is an entry of the menu of the account (#345), which the line of the account opens at
   // the foot of the bar; the fenêtre gives the focus back to that line.
   const accountMenu = accountMenuOf(page);
-  const account = page.getByRole('button', { name: `Compte : ${email}`, exact: true });
+  const account = page.getByRole('button', { name: `Compte\u00a0: ${email}`, exact: true });
   const feedbackSwitch = page.getByRole('switch', { name: 'Recueillir les avis', exact: true });
   // The field of the interrupteur is visually hidden: its label is what a pointer reaches.
   const feedbackSwitchLabel = page.locator('.gaia-switch').filter({ hasText: 'Recueillir les avis' });
@@ -133,7 +133,7 @@ export default async function replayFeedback(page, { supplier, email, workspaces
   const failing = `${collecting.origin}/api/feedback`;
   await page.route(failing, route => route.fulfill({ status: 503 }));
   await send.click();
-  await dialog.getByText('Le message n’est pas parti. Votre texte est gardé : réessayez.', { exact: true }).waitFor();
+  await dialog.getByText('Le message n’est pas parti. Votre texte est gardé\u00a0: réessayez.', { exact: true }).waitFor();
   await page.unroute(failing);
   // The failure gives the focus back to the message.
   await page.waitForFunction(element => element === document.activeElement, await message.elementHandle());

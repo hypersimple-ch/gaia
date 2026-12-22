@@ -34,9 +34,9 @@ export default async function ServiceIaPage({ searchParams }: {
   const intro = (
     <p>
       Registre commun · Modèles préenregistrés par service et connexion d’inférence nommée.
-      Un service se déclare une fois par son endpoint HTTPS public, qui ne change plus ensuite. Chaque connexion porte sa propre clé :
+      Un service se déclare une fois par son endpoint HTTPS public, qui ne change plus ensuite. Chaque connexion porte sa propre clé&nbsp;:
       écrite une seule fois, chiffrée au repos, jamais renvoyée par une lecture et jamais envoyée ailleurs qu’à l’endpoint déclaré.
-      Le registre publie les tarifs externes communiqués par le service (ou « non communiqué »), sans aucun barème en crédits Gaia.
+      Le registre publie les tarifs externes communiqués par le service (ou «&nbsp;non communiqué&nbsp;»), sans aucun barème en crédits Gaia.
     </p>
   );
 

@@ -253,7 +253,7 @@ export function BrandingEditor({ slug, csrf, verifying }: { slug: string; csrf: 
           <div className="gaia-heading-info branding-heading">
             <h3 id="branding-edit-title">Réglages de l’espace</h3>
             <GaiaInfoButton label="Informations sur les réglages de l’espace">
-              <p>Ces réglages s’appliquent uniquement à l’espace « {slug} ». L’aperçu suit vos modifications ; l’espace ne change qu’après l’enregistrement.</p>
+              <p>Ces réglages s’appliquent uniquement à l’espace «&nbsp;{slug}&nbsp;». L’aperçu suit vos modifications&nbsp;; l’espace ne change qu’après l’enregistrement.</p>
             </GaiaInfoButton>
           </div>
           <input type="hidden" name="csrf" value={csrf} />

@@ -165,11 +165,11 @@ else { let input = ''; process.stdin.on('data', (chunk) => { input += chunk; }).
   // Scope messaging before validation.
   assert.equal(
     keyReplacementScopeText('Orion / Production', runtime.workspaces.spacesUsing({ connectionId: prod.id })),
-    'Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.',
+    'Portée inter-espaces — connexion Orion / Production\u00a0: cette action remplace la clé pour les espaces Alpes, Jura.',
   );
   assert.equal(
     keyReplacementScopeText('Orion / Essais', runtime.workspaces.spacesUsing({ connectionId: essais.id })),
-    'Connexion Orion / Essais : aucun espace n’utilise actuellement cette connexion.',
+    'Connexion Orion / Essais\u00a0: aucun espace n’utilise actuellement cette connexion.',
   );
 
   const { cookie: setCookie } = runtime.access.signIn(new URLSearchParams(credentials));

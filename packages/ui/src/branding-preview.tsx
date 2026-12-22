@@ -53,7 +53,7 @@ export function GaiaBrandingPreview({ branding }: { branding: GaiaBrandingPrevie
         <div className="gaia-preview-chat">
           <p className="gaia-preview-bubble">Résume ce rapport annuel en cinq points pour le conseil d’administration.</p>
           <p className="gaia-preview-answer">
-            Voici les cinq points essentiels du rapport annuel : le chiffre d’affaires progresse de 4 %, trois nouveaux
+            Voici les cinq points essentiels du rapport annuel&nbsp;: le chiffre d’affaires progresse de 4 %, trois nouveaux
             mandats ont été signés, le budget de formation augmente de 12 %, l’équipe compte deux collaborateurs de plus,
             et la migration informatique s’achèvera au printemps.
           </p>

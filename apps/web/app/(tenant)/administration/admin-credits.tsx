@@ -66,8 +66,8 @@ export function AdminCredits() {
           </div>
         ) : (
           <div className={`tenant-admin-section tenant-credit-cycle-details${revealClass}`}>
-            <p className="secondary">Début du cycle : <AdminDate value={data.cycle.startsOn} form="cycle" />.
-              Fin du cycle : <AdminDate value={data.cycle.endsOn} form="cycle" />.</p>
+            <p className="secondary">Début du cycle&nbsp;: <AdminDate value={data.cycle.startsOn} form="cycle" />.
+              Fin du cycle&nbsp;: <AdminDate value={data.cycle.endsOn} form="cycle" />.</p>
             <dl className="tenant-credit-totals">
               <div><dt>Enveloppe du cycle</dt><dd>{writtenNumber(data.cycle.envelope)}</dd></div>
               <div><dt>Crédits consommés</dt><dd>{writtenNumber(data.cycle.consumed)} <small>{data.cycle.envelope ? cappedPercent(data.cycle.consumed, data.cycle.envelope) : "—"}</small></dd></div>
@@ -75,8 +75,8 @@ export function AdminCredits() {
             </dl>
             <CreditNotices alerts={data.alerts} scope="company" />
             {data.next && <p className="secondary">
-              Niveau récurrent : {writtenNumber(data.recurring ?? data.cycle.envelope)} crédits.
-              {(data.supplement ?? 0) > 0 && <> Supplément ponctuel : {writtenNumber(data.supplement!)} crédits, expirant au renouvellement.</>}
+              Niveau récurrent&nbsp;: {writtenNumber(data.recurring ?? data.cycle.envelope)} crédits.
+              {(data.supplement ?? 0) > 0 && <> Supplément ponctuel&nbsp;: {writtenNumber(data.supplement!)} crédits, expirant au renouvellement.</>}
               {" "}Pour un achat ponctuel, contactez Gaia.
             </p>}
             {data.next && data.next.envelope < (data.recurring ?? data.cycle.envelope) && <Notice>
@@ -257,7 +257,7 @@ function CreditCycle({ initial: snapshot, revealClass, reload, refreshDraft, exp
               </div>
               {refreshFailed && (
                 <div className="tenant-admin-toolbar">
-                  <p className="secondary">Échec de lecture : réessayer sans effacer le brouillon.</p>
+                  <p className="secondary">Échec de lecture&nbsp;: réessayer sans effacer le brouillon.</p>
                   <AdminRefresh retry={reload} loading={loading} failed />
                 </div>
               )}

@@ -17,7 +17,7 @@ export default async function CreditsPage({ params, searchParams }: { params: Pr
   return (
     <WorkspaceSheet workspace={workspace} csrf={auth.session.csrf} email={auth.email} section="credits" searchParams={await searchParams}>
       {editable ? <CreditEditor slug={slug} csrf={auth.session.csrf} credits={credits} />
-        : <p>Réglage de l’enveloppe indisponible : le provisionnement de l’espace n’est pas confirmé.</p>}
+        : <p>Réglage de l’enveloppe indisponible&nbsp;: le provisionnement de l’espace n’est pas confirmé.</p>}
     </WorkspaceSheet>
   );
 }

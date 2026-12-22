@@ -44,7 +44,7 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
         {editable ? (
           <GoogleLoginEditor key={slug} slug={slug} name={workspace.name} csrf={auth.session.csrf}
             initialSetting={setting} brokerConfigured={!!runtime.googleBroker} />
-        ) : <p className="provider-muted provider-prose">Réglages de connexion indisponibles : le provisionnement de l’espace n’est pas confirmé.</p>}
+        ) : <p className="provider-muted provider-prose">Réglages de connexion indisponibles&nbsp;: le provisionnement de l’espace n’est pas confirmé.</p>}
       </section>
       </AccessRefreshProvider>
     </WorkspaceSheet>

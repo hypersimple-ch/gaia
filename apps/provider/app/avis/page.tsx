@@ -19,7 +19,7 @@ export default async function FeedbackPage() {
   return (
     <ProviderConsole
       title="Avis"
-      titleInfo={<p>Messages envoyés depuis « Donner votre avis », du plus récent au plus ancien. Les dates sont à l’heure suisse.</p>}
+      titleInfo={<p>Messages envoyés depuis «&nbsp;Donner votre avis&nbsp;», du plus récent au plus ancien. Les dates sont à l’heure suisse.</p>}
       titleInfoLabel="Informations sur Avis"
       csrf={auth.session.csrf}
       email={auth.email}

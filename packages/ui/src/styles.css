@@ -1669,7 +1669,7 @@ body:has(.auth-panel) .gaia-action-toast-close {
   }
 
   & [data-label]::before {
-    content: attr(data-label) " : " / "";
+    content: attr(data-label) "\a0: " / "";
     color: var(--muted);
   }
 }

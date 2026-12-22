@@ -84,7 +84,7 @@ test('only an authenticated supplier discovers the models of a connection and pr
   const refused = await registration(new URLSearchParams({ csrf, connectionId: connection.id, model: 'gamma-v9' }));
   assert.equal(refused.status, 422);
   assert.deepEqual(await refused.json(), {
-    error: 'Ce modèle n’a pas été découvert pour cette connexion : choisissez un modèle que sa clé donne accès.', field: 'model',
+    error: 'Ce modèle n’a pas été découvert pour cette connexion\u00a0: choisissez un modèle que sa clé donne accès.', field: 'model',
   });
   assert.equal((await registration(new URLSearchParams({ csrf, connectionId: 'inconnue', model: 'alpha-v2' }))).status, 422);
   assert.deepEqual(runtime.aiServices.models(), []);

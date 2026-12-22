@@ -76,7 +76,7 @@ test('modelColumns gives each column of a model what its service published', () 
 });
 
 test('modelColumns shows « — » for each information the service does not communicate, and says it to a screen reader', () => {
-  assert.equal(notCommunicatedLegend, '« — » : information que le service ne communique pas.');
+  assert.equal(notCommunicatedLegend, '«\u00a0—\u00a0»\u00a0: information que le service ne communique pas.');
   assert.deepEqual(modelColumns({ prices: [], capabilities: [], contextWindow: null, maxOutputTokens: null }), {
     price: { lines: [{ shown: '—', spoken: 'non communiqué' }] },
     capabilities: { lines: [{ shown: '—', spoken: 'non communiquées' }] },
@@ -125,11 +125,11 @@ test('discoveredGroup offers a filter beyond 8 discovered models, and only then 
 
 test('missingModelWarning dates the disappearance of a model in Swiss time, with the year when it is another one', () => {
   assert.equal(missingModelWarning('flash-v4', '2026-12-01T23:30:00.000Z', new Date('2026-12-21T13:05:00Z')),
-    'flash-v4 a disparu du service le 2 décembre : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
+    'flash-v4 a disparu du service le 2 décembre\u00a0: ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
   assert.equal(missingModelWarning('flash-v4', '2026-11-30T23:30:00.000Z', new Date('2027-01-04T09:00:00Z')),
-    'flash-v4 a disparu du service le 1er décembre 2026 : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
+    'flash-v4 a disparu du service le 1er décembre 2026\u00a0: ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
   assert.equal(missingModelWarning('flash-v4', null),
-    'flash-v4 a disparu du service : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
+    'flash-v4 a disparu du service\u00a0: ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.');
 });
 
 test('connectionChoiceLabel clearly distinguishes service and named connection', () => {
@@ -140,15 +140,15 @@ test('connectionChoiceLabel clearly distinguishes service and named connection',
 test('keyReplacementScopeText explicitly names the connection and its inter-space scope or unused state', () => {
   assert.equal(
     keyReplacementScopeText('Orion / Production', [{ name: 'Alpes' }, { name: 'Jura' }]),
-    'Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.',
+    'Portée inter-espaces — connexion Orion / Production\u00a0: cette action remplace la clé pour les espaces Alpes, Jura.',
   );
   assert.equal(
     keyReplacementScopeText('Orion / Production', [{ name: 'Alpes' }]),
-    'Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour l’espace Alpes.',
+    'Portée inter-espaces — connexion Orion / Production\u00a0: cette action remplace la clé pour l’espace Alpes.',
   );
   assert.equal(
     keyReplacementScopeText('Orion / Essais', []),
-    'Connexion Orion / Essais : aucun espace n’utilise actuellement cette connexion.',
+    'Connexion Orion / Essais\u00a0: aucun espace n’utilise actuellement cette connexion.',
   );
 });
 

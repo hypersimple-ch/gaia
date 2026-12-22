@@ -47,7 +47,7 @@ export function connectionTitle(connectionLabel: string, spacesCount: number): {
 const notCommunicated = '—';
 
 /** Said once under the title of the page: the cells only show « — ». */
-export const notCommunicatedLegend = `« ${notCommunicated} » : information que le service ne communique pas.`;
+export const notCommunicatedLegend = `«\u00a0${notCommunicated}\u00a0»\u00a0: information que le service ne communique pas.`;
 
 /**
  * A line of a cell: its text, or what it shows with « — » for an information the service does not
@@ -142,7 +142,7 @@ export function discoveredGroup<Model extends { id: string }>(
 /** The alert line under a pre-registered model the last successful discovery no longer listed. */
 export function missingModelWarning(modelId: string, missingSince: string | null, now = new Date()): string {
   const since = missingSince ? ` le ${dayInSentence(missingSince, now)}` : '';
-  return `${modelId} a disparu du service${since} : ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.`;
+  return `${modelId} a disparu du service${since}\u00a0: ses affectations restent, mais aucune nouvelle affectation ne peut le choisir.`;
 }
 
 /** Formats an unambiguous service + named connection label. */
@@ -153,10 +153,10 @@ export function connectionChoiceLabel(serviceLabel: string, connectionLabel: str
 /** Describes the inter-space scope (or unused status) of replacing a connection's key before validation. */
 export function keyReplacementScopeText(connectionLabel: string, spaces: readonly { name: string }[]): string {
   if (spaces.length === 0) {
-    return `Connexion ${connectionLabel} : aucun espace n’utilise actuellement cette connexion.`;
+    return `Connexion ${connectionLabel}\u00a0: aucun espace n’utilise actuellement cette connexion.`;
   }
   if (spaces.length === 1) {
-    return `Portée inter-espaces — connexion ${connectionLabel} : cette action remplace la clé pour l’espace ${spaces[0].name}.`;
+    return `Portée inter-espaces — connexion ${connectionLabel}\u00a0: cette action remplace la clé pour l’espace ${spaces[0].name}.`;
   }
-  return `Portée inter-espaces — connexion ${connectionLabel} : cette action remplace la clé pour les espaces ${spaces.map((space) => space.name).join(', ')}.`;
+  return `Portée inter-espaces — connexion ${connectionLabel}\u00a0: cette action remplace la clé pour les espaces ${spaces.map((space) => space.name).join(', ')}.`;
 }

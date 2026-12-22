@@ -306,8 +306,8 @@ async function replay(page) {
     equal(await reset.count(), 0, '« Remettre la couleur de Gaia » à la couleur de Gaia');
     equal(await cancel.count(), 0, '« Annuler les modifications » sans modification');
     for (const [written, line, shown] of [
-      ['#FDF1B8', 'Trop pâle pour se voir sur le blanc : Gaia l’affiche en #FBE169.', '#FBE169'],
-      ['#8A8A8A', 'Grise, elle paraîtrait désactivée : Gaia l’affiche en #404040.', '#404040'],
+      ['#FDF1B8', 'Trop pâle pour se voir sur le blanc\u00a0: Gaia l’affiche en #FBE169.', '#FBE169'],
+      ['#8A8A8A', 'Grise, elle paraîtrait désactivée\u00a0: Gaia l’affiche en #404040.', '#404040'],
     ]) {
       await accent.fill(written);
       await branding.getByText(line, {exact:true}).waitFor();
@@ -359,7 +359,7 @@ async function replay(page) {
     await logo.getByText('Ce fichier n’est pas une image SVG ou PNG.', {exact:true}).waitFor();
     await choose(logo, 'blanc.svg', 'image/svg+xml', drawing('#FFFFFF'));
     await logo.getByText('blanc.svg', {exact:true}).waitFor();
-    await logo.getByText('Ce logo est blanc ou gris clair : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.', {exact:true}).waitFor();
+    await logo.getByText('Ce logo est blanc ou gris clair\u00a0: il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.', {exact:true}).waitFor();
     equal(await logo.getByRole('alert').count(), 0, 'Erreur du fichier refusé effacée par le fichier suivant');
     await choose(lightLogo, 'nuit.svg', 'image/svg+xml', drawing('#1F2A44'));
     await lightLogo.getByText('nuit.svg', {exact:true}).waitFor();
@@ -598,7 +598,7 @@ async function replay(page) {
 
     const submit = page.getByRole('button', {name:/^(Se connecter|Connexion…)$/});
     await password.fill('Mot-de-passe-fictif-incorrect!');
-    const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
+    const reveal = page.getByRole('button', {name:'Afficher\u00a0: mot de passe'});
     await page.keyboard.press('Tab');
     if (!await focused(reveal) || !await reveal.evaluate(button => button.matches(':focus-visible'))) {
       throw Error('Le bouton de visibilité du mot de passe n’est pas accessible au clavier');
@@ -825,7 +825,7 @@ async function replay(page) {
   async function renewByKeyboard(slug, workspaceName) {
     await page.goto(`${supplier}/workspaces/${slug}/access`);
     const trigger = page.getByRole('button', {name:'Renouveler le lien', exact:true});
-    const dialog = page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true});
+    const dialog = page.getByRole('dialog', {name:'Renouveler la première invitation\u00a0?', exact:true});
     const cancel = dialog.getByRole('button', {name:'Annuler'});
     const confirm = dialog.getByRole('button', {name:/^(Renouveler le lien|Opération en cours…)$/});
     const endpoint = `${supplier}/api/workspaces/${slug}/invitation/reissue`;
@@ -1813,8 +1813,8 @@ async function replay(page) {
     await passwordField.fill(password);
     const differentPassword = 'Confirmation incorrecte';
     await confirmation.fill(differentPassword);
-    const revealPassword = page.getByRole('button', {name:'Afficher : choisissez un mot de passe'});
-    const revealConfirmation = page.getByRole('button', {name:'Afficher : répétez-le'});
+    const revealPassword = page.getByRole('button', {name:'Afficher\u00a0: choisissez un mot de passe'});
+    const revealConfirmation = page.getByRole('button', {name:'Afficher\u00a0: répétez-le'});
     await revealPassword.click();
     if (await passwordField.getAttribute('type') !== 'text' || await confirmation.getAttribute('type') !== 'password') {
       throw Error('Visibilité du premier mot de passe non indépendante');
@@ -1932,7 +1932,7 @@ async function replay(page) {
     await signInPassword.waitFor();
     await assertEnterpriseSignInBrand(name, {logo:!needsCorrection});
     await signInPassword.fill(password);
-    const reveal = page.getByRole('button', {name:'Afficher : mot de passe'});
+    const reveal = page.getByRole('button', {name:'Afficher\u00a0: mot de passe'});
     await reveal.click();
     if (await signInPassword.getAttribute('type') !== 'text' || await signInPassword.inputValue() !== password) {
       throw Error('Mot de passe non affiché ou effacé');
@@ -2178,12 +2178,12 @@ async function replay(page) {
   await page.setViewportSize(resolution);
   await page.goto(`${supplier}/workspaces/${renewalTenant.slug}/access`);
   await page.getByRole('button', {name:'Renouveler le lien', exact:true}).click();
-  await page.getByRole('dialog', {name:'Renouveler la première invitation ?', exact:true})
+  await page.getByRole('dialog', {name:'Renouveler la première invitation\u00a0?', exact:true})
     .getByRole('button', {name:'Renouveler le lien'}).click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   const refusalDeadline = Date.now() + 120_000;
   // A refused renewal has no banner: the Accès tab explains it.
-  const refusal = 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.';
+  const refusal = 'L’instance refuse le renouvellement\u00a0: la première invitation a déjà été utilisée ou n’existe pas.';
   while (!await page.getByText(refusal, {exact:true}).isVisible()) {
     if (Date.now() > refusalDeadline) throw Error('Renouvellement refusé non confirmé');
     await page.waitForTimeout(650);

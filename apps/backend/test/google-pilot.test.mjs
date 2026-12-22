@@ -352,7 +352,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await newcomer.goto(`${a.origin}/connexion`);
     await googleButton(newcomer).waitFor();
     await button(operator, 'Désactiver la connexion Google').click();
-    const warning = operator.getByRole('dialog', { name: 'Désactiver la connexion Google ?' });
+    const warning = operator.getByRole('dialog', { name: 'Désactiver la connexion Google\u00a0?' });
     await warning.getByText(/ne pourront plus se reconnecter/).waitFor();
     await warning.getByText(/sessions déjà ouvertes restent actives/).waitFor();
     await button(operator, 'Annuler').click();

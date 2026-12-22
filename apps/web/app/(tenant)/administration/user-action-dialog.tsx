@@ -32,13 +32,13 @@ const text = {
     success: "Droits de l’invitation enregistrés.",
   },
   resend: {
-    title: "Renvoyer l’invitation ?",
+    title: "Renvoyer l’invitation\u00a0?",
     description: "Un nouveau lien sera créé pour la même adresse, valable 14 jours. L’ancien lien ne fonctionnera plus. Vous devrez transmettre le nouveau lien.",
     submit: "Renvoyer",
     success: "Lien d’invitation renouvelé.",
   },
   cancel: {
-    title: "Annuler l’invitation ?",
+    title: "Annuler l’invitation\u00a0?",
     description: "Le lien ne fonctionnera plus. Pour corriger l’adresse, créez ensuite une invitation avec la bonne adresse.",
     submit: "Annuler l’invitation",
     success: "Invitation annulée.",

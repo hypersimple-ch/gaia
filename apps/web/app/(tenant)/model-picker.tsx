@@ -53,13 +53,13 @@ export function ModelPicker({ models, selection, onSelection, loaded, failed, re
   return <div className="chat-model-picker">
     <Select value={active?.id ?? null} onChange={id => { if (id != null) onSelection(String(id)); }} isDisabled={disabled || refreshing || !models.length || failed} placeholder="Choisir un modèle">
       <Label className="chat-visually-hidden">Modèle</Label>
-      <Button ref={trigger} className="chat-model-trigger"><span>Modèle :</span><SelectValue>{active?.name ?? (selection ? 'Préférence retirée' : 'Choisir un modèle')}</SelectValue><Pictogram name="chevron" /></Button>
+      <Button ref={trigger} className="chat-model-trigger"><span>Modèle&nbsp;:</span><SelectValue>{active?.name ?? (selection ? 'Préférence retirée' : 'Choisir un modèle')}</SelectValue><Pictogram name="chevron" /></Button>
       <Popover className="chat-model-popover gaia-floating" placement="top start" offset={8}>
         <ListBox items={models}>{model => <ListBoxItem id={model.id} textValue={model.name}>
           <strong>{model.name}{model.default && <span className="chat-model-default">Par défaut</span>}</strong>
           <Pictogram name="coche" className="chat-model-check" />
           <small>{model.description}</small>
-          <small>Coût relatif : {model.relativeCost} crédits par {model.costUnit === 'million' ? 'million de tokens' : 'jeton'} (entrée / sortie)</small>
+          <small>Coût relatif&nbsp;: {model.relativeCost} crédits par {model.costUnit === 'million' ? 'million de tokens' : 'jeton'} (entrée / sortie)</small>
         </ListBoxItem>}</ListBox>
         <p>Le choix vaut pour vos prochains messages. Les réponses déjà données gardent leur modèle.</p>
       </Popover>

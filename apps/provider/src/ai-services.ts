@@ -70,7 +70,7 @@ export type RegistrySpace = { slug: string; name: string };
 
 // The refusal of a deletion still assigned in at least one espace (ticket #215): the spaces are named.
 function refusal(what: string, spaces: RegistrySpace[]) {
-  return `${what} dans au moins un espace : ${spaces.map((space) => `« ${space.name} » (${space.slug})`).join(', ')}. Retirez d’abord ces affectations.`;
+  return `${what} dans au moins un espace\u00a0: ${spaces.map((space) => `«\u00a0${space.name}\u00a0» (${space.slug})`).join(', ')}. Retirez d’abord ces affectations.`;
 }
 
 export type AiServiceRegistry = {
@@ -118,7 +118,7 @@ const modelIdRE = /^[\x21-\x7e]{1,200}$/;
 
 function requiredEnv(name: string) {
   const value = process.env[name];
-  if (!value) throw new Error(`Variable requise : ${name}`);
+  if (!value) throw new Error(`Variable requise\u00a0: ${name}`);
   return value;
 }
 
@@ -137,12 +137,12 @@ function declaredEndpoint(input: string) {
   if (url.search || url.hash) throw new AiRegistryError('Un endpoint de service IA ne porte ni paramètres ni fragment.', 'endpoint');
   if (!testOrigins().has(url.origin)) {
     if (url.protocol !== 'https:') throw new AiRegistryError('L’endpoint d’un service IA doit être en HTTPS.', 'endpoint');
-    if (url.port && url.port !== '443') throw new AiRegistryError('L’endpoint d’un service IA n’a pas de port : utilisez le port HTTPS standard.', 'endpoint');
+    if (url.port && url.port !== '443') throw new AiRegistryError('L’endpoint d’un service IA n’a pas de port\u00a0: utilisez le port HTTPS standard.', 'endpoint');
     const host = url.hostname.toLowerCase();
     // An IP literal (v4 or v6), a single-label name or a private-use name is not a public service.
     const publicName = !host.startsWith('[') && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && host.includes('.') &&
       /^[a-z]{2,}$/.test(host.slice(host.lastIndexOf('.') + 1)) && !privateSuffixes.includes(host.slice(host.lastIndexOf('.') + 1));
-    if (!publicName) throw new AiRegistryError('L’endpoint d’un service IA doit être une adresse publique : ni boucle locale, ni adresse privée.', 'endpoint');
+    if (!publicName) throw new AiRegistryError('L’endpoint d’un service IA doit être une adresse publique\u00a0: ni boucle locale, ni adresse privée.', 'endpoint');
   }
   const path = url.pathname.replace(/\/+$/, '');
   return `${url.origin}${path === '/' ? '' : path}`;
@@ -319,7 +319,7 @@ export function openAiServices(): AiServiceRegistry {
       return created;
     },
     changeEndpoint() {
-      throw new AiRegistryError('L’endpoint d’un service IA est immuable : déclarez un autre service pour une autre adresse.', 'endpoint');
+      throw new AiRegistryError('L’endpoint d’un service IA est immuable\u00a0: déclarez un autre service pour une autre adresse.', 'endpoint');
     },
     registerConnection(serviceId: string, form: URLSearchParams) {
       const name = label(form, 'connexion d’inférence');
@@ -330,7 +330,7 @@ export function openAiServices(): AiServiceRegistry {
       transaction(() => {
         service(serviceId);
         if (database.prepare('SELECT id FROM ai_connection WHERE service_id = ? AND label = ?').get(serviceId, name)) {
-          throw new AiRegistryError('Ce nom de connexion existe déjà pour ce service : choisissez-en un autre.', 'label');
+          throw new AiRegistryError('Ce nom de connexion existe déjà pour ce service\u00a0: choisissez-en un autre.', 'label');
         }
         database.prepare('INSERT INTO ai_connection (id, service_id, label, secret, created_at) VALUES (?, ?, ?, ?, ?)')
           .run(id, serviceId, name, seal(id, secret), createdAt);
@@ -378,13 +378,13 @@ export function openAiServices(): AiServiceRegistry {
       if (!row) throw new AiRegistryError('Cette connexion d’inférence est introuvable.');
       if (row.disabled_at) throw new AiRegistryError('Cette connexion d’inférence est désactivée.');
       if (!withinEndpoint(row.endpoint, target)) {
-        throw new AiRegistryError('Destination refusée : la clé n’est envoyée qu’à l’endpoint déclaré du service.', 'endpoint');
+        throw new AiRegistryError('Destination refusée\u00a0: la clé n’est envoyée qu’à l’endpoint déclaré du service.', 'endpoint');
       }
       let secret: string;
       try {
         secret = unseal(connectionId, row.secret);
       } catch {
-        providerLog('Clé de connexion d’inférence illisible : vérifiez la clé d’état de la console.', 'error');
+        providerLog('Clé de connexion d’inférence illisible\u00a0: vérifiez la clé d’état de la console.', 'error');
         throw new AiRegistryError('La clé de cette connexion est illisible. Vérifiez la clé d’état de la console.');
       }
       const headers = new Headers(init.headers);
@@ -410,7 +410,7 @@ export function openAiServices(): AiServiceRegistry {
         const found = database.prepare('SELECT metadata FROM ai_discovered_model WHERE connection_id = ? AND model_id = ?')
           .get(connectionId, modelId) as { metadata: string } | undefined;
         if (!found) {
-          throw new AiRegistryError('Ce modèle n’a pas été découvert pour cette connexion : choisissez un modèle que sa clé donne accès.', 'model');
+          throw new AiRegistryError('Ce modèle n’a pas été découvert pour cette connexion\u00a0: choisissez un modèle que sa clé donne accès.', 'model');
         }
         if (database.prepare('SELECT id FROM ai_model WHERE connection_id = ? AND model_id = ?').get(connectionId, modelId)) {
           throw new AiRegistryError('Ce modèle est déjà préenregistré pour cette connexion.', 'model');
@@ -478,7 +478,7 @@ export function openAiServices(): AiServiceRegistry {
       try {
         key = unseal(connectionId, row.secret);
       } catch {
-        providerLog('Clé de connexion d’inférence illisible : vérifiez la clé d’état de la console.', 'error');
+        providerLog('Clé de connexion d’inférence illisible\u00a0: vérifiez la clé d’état de la console.', 'error');
         throw new AiRegistryError('La clé de cette connexion est illisible. Vérifiez la clé d’état de la console.');
       }
       // The key is decrypted for this one push and never kept, returned by a read, nor logged. The label the

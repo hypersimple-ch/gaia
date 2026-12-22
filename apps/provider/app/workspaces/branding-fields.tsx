@@ -122,10 +122,10 @@ async function measureLogo(src: string): Promise<LogoReading> {
 function logoAnalysis(reading: LogoReading) {
   switch (reading.correction) {
     case 'none': case 'own-background': return null;
-    case 'primary': return 'Ce logo est blanc ou gris clair : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.';
-    case 'darken': return <>Un peu trop clair pour nos fonds : Gaia l’affiche un peu plus soutenu, en{' '}
+    case 'primary': return 'Ce logo est blanc ou gris clair\u00a0: il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.';
+    case 'darken': return <>Un peu trop clair pour nos fonds&nbsp;: Gaia l’affiche un peu plus soutenu, en{' '}
       <span className="gaia-logo-swatch" style={logoTheme(reading.displayColor)} aria-hidden="true" />{reading.displayColor}.</>;
-    case 'plate': return 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque blanche.';
+    case 'plate': return 'Ce logo est trop clair pour les fonds clairs\u00a0: Gaia le pose sur une plaque blanche.';
     case 'partly-white': return 'Une partie de ce logo est blanche et ne se verra pas. Ajoutez la version du logo avec son propre fond.';
   }
 }

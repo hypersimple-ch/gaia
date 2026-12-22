@@ -425,14 +425,14 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
         ]}>
         <form id={connFormId} className="gaia-form" onSubmit={(event) => registerConnection(addingConnectionFor.id, event)} onInput={event => setFormHasText(hasText(event.currentTarget))}>
           <fieldset disabled={pending === addingConnectionFor.id}>
-            <Field name="label" label="Nom de la connexion" help="Un nom unique dans ce service, par exemple « clé 1 »." maxLength={80}
+            <Field name="label" label="Nom de la connexion" help="Un nom unique dans ce service, par exemple «&nbsp;clé 1&nbsp;»." maxLength={80}
               autoComplete="off" error={connectionErrors[addingConnectionFor.id]?.label} disabled={pending === addingConnectionFor.id} />
             <PasswordField
               name="key"
               label="Clé"
               autoComplete="new-password"
               maxLength={512}
-              description="Écrite une seule fois : elle n’est jamais renvoyée par une lecture."
+              description="Écrite une seule fois&nbsp;: elle n’est jamais renvoyée par une lecture."
               error={connectionErrors[addingConnectionFor.id]?.key}
               pending={pending === addingConnectionFor.id}
             />
@@ -441,10 +441,10 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
       </GaiaModal>}</GaiaModalPresence>
 
       <GaiaModalPresence value={deleting}>{(deleting) => <GaiaModal
-        title={deleting.kind === 'model' ? 'Supprimer ce modèle préenregistré ?' : 'Supprimer cette connexion d’inférence ?'}
+        title={deleting.kind === 'model' ? 'Supprimer ce modèle préenregistré\u00a0?' : 'Supprimer cette connexion d’inférence\u00a0?'}
         subject={deleting.label}
         description={deleting.kind === 'model'
-          ? 'Le modèle est retiré du registre commun. S’il est encore affecté dans au moins un espace, la suppression est refusée et les espaces concernés sont nommés ; les affectations existantes ne sont jamais effacées.'
+          ? 'Le modèle est retiré du registre commun. S’il est encore affecté dans au moins un espace, la suppression est refusée et les espaces concernés sont nommés\u00a0; les affectations existantes ne sont jamais effacées.'
           : 'La connexion, sa clé et les modèles préenregistrés par elle sont retirés du registre commun. Si la connexion est encore affectée dans au moins un espace, la suppression est refusée et les espaces concernés sont nommés.'}
         onClose={() => { setDeleting(undefined); setDeleteRefusal(undefined); }}
         isPending={pending === `delete:${deleting.id}`}
@@ -487,7 +487,7 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
       </GaiaModal>}</GaiaModalPresence>
 
       <GaiaModalPresence value={disabling}>{(disabling) => <GaiaModal
-        title="Désactiver la connexion en urgence ?"
+        title="Désactiver la connexion en urgence&nbsp;?"
         subject={disabling.label}
         description="Bloque tous les nouveaux appels sur cette connexion et demande l’arrêt de ses appels en cours sur toutes les instances concernées, sans interrompre les autres connexions du même espace. La révocation de la clé chez le service IA externe est distincte."
         onClose={() => { setDisabling(undefined); setDisableError(undefined); setDisableResults(undefined); }}
@@ -506,8 +506,8 @@ export function ServiceIaEditor({ csrf, services: initial, selectedConnectionId 
 
 function SpacesConcerned({ spaces }: { spaces: RegistrySpace[] }) {
   return <p className="service-ia-spaces">{spaces.length
-    ? `Espaces concernés : ${spaces.map(space => space.name).join(', ')}`
-    : 'Aucun espace concerné : aucune affectation ne l’utilise.'}</p>;
+    ? `Espaces concernés\u00a0: ${spaces.map(space => space.name).join(', ')}`
+    : 'Aucun espace concerné\u00a0: aucune affectation ne l’utilise.'}</p>;
 }
 
 function ConnectionImpact({ spaces, assignments, scopeText }: {
@@ -523,7 +523,7 @@ function ConnectionImpact({ spaces, assignments, scopeText }: {
       {scopeText ? <p className="service-ia-spaces">{scopeText}</p> : <SpacesConcerned spaces={spaces} />}
       {assignments.length > 0 && <ul className="service-ia-impact-list">
         {assignments.map((assignment, index) => <li key={`${assignment.slug}-${assignment.usage}-${assignment.model}-${index}`}>
-          {assignment.name} ({assignment.slug}) — {assignment.usage} : {assignment.model}
+          {assignment.name} ({assignment.slug}) — {assignment.usage}&nbsp;: {assignment.model}
         </li>)}
       </ul>}
     </div>
@@ -533,10 +533,10 @@ function ConnectionImpact({ spaces, assignments, scopeText }: {
 function PartialPushNotice({ what, results }: { what: string; results: InstancePushResult[] }) {
   return (
     <Notice error>
-      <p>{what} non confirmée : toutes les instances concernées n’ont pas acquitté.</p>
+      <p>{what} non confirmée&nbsp;: toutes les instances concernées n’ont pas acquitté.</p>
       <ul className="service-ia-partial-list">
         {results.map((entry) => <li key={entry.slug}>
-          {entry.name} ({entry.slug}) : {entry.status === 'acknowledged'
+          {entry.name} ({entry.slug})&nbsp;: {entry.status === 'acknowledged'
             ? `acquitté${entry.aborted !== undefined ? ` (${entry.aborted} appel${entry.aborted > 1 ? 's' : ''} interrompu${entry.aborted > 1 ? 's' : ''})` : ''}`
             : `échec — ${entry.error ?? 'erreur inconnue'}`}
         </li>)}
@@ -689,23 +689,23 @@ function ConnectionSection({
         <div className="service-ia-connection-actions">
           <ActionButton variant="secondary" onPress={onReplaceKey} isDisabled={Boolean(pending)}>Remplacer la clé</ActionButton>
           <GaiaDropdown
-            label={`Actions de la connexion « ${connection.label} »`}
+            label={`Actions de la connexion «\u00a0${connection.label}\u00a0»`}
             trigger={<Pictogram name="plus3" />}
             triggerClassName="gaia-button gaia-icon-button service-ia-connection-more"
             items={[
               ...(!connection.disabledAt ? [{ label: 'Désactiver en urgence', command: 'disable' as const, destructive: true }] : []),
-              { label: `Supprimer la connexion « ${connection.label} »`, command: 'delete' as const, destructive: true },
+              { label: `Supprimer la connexion «\u00a0${connection.label}\u00a0»`, command: 'delete' as const, destructive: true },
             ]}
             onCommand={onCommand}
           />
         </div>
       </div>
-      {connection.disabledAt && <Notice error>Connexion désactivée en urgence depuis le {dateInSentence(connection.disabledAt)} : nouveaux appels bloqués.</Notice>}
+      {connection.disabledAt && <Notice error>Connexion désactivée en urgence depuis le {dateInSentence(connection.disabledAt)}&nbsp;: nouveaux appels bloqués.</Notice>}
       {!connection.models.length && !group && <p className="service-ia-empty">Aucun modèle préenregistré.</p>}
       {group?.filterable && (
         <GaiaSearchField
           className="service-ia-filter"
-          label={<>Filtrer<span className="sr-only"> les modèles découverts de « {connection.label} »</span></>}
+          label={<>Filtrer<span className="sr-only"> les modèles découverts de «&nbsp;{connection.label}&nbsp;»</span></>}
           value={filter}
           onChange={onFilter}
           isDisabled={discovering}
@@ -718,10 +718,10 @@ function ConnectionSection({
       )}
       <div className="service-ia-discovery">
         <GaiaTableAction onPress={onDiscover} isPending={discovering} pendingLabel="Découverte…">
-          Découvrir les modèles<span className="sr-only"> de « {connection.label} »</span>
+          Découvrir les modèles<span className="sr-only"> de «&nbsp;{connection.label}&nbsp;»</span>
         </GaiaTableAction>
         {connection.discovery.failure && (
-          <p className="service-ia-error" role="alert">Découverte impossible : {connection.discovery.failure} Ce qui était découvert reste affiché.</p>
+          <p className="service-ia-error" role="alert">Découverte impossible&nbsp;: {connection.discovery.failure} Ce qui était découvert reste affiché.</p>
         )}
         {error && <p className="service-ia-error" role="alert">{error}</p>}
         {status && <p className="service-ia-status" role="status">{status}</p>}

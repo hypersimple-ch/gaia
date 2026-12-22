@@ -166,11 +166,11 @@ try {
 
   // The invitation and the Google login change behind the page: in another tab, the espace refuses to renew the
   // invitation; in the espace, the Google login is disabled. The one ⟳ reads both again.
-  const refusal = 'L’instance refuse le renouvellement : la première invitation a déjà été utilisée ou n’existe pas.';
+  const refusal = 'L’instance refuse le renouvellement\u00a0: la première invitation a déjà été utilisée ou n’existe pas.';
   const other = await page.context().newPage();
   await other.goto(access);
   await other.getByRole('button', { name: 'Renouveler le lien', exact: true }).click();
-  await other.getByRole('dialog', { name: 'Renouveler la première invitation ?', exact: true }).getByRole('button', { name: 'Renouveler le lien' }).click();
+  await other.getByRole('dialog', { name: 'Renouveler la première invitation\u00a0?', exact: true }).getByRole('button', { name: 'Renouveler le lien' }).click();
   await other.getByRole('dialog').waitFor({ state: 'hidden' });
   for (const deadline = Date.now() + 30_000; !await other.getByText(refusal, { exact: true }).isVisible();) {
     assert.ok(Date.now() < deadline, 'Renouvellement refusé non confirmé');
@@ -202,7 +202,7 @@ try {
   const changing = Promise.withResolvers();
   jura.gate = changing.promise;
   await disableGoogle.click();
-  const confirmDisable = page.getByRole('dialog', { name: 'Désactiver la connexion Google ?' });
+  const confirmDisable = page.getByRole('dialog', { name: 'Désactiver la connexion Google\u00a0?' });
   const [red, green, blue] = (await confirmDisable.getByRole('button', { name: 'Désactiver', exact: true })
     .evaluate(element => getComputedStyle(element).color)).match(/\d+/g).map(Number);
   assert.ok(red > 2 * green && red > 2 * blue, `Bouton rouge du dialogue : texte rgb(${red}, ${green}, ${blue})`);
@@ -266,11 +266,11 @@ try {
   const essaisConnection = orionSection.locator('.service-ia-connection').filter({ has: page.getByRole('heading', { name: /^Essais · /, level: 4 }) });
   const prodId = (await prodConnection.getAttribute('id')).replace(/^connexion-/, '');
 
-  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»' }).click();
   await prodConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
   await prodConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
 
-  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
+  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Essais\u00a0»' }).click();
   await essaisConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
   await essaisConnection.getByText('atlas-v2 préenregistré pour cette connexion.').waitFor();
 
@@ -282,7 +282,7 @@ try {
   // modal announces "Portée : Alpes uniquement" before saving, zero Connexions section & zero keys.
   await page.getByRole('button', { name: 'Affecter un modèle' }).click();
   let assignForm = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
-  await assignForm.getByText('Portée : Alpes uniquement').waitFor();
+  await assignForm.getByText('Portée\u00a0: Alpes uniquement').waitFor();
   await assignForm.getByRole('button', { name: /Modèle préenregistré/ }).click();
   const options = page.getByRole('option');
   assert.equal(await options.filter({ hasText: 'Orion/Production / atlas-v2' }).count(), 1);
@@ -313,7 +313,7 @@ try {
   // Verify route rows: 2 routes on Service IA : Orion + Connexion : Production (repeated clickable link) + 1 Non affectée route.
   await routesSection.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Rapide' }).waitFor();
   await routesSection.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByText('Condensation du contexte', { exact: true }).waitFor();
-  assert.equal(await routesSection.getByText('Service IA : Orion', { exact: true }).count(), 2);
+  assert.equal(await routesSection.getByText('Service IA\u00a0: Orion', { exact: true }).count(), 2);
   const prodLinks = routesSection.getByRole('link', { name: 'Production', exact: true });
   assert.equal(await prodLinks.count(), 2, 'La connexion Production est répétée et cliquable sur les deux routes');
   for (let i = 0; i < 2; i += 1) {
@@ -373,7 +373,7 @@ try {
   await page.goto(`${origin}/workspaces/jura/catalogue`);
   await page.getByRole('button', { name: 'Affecter un modèle' }).click();
   const juraForm = page.getByRole('form', { name: 'Affecter un modèle préenregistré à un usage' });
-  await juraForm.getByText('Portée : Jura uniquement').waitFor();
+  await juraForm.getByText('Portée\u00a0: Jura uniquement').waitFor();
   await juraForm.getByRole('button', { name: /Modèle préenregistré/ }).click();
   await page.getByRole('option', { name: /Orion\/Production \/ atlas-v2/ }).click();
   await juraForm.getByLabel('Nom de modèle affiché').fill('Courant');
@@ -427,11 +427,11 @@ try {
 
   await page.locator('.assignments-route-row', { hasText: 'Rapide' }).getByRole('button', { name: 'Modifier', exact: true }).click();
   let dlg = page.getByRole('dialog');
-  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByText('Portée\u00a0: Alpes uniquement').waitFor();
   await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('750');
   await dlg.getByLabel('Tarif de sortie (crédits IA par million de tokens)').fill('1200');
   await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
-  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByText('Portée\u00a0: Alpes uniquement').waitFor();
   await dlg.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
   await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
   await dlg.waitFor({ state: 'detached' });
@@ -460,10 +460,10 @@ try {
   await page.locator('.assignments-route-row:not(.assignments-route-unassigned)', { hasText: 'Condensation' }).getByRole('button', { name: 'Modifier', exact: true }).click();
   dlg = page.getByRole('dialog');
   await dlg.getByRole('heading', { name: 'Modifier l’affectation — Condensation du contexte' }).waitFor();
-  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByText('Portée\u00a0: Alpes uniquement').waitFor();
   await dlg.getByLabel('Tarif d’entrée (crédits IA par million de tokens)').fill('250');
   await dlg.getByRole('button', { name: 'Prévisualiser le changement' }).click();
-  await dlg.getByText('Portée : Alpes uniquement').waitFor();
+  await dlg.getByText('Portée\u00a0: Alpes uniquement').waitFor();
   await dlg.getByRole('checkbox', { name: /^J’approuve explicitement/ }).press('Space');
   await dlg.getByRole('button', { name: 'Approuver et pousser' }).click();
   await dlg.waitFor({ state: 'detached' });

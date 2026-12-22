@@ -122,7 +122,7 @@ export function AdminUsers({ currentEmail }: { currentEmail: string }) {
                   <Row key={invitation.id} id={invitation.id}>
                     <Cell>
                       <span id={targetId}>{invitation.email}</span>
-                      {compactTable && <span className="tenant-admin-cell-detail">Lien créé le : <AdminDate value={invitation.sentAt} /></span>}
+                      {compactTable && <span className="tenant-admin-cell-detail">Lien créé le&nbsp;: <AdminDate value={invitation.sentAt} /></span>}
                     </Cell>
                     <Cell><RightsBadges {...invitation} /></Cell>
                     {!compactTable && <Cell data-label="Lien créé le"><AdminDate value={invitation.sentAt} /></Cell>}

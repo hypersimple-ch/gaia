@@ -18,6 +18,6 @@ const names = new Intl.ListFormat('fr', { type: 'conjunction' });
 // The espaces that did not answer: their servers, not their people. An espace without avis answers.
 export function silentSpacesSentence(spaces: readonly string[]) {
   if (!spaces.length) return undefined;
-  return spaces.length === 1 ? `${spaces[0]} n’a pas répondu : ses avis ne sont pas affichés.`
-    : `${names.format(spaces)} n’ont pas répondu : leurs avis ne sont pas affichés.`;
+  return spaces.length === 1 ? `${spaces[0]} n’a pas répondu\u00a0: ses avis ne sont pas affichés.`
+    : `${names.format(spaces)} n’ont pas répondu\u00a0: leurs avis ne sont pas affichés.`;
 }

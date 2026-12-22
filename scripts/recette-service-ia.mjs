@@ -54,7 +54,7 @@ const email = 'service-ia-recipe@example.invalid';
 const sidebar = (page) => page.getByRole('complementary', { name: 'Navigation principale' });
 const sidebarCommands = (page) => sidebar(page).getByRole('button').or(sidebar(page).getByRole('link'))
   .evaluateAll(commands => commands.map(command => command.getAttribute('aria-label') ?? command.innerText.trim()));
-const railCommands = ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', `Compte : ${email}`];
+const railCommands = ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', `Compte\u00a0: ${email}`];
 // Once the bar is at its width and what the last press started is over.
 const sidebarWidth = async (page, width) => {
   await page.waitForFunction((width) => {
@@ -170,7 +170,7 @@ try {
 
   // First visit: the bar is open, its button right of « Console fournisseur », 32 px, its middle 40 px from the
   // top; the middle of the logo is at that height too (#346). The foot of the bar is the line of the account.
-  assert.deepEqual(await sidebarCommands(page), ['Replier la barre latérale', 'Gaia — Console fournisseur', 'Espaces', 'Service IA', 'Avis', `Compte : ${email}`]);
+  assert.deepEqual(await sidebarCommands(page), ['Replier la barre latérale', 'Gaia — Console fournisseur', 'Espaces', 'Service IA', 'Avis', `Compte\u00a0: ${email}`]);
   const fold = page.getByRole('button', { name: 'Replier la barre latérale' });
   const show = page.getByRole('button', { name: 'Afficher la barre latérale' });
   const brand = await page.getByRole('link', { name: 'Gaia — Console fournisseur' }).boundingBox();
@@ -185,7 +185,7 @@ try {
   // The line of the account (#346): the initials, the address and « Super administrateur ». Nothing signs out
   // until its menu is open. Enter opens the menu above the line, as wide as it, 8 px above the line of the foot,
   // the focus on its only entry; Escape closes it and gives the focus back to the line.
-  const accountLine = sidebar(page).getByRole('button', { name: `Compte : ${email}`, exact: true });
+  const accountLine = sidebar(page).getByRole('button', { name: `Compte\u00a0: ${email}`, exact: true });
   const accountMenu = page.getByRole('menu', { name: 'Compte' });
   assert.deepEqual((await accountLine.innerText()).split('\n').map(text => text.trim()).filter(Boolean), ['SR', email, 'Super administrateur']);
   assert.equal(await page.getByText('Se déconnecter').count(), 0);
@@ -202,7 +202,7 @@ try {
   assert.equal(lineBox.y - (surface.y + surface.height), 17);
   await page.keyboard.press('Escape');
   await accountMenu.waitFor({ state: 'detached' });
-  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
+  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte\u00a0: ${email}`);
 
   // Folded: the same button at the same height, the three pages and the initials, 40 px each; the bar is no
   // longer reached, and the work area starts after the rail.
@@ -259,7 +259,7 @@ try {
 
   // A tooltip right of the rail names a page under the mouse and with the keyboard focus; the initials show the address.
   await page.mouse.move(700, 400);
-  for (const [role, name, text] of [['link', 'Service IA', 'Service IA'], ['button', `Compte : ${email}`, email]]) {
+  for (const [role, name, text] of [['link', 'Service IA', 'Service IA'], ['button', `Compte\u00a0: ${email}`, email]]) {
     const command = sidebar(page).getByRole(role, { name, exact: true });
     await command.hover();
     const tooltip = page.getByRole('tooltip');
@@ -287,7 +287,7 @@ try {
 
   // The initials open the same menu of the account right of the rail: the address, « Super administrateur » and
   // the only « Se déconnecter » of the page, a line of menu. Escape closes it and gives the focus back to the initials.
-  const initials = page.getByRole('button', { name: `Compte : ${email}`, exact: true });
+  const initials = page.getByRole('button', { name: `Compte\u00a0: ${email}`, exact: true });
   assert.equal(await initials.textContent(), 'SR');
   await initials.click();
   await accountMenu.getByText(email, { exact: true }).waitFor();
@@ -297,7 +297,7 @@ try {
   assert.equal((await page.locator('.gaia-dropdown').boundingBox()).x, 72);
   await page.keyboard.press('Escape');
   await accountMenu.waitFor({ state: 'detached' });
-  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
+  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte\u00a0: ${email}`);
   assert.equal((await sidebar(page).boundingBox()).width, 64);
 
   // Under 60rem the bar is a drawer behind « Menu » (#348), even for a browser that kept the bar folded: no rail,
@@ -305,7 +305,7 @@ try {
   await page.setViewportSize({ width: 900, height: 900 });
   const menuButton = page.getByRole('button', { name: 'Menu', exact: true });
   const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
-  const drawerLine = drawer.getByRole('button', { name: `Compte : ${email}`, exact: true });
+  const drawerLine = drawer.getByRole('button', { name: `Compte\u00a0: ${email}`, exact: true });
   const openDrawer = async () => {
     await menuButton.click();
     await drawer.waitFor();
@@ -313,7 +313,7 @@ try {
   };
   await menuButton.waitFor();
   assert.equal(await page.getByRole('button', { name: /barre latérale/ }).count(), 0);
-  assert.equal(await page.getByRole('button', { name: `Compte : ${email}` }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: `Compte\u00a0: ${email}` }).count(), 0);
   const [menuBox, logoBox] = [await menuButton.boundingBox(), await sidebar(page).getByRole('link', { name: 'Gaia — Console fournisseur' }).boundingBox()];
   assert.deepEqual([menuBox.width, menuBox.height, await menuButton.innerText()], [44, 44, '']);
   assert.ok(logoBox.x >= menuBox.x + menuBox.width, `logo à gauche de « Menu » : ${JSON.stringify({ menuBox, logoBox })}`);
@@ -342,7 +342,7 @@ try {
   assert.ok(above > 16 && above <= 17, `menu ${above} px au-dessus de la ligne du compte`);
   await page.keyboard.press('Escape');
   await accountMenu.waitFor({ state: 'detached' });
-  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte : ${email}`);
+  await page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Compte\u00a0: ${email}`);
   assert.equal(await drawer.count(), 1);
   await page.keyboard.press('Escape');
   await drawer.waitFor({ state: 'detached' });
@@ -551,13 +551,13 @@ try {
   // Discover on Production: « Découverte… » while Orion answers; nine models, the filter beyond eight.
   let releaseOrion;
   orionHeld = new Promise(resolve => { releaseOrion = resolve; });
-  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»' }).click();
   await prodConnection.getByRole('button', { name: 'Découverte…' }).waitFor();
   releaseOrion();
   orionHeld = Promise.resolve();
   await prodConnection.getByText('Découverts, pas encore préenregistrés (9)', { exact: true }).waitFor();
   await prodConnection.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor();
-  const prodFilter = prodConnection.getByRole('searchbox', { name: 'Filtrer les modèles découverts de « Production »' });
+  const prodFilter = prodConnection.getByRole('searchbox', { name: 'Filtrer les modèles découverts de «\u00a0Production\u00a0»' });
   await prodFilter.fill('atlas');
   await prodConnection.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor({ state: 'detached' });
   await prodFilter.fill('aucun-modele');
@@ -572,13 +572,13 @@ try {
 
   // A discovery that fails says so just under its link, and erases nothing of what was discovered.
   orionDown = true;
-  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de « Production »' }).click();
-  await prodConnection.getByText(/^Découverte impossible : .* Ce qui était découvert reste affiché\.$/).waitFor();
+  await prodConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»' }).click();
+  await prodConnection.getByText(/^Découverte impossible\s: .* Ce qui était découvert reste affiché\.$/).waitFor();
   await prodConnection.getByRole('button', { name: 'Préenregistrer orion-mini' }).waitFor();
   orionDown = false;
 
   // Discover and pre-register atlas-v2 on Essais (missing published price: « — »), with no filter for one model.
-  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de « Essais »' }).click();
+  await essaisConnection.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Essais\u00a0»' }).click();
   await essaisConnection.getByText('Découverts, pas encore préenregistrés (1)', { exact: true }).waitFor();
   assert.equal(await essaisConnection.getByRole('searchbox').count(), 0);
   await essaisConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).click();
@@ -607,7 +607,7 @@ try {
   // Reopen /service-ia: one card per service, one table per connection, both open, the legend once.
   await page.goto(`${origin}/service-ia`);
   await page.getByRole('heading', { name: 'Service IA', level: 1 }).waitFor();
-  assert.equal(await page.getByText('« — » : information que le service ne communique pas.', { exact: true }).count(), 1);
+  assert.equal(await page.getByText('«\u00a0—\u00a0»\u00a0: information que le service ne communique pas.', { exact: true }).count(), 1);
   await prodConnection.getByRole('heading', { name: 'Production · 2 espaces', level: 4, exact: true }).waitFor();
   await essaisConnection.getByRole('heading', { name: 'Essais · aucun espace', level: 4, exact: true }).waitFor();
 
@@ -669,7 +669,7 @@ try {
   await prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
   const rotateDialog = page.getByRole('dialog');
   await rotateDialog.getByRole('heading', { name: 'Remplacer la clé de connexion', exact: true }).waitFor();
-  await rotateDialog.getByText('Portée inter-espaces — connexion Orion / Production : cette action remplace la clé pour les espaces Alpes, Jura.', { exact: true }).waitFor();
+  await rotateDialog.getByText('Portée inter-espaces — connexion Orion / Production\u00a0: cette action remplace la clé pour les espaces Alpes, Jura.', { exact: true }).waitFor();
   await rotateDialog.getByLabel('Nouvelle clé', { exact: true }).fill(prodRotatedKey);
   await rotateDialog.getByRole('button', { name: 'Confirmer la rotation', exact: true }).click();
   await page.getByText('Rotation confirmée et acquittée par 2 instances.').waitFor();
@@ -678,12 +678,12 @@ try {
 
   // The entries of a menu that delete or cut off come last, in the order of the others, and are reached by
   // the keyboard like them: down opens the menu on the first entry.
-  const prodMenu = prodConnection.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
+  const prodMenu = prodConnection.getByRole('button', { name: 'Actions de la connexion «\u00a0Production\u00a0»', exact: true });
   await prodMenu.focus();
   await prodMenu.press('ArrowDown');
   const prodEntries = page.getByRole('menu').getByRole('menuitem');
   assert.deepEqual((await prodEntries.allInnerTexts()).map(text => text.trim()),
-    ['Désactiver en urgence', 'Supprimer la connexion « Production »']);
+    ['Désactiver en urgence', 'Supprimer la connexion «\u00a0Production\u00a0»']);
   const dangerous = await prodEntries.evaluateAll(entries => entries.map(entry => entry.hasAttribute('data-destructive')));
   assert.deepEqual(dangerous, [...dangerous].sort(), 'Une entrée dangereuse précède une entrée ordinaire');
   assert.equal(dangerous.at(-1), true);
@@ -697,7 +697,7 @@ try {
   // buttons included; with a mouse, there is no zone. On a phone, a text button is 40 px (#249).
   await withTouchPage(page, `${origin}/service-ia`, async (touchPage) => {
     const touchProd = touchPage.locator(`#connexion-${prodId}`);
-    const touchMenu = touchProd.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true });
+    const touchMenu = touchProd.getByRole('button', { name: 'Actions de la connexion «\u00a0Production\u00a0»', exact: true });
     await assertTouchZones([
       // « Menu » is 44 px itself (#348).
       [touchPage.getByRole('button', { name: 'Menu', exact: true }), 44],
@@ -724,7 +724,7 @@ try {
     await touchDialog.waitFor({ state: 'detached' });
   });
   await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Remplacer la clé', exact: true }));
-  await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Actions de la connexion « Production »', exact: true }));
+  await assertNoTouchZone(prodConnection.getByRole('button', { name: 'Actions de la connexion «\u00a0Production\u00a0»', exact: true }));
 
   // Deleting the unused atlas-v2 of Essais offers it again among the models discovered, in the table; then
   // deleting unused Essais succeeds.
@@ -734,8 +734,8 @@ try {
   await essaisConnection.getByText('Découverts, pas encore préenregistrés (1)', { exact: true }).waitFor();
   await essaisConnection.getByRole('button', { name: 'Préenregistrer atlas-v2' }).waitFor();
   assert.equal(await essaisConnection.getByText('Aucun modèle préenregistré.', { exact: true }).count(), 0, 'Le tableau dit déjà qu’aucun modèle n’est préenregistré');
-  await essaisConnection.getByRole('button', { name: 'Actions de la connexion « Essais »', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Supprimer la connexion « Essais »', exact: true }).click();
+  await essaisConnection.getByRole('button', { name: 'Actions de la connexion «\u00a0Essais\u00a0»', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer la connexion «\u00a0Essais\u00a0»', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByText('Connexion d’inférence supprimée.').waitFor();
   await essaisConnection.waitFor({ state: 'detached' });
@@ -782,7 +782,7 @@ try {
   await harness.signIn();
   await fold.click();
   await sidebarWidth(page, 64);
-  await signsOut('depuis les initiales de la bande', () => page.getByRole('button', { name: `Compte : ${email}`, exact: true }).click());
+  await signsOut('depuis les initiales de la bande', () => page.getByRole('button', { name: `Compte\u00a0: ${email}`, exact: true }).click());
   // Under 60rem, from the drawer behind « Menu » (#348): the drawer stays open under the menu while the console
   // answers; then the session ends.
   await harness.signIn();

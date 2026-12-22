@@ -73,7 +73,7 @@ function useTextsChanged(texts: string[]): boolean {
 function ScopeNotice({ workspaceName }: { workspaceName: string }) {
   return (
     <Notice note>
-      Portée : <strong>{workspaceName} uniquement</strong> — ce réglage n’affecte aucun autre espace d’entreprise.
+      Portée&nbsp;: <strong>{workspaceName} uniquement</strong> — ce réglage n’affecte aucun autre espace d’entreprise.
     </Notice>
   );
 }
@@ -131,13 +131,13 @@ function AssignmentFields({
       renderItem={item => (
         <div className="assignments-model-option">
           <span>{item.connectionLabel} / {item.modelId}</span>
-          <span className="assignments-model-price">Prix publié : {item.priceLabel}</span>
+          <span className="assignments-model-price">Prix publié&nbsp;: {item.priceLabel}</span>
         </div>
       )}
     />
     {selected && (
       <p className="provider-muted">
-        Prix publié : {selected.priceLabel} · Capacités : {formatCapabilities(selected.capabilities)}
+        Prix publié&nbsp;: {selected.priceLabel} · Capacités&nbsp;: {formatCapabilities(selected.capabilities)}
       </p>
     )}
     <TextField className="gaia-text-field" value={name} onChange={onNameChange} isRequired isDisabled={disabled} isInvalid={duplicate || fieldError?.field === 'name'}>
@@ -208,10 +208,10 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
           <div className="gaia-heading-info">
             <h3 id="routes-list-heading">Routes configurées pour {workspaceName}</h3>
             <GaiaInfoButton label="Informations sur l’affectation de modèle">
-              <p>Choisissez explicitement le modèle préenregistré exact : service, libellé de connexion d’inférence et identifiant du modèle.
+              <p>Choisissez explicitement le modèle préenregistré exact&nbsp;: service, libellé de connexion d’inférence et identifiant du modèle.
                 Le service et la clé seuls ne constituent jamais un choix valide. Le nom affiché et les deux tarifs en crédits IA par million de tokens
-                (entrée et sortie) sont propres à cette affectation ; ils ne sont jamais déduits du prix publié par le fournisseur.
-                Les clés restent gérées uniquement dans le registre partagé « Service IA ».</p>
+                (entrée et sortie) sont propres à cette affectation&nbsp;; ils ne sont jamais déduits du prix publié par le fournisseur.
+                Les clés restent gérées uniquement dans le registre partagé «&nbsp;Service IA&nbsp;».</p>
             </GaiaInfoButton>
           </div>
           <div className="provider-form-actions">
@@ -241,18 +241,18 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
                 </ActionButton>
               </div>
               <div className="assignments-route-meta">
-                <span>Service IA : {row.serviceLabel || 'Inconnu'}</span>
+                <span>Service IA&nbsp;: {row.serviceLabel || 'Inconnu'}</span>
                 <span>
-                  Connexion :{' '}
+                  Connexion&nbsp;:{' '}
                   {row.connectionHref ? (
                     <a className="assignments-connection-link" href={row.connectionHref}>
                       {row.connectionName || 'Inconnue'}
                     </a>
                   ) : (row.connectionName || 'Inconnue')}
                 </span>
-                <span>Modèle : <GaiaCode>{row.modelId}</GaiaCode></span>
+                <span>Modèle&nbsp;: <GaiaCode>{row.modelId}</GaiaCode></span>
               </div>
-              {!row.available && <span className="assignments-flag"><Pictogram name="alerte" className="gaia-text-pictogram" />Modèle disparu du service : cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
+              {!row.available && <span className="assignments-flag"><Pictogram name="alerte" className="gaia-text-pictogram" />Modèle disparu du service&nbsp;: cette affectation est conservée, aucune nouvelle affectation ne peut le nommer.</span>}
               <span className="assignments-route-tariffs">{writtenNumber(row.inputCreditsPerMillion)} / {writtenNumber(row.outputCreditsPerMillion)} crédits IA par million de tokens (entrée / sortie)</span>
               {row.approvedBy && <span className="assignments-approval">Approuvée par {row.approvedBy}{row.approvedAt ? ` le ${dateInSentence(row.approvedAt)}` : ''}</span>}
             </li>
@@ -404,7 +404,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
       >
         <GaiaEmptyState
           title="Aucun modèle préenregistré disponible dans le registre commun."
-          description="Déclarez un service, une connexion et préenregistrez un modèle dans « Service IA » ; un modèle disparu du service n’est jamais proposé."
+          description="Déclarez un service, une connexion et préenregistrez un modèle dans «&nbsp;Service IA&nbsp;»&nbsp;; un modèle disparu du service n’est jamais proposé."
           action={<ActionLink href="/service-ia" variant="primary">Configurer un service IA</ActionLink>}
         />
       </GaiaModal>
@@ -416,7 +416,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
       <GaiaModal
         title="Prévisualiser et approuver le remplacement"
         subject={replaced.name}
-        description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; l’historique et les débits passés restent inchangés."
+        description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés&nbsp;; l’historique et les débits passés restent inchangés."
         onClose={onClose}
         isPending={pending}
         hasUnsavedText={hasUnsavedText}
@@ -459,7 +459,7 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
             <Radio value="condensation">Condensation du contexte</Radio>
             <Radio value="memory">Mémoire persistante</Radio>
           </RadioGroup>
-          {replaced && <Notice info>Une seule affectation active pour cet usage : la nouvelle affectation remplacera « {replaced.name} ».</Notice>}
+          {replaced && <Notice info>Une seule affectation active pour cet usage&nbsp;: la nouvelle affectation remplacera «&nbsp;{replaced.name}&nbsp;».</Notice>}
           <AssignmentFields
             choices={choices}
             model={model}
@@ -664,7 +664,7 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
 
   if (step === 'preview' && preview) {
     return <GaiaModal title="Prévisualiser et approuver le changement" subject={assignment.name}
-      description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés ; les réponses passées et les autres affectations restent inchangées."
+      description="Vérifiez le changement ci-dessous avant de l’approuver. Seuls les prochains appels de cet usage seront affectés&nbsp;; les réponses passées et les autres affectations restent inchangées."
       onClose={onClose} isPending={pending} hasUnsavedText={hasUnsavedText}
       actions={[
         { id: 'back', label: 'Retour', variant: 'secondary', autoFocus: true, onPress: () => setStep('edit') },
@@ -679,8 +679,8 @@ function AssignmentEditModal({ slug, workspaceName, csrf, services, assignment, 
     title={isChat ? 'Modifier l’affectation de chat' : `Modifier l’affectation — ${usageLabels[assignment.usage]}`}
     subject={assignment.name}
     description={isChat
-      ? 'Le nom affiché, la description et les tarifs sont propres à cette affectation ; les autres affectations de l’espace ne changent pas.'
-      : 'Le nom affiché et les tarifs sont propres à cette affectation ; les autres affectations de l’espace ne changent pas.'}
+      ? 'Le nom affiché, la description et les tarifs sont propres à cette affectation\u00a0; les autres affectations de l’espace ne changent pas.'
+      : 'Le nom affiché et les tarifs sont propres à cette affectation\u00a0; les autres affectations de l’espace ne changent pas.'}
     onClose={onClose} isPending={pending} hasUnsavedText={hasUnsavedText}
     actions={[
       { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: onClose },

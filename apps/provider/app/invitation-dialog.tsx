@@ -16,7 +16,7 @@ const details = {
     operation: 'acknowledge',
   },
   reissue: {
-    title: 'Renouveler la première invitation ?',
+    title: 'Renouveler la première invitation\u00a0?',
     instructions: 'Le nouveau lien sera destiné à la même adresse. Le lien précédent ne fonctionnera plus.',
     submit: 'Renouveler le lien',
     operation: 'reissue',
@@ -148,7 +148,7 @@ export function InvitationDialog({ action, slug, name, csrf, onClose }: Invitati
         )}
         {handoff && (
           <>
-            <p>Destinataire : <strong>{handoff.email}</strong></p>
+            <p>Destinataire&nbsp;: <strong>{handoff.email}</strong></p>
             <CopyableField
               label="Lien d’invitation"
               value={handoff.invitationUrl}

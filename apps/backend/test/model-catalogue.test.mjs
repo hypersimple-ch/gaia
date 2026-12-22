@@ -886,7 +886,7 @@ test('web: supplier catalogue and envelope forms validate, confirm and retry aga
   await page.getByLabel('Clé', { exact: true }).fill('cle-fiction-prod-0123456789');
   await page.getByRole('button', { name: 'Enregistrer la connexion' }).click();
   await page.getByText('Connexion d’inférence enregistrée.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Découvrir les modèles de « Production »', exact: true }).click();
+  await page.getByRole('button', { name: 'Découvrir les modèles de «\u00a0Production\u00a0»', exact: true }).click();
   await page.getByRole('button', { name: 'Préenregistrer atlas-v2', exact: true }).click();
   await page.getByText('atlas-v2 préenregistré pour cette connexion.', { exact: true }).waitFor();
   const catalogueUrl = `${providerOrigin}/workspaces/fiction/catalogue`;

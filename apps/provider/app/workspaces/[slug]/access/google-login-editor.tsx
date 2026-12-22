@@ -59,9 +59,9 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
 
   return <section className="gaia-form provider-prose" aria-label="Réglage de la connexion Google">
     {setting ? (
-      <p aria-live="polite">Connexion Google : <strong>{setting.google ? brokerConfigured ? 'Activée' : 'Indisponible' : 'Désactivée'}</strong></p>
+      <p aria-live="polite">Connexion Google&nbsp;: <strong>{setting.google ? brokerConfigured ? 'Activée' : 'Indisponible' : 'Désactivée'}</strong></p>
     ) : (
-      <Notice error>Connexion Google : <strong>État indisponible</strong></Notice>
+      <Notice error>Connexion Google&nbsp;: <strong>État indisponible</strong></Notice>
     )}
     {!brokerConfigured && <p className="provider-muted">La connexion Google n’est pas configurée chez le fournisseur.</p>}
     <div className="provider-form-actions">
@@ -77,7 +77,7 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
       )}
     </div>
     <ActionToast title={error} error onDismiss={() => setError(undefined)} />
-    <GaiaModal isOpen={confirmDisable} title="Désactiver la connexion Google ?" subject={name}
+    <GaiaModal isOpen={confirmDisable} title="Désactiver la connexion Google&nbsp;?" subject={name}
       description="Les membres qui se connectent exclusivement avec Google ne pourront plus se reconnecter tant que cette méthode sera désactivée. Les sessions déjà ouvertes restent actives."
       onClose={() => setConfirmDisable(false)} isPending={changing}
       actions={[

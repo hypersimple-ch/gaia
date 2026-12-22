@@ -151,9 +151,9 @@ test('the page names the espaces that did not answer and the page of an avis d�
   const { feedbackPageLabel, silentSpacesSentence } = await import('../src/feedback.ts');
 
   assert.equal(silentSpacesSentence([]), undefined);
-  assert.equal(silentSpacesSentence(['Alpes']), 'Alpes n’a pas répondu : ses avis ne sont pas affichés.');
-  assert.equal(silentSpacesSentence(['Alpes', 'Jura']), 'Alpes et Jura n’ont pas répondu : leurs avis ne sont pas affichés.');
-  assert.equal(silentSpacesSentence(['Alpes', 'Jura', 'Léman']), 'Alpes, Jura et Léman n’ont pas répondu : leurs avis ne sont pas affichés.');
+  assert.equal(silentSpacesSentence(['Alpes']), 'Alpes n’a pas répondu\u00a0: ses avis ne sont pas affichés.');
+  assert.equal(silentSpacesSentence(['Alpes', 'Jura']), 'Alpes et Jura n’ont pas répondu\u00a0: leurs avis ne sont pas affichés.');
+  assert.equal(silentSpacesSentence(['Alpes', 'Jura', 'Léman']), 'Alpes, Jura et Léman n’ont pas répondu\u00a0: leurs avis ne sont pas affichés.');
 
   assert.deepEqual(['chat', 'administration-utilisateurs', 'administration-credits', 'administration-journal'].map(feedbackPageLabel),
     ['Chat', 'Administration › Utilisateurs', 'Administration › Crédits', 'Administration › Journal']);

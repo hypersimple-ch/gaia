@@ -336,7 +336,7 @@ test('a dialog of deletion opens with the focus on « Annuler »', async (t) => 
   const page = await openBench(browser, '/suppression');
   t.after(() => page.close());
   await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
   assert.equal(await page.evaluate(() => document.activeElement?.textContent.trim()), 'Annuler');
@@ -473,7 +473,7 @@ test('in forced colours each button and each field has a contour, and out of tha
   }
   assert.deepEqual(withoutContour.sort(), [
     'button Réessayer', 'button Modifier les droits', 'button Actualiser', 'button À propos du rôle', 'button Actions du membre',
-    'button Effacer la recherche', 'button Afficher : mot de passe', 'button Copier', 'label Connexion Google',
+    'button Effacer la recherche', 'button Afficher\u00a0: mot de passe', 'button Copier', 'label Connexion Google',
     'Invitation : input Adresse e-mail', 'Connexion : button Modifier',
   ].sort());
 });
@@ -643,7 +643,7 @@ const recorded = async (page) => [...new Set(await page.evaluate(() => window.mo
 async function deleteOnce(page) {
   await recordMovements(page);
   await page.getByRole('button', { name: 'Supprimer la conversation' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
@@ -832,7 +832,7 @@ test('while a dialog leaves, it keeps what it showed and sends nothing more; the
   const leaving = await dialog.evaluate((element) => element.textContent);
   await page.mouse.click(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2);
   await page.keyboard.press('Enter');
-  assert.match(leaving, /Supprimer cette conversation \?/);
+  assert.match(leaving, /Supprimer cette conversation\s\?/);
   assert.match(leaving, /Synthèse du rapport annuel/);
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await page.getByText(/^Envois : /).textContent(), 'Envois : 1');
@@ -902,7 +902,7 @@ const box = async (locator) => {
 const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
 const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
 // The account of the bar (#345): its line at the foot of the open bar, its initials in the rail, and their menu.
-const account = 'Compte : lea.martin@example.test';
+const account = 'Compte\u00a0: lea.martin@example.test';
 const accountLine = (page) => bar(page).getByRole('button', { name: account });
 const accountMenu = (page) => page.getByRole('menu', { name: 'Compte', exact: true });
 const colourOf = (locator, property = 'color') => locator.evaluate((element, name) => getComputedStyle(element)[name], property).then(hex);
@@ -961,7 +961,7 @@ test('folded, Tab goes through the button, the commands of the top, those of the
   }
   assert.deepEqual(order, [
     'Afficher la barre latérale', 'Rechercher', 'Nouvelle conversation',
-    'Espace de travail', 'Administration', 'Réglages', 'Donner votre avis', 'Compte : lea.martin@example.test',
+    'Espace de travail', 'Administration', 'Réglages', 'Donner votre avis', 'Compte\u00a0: lea.martin@example.test',
     'Action de la page',
   ]);
   // Enter and Space press a command; a destination is a link.
@@ -990,7 +990,7 @@ test('a command of the rail shows its label in a tooltip on its right, under the
   await page.mouse.move(700, 400);
   for (const [role, name, text] of [
     ['button', 'Afficher la barre latérale', 'Afficher la barre latérale'], ['button', 'Rechercher', 'Rechercher'],
-    ['link', 'Administration', 'Administration'], ['button', 'Compte : lea.martin@example.test', 'lea.martin@example.test'],
+    ['link', 'Administration', 'Administration'], ['button', 'Compte\u00a0: lea.martin@example.test', 'lea.martin@example.test'],
   ]) {
     const command = page.getByRole(role, { name });
     await command.hover();
@@ -1223,7 +1223,7 @@ test('between 48rem and 60rem the bar of the application still folds; above 60re
   assert.equal((await box(bar(page))).width, 64);
   const commands = await bar(page).getByRole('button').or(bar(page).getByRole('link')).all();
   assert.deepEqual(await Promise.all(commands.map((command) => command.getAttribute('aria-label'))),
-    ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', 'Compte : lea.martin@example.test']);
+    ['Afficher la barre latérale', 'Espaces', 'Service IA', 'Avis', 'Compte\u00a0: lea.martin@example.test']);
   assert.equal(await page.getByRole('link', { name: 'Historique' }).count(), 0);
 });
 
@@ -1297,7 +1297,7 @@ test('a second press on the initials closes the menu of the account, and leaves 
   const { x, y, width, height } = await initials.boundingBox();
   await page.mouse.click(x + width / 2, y + height / 2);
   await menu.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte : lea.martin@example.test');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Compte\u00a0: lea.martin@example.test');
   // The press that closed the menu does not open it again.
   await page.waitForTimeout(400);
   assert.equal(await menu.count(), 0);
@@ -1818,7 +1818,7 @@ test('Escape closes first what is open in the drawer (a menu, a field that renam
   assert.equal(await focusedName(page), 'Actions de la conversation');
   await page.keyboard.press('Enter');
   await menu.getByRole('menuitem', { name: 'Supprimer' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
@@ -1855,7 +1855,7 @@ test('when what had the focus in the open drawer is gone and the focus with it, 
   await openDrawer(page);
   await drawer(page).getByRole('button', { name: 'Actions de la conversation' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.waitFor();
   await settled(page);
   await page.evaluate(() => document.activeElement.blur());
@@ -1870,7 +1870,7 @@ test('once a conversation is deleted from its menu in the drawer, its line gone 
   await openDrawer(page);
   await drawer(page).getByRole('button', { name: 'Actions de la conversation' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation ?' });
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette conversation\u00a0?' });
   await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('Dernière commande : Conversation supprimée').waitFor({ state: 'attached' });
@@ -1915,7 +1915,7 @@ test('opened by a press, the drawer takes the focus without a ring; opened by th
     stops.push(await focusedName(page));
   }
   assert.deepEqual(stops.slice(0, 4), ['Nouvelle conversation', 'Historique', 'Titre à renommer', 'Actions de la conversation']);
-  assert.deepEqual(stops.slice(-3), ['Compte : lea.martin@example.test', 'Fermer la navigation', 'Rechercher']);
+  assert.deepEqual(stops.slice(-3), ['Compte\u00a0: lea.martin@example.test', 'Fermer la navigation', 'Rechercher']);
   assert.deepEqual(stops.filter((name) => ['Champ de la page', 'Action de la page', 'Navigation'].includes(name)), []);
   await page.keyboard.press('Shift+Tab');
   assert.equal(await focusedName(page), 'Fermer la navigation');
