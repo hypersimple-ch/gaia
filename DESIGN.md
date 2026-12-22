@@ -1112,6 +1112,7 @@ Dans l’application et la console fournisseur, toute actualisation manuelle
 utilise un bouton discret à pictogramme seul (`refaire`), sans libellé visible.
 Pendant l’attente, `isPending` bloque les activations répétées et l’indicateur
 CSS de Gaia remplace le pictogramme sans modifier les dimensions ni le nom accessible.
+Quand un appui relit toute la page, elle n’a qu’un seul bouton, en haut à droite.
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
 ou « Réessayer » après un échec en arrière-plan ; dans le dialogue des limites,
 « Actualiser les limites » ; dans Espaces, « Actualiser le suivi », à côté de

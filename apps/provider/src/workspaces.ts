@@ -15,6 +15,7 @@ import {
   type GoogleToolCapability,
   type GoogleToolsCapabilitiesSetting,
 } from '@gaia/provisioning/google-tools';
+import type { GoogleLoginSetting } from './google-login-setting.ts';
 import { providerLog } from './log.ts';
 import type { StoredAssignment, StoredChatSettings } from './ai-assignments.ts';
 import type { AiUsage } from './ai-usages.ts';
@@ -43,7 +44,7 @@ export type ProviderCredits = {
   next?: { startsOn: string; endsOn: string; envelope: number };
 };
 
-export type GoogleLoginSetting = { google: boolean; revision: number };
+export type { GoogleLoginSetting } from './google-login-setting.ts';
 export type GoogleToolsSetting = GoogleToolsCapabilitiesSetting;
 export type GoogleToolsCapabilityChange = { capability: GoogleToolCapability; enabled: boolean; revision: number };
 // Whether an espace collects avis d’utilisateur (ticket #238), as the espace itself answers it.

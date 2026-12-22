@@ -88,6 +88,15 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
+test('the tabs Accès and Routes IA read their page again from one ⟳: no state of a second one, and « Réessayer » where a change was not confirmed', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
+  assert.deepEqual(shown('console accès').filter((state) => state.startsWith('chargement')), ['chargement, actualisation de l’invitation']);
+  assert.ok(shown('console accès').includes('erreur sous un champ, modification non confirmée'));
+  assert.deepEqual(shown('console catalogue').filter((state) => state.startsWith('chargement')), ['chargement, actualisation']);
+  assert.ok(shown('console catalogue').includes('erreur sous un champ, réglages du chat, enregistrement non confirmé'));
+});
+
 test('the page Apparence of the console shows what Gaia does with each logo: readable, one colour too clear, white, several colours on the plate, a white part, a logo for a light background', () => {
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = plan.filter(({ ecran }) => ecran === 'console apparence').map(({ etat, variante }) => `${etat}, ${variante}`);
@@ -533,7 +542,7 @@ test('the fictitious espaces behind the console fournisseur answer in the shapes
   assert.deepEqual([fournisseur.sansCycle.cycle], [null]);
 
   for (const espace of fournisseur.inventaire) assert.deepEqual(brandingInput.parse(fournisseur.branding(espace)), fournisseur.branding(espace));
-  const google = declaredKeys(provider('workspaces.ts'), 'export type GoogleLoginSetting = {');
+  const google = declaredKeys(provider('google-login-setting.ts'), 'export type GoogleLoginSetting = {');
   hasShape(fournisseur.connexionGoogle, google, 'connexion Google');
   hasShape(fournisseur.connexionGoogleDesactivee, google, 'connexion Google désactivée');
   assert.deepEqual([fournisseur.connexionGoogle.google, fournisseur.connexionGoogleDesactivee.google], [true, false]);

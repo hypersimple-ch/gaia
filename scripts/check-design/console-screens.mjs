@@ -930,21 +930,15 @@ export const consoleScreens = [
         },
       },
       {
-        etat: 'chargement', variante: 'actualisation de la connexion Google',
-        reponses: { [`GET ${pageOf('access')}?_rsc`]: held },
-        async reached(page) {
-          await googleShown(page);
-          await page.getByRole('button', { name: 'Actualiser la connexion Google' }).click();
-          await refreshing(page, 'Actualiser la connexion Google');
-        },
-      },
-      {
+        // The one ⟳ of the tab (#354) reads the invitation and the Google login again: meanwhile, the Google login
+        // cannot be changed.
         etat: 'chargement', variante: 'actualisation de l’invitation',
         reponses: { [`GET ${pageOf('access')}?_rsc`]: held },
         async reached(page) {
           await googleShown(page);
-          await page.getByRole('button', { name: 'Actualiser la première invitation' }).click();
-          await refreshing(page, 'Actualiser la première invitation');
+          await page.getByRole('button', { name: 'Actualiser les accès' }).click();
+          await refreshing(page, 'Actualiser les accès');
+          await page.getByRole('button', { name: 'Désactiver la connexion Google' }).and(page.locator(':disabled')).waitFor();
         },
       },
       {
@@ -962,6 +956,9 @@ export const consoleScreens = [
         async reached(page) {
           await disabled(page);
           await page.locator('.gaia-action-toast').filter({ hasText: 'Impossible de confirmer la modification.' }).waitFor();
+          // « Réessayer », with its label, takes the place of the button (#354).
+          await page.getByText('Connexion Google : État indisponible').waitFor();
+          await page.getByRole('button', { name: 'Réessayer', exact: true }).waitFor();
         },
       },
       {
@@ -1324,6 +1321,19 @@ export const consoleScreens = [
           await page.getByText(error, { exact: true }).waitFor();
         },
       })),
+      {
+        // A save the console could not confirm (#354): « Réessayer », with its label, beside the save, reads the
+        // page again.
+        etat: 'erreur sous un champ', variante: 'réglages du chat, enregistrement non confirmé',
+        reponses: { [`POST ${api}/assignments/chat`]: answered(503, '') },
+        async reached(page) {
+          await chatSettingsShown(page);
+          await hydrated(page, '.provider-assignments-form button[type="submit"]');
+          await page.getByRole('button', { name: 'Enregistrer les réglages du chat' }).click();
+          await page.getByText('Réglages refusés. Actualisez avant de réessayer.', { exact: true }).waitFor();
+          await page.locator('.provider-assignments-form').getByRole('button', { name: 'Réessayer', exact: true }).waitFor();
+        },
+      },
       {
         etat: 'réussite', variante: 'réglages du chat',
         reponses: { [`POST ${api}/assignments/chat`]: answered(200, fournisseur.reglagesChat) },

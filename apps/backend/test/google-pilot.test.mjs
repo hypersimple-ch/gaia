@@ -216,7 +216,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
       const ready = button(operator, 'Afficher le lien');
       await eventually(async () => {
         if (await ready.isVisible()) return true;
-        await button(operator, 'Actualiser la première invitation').click();
+        await button(operator, 'Actualiser les accès').click();
         return false;
       });
       await ready.click();
@@ -282,7 +282,8 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await button(staleEditor, 'Activer la connexion Google').click();
     await staleEditor.getByText('État indisponible', { exact: true }).waitFor();
     await staleEditor.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Fermer la notification' }).waitFor();
-    await button(staleEditor, 'Actualiser la connexion Google').click();
+    // The state of the espace is no longer known: « Réessayer » reads the page again (#354).
+    await button(staleEditor, 'Réessayer').click();
     await staleEditor.getByText('Activée', { exact: true }).waitFor();
     await staleEditor.close();
     await operator.reload();

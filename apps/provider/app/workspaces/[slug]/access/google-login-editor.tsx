@@ -1,38 +1,41 @@
 'use client';
 
-import { ActionButton, ActionToast, GaiaModal, Notice, RefreshButton } from '@gaia/ui';
-import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
-import type { GoogleLoginSetting } from '../../../../src/workspaces';
+import { ActionButton, ActionToast, GaiaModal, Notice } from '@gaia/ui';
+import { useEffect, useState } from 'react';
+import { settingAfterRead, type GoogleLoginSetting } from '../../../../src/google-login-setting';
+import { useAccessRefresh } from './access-refresh';
 
+// The Google login of an espace. The page is read again from the one ⟳ of the tab (#354): none here. Without a
+// state read in the espace, after a read that failed or a change that was not confirmed, « État indisponible »
+// and « Réessayer » take the place of the button; the focus follows what replaces the control it was on, as in
+// the tab Fonctionnalités.
 export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConfigured }: {
   slug: string; name: string; csrf: string; initialSetting?: GoogleLoginSetting; brokerConfigured: boolean;
 }) {
-  const router = useRouter();
+  const { refreshing, refresh, changing, setChanging } = useAccessRefresh();
   const [setting, setSetting] = useState(initialSetting);
   const [confirmDisable, setConfirmDisable] = useState(false);
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const [hasRead, setHasRead] = useState(!!initialSetting);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [retried, setRetried] = useState(false);
   const [lastRead, setLastRead] = useState(initialSetting);
-  const [refreshing, startTransition] = useTransition();
   if (initialSetting !== lastRead) {
     setLastRead(initialSetting);
-    setSetting(initialSetting);
+    // A read older than a change the espace confirmed does not put the old state back.
+    setSetting(settingAfterRead(setting, initialSetting));
     if (initialSetting) {
-      setHasRead(true);
+      setUnconfirmed(false);
       setError(undefined);
     }
   }
-
-  function refresh() {
-    if (refreshing || pending) return;
-    startTransition(() => router.refresh());
-  }
+  // The button back after « Réessayer » has taken the focus: a later read, asked from the ⟳, leaves it where it is.
+  useEffect(() => {
+    if (retried && setting) setRetried(false);
+  }, [retried, setting]);
 
   async function change(google: boolean) {
-    if (!setting || pending || refreshing || (google && !brokerConfigured)) return;
-    setPending(true);
+    if (!setting || changing || refreshing || (google && !brokerConfigured)) return;
+    setChanging(true);
     setError(undefined);
     try {
       const response = await fetch(`/api/workspaces/${encodeURIComponent(slug)}/google-login`, {
@@ -44,11 +47,12 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
       if (applied.google !== google || applied.revision !== setting.revision + 1) throw new Error('Modification non confirmée.');
       setSetting(applied);
     } catch {
+      // What the espace holds is no longer known: nothing is shown as its state until it is read again.
       setSetting(undefined);
-      setHasRead(true);
+      setUnconfirmed(true);
       setError('Impossible de confirmer la modification. Actualisez la page avant de réessayer.');
     } finally {
-      setPending(false);
+      setChanging(false);
       setConfirmDisable(false);
     }
   }
@@ -60,23 +64,25 @@ export function GoogleLoginEditor({ slug, name, csrf, initialSetting, brokerConf
       <Notice error>Connexion Google : <strong>État indisponible</strong></Notice>
     )}
     {!brokerConfigured && <p className="provider-muted">La connexion Google n’est pas configurée chez le fournisseur.</p>}
-    {setting ? <div className="provider-form-actions">
-      <ActionButton variant="primary" isPending={pending && !confirmDisable} isDisabled={refreshing || (!setting.google && !brokerConfigured)}
-        onPress={() => setting.google ? setConfirmDisable(true) : void change(true)}>
-        {setting.google ? 'Désactiver la connexion Google' : 'Activer la connexion Google'}
-      </ActionButton>
-      <RefreshButton aria-label="Actualiser la connexion Google" isDisabled={pending} isPending={refreshing} onPress={refresh} />
-    </div> : <div className="provider-form-actions">
-      {hasRead ? <RefreshButton aria-label="Actualiser la connexion Google" isPending={refreshing} onPress={refresh} />
-        : <ActionButton isPending={refreshing} onPress={refresh}>Réessayer</ActionButton>}
-    </div>}
+    <div className="provider-form-actions">
+      {setting ? (
+        // Enabling is the action of this section; disabling leaves the action of the page to the invitation.
+        <ActionButton variant={setting.google ? 'secondary' : 'primary'} autoFocus={retried} isPending={changing && !confirmDisable}
+          isDisabled={refreshing || (!setting.google && !brokerConfigured)}
+          onPress={() => setting.google ? setConfirmDisable(true) : void change(true)}>
+          {setting.google ? 'Désactiver la connexion Google' : 'Activer la connexion Google'}
+        </ActionButton>
+      ) : (
+        <ActionButton autoFocus={unconfirmed} isPending={refreshing} onPress={() => { setRetried(true); refresh(); }}>Réessayer</ActionButton>
+      )}
+    </div>
     <ActionToast title={error} error onDismiss={() => setError(undefined)} />
     <GaiaModal isOpen={confirmDisable} title="Désactiver la connexion Google ?" subject={name}
       description="Les membres qui se connectent exclusivement avec Google ne pourront plus se reconnecter tant que cette méthode sera désactivée. Les sessions déjà ouvertes restent actives."
-      onClose={() => setConfirmDisable(false)} isPending={pending}
+      onClose={() => setConfirmDisable(false)} isPending={changing}
       actions={[
         { id: 'cancel', label: 'Annuler', variant: 'secondary', autoFocus: true, onPress: () => setConfirmDisable(false) },
-        { id: 'disable', label: 'Désactiver', variant: 'destructive', isPending: pending, pendingLabel: 'Désactivation…', onPress: () => void change(false) },
+        { id: 'disable', label: 'Désactiver', variant: 'destructive', isPending: changing, pendingLabel: 'Désactivation…', onPress: () => void change(false) },
       ]}>{null}</GaiaModal>
   </section>;
 }

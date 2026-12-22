@@ -184,6 +184,12 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
   const rows = available ? buildRouteRows(available, services) : [];
   const readFailed = !assignments;
   const routesDisabled = refreshing || readFailed;
+  // « Réessayer » of the chat settings reads the page again (#354); the form starts afresh, and the focus goes to
+  // what stands in its place: « Enregistrer les réglages du chat », or « Réessayer » again after a read that failed.
+  const [chatRetried, setChatRetried] = useState(false);
+  useEffect(() => {
+    if (chatRetried && !refreshing) setChatRetried(false);
+  }, [chatRetried, refreshing]);
   // The dialog of a new assignment gives the focus back to « Affecter un modèle », which the refresh that follows a
   // success disables for a moment: the focus goes back once the dialog has left and the button is enabled again.
   const assignButton = useRef<HTMLButtonElement>(null);
@@ -288,7 +294,8 @@ export function AssignmentsEditor({ slug, workspaceName, csrf, services, assignm
           settings={currentSettings}
           readFailed={readFailed}
           refreshing={refreshing}
-          refresh={refresh}
+          retry={() => { setChatRetried(true); refresh(); }}
+          retried={chatRetried}
           onSuccess={() => { setNotice('Réglages du chat poussés vers l’espace.'); refresh(); }}
         />
       )}
@@ -480,14 +487,18 @@ function AssignmentCreateModal({ slug, workspaceName, csrf, services, assignment
   );
 }
 
-function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refreshing, refresh, onSuccess }: {
-  slug: string; workspaceName: string; csrf: string; assignments: AiAssignment[]; settings: StoredChatSettings; readFailed: boolean; refreshing: boolean; refresh: () => void; onSuccess: () => void;
+// The page is read again from the one ⟳ of the tab (#354). « Réessayer », with its label, comes beside
+// « Enregistrer les réglages du chat » only after a read that failed or a save that was not confirmed.
+function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refreshing, retry, retried, onSuccess }: {
+  slug: string; workspaceName: string; csrf: string; assignments: AiAssignment[]; settings: StoredChatSettings; readFailed: boolean; refreshing: boolean;
+  retry: () => void; retried: boolean; onSuccess: () => void;
 }) {
   const [descriptions, setDescriptions] = useState<Record<string, string>>(() => Object.fromEntries(assignments.map(assignment => [assignment.id, settings.descriptions[assignment.id] ?? ''])));
   const [defaultId, setDefaultId] = useState(settings.defaultRouteId && assignments.some(assignment => assignment.id === settings.defaultRouteId) ? settings.defaultRouteId : assignments[0]?.id ?? '');
   const [fallbackIds, setFallbackIds] = useState(settings.fallbackOrder.filter(id => assignments.some(assignment => assignment.id === id)));
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [message, setMessage] = useState('');
   const [fieldError, setFieldError] = useState<{ field?: string; error: string }>();
   const descriptionsGroup = useRef<GaiaFieldGroupHandle>(null);
@@ -524,10 +535,10 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
         if (partitioned.fieldError) settingGroups[partitioned.fieldError.field]?.current?.focus();
         return;
       }
-      if (!response.ok) { setMessage(await response.text() || 'Réglages refusés. Actualisez avant de réessayer.'); setUncertain(true); return; }
+      if (!response.ok) { setMessage(await response.text() || 'Réglages refusés. Actualisez avant de réessayer.'); setUncertain(true); setUnconfirmed(true); return; }
       setUncertain(true);
       onSuccess();
-    } catch { setMessage('Réglages du chat non confirmés. Actualisez avant de réessayer.'); setUncertain(true); }
+    } catch { setMessage('Réglages du chat non confirmés. Actualisez avant de réessayer.'); setUncertain(true); setUnconfirmed(true); }
     finally { setPending(false); }
   }
 
@@ -587,8 +598,8 @@ function ChatSettingsForm({ slug, csrf, assignments, settings, readFailed, refre
           </ol>
         </GaiaFieldGroup>
         <div className="provider-form-actions">
-          <ActionButton variant="primary" type="submit" isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">Enregistrer les réglages du chat</ActionButton>
-          <RefreshButton aria-label={readFailed ? 'Réessayer' : 'Actualiser les réglages du chat'} isPending={refreshing} isDisabled={pending} onPress={refresh} />
+          <ActionButton variant="primary" type="submit" autoFocus={retried && !readFailed} isPending={pending} isDisabled={uncertain || refreshing || readFailed} pendingLabel="Enregistrement…">Enregistrer les réglages du chat</ActionButton>
+          {(readFailed || unconfirmed) && <ActionButton autoFocus={unconfirmed || retried} isPending={refreshing} onPress={retry}>Réessayer</ActionButton>}
         </div>
         {message && <Notice error>{message}</Notice>}
       </form>

@@ -161,7 +161,8 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost:${tenantPor
     ]);
 
     browser = await chromium.launch(restoresPages ? { channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] } : {});
-    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    // A context of its own, so that a recipe can open a second tab of the same session (`page.context().newPage()`).
+    const page = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
 
     // Signs the fournisseur in, from the connexion: at the start, and again for a recipe that signed out.
     const signIn = async () => {
