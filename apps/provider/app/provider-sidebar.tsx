@@ -56,13 +56,14 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     trail.goBack(page, cameFrom => cameFrom ?? directReturnOf(page), to => window.location.assign(to));
   }
 
-  // The rail shows the three pages of the bar, in its order, with its pictograms and the same page in relief:
-  // « Espaces » is the page on the list, and stands above the page on a fiche d’espace.
-  const railTop: GaiaSidebarCommand[] = [
+  // The three pages of the console, in the order of the bar: its lines, and the commands of its rail, with the
+  // same pictograms and the same page in relief. « Espaces » is the page on the list, and stands above the page
+  // (« section ») on a fiche d’espace.
+  const pages = [
     { id: 'espaces', label: 'Espaces', icon: 'admin', href: '/', current: home ? true : !section ? 'section' : false },
     { id: 'service-ia', label: 'Service IA', icon: 'cle', href: '/service-ia', current: section === 'service-ia' },
     { id: 'avis', label: 'Avis', icon: 'avis', href: '/avis', current: section === 'avis' },
-  ];
+  ] satisfies GaiaSidebarCommand[];
   // The account (#346): the line at the foot of the bar and the initials of the rail show who is signed in and
   // open the same menu, whose only entry is the way out. The console has nothing else to offer there: its
   // account is the one set on the server. « Se déconnecter » sends the form below, with its token, and waits
@@ -86,8 +87,8 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     </a>
   );
   // A page of the bar: in relief when it is the page shown or stands above it (« Espaces », on a fiche d’espace).
-  const page = (label: string, icon: 'admin' | 'cle' | 'avis', href: string, current: boolean, shown: boolean) => (
-    <a className="gaia-sidebar-item" href={href} data-current={current ? 'true' : undefined} aria-current={shown ? 'page' : current ? 'true' : undefined}>
+  const line = ({ id, label, icon, href, current }: (typeof pages)[number]) => (
+    <a key={id} className="gaia-sidebar-item" href={href} data-current={current ? 'true' : undefined} aria-current={current === 'section' ? 'true' : current ? 'page' : undefined}>
       <Pictogram name={icon} />
       <span>{label}</span>
     </a>
@@ -106,15 +107,13 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
         onCollapsedChange={sidebarPreference.remember}
         keptCollapsed={sidebarPreference.collapsed}
         onFollow={follow}
-        rail={{ top: railTop, bottom: [] }}
+        rail={{ top: pages, bottom: [] }}
         account={account}
       >
         <div className="provider-sidebar-open">
           <div className="provider-sidebar-bar">{brand('bar')}</div>
           <nav className="provider-nav" aria-label="Console fournisseur">
-            {page('Espaces', 'admin', '/', !section, Boolean(home))}
-            {page('Service IA', 'cle', '/service-ia', section === 'service-ia', section === 'service-ia')}
-            {page('Avis', 'avis', '/avis', section === 'avis', section === 'avis')}
+            {pages.map(line)}
           </nav>
           {/* The menu of the account opens 8 px above the line of this foot: 17 px above the line of the account. */}
           <div className="provider-sidebar-footer">
