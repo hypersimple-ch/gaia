@@ -176,6 +176,17 @@ test('an element without a component entry is the same whatever the ids React gi
   assert.equal(result.status, 0, result.summary);
 });
 
+test('an element without a component entry is the same whether its text holds a non-breaking space or an ordinary one', (t) => {
+  const list = listOf({ screen: [
+    { rule: 'couleurs-forcees', ecran: 'connexion', element: 'button#(généré).gaia-button « Afficher : mot de passe »', apparence: 'Gaia par défaut', couleursForcees: true },
+  ] });
+  const field = onScreen({ rule: 'couleurs-forcees', apparence: 'Gaia par défaut', couleursForcees: true, component: null,
+    element: 'button#react-aria6616837711-_r_c_.gaia-button « Afficher\u00a0: mot de passe »' });
+
+  const result = ratchet(t, { list, screen: [field] });
+  assert.equal(result.status, 0, result.summary);
+});
+
 test('a finding on a line of DESIGN.md is told by its component entry or the selector of its exception, whatever its line', (t) => {
   const list = listOf({ screen: [{ rule: 'non-affichee', component: 'tooltip' }, { rule: 'exception', selector: '.google' }] });
   const onDesign = (fields) => onScreen({ ecran: null, etat: null, apparence: null, couleursForcees: null, largeur: null, component: null, file: 'DESIGN.md', ...fields });

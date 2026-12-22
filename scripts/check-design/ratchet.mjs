@@ -20,9 +20,11 @@ export const codeEntry = ({ rule, file, value }) => ({ rule, file, value });
 // component entry (or, without one, its element) and its pass, the apparence with forced colours or not. Not
 // by its state, its width or its message. The ids React and React Aria generate change from one render to the
 // next, and with the elements around them; the numbers an element shows (a time, a date) change between two
-// runs: neither tells an element apart. On a line of DESIGN.md: by its rule and its component entry, or the
-// selector of its exception; not by its line, which moves with the lines above it.
-export const anonymous = (element) => element?.replace(/#[^\s.«]*(?:react-aria|_[rR]_)[^\s.«]*/g, '#(généré)').replace(/\d+/g, '0');
+// runs: neither tells an element apart. Nor does the space of its text, non-breaking before « ? » or « : »
+// (DESIGN.md, « Dates, heures et nombres ») or ordinary: an entry reads with ordinary ones. On a line of
+// DESIGN.md: by its rule and its component entry, or the selector of its exception; not by its line, which
+// moves with the lines above it.
+export const anonymous = (element) => element?.replace(/#[^\s.«]*(?:react-aria|_[rR]_)[^\s.«]*/g, '#(généré)').replace(/\d+/g, '0').replace(/\u00a0/g, ' ');
 export function screenEntry({ rule, ecran, component, element, selector, apparence, couleursForcees }) {
   if (!ecran) return component ? { rule, component } : { rule, selector };
   return { rule, ecran, ...(component ? { component } : { element: anonymous(element) }), apparence, couleursForcees: Boolean(couleursForcees) };
