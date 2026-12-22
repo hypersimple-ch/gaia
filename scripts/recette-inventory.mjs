@@ -52,6 +52,37 @@ async function assertRowsReadAtOnce(page, { stacked = false } = {}) {
   assert.equal(new Set(actions.map(action => action.style)).size, 1, `actions de même taille : ${actions.map(action => action.style).join(' ; ')}`);
 }
 
+// In the page: React hands the work it puts off to a MessageChannel. `holdDeferredWork()` keeps that work
+// waiting, `releaseDeferredWork()` gives it back, in order.
+function deferredWorkHeldOnDemand() {
+  let held;
+  window.holdDeferredWork = () => { held = []; };
+  window.releaseDeferredWork = () => {
+    const waiting = held ?? [];
+    held = undefined;
+    for (const deliver of waiting) deliver();
+  };
+  const Channel = window.MessageChannel;
+  window.MessageChannel = class extends Channel {
+    constructor() {
+      super();
+      const port = this.port1;
+      let listener;
+      Object.defineProperty(port, 'onmessage', {
+        get: () => listener,
+        set(next) {
+          listener = next;
+          port.addEventListener('message', event => {
+            if (held) held.push(() => next.call(port, event));
+            else next.call(port, event);
+          });
+          port.start();
+        },
+      });
+    }
+  };
+}
+
 // Read-only acceptance against the real provider with a disposable SQLite inventory.
 // No operation against a tenant or existing provider inventory is performed.
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -118,12 +149,13 @@ try {
   // under its name (#230).
   const sheetLink = 'a[href^="/workspaces/fixture-"]';
   const companies = page.getByRole('row').filter({ has: page.locator(sheetLink) });
-  async function expectRows(...names) {
-    await page.waitForFunction(({ expected, sheetLink }) => {
+  async function expectRowsOn(shown, ...names) {
+    await shown.waitForFunction(({ expected, sheetLink }) => {
       const rows = [...document.querySelectorAll('[role="row"], tr')].filter(row => row.querySelector(sheetLink));
       return rows.length === expected.length && rows.every((row, i) => row.textContent.includes(expected[i]));
     }, { expected: names, sheetLink });
   }
+  const expectRows = (...names) => expectRowsOn(page, ...names);
   async function searchFor(query) {
     await search.fill(query);
     await page.waitForURL(url => (url.searchParams.get('q') ?? '') === query);
@@ -165,6 +197,53 @@ try {
   await searchFor('jura');
   await expectRows('Jura');
   console.log('OK : tableau priorisé, origine, trois repères, quatre filtres combinés, résultat vide, remise à zéro, actions au même bord et recherche sur écran étroit.');
+  // « Précédent » pressed before Next.js has given the filtered address to the page (#374): the filter, the
+  // search and the list say what the address says all the same, and after « Suivant » too. In a page of its
+  // own, where what React puts off (there Next.js gives a new address to the page) waits from the filter
+  // chosen until the history has moved back.
+  const earlyContext = await browser.newContext({ viewport: { width: 1366, height: 900 }, storageState: await page.context().storageState() });
+  try {
+    const early = await earlyContext.newPage();
+    await early.addInitScript(deferredWorkHeldOnDemand);
+    await early.goto(origin);
+    await early.waitForLoadState('networkidle');
+    const earlySearch = early.getByRole('searchbox', { name: 'Rechercher un espace' });
+    const earlyFilter = early.getByRole('button', { name: /État/i });
+    async function expectCriteria(address, state, query, ...names) {
+      await early.waitForURL(`${origin}/${address}`);
+      await earlyFilter.filter({ hasText: state }).waitFor();
+      await expectRowsOn(early, ...names);
+      assert.equal(await earlySearch.inputValue(), query);
+    }
+    await earlyFilter.click();
+    const pending = early.getByRole('option', { name: 'À traiter', exact: true });
+    await pending.waitFor();
+    await early.evaluate(() => {
+      const push = window.history.pushState;
+      window.history.pushState = function (...entry) {
+        window.history.pushState = push;
+        push.apply(this, entry);
+        window.holdDeferredWork();
+        window.addEventListener('popstate', () => setTimeout(window.releaseDeferredWork), { once: true });
+      };
+    });
+    await pending.click();
+    await expectCriteria('?vue=a-traiter', 'À traiter', '', 'Alpes', 'Jura');
+    await early.goBack({ waitUntil: 'commit' });
+    await expectCriteria('', 'Tous les états', '', 'Alpes', 'Jura', 'Léman');
+    await early.goForward({ waitUntil: 'commit' });
+    await expectCriteria('?vue=a-traiter', 'À traiter', '', 'Alpes', 'Jura');
+    // Typed fast, a search joins the filter in the same entry of the history.
+    await earlySearch.pressSequentially('jura', { delay: 5 });
+    await expectCriteria('?vue=a-traiter&q=jura', 'À traiter', 'jura', 'Jura');
+    await early.goBack({ waitUntil: 'commit' });
+    await expectCriteria('', 'Tous les états', '', 'Alpes', 'Jura', 'Léman');
+    await early.goForward({ waitUntil: 'commit' });
+    await expectCriteria('?vue=a-traiter&q=jura', 'À traiter', 'jura', 'Jura');
+  } finally {
+    await earlyContext.close();
+  }
+  console.log('OK : « Précédent » avant que la page ait reçu l’adresse filtrée, puis « Suivant » : filtre, recherche et liste suivent l’adresse.');
   // On a touch screen, a touch just above or below a button of the console still reaches it, icon-only
   // buttons included; with a mouse, there is no zone (#228). On a phone, a text button is 40 px (#249).
   await withTouchPage(page, `${origin}/`, async touchPage => {

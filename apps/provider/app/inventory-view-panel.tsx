@@ -35,8 +35,15 @@ export function InventoryViewPanel({ readAt, readingTime, rows }: {
   useEffect(() => {
     // History updates also arrive asynchronously through Next. Read the current URL
     // rather than an intermediate snapshot, so rapid typing and filtering combine.
-    const current = new URLSearchParams(window.location.search);
-    setCriteria({ view: inventoryView(current.get('vue')), query: current.get('q') ?? '' });
+    const readAddress = () => {
+      const current = new URLSearchParams(window.location.search);
+      setCriteria({ view: inventoryView(current.get('vue')), query: current.get('q') ?? '' });
+    };
+    readAddress();
+    // Back before Next gave a new address here leads to the address Next still knows: `params` never
+    // changes then, only the history says where one is.
+    window.addEventListener('popstate', readAddress);
+    return () => window.removeEventListener('popstate', readAddress);
   }, [params]);
   const needle = normalized(query.trim());
   const filtered = view !== 'tous' || Boolean(query);
