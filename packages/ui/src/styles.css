@@ -16,8 +16,11 @@
      theme draws from the couleur primaire of the espace, at the same lightness. */
   --gris-champ: #757d89;
   --field-border: var(--gris-champ);
-  /* The contour that shows (DESIGN.md, gris-contour): the row in progress of a sidebar. */
+  /* The contour that shows (DESIGN.md, gris-contour): the row in progress of a sidebar, the plate of a logo. */
   --gris-contour: #c3ccd7;
+  /* The shadow « ligne choisie » (DESIGN.md): what stands in relief above a light background, with the contour
+     gris-contour. The row in progress of a sidebar, the plate of a logo. Written here only. */
+  --ombre-ligne-choisie: 0 1px 2px rgb(15 17 21 / 20%), 0 3px 8px rgb(15 17 21 / 14%);
   --rouge: #d4574e;
   /* The only red of a text (DESIGN.md, rouge-texte): an error under a field, a command that deletes or cuts off. */
   --rouge-texte: #b9453b;
@@ -227,8 +230,9 @@ body {
 }
 
 /* A logo too clear for the light backgrounds (#234). Of a single colour, its image keeps its room and the colour Gaia
-   keeps for it shows through its shape (a CSS mask). Of several colours, it sits on a plate of the couleur primaire,
-   at the height of a logo. */
+   keeps for it shows through its shape (a CSS mask). Of several colours, it sits on a white plate in relief (#353),
+   the same for every espace: the contour gris-contour and the shadow « ligne choisie », at the height of a logo.
+   The contour is taken from the margins of the plate, which keeps its size. */
 .gaia-brand-logo { position: relative; display: block; min-inline-size: 0; max-inline-size: 100%; }
 .gaia-brand-logo[data-correction="mask"] > img { visibility: hidden; }
 .gaia-brand-mask {
@@ -238,9 +242,11 @@ body {
   mask: var(--gaia-logo-mask) center / contain no-repeat;
 }
 .gaia-brand-logo[data-correction="plate"] {
-  padding: 0.375rem 0.75rem;
+  padding: calc(0.375rem - 1px) calc(0.75rem - 1px);
+  border: 1px solid var(--gris-contour);
   border-radius: 10px;
-  background: var(--gaia-accent, var(--nuit));
+  background: var(--blanc);
+  box-shadow: var(--ombre-ligne-choisie);
 }
 .gaia-brand .gaia-brand-logo[data-correction="plate"] > img { height: 2rem; }
 @supports (corner-shape: squircle) {
@@ -2043,7 +2049,7 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 .gaia-sidebar-rail-item[aria-current] {
   border-color: var(--gris-contour);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(15 17 21 / 20%), 0 3px 8px rgb(15 17 21 / 14%);
+  box-shadow: var(--ombre-ligne-choisie);
 }
 
 .gaia-sidebar-item > svg {
@@ -3027,16 +3033,21 @@ h2 + .gaia-settings-row {
   font-weight: 500;
 }
 .gaia-preview-group { padding: 0.5rem 0.875rem 0.25rem; color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+/* A conversation of the bar. The one in progress stands in relief as in the application: it asks for the look
+   of the row in progress of a sidebar (data-sidebar-current), which gives its contour its colour. The contour of
+   the others keeps their size and stays unseen: its colour is written apart, so that it never hides that look. */
 .gaia-preview-row {
   display: block;
-  padding: 0.375rem 0.875rem;
+  padding: calc(0.375rem - 1px) calc(0.875rem - 1px);
   overflow: hidden;
+  border-width: 1px;
+  border-style: solid;
   border-radius: 10px;
   font-size: 0.875rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gaia-preview-row[data-current] { background: var(--gaia-sidebar-hover, var(--survol-barre)); }
+.gaia-preview-row:not([data-sidebar-current]) { border-color: transparent; }
 .gaia-preview-chat { display: flex; flex-direction: column; gap: 1.125rem; min-inline-size: 0; padding: 2.5rem 4rem 1.5rem; }
 .gaia-preview-bubble {
   align-self: end;

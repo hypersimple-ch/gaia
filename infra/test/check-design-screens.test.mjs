@@ -88,6 +88,15 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
+test('the page Apparence of the console shows what Gaia does with each logo: readable, one colour too clear, white, several colours on the plate, a white part, a logo for a light background', () => {
+  const plan = planOf(consoleScreens, { sessions: consoleSessions });
+  const shown = plan.filter(({ ecran }) => ecran === 'console apparence').map(({ etat, variante }) => `${etat}, ${variante}`);
+  for (const state of ['repos, logo lisible', 'repos, logo trop clair d’une seule couleur', 'repos, logo blanc', 'repos, logo trop clair de plusieurs couleurs',
+    'repos, logo en partie blanc', 'repos, logo pour fond clair ajouté']) {
+    assert.ok(shown.includes(state), state);
+  }
+});
+
 test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console), which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [

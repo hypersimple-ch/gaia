@@ -794,12 +794,19 @@ export const consoleScreens = [
       },
       {
         etat: 'repos', variante: 'logo trop clair de plusieurs couleurs', reponses: logoReceived,
-        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque'),
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs,
+          'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque blanche.'),
+      },
+      {
+        // A white word without a background, beside a symbol that reads: nothing is corrected, the console warns (#353).
+        etat: 'repos', variante: 'logo en partie blanc', reponses: logoReceived,
+        reached: (page) => logoChosen(page, 'Logo', fournisseur.logos.enPartieBlanc,
+          'Une partie de ce logo est blanche et ne se verra pas. Ajoutez la version du logo avec son propre fond.'),
       },
       {
         etat: 'repos', variante: 'logo pour fond clair ajouté', reponses: logoReceived,
         async reached(page) {
-          await logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque');
+          await logoChosen(page, 'Logo', fournisseur.logos.plusieursCouleurs, 'Gaia le pose sur une plaque blanche');
           const field = await logoChosen(page, 'Logo pour fond clair', fournisseur.logos.fondClair);
           await field.getByText('Affiché à la place du logo, qui est trop clair.').waitFor();
         },

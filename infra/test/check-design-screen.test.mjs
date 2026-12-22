@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stringify } from 'yaml';
 import { answered, answerRequests, held, kept, streamed } from '../../scripts/check-design/answers.mjs';
-import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence } from '../../scripts/check-design/apparences.mjs';
+import { apparenceFailure, apparences, consoleFailure, gaiaParDefaut, logoOrigin, logoResponse, shownApparence, shownLogo } from '../../scripts/check-design/apparences.mjs';
 import { DesignError, readHeader } from '../../scripts/check-design/design.mjs';
 import { atRest, capturePage, inspectRenderedPage, screenCheck } from '../../scripts/check-design/page.mjs';
 import { capturesConfig, prepareCapturesDir, runTasks } from '../../scripts/check-design/runner.mjs';
@@ -1184,7 +1184,7 @@ test('a screen that does not show the apparence of its pass fails, saying what i
   };
   const [gaia, presqueNoir, gris] = ['Gaia par défaut', 'Presque noir', 'Gris'].map((nom) => apparences.find((apparence) => apparence.nom === nom));
   // A screen shows the couleur primaire corrigée of its espace: for Gris, #404040.
-  const as = (apparence) => ({ name: apparence.entreprise, logo: apparence.logo?.url, accent: shades[apparence.nom].nuit, withName: apparence.nomSousLogo });
+  const as = (apparence) => ({ name: apparence.entreprise, logo: shownLogo(apparence)?.url, accent: shades[apparence.nom].nuit, withName: apparence.nomSousLogo });
 
   // Each apparence shown as it is, the failing logo of Gris included, passes.
   for (const apparence of apparences) assert.equal(apparenceFailure(await shown(as(apparence)), apparence), null, apparence.nom);
@@ -1195,10 +1195,16 @@ test('a screen that does not show the apparence of its pass fails, saying what i
     'l’écran n’affiche pas l’apparence « Gris » : couleur primaire « #8A8A8A », attendu « #404040 », la couleur corrigée de « #8A8A8A ».');
   assert.equal(apparenceFailure(await shown(as(gaia)), jaune),
     'l’écran n’affiche pas l’apparence « Jaune » : nom « Gaia », attendu « Boulangerie du Soleil », logo « absent », attendu « https://logos.invalid/banniere-large.svg », couleur primaire « #263E6C », attendu « #F2C94C ».');
-  assert.equal(apparenceFailure(await shown({ ...as(gaia), logo: presqueNoir.logo.url }), gaia),
+  assert.equal(apparenceFailure(await shown({ ...as(gaia), logo: shownLogo(presqueNoir).url }), gaia),
     'l’écran n’affiche pas l’apparence « Gaia par défaut » : logo « https://logos.invalid/carre.svg », attendu aucun.');
-  assert.equal(apparenceFailure(await shown({ ...as(gris), logo: presqueNoir.logo.url }), gris),
+  assert.equal(apparenceFailure(await shown({ ...as(gris), logo: shownLogo(presqueNoir).url }), gris),
     'l’écran n’affiche pas l’apparence « Gris » : logo « https://logos.invalid/carre.svg », attendu « https://logos.invalid/introuvable.png ».');
+  // The logo of Presque noir is too clear: its screens show its logo for a light background in its place (#353).
+  assert.deepEqual([presqueNoir.logo.name, shownLogo(presqueNoir).name], ['pastel.svg', 'carre.svg']);
+  assert.equal(apparenceFailure(await shown({ ...as(presqueNoir), logo: presqueNoir.logo.url }), presqueNoir),
+    'l’écran n’affiche pas l’apparence « Presque noir » : logo « https://logos.invalid/pastel.svg », attendu « https://logos.invalid/carre.svg ».');
+  // The logo of Jaune, too clear without one, is its own, which the application sets on its plate.
+  assert.equal(shownLogo(jaune), jaune.logo);
   assert.equal(apparenceFailure(await shown(as(jaune), failing), jaune), 'l’écran n’affiche pas l’apparence « Jaune » : logo non chargé, attendu chargé.');
   // The name of Presque noir shows under its logo (#235); the logo of Jaune shows alone.
   assert.equal(apparenceFailure(await shown({ ...as(presqueNoir), withName: false }), presqueNoir),
@@ -2300,7 +2306,7 @@ test('texte-coupe: at 390 and 1366 px, a text that a box clips across by 1 px, o
 // The name of the company in the brand of a screen (.gaia-brand), under an apparence: in a box of the given
 // width that clips it on `lines` lines with an ellipsis (one line: without wrapping), after its logo if `logo`.
 const brandName = (apparence, { width, lines, logo = false }) => `<header class="gaia-brand" style="width: ${width}px; font: 600 20px/1.2 sans-serif">
-  ${logo ? `<img src="${apparence.logo.url}" alt="" style="height: 44px">` : ''}
+  ${logo ? `<img src="${shownLogo(apparence).url}" alt="" style="height: 44px">` : ''}
   <span style="display: block; overflow: hidden; ${lines === 1
     ? 'white-space: nowrap; text-overflow: ellipsis'
     : `display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: ${lines}; overflow-wrap: break-word`}">${apparence.entreprise}</span></header>`;
@@ -2643,7 +2649,7 @@ const filled = (colour) => drawing(`<rect width="240" height="96" fill="${colour
 // The bar of an espace on white: its logo, drawn with the given style, and its name.
 const bar = (apparence, { style = 'height: 44px', around = 'background: #FFFFFF' } = {}) =>
   `<header class="barre" style="display: flex; align-items: center; gap: 14px; padding: 12px; ${around}">${apparence.logo
-    ? `<img src="${apparence.logo.url}" alt="" style="${style}">` : ''}<span>${apparence.entreprise}</span></header>`;
+    ? `<img src="${shownLogo(apparence).url}" alt="" style="${style}">` : ''}<span>${apparence.entreprise}</span></header>`;
 
 // The findings of the rules of the logo for one static page, under `apparence`, as « rule element »; only
 // those of `rule`, if given.

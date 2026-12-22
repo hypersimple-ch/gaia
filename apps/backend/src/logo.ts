@@ -34,7 +34,7 @@ export async function migrateBrandLogos(transaction: Transaction<TenantDatabase>
     media_type text not null check (media_type in ('image/svg+xml', 'image/png')),
     content bytea not null check (octet_length(content) between 1 and 1048576),
     sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
-    correction text not null default 'none' check (correction in ('none', 'darken', 'primary', 'plate')),
+    correction text not null default 'none' check (correction in ('none', 'darken', 'primary', 'plate', 'partly-white', 'own-background')),
     display_color text check (display_color ~ '^#[0-9A-F]{6}$'),
     check ((correction = 'darken') = (display_color is not null)),
     check (variant = 'logo' or correction = 'none')

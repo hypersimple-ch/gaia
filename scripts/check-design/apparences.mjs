@@ -11,11 +11,20 @@ import { hexToRgb, isHexColour, rgbToHex } from './colours.mjs';
 export const logoOrigin = 'https://logos.invalid';
 
 // Logos as SVG drawings, without text, so that no font changes their look.
+// A wide banner, pale and of several colours, without a background: too clear for the light backgrounds, the
+// application sets it on its white plate (#353). Its small dark dot, far less than a quarter of its surface,
+// keeps it above the 3:1 the check asks of a logo.
 const wideBanner = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="96" viewBox="0 0 480 96">
-  <rect width="480" height="96" rx="12" fill="#3B2F0B"/>
-  <circle cx="48" cy="48" r="28" fill="#F2C94C"/>
-  <rect x="96" y="30" width="340" height="14" rx="7" fill="#F2C94C"/>
-  <rect x="96" y="54" width="220" height="12" rx="6" fill="#FFFFFF"/>
+  <circle cx="48" cy="48" r="36" fill="#F2C94C"/>
+  <circle cx="48" cy="48" r="12" fill="#3B2F0B"/>
+  <rect x="104" y="24" width="360" height="20" rx="10" fill="#F2C94C"/>
+  <rect x="104" y="56" width="240" height="16" rx="8" fill="#9CCDF1"/>
+</svg>`;
+
+// A pale logo of several colours, too clear too: the entreprise gave a logo for a light background, shown in its place.
+const pastel = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="96" viewBox="0 0 256 96">
+  <circle cx="48" cy="48" r="32" fill="#9CCDF1"/>
+  <rect x="96" y="34" width="128" height="28" rx="14" fill="#FBBC51"/>
 </svg>`;
 
 const square = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
@@ -33,18 +42,20 @@ const whiteOnTransparent = `<svg xmlns="http://www.w3.org/2000/svg" width="240" 
 // Each apparence: its name in findings and screenshots, the company name the screen shows, its couleur
 // primaire, and its logo, if any: the name of its file, which the findings show, its address, what that
 // address answers (an SVG drawing, or nothing: a file that does not draw, HTTP 404 at the fictitious address)
-// and what Gaia does with it when it is too clear, as the console measures it (#233): the white logo of
-// « Rouge » is shown at the couleur primaire. The square logo of « Presque noir » is a symbol: its name shows
-// under it (`nomSousLogo`, #235).
+// and what Gaia does with it when it is too clear, as the console measures it (#233, #353): the pale banner of
+// « Jaune » is set on the white plate, and the white logo of « Rouge » is shown at the couleur primaire. The
+// pale logo of « Presque noir » is too clear too, but the entreprise gave a logo for a light background
+// (`logoFondClair`), its square, shown in its place; a symbol: its name shows under it (`nomSousLogo`, #235).
 export const apparences = [
   { nom: 'Gaia par défaut', entreprise: 'Gaia', couleurPrimaire: '#263E6C', logo: null },
   {
     nom: 'Jaune', entreprise: 'Boulangerie du Soleil', couleurPrimaire: '#F2C94C',
-    logo: { name: 'banniere-large.svg', url: `${logoOrigin}/banniere-large.svg`, svg: wideBanner, correction: 'none' },
+    logo: { name: 'banniere-large.svg', url: `${logoOrigin}/banniere-large.svg`, svg: wideBanner, correction: 'plate' },
   },
   {
     nom: 'Presque noir', entreprise: 'Carbone Architectes', couleurPrimaire: '#111111', nomSousLogo: true,
-    logo: { name: 'carre.svg', url: `${logoOrigin}/carre.svg`, svg: square, correction: 'none' },
+    logo: { name: 'pastel.svg', url: `${logoOrigin}/pastel.svg`, svg: pastel, correction: 'plate' },
+    logoFondClair: { name: 'carre.svg', url: `${logoOrigin}/carre.svg`, svg: square },
   },
   {
     nom: 'Rouge', entreprise: 'Rouge Conseil', couleurPrimaire: '#D0453B',
@@ -59,10 +70,14 @@ export const apparences = [
 // Gaia's own apparence, the reference: the one under which nuit is expected.
 export const [gaiaParDefaut] = apparences;
 
+// The logo the screens show under an apparence: its logo for a light background when its logo is too clear
+// (whatever Gaia does with it) and the entreprise gave one, its logo otherwise; null without a logo.
+export const shownLogo = ({ logo, logoFondClair }) => (logo && logo.correction && logo.correction !== 'none' && logoFondClair ? logoFondClair : logo ?? null);
+
 // What a logo address answers, for the browser's request to it, among the logos of `known`. A logo is served
 // to any origin, so that the check can read its pixels to measure its contrast.
 export function logoResponse(url, known = apparences) {
-  const logo = known.find((apparence) => apparence.logo?.url === url)?.logo;
+  const logo = known.flatMap((apparence) => [apparence.logo, apparence.logoFondClair]).find((file) => file?.url === url);
   const headers = { 'Access-Control-Allow-Origin': '*' };
   return logo?.svg
     ? { status: 200, contentType: 'image/svg+xml', headers, body: logo.svg }
@@ -91,11 +106,12 @@ export const shownApparence = (page) => page.evaluate(async () => {
 
 // Why a screen of the application fails, as it does not show the apparence of its pass, or null when it
 // shows it (`shown`, as shownApparence reads it): its name, its logo (one that loads, or one whose address
-// fails, which the page may also have taken out) and its couleur primaire, corrected.
+// fails, which the page may also have taken out; the logo for a light background in place of a logo too
+// clear) and its couleur primaire, corrected.
 export function apparenceFailure(shown, apparence) {
   const problems = [];
   if (shown.name !== apparence.entreprise) problems.push(`nom « ${shown.name ?? 'absent'} », attendu « ${apparence.entreprise} »`);
-  const { logo } = apparence;
+  const logo = shownLogo(apparence);
   if (!logo && shown.logo) problems.push(`logo « ${shown.logo.src} », attendu aucun`);
   // A logo that fails may be taken out of the page once it has failed, so that it leaves no room (#252).
   const expectedLogo = logo && (logo.svg || shown.logo) ? logo : null;

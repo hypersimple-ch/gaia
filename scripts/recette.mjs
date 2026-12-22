@@ -436,9 +436,39 @@ async function replay(page) {
     await page.locator('.gaia-brand').getByText('Atelier du Léman', {exact:true}).waitFor();
     equal(await page.locator('.gaia-brand img').count(), 0, 'Logo retiré de l’espace');
     equal(await page.evaluate(async () => (await fetch('/api/branding/logo')).status), 404, 'Logo retiré plus servi');
+
+    // A logo with a white part and no background (#353): Gaia corrects nothing and the console warns, still
+    // once the apparence is saved and its page opened again. The espace shows the logo as it is, without a plate.
+    await page.goto(brandingPage);
+    const whitePart = 'Une partie de ce logo est blanche et ne se verra pas. Ajoutez la version du logo avec son propre fond.';
+    await choose(logo, 'alpe-texte-blanc.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">'
+      + '<path d="M48 14 82 80H14Z" fill="#F59A6B"/><rect x="104" y="30" width="120" height="14" rx="7" fill="#FFFFFF"/>'
+      + '<rect x="104" y="54" width="80" height="12" rx="6" fill="#FFFFFF"/></svg>'));
+    await logo.getByText('alpe-texte-blanc.svg', {exact:true}).waitFor();
+    await logo.getByText(whitePart, {exact:true}).waitFor();
+    await branding.getByRole('button', {name:'Enregistrer l’apparence', exact:true}).click();
+    await saved.waitFor();
+    await page.reload();
+    await logo.getByText('alpe-texte-blanc.svg', {exact:true}).waitFor();
+    await logo.getByText(whitePart, {exact:true}).waitFor();
+    await page.goto(origin);
+    await page.waitForFunction(() => {
+      const image = document.querySelector('.gaia-brand img');
+      return /^\/api\/branding\/logo\?v=[0-9a-f]{16}$/.test(image?.getAttribute('src') ?? '') && image.complete && image.naturalWidth > 0;
+    });
+    equal(await page.locator('.gaia-brand .gaia-brand-logo').count(), 0, 'Logo en partie blanc montré tel quel, sans plaque ni masque');
+    // Removed again: the espace is left without a logo.
+    await page.goto(brandingPage);
+    await logo.getByRole('button', {name:'Retirer', exact:true}).click();
+    await branding.getByRole('button', {name:'Enregistrer l’apparence', exact:true}).click();
+    await saved.waitFor();
+    await logo.getByText('Ajouter un logo', {exact:true}).waitFor();
+    await page.clock.fastForward(6000);
+    await saved.waitFor({state:'hidden'});
+
     await page.goto(brandingPage);
     await branding.getByLabel('Nom affiché').waitFor();
-    console.log('OK : logo refusé, logo blanc annoncé, logo pour fond clair affiché à sa place avec le nom dessous, servis par l’espace puis retirés.');
+    console.log('OK : logo refusé, logo blanc annoncé, logo pour fond clair affiché à sa place avec le nom dessous, servis par l’espace puis retirés ; logo en partie blanc averti, encore après l’enregistrement et un rechargement (#353).');
   }
 
   // An espace without a logo shows its name in its place (its logo is checked by assertLogos); one whose logo was

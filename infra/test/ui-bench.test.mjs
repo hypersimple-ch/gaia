@@ -512,7 +512,10 @@ test('the brand shows the logo alone; the name only without a logo or when the l
       court: { logo: false, room: false, name: 'Rouge Conseil', lines: 1, cut: false, read: 'Rouge Conseil' },
       long: { logo: false, room: false, name: long, lines, cut: true, read: long },
       mot: { logo: false, room: false, name: word, lines, cut: true, read: word },
-      ...Object.fromEntries([['jaune', 'Miel du Jura'], ['blanc', 'Neige SA'], ['plaque', 'Pastel & Cie'], ['fond-clair', 'Pastel & Fils']]
+      // A logo too clear, and one shown as it is (#353): whatever Gaia does with it, the logo stands for the name.
+      ...Object.fromEntries([['jaune', 'Miel du Jura'], ['blanc', 'Neige SA'], ['plaque', 'Pastel & Cie'], ['plaque-rouge', 'Pastel & Cie'],
+        ['fond-clair', 'Pastel & Fils'], ['en-partie-blanc', 'Alpe'], ['en-partie-blanc-fond-clair', 'Alpe'], ['propre-fond', 'Soleil'],
+        ['propre-fond-fond-clair', 'Soleil']]
         .map(([id, read]) => [id, { logo: true, room: true, name: null, lines: 0, cut: false, read }])),
     }, `à ${width} px`);
   }
@@ -542,12 +545,13 @@ test('a name with a word longer than the screen breaks it, on one line then « �
   }), { scrolls: false, inside: true });
 });
 
-// A logo too clear for the light backgrounds (#234), as the brand shows it: the file shown, through a mask at the
-// colour Gaia keeps for it, on a plate, or as it is, and the colour of the mask or of the plate.
-test('a logo too clear shows the logo for a light background, else its single colour through a mask, else a plate of the couleur primaire', async (t) => {
+// A logo too clear for the light backgrounds (#234, #353), as the brand shows it: the file shown, through a mask
+// at the colour Gaia keeps for it, on a plate, or as it is, and the colour of the mask or of the plate.
+test('a logo too clear shows the logo for a light background, else its single colour through a mask, else a white plate, or the logo as it is', async (t) => {
   const page = await openBench(browser, '/marque', { width: 1366 });
   t.after(() => page.close());
-  const shown = await page.evaluate(() => Object.fromEntries(['logo', 'jaune', 'blanc', 'plaque', 'fond-clair'].map((id) => {
+  const cases = ['logo', 'jaune', 'blanc', 'plaque', 'plaque-rouge', 'fond-clair', 'en-partie-blanc', 'en-partie-blanc-fond-clair', 'propre-fond', 'propre-fond-fond-clair'];
+  const shown = await page.evaluate((ids) => Object.fromEntries(ids.map((id) => {
     const brand = document.querySelector(`[data-cas="${id}"] .gaia-brand`);
     const wrapper = brand.querySelector('.gaia-brand-logo');
     const mask = brand.querySelector('.gaia-brand-mask');
@@ -560,15 +564,56 @@ test('a logo too clear shows the logo for a light background, else its single co
       height: Math.round((wrapper ?? image).getBoundingClientRect().height),
       file: image.src.includes(encodeURIComponent('#3B2F0B')) ? 'pour fond clair ou lisible' : 'logo',
     }];
-  })));
+  })), cases);
+  const asItIs = { correction: 'none', colour: null, masked: null, height: 44, file: 'logo' };
+  const lightLogo = { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' };
   assert.deepEqual(shown, {
-    logo: { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' },
+    logo: lightLogo,
     jaune: { correction: 'mask', colour: 'rgb(229, 164, 44)', masked: true, height: 44, file: 'logo' },
     // The couleur primaire, corrected as the screens paint it.
     blanc: { correction: 'mask', colour: 'rgb(208, 0, 19)', masked: true, height: 44, file: 'logo' },
-    plaque: { correction: 'plate', colour: 'rgb(38, 62, 108)', masked: null, height: 44, file: 'logo' },
-    'fond-clair': { correction: 'none', colour: null, masked: null, height: 44, file: 'pour fond clair ou lisible' },
+    // The plate is white, whatever the couleur primaire of the espace.
+    plaque: { correction: 'plate', colour: 'rgb(255, 255, 255)', masked: null, height: 44, file: 'logo' },
+    'plaque-rouge': { correction: 'plate', colour: 'rgb(255, 255, 255)', masked: null, height: 44, file: 'logo' },
+    'fond-clair': lightLogo,
+    // A white part without a background, a logo kept on a background of its own: as they are, unless the
+    // entreprise gave a logo for a light background.
+    'en-partie-blanc': asItIs,
+    'en-partie-blanc-fond-clair': lightLogo,
+    'propre-fond': asItIs,
+    'propre-fond-fond-clair': lightLogo,
   });
+});
+
+// The relief of DESIGN.md, « ligne choisie »: white, the contour gris-contour of 1 px, and one shadow, the same
+// for the plate of a logo, the row in progress of a sidebar and the conversation in progress of the preview.
+test('the plate of a logo and the conversation in progress of the preview stand in the relief of the row in progress of a sidebar', async (t) => {
+  const page = await openBench(browser, '/marque', { width: 1366 });
+  t.after(() => page.close());
+  const relief = (element) => page.evaluate((target) => {
+    const { backgroundColor, borderTopColor, borderTopWidth, boxShadow } = getComputedStyle(target);
+    return { backgroundColor, contour: `${borderTopWidth} ${borderTopColor}`, boxShadow };
+  }, element);
+  const plate = await relief(await page.locator('[data-cas="plaque-rouge"] .gaia-brand-logo').elementHandle());
+  // The shadow is the one of the row in progress of a rail (its test, below).
+  assert.deepEqual(plate, { backgroundColor: 'rgb(255, 255, 255)', contour: '1px rgb(195, 204, 215)',
+    boxShadow: 'rgba(15, 17, 21, 0.2) 0px 1px 2px 0px, rgba(15, 17, 21, 0.14) 0px 3px 8px 0px' });
+  // The plate keeps the room of the logo it holds: its image is 32 px high, 6 px from the top and the bottom.
+  assert.deepEqual(await page.locator('[data-cas="plaque-rouge"] .gaia-brand-logo').evaluate((wrapper) => {
+    const [outer, image] = [wrapper.getBoundingClientRect(), wrapper.querySelector('img').getBoundingClientRect()];
+    return { image: image.height, above: image.top - outer.top, below: outer.bottom - image.bottom, beside: image.left - outer.left };
+  }), { image: 32, above: 6, below: 6, beside: 12 });
+
+  const rows = page.locator('[data-apercu] .gaia-preview-row');
+  const [open, other] = [rows.filter({ hasText: 'Synthèse du rapport annuel' }), rows.filter({ hasText: 'Traduction d’un courrier client' })];
+  assert.deepEqual(await relief(await open.elementHandle()), plate);
+  // The plate in the preview is the one of the screens.
+  assert.deepEqual(await relief(await page.locator('[data-apercu] .gaia-preview-sidebar .gaia-brand-logo').elementHandle()), plate);
+  const others = await relief(await other.elementHandle());
+  assert.deepEqual({ backgroundColor: others.backgroundColor, boxShadow: others.boxShadow }, { backgroundColor: 'rgba(0, 0, 0, 0)', boxShadow: 'none' });
+  // The contour changes the size of no row: their height as laid out, before the preview is reduced.
+  const heights = await rows.evaluateAll((list) => list.map((row) => row.offsetHeight));
+  assert.equal(new Set(heights).size, 1, `hauteurs des lignes : ${heights.join(', ')}`);
 });
 
 // What moves or changes size, as CSS writes it: a transform, a position, a size or a margin.

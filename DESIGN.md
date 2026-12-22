@@ -976,8 +976,9 @@ modifié : l'espace montre à sa place le logo pour fond clair que l'entreprise 
 sinon, un logo d'une seule couleur prend, par un masque, la couleur que la console a retenue
 (la même couleur plus soutenue, gris compris, ou la couleur primaire pour un logo plus clair
 que `connexion-haut`, blanc ou presque) ; un logo de plusieurs couleurs se pose sur une plaque
-à la couleur primaire corrigée, aux angles continus (`rounded.element-de-menu`), de la hauteur
-du logo.
+blanche en relief (contour `gris-contour` de 1 px, ombre « ligne choisie »), aux angles continus
+(`rounded.element-de-menu`), de la hauteur du logo. Un logo qui a son propre fond le garde, sans
+plaque ; si ce fond est blanc, il se pose sur la plaque.
 
 **Zone du logo** (console, page Apparence, fiches `logo-drop`). Une vignette vide avec « + »
 à gauche, « Ajouter un logo » et sa consigne à droite : toute la zone est un seul bouton, qui

@@ -12,7 +12,7 @@ import { useRef, useState } from 'react';
 
 // A logo as the page holds it until the apparence is saved (#232): none, the one the espace holds (by its
 // hash), or a file chosen and kept by the console (by its id). A logo also carries what Gaia does with it
-// when it is too clear (#233), measured here as soon as the file is chosen.
+// when it is too clear (#233, #353), measured here as soon as the file is chosen.
 export type LogoChoice =
   | { kind: 'none' }
   | { kind: 'kept'; file: GaiaLogoFile; sha256: string; reading: LogoReading }
@@ -116,15 +116,17 @@ async function measureLogo(src: string): Promise<LogoReading> {
   return logoReading(context.getImageData(0, 0, width, height));
 }
 
-// What Gaia does with a logo too clear for the light backgrounds of the application, said under it (#233); nothing
-// for a logo that reads as it is.
+// What Gaia does with a logo too clear for the light backgrounds of the application, said under it (#233), and
+// the part of a logo that will not show (#353); nothing for a logo that reads as it is, nor for one kept on a
+// background of its own.
 function logoAnalysis(reading: LogoReading) {
   switch (reading.correction) {
-    case 'none': return null;
+    case 'none': case 'own-background': return null;
     case 'primary': return 'Ce logo est blanc ou gris clair : il ne se verrait pas sur les fonds clairs. Comme il n’a qu’une couleur, Gaia l’affiche à la couleur des actions.';
     case 'darken': return <>Un peu trop clair pour nos fonds : Gaia l’affiche un peu plus soutenu, en{' '}
       <span className="gaia-logo-swatch" style={logoTheme(reading.displayColor)} aria-hidden="true" />{reading.displayColor}.</>;
-    case 'plate': return 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque à la couleur des actions. Ajoutez un logo pour fond clair pour l’éviter.';
+    case 'plate': return 'Ce logo est trop clair pour les fonds clairs : Gaia le pose sur une plaque blanche.';
+    case 'partly-white': return 'Une partie de ce logo est blanche et ne se verra pas. Ajoutez la version du logo avec son propre fond.';
   }
 }
 
