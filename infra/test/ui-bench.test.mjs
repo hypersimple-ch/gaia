@@ -2054,13 +2054,16 @@ test('a gesture that starts up or down scrolls the history and never moves the d
   await pageStrip(page).tap();
   await drawerGone(page);
 
-  // Closed: a swipe from the left edge of the screen is left to the browser (its « back »).
+  // Closed: a swipe from the left edge of the screen is left to the browser (its « back »). The drawer is judged
+  // while the finger is still down: once it lifts, the browser may take the swipe for « back » and leave the page
+  // (in the CI, on Linux, the button of the drawer was then no longer there to be read; not on macOS).
   await touch.down(2, 400);
   for (const x of [20, 60, 120, 200]) await touch.move(x, 400);
+  assert.equal(await drawer(page).count(), 0);
+  assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'false');
   await touch.up();
   await page.waitForTimeout(200);
   assert.equal(await drawer(page).count(), 0);
-  assert.equal(await drawerButton(page).getAttribute('aria-expanded'), 'false');
 });
 
 test('under reduced motion a finger does not slide the drawer: the strip of page closes it', async (t) => {
