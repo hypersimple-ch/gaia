@@ -261,7 +261,7 @@ test('browser pilot: one space, invitation refusal and retry, returning member a
     await overview.getByText('800 crédits', { exact: true }).waitFor();
     await operator.reload();
     await overview.getByText('800 crédits', { exact: true }).waitFor();
-    assert.equal(await overview.getByText(/^1\s000 crédits$/).count(), 2);
+    assert.equal(await overview.getByText('1\u2019000 crédits', { exact: true }).count(), 2);
     await operator.goto(`${supplier}/workspaces/${b.slug}/credits`);
     await heading(operator, 'Configurer le premier cycle').waitFor();
     const setting = async (space, enabled) => {
