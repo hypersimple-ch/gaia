@@ -149,8 +149,8 @@ try {
   // under its name (#230).
   const sheetLink = 'a[href^="/workspaces/fixture-"]';
   const companies = page.getByRole('row').filter({ has: page.locator(sheetLink) });
-  async function expectRowsOn(shown, ...names) {
-    await shown.waitForFunction(({ expected, sheetLink }) => {
+  async function expectRowsOn(inventoryPage, ...names) {
+    await inventoryPage.waitForFunction(({ expected, sheetLink }) => {
       const rows = [...document.querySelectorAll('[role="row"], tr')].filter(row => row.querySelector(sheetLink));
       return rows.length === expected.length && rows.every((row, i) => row.textContent.includes(expected[i]));
     }, { expected: names, sheetLink });

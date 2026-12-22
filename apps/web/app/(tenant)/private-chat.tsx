@@ -14,8 +14,10 @@ import { sessionFetch } from '../../lib/session-fetch';
 import { chatTabTitle } from '../../lib/page-title';
 import { conversationAddress, searchAddress, whereBack, workspacePageOf } from '../../lib/return-rule';
 import { currentAddress, workspaceTrail } from '../../lib/workspace-return';
+import { isVisible, keepKeys, keyOf } from '../../lib/message-keys';
 
 type ContextStage = { id: string; summary: string; model: AnswerModel };
+// `key`: what the message is drawn under when not its identifier, given by the page (lib/message-keys).
 type SnapshotMessage = { id: string; key?: string; role: string; text: string; model?: AnswerModel; fallback?: boolean; context?: ContextStage };
 type Snapshot = Thread & { status: 'running' | 'complete' | 'stopped' | 'limited' | 'error' | 'unavailable' | 'context_incompatible'; preferredModel?: string; messages: SnapshotMessage[]; variantId: string; variants: Thread[]; context?: ContextStage; unattachedContexts: ContextStage[]; fallbackModel?: AnswerModel; draft?: string; discarded?: boolean };
 type ChatDelta =
@@ -26,23 +28,6 @@ type ChatDelta =
   | { type: 'context_stage'; context: ContextStage }
   | { type: 'tool_progress'; toolCallId: string; toolName?: string; phase: string; title?: string; data?: unknown; isError?: boolean }
   | { type: 'tool_approval'; toolCallId: string; toolName: string; phase: string; args?: unknown; suspendPayload?: unknown; reason?: string };
-
-const isShown = (message: SnapshotMessage) => message.role === 'user' || message.role === 'assistant';
-const keyOf = (message: SnapshotMessage) => message.key ?? message.id;
-
-// A stopped answer changes identifier when the espace stores it. In the same variant of the same conversation,
-// a message keeps the key it was first shown under: it is not drawn again, so « Copié » stays and its buttons
-// keep the focus. What is sent to the espace (« Régénérer », « Modifier ») is the identifier, never the key.
-function keepKeys(previous: Snapshot | undefined, next: Snapshot): Snapshot {
-  if (previous?.id !== next.id || previous.variantId !== next.variantId) return next;
-  const shown = previous.messages.filter(isShown);
-  let place = 0;
-  return { ...next, messages: next.messages.map(message => {
-    if (!isShown(message)) return message;
-    const before = shown[place++];
-    return before?.role === message.role ? { ...message, key: keyOf(before) } : message;
-  }) };
-}
 
 function applyDelta(current: Snapshot | undefined, delta: ChatDelta): Snapshot | undefined {
   if (!current) return current;
@@ -166,7 +151,7 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   const running = snapshot?.status === 'running';
-  const visibleMessages = (snapshot?.messages ?? []).filter(isShown);
+  const visibleMessages = (snapshot?.messages ?? []).filter(isVisible);
   const writing = running && visibleMessages.at(-1)?.role === 'assistant' && Boolean(visibleMessages.at(-1)?.text);
   // The tab of the browser names the conversation shown, from its row of the history while it is read, and
   // follows a rename or another conversation without a new page.

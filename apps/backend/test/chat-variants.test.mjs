@@ -604,8 +604,8 @@ async function stoppedAnswerNotYetStored(page, origin) {
   return answer;
 }
 
-// « Copié » shows once and stays its two seconds, less what the page may take to draw it, whenever what was
-// stored reached the page; « Copier » has the focus still.
+// « Copié » shows once and stays its two seconds, give or take what the page may take to draw it, whenever
+// what was stored reached the page; « Copier » has the focus still.
 async function assertCopiedForTwoSeconds(answer, order) {
   const page = answer.page();
   await page.waitForFunction(() => window.copiedLog.some(([what]) => what === 'shown'));
@@ -613,7 +613,7 @@ async function assertCopiedForTwoSeconds(answer, order) {
   const log = await page.evaluate(() => window.copiedLog);
   assert.deepEqual(log.map(([what]) => what), order);
   const at = Object.fromEntries(log);
-  assert.ok(at.erased - at.shown >= 1_500, `« Copié » est resté ${Math.round(at.erased - at.shown)} ms`);
+  assert.ok(at.erased - at.shown >= 1_500 && at.erased - at.shown <= 4_000, `« Copié » est resté ${Math.round(at.erased - at.shown)} ms`);
   assert.equal(await answer.getByRole('button', { name: 'Copier', exact: true }).evaluate(button => document.activeElement === button), true, '« Copier » a perdu le focus');
 }
 
