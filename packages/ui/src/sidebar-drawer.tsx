@@ -133,14 +133,15 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
   // From the moment React Aria starts the entry: until then the drawer waits out of the screen (on a touch
   // screen, React Aria holds a new window back two frames).
   const [entered, setEntered] = useState(false);
-  // React Aria looks for the transition of the frame as soon as it is told: the drawer is closed at once.
-  const closeNow = useRef(() => {});
-  closeNow.current = () => flushSync(() => onOpenChange(false));
+  // What opens and closes the drawer now, for what listens since the drawer showed.
+  const openChange = useRef(onOpenChange);
+  openChange.current = onOpenChange;
   const frame = useRef<HTMLElement | null>(null);
   const swipe = useCallback((element: HTMLDivElement | null) => {
     frame.current = element;
     if (!element) return undefined;
-    const stop = followFinger(element, () => closeNow.current());
+    // React Aria looks for the transition of the frame as soon as it is told: the drawer is closed at once.
+    const stop = followFinger(element, () => flushSync(() => openChange.current(false)));
     return () => {
       frame.current = null;
       stop();
@@ -150,8 +151,6 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
   // What had the focus may be gone, and the focus with it: a dialog opened from a menu of the drawer closes, and
   // the entry it would give the focus back to is no longer there. The key then reaches the page, not the drawer:
   // Escape closes the drawer all the same, unless a window opened above it holds it out of reach.
-  const close = useRef(onOpenChange);
-  close.current = onOpenChange;
   useEffect(() => {
     if (!open) return;
     const lost = (event: globalThis.KeyboardEvent) => {
@@ -159,7 +158,7 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
       if (document.activeElement && document.activeElement !== document.body) return;
       if (!frame.current || frame.current.closest('[inert], [aria-hidden="true"]')) return;
       event.preventDefault();
-      close.current(false);
+      openChange.current(false);
     };
     document.addEventListener("keydown", lost);
     return () => document.removeEventListener("keydown", lost);
@@ -210,11 +209,11 @@ export function SidebarDrawer({ open, topBarUnder, byKeyboard, control, head, on
         <div className="gaia-drawer-keys" onClickCapture={onClickCapture} onKeyDown={keys}>
           {/* While it leaves, the drawer no longer answers: a second press sends nothing more. */}
           <Dialog className="gaia-drawer" aria-label="Navigation" inert={!open}>
-            <DrawerContext value={control}>
+            <DrawerContext.Provider value={control}>
               <FirstCommand wanted={byKeyboard} />
               {head}
               <div className="gaia-drawer-body">{children}</div>
-            </DrawerContext>
+            </DrawerContext.Provider>
           </Dialog>
           {/* A press while the drawer moves turns it back from where it is. */}
           <Button className="gaia-drawer-page" aria-label="Fermer la navigation" onPress={() => onOpenChange(!open)} />

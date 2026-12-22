@@ -168,7 +168,7 @@ export function AccountMenu({ account, from, offset }: { account: GaiaAccount; f
 
 /**
  * The line of the account, at the foot of the open bar of a `GaiaSidebar`: the initials in their pill, the
- * address, the line of detail and `chevrons`. It shows the account its sidebar was given (`rail.account`) and
+ * address, the line of detail and `chevrons`. It shows the account its sidebar was given (`account`) and
  * opens the same menu as the initials of the rail, above itself: `menuOffset` px above, so that the menu
  * stands 8 px above the line its application draws over the foot of the bar.
  */

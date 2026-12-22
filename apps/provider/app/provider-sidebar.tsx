@@ -106,7 +106,8 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
         onCollapsedChange={sidebarPreference.remember}
         keptCollapsed={sidebarPreference.collapsed}
         onFollow={follow}
-        rail={{ top: railTop, bottom: [], account }}
+        rail={{ top: railTop, bottom: [] }}
+        account={account}
       >
         <div className="provider-sidebar-open">
           <div className="provider-sidebar-bar">{brand('bar')}</div>

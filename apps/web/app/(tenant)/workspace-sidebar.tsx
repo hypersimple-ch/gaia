@@ -104,8 +104,9 @@ export function WorkspaceSidebar({ email, admin, section = 'chat', collectsFeedb
     onCollapsedChange={sidebarPreference.remember}
     keptCollapsed={sidebarPreference.collapsed}
     onFollow={follow}
+    rail={{ top: railTop, bottom: railBottom }}
     // The credits consumed, under the address: where the page knows them, in the chat.
-    rail={{ top: railTop, bottom: railBottom, account: { initials, address: email, detail: creditLabel, entries } }}
+    account={{ initials, address: email, detail: creditLabel, entries }}
   >
     <div className="workspace-sidebar-bar">
       <div className="workspace-sidebar-body">

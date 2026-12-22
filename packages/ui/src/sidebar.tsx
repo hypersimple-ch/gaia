@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button, Link, Tooltip, TooltipTrigger } from "react-aria-components";
 import { AccountMenu, linkFollowed, SidebarAccountContext, tooltipDelay, type FollowLink, type GaiaAccount } from "./account-menu";
 import { Pictogram, type PictogramName } from "./notice";
@@ -45,8 +45,8 @@ function RailCommand({ command }: { command: GaiaSidebarCommand }) {
 
 /**
  * A sidebar that folds, on a computer, into a rail of 64 px (DESIGN.md, « Barre latérale repliée », #326). The
- * application gives the open bar as children and what is its own in the rail: the commands, the page in
- * progress, the account. One button, at the same height in both states, folds the bar and shows it again; the
+ * application gives the open bar as children, what is its own in the rail (the commands, the page in progress)
+ * and the account, which both show. One button, at the same height in both states, folds the bar and shows it again; the
  * focus stays on it. The bar opens folded when `defaultCollapsed` says so (the application reads it where it
  * keeps it) and tells each change to `onCollapsedChange`. Shown again by the browser as it kept the page (its
  * Back button), the bar takes the state kept now (`keptCollapsed`).
@@ -56,7 +56,7 @@ function RailCommand({ command }: { command: GaiaSidebarCommand }) {
  * named by `drawer.label`, and what the application puts beside it (`drawer.band`); the button opens what the
  * bar holds in a modal window that comes from the left and pushes the page. A link followed in the drawer, an
  * entry of the menu of the account, Escape, a press on what is left of the page or a swipe to the left close
- * it; the application closes it for its own commands (`drawer.control`). Wider than that width again, the
+ * it; a command of the application closes it itself (`useGaiaSidebarDrawer`). Wider than that width again, the
  * drawer closes and the bar comes back as it was kept.
  *
  * A second press on the command of the page shown leads back where one was (#335): the application knows
@@ -66,7 +66,7 @@ function RailCommand({ command }: { command: GaiaSidebarCommand }) {
  * included. Escape closes the menu of the account and never folds the bar. A link of the menu of the account
  * is told the same way.
  */
-export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCollapsed = false, onCollapsedChange, keptCollapsed, onFollow, rail, drawer, children }: {
+export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCollapsed = false, onCollapsedChange, keptCollapsed, onFollow, rail, account, drawer, children }: {
   /** The name of the landmark, « Navigation principale ». */
   label: string;
   className?: string;
@@ -81,8 +81,10 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
   keptCollapsed?: () => boolean;
   /** A link of the bar or of its rail is followed in this page (not into a new tab): the link, and the way to keep the page. */
   onFollow?: FollowLink;
-  /** The commands of the rail, and the account: its initials, last in the rail, and its line in the open bar (`GaiaAccountLine`) open the menu of the account. */
-  rail: { top: readonly GaiaSidebarCommand[]; bottom: readonly GaiaSidebarCommand[]; account: GaiaAccount };
+  /** The commands of the rail: those of its top, and those of its bottom, above the initials of the account. */
+  rail: { top: readonly GaiaSidebarCommand[]; bottom: readonly GaiaSidebarCommand[] };
+  /** Who is signed in: the initials, last in the rail, and the line of the open bar (`GaiaAccountLine`) open the same menu of the account. */
+  account: GaiaAccount;
   /** The bar on a phone, a drawer. */
   drawer: {
     /** The name of the button that opens the drawer, a pictogram alone: « Navigation », « Menu ». */
@@ -91,8 +93,6 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
     band?: ReactNode;
     /** What the drawer shows above what the bar holds: the brand of the application. */
     head?: ReactNode;
-    /** Given the drawer: the application closes it when one of its own commands is chosen (a conversation). */
-    control?: Ref<GaiaSidebarDrawer>;
   };
   children: ReactNode;
 }) {
@@ -106,7 +106,8 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [inDrawer, setInDrawer] = useState(false);
   const drawerButton = useRef<HTMLButtonElement>(null);
-  const byKeyboard = useRef(false);
+  // Whether the keyboard opened the drawer: its first command then takes the focus.
+  const [byKeyboard, setByKeyboard] = useState(false);
   const afterDrawer = useRef<((button: HTMLElement) => void)[]>([]);
   const now = useRef({ drawerOpen, inDrawer });
   now.current = { drawerOpen, inDrawer };
@@ -126,7 +127,6 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
     if (open) afterDrawer.current = [];
     setDrawerOpen(open);
   }
-  useImperativeHandle(drawer.control, () => control, [control]);
   function drawerExited() {
     // Open again meanwhile (or checked twice by React in development): the drawer stays.
     if (!now.current.drawerOpen) setInDrawer(false);
@@ -168,7 +168,6 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
     event.preventDefault();
     if (!event.repeat) link.click();
   }
-  const { account } = rail;
   // What the line of the account of the open bar reads (GaiaAccountLine): the account, and to whom a link of
   // its menu is told.
   const shared = { account, onFollow: (link: HTMLAnchorElement, event: { preventDefault: () => void }) => { onFollow?.(link, event); control.close(); } };
@@ -185,7 +184,7 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
           aria-haspopup="dialog"
           onPress={event => {
             drawerButton.current?.focus({ preventScroll: true });
-            byKeyboard.current = event.pointerType === "keyboard" || event.pointerType === "virtual";
+            setByKeyboard(event.pointerType === "keyboard" || event.pointerType === "virtual");
             setInDrawer(true);
             showDrawer(true);
           }}
@@ -221,7 +220,7 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
         <div className="gaia-sidebar-panel" id={panelId}>{!inDrawer && children}</div>
       </aside>
       {inDrawer && (
-        <SidebarDrawer open={drawerOpen} topBarUnder={topBarUnder} byKeyboard={byKeyboard.current} control={control} head={drawer.head}
+        <SidebarDrawer open={drawerOpen} topBarUnder={topBarUnder} byKeyboard={byKeyboard} control={control} head={drawer.head}
           onOpenChange={showDrawer} onExited={drawerExited} onClickCapture={follow} onKeyDown={pressBySpace}>
           {children}
         </SidebarDrawer>

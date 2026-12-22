@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ActionButton, ActionToast, GaiaAccountLine, GaiaDropdown, GaiaModal, GaiaSidebar } from "../../../../src";
+import { ActionButton, ActionToast, GaiaAccountLine, GaiaDropdown, GaiaModal, GaiaSidebar, useGaiaSidebarDrawer } from "../../../../src";
+
+// A command of the bar that is the application’s own, as an application writes one: in the drawer, it closes it
+// (useGaiaSidebarDrawer).
+function Command({ name, onChoose }) {
+  const drawer = useGaiaSidebarDrawer();
+  return <button type="button" onClick={() => { drawer?.close(); onChoose(name); }}>{name}</button>;
+}
 
 // The bar as a drawer on a phone (#348), filled as an application fills it: a brand at its head, « Rechercher »
 // and a conversation, which close the drawer and take the focus to the page; « Nouvelle conversation », which
@@ -13,7 +20,6 @@ import { ActionButton, ActionToast, GaiaAccountLine, GaiaDropdown, GaiaModal, Ga
 // the drawer was still on the page. The page says what a command did and each link followed; it is higher than
 // the screen, to scroll.
 export default function BarreTiroir() {
-  const drawer = useRef(null);
   const field = useRef(null);
   const [done, setDone] = useState("aucune");
   const [followed, setFollowed] = useState("aucun");
@@ -31,7 +37,6 @@ export default function BarreTiroir() {
   const [focusAsked, setFocusAsked] = useState(0);
   useEffect(() => { if (focusAsked) field.current?.focus(); }, [focusAsked]);
   const choose = (name, focus) => {
-    drawer.current?.close();
     setDone(name);
     if (focus) setFocusAsked((count) => count + 1);
   };
@@ -39,7 +44,7 @@ export default function BarreTiroir() {
     <div className="gaia-screen banc-ecran" data-barre-en-haut="48rem">
       <GaiaSidebar
         label="Navigation principale"
-        drawer={{ label: "Navigation", head: <p style={{ margin: 0, padding: "16px 24px 0" }}>Cabinet d’essai</p>, control: drawer }}
+        drawer={{ label: "Navigation", head: <p style={{ margin: 0, padding: "16px 24px 0" }}>Cabinet d’essai</p> }}
         onFollow={(link, event) => {
           setFollowed(link.hash);
           if (link.hash === "#administration") event.preventDefault();
@@ -47,25 +52,25 @@ export default function BarreTiroir() {
         rail={{
           top: [{ id: "recherche", label: "Rechercher", icon: "loupe", onPress: () => setDone("Rechercher") }],
           bottom: [],
-          account: {
-            initials: "LM",
-            address: "lea.martin@example.test",
-            detail: "12 % de crédits consommés",
-            entries: [
-              { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
-              { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
-              { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} », ${document.querySelector('[role="dialog"]') ? "tiroir encore là" : "tiroir parti"}`) },
-              {
-                id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, pendingLabel: "Déconnexion…", pending,
-                onAction: () => { setPending(true); setAsked((count) => count + 1); },
-              },
-            ],
-          },
+        }}
+        account={{
+          initials: "LM",
+          address: "lea.martin@example.test",
+          detail: "12 % de crédits consommés",
+          entries: [
+            { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
+            { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
+            { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} », ${document.querySelector('[role="dialog"]') ? "tiroir encore là" : "tiroir parti"}`) },
+            {
+              id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, pendingLabel: "Déconnexion…", pending,
+              onAction: () => { setPending(true); setAsked((count) => count + 1); },
+            },
+          ],
         }}
       >
         <div className="banc-barre">
-          <button type="button" onClick={() => choose("Rechercher", true)}>Rechercher</button>
-          <button type="button" onClick={() => choose("Nouvelle conversation", false)}>Nouvelle conversation</button>
+          <Command name="Rechercher" onChoose={(name) => choose(name, true)} />
+          <Command name="Nouvelle conversation" onChoose={(name) => choose(name, false)} />
           <a href="#historique">Historique</a>
           <input
             aria-label="Titre à renommer"
@@ -85,7 +90,7 @@ export default function BarreTiroir() {
           )}
           <ul className="banc-historique">
             {Array.from({ length: 30 }, (_, index) => (
-              <li key={index}><button type="button" onClick={() => choose(`Conversation ${index + 1}`, true)}>Conversation {index + 1}</button></li>
+              <li key={index}><Command name={`Conversation ${index + 1}`} onChoose={(name) => choose(name, true)} /></li>
             ))}
           </ul>
           <div className="banc-pied"><GaiaAccountLine menuOffset={13} /></div>

@@ -27,12 +27,12 @@ export function Console({ defaultCollapsed = false }) {
             { id: "avis", label: "Avis", icon: "avis", href: "#avis" },
           ],
           bottom: [],
-          account: {
-            initials: "LM",
-            address: "lea.martin@example.test",
-            detail: "Super administrateur",
-            entries: [{ id: "sortie", label: "Se déconnecter", icon: "sortie", onAction: () => setDone("Se déconnecter") }],
-          },
+        }}
+        account={{
+          initials: "LM",
+          address: "lea.martin@example.test",
+          detail: "Super administrateur",
+          entries: [{ id: "sortie", label: "Se déconnecter", icon: "sortie", onAction: () => setDone("Se déconnecter") }],
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", boxSizing: "border-box", height: "100%", padding: "88px 20px 20px" }}>

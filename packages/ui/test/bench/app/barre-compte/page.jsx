@@ -31,20 +31,20 @@ export default function BarreCompte() {
         rail={{
           top: [{ id: "recherche", label: "Rechercher", icon: "loupe", onPress: () => setDone("Rechercher") }],
           bottom: [],
-          account: {
-            initials: "LM",
-            address: "lea.martin@example.test",
-            detail: "12 % de crédits consommés",
-            entries: [
-              { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
-              { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
-              { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} »`) },
-              {
-                id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, pendingLabel: "Déconnexion…", pending,
-                onAction: () => { setPending(true); setAsked((count) => count + 1); },
-              },
-            ],
-          },
+        }}
+        account={{
+          initials: "LM",
+          address: "lea.martin@example.test",
+          detail: "12 % de crédits consommés",
+          entries: [
+            { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
+            { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
+            { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} »`) },
+            {
+              id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, pendingLabel: "Déconnexion…", pending,
+              onAction: () => { setPending(true); setAsked((count) => count + 1); },
+            },
+          ],
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", boxSizing: "border-box", height: "100%", padding: "88px 12px 14px" }}>

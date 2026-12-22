@@ -42,17 +42,17 @@ export function Bande({ defaultCollapsed = false }) {
             { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
             { id: "avis", label: "Donner votre avis", icon: "avis", onPress: () => setDone("Donner votre avis") },
           ],
-          account: {
-            initials: "LM",
-            address: "lea.martin@example.test",
-            detail: "12 % de crédits consommés",
-            entries: [
-              { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
-              { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
-              { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} »`) },
-              { id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, onAction: () => setDone("Se déconnecter") },
-            ],
-          },
+        }}
+        account={{
+          initials: "LM",
+          address: "lea.martin@example.test",
+          detail: "12 % de crédits consommés",
+          entries: [
+            { id: "reglages", label: "Réglages", icon: "reglages", href: "#reglages" },
+            { id: "administration", label: "Administration", icon: "admin", href: "#administration" },
+            { id: "avis", label: "Donner votre avis", icon: "avis", onAction: (trigger) => setDone(`Donner votre avis, depuis « ${trigger.getAttribute("aria-label")} »`) },
+            { id: "sortie", label: "Se déconnecter", icon: "sortie", lineBefore: true, onAction: () => setDone("Se déconnecter") },
+          ],
         }}
       >
         <nav aria-label="Barre ouverte" style={{ display: "grid", gap: 8, padding: "88px 12px 14px" }}>
