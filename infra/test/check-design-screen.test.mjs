@@ -1743,6 +1743,27 @@ test('contraste-focus: a control that takes the focus back when it loses it is s
   assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
 });
 
+test('contraste-focus: a link a modal box moves the focus to when Tab is pressed, as it holds the focus in after a click, is seen with keyboard focus', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>
+    body { margin: 0; background: #FFFFFF } a, button { outline: none } :is(a, button):focus-visible { outline: 2px solid #263E6C }
+  </style>
+  <button class="ouvrir">Ouvrir</button><a href="#un">Un</a><a href="#deux">Deux</a><a href="#trois">Trois</a>
+  <script>
+    // As a box that holds the focus in: Tab moves it to the next control, by a script.
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      const controls = [...document.querySelectorAll('a')];
+      controls[(controls.indexOf(document.activeElement) + 1) % controls.length].focus();
+    }, true);
+  </script>`);
+  // A click: from then on, the browser shows no ring around what a script gives the focus to.
+  await page.locator('.ouvrir').click();
+  const check = screenCheck(readHeader(designRoot(t, {})));
+  assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
+});
+
 test('distinction-desactive: a pending action, which shows that it waits by its label, is silent', async (t) => {
   assert.deepEqual(await legibility(t, disabledFill('#111111', 'aria-disabled="true" data-pending'), { rules: ['distinction-desactive'] }), []);
 });
@@ -2317,6 +2338,23 @@ test('texte-coupe: an ellipsis, a disabled control and the edge of the screen cl
     'texte-coupe p « Points de suspension au bout »',
     'texte-coupe button « Bouton désactivé »',
     'texte-coupe p « Coupé par le bord de l’écran, qui ne déf… »',
+  ]);
+});
+
+test('texte-coupe: the edge of the screen does not clip the text of a page pushed aside under a modal box, out of reach; a box of that page still does', async (t) => {
+  const pushed = (reach) => `
+    <style>body { overflow-x: clip }</style>
+    <div ${reach} style="translate: 326px 0">
+      <p style="white-space: nowrap">Une page poussée de côté par un tiroir</p>
+      <p style="width: 100px; overflow: hidden; white-space: nowrap">Coupé par sa boîte sous le tiroir</p>
+    </div>`;
+  for (const reach of ['inert', 'aria-hidden="true"']) {
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushed(reach)), ['texte-coupe p « Coupé par sa boîte sous le tiroir »'], reach);
+  }
+  // Within reach, the same page is cut by the edge of the screen.
+  assert.deepEqual(await screenRule(t, 'texte-coupe', pushed('')), [
+    'texte-coupe p « Une page poussée de côté par un tiroir »',
+    'texte-coupe p « Coupé par sa boîte sous le tiroir »',
   ]);
 });
 
