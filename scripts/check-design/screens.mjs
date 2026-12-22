@@ -424,6 +424,8 @@ const modelsRequest = 'GET /api/chat/models';
 const eventsRequest = `GET /api/chat/threads/${chat.conversationId}/events`;
 const searchRequest = `GET /api/chat/threads?q=${chat.searchQuery}`;
 const sendRequest = `POST /api/agent-controller/gaia-chat/sessions/${chat.conversationId}/messages`;
+// « Arrêter », refused in the browser: nothing is stopped in the espace.
+const stopRequest = `POST /api/agent-controller/gaia-chat/sessions/${chat.conversationId}/abort`;
 const renameRequest = `PATCH /api/chat/threads/${chat.conversationId}`;
 const deleteRequest = `DELETE /api/chat/threads/${chat.conversationId}`;
 const acknowledgeRequest = `PUT /api/credits/alerts/${chat.creditAlerts.individual}/acknowledge`;
@@ -1109,6 +1111,22 @@ export const screens = [
         async reached(page) {
           await sent(page);
           await page.getByText('Génération indisponible. Votre brouillon est conservé.').waitFor();
+        },
+      },
+      {
+        // The espace does not confirm the stop: Gaia goes on writing, « Arrêter » stays, and the refusal shows
+        // under the field.
+        etat: 'erreur sous un champ', variante: 'arrêt non confirmé',
+        path: conversationPath,
+        reponses: {
+          ...withHistory, [eventsRequest]: streamed([['snapshot', chat.runningConversation]]),
+          [stopRequest]: answered(503, chat.unavailable),
+        },
+        async reached(page) {
+          await page.locator('.chat-writing-cursor').waitFor();
+          await page.getByRole('button', { name: 'Arrêter' }).click();
+          await page.getByText('Arrêt non confirmé.', { exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Arrêter' }).waitFor();
         },
       },
       {

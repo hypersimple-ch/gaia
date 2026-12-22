@@ -289,6 +289,16 @@ test('the nine states that escaped the check (#245) are shown: tooltip, sign-in 
   }
 });
 
+// « Arrêter » pressed while Gaia writes, and the espace does not confirm (#351): the answer goes on, and the
+// refusal shows under the field. The request is answered in the browser: nothing is stopped in the espace.
+test('the private chat shows a stop the espace did not confirm, the answer still being written, at both widths', () => {
+  const refused = planOf(screens).find(({ ecran, etat, variante }) => ecran === 'chat privé' && `${etat}, ${variante}` === 'erreur sous un champ, arrêt non confirmé');
+  assert.deepEqual(refused?.largeurs, [390, 1366]);
+  assert.equal(refused.session, 'membre');
+  assert.equal(refused.reponses[`POST /api/agent-controller/gaia-chat/sessions/${chat.conversationId}/abort`].status, 503);
+  assert.deepEqual(refused.reponses[`GET /api/chat/threads/${chat.conversationId}/events`].events, [['snapshot', chat.runningConversation]]);
+});
+
 test('a lapsed session leads to the connexion screen, shown saying why: no other screen of the espace shows one (#249)', () => {
   const plan = planOf(screens);
   assert.ok(!plan.some(({ ecran, etat }) => ecran === 'chat privé' && etat === 'accès retiré'));
