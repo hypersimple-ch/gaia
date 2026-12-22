@@ -2338,13 +2338,34 @@ const browser = await chromium.launch({
   args:['--allow-insecure-localhost'],
   ignoreDefaultArgs:['--disable-back-forward-cache'],
 });
+let page;
 try {
   const context = await browser.newContext();
-  const page = await context.newPage();
+  page = await context.newPage();
   page.setDefaultTimeout(12_000);
   await replay(page);
 } catch (error) {
   let message = error instanceof Error ? error.stack ?? error.message : String(error);
+  // Where the page stood when the step failed: its path, its width, what covers it and what it says of itself.
+  // Structure only, no text of a field and no address beyond the path: the log of the CI is public.
+  const state = await page?.evaluate(() => {
+    const said = (selector) => [...document.querySelectorAll(selector)].map(element => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 80));
+    const preview = document.querySelector('section[aria-label="Aperçu"], [role="region"][aria-label="Aperçu"]');
+    return {
+      path: location.pathname,
+      width: innerWidth,
+      title: document.title,
+      headings: said('h1, h2'),
+      dialogs: said('[role="dialog"], [role="alertdialog"], dialog[open]'),
+      alerts: said('[role="alert"]'),
+      drawer: document.querySelector('.gaia-drawer-overlay')?.getAttributeNames().join(' ') ?? null,
+      hidden: document.querySelectorAll('[inert], [aria-hidden="true"]').length,
+      busy: document.querySelectorAll('[aria-busy="true"], [data-pending]').length,
+      preview: preview ? { covered: Boolean(preview.closest('[inert], [aria-hidden="true"]')), names: said('.gaia-brand-name') } : null,
+      focus: document.activeElement?.tagName ?? null,
+    };
+  }).catch(failure => ({ unreadable: String(failure).slice(0, 200) }));
+  if (state) message += `\nÉtat de la page : ${JSON.stringify(state)}`;
   for (const value of sensitive) if (value) message = message.replaceAll(value, '[masqué]');
   console.error(message.replace(/#token=[\w.-]+/g, '#token=[masqué]'));
   process.exitCode = 1;
