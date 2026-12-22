@@ -5,6 +5,9 @@ import { Children, useEffect, useLayoutEffect, useRef, type ComponentProps } fro
 // The tab of the row that is chosen, the one its page is on.
 const chosenTab = (row: HTMLElement) => row.querySelector(':scope > [aria-current="page"]');
 
+// The tab of the row that has the focus of the keyboard, if any.
+const focusedTab = (row: HTMLElement) => row.querySelector(':scope > a:focus-visible');
+
 // Brings a tab whole into view, by moving the row alone, never the page: the tab stops before the edge that fades
 // (the scroll padding of the row, in styles.css).
 function showTab(row: HTMLElement, tab: Element | null, behavior: ScrollBehavior) {
@@ -25,10 +28,11 @@ function tellWhatRemains(row: HTMLElement) {
   else delete row.dataset.gaiaTabsRemain;
 }
 
-export function GaiaTabNavigation({ className, onPointerOver, onPointerLeave, onFocus, ...props }: ComponentProps<'nav'>) {
+// The row keeps its own ref, to move itself: it takes none from who shows it.
+export function GaiaTabNavigation({ className, onPointerOver, onPointerLeave, onFocus, ...props }: Omit<ComponentProps<'nav'>, 'ref'>) {
   const row = useRef<HTMLElement>(null);
   const shownTab = useRef<Element | null>(null);
-  const tabs = Children.count(props.children);
+  const tabCount = Children.count(props.children);
 
   // The chosen tab is in view when the page opens, and the row slides to it when it changes, unless motion is
   // reduced.
@@ -42,22 +46,22 @@ export function GaiaTabNavigation({ className, onPointerOver, onPointerLeave, on
   });
 
   // The edge that fades follows the row as it moves; when the row or a tab changes size (a window, a font that
-  // arrives), the chosen tab stays in view.
+  // arrives), the tab that has the focus of the keyboard stays in view, else the chosen one.
   useEffect(() => {
     const nav = row.current;
     if (!nav) return;
     const moved = () => tellWhatRemains(nav);
-    const resized = new ResizeObserver(() => {
-      showTab(nav, chosenTab(nav), 'instant');
+    const sizes = new ResizeObserver(() => {
+      showTab(nav, focusedTab(nav) ?? chosenTab(nav), 'instant');
       tellWhatRemains(nav);
     });
     nav.addEventListener('scroll', moved, { passive: true });
-    for (const box of [nav, ...nav.children]) resized.observe(box);
+    for (const box of [nav, ...nav.children]) sizes.observe(box);
     return () => {
       nav.removeEventListener('scroll', moved);
-      resized.disconnect();
+      sizes.disconnect();
     };
-  }, [tabs]);
+  }, [tabCount]);
 
   return <nav {...props} ref={row} className={className ? `gaia-tab-navigation ${className}` : 'gaia-tab-navigation'}
     onPointerOver={event => {

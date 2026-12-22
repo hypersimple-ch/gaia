@@ -11,7 +11,7 @@ const sections = ["Apparence", "Accès", "Capacités", "Routes IA", "Crédits IA
 export function Row({ opening }) {
   const [chosen, setChosen] = useState(opening);
   return (
-    <main className="gaia-screen" style={{ display: "grid", gap: 20, alignContent: "start", placeItems: "stretch", padding: 16, background: "#fff" }}>
+    <main className="gaia-screen" style={{ display: "grid", gap: 20, alignContent: "start", placeItems: "stretch", padding: 16, background: "var(--blanc)" }}>
       <GaiaTabNavigation aria-label="Réglages de l’espace">
         {sections.map((section) => (
           <a key={section} href={`#${section}`} aria-current={section === chosen ? "page" : undefined}

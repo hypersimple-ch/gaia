@@ -6,7 +6,7 @@ import { GaiaTabNavigation } from "../../../../src";
 // does (banc.css): under the head of the panel, its tabs at its foot, the content right under it.
 export default function TabsAsABar() {
   return (
-    <main className="gaia-screen" style={{ display: "block", padding: 16, background: "#fff" }}>
+    <main className="gaia-screen" style={{ display: "block", padding: 16, background: "var(--blanc)" }}>
       <div className="banc-panneau">
         <header>Administration</header>
         <GaiaTabNavigation aria-label="Administration">

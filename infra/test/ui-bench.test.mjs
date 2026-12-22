@@ -2666,6 +2666,25 @@ test('the tab that takes the focus of the keyboard comes whole into view, clear 
   assert.equal(wholeRing(await ringOf(page, 'Apparence')), true);
 });
 
+test('when the window changes size, the tab that has the focus of the keyboard stays in view; without it, the chosen tab does', async (t) => {
+  const page = await openBench(browser, '/onglets', phone);
+  t.after(() => page.close());
+  // The chosen tab is the first; the keyboard goes to the last, at the other end of the row.
+  for (let tab = 0; tab < 5; tab += 1) await page.keyboard.press('Tab');
+  assert.equal(await tabOf(page, 'Crédits IA').evaluate((tab) => tab === document.activeElement), true);
+  await page.waitForTimeout(400);
+  assert.equal(wholeInView(await rowView(page), 'Crédits IA'), true);
+  await page.setViewportSize({ width: phone.width - 30, height: phone.height });
+  await page.waitForTimeout(400);
+  const narrower = await rowView(page);
+  assert.equal(wholeInView(narrower, 'Crédits IA'), true, `l’onglet qui a le focus n’est plus en vue : ${JSON.stringify(narrower)}`);
+  // The focus gone to the page, the row moved by hand: the next change of size brings the chosen tab back.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.setViewportSize({ width: phone.width, height: phone.height });
+  await page.waitForTimeout(400);
+  assert.equal(wholeInView(await rowView(page), 'Apparence'), true);
+});
+
 test('on a touch screen each tab has a zone of 44 px to touch and keeps its place and its size; with a mouse it has none', async (t) => {
   const touch = await openBench(browser, '/onglets', { ...phone, hasTouch: true });
   t.after(() => touch.close());
