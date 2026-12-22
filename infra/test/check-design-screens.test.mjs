@@ -74,7 +74,7 @@ test('the espaces of the console filter their list and open the invitation of a 
   const plan = planOf(consoleScreens, { sessions: consoleSessions });
   const shown = (ecran) => plan.filter((render) => render.ecran === ecran).map(({ etat, variante }) => `${etat}, ${variante}`);
   for (const state of ['repos, à traiter', 'menu ouvert, filtre des états', 'vide, aucun résultat', 'dialogue ouvert, transmettre l’invitation', 'vide, undefined',
-    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'repos, barre repliée', 'menu ouvert, compte depuis la bande']) {
+    'menu ouvert, actions d’une ligne', 'menu ouvert, tiroir Menu', 'menu ouvert, compte', 'repos, barre repliée', 'menu ouvert, compte depuis la bande']) {
     assert.ok(shown('console espaces').includes(state), state);
   }
   for (const state of ['dialogue ouvert, transmettre l’invitation', 'dialogue ouvert, renouveler le lien', 'dialogue ouvert, corriger l’adresse e-mail',
@@ -88,21 +88,30 @@ test('the espaces of the console filter their list and open the invitation of a 
   assert.deepEqual(plan.filter(({ ecran, inventaire }) => ecran === 'console espaces' && inventaire === 'vide').map(({ etat }) => etat), ['vide']);
 });
 
-test('every state is shown at 390 and 1366 px, but for the « Menu » drawer of the console, which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
+test('every state is shown at 390 and 1366 px, but for the drawer of the bar (« Navigation » in the application, « Menu » in the console), which exists on a phone only, and the sidebar folded into its rail, which exists on a laptop only', () => {
   const plan = [...planOf(screens), ...planOf(consoleScreens, { sessions: consoleSessions })];
   assert.deepEqual(plan.filter(({ largeurs }) => largeurs.join() !== '390,1366').map(({ ecran, etat, variante, largeurs }) => [ecran, etat, variante, largeurs]), [
     ['administration utilisateurs', 'repos', 'barre repliée', [1366]],
+    ['chat privé', 'menu ouvert', 'tiroir ouvert', [390]],
+    ['chat privé', 'attente', 'déconnexion', [1366]],
+    ['chat privé', 'erreur sous un champ', 'déconnexion non confirmée', [1366]],
     ['chat privé', 'repos', 'barre repliée', [1366]],
     ['chat privé', 'repos', 'recherche depuis la bande', [1366]],
     ['chat privé', 'repos', 'infobulle de la bande', [1366]],
     ['chat privé', 'menu ouvert', 'compte depuis la bande', [1366]],
     ['réglages', 'repos', 'barre repliée', [1366]],
     ['console espaces', 'menu ouvert', 'tiroir Menu', [390]],
+    ['console espaces', 'attente', 'déconnexion', [1366]],
     ['console espaces', 'repos', 'barre repliée', [1366]],
     ['console espaces', 'menu ouvert', 'compte depuis la bande', [1366]],
   ]);
   assert.match(coverageOf(screens).join('\n'), /repos, barre repliée \(1366 px seulement\)/);
   assert.match(coverageOf(consoleScreens).join('\n'), /menu ouvert, tiroir Menu \(390 px seulement\)/);
+  assert.match(coverageOf(screens).join('\n'), /menu ouvert, tiroir ouvert \(390 px seulement\)/);
+  // The menu of the account opens on every screen that shows the bar (#347), the réglages included.
+  for (const ecran of ['administration utilisateurs', 'administration crédits', 'administration journal', 'chat privé', 'réglages']) {
+    assert.ok(plan.some((render) => render.ecran === ecran && render.etat === 'menu ouvert' && render.largeurs.join() === '390,1366'), ecran);
+  }
   assert.deepEqual(planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', largeurs: [1366], reached: reach }] })])[0].largeurs, [1366]);
   for (const largeurs of [[], [1024], [390, 1280], '390']) {
     assert.throws(() => planOf([screen('premier', ['repos'], { etats: [{ etat: 'repos', largeurs, reached: reach }] })]), ScreenListError, String(largeurs));
@@ -237,6 +246,29 @@ test('the private chat shows each state the ticket lists, signed in as a member,
   for (const { etat, variante, session } of chat) {
     assert.equal(session, variante?.includes('avis de crédits') ? 'administrateur' : 'membre', `${etat}, ${variante}`);
   }
+});
+
+// The menu of the account of the application (#345): « Se déconnecter » waits in the menu left open, then says
+// that the espace did not confirm. The request is held or answered in the browser: the session of the robot stays.
+test('the private chat shows signing out from the menu of the account, waiting then refused, on a laptop, without ever asking the espace', () => {
+  const chat = planOf(screens).filter(({ ecran }) => ecran === 'chat privé');
+  const state = (label) => chat.find(({ etat, variante }) => `${etat}, ${variante}` === label);
+  for (const label of ['menu ouvert, compte', 'menu ouvert, compte depuis la bande']) assert.ok(state(label), label);
+  const waiting = state('attente, déconnexion');
+  assert.deepEqual(waiting?.largeurs, [1366]);
+  assert.equal(waiting.reponses['POST /api/auth/sign-out'], held);
+  const refused = state('erreur sous un champ, déconnexion non confirmée');
+  assert.deepEqual(refused?.largeurs, [1366]);
+  assert.equal(refused.reponses['POST /api/auth/sign-out'].status, 503);
+});
+
+// The menu of the account of the console (#346): « Se déconnecter » waits in the menu left open until the page
+// leaves. Its form is native: its request is kept in the browser, and the session of the robot stays.
+test('the console shows signing out waiting in the menu of the account, on a laptop, without ever ending the session', () => {
+  const waiting = planOf(consoleScreens, { sessions: consoleSessions })
+    .find(({ ecran, etat, variante }) => ecran === 'console espaces' && `${etat}, ${variante}` === 'attente, déconnexion');
+  assert.deepEqual(waiting?.largeurs, [1366]);
+  assert.equal(waiting.reponses['POST /api/logout'], kept);
 });
 
 test('the nine states that escaped the check (#245) are shown: tooltip, sign-in refusals, lapsed session, server error, pending Google button, and the edit, stop and copy of the chat', () => {

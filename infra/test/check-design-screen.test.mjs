@@ -1743,6 +1743,27 @@ test('contraste-focus: a control that takes the focus back when it loses it is s
   assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
 });
 
+test('contraste-focus: a link a modal box moves the focus to when Tab is pressed, as it holds the focus in after a click, is seen with keyboard focus', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html><style>
+    body { margin: 0; background: #FFFFFF } a, button { outline: none } :is(a, button):focus-visible { outline: 2px solid #263E6C }
+  </style>
+  <button class="ouvrir">Ouvrir</button><a href="#un">Un</a><a href="#deux">Deux</a><a href="#trois">Trois</a>
+  <script>
+    // As a box that holds the focus in: Tab moves it to the next control, by a script.
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      const controls = [...document.querySelectorAll('a')];
+      controls[(controls.indexOf(document.activeElement) + 1) % controls.length].focus();
+    }, true);
+  </script>`);
+  // A click: from then on, the browser shows no ring around what a script gives the focus to.
+  await page.locator('.ouvrir').click();
+  const check = screenCheck(readHeader(designRoot(t, {})));
+  assert.deepEqual((await check.inspect(page, gaiaParDefaut)).filter(({ rule }) => rule === 'contraste-focus'), []);
+});
+
 test('distinction-desactive: a pending action, which shows that it waits by its label, is silent', async (t) => {
   assert.deepEqual(await legibility(t, disabledFill('#111111', 'aria-disabled="true" data-pending'), { rules: ['distinction-desactive'] }), []);
 });
@@ -2318,6 +2339,47 @@ test('texte-coupe: an ellipsis, a disabled control and the edge of the screen cl
     'texte-coupe button « Bouton désactivé »',
     'texte-coupe p « Coupé par le bord de l’écran, qui ne déf… »',
   ]);
+});
+
+// A page pushed aside, past the edge of the screen: one text the edge cuts, one its own box cuts. `reach` says
+// how the page is out of reach (inert, hidden from assistive technologies) and `box` is what lies above it.
+const pushedPage = (reach, box = '') => `
+  <style>body { overflow-x: clip }</style>
+  ${box}
+  <div ${reach} style="translate: 326px 0">
+    <p style="white-space: nowrap">Une page poussée de côté par un tiroir</p>
+    <p style="width: 100px; overflow: hidden; white-space: nowrap">Coupé par sa boîte sous le tiroir</p>
+  </div>`;
+const drawerBox = (attributes) => `<div ${attributes} aria-label="Navigation" style="position: fixed; inset: 0 64px 0 0; background: #FFFFFF"></div>`;
+const cutByItsBox = ['texte-coupe p « Coupé par sa boîte sous le tiroir »'];
+const cutByBoth = ['texte-coupe p « Une page poussée de côté par un tiroir »', ...cutByItsBox];
+
+test('texte-coupe: the edge of the screen does not clip the text of a page pushed aside under an open modal box, out of reach; a box of that page still does', async (t) => {
+  for (const reach of ['inert', 'aria-hidden="true"']) {
+    for (const box of ['role="dialog"', 'role="alertdialog"', 'role="dialog" aria-modal="true"']) {
+      assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox(box))), cutByItsBox, `${reach}, ${box}`);
+    }
+  }
+  // Within reach, the same page is cut by the edge of the screen, under a box or not.
+  assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage('')), cutByBoth);
+  assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage('', drawerBox('role="dialog"'))), cutByBoth);
+});
+
+test('texte-coupe: without a modal box open above it, a text that is inert or only hidden from assistive technologies is clipped by the edge of the screen as any other', async (t) => {
+  for (const reach of ['aria-hidden="true"', 'inert']) {
+    // No box at all: a text one sees, hidden from a screen reader (initials, a decoration), is cut as it looks.
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach)), cutByBoth, `${reach}, sans boîte`);
+    // A box that is not open, or is itself out of reach, holds nothing under it.
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox('role="dialog" hidden'))), cutByBoth, `${reach}, boîte fermée`);
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox('role="dialog" inert'))), cutByBoth, `${reach}, boîte hors d’atteinte`);
+    // Nor does a box that is not a modal one: a region, a menu.
+    assert.deepEqual(await screenRule(t, 'texte-coupe', pushedPage(reach, drawerBox('role="region"'))), cutByBoth, `${reach}, une région`);
+  }
+  // A text hidden from assistive technologies inside the open box itself is not under it.
+  assert.deepEqual(await screenRule(t, 'texte-coupe', `
+    <style>body { overflow-x: clip }</style>
+    <div role="dialog" aria-label="Navigation"><p aria-hidden="true" style="margin-left: 300px; white-space: nowrap">Coupé dans la boîte elle-même</p></div>`),
+  ['texte-coupe p « Coupé dans la boîte elle-même »']);
 });
 
 // A button on white under forced colours, drawn with the given style.

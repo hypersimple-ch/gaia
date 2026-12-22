@@ -1,6 +1,6 @@
 'use client';
 
-import { ActionButton, createReturnTrail, focusPageTitle, GaiaSidebar, Pictogram, useShownAgain, type GaiaSidebarCommand } from '@gaia/ui';
+import { createReturnTrail, focusPageTitle, GaiaAccountLine, GaiaSidebar, Pictogram, useShownAgain, type GaiaAccount, type GaiaSidebarCommand } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
 import { sidebarPreference } from '../lib/sidebar-preference';
 import { consolePageOf, directReturnOf } from '../src/sidebar-return';
@@ -29,26 +29,16 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
   /** The bar arrives folded into its rail: what the browser kept (lib/sidebar-preference). */
   defaultCollapsed: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    // Escape closes the drawer and gives the focus back to « Menu », which opened it.
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      toggle.current?.focus();
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+  const logout = useRef<HTMLFormElement>(null);
+  // « Se déconnecter » was pressed: the console answers, then the page leaves for the sign-in screen.
+  const [leaving, setLeaving] = useState(false);
 
   // The page shows, or shows again as the browser kept it (the Back button). After a return, the focus goes
   // on its title, without a ring.
   const arrive = () => { if (trail.arrive(consolePageOf(window.location.pathname))) focusPageTitle(document.getElementById('main-title')); };
   useEffect(arrive, []);
-  useShownAgain(arrive);
+  // Shown again from where the browser kept it, the page no longer waits for the way out.
+  useShownAgain(() => { arrive(); setLeaving(false); });
 
   // A page of the bar or of its rail is pressed (src/sidebar-return). Another page: the console notes where one
   // is, and the browser goes on. The page shown, pressed again: back where one was before entering it;
@@ -66,104 +56,75 @@ export function ProviderSidebar({ csrf, email, home, section, defaultCollapsed }
     trail.goBack(page, cameFrom => cameFrom ?? directReturnOf(page), to => window.location.assign(to));
   }
 
-  // The rail shows the three pages of the bar, in its order, with its pictograms and the same page in relief:
-  // « Espaces » is the page on the list, and stands above the page on a fiche d’espace.
-  const railTop: GaiaSidebarCommand[] = [
+  // The three pages of the console, in the order of the bar: its lines, and the commands of its rail, with the
+  // same pictograms and the same page in relief. « Espaces » is the page on the list, and stands above the page
+  // (« section ») on a fiche d’espace.
+  const pages = [
     { id: 'espaces', label: 'Espaces', icon: 'admin', href: '/', current: home ? true : !section ? 'section' : false },
     { id: 'service-ia', label: 'Service IA', icon: 'cle', href: '/service-ia', current: section === 'service-ia' },
     { id: 'avis', label: 'Avis', icon: 'avis', href: '/avis', current: section === 'avis' },
-  ];
-  // The initials of the rail open a menu with what the foot of the bar shows: who is signed in, and the way out.
-  const account = {
+  ] satisfies GaiaSidebarCommand[];
+  // The account (#346): the line at the foot of the bar and the initials of the rail show who is signed in and
+  // open the same menu, whose only entry is the way out. The console has nothing else to offer there: its
+  // account is the one set on the server. « Se déconnecter » sends the form below, with its token, and waits
+  // in the menu left open, as in the application (DESIGN.md, « Menu du compte »): « Déconnexion… », with the
+  // ring, until the page leaves.
+  const account: GaiaAccount = {
     initials: initialsOf(email),
     address: email,
     detail: 'Super administrateur',
-    action: (
-      <form className="provider-logout" action="/api/logout" method="post">
-        <input type="hidden" name="csrf" value={csrf} />
-        <ActionButton type="submit" variant="primary" fullWidth>Se déconnecter</ActionButton>
-      </form>
-    ),
+    entries: [{
+      id: 'sortie', label: 'Se déconnecter', icon: 'sortie', pendingLabel: 'Déconnexion…', pending: leaving,
+      onAction: () => { setLeaving(true); logout.current?.requestSubmit(); },
+    }],
   };
 
+  // The brand: the logo and « Console fournisseur » at the top of the bar; the logo alone in the band of a phone.
+  const brand = (place: 'bar' | 'band') => (
+    <a className="provider-brand" href="/" aria-label="Gaia — Console fournisseur">
+      <img src="/gaia.svg" alt="" />
+      {place === 'bar' && <span>Console fournisseur</span>}
+    </a>
+  );
+  // A page of the bar: in relief when it is the page shown or stands above it (« Espaces », on a fiche d’espace).
+  const line = ({ id, label, icon, href, current }: (typeof pages)[number]) => (
+    <a key={id} className="gaia-sidebar-item" href={href} data-current={current ? 'true' : undefined} aria-current={current === 'section' ? 'true' : current ? 'page' : undefined}>
+      <Pictogram name={icon} />
+      <span>{label}</span>
+    </a>
+  );
+
   return (
-    <GaiaSidebar
-      className="provider-sidebar"
-      label="Navigation principale"
-      // Under 60rem the bar of the console is on top of the page, behind « Menu »: nothing folds there.
-      topBarUnder="60rem"
-      defaultCollapsed={defaultCollapsed}
-      onCollapsedChange={sidebarPreference.remember}
-      keptCollapsed={sidebarPreference.collapsed}
-      onFollow={follow}
-      rail={{ top: railTop, bottom: [], account }}
-    >
-      <div className="provider-sidebar-open">
-        <div className="provider-sidebar-bar">
-          <a className="provider-brand" href="/" aria-label="Gaia — Console fournisseur">
-            <img src="/gaia.svg" alt="" />
-            <span>Console fournisseur</span>
-          </a>
-          <ActionButton
-            ref={toggle}
-            type="button"
-            variant="secondary"
-            className="provider-menu-toggle"
-            aria-expanded={open}
-            aria-controls="provider-sidebar-drawer"
-            onPress={() => setOpen((current) => !current)}
-          >
-            {open ? 'Fermer' : 'Menu'}
-          </ActionButton>
-        </div>
-        <div id="provider-sidebar-drawer" className="provider-sidebar-drawer" data-open={open ? 'true' : undefined}>
+    <>
+      <GaiaSidebar
+        className="provider-sidebar"
+        label="Navigation principale"
+        // Under 60rem the bar of the console is a drawer behind « Menu » (#348), the logo beside the button:
+        // nothing folds there.
+        drawer={{ label: 'Menu', band: brand('band') }}
+        topBarUnder="60rem"
+        defaultCollapsed={defaultCollapsed}
+        onCollapsedChange={sidebarPreference.remember}
+        keptCollapsed={sidebarPreference.collapsed}
+        onFollow={follow}
+        rail={{ top: pages, bottom: [] }}
+        account={account}
+      >
+        <div className="provider-sidebar-open">
+          <div className="provider-sidebar-bar">{brand('bar')}</div>
           <nav className="provider-nav" aria-label="Console fournisseur">
-            <a
-              className="gaia-sidebar-item"
-              href="/"
-              data-current={!section ? 'true' : undefined}
-              aria-current={home ? 'page' : !section ? 'true' : undefined}
-              onClick={() => setOpen(false)}
-            >
-              <Pictogram name="admin" />
-              <span>Espaces</span>
-            </a>
-            <a
-              className="gaia-sidebar-item"
-              href="/service-ia"
-              data-current={section === 'service-ia' ? 'true' : undefined}
-              aria-current={section === 'service-ia' ? 'page' : undefined}
-              onClick={() => setOpen(false)}
-            >
-              <Pictogram name="cle" />
-              <span>Service IA</span>
-            </a>
-            <a
-              className="gaia-sidebar-item"
-              href="/avis"
-              data-current={section === 'avis' ? 'true' : undefined}
-              aria-current={section === 'avis' ? 'page' : undefined}
-              onClick={() => setOpen(false)}
-            >
-              <Pictogram name="avis" />
-              <span>Avis</span>
-            </a>
+            {pages.map(line)}
           </nav>
+          {/* The menu of the account opens 8 px above the line of this foot: 17 px above the line of the account. */}
           <div className="provider-sidebar-footer">
-            <div className="provider-operator">
-              <span className="provider-operator-initials" aria-hidden="true">{initialsOf(email)}</span>
-              <div className="provider-operator-meta">
-                <span className="provider-operator-email" title={email}>{email}</span>
-                <span className="provider-operator-role">Super administrateur</span>
-              </div>
-            </div>
-            <form className="provider-logout" action="/api/logout" method="post">
-              <input type="hidden" name="csrf" value={csrf} />
-              <ActionButton type="submit" variant="secondary">Se déconnecter</ActionButton>
-            </form>
+            <GaiaAccountLine menuOffset={17} />
           </div>
         </div>
-      </div>
-    </GaiaSidebar>
+      </GaiaSidebar>
+      {/* Out of the bar, which leaves the page for the drawer of a phone and comes back. */}
+      <form ref={logout} action="/api/logout" method="post" hidden>
+        <input type="hidden" name="csrf" value={csrf} />
+      </form>
+    </>
   );
 }

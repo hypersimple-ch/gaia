@@ -1,3 +1,4 @@
+import { accountMenuOf } from './recette-account-menu.mjs';
 import { closesOn, keepsUnsavedText } from './recette-unsaved-text.mjs';
 
 // The whole trip of an avis d’utilisateur (#272), on the two espaces of the recette: the provider turns « Recueillir
@@ -13,7 +14,10 @@ export const feedbackMessage = 'Message fictif de la recette : le résumé de la
 // `collecting` turns collection on then off; `silent` stays off. Each one is { slug, origin, name }, `name` being
 // the name the console holds for the espace; `email`, the address of the person signed in to both espaces.
 export default async function replayFeedback(page, { supplier, email, workspaces: [collecting, silent] }) {
-  const opener = page.getByRole('button', { name: 'Donner votre avis', exact: true });
+  // « Donner votre avis » is an entry of the menu of the account (#345), which the line of the account opens at
+  // the foot of the bar; the fenêtre gives the focus back to that line.
+  const accountMenu = accountMenuOf(page);
+  const account = page.getByRole('button', { name: `Compte : ${email}`, exact: true });
   const feedbackSwitch = page.getByRole('switch', { name: 'Recueillir les avis', exact: true });
   // The field of the interrupteur is visually hidden: its label is what a pointer reaches.
   const feedbackSwitchLabel = page.locator('.gaia-switch').filter({ hasText: 'Recueillir les avis' });
@@ -26,13 +30,21 @@ export default async function replayFeedback(page, { supplier, email, workspaces
       await locator.elementHandle());
   }
 
-  // The chat of an espace, as the person signed in finds it; « Donner votre avis » shown or not.
+  // The fenêtre, opened from the menu of the account, which closes.
+  async function openFeedback() {
+    await accountMenu.choose('Donner votre avis');
+    await accountMenu.menu.waitFor({ state: 'detached' });
+  }
+
+  // The chat of an espace, as the person signed in finds it; « Donner votre avis » in the menu of the account or
+  // not, and nowhere else.
   async function expectCommand(workspace, shown, subject) {
     await page.goto(workspace.origin);
     await page.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
-    if (await opener.count() !== (shown ? 1 : 0)) {
+    if (await accountMenu.offers('Donner votre avis') !== shown) {
       throw Error(`${subject} : « Donner votre avis » ${shown ? 'absent' : 'présent'} dans ${workspace.name}`);
     }
+    if (await page.getByText('Donner votre avis', { exact: true }).count()) throw Error(`${subject} : « Donner votre avis » hors du menu du compte dans ${workspace.name}`);
   }
 
   // The interrupteur of the console as the espace answers it, checked or not, its change over.
@@ -85,34 +97,38 @@ export default async function replayFeedback(page, { supplier, email, workspaces
 
   // The person writes from the chat of the espace that now collects avis.
   await expectCommand(collecting, true, 'Recueil allumé');
-  await hydrated(opener);
-  await opener.click();
+  await openFeedback();
   const dialog = page.getByRole('dialog', { name: 'Votre avis sur Gaia', exact: true });
   const message = dialog.getByRole('textbox', { name: 'Votre message', exact: true });
   const send = dialog.getByRole('button', { name: 'Envoyer', exact: true });
   // Written and not sent, the message holds the dialog, which only « Annuler » closes (#343).
   await message.fill(feedbackMessage);
   await keepsUnsavedText(dialog, [message], 'Message tapé');
-  await closesOn('Annuler', dialog, opener, 'Message tapé');
+  await closesOn('Annuler', dialog, account, 'Message tapé');
   // Opened again, the field is empty; spaces alone are no text to keep.
-  await opener.click();
+  await openFeedback();
   if (await message.inputValue()) throw Error('« Votre avis sur Gaia » se rouvre avec le message abandonné');
   await message.fill('   ');
-  await closesOn('Échap', dialog, opener, 'Espaces seuls');
+  await closesOn('Échap', dialog, account, 'Espaces seuls');
 
-  // On a phone, « Navigation » stays open under the dialog, Escape included: the focus goes back to its command.
+  // On a phone the line of the account is in the drawer behind « Navigation » (#348): the fenêtre opens once the
+  // drawer has left, and gives the focus back to « Navigation », the line being out of the screen.
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
-  await opener.click();
+  const navigation = page.getByRole('button', { name: 'Navigation', exact: true });
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true });
+  await navigation.click();
+  await drawer.waitFor();
+  await openFeedback();
+  await dialog.waitFor();
+  if (await drawer.count()) throw Error('« Votre avis sur Gaia » ouvert au-dessus du tiroir « Navigation »');
   await message.fill(feedbackMessage);
   await keepsUnsavedText(dialog, [message], 'Message tapé à 390 px');
-  await closesOn('Annuler', dialog, opener, 'Message tapé à 390 px');
-  await page.getByRole('button', { name: 'Navigation', exact: true }).click();
+  await closesOn('Annuler', dialog, navigation, 'Message tapé à 390 px');
   await page.setViewportSize(viewport);
 
   // A sending that fails, never reaching the espace, keeps the message; the next one leaves.
-  await opener.click();
+  await openFeedback();
   await message.fill(feedbackMessage);
   const failing = `${collecting.origin}/api/feedback`;
   await page.route(failing, route => route.fulfill({ status: 503 }));

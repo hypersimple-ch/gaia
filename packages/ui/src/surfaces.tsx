@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { GaiaBrand, type GaiaBrandLogo } from "./brand";
+import { GaiaBrand, ScreenBrandProvider, type GaiaBrandLogo } from "./brand";
 import { ScreenThemeProvider } from "./screen-theme";
 import { brandingTheme } from "./theme";
 
@@ -27,7 +27,11 @@ export function GaiaScreen({ branding, children }: {
           <GaiaBrand name={branding.name} logo={branding.logo} lightLogo={branding.lightLogo} color={branding.color}
             showName={branding.showName} />
         )}
-        <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
+        <ScreenBrandProvider brand={branding?.kind === "enterprise"
+          ? { name: branding.name, logo: branding.logo, lightLogo: branding.lightLogo, color: branding.color, showName: branding.showName }
+          : null}>
+          <ScreenThemeProvider theme={theme}>{children}</ScreenThemeProvider>
+        </ScreenBrandProvider>
       </div>
     </div>
   );

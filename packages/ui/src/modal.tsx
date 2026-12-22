@@ -89,8 +89,8 @@ export function GaiaModalPresence<T>({ value, children, onExited: exited }: {
   );
 }
 
-// Rendered inside the window: tells its GaiaModalPresence when the window has left the page.
-function ExitNotice({ onExited }: { onExited: () => void }) {
+// Rendered inside a window: tells, when the window has left the page (a GaiaModalPresence, the drawer of the bar).
+export function ExitNotice({ onExited }: { onExited: () => void }) {
   const latest = useRef(onExited);
   useEffect(() => { latest.current = onExited; }, [onExited]);
   useEffect(() => () => latest.current(), []);

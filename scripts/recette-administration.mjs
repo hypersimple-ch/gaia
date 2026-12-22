@@ -16,6 +16,29 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   const creditsApi = `${origin}/api/admin/credits`;
   const button = (root, name) => root.getByRole('button', { name, exact: true });
   const link = (root, name) => root.getByRole('link', { name, exact: true });
+  // « Administration » is an entry of the menu of the account (#345), for an administrateur d’entreprise only. The
+  // line of the account, at the foot of the bar, opens that menu, once React answers a press. (As
+  // recette-account-menu.mjs, written here: this scenario is serialized whole, see above.)
+  const accountMenu = root => root.getByRole('menu', { name: 'Compte', exact: true });
+  const administrationEntry = root => accountMenu(root).getByRole('menuitem', { name: 'Administration', exact: true });
+  async function openAccountMenu(root) {
+    const opener = root.getByRole('button', { name: /^Compte : / });
+    await opener.waitFor();
+    await root.waitForFunction(element => Object.keys(element).some(key => key.startsWith('__reactProps$')), await opener.elementHandle());
+    await opener.click();
+    await accountMenu(root).waitFor();
+  }
+  async function openAdministration(root) {
+    await openAccountMenu(root);
+    await administrationEntry(root).click();
+  }
+  async function offersAdministration(root) {
+    await openAccountMenu(root);
+    const offered = await administrationEntry(root).count() > 0;
+    await root.keyboard.press('Escape');
+    await accountMenu(root).waitFor({ state: 'detached' });
+    return offered;
+  }
   const rowAction = (address, name) => button(row(page, address), name);
   const row = (root, address) => root.getByRole('row').filter({ has: root.getByText(address, { exact: true }) });
   const address = root => root.getByLabel('Adresse e-mail', { exact: true });
@@ -356,10 +379,10 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
       await users.getByText(cachedAddress, { exact: true }).waitFor();
     });
     await link(target, 'Espace de travail').click();
-    // The chat is loaded, its styles too: before them, the bar and its rail (#326) both name « Administration ».
+    // The chat is loaded, its styles too: before them, the bar and its rail (#326) both show the account.
     await target.waitForURL(new URL('/', url).href);
     await delayed(target, usersApi, null, async release => {
-      await link(target, 'Administration').click();
+      await openAdministration(target);
       await target.getByText('Chargement des membres et des invitations…', { exact: true }).waitFor();
       if (await users.count()) throw Error('Une nouvelle visite a réutilisé les données précédentes.');
       release();
@@ -847,7 +870,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
 
     await editLimit(page, '132');
     await page.goto(otherOrigin);
-    await link(page, 'Administration').click();
+    await openAdministration(page);
     await link(page, 'Crédits').click();
     await page.getByRole('heading', { name: 'Enveloppe de crédits IA', exact: true }).waitFor();
     await limitInput(page).waitFor({ state: 'detached' });
@@ -874,7 +897,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
   try {
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto(origin);
-    await link(page, 'Administration').click();
+    await openAdministration(page);
     await page.waitForURL(`${origin}/administration`);
     const administrationUrl = page.url();
     const members = grid(page, 'Membres');
@@ -1305,7 +1328,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     const signInResponse = await signedIn;
     if (!signInResponse.ok()) throw Error(`Connexion du membre refusée (${signInResponse.status()}).`);
     await member.getByRole('textbox', { name: 'Votre message', exact: true }).waitFor();
-    if (await link(member, 'Administration').count()) throw Error('L’autorisation designer donne accès à l’administration.');
+    if (await offersAdministration(member)) throw Error('L’autorisation designer donne accès à l’administration.');
     await page.reload();
     const activated = row(page, email);
     await activated.getByText('Designer', { exact: true }).waitFor();
@@ -1358,7 +1381,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.waitForURL(administrationUrl);
     await activated.getByText('Administrateur', { exact: true }).waitFor();
     await member.reload();
-    await link(member, 'Administration').click();
+    await openAdministration(member);
     await member.waitForURL(administrationUrl);
 
     await rowAction(email, 'Modifier les droits').click();
@@ -1381,7 +1404,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await activated.getByText('Designer', { exact: true }).waitFor({ state: 'detached' });
     await member.reload();
     await member.waitForURL(`${origin}/`);
-    if (await link(member, 'Administration').count()) throw Error('Le retrait du rôle laisse l’accès administratif ouvert.');
+    if (await offersAdministration(member)) throw Error('Le retrait du rôle laisse l’accès administratif ouvert.');
 
     await checkCredits(administrationUrl);
 
@@ -1399,7 +1422,7 @@ export default async function replayAdministration(page, [origin, otherOrigin]) 
     await page.setViewportSize({ width: 1366, height: 900 });
     await assertColumns(journal, ['Date', 'Par', 'Changement', 'Adresse concernée']);
     await page.goto(otherOrigin);
-    await link(page, 'Administration').click();
+    await openAdministration(page);
     await link(page, 'Journal').click();
     await journalAddress('direction@example.invalid').first().waitFor();
     if (await page.getByText(email, { exact: true }).count() || await page.getByText(typo, { exact: true }).count()) {

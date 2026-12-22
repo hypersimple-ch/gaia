@@ -490,9 +490,13 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
   // descent, which leave room above and below the letters: a tight line height, or a line Chromium sets a
   // pixel off the middle of its box, eats into that room without cutting a letter. A hidden, visually hidden
   // or exempted text, and the value of a field, are left out, and so is the name of the company when it ends in
-  // « … » because it needs to (see neededEllipsis).
+  // « … » because it needs to (see neededEllipsis). The edge of the screen clips no text of what is out of reach
+  // under an open modal box: a drawer pushes the page aside, past that edge, for as long as it is open. Without
+  // such a box, a text that is inert or hidden from assistive technologies is seen all the same, and is cut as
+  // it looks.
   function clippedTexts() {
     const found = [];
+    const boxes = openModalBoxes();
     const logoShown = Boolean(logo) && [...document.querySelectorAll('img')]
       .some((image) => image.src === logo && image.complete && image.naturalWidth > 0 && (shown(image) || maskOf(image)));
     const range = document.createRange();
@@ -505,7 +509,8 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
         range.selectNodeContents(text);
         return [...range.getClientRects()];
       });
-      const across = clipOf(element, 'x');
+      const box = clipOf(element, 'x');
+      const across = box?.screen && unseen(element) && boxes.some((modal) => !modal.contains(element)) ? null : box;
       const down = clipOf(element, 'y');
       const cutDown = (line) => down && Math.max(0, down.top - line.top) + Math.max(0, line.bottom - down.bottom) > line.height / 4 + 0.05;
       const cut = lines.some((line) => (across && (line.left < across.left - 0.5 || line.right > across.right + 0.5)) || cutDown(line));
@@ -536,7 +541,7 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
       if (overflow === 'visible') continue;
       if (!['hidden', 'clip'].includes(overflow)) return null;
       if (node === document.documentElement || node === document.body) {
-        return axis === 'x' ? { left: -window.scrollX, right: document.documentElement.clientWidth - window.scrollX } : null;
+        return axis === 'x' ? { left: -window.scrollX, right: document.documentElement.clientWidth - window.scrollX, screen: true } : null;
       }
       const { left, top } = node.getBoundingClientRect();
       const [x, y] = [left + node.clientLeft, top + node.clientTop];
@@ -773,6 +778,10 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
       const found = [];
       for (const element of candidates.filter((candidate) => atRest.has(candidate) && candidate.isConnected)) {
         pressTab();
+        // A box that holds the focus in (a modal dialog, a drawer) answers the key by moving the focus itself,
+        // maybe to this very control, as a script does: without a ring, after a click. The control gives the
+        // focus up, to take it as the keyboard gives it.
+        if (document.activeElement === element) element.blur();
         element.focus({ preventScroll: true, focusVisible: true });
         await settle();
         if (document.activeElement !== element) continue;
@@ -1000,6 +1009,13 @@ async function collect({ components, exceptions, focusExceptions = [], interacti
   // Out of reach: inert, or hidden from assistive technologies, as what lies under a modal dialog is.
   function unseen(element) {
     return Boolean(element.closest('[inert], [aria-hidden="true"]'));
+  }
+
+  // The modal boxes open on the page: a dialog shown and itself within reach, which holds the rest of the page
+  // out of reach (a dialog, a drawer). React Aria writes no aria-modal: it makes what lies under its box inert.
+  function openModalBoxes() {
+    return [...document.querySelectorAll('dialog:modal, [aria-modal="true"], [role="dialog"], [role="alertdialog"]')]
+      .filter((box) => shown(box) && !unseen(box));
   }
 
   // Inside a clipped box of at most one pixel, as a visually hidden control or text is.

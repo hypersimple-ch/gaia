@@ -163,14 +163,18 @@ console.log(JSON.stringify({ origin: 'https://' + slug + '.localhost:${tenantPor
     browser = await chromium.launch(restoresPages ? { channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] } : {});
     const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
 
-    await page.goto(origin);
-    await page.getByLabel('Adresse e-mail', { exact: true }).fill(email);
-    await page.getByRole('button', { name: 'Continuer', exact: true }).click();
-    await page.getByLabel('Mot de passe', { exact: true }).fill(password);
-    await page.getByLabel('Mot de passe', { exact: true }).press('Enter');
-    await page.waitForURL(`${origin}/`);
+    // Signs the fournisseur in, from the connexion: at the start, and again for a recipe that signed out.
+    const signIn = async () => {
+      await page.goto(origin);
+      await page.getByLabel('Adresse e-mail', { exact: true }).fill(email);
+      await page.getByRole('button', { name: 'Continuer', exact: true }).click();
+      await page.getByLabel('Mot de passe', { exact: true }).fill(password);
+      await page.getByLabel('Mot de passe', { exact: true }).press('Enter');
+      await page.waitForURL(`${origin}/`);
+    };
+    await signIn();
 
-    return { directory, origin, orionOrigin, tenantPort, tenantState, page, close };
+    return { directory, origin, orionOrigin, tenantPort, tenantState, page, signIn, close };
   } catch (error) {
     await close();
     throw error;

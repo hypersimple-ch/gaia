@@ -11,7 +11,7 @@
 // the console is also shown on a large screen (`grandEcran`, see screens.mjs).
 import { answered, held, kept } from './answers.mjs';
 import * as fournisseur from './console.mjs';
-import { dialogLeft, folded } from './screens.mjs';
+import { dialogLeft, folded, openDrawer } from './screens.mjs';
 
 // Who a console screen can be shown to, signed in.
 export const consoleSessions = ['fournisseur'];
@@ -80,6 +80,8 @@ async function notFoundShown(page) {
 
 // The row of an espace in the list.
 const row = (page, espace) => page.getByRole('row').filter({ hasText: espace.nom });
+// The menu of the account (#346), open above its line or right of the rail.
+const accountMenu = (page) => page.getByRole('menu', { name: 'Compte', exact: true });
 
 // The list of espaces, each with its follow-up, once React has hydrated its rows and the controls above them.
 async function listed(page) {
@@ -598,26 +600,48 @@ export const consoleScreens = [
         },
       },
       {
-        // On a phone, the navigation of the console is in a drawer that « Menu » opens; on a laptop, it is
-        // always shown in the sidebar.
+        // On a phone, « Menu » opens the bar of the console as a drawer that pushes the page (#348); on a
+        // laptop, the bar is beside the page.
         etat: 'menu ouvert', variante: 'tiroir Menu',
         largeurs: [390],
         async reached(page) {
           await listed(page);
-          await page.getByRole('button', { name: 'Menu', exact: true }).click();
+          await openDrawer(page, 'Menu');
           await page.getByRole('navigation', { name: 'Console fournisseur' }).getByRole('link', { name: 'Service IA' }).waitFor();
-          await page.getByRole('button', { name: 'Fermer', exact: true }).waitFor();
+        },
+      },
+      {
+        // The line of the account, at the foot of the open bar (#346): its menu above it, with the address,
+        // « Super administrateur » and one line of menu, « Se déconnecter ». On a phone the bar is the drawer behind « Menu ».
+        etat: 'menu ouvert', variante: 'compte',
+        async reached(page) {
+          await listed(page);
+          await openDrawer(page, 'Menu');
+          await page.getByRole('button', { name: /^Compte : / }).click();
+          await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
+        },
+      },
+      {
+        // « Se déconnecter » pressed: the menu stays open, its entry waits with the ring (« Déconnexion… ») until
+        // the page leaves. A native form: its request kept, the page stays as it shows itself once submitted.
+        etat: 'attente', variante: 'déconnexion', largeurs: [1366],
+        reponses: { 'POST /api/logout': kept },
+        async reached(page) {
+          await listed(page);
+          await page.getByRole('button', { name: /^Compte : / }).click();
+          await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).click();
+          await accountMenu(page).getByRole('menuitem', { name: 'Déconnexion…' }).waitFor();
         },
       },
       // The sidebar folded into its rail (#334), which exists on a laptop only: « Espaces » in relief.
       { etat: 'repos', variante: 'barre repliée', largeurs: [1366], reached: folded(listed) },
       {
-        // The initials of the rail: the address, « Super administrateur » and « Se déconnecter ».
+        // The initials of the rail open the same menu of the account, right of the rail.
         etat: 'menu ouvert', variante: 'compte depuis la bande', largeurs: [1366],
         async reached(page) {
           await folded(listed)(page);
           await page.getByRole('button', { name: /^Compte : / }).click();
-          await page.getByRole('dialog', { name: 'Compte' }).getByRole('button', { name: 'Se déconnecter' }).waitFor();
+          await accountMenu(page).getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
         },
       },
     ],

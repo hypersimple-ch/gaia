@@ -434,11 +434,18 @@ components:
     typography: "{typography.body-small}"
     rounded: "{rounded.controle}"
     padding: "6px 14px"
-  # « Navigation », qui ouvre la barre latérale au téléphone.
+  # Bouton à pictogramme seul (`barre`) qui ouvre le tiroir de navigation au téléphone : « Navigation » dans l’application, « Menu » dans la console.
   navigation-toggle:
     textColor: "{colors.obsidienne}"
-    minHeight: "44px"
-    padding: "0 10px"
+    rounded: "{rounded.controle}"
+    size: "44px"
+  # Tiroir de navigation, au téléphone : l’écran moins 64 px, au plus 360 px. Fond : celui de la barre, de `barre-haut` à `barre-bas`.
+  navigation-drawer:
+    borderColor: "{colors.barre-filet}"
+    borderWidth: "0 1px 0 0"
+  # Bout de page resté visible à droite du tiroir, sous le voile des dialogues : un appui referme le tiroir. Ni contour ni marge.
+  navigation-drawer-page:
+    padding: "0"
   # Champ de renommage dans une ligne de l’historique.
   sidebar-item-field:
     backgroundColor: "{colors.blanc}"
@@ -576,6 +583,17 @@ components:
     textColor: "{colors.rouge-texte}"
     rounded: "{rounded.element-de-menu}"
     padding: "8px 10px"
+  # Entrée du menu du compte : une ligne de menu de 32 px avec son pictogramme, 44 px sur téléphone.
+  account-menu-item:
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.element-de-menu}"
+    minHeight: "32px"
+    padding: "6px 10px"
+  account-menu-item-telephone:
+    textColor: "{colors.obsidienne}"
+    rounded: "{rounded.element-de-menu}"
+    minHeight: "44px"
+    padding: "6px 10px"
   tab:
     textColor: "{colors.gris-texte}"
     typography: "{typography.label}"
@@ -824,11 +842,13 @@ selecteurs:
   source-number: prevue
   brand-name: [".gaia-brand-name"]
   sidebar-item: [".chat-history-row:not([data-selected], [data-editing])", ".workspace-nav-link:not([aria-current], .workspace-destinations > *)", '.gaia-sidebar-item:not([data-current="true"])']
-  sidebar-item-selected: [".chat-history-row[data-selected]:not([data-editing])", ".workspace-nav-link[aria-current]", '.gaia-sidebar-item[data-current="true"]']
+  sidebar-item-selected: [".chat-history-row[data-selected]:not([data-editing])", '.gaia-sidebar-item[data-current="true"]']
   history-title: [".chat-history-row > button:first-child:not([aria-current])"]
   history-title-selected: [".chat-history-row > button:first-child[aria-current]"]
   history-delete-all: [".chat-delete-all"]
-  navigation-toggle: [".workspace-navigation-toggle"]
+  navigation-toggle: [".gaia-drawer-toggle"]
+  navigation-drawer: [".gaia-drawer"]
+  navigation-drawer-page: [".gaia-drawer-page"]
   sidebar-item-field: [".gaia-title-field[data-multiline] .gaia-title-field-input:not([readonly])"]
   sidebar-item-field-pending: [".gaia-title-field[data-multiline] .gaia-title-field-input[readonly]"]
   sidebar-rail: [".gaia-sidebar-rail"]
@@ -845,7 +865,7 @@ selecteurs:
   tooltip: [".chat-tooltip", ".gaia-tooltip"]
   menu: [".gaia-dropdown", ".chat-history-popover", ".chat-model-popover", ".gaia-select-popover"]
   menu-item:
-    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible], [data-destructive])"
+    - ".gaia-dropdown-item:not([data-hovered], [data-focus-visible], [data-destructive], .gaia-account-menu-item)"
     - '.chat-history-popover [role="menuitem"]:not([data-focused], [data-destructive])'
     - ".chat-model-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
     - ".gaia-select-popover .react-aria-ListBoxItem:not([data-selected], [data-hovered])"
@@ -855,9 +875,10 @@ selecteurs:
     - ".chat-model-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
     - ".gaia-select-popover .react-aria-ListBoxItem:is([data-selected], [data-hovered])"
   menu-item-destructive: [".gaia-dropdown-item[data-destructive]", '.chat-history-popover [role="menuitem"][data-destructive]']
+  account-menu-item: [".gaia-account-menu-item:not([data-hovered], [data-focus-visible])"]
   tab: ['.gaia-tab-navigation > a:not([aria-current="page"])']
   tab-selected: ['.gaia-tab-navigation > a[aria-current="page"]']
-  avatar: [".workspace-avatar", ".gaia-sidebar-avatar"]
+  avatar: [".gaia-sidebar-avatar"]
   search-result: [".chat-result"]
   search-highlight: [".chat-result mark"]
   alert-info: [".notice:not([data-error], [data-note])"]
@@ -869,7 +890,7 @@ selecteurs:
   action-confirmation: [".gaia-action-toast:not([data-error])"]
   list-search-field: [".chat-history-search:not([data-active], :focus-within)", ".workspace-destinations > .workspace-nav-link"]
   list-search-field-active: [".chat-history-search:is([data-active], :focus-within)"]
-  account-button: [".workspace-account summary"]
+  account-button: [".gaia-account-line"]
   info-popover: [".gaia-info-popover"]
   search-field: [".gaia-search-input"]
   select: [".gaia-select-trigger:not(.inventory-state *)"]
@@ -903,6 +924,12 @@ exceptions:
   - selecteur: ".chat-history-row > button:first-child"
     regle: "distinction-desactive"
     raison: "Conversations de l'historique, bloquées le court instant où un message part : elles gardent leur aspect, par décision du responsable du design (#317)."
+  - selecteur: ".gaia-account-identity > span"
+    regle: "texte-coupe"
+    raison: "Adresse de la ligne du compte : sur une ligne, finie par « … » quand elle dépasse ; l'adresse entière est en tête du menu du compte (#345)."
+  - selecteur: ".gaia-drawer-page"
+    regle: "contraste-controle"
+    raison: "Bout de page à droite du tiroir de navigation : il se reconnaît au voile des dialogues qui le couvre (obsidienne à 32 %, sous 3:1), sans contour (#348)."
 ---
 
 # Design System: Gaia
@@ -929,7 +956,11 @@ une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « lign
 choisie » (`0 1px 2px` à 20 %, `0 3px 8px` à 14 %), dans l’application comme dans la
 console. C’est la seule ligne de la barre qui porte une ombre.
 
-**Barre latérale repliée.** Sur ordinateur, dans l’application comme dans la console, un bouton à pictogramme seul (`barre`), en haut à droite de la barre à la hauteur de la marque, replie la barre en une bande de 64 px ; son nom et son infobulle disent « Replier la barre latérale » ou « Afficher la barre latérale ». La bande garde les commandes de la barre, dans son ordre, en boutons de 40 px : en haut ce même bouton, puis « Rechercher » et « Nouvelle conversation », blanc et cerclé comme dans la barre ; en bas « Espace de travail », « Administration », « Réglages », « Donner votre avis » et les initiales du compte. Dans la console : « Espaces », « Service IA » et « Avis », puis les initiales. La bande ne montre pas de logo. Chaque commande fait son travail sans rouvrir la barre ; seul le bouton `barre` la rouvre, et le focus le suit quand il change de place. Une infobulle à droite de la bande donne le libellé de chaque commande (l’adresse pour les initiales) ; les initiales ouvrent le menu du compte à droite de la bande. La page en cours porte la pastille en relief de la barre. Barre ouverte ou repliée, un second appui sur la commande de la page ou de ce qui est ouvert ramène là où l’on était ; Échap fait de même pour ce qui s’ouvre un moment (la recherche, une nouvelle conversation encore vide, le menu du compte, un dialogue), jamais pour une page entière, et ne replie jamais la barre. Rien ne ramène en arrière si un texte non enregistré se perdrait. De retour dans une conversation, le curseur est dans la zone de saisie ; sur une autre page, le focus va sur son titre ; un menu et un dialogue le rendent à leur commande. La barre est ouverte à la première visite et garde son état d’une visite à l’autre. Elle se replie en `sortie` et s’ouvre en `entree`, la barre et la bande se remplaçant en fondu de 150 ms ; en mouvement réduit, la largeur change d’un coup et seul le fondu reste (200 ms à l’ouverture, 150 ms à la fermeture). Sur téléphone, rien ne change : la barre reste en haut. En couleurs forcées, chaque bouton de la bande a son contour, et la page en cours un contour de 2 px dans la couleur de sélection.
+**Barre latérale repliée.** Sur ordinateur, dans l’application comme dans la console, un bouton à pictogramme seul (`barre`), en haut à droite de la barre à la hauteur de la marque, replie la barre en une bande de 64 px ; son nom et son infobulle disent « Replier la barre latérale » ou « Afficher la barre latérale ». La bande garde les commandes de la barre, dans son ordre, en boutons de 40 px : en haut ce même bouton, puis « Rechercher » et « Nouvelle conversation », blanc et cerclé comme dans la barre ; en bas « Espace de travail » (hors du chat) et les initiales du compte. Dans la console : « Espaces », « Service IA » et « Avis », puis les initiales. La bande ne montre pas de logo. Chaque commande fait son travail sans rouvrir la barre ; seul le bouton `barre` la rouvre, et le focus le suit quand il change de place. Entrée et Espace activent les liens de la barre et de la bande. Une infobulle à droite de la bande donne le libellé de chaque commande (l’adresse pour les initiales) ; les initiales ouvrent le menu du compte à droite de la bande. La page en cours porte la pastille en relief de la barre. Barre ouverte ou repliée, un second appui sur la commande de la page ou de ce qui est ouvert ramène là où l’on était ; Échap fait de même pour ce qui s’ouvre un moment (la recherche, une nouvelle conversation encore vide, le menu du compte, un dialogue), jamais pour une page entière, et ne replie jamais la barre. Rien ne ramène en arrière si un texte non enregistré se perdrait. De retour dans une conversation, le curseur est dans la zone de saisie ; sur une autre page, le focus va sur son titre ; un menu et un dialogue le rendent à leur commande. La barre est ouverte à la première visite et garde son état d’une visite à l’autre. Elle se replie en `sortie` et s’ouvre en `entree`, la barre et la bande se remplaçant en fondu de 150 ms ; en mouvement réduit, la largeur change d’un coup et seul le fondu reste (200 ms à l’ouverture, 150 ms à la fermeture). Sur téléphone, la barre est un tiroir. En couleurs forcées, chaque bouton de la bande a son contour, et la page en cours un contour de 2 px dans la couleur de sélection.
+
+**Tiroir de navigation.** Sous 48rem dans l’application et 60rem dans la console, un bouton à pictogramme seul (`barre`, 44 px), à gauche de la marque, ouvre la barre en tiroir depuis la gauche : l’écran moins 64 px, au plus 360 px, sur toute la hauteur. Il pousse la page, dont 64 px restent visibles sous le voile des dialogues ; un appui sur ce bout de page, Échap, un glissement vers la gauche ou un choix le referment. Il entre en `entree` et sort en `sortie`, et suit le doigt qui le glisse. En mouvement réduit, il apparaît en fondu de 200 ms par-dessus la page immobile et part en fondu de 150 ms, sans glissement.
+
+**Menu du compte.** Au bas de la barre, la ligne du compte montre la pastille des initiales, l’adresse, une ligne de détail et le pictogramme `chevrons`. Un appui ouvre le menu du compte au-dessus d’elle, aussi large qu’elle, à 8 px du filet ; les initiales de la bande ouvrent le même menu à sa droite. En tête, en `gris-texte`, l’adresse et la ligne de détail ; puis des lignes de menu avec leur pictogramme, jamais un bouton (44 px sur téléphone). Dans la console, une seule entrée : « Se déconnecter ». Dans l’application : « Réglages », « Administration » (administrateurs d’entreprise), « Donner votre avis » (si l’espace recueille les avis), un filet, puis « Se déconnecter ». L’entrée de la page affichée ne porte aucune marque. Pendant la déconnexion, le menu reste ouvert et l’entrée dit « Déconnexion… » avec l’anneau.
 
 **Marque de l'espace.** Sur la page de connexion comme en haut de la barre latérale, le
 logo de l'entreprise s'affiche seul, sauf si la case « Afficher aussi le nom de

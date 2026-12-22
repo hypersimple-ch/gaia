@@ -36,6 +36,13 @@
   --blanc: #fff;
   /* Default height of a control; the console and the panels set their own. */
   --gaia-control-height: 2.75rem;
+  /* The veil of the dialogs (DESIGN.md: obsidienne at 32 %): over the page behind a dialog, and over what the
+     drawer of a phone leaves of it. */
+  --gaia-veil: rgb(15 17 21 / 32%);
+  /* The width of the drawer of a phone (DESIGN.md, « Tiroir de navigation »): the screen less 64 px, 360 px at
+     most. Its 100 % is read where the width is used: the frame of the drawer, for the drawer in it and for what
+     the frame slides by, and the screen, for what the page slides by. Both boxes are as wide as the screen. */
+  --gaia-drawer-width: min(100% - 4rem, 22.5rem);
 }
 
 body {
@@ -1069,13 +1076,14 @@ body {
 /* Keep the pending control as the pointer target: a second click must not blur it to the page. */
 .gaia-action-button[data-pending] { pointer-events: auto; cursor: wait; opacity: 0.65; }
 
-.gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
+.gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]),
+.gaia-drawer-frame :is(a, button, input):is(:focus-visible, [data-focus-visible]) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 /* Keep text links underlined by default; control variants override the decoration. */
-:where(.gaia-screen) a { text-decoration: underline; text-underline-offset: 0.15em; }
+:where(.gaia-screen, .gaia-drawer-frame) a { text-decoration: underline; text-underline-offset: 0.15em; }
 
 .gaia-dropdown {
   --accent: var(--gaia-accent, var(--nuit));
@@ -1144,7 +1152,7 @@ body {
   place-items: center;
   overflow: auto;
   padding: 1rem;
-  background: rgb(15 17 21 / 32%);
+  background: var(--gaia-veil);
   overscroll-behavior: contain;
 }
 /* A dialog enters in a spring without bounce (DESIGN.md, motion : entree): its veil darkens and the window grows from
@@ -1529,7 +1537,8 @@ body:has(.auth-panel) .gaia-action-toast-close {
 }
 
 @media (forced-colors: active) {
-  .gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
+  .gaia-screen :is(a, button, input):is(:focus-visible, [data-focus-visible]),
+  .gaia-drawer-frame :is(a, button, input):is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
 
   .gaia-readonly-control[data-layout="inline"]:has(> .gaia-input[tabindex="-1"]):has(> .gaia-readonly-trailing :is(:focus-visible, [data-focus-visible])) {
     border-color: Highlight;
@@ -2125,10 +2134,67 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
   font-size: 0.875rem;
   font-weight: 600;
 }
-/* The menu of the account, right of the rail (DESIGN.md, menu): who is signed in, then what the menu offers. */
-.gaia-sidebar-account { display: grid; gap: 0.375rem; outline: none; }
-.gaia-sidebar-account-identity { display: grid; gap: 0.125rem; padding: 0.5rem 0.625rem 0.375rem; font-size: 0.875rem; overflow-wrap: anywhere; }
-.gaia-sidebar-account-identity > small { color: var(--muted); font-size: 0.8125rem; }
+
+/* The line of the account, at the foot of the open bar (DESIGN.md, account-button and « Menu du compte », #345):
+   the initials in their pill, the address over a line of detail, and `chevrons`. The pill is centred on the
+   pictograms of the lines of the bar (18 px, 15 px from their edge). Under the mouse the hover of a line of the
+   bar, which the line keeps while its menu is open: it shows what opened it. */
+.gaia-account-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  inline-size: 100%;
+  min-block-size: 3rem;
+  padding: 6px 8px 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  cursor: pointer;
+  /* DESIGN.md, motion : changement. */
+  transition: background-color 150ms ease;
+}
+.gaia-account-line:is([data-hovered], [aria-expanded="true"]) { background-color: var(--gaia-sidebar-hover, var(--survol-barre)); }
+.gaia-account-line > .gaia-sidebar-avatar { flex: none; }
+.gaia-account-line > svg { flex: none; color: var(--muted); pointer-events: none; }
+.gaia-account-identity { display: grid; flex: 1; gap: 1px; min-inline-size: 0; }
+.gaia-account-identity > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Lines of text of 21 and 20 px: the line of the account is 54 px high with its detail, a whole number, so that
+   its menu stands to the pixel above it. */
+.gaia-account-identity > span { font-weight: 500; line-height: 1.3125rem; }
+.gaia-account-identity > small { color: var(--muted); font-size: 0.8125rem; line-height: 1.25rem; }
+/* On the background of its hover the line of detail takes the colour of the text, as the button that folds the
+   bar does: gris-texte on survol-barre is under 4,5:1. */
+.gaia-account-line:is([data-hovered], [aria-expanded="true"]) small { color: var(--foreground); }
+
+/* The menu of the account (DESIGN.md, menu and menu-item): the window and the lines of a GaiaDropdown. From the
+   line of the account it is as wide as it; from the initials of the rail it keeps the width of a menu. In its
+   head, in grey, who is signed in; each entry has its pictogram of 18 px in grey, or the ring while it waits.
+   Its lines of text are 1.4 high: an entry is 32 px. */
+.gaia-account-menu { line-height: 1.4; }
+/* As wide as the line of the account, on a phone too: the line already stands within the screen. */
+.gaia-account-menu[data-from="line"] { inline-size: var(--trigger-width); max-inline-size: none; }
+.gaia-account-menu-head {
+  display: grid;
+  gap: 1px;
+  margin-block-end: 2px;
+  padding: 0.5rem 0.625rem 0.375rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.gaia-account-menu-head > small { font-size: 0.8125rem; }
+.gaia-account-menu-item { gap: 0.625rem; }
+.gaia-account-menu-item > svg { flex: none; inline-size: 1.125rem; block-size: 1.125rem; color: var(--muted); }
+.gaia-account-menu-item > .gaia-spinner { flex: none; margin: 1px; }
+.gaia-account-menu-item[data-pending] { cursor: default; }
+/* On a phone an entry of the menu of the account is 44 px high (DESIGN.md, « Menu du compte »). */
+@media (width <= 48rem) {
+  .gaia-dropdown .gaia-account-menu-item { min-block-size: 2.75rem; }
+}
 
 /* The button that folds the bar and shows it again: one button, 12 px from the right edge of the frame, its
    middle 40 px from the top in both states, so that it only moves sideways. Open, a pictogram button of the
@@ -2139,7 +2205,7 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 .gaia-sidebar[data-collapsed] > .gaia-sidebar-toggle { inset-block-start: 1.25rem; }
 
 @supports (corner-shape: squircle) {
-  .gaia-sidebar-rail-item, .gaia-sidebar-toggle { border-radius: 999px; corner-shape: squircle; }
+  .gaia-sidebar-rail-item, .gaia-sidebar-toggle, .gaia-account-line { border-radius: 999px; corner-shape: squircle; }
 }
 
 /* The bar folds in sortie and opens in entree (DESIGN.md, motion): the frame changes width, the work area
@@ -2172,23 +2238,144 @@ a.gaia-table-action:hover:not([aria-disabled="true"]) { font-weight: 650; }
 @media (forced-colors: active) {
   .gaia-sidebar-rail-item { border: 1px solid ButtonText; }
   .gaia-sidebar-rail-item[aria-current] { border: 2px solid Highlight; }
+  /* The line of the account has its contour too, drawn inside it: its measures stay those of its entry. */
+  .gaia-account-line { outline: 1px solid ButtonText; outline-offset: -1px; }
 }
 
-/* Under the width where its application puts the bar on top of the page, nothing changes: no button, no rail,
-   and the bar in the flow of the page, even for a browser that kept it folded on a computer. That width is
-   48rem for the application and 60rem for the console, which says so (GaiaSidebar, topBarUnder). */
+/* Under the width where its application puts the bar on top of the page, the bar is a drawer (DESIGN.md,
+   « Tiroir de navigation », #348): nothing folds, even for a browser that kept the bar folded on a computer. That
+   width is 48rem for the application and 60rem for the console, which says so (GaiaSidebar, topBarUnder). The
+   sidebar is then a band: the button of the drawer, then what its application shows beside it. */
+.gaia-drawer-toggle {
+  display: none;
+  place-items: center;
+  flex: none;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+  /* DESIGN.md, motion : appui, changement. */
+  transition: transform 100ms ease-out, background-color 150ms ease;
+}
+.gaia-drawer-toggle > svg { inline-size: 1.25rem; block-size: 1.25rem; pointer-events: none; }
+.gaia-drawer-toggle[data-pressed] { transform: scale(0.97); }
+.gaia-drawer-toggle:where([data-hovered]) { background-color: var(--gaia-sidebar-hover, var(--survol-barre)); }
+.gaia-sidebar-band { display: none; }
+@supports (corner-shape: squircle) {
+  .gaia-drawer-toggle { border-radius: 999px; corner-shape: squircle; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaia-drawer-toggle { transition: none; }
+  .gaia-drawer-toggle[data-pressed] { transform: none; }
+}
+
+/* The drawer: a layer over the screen, under the dialogs and the notifications. Its frame holds the drawer
+   itself (the screen less 64 px, 360 px at most, with the background and the line of the bar) and, beside it,
+   what is left of the page: a button under the veil of the dialogs. The page is pushed by the width of the
+   drawer; nothing of it passes the edge of the screen. */
+.gaia-drawer-overlay { position: fixed; inset: 0; z-index: 99; display: none; overflow: clip; }
+.gaia-drawer-frame {
+  --accent: var(--gaia-accent, var(--nuit));
+  --accent-foreground: var(--gaia-accent-text, var(--blanc));
+  --focus: color-mix(in srgb, var(--accent), #0f1115 48%);
+  --field-border: var(--gaia-field-border, var(--gris-champ));
+  display: flex;
+  inline-size: 100%;
+  block-size: 100%;
+  color: var(--foreground);
+}
+.gaia-drawer-keys { display: contents; }
+.gaia-drawer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  inline-size: var(--gaia-drawer-width);
+  block-size: 100%;
+  border-inline-end: 1px solid #ebeef2;
+  outline: none;
+  background: linear-gradient(180deg, var(--gaia-sidebar-top, var(--sidebar-top)), var(--gaia-sidebar-bottom, var(--sidebar-bottom)) 60%);
+}
+/* In the drawer a line of the bar is 44 px high (DESIGN.md, sidebar-item-telephone), at whatever width the bar is
+   a drawer: under 60rem in the console (#345). */
+.gaia-drawer .gaia-sidebar-item { min-block-size: 2.75rem; }
+/* A finger scrolls what the drawer holds up and down; sideways, it slides the drawer (sidebar-drawer.tsx). A box
+   that scrolls answers for the gestures made in it: each element says so, not the drawer alone. */
+.gaia-drawer, .gaia-drawer * { touch-action: pan-y; }
+.gaia-drawer-body { flex: 1; min-block-size: 0; }
+.gaia-drawer-page {
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--gaia-veil);
+  cursor: pointer;
+  touch-action: none;
+}
+/* While the drawer slides, the veil goes with the page it covers: all of it, past what will be left in sight. */
+.gaia-drawer-page::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 100%; inline-size: 100vw; background: inherit; }
+/* The ring of the strip of page is drawn inside it, on a white line: around it, it would pass the screen. It has
+   the colour of the text: on the veil, the one drawn from the couleur primaire of an espace may not stand out. */
+.gaia-drawer-frame .gaia-drawer-page:is(:focus-visible, [data-focus-visible]) { outline-color: var(--foreground); outline-offset: -4px; box-shadow: inset 0 0 0 2px var(--surface); }
+:root:has(.gaia-drawer-overlay) body { overflow-x: clip; }
+/* The drawer enters in entree and leaves in sortie (DESIGN.md, motion): its frame slides in from the left, the
+   page slides with it and the veil darkens, in the same time on the same curve. `data-open` says where they
+   go: a press on the way turns them back from where they are. Under reduced motion nothing slides: the frame,
+   drawer and veil, fades in over the page (section, 200 ms) and out (changement, 150 ms). React Aria keeps the
+   drawer until the transition of its frame is over. */
+@media (prefers-reduced-motion: no-preference) {
+  .gaia-drawer-frame { translate: calc(-1 * var(--gaia-drawer-width)) 0; transition: translate 300ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  .gaia-drawer-overlay[data-open] > .gaia-drawer-frame { translate: 0 0; transition: translate 500ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  .gaia-drawer-page { opacity: 0; transition: opacity 300ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  .gaia-drawer-overlay[data-open] .gaia-drawer-page { opacity: 1; transition: opacity 500ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  :root:has(.gaia-drawer-overlay) .gaia-screen { transition: translate 300ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+  :root:has(.gaia-drawer-overlay[data-open]) .gaia-screen { transition: translate 500ms cubic-bezier(0.29, 0.52, 0.06, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaia-drawer-frame { opacity: 0; transition: opacity 150ms ease; }
+  .gaia-drawer-overlay[data-open] > .gaia-drawer-frame { opacity: 1; transition: opacity 200ms ease; }
+}
+/* In forced colours each button has its contour, the strip of page too; the drawer has its line and a plain
+   background (the browser drops the gradient of the bar, and the page would show through). */
+@media (forced-colors: active) {
+  .gaia-drawer-toggle { border-color: ButtonText; }
+  .gaia-drawer { border-inline-end-color: CanvasText; background: Canvas; }
+  .gaia-drawer-page { border: 1px solid ButtonText; }
+  .gaia-drawer-frame .gaia-drawer-page:is(:focus-visible, [data-focus-visible]) { outline-color: Highlight; }
+}
+
 @media (width <= 48rem) {
-  .gaia-sidebar, .gaia-sidebar[data-collapsed] { inline-size: auto; transition: none; }
-  .gaia-sidebar > .gaia-sidebar-panel, .gaia-sidebar[data-collapsed] > .gaia-sidebar-panel { position: static; inline-size: auto; opacity: 1; visibility: visible; transition: none; }
-  .gaia-sidebar-toggle, .gaia-sidebar-rail { display: none; }
-  /* A line of the bar is 44 px high on a phone (DESIGN.md, sidebar-item-telephone). */
-  .gaia-sidebar-item { min-block-size: 2.75rem; }
+  .gaia-sidebar, .gaia-sidebar[data-collapsed] { display: flex; align-items: center; gap: 0.375rem; inline-size: auto; transition: none; }
+  .gaia-sidebar > :is(.gaia-sidebar-panel, .gaia-sidebar-toggle, .gaia-sidebar-rail) { display: none; }
+  .gaia-sidebar > .gaia-drawer-toggle { display: grid; }
+  .gaia-sidebar > .gaia-sidebar-band { display: contents; }
+  .gaia-drawer-overlay { display: block; }
 }
 @media (width <= 60rem) {
-  .gaia-sidebar[data-top-bar-under="60rem"], .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] { inline-size: auto; transition: none; }
-  .gaia-sidebar[data-top-bar-under="60rem"] > .gaia-sidebar-panel, .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] > .gaia-sidebar-panel { position: static; inline-size: auto; opacity: 1; visibility: visible; transition: none; }
-  .gaia-sidebar[data-top-bar-under="60rem"] > :is(.gaia-sidebar-toggle, .gaia-sidebar-rail) { display: none; }
+  .gaia-sidebar[data-top-bar-under="60rem"], .gaia-sidebar[data-top-bar-under="60rem"][data-collapsed] { display: flex; align-items: center; gap: 0.375rem; inline-size: auto; transition: none; }
+  .gaia-sidebar[data-top-bar-under="60rem"] > :is(.gaia-sidebar-panel, .gaia-sidebar-toggle, .gaia-sidebar-rail) { display: none; }
+  .gaia-sidebar[data-top-bar-under="60rem"] > .gaia-drawer-toggle { display: grid; }
+  .gaia-sidebar[data-top-bar-under="60rem"] > .gaia-sidebar-band { display: contents; }
+  .gaia-drawer-overlay[data-top-bar-under="60rem"] { display: block; }
 }
+/* The page is pushed by the width of the drawer, where the drawer shows and where things slide. */
+@media (width <= 48rem) and (prefers-reduced-motion: no-preference) {
+  :root:has(.gaia-drawer-overlay[data-open]) .gaia-screen { translate: var(--gaia-drawer-width) 0; }
+}
+@media (width <= 60rem) and (prefers-reduced-motion: no-preference) {
+  :root:has(.gaia-drawer-overlay[data-open][data-top-bar-under="60rem"]) .gaia-screen { translate: var(--gaia-drawer-width) 0; }
+}
+/* While a finger slides the drawer, the three follow it at once: no transition (sidebar-drawer.tsx writes where
+   they are). After the rules of the entry and the exit, which it overrides. */
+.gaia-drawer-overlay[data-dragging] { user-select: none; -webkit-user-select: none; }
+.gaia-drawer-overlay[data-dragging] > .gaia-drawer-frame,
+.gaia-drawer-overlay[data-dragging] .gaia-drawer-page { transition: none; }
+:root:has(.gaia-drawer-overlay[data-dragging]) .gaia-screen { transition: none; }
 /* The work area starts right of the bar, or of its rail once folded: a notification centres on it
    (--gaia-work-area-start, .gaia-action-toast-region). Where the bar is on top of the page, the work area is the
    page. */

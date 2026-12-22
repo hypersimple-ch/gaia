@@ -4,7 +4,7 @@ import { MastraClient } from '@mastra/client-js';
 import { useExternalStoreRuntime } from '@assistant-ui/react';
 import { ActionButton, Button, focusPageTitle, GaiaMarkdown, GaiaSpinner, GaiaWorkIndicator, Label, markdownToPlainText, Pictogram, TextArea, TextField, Tooltip, TooltipTrigger } from '@gaia/ui';
 import { useEffect, useRef, useState } from 'react';
-import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistorySearchField, type HistoryAction, type HistoryThread as Thread } from './chat-history';
+import { ChatHistory, ChatSearch, ConversationTitleField, HistoryActions, HistoryDeletion, HistorySearchField, SidebarNewConversation, SidebarSearch, type HistoryAction, type HistoryThread as Thread } from './chat-history';
 import { ModelPicker, useModelCatalogue, type AnswerModel } from './model-picker';
 import { CreditNotices } from './credit-notice';
 import type { CreditStatus } from '../../lib/backend';
@@ -99,6 +99,8 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
   const [ready, setReady] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [historyAction, setHistoryAction] = useState<HistoryAction>();
+  // A deletion is on its way: the history answers no more until it is read again.
+  const [deleting, setDeleting] = useState(false);
   // The conversation renamed where its title is shown: in its row of the history, or in the header.
   const [renaming, setRenaming] = useState<{ id: string; place: 'row' | 'header' }>();
   const headerMenu = useRef<HTMLButtonElement>(null);
@@ -466,14 +468,19 @@ export function PrivateChat({ email, admin, collectsFeedback, sidebarCollapsed, 
         { id: 'search', label: 'Rechercher', icon: 'loupe', current: searchOpen, onPress: () => { if (searchOpen) goBack('search'); else openSearch(); } },
         { id: 'new', label: 'Nouvelle conversation', icon: 'plus', variant: 'new', disabled: !ready || pending, onPress: () => { const opens = Boolean(selected) || searchOpen; pressNew(); if (opens) askFocus(); } },
       ]}>
-      {/* Typing in the field, or pressing it while it has the focus, opens the search as taking the focus does. */}
-      <HistorySearchField query={query} active={searchOpen} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')} />
-      <Button className="chat-new" onPress={pressNew} isDisabled={!ready || pending}><Pictogram name="plus" />Nouvelle conversation</Button>
-      <ChatHistory threads={threads} selected={searchOpen ? undefined : selected} disabled={!ready || pending} navigate={navigate} refresh={refreshThreads} action={historyAction} setAction={setHistoryAction}
+      {/* Typing in the field, or pressing it while it has the focus, opens the search as taking the focus does.
+          In the drawer of a phone, « Rechercher » is pressed as in the rail: a second press leads back. */}
+      <SidebarSearch query={query} active={searchOpen} onChange={value => { setQuery(value); if (value) openSearch(); }} onOpen={openSearch} onClose={() => goBack('search')}
+        onPress={() => { if (searchOpen) goBack('search'); else { openSearch(); askFocus(); } }} />
+      <SidebarNewConversation disabled={!ready || pending} onPress={fromDrawer => { const opens = Boolean(selected) || searchOpen; pressNew(); if (fromDrawer && opens) askFocus(); }} />
+      <ChatHistory threads={threads} selected={searchOpen ? undefined : selected} disabled={!ready || pending || deleting} navigate={navigate} setAction={setHistoryAction}
         renaming={renaming?.place === 'row' ? renaming.id : undefined} onRename={thread => setRenaming({ id: thread.id, place: 'row' })}
-        onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename}
-        onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
+        onRenameClose={id => setRenaming(current => current?.place === 'row' && current.id === id ? undefined : current)} rename={rename} />
     </WorkspaceSidebar>
+    {/* Out of the bar, which leaves the page for the drawer of a phone and comes back: « Conversation supprimée. »
+        is still said once the drawer is closed. */}
+    <HistoryDeletion action={historyAction} setAction={setHistoryAction} busy={deleting} setBusy={setDeleting} refresh={refreshThreads}
+      onRemove={id => { setThreads(previous => previous.filter(thread => id && thread.id !== id)); if (!id || id === selected) navigate(); }} />
     <main className={`chat-workspace${empty && !searchOpen ? ' chat-workspace-empty' : ''}`} aria-label="Chat privé">
       {searchOpen ? <><header className="chat-header"><h1>Recherche</h1></header><div className="chat-search-panel"><HistorySearchField query={query} active onChange={setQuery} onOpen={openSearch} onClose={() => goBack('search')} inline inputRef={searchField} /><ChatSearch query={query} threads={threads} navigate={navigate} disabled={!ready || pending} /></div></> : empty ? <div className="chat-empty"><h1>Que voulez-vous faire ?</h1>{composer}<p className="chat-ideas">{['Résumer un texte', 'Comparer deux textes', 'Traduire un courrier'].map(idea => <Button key={idea} isDisabled={!ready || exhausted} onPress={() => setDraft(`${idea} : `)}>{idea}</Button>)}</p></div> : <>
       <header className="chat-header">

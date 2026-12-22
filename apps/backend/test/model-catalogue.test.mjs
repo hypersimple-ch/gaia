@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { fundFirstMember } from './credit-setup.mjs';
+import { accountMenuOf } from '../../../scripts/recette-account-menu.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const authorization = 'Bearer catalogue-fixture-provision-secret';
@@ -767,7 +768,9 @@ test('web: choose a second approved model, inspect condensation and fallback, pr
   await signIn(renewed);
   await page.goto(`${publicOrigin}/?new=1`);
   await page.getByRole('button', { name: 'Navigation', exact: true }).click();
-  await page.getByRole('button', { name: 'Donner votre avis', exact: true }).click();
+  // « Donner votre avis » is an entry of the menu of the account (#345), in the drawer behind « Navigation » at
+  // this width (#348): the fenêtre opens once the drawer has left.
+  await accountMenuOf(page, { keyboard: true }).choose('Donner votre avis');
   const feedback = page.getByRole('dialog');
   await feedback.getByRole('textbox', { name: 'Votre message' }).fill('Avis écrit après la fin de la session');
   assert.equal((await request('/api/auth/sign-out', { body: {}, cookie: renewed })).status, 200);

@@ -1,6 +1,6 @@
 export { ActionToast } from "./action-toast";
 export { GaiaBadge, GaiaCode } from "./badges";
-export { GaiaBrand, type GaiaBrandLogo } from "./brand";
+export { GaiaBrand, GaiaScreenBrand, type GaiaBrandLogo } from "./brand";
 export { GaiaBrandingPreview, type GaiaBrandingPreviewValue } from "./branding-preview";
 export { GaiaBreadcrumb, type GaiaBreadcrumbItem } from "./breadcrumb";
 export {
@@ -24,7 +24,9 @@ export { GaiaModal, type GaiaModalAction, GaiaModalPresence, GaiaTableModalTrigg
 export { Notice, Pictogram, type PictogramName } from "./notice";
 export { GaiaSelect, type GaiaSelectItem } from "./select";
 export { GaiaSettingsRow } from "./settings-row";
-export { GaiaSidebar, type GaiaSidebarAccount, type GaiaSidebarCommand } from "./sidebar";
+export { GaiaAccountLine, type GaiaAccount, type GaiaAccountEntry } from "./account-menu";
+export { GaiaSidebar, type GaiaSidebarCommand } from "./sidebar";
+export { useGaiaSidebarDrawer, type GaiaSidebarDrawer } from "./sidebar-drawer";
 export { createSidebarPreference, type SidebarPreference } from "./sidebar-preference";
 export { createReturnTrail, type ReturnTrail } from "./return-trail";
 export { focusPageTitle } from "./return-focus";

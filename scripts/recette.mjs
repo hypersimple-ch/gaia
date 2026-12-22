@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import tenants from './recette-tenants.json' with { type: 'json' };
+import { accountMenuOf } from './recette-account-menu.mjs';
 import replayAdministration from './recette-administration.mjs';
 import replayFeedback, { feedbackMessage } from './recette-avis.mjs';
 import { deploymentRefusal } from './recette-refusal.mjs';
@@ -1139,13 +1140,15 @@ async function replay(page) {
     }
     await assertIconOnly();
     const link = page.getByRole('navigation', {name:'Console fournisseur'}).getByRole('link', {name:'Espaces'});
-    // On a phone, the navigation is in the « Menu » drawer, closed until it is opened.
-    const menu = page.getByRole('button', {name:/^(Menu|Fermer)$/});
+    // On a phone, the navigation is in the drawer behind « Menu » (#348), closed until it is opened.
+    const menu = page.getByRole('button', {name:'Menu', exact:true});
+    const drawer = page.getByRole('dialog', {name:'Navigation', exact:true});
     if (width === 390) {
       if (await link.isVisible()) throw Error('Navigation visible avant l’ouverture du tiroir à 390 px');
       await menu.click();
-      equal(await menu.getAttribute('aria-expanded'), 'true', 'Tiroir « Menu » ouvert');
-      equal(await menu.innerText(), 'Fermer', 'Bouton du tiroir ouvert');
+      await drawer.waitFor();
+      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+      equal((await drawer.boundingBox()).width, 326, 'Tiroir « Menu » de 326 px à 390 px');
     }
     await link.hover();
     equal(await rendered(link, 'text-decoration-line'), 'none', 'Lien de navigation sans soulignement au survol');
@@ -1155,9 +1158,8 @@ async function replay(page) {
     equal(await link.getAttribute('aria-current'), 'page', 'Lien Espaces courant');
     if (width === 390) {
       await page.keyboard.press('Escape');
-      await link.waitFor({state:'hidden'});
+      await drawer.waitFor({state:'detached'});
       await waitForFocus(menu);
-      equal(await menu.innerText(), 'Menu', 'Échap ferme le tiroir « Menu »');
       equal(await menu.getAttribute('aria-expanded'), 'false', 'Tiroir « Menu » fermé par Échap');
     }
   }
@@ -2188,11 +2190,12 @@ async function replay(page) {
   await page.goto(origins[1]);
   if (await page.getByText('Atelier du Léman', {exact:true}).count()) throw Error('Apparence des Alpes visible dans le Jura');
   const tenantDocument = await documentIdentity();
-  await page.locator('.workspace-account summary').click();
-  const tenantSignOut = page.getByRole('button', {name:/^(Se déconnecter|Déconnexion…)$/});
-  await tenantSignOut.waitFor();
+  // « Se déconnecter » is the last entry of the menu of the account (#345), which the line of the account opens.
+  const tenantAccount = accountMenuOf(page);
+  const tenantSignOut = tenantAccount.menu.getByRole('menuitem', {name:/^(Se déconnecter|Déconnexion…)$/});
 
-  // A click before hydration must not reach the JSON-only Better Auth endpoint.
+  // Without JavaScript the line of the account opens nothing (the menu is made by React): signing out is out of
+  // reach, and nothing leaves for the JSON-only Better Auth endpoint.
   const browserInstance = page.context().browser();
   if (!browserInstance) throw Error('Navigateur indisponible pour la déconnexion native');
   const fallbackContext = await browserInstance.newContext({
@@ -2200,28 +2203,27 @@ async function replay(page) {
   });
   try {
     const fallbackPage = await fallbackContext.newPage();
-    const nativeSignOutRequests = [];
+    const nativeRequests = [];
     fallbackPage.on('request', request => {
-      if (new URL(request.url()).pathname === '/api/auth/sign-out') nativeSignOutRequests.push(request.url());
+      if (request.method() !== 'GET' || new URL(request.url()).pathname.startsWith('/api/auth/')) nativeRequests.push(`${request.method()} ${new URL(request.url()).pathname}`);
     });
     await fallbackPage.goto(origins[1]);
-    await fallbackPage.locator('.workspace-account summary').click();
-    const fallbackSignOut = fallbackPage.getByRole('button', {name:'Se déconnecter'});
-    await fallbackSignOut.waitFor();
-    await Promise.all([
-      fallbackPage.waitForNavigation({waitUntil:'domcontentloaded'}),
-      fallbackSignOut.click(),
-    ]);
-    if (new URL(fallbackPage.url()).pathname === '/api/auth/sign-out') {
-      throw Error('La déconnexion native atteint l’API Better Auth');
+    const fallbackAddress = fallbackPage.url();
+    await fallbackPage.getByRole('button', {name:/^Compte : /}).click();
+    // Longer than a menu takes to open.
+    await fallbackPage.waitForTimeout(600);
+    if (await fallbackPage.getByRole('menu').count() || await fallbackPage.getByText(/Se déconnecter|Déconnexion/).count()) {
+      throw Error('Sans JavaScript, la ligne du compte montre une déconnexion');
     }
-    if (nativeSignOutRequests.length) throw Error('La déconnexion native envoie un formulaire Better Auth');
-    await fallbackPage.goto(origins[1]);
+    if (fallbackPage.url() !== fallbackAddress) throw Error('Sans JavaScript, la ligne du compte quitte la page');
+    if (nativeRequests.length) throw Error(`Sans JavaScript, la ligne du compte envoie ${nativeRequests.join(', ')}`);
     await fallbackPage.getByRole('textbox', {name:'Votre message'}).waitFor();
   } finally {
     await fallbackContext.close();
   }
 
+  await tenantAccount.open();
+  await tenantSignOut.waitFor();
   await page.evaluate(() => document.fonts.ready);
   const stableSignOut = await preserveGeometry(tenantSignOut);
   const signOutContentTypes = [];
@@ -2231,24 +2233,42 @@ async function replay(page) {
     await releaseSignOut.promise;
     await route.fulfill({ status: 503 });
   }, { times: 1 });
+  // The menu stays open: its entry says « Déconnexion… » and answers no more, to a press as to Enter.
   await tenantSignOut.click();
-  await page.getByRole('button', {name:'Déconnexion…', exact:true}).waitFor();
+  await tenantAccount.entry('Déconnexion…').waitFor();
   await clickAtCenter(tenantSignOut);
   await waitForFocus(tenantSignOut);
+  await page.keyboard.press('Enter');
   releaseSignOut.resolve();
-  await page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog').waitFor();
+  const signOutRefused = page.getByRole('region', {name:'Notifications'}).getByRole('alertdialog');
+  await signOutRefused.getByText('Déconnexion non confirmée', {exact:true}).waitFor();
+  await signOutRefused.getByText('Réessayez dans un instant.', {exact:true}).waitFor();
+  // Refused: the entry is « Se déconnecter » again, in the menu still open, where it was.
+  await tenantAccount.entry('Se déconnecter').waitFor();
   await stableSignOut('Échec de déconnexion');
   await waitForFocus(tenantSignOut);
   equal(signOutContentTypes.length, 1, 'Une seule déconnexion envoyée');
   equal(signOutContentTypes[0], 'application/json', 'Type de contenu de déconnexion Better Auth');
+  // Closing the menu while the espace answers cancels nothing: refused again, the notification still comes down.
+  const releaseClosed = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/auth/sign-out' && url.hostname.endsWith('.localhost'), async route => {
+    await releaseClosed.promise;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await tenantSignOut.click();
+  await tenantAccount.entry('Déconnexion…').waitFor();
+  await signOutRefused.waitFor({state:'detached'});
+  await tenantAccount.close();
+  releaseClosed.resolve();
+  await signOutRefused.getByText('Déconnexion non confirmée', {exact:true}).waitFor();
+  await tenantAccount.open();
   await tenantSignOut.click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(tenantDocument, 'La déconnexion de l’espace');
   await page.goto(origins[0]);
   await page.getByRole('textbox', {name:'Votre message'}).waitFor();
   await page.getByText('Atelier du Léman', {exact:true}).first().waitFor();
-  await page.locator('.workspace-account summary').click();
-  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  await accountMenuOf(page).choose('Se déconnecter');
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
 
   await savePrimary(correctionTenant.slug, '#fff9f5');
@@ -2302,7 +2322,9 @@ async function replay(page) {
   const whitePreview = page.getByRole('region', {name:'Aperçu', exact:true}).getByText('Continuer', {exact:true});
   await assertContrast('Aperçu de l’action blanche', 4.5, whitePreview, 'color', whitePreview);
   const providerDocument = await documentIdentity();
-  await page.getByRole('button', {name:'Se déconnecter'}).click();
+  // « Se déconnecter » is an entry of the menu of the account, behind the line of the account (#346).
+  await page.getByRole('button', {name:/^Compte : /}).click();
+  await page.getByRole('menu', {name:'Compte'}).getByRole('menuitem', {name:'Se déconnecter'}).click();
   await page.getByRole('heading', {name:'Connexion'}).waitFor();
   await expectNewDocument(providerDocument, 'La déconnexion du fournisseur');
   await page.goto(`${supplier}/workspaces/new`);
@@ -2316,13 +2338,34 @@ const browser = await chromium.launch({
   args:['--allow-insecure-localhost'],
   ignoreDefaultArgs:['--disable-back-forward-cache'],
 });
+let page;
 try {
   const context = await browser.newContext();
-  const page = await context.newPage();
+  page = await context.newPage();
   page.setDefaultTimeout(12_000);
   await replay(page);
 } catch (error) {
   let message = error instanceof Error ? error.stack ?? error.message : String(error);
+  // Where the page stood when the step failed: its path, its width, what covers it and what it says of itself.
+  // Structure only, no text of a field and no address beyond the path: the log of the CI is public.
+  const state = await page?.evaluate(() => {
+    const said = (selector) => [...document.querySelectorAll(selector)].map(element => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 80));
+    const preview = document.querySelector('section[aria-label="Aperçu"], [role="region"][aria-label="Aperçu"]');
+    return {
+      path: location.pathname,
+      width: innerWidth,
+      title: document.title,
+      headings: said('h1, h2'),
+      dialogs: said('[role="dialog"], [role="alertdialog"], dialog[open]'),
+      alerts: said('[role="alert"]'),
+      drawer: document.querySelector('.gaia-drawer-overlay')?.getAttributeNames().join(' ') ?? null,
+      hidden: document.querySelectorAll('[inert], [aria-hidden="true"]').length,
+      busy: document.querySelectorAll('[aria-busy="true"], [data-pending]').length,
+      preview: preview ? { covered: Boolean(preview.closest('[inert], [aria-hidden="true"]')), names: said('.gaia-brand-name') } : null,
+      focus: document.activeElement?.tagName ?? null,
+    };
+  }).catch(failure => ({ unreadable: String(failure).slice(0, 200) }));
+  if (state) message += `\nÉtat de la page : ${JSON.stringify(state)}`;
   for (const value of sensitive) if (value) message = message.replaceAll(value, '[masqué]');
   console.error(message.replace(/#token=[\w.-]+/g, '#token=[masqué]'));
   process.exitCode = 1;
