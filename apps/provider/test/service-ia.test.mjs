@@ -58,7 +58,7 @@ test('connectionTitle names the connection and how many espaces use it', () => {
   assert.deepEqual(connectionTitle('Unique', 1), { name: 'Unique', scope: '1 espace' });
   assert.deepEqual(connectionTitle('clé 1', 2), { name: 'clé 1', scope: '2 espaces' });
   // A count is a number like another: its thousands are separated.
-  assert.deepEqual(connectionTitle('clé 1', 1200), { name: 'clé 1', scope: '1\u2019200 espaces' });
+  assert.deepEqual(connectionTitle('clé 1', 1200), { name: 'clé 1', scope: '1\u00a0200 espaces' });
 });
 
 const perMillion = (direction, amount) => ({ direction, amount, currency: 'CHF', unit: 'per_million_tokens' });
@@ -72,8 +72,8 @@ test('modelColumns gives each column of a model what its service published', () 
   }), {
     price: { lines: ['1.50 CHF en entrée', '6 CHF en sortie'] },
     capabilities: { lines: ['chat, tools'] },
-    contextWindow: { lines: ['262\u2019144 tokens'] },
-    maxOutputTokens: { lines: ['8\u2019192 tokens'] },
+    contextWindow: { lines: ['262\u00a0144 tokens'] },
+    maxOutputTokens: { lines: ['8\u00a0192 tokens'] },
   });
 });
 

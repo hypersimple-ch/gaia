@@ -2,23 +2,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cycleDay, dateInList, dateInSentence, dayInList, dayInSentence, timeOfDay, writtenNumber, writtenPercent } from '../src/format.js';
 
-test('thousands are separated by an apostrophe (U+2019), whatever the size of the number', () => {
+// A no-break space (U+00A0): a number is never cut between two lines.
+test('thousands are separated by a no-break space (U+00A0), whatever the size of the number', () => {
   assert.equal(writtenNumber(0), '0');
   assert.equal(writtenNumber(999), '999');
-  assert.equal(writtenNumber(1000), '1\u2019000');
-  assert.equal(writtenNumber(12000), '12\u2019000');
-  assert.equal(writtenNumber(131072), '131\u2019072');
-  assert.equal(writtenNumber(1000000), '1\u2019000\u2019000');
-  assert.equal(writtenNumber(2147483647), '2\u2019147\u2019483\u2019647');
+  assert.equal(writtenNumber(1000), '1\u00a0000');
+  assert.equal(writtenNumber(12000), '12\u00a0000');
+  assert.equal(writtenNumber(131072), '131\u00a0072');
+  assert.equal(writtenNumber(1000000), '1\u00a0000\u00a0000');
+  assert.equal(writtenNumber(2147483647), '2\u00a0147\u00a0483\u00a0647');
 });
 
 test('decimals keep their comma, up to the six of a microcredit, without trailing zeros', () => {
   assert.equal(writtenNumber(12.5), '12,5');
-  assert.equal(writtenNumber(1234.25), '1\u2019234,25');
+  assert.equal(writtenNumber(1234.25), '1\u00a0234,25');
   assert.equal(writtenNumber(0.000001), '0,000001');
   assert.equal(writtenNumber(41.6666667), '41,666667');
-  assert.equal(writtenNumber(999.9999999), '1\u2019000');
-  assert.equal(writtenNumber(-1500.5), '-1\u2019500,5');
+  assert.equal(writtenNumber(999.9999999), '1\u00a0000');
+  assert.equal(writtenNumber(-1500.5), '-1\u00a0500,5');
   assert.equal(writtenNumber(-0.0000001), '0');
 });
 
@@ -99,5 +100,5 @@ test('a value that is not a number is written as it was given, rather than break
   assert.equal(writtenNumber(undefined), 'undefined');
   assert.equal(writtenNumber(null), 'null');
   // A number given as a text is still a number.
-  assert.equal(writtenNumber('12000'), '12\u2019000');
+  assert.equal(writtenNumber('12000'), '12\u00a0000');
 });
