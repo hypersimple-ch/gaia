@@ -1066,6 +1066,9 @@ n’est jamais coupé ni abrégé : il revient à la ligne. La largeur suit le c
 demande explicite (`fullWidth`), notamment à la connexion.
 À l’appui, les boutons rétrécissent de 1,5 % ; avec mouvement réduit, leur taille reste stable.
 
+L’infobulle d’une commande apparaît après 0,3 s de survol, partout, et dès le focus au clavier.
+L’explication ⓘ s’ouvre sans attendre.
+
 Au survol, à la souris : un champ (texte, plusieurs lignes, nombre, date, liste, recherche) prend
 le bord `gris-texte` et le fond `fond-neutre`, sauf la zone de saisie du chat et la recherche de
 l’historique, qui gardent leur aspect ; le bouton principal prend `survol-principal`, la couleur

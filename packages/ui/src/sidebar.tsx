@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Button, Link, Tooltip, TooltipTrigger } from "react-aria-components";
-import { AccountMenu, linkFollowed, SidebarAccountContext, tooltipDelay, type FollowLink, type GaiaAccount } from "./account-menu";
+import { Button, Link, Tooltip } from "react-aria-components";
+import { AccountMenu, linkFollowed, SidebarAccountContext, type FollowLink, type GaiaAccount } from "./account-menu";
 import { Pictogram, type PictogramName } from "./notice";
 import { useShownAgain } from "./shown-again";
 import { SidebarDrawer, type GaiaSidebarDrawer } from "./sidebar-drawer";
+import { TooltipTrigger } from "./tooltip";
 
 /**
  * A command of the rail: a pictogram of 40 px named by the label its line has in the open bar. It goes to a
@@ -34,7 +35,7 @@ function RailCommand({ command }: { command: GaiaSidebarCommand }) {
   };
   const { href, onPress } = command;
   return (
-    <TooltipTrigger delay={tooltipDelay}>
+    <TooltipTrigger>
       {href !== undefined
         ? <Link {...shared} href={href}><Pictogram name={command.icon} /></Link>
         : <Button {...shared} onPress={event => onPress(event.target as HTMLElement)}><Pictogram name={command.icon} /></Button>}
@@ -192,7 +193,7 @@ export function GaiaSidebar({ label, className, topBarUnder = "48rem", defaultCo
           <Pictogram name="barre" />
         </Button>
         {drawer.band !== undefined && <div className="gaia-sidebar-band">{drawer.band}</div>}
-        <TooltipTrigger delay={tooltipDelay}>
+        <TooltipTrigger>
           {/* One button for both states, so that the focus follows it: open, a pictogram button of the bar
               (button-icon); folded, the first button of the rail. */}
           <Button

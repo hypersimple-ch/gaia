@@ -2157,6 +2157,14 @@ test('web: an answer or a block of code copied, « copier » draws a tick for tw
   await code.waitFor();
   await enabled(answer.getByRole('button', { name: 'Régénérer', exact: true }));
 
+  // The tooltip of « Copier » shows 0,3 s after the mouse is on it (#372): well before the 1,5 s it used to
+  // wait. The pointer has moved in the page first, as a hand moves a mouse.
+  await page.mouse.move(1, 1);
+  await whole.hover();
+  await page.getByRole('tooltip').filter({ hasText: 'Copier' }).waitFor({ timeout: 1_000 });
+  await page.mouse.move(1, 1);
+  await page.getByRole('tooltip').waitFor({ state: 'detached' });
+
   for (const [button, copies] of [[whole, 'Voici le code :\n\nconst a = 1;'], [code, 'const a = 1;']]) {
     // Its status is there before the copy, and says nothing.
     const said = answer.getByRole('status').filter({ hasText: 'Copié' });

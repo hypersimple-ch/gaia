@@ -1230,6 +1230,43 @@ test('a command of the rail shows its label in a tooltip on its right, under the
   assert.equal(await touch.getByRole('tooltip').count(), 0);
 });
 
+// How long the tooltip of `command` takes to show once the mouse is on it, in milliseconds, read in the page.
+async function tooltipDelay(page, command) {
+  const shown = command.evaluate((button) => new Promise((resolve) => {
+    let entered;
+    button.addEventListener('pointerenter', () => { entered = performance.now(); }, { once: true });
+    const observer = new MutationObserver(() => {
+      if (entered === undefined || !document.querySelector('[role="tooltip"]')) return;
+      observer.disconnect();
+      resolve(performance.now() - entered);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }));
+  await command.hover();
+  return shown;
+}
+
+// /infobulles: two commands that write no delay, « Copier le code » of a block of code and a button made of what
+// @gaia/ui gives the applications. The library alone would wait 1,5 s.
+test('the tooltip of a command shows 0,3 s after the mouse is on it, wherever the command is; just after another tooltip, at once', async (t) => {
+  const page = await openBench(browser, '/infobulles');
+  t.after(() => page.close());
+  const commands = [['Copier le code', 'Copier'], ['Refaire la réponse', 'Refaire la réponse']];
+  for (const [name, text] of commands) {
+    // The pointer has moved in the page first, as a hand moves a mouse; and the last tooltip is long gone.
+    await page.mouse.move(700, 600);
+    await page.getByRole('tooltip').waitFor({ state: 'detached' });
+    await page.waitForTimeout(700);
+    const delay = await tooltipDelay(page, page.getByRole('button', { name }));
+    assert.ok(delay >= 250 && delay < 900, `${name} : infobulle après ${Math.round(delay)} ms`);
+    assert.equal(await page.getByRole('tooltip').textContent(), text);
+  }
+  // From a command to the other while a tooltip shows: no new wait.
+  const next = await tooltipDelay(page, page.getByRole('button', { name: commands[0][0] }));
+  assert.ok(next < 150, `d’une commande à l’autre : ${Math.round(next)} ms`);
+  assert.equal(await page.getByRole('tooltip').textContent(), commands[0][1]);
+});
+
 test('the initials open the menu of the account of the application on the right of the rail; Escape closes it and gives the focus back to them', async (t) => {
   const page = await openBench(browser, '/barre-repliee');
   t.after(() => page.close());

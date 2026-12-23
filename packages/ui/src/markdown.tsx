@@ -9,7 +9,7 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
-import { Button, Tooltip, TooltipTrigger } from "react-aria-components";
+import { Button, Tooltip } from "react-aria-components";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createCopyController } from "./copy-controller";
@@ -18,6 +18,7 @@ import { rehypeAttachCursor } from "./markdown-cursor";
 import { stabilizeStreamingMarkdown } from "./markdown-stream";
 import { sanitizeMarkdownUrl } from "./markdown-url";
 import { Pictogram } from "./notice";
+import { TooltipTrigger } from "./tooltip";
 
 export type GaiaMarkdownProps = {
   children: string;
