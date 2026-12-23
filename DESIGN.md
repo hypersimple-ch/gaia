@@ -1428,8 +1428,8 @@ avec « Réessayer », qui recharge la page. Toutes sont en français.
 
 <!-- impeccable:design-map -->
 Name: Gaia — application
-Colors: primary: nuit #263E6C; secondary: rouge #D4574E; neutral: obsidienne #0F1115; primary: nuit-doux #E5E8ED; secondary: rouge-fond #FDF5F4; neutral: blanc #FFFFFF; neutral: gris-texte #5B6270 (+11 more in the sidecar)
-Fonts: Outfit (display, headline, title, subtitle, figure); Geist (body, body-small, label, table-header); Geist Mono (code)
+Colors: primary: nuit #263E6C; primary: nuit-doux #E5E8ED; secondary: rouge #D4574E; secondary: rouge-texte #B9453B; secondary: rouge-fond #FDF5F4; neutral: obsidienne #0F1115; neutral: blanc #FFFFFF; neutral: gris-texte #5B6270 (+15 more in the sidecar)
+Fonts: Outfit (display, headline, title, subtitle, figure); Geist (body, body-tactile, body-strong, body-small, label, table-header); Geist Mono (code)
 Spacing: ligne-de-liste 4px, entre-controles 8px, dans-un-encadre 12px, entre-echanges 18px, marge-de-page 24px, dans-un-dialogue 24px, dans-la-carte-de-connexion 32px
 Radius: controle 999px, cercle 999px, saisie 34px, surface 26px, encadre 19px, element-de-menu 16px, bulle 28px, case 4px
 North Star: "La page de travail"
@@ -1437,26 +1437,37 @@ Elevation:
 - Flottant: 0 14px 34px rgba(15,17,21,.11), 0 2px 6px rgba(15,17,21,.05)
 - Posé au premier plan: 0 18px 44px rgba(15,17,21,.10), 0 2px 6px rgba(15,17,21,.04)
 - Ligne choisie: 0 1px 2px rgba(15,17,21,.20), 0 3px 8px rgba(15,17,21,.14)
+- Carte de connexion: 0 0.75rem 2rem #182B4412
 Don't:
 - Don't écrire du texte en rouge, sauf pour les champs invalides, les boutons et les entrées de menu qui suppriment ou qui coupent, et les problèmes à corriger dans la console ; ce rouge est toujours `rouge-texte` (`#B9453B`).
 - Don't couper ni abréger un libellé de bouton ou d’entrée de menu : il revient à la ligne. Pas de « … » en fin de commande ; « … » dit seulement qu’une action est en cours.
-- Don't ajouter une couleur de succès ou d'avertissement.
+- Don't ajouter une couleur de succès ou d’avertissement.
 - Don't mettre le logo ou un avatar devant les réponses de Gaia.
-- Don't poser une ombre sur ce qui ne flotte pas.
+- Don't poser une ombre sur ce qui ne flotte pas, sauf la ligne en cours d’une barre latérale, la plaque d’un logo et la carte de connexion.
 - Don't reprendre les effets du site web : titres brouillés, boutons aimantés, flous.
-- Don't montrer un mode sombre : il n'est pas dessiné, et la marque n'en a pas encore.
+- Don't montrer un mode sombre : il n’est pas dessiné, et la marque n’en a pas encore.
 - Don't utiliser de code suisse (croix, rouge « suisse », Alpes).
-- Don't écrire en dur le nom « Gaia » de l'espace, le logo ou la couleur des actions dans un
-- Don't proposer un réglage d'arrondi par client.
-- Don't appliquer l'angle continu à un cercle qui n'est pas un bouton (initiales,
-- Don't cacher l'action principale d'une ligne derrière trois points.
+- Don't écrire en dur le nom « Gaia » de l’espace, le logo ou la couleur primaire dans un composant.
+- Don't proposer un réglage d’arrondi par client.
+- Don't appliquer l’angle continu à un cercle qui n’est pas un bouton (initiales, interrupteur, numéro de source).
+- Don't cacher l’action principale d’une ligne derrière trois points.
 - Don't étendre la couleur primaire au-delà du bouton principal, des marques de sélection et des nuances de marque de l’espace.
 - Don't remplir le fond d’un bouton intégré à un champ, quel que soit son état ; pour l’œil du mot de passe, utiliser l’option explicite de fond transparent.
 - Don't agrandir un pictogramme de bouton au survol.
-- Don't afficher dans la console un paragraphe explicatif ou texte d’info en clair au-dessus d’un écran ou d’une section : le placer derrière GaiaInfoButton (@gaia/ui) en overlay ; dans l’application, décider au cas par cas.
+- Don't afficher dans la console un paragraphe explicatif ou texte d’info en clair au-dessus d’un écran ou d’une section : le placer derrière `GaiaInfoButton` (`@gaia/ui`) ; dans l’application, décider au cas par cas.
 Do:
-- Do réserver nuit aux actions : bouton principal, lien, onglet choisi, interrupteur, numéro
-- (+10 more)
+- Do réserver la couleur primaire au bouton principal de la vue, à « Envoyer » et aux marques de sélection (onglet choisi, case cochée, interrupteur).
+- Do mettre la réponse d’abord, puis ce que Gaia a fait et les sources.
+- Do passer le nom, le logo et la couleur primaire par les paramètres de l’espace, les rayons par les variables du thème, et les tailles de texte par des `rem`.
+- Do donner un angle continu à tout ce qui a des coins, et prévoir le rayon de repli.
+- Do écrire la portée d’un réglage quand il existe à deux endroits (« pour cette conversation », « pour toutes vos conversations »).
+- Do confirmer toute action réussie hors du chat par une notification à coche, en haut de la zone de travail.
+- Do vérifier chaque nouvel écran avec une autre couleur que celle de Gaia, à 390 et à 1366 px.
+- Do donner à tout signalement un pictogramme et une phrase, en plus de son cadre.
+- Do garder le texte en obsidienne sur blanc, et le texte secondaire en gris texte.
+- Do laisser un texte long revenir à la ligne ; là où une seule ligne tient, le finir par « … » et donner la valeur entière ailleurs.
+- Do donner à tout ce qui se clique un vrai bouton ou un vrai lien, un nom lisible par un lecteur d’écran et l’anneau de focus.
+- Do ouvrir un dialogue de suppression avec le focus sur « Annuler », et y mettre le bouton destructif (`button-destructive`).
 Map: PRODUCT.md
 Map: .impeccable/design.json
 Map: apps/web
