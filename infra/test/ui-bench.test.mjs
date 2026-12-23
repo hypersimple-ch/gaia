@@ -1093,8 +1093,12 @@ test('a menu, a list and an explanation behind ⓘ leave the page at once, witho
     assert.deepEqual(await entries(page), [], String(name));
   }
   // Held at the very start of its entry, still clear and 4 px away, the menu already answers a press on an entry.
+  // Put back at its start: the page hears of an entry a frame or two after it began, more on a busy machine.
   await page.evaluate(() => document.addEventListener('animationstart', (event) => {
-    for (const animation of event.target.getAnimations()) animation.pause();
+    for (const animation of event.target.getAnimations()) {
+      animation.pause();
+      animation.currentTime = 0;
+    }
   }, { capture: true, once: true }));
   await page.getByRole('button', { name: 'Actions du membre' }).click();
   const entry = page.getByRole('menuitem', { name: 'Renommer' });
