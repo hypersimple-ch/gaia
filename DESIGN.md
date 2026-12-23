@@ -26,6 +26,7 @@ colors:
   connexion-haut: "#E6EBF1"
   connexion-milieu: "#F3F5F8"
 # Nuances de marque : dans un espace, ces couleurs gardent leur clarté et prennent la teinte de la couleur primaire.
+# Seul gris-champ, le bord des champs, est assombri au besoin pour garder 3:1 sur le blanc.
 nuances: [nuit-doux, bulle-utilisateur, gris-champ, barre-haut, barre-bas, survol-secondaire, survol-barre]
 typography:
   display:
@@ -125,7 +126,8 @@ spacing:
 # du petit arc de l’indicateur de travail ; son élan et son rebond sont dessinés image par image dans l’animation, d’où linear.
 # changement : une couleur qui change au survol, l’interrupteur, le soulignement des onglets, et tout fondu de sortie en
 # mouvement réduit. section : la hauteur d’un accordéon, et tout fondu d’entrée en mouvement réduit. anneau : la rotation
-# de l’anneau de chargement. curseur : le clignotement du curseur du chat pendant que Gaia écrit.
+# de l’anneau de chargement. curseur : le clignotement du curseur du chat pendant que Gaia écrit. Les autres sont
+# décrits dans le texte, plus bas.
 motion:
   changement:
     duration: 150ms
@@ -986,17 +988,15 @@ Les menus et dialogues ouverts dans un portail reprennent le thème de l’espac
 
 Les écrans peignent la couleur primaire corrigée de l’espace : trop pâle, la couleur
 enregistrée est assombrie jusqu’à 1,30:1 de contraste avec le blanc, teinte et
-saturation gardées ; grise (moins de 16 % de saturation) et plus claire que `#404040`,
-elle est amenée à sa clarté, avec un texte blanc. Dans les fiches, `{colors.nuit}` désigne
-cette couleur, et `{colors.blanc}` posé sur elle le texte que le thème y écrit : blanc, ou
-noir quand le noir s’y lit mieux. Elle va au bouton principal de la vue, à « Envoyer » et
-aux marques de sélection (onglet choisi, case cochée, interrupteur), sans contour d’une
-autre teinte.
+saturation gardées ; grise (moins de 16 % de saturation), elle est amenée à la clarté
+de `#404040` si elle est plus claire, avec un texte blanc. Dans les fiches, `{colors.nuit}`
+désigne cette couleur. Elle va au bouton principal de la vue, à « Envoyer » et aux marques
+de sélection (onglet choisi, case cochée, interrupteur), sans contour d’une autre teinte.
 Les nuances de marque (liste `nuances` de l’en-tête) gardent leur clarté et prennent
 la teinte de l’entreprise ; seul le bord des champs (`gris-champ`) est assombri, juste assez
 pour garder 3:1 sur le blanc sous une teinte vive. Les gris du texte et les filets restent
-neutres. La console garde toujours le bleu nuit de Gaia : la couleur d’un client n’y
-apparaît que dans les aperçus (Apparence, Nouvel espace).
+neutres. La console garde toujours le bleu nuit de Gaia, quelle que soit la couleur
+primaire des espaces qu’elle montre.
 
 Dans une barre latérale, la ligne en cours (la conversation ouverte, la page ouverte) est
 une pastille blanche en relief : contour `gris-contour` de 1 px et ombre « ligne
@@ -1028,7 +1028,7 @@ elle-même 1,8:1) ; un logo de plusieurs couleurs se pose sur une plaque
 blanche en relief (contour `gris-contour` de 1 px, ombre « ligne choisie »), aux angles continus
 (`rounded.element-de-menu`), de la hauteur du logo. Un logo qui a son propre fond le garde, sans
 plaque ; si ce fond est blanc, il se pose sur la plaque. Un logo en partie blanc, sans fond
-à lui, s’affiche tel quel : la console prévient qu’une partie ne se verra pas et demande la
+à lui et sans logo pour fond clair, s’affiche tel quel, sans plaque : la console prévient qu’une partie ne se verra pas et demande la
 version du logo avec son propre fond.
 
 **Zone du logo** (console, page Apparence et Nouvel espace, fiches `logo-drop`). Une vignette
@@ -1068,7 +1068,7 @@ zone de toucher invisible de 44 px l’entoure sans changer son dessin (décisio
 12.12.2026). Les cartes de connexion et d’invitation gardent leurs boutons `lg` de
 44 px, comme leurs champs. Un bouton à pictogramme seul fait 32 px, pictogramme
 en `gris-texte` (en `obsidienne` pour l’actualisation, `button-refresh`), sauf « Envoyer » et
-« Revenir en bas » (36 px), le bouton du tiroir de navigation (44 px) et la
+« Revenir en bas » (36 px), le bouton du tiroir de navigation (44 px), et sauf dans la
 bande de la barre repliée : 40 px et pictogramme en `obsidienne`, comme les lignes de la
 barre qu’il remplace, dans la même zone de 44 px sur écran tactile.
 La console se signale à la racine de son document (`.gaia-console` sur `<html>`), pour
@@ -1148,7 +1148,7 @@ gardent leur aspect (décision du responsable du design, #317).
 
 **Dates, heures et nombres.** « 21 décembre à 14:05 » dans une phrase, « 21 décembre, 14:05 »
 dans une liste, où le jour même s’écrit « Aujourd’hui, 14:05 » ; dans une phrase, la date
-reste écrite, même le jour même. L’année s’ajoute si ce n’est pas l’année
+est toujours écrite. L’année s’ajoute si ce n’est pas l’année
 en cours, et toujours pour un cycle de crédits ; le premier du mois s’écrit « 1er ». Heure de
 Zurich. Les milliers se séparent par une espace insécable (12 000) et les décimales suivent
 une virgule (1,5). Un pourcentage s’écrit « 42 % »,
@@ -1180,8 +1180,7 @@ Quand un appui relit toute la page, elle n’a qu’un seul bouton, en haut à d
 Dans l’administration (Utilisateurs, Crédits, Journal), utiliser « Actualiser »,
 ou « Réessayer » après un échec en arrière-plan ; dans l’édition des limites,
 « Actualiser les limites » ; dans Espaces, « Actualiser le suivi », à côté de
-l’heure du dernier relevé ; dans Avis, « Actualiser les avis », sous le tableau, après le
-nombre d’avis. Garder les données disponibles pendant l’actualisation
+l’heure du dernier relevé. Garder les données disponibles pendant l’actualisation
 et afficher l’avis d’échec si la reprise échoue. Si le premier chargement échoue,
 garder le bouton « Réessayer » avec son libellé visible.
 Dans l’édition des limites, distinguer le réessai de lecture qui conserve le
@@ -1316,8 +1315,8 @@ vers lequel il reste des onglets s’efface sur 48 px.
 Pendant une action, réserver la place du libellé et de l’indicateur. La commande
 en attente reste la cible du pointeur et garde le focus ; un second appui ne
 relance pas la demande. Un interrupteur en attente reste dans l’état confirmé : l’anneau
-suit son libellé, à une place toujours réservée. Dans tout formulaire, y compris dans un
-dialogue, afficher
+suit son libellé, à une place toujours réservée.
+Dans tout formulaire, y compris dans un dialogue, afficher
 l’erreur directement sous le champ concerné et l’associer à ce champ. Réutiliser
 la place de l’aide ; sans aide, réserver une seule ligne de texte, jamais plusieurs
 lignes vides pour anticiper le message le plus long. Si l’erreur affichée dépasse
@@ -1350,12 +1349,11 @@ erreur et désigne cette phrase ; après le refus, le focus va au premier champ 
 La phrase s’efface dès qu’on modifie le réglage.
 Le texte d’aide d’une case à cocher suit son libellé à 4 px (`ligne-de-liste`), aligné sur lui.
 Le rouge canonique (`#D4574E`) n’est jamais un texte : il dessine le contour du
-bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu dangereuse,
+bouton qui supprime ou qui coupe, et le pictogramme d’une entrée de menu qui supprime ou qui coupe,
 d’un statut en problème de la liste « Espaces » ou d’un modèle disparu dans
 « Service IA », ainsi que le cadre et le pictogramme de l’alerte de crédits du chat
 (fiche `alert`).
-`rouge-texte` est le seul rouge de texte : erreur sous un champ, « Modèles
-indisponibles. » dans le chat, bouton et entrée
+`rouge-texte` est le seul rouge de texte : erreur sous un champ, bouton et entrée
 de menu qui suppriment ou qui coupent, et, dans la console, problème à corriger,
 comme le nom d’une route IA dont le modèle a disparu. Une erreur écrite en rouge
 garde `rouge-texte` pour son cadre et son pictogramme : encadré d’erreur, champ
@@ -1400,8 +1398,8 @@ raccourcit en tournant) ; « Gaia rédige… », réservé au moment où Gaia é
 document à part, comme un PDF (l’anneau s’écrit vite et le petit arc claque à sa
 place) ; « Attend votre accord » (double battement). En mouvement réduit,
 l’indicateur reste immobile, pâlit et revient (`pulsation`), comme l’anneau de
-chargement. Quand une réponse qu’on a vue s’écrire est finie, « Réponse terminée. » est
-annoncé aux lecteurs d’écran, sans s’afficher.
+chargement. Quand une réponse qu’on a vue s’écrire va à son terme (ni arrêtée, ni en échec),
+« Réponse terminée. » est annoncé aux lecteurs d’écran, sans s’afficher.
 
 Dans la navigation, distinguer page courante et focus sans souligner au survol.
 Dans le texte, garder le lien souligné : le trait suit la taille du texte, décalé de

@@ -18,9 +18,9 @@ _Avoid_ : Compte entreprise lorsque le terme peut être confondu avec un compte 
 **Couleur primaire** : Couleur de marque choisie par l’entreprise pour son espace. Elle marque le bouton principal et la sélection, et donne leur teinte aux nuances de marque. Dans la console fournisseur, elle est le bleu nuit Gaia.
 _Avoid_ : Couleur d’action, couleur principale.
 
-**Couleur primaire corrigée** : Couleur que les écrans peignent à la place d’une couleur primaire qui se verrait mal : trop pâle, elle est assombrie jusqu’à un contraste de 1,30:1 avec le blanc, en gardant teinte et saturation ; grise, elle est amenée à la clarté de `#404040`. Une couleur primaire qui se voit assez reste telle qu’elle est enregistrée.
+**Couleur primaire corrigée** : Couleur que les écrans peignent à la place d’une couleur primaire qui se verrait mal : trop pâle, elle est assombrie jusqu’à un contraste de 1,30:1 avec le blanc, en gardant teinte et saturation ; grise et plus claire que `#404040`, elle est amenée à la clarté de celui-ci. Une couleur primaire qui se voit assez reste telle qu’elle est enregistrée.
 
-**Nuance de marque** : Teinte douce d’une surface de l’espace (barre latérale, bulle du message envoyé, bord des champs, pastille d’initiales), qui suit la teinte de la couleur primaire à clarté fixe. Les gris du texte n’en font pas partie : ils restent neutres.
+**Nuance de marque** : Teinte douce d’une surface de l’espace (barre latérale, bulle du message envoyé, bord des champs, pastille d’initiales), qui suit la teinte de la couleur primaire à clarté fixe ; seul le bord des champs est assombri au besoin, pour garder 3:1 sur le blanc. Les gris du texte n’en font pas partie : ils restent neutres.
 
 **Rôle** : Ensemble de droits d’un utilisateur dans un périmètre donné. Il est distinct du niveau d’usage et du mode de déploiement.
 _Avoid_ : Niveau de compte.
