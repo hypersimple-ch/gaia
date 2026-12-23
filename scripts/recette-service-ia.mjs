@@ -62,6 +62,8 @@ const sidebarWidth = async (page, width) => {
     return bar.getBoundingClientRect().width === width && bar.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running');
   }, width);
 };
+// Once nothing moves any more: a menu arrived where it opens, a drawer in.
+const atRest = (page) => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
 const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
 
 const harness = await startProviderRecetteHarness({
@@ -195,6 +197,7 @@ try {
   assert.deepEqual(await accountMenu.getByRole('menuitem').allInnerTexts(), ['Se déconnecter']);
   assert.equal(await page.getByRole('button', { name: 'Se déconnecter' }).count(), 0);
   await page.waitForFunction(() => document.activeElement?.textContent.trim() === 'Se déconnecter');
+  await atRest(page);
   const [lineBox, surface, footLine] = [await accountLine.boundingBox(), await page.locator('.gaia-dropdown').boundingBox(),
     await page.locator('.provider-sidebar-footer').boundingBox()];
   assert.deepEqual([surface.x, surface.width], [lineBox.x, lineBox.width]);
@@ -294,6 +297,7 @@ try {
   await accountMenu.getByText('Super administrateur', { exact: true }).waitFor();
   assert.deepEqual(await accountMenu.getByRole('menuitem').allInnerTexts(), ['Se déconnecter']);
   assert.equal(await page.getByText('Se déconnecter').count(), 1);
+  await atRest(page);
   assert.equal((await page.locator('.gaia-dropdown').boundingBox()).x, 72);
   await page.keyboard.press('Escape');
   await accountMenu.waitFor({ state: 'detached' });
@@ -309,7 +313,7 @@ try {
   const openDrawer = async () => {
     await menuButton.click();
     await drawer.waitFor();
-    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    await atRest(page);
   };
   await menuButton.waitFor();
   assert.equal(await page.getByRole('button', { name: /barre latérale/ }).count(), 0);
@@ -336,6 +340,7 @@ try {
   assert.equal(await page.getByText('Se déconnecter').count(), 0);
   await drawerLine.click();
   await accountMenu.getByRole('menuitem', { name: 'Se déconnecter' }).waitFor();
+  await atRest(page);
   const [lineUnderMenu, surfaceOnTop] = [await drawerLine.boundingBox(), await page.locator('.gaia-dropdown').boundingBox()];
   assert.deepEqual([surfaceOnTop.x, surfaceOnTop.width], [lineUnderMenu.x, lineUnderMenu.width]);
   const above = lineUnderMenu.y - (surfaceOnTop.y + surfaceOnTop.height);

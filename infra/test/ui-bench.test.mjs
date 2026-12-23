@@ -953,6 +953,147 @@ test('a page left with a dialog on it removes the dialog at once, without its ex
   assert.equal(left, 0);
 });
 
+// The entry of what opens in a popover (#371): a menu, a list, an explanation behind ⓘ. Records, from now on,
+// each animation and transition that starts on what holds one of them: what it holds, the properties it changes,
+// its duration and its curve, where it stands and how clear it is at its very start, and whether the focus is
+// already in it. `entries(page)` gives them once nothing moves any more, each with how far it started from the
+// place where it arrived.
+async function recordEntries(page) {
+  await page.evaluate(() => {
+    window.entries = [];
+    const record = (event) => {
+      const held = event.target.matches?.('[role="menu"], [role="listbox"], [role="note"]') ? event.target
+        : event.target.querySelector?.('[role="menu"], [role="listbox"], [role="note"]');
+      const animation = event.target.getAnimations?.().find((candidate) => (event.type === 'transitionrun'
+        ? candidate.transitionProperty === event.propertyName : candidate.animationName === event.animationName));
+      if (!held || !animation) return;
+      const frames = animation.effect.getKeyframes();
+      const now = animation.currentTime;
+      animation.currentTime = 0;
+      const { x, y, width, height } = event.target.getBoundingClientRect();
+      const opacity = getComputedStyle(event.target).opacity;
+      animation.currentTime = now;
+      window.entries.push({
+        element: event.target,
+        what: held.getAttribute('role'),
+        properties: [...new Set(frames.flatMap((frame) => Object.keys(frame)))].filter((key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key)).sort(),
+        duration: animation.effect.getComputedTiming().duration,
+        curve: frames[0].easing,
+        start: { x, y, width, height, opacity },
+        focus: held.contains(document.activeElement),
+      });
+    };
+    document.addEventListener('animationstart', record, true);
+    document.addEventListener('transitionrun', record, true);
+  });
+}
+const entries = async (page) => {
+  await settled(page);
+  return page.evaluate(() => window.entries.splice(0).map(({ element, start, ...entry }) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return {
+      ...entry, from: `${start.x - x} px, ${start.y - y} px, opacité ${start.opacity}`, sameSize: start.width === width && start.height === height,
+      arrived: `${getComputedStyle(element).transform}, opacité ${getComputedStyle(element).opacity}`,
+    };
+  }));
+};
+const arrival = { properties: ['opacity', 'transform'], duration: 150, curve: 'ease-out', sameSize: true, arrived: 'none, opacité 1' };
+// What a popover of /menus holds, once open: the menu, the list or the explanation, and its surface around it.
+const menusOfBench = (page) => [
+  ['Actions du membre', page.getByRole('menu'), 'menu'], [/Rôle/, page.getByRole('listbox'), 'listbox'],
+  ['Actions de la conversation', page.getByRole('menu'), 'menu'], ['À propos du rôle', roleExplanation(page), 'note'],
+  ['Modèle du chat', page.getByRole('menu'), 'menu'],
+];
+const surfaceOf = (held) => held.evaluate((element) => {
+  const { x, y, width, height } = element.closest('[data-trigger], [data-placement]').getBoundingClientRect();
+  return { x, y, width, height };
+});
+
+test('a menu, a list and an explanation behind ⓘ join their command over 4 px while they fade in, in 150 ms, ease-out: they rise when they open under it, also when they had no room above it', async (t) => {
+  const page = await openBench(browser, '/menus');
+  const still = await openBench(browser, '/menus');
+  t.after(() => Promise.all([page.close(), still.close()]));
+  await still.emulateMedia({ reducedMotion: 'reduce' });
+  await recordEntries(page);
+  await recordEntries(still);
+  const stillMenus = menusOfBench(still);
+  for (const [index, [name, opened, what]] of menusOfBench(page).entries()) {
+    const command = page.getByRole('button', { name });
+    await command.click();
+    await opened.waitFor();
+    // The focus is in the menu or the list as soon as it starts; an explanation takes none.
+    assert.deepEqual(await entries(page), [{ ...arrival, what, from: '0 px, 4 px, opacité 0', focus: what !== 'note' }], String(name));
+    const surface = await surfaceOf(opened);
+    assert.ok(surface.y > (await box(command)).y, `${name} : ouvert sous sa commande`);
+    // Under reduced motion it opens at once, without a fade, where the other arrives: its place and its size of before.
+    await still.getByRole('button', { name }).click();
+    await stillMenus[index][1].waitFor();
+    assert.deepEqual(await entries(still), [], String(name));
+    assert.deepEqual(await surfaceOf(stillMenus[index][1]), surface, String(name));
+    for (const shown of [page, still]) await shown.keyboard.press('Escape');
+    await opened.waitFor({ state: 'detached' });
+    await stillMenus[index][1].waitFor({ state: 'detached' });
+  }
+});
+
+test('the menu of the account comes down to the line of the account, above which it opens, and goes left to the rail, on the right of which it opens', async (t) => {
+  for (const [path, from, side] of [['/barre-console-ouverte', '0 px, -4 px, opacité 0', 'above'], ['/barre-console', '4 px, 0 px, opacité 0', 'right']]) {
+    const page = await openBench(browser, path);
+    t.after(() => page.close());
+    await recordEntries(page);
+    const command = accountLine(page);
+    await command.click();
+    await accountMenu(page).waitFor();
+    assert.deepEqual(await entries(page), [{ ...arrival, what: 'menu', from, focus: true }], path);
+    const [surface, button] = [await surfaceOf(accountMenu(page)), await box(command)];
+    assert.ok(side === 'above' ? surface.y + surface.height < button.y : surface.x > button.x + button.width, `${path} : ${JSON.stringify(surface)}`);
+  }
+});
+
+test('a menu, a list and an explanation behind ⓘ leave the page at once, without a movement; an entry is chosen before the menu has arrived', async (t) => {
+  const page = await openBench(browser, '/menus');
+  t.after(() => page.close());
+  for (const [name, opened] of menusOfBench(page)) {
+    await page.getByRole('button', { name }).click();
+    await opened.waitFor();
+    await settled(page);
+    await recordEntries(page);
+    // Gone in the frame that follows the key: nothing keeps it in the page while it would leave.
+    await page.keyboard.press('Escape');
+    await frames(page);
+    assert.equal(await opened.count(), 0, String(name));
+    assert.deepEqual(await entries(page), [], String(name));
+  }
+  // Held at the very start of its entry, still clear and 4 px away, the menu already answers a press on an entry.
+  await page.evaluate(() => document.addEventListener('animationstart', (event) => {
+    for (const animation of event.target.getAnimations()) animation.pause();
+  }, { capture: true, once: true }));
+  await page.getByRole('button', { name: 'Actions du membre' }).click();
+  const entry = page.getByRole('menuitem', { name: 'Renommer' });
+  await entry.waitFor();
+  assert.equal(await entry.evaluate((element) => getComputedStyle(element.closest('[data-placement]')).opacity), '0');
+  await entry.click();
+  await page.getByText('Dernière commande : Renommer').waitFor();
+  assert.equal(await page.getByRole('menu').count(), 0);
+});
+
+test('closed while it still arrives, a menu, a list or an explanation behind ⓘ leaves the page at once all the same', async (t) => {
+  const page = await openBench(browser, '/menus');
+  t.after(() => page.close());
+  // Its entry made twenty times longer: a key that follows the press finds it on its way, whatever the machine.
+  await page.evaluate(() => document.addEventListener('animationstart', (event) => {
+    for (const animation of event.target.getAnimations()) animation.playbackRate = 0.05;
+  }, true));
+  for (const [name, opened] of menusOfBench(page)) {
+    await page.getByRole('button', { name }).click();
+    await opened.waitFor();
+    assert.equal(await opened.evaluate((element) => element.closest('[data-placement]').getAnimations().some((animation) => animation.playState === 'running')), true, String(name));
+    await page.keyboard.press('Escape');
+    await frames(page);
+    assert.equal(await opened.count(), 0, String(name));
+  }
+});
+
 // The bar that folds into a rail (#333, /barre and /barre-repliee): what a user meets of it. The bar is the
 // landmark « Navigation principale »; its commands are the buttons and links it exposes.
 const bar = (page) => page.getByRole('complementary', { name: 'Navigation principale' });
@@ -960,7 +1101,8 @@ const box = async (locator) => {
   const { x, y, width, height } = await locator.boundingBox();
   return { x, y, width, height };
 };
-// Once what the last press started is over: the bar at its width, the rail or the bar faded in.
+// Once what the last press started is over: the bar at its width, the rail or the bar faded in, a menu arrived
+// where it opens.
 const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
 const focusedName = (page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent.trim());
 // The account of the bar (#345): its line at the foot of the open bar, its initials in the rail, and their menu.
@@ -1102,6 +1244,7 @@ test('the initials open the menu of the account of the application on the right 
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Réglages', 'Administration', 'Donner votre avis', 'Se déconnecter']);
   assert.equal(await page.getByRole('button', { name: 'Se déconnecter' }).count(), 0);
   // On the right of the rail, 8 px from it, as wide as a menu, and inside the page.
+  await settled(page);
   const surface = await box(page.locator('.gaia-dropdown'));
   assert.deepEqual([surface.x, surface.width], [72, 280]);
   assert.ok(surface.y + surface.height <= 768 - 12, `bas du menu à ${surface.y + surface.height}`);
@@ -1490,6 +1633,7 @@ test('the foot of the open bar is the line of the account; a press opens its men
   await menu.waitFor();
   assert.equal(await line.getAttribute('aria-expanded'), 'true');
   // Above the line and as wide as it; the foot of the bench has its line 9 px above the line of the account.
+  await settled(page);
   const surface = await box(page.locator('.gaia-dropdown'));
   assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
   assert.equal(row.y - (surface.y + surface.height), 17);
@@ -1595,6 +1739,7 @@ test('opened with the mouse, the menu of the account takes the focus itself, wit
   assert.deepEqual(focused, { role: 'menu', name: 'Compte', ring: false });
   assert.equal(await menu.getByRole('menuitem').evaluateAll((entries) => entries.filter((entry) => entry.matches(':focus-visible, [data-focus-visible]')).length), 0);
   // The menu stands 13 px above the line here: 8 px above the line of the foot of this bar.
+  await settled(page);
   const [row, surface] = [await box(line), await box(page.locator('.gaia-dropdown'))];
   assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
   assert.equal(row.y - (surface.y + surface.height), 13);
@@ -1672,6 +1817,7 @@ test('folded, the initials of the rail open the same menu of the account on its 
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Se déconnecter']);
   assert.equal(await page.getByRole('button', { name: 'Se déconnecter' }).count(), 0);
   // On the right of the rail, 8 px from it, as wide as a menu, and inside the page.
+  await settled(page);
   const surface = await box(page.locator('.gaia-dropdown'));
   assert.deepEqual([surface.x, surface.width], [72, 280]);
   assert.ok(surface.y + surface.height <= 768 - 12, `bas du menu à ${surface.y + surface.height}`);
@@ -2003,6 +2149,7 @@ test('in the drawer the menu of the account opens above the line of the account,
   const menu = accountMenu(page);
   await menu.waitFor();
   assert.equal((await box(menu.getByRole('menuitem', { name: 'Se déconnecter' }))).height, 44);
+  await settled(page);
   const [row, surface] = [await box(line), await box(page.locator('.gaia-dropdown'))];
   assert.deepEqual([surface.x, surface.width], [row.x, row.width]);
   assert.equal(row.y - (surface.y + surface.height), 17);
@@ -2322,6 +2469,9 @@ test('« Se déconnecter » leaves the drawer and the menu of the account open w
   await openDrawer(page);
   await drawer(page).getByRole('button', { name: account }).click();
   const menu = accountMenu(page);
+  // Once the menu has arrived: a press that waits for an entry still on its way may move the page to reach it.
+  await menu.waitFor();
+  await settled(page);
   await menu.getByRole('menuitem', { name: 'Se déconnecter' }).click();
   await menu.getByRole('menuitem', { name: 'Déconnexion…' }).waitFor();
   await page.getByText('Déconnexions demandées : 1').waitFor({ state: 'attached' });

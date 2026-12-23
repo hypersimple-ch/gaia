@@ -1254,7 +1254,9 @@ Un bouton appuyé s’enfonce à 97 % (`appui`). Un dialogue entre en ressort, s
 rebond (`entree`) : le voile s’assombrit et la fenêtre passe de 96 % à 100 % de sa
 taille. Il sort plus vite par le même chemin (`sortie`), en gardant ce qu’il
 affichait ; le focus revient ensuite sur la commande qui l’a ouvert. Une
-notification descend du haut (`entree`) et y remonte (`sortie`). En mouvement
+notification descend du haut (`entree`) et y remonte (`sortie`). Un menu, une liste
+ou une explication ⓘ rejoint sa commande sur 4 px en fondu (`apparition`) et se
+ferme d’un coup ; en mouvement réduit, il s’ouvre d’un coup. En mouvement
 réduit, rien ne se déplace ni ne change de taille : le dialogue et la notification
 apparaissent en fondu de 200 ms et partent en fondu de 150 ms, et l’anneau de
 chargement pâlit et revient (`pulsation`) au lieu de tourner.

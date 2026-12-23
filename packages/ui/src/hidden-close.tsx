@@ -23,7 +23,11 @@ export function nameHiddenCloseButtons(overlay: HTMLElement | null): (() => void
   return () => observer.disconnect();
 }
 
-/** React Aria's Popover, whose hidden buttons that close it are named « Fermer ». */
+/**
+ * React Aria's Popover, whose hidden buttons that close it are named « Fermer ». It marks what it opens (a menu,
+ * a list, an explanation behind ⓘ) for its entry of DESIGN.md, written once in styles.css: an application
+ * writes none, and the next menu has it.
+ */
 export function Popover(props: PopoverProps) {
-  return <AriaPopover {...props} ref={nameHiddenCloseButtons} />;
+  return <AriaPopover {...props} data-gaia-popover="" ref={nameHiddenCloseButtons} />;
 }

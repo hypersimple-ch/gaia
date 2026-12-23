@@ -348,6 +348,8 @@ async function openAccountMenu(page, address) {
   await button.press('Enter');
   const menu = accountMenu(page);
   await menu.waitFor();
+  // Arrived where it opens: its entry over 4 px is over.
+  await menu.evaluate(element => Promise.allSettled(element.closest('[data-placement]').getAnimations().map(animation => animation.finished)));
   return menu;
 }
 const accountEntry = async (page, name) => (await openAccountMenu(page)).getByRole('menuitem', { name, exact: true });
